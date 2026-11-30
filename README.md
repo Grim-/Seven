@@ -12,7 +12,7 @@ NOTE: WARNING: You are advised to use the edit_file tool with care, attempts hav
 
 
 ## Known Issues
-- None right now?
+- Caching is not working entirely, making chats take longer than they otherwise would need to was it working correctly (you dont lose any speed but you should be gaining some from the instruction freeze), will be resolved shortly - apologies, a lot of the code there is pretty grim.
 
 ## On with the good stuff
 
