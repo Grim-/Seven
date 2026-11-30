@@ -6,6 +6,7 @@ import type { RefillRule } from '../components/refill'
 export interface StatDef {
   id: string
   label: string
+  description?: string
   domain: string
   default: number
   min: number
@@ -17,6 +18,7 @@ export interface StatDef {
 export interface DamageTypeDef {
   id: string
   label: string
+  description?: string
   resistedBy: string
   scalesWith: string | null
 }
@@ -42,6 +44,7 @@ export interface TimeDef {
 export interface CheckDef {
   id: string
   label: string
+  description?: string
   group: string
   dice: string
   bonus: string
@@ -50,6 +53,7 @@ export interface CheckDef {
 export interface SlotDef {
   id: string
   label: string
+  description?: string
   icon: string
   countStat: string | null
 }

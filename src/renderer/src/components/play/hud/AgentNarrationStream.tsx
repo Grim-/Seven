@@ -1,15 +1,21 @@
-import { useState, useEffect, useMemo } from 'react'
-import { ChevronDown, ChevronUp, X, Radio } from 'lucide-react'
+import { useState, useEffect, useMemo, useRef } from 'react'
+import { BookOpen, ChevronUp, CornerDownLeft, Maximize2, Minus } from 'lucide-react'
 import type { ChatMessage } from '@shared/types'
 import { useDialogue, type NarrationLogEntry } from '../dialogue/dialogueStore'
+import { sendParleyToChat } from '../parleyBridge'
 import { useSessions } from '../../../store/sessions'
 import { Markdown } from '../../chat/Markdown'
 import { cn } from '../../../lib/cn'
 
 export interface AgentNarrationStreamProps {
   sessionId?: string | null
+  worldId?: string | null
+  saveId?: string | null
+  playerSheet?: string | null
+  playerName?: string
+  placeKey?: string | null
   className?: string
-  autoFadeMs?: number
+  compact?: boolean
 }
 
 function assistantTextOf(m: ChatMessage): string {
@@ -22,25 +28,32 @@ function assistantTextOf(m: ChatMessage): string {
 
 export function AgentNarrationStream({
   sessionId = null,
+  worldId = null,
+  saveId = null,
+  playerSheet = null,
+  playerName = 'Player',
+  placeKey = null,
   className,
-  autoFadeMs = 9000
+  compact = false
 }: AgentNarrationStreamProps) {
   const narrationLog = useDialogue((s) => s.narrationLog)
+  const openConversation = useDialogue((s) => s.openConversation)
+  const say = useDialogue((s) => s.say)
+  const addPlayerChat = useDialogue((s) => s.addPlayerChat)
   const sessionMessages = useSessions((s) => (sessionId ? s.messages[sessionId] : undefined))
   const sessionRunning = useSessions((s) => (sessionId ? Boolean(s.running[sessionId]) : false))
 
-  const [visible, setVisible] = useState(false)
-  const [expanded, setExpanded] = useState(false)
-  const [pinned, setPinned] = useState(false)
+  const [hidden, setHidden] = useState(false)
+  const [quickAction, setQuickAction] = useState('')
+  const scrollRef = useRef<HTMLDivElement>(null)
 
-  // Prefer live assistant narration from the bound Gameplay Chat session, falling back to local dialogueStore entries
   const dmEntries = useMemo<NarrationLogEntry[]>(() => {
     if (sessionMessages && sessionMessages.length > 0) {
       const fromChat = sessionMessages
         .filter((m) => m.role === 'assistant')
         .map((m) => ({
           id: m.id,
-          speaker: 'DM',
+          speaker: 'Narration',
           text: assistantTextOf(m),
           kind: 'dm' as const,
           at: new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
@@ -51,116 +64,152 @@ export function AgentNarrationStream({
     return narrationLog.filter((e) => e.kind === 'dm' || e.kind === 'check')
   }, [sessionMessages, narrationLog])
 
-  const latestEntry: NarrationLogEntry | undefined = dmEntries[dmEntries.length - 1]
+  const recentEntries = dmEntries.slice(-6)
+  const latestEntry = recentEntries[recentEntries.length - 1]
 
-  // Awaken stream when new narration arrives or is actively streaming; don't auto-fade while streaming
   useEffect(() => {
-    if (!latestEntry && !sessionRunning) return
-    setVisible(true)
+    const el = scrollRef.current
+    if (el) el.scrollTop = el.scrollHeight
+  }, [latestEntry?.id, latestEntry?.text.length, sessionRunning, hidden])
 
-    if (pinned || expanded || sessionRunning) return
+  const sendQuick = () => {
+    const trimmed = quickAction.trim()
+    if (!trimmed) return
+    if (playerSheet) say(playerSheet, playerName, trimmed)
+    else addPlayerChat(playerName, trimmed, 'pc')
+    sendParleyToChat({
+      npcSheet: null,
+      npcName: 'Narrator',
+      worldId,
+      saveId,
+      playerSheet,
+      playerName,
+      placeKey,
+      said: trimmed
+    })
+    setQuickAction('')
+  }
 
-    const timer = setTimeout(() => {
-      setVisible(false)
-    }, autoFadeMs)
-
-    return () => clearTimeout(timer)
-  }, [latestEntry?.id, latestEntry?.text.length, sessionRunning, pinned, expanded, autoFadeMs])
-
-  if ((!latestEntry && !sessionRunning) || (!visible && !pinned && !expanded)) {
-    return null
+  // Collapsed bottom-right tab (stays completely out of the way of the map & Action Bar)
+  if (hidden) {
+    return (
+      <button
+        type="button"
+        onClick={() => setHidden(false)}
+        title="Show narration"
+        className={cn(
+          'pointer-events-auto flex h-8 items-center gap-1.5 border border-line-strong/80 tone-panel-95 px-3 font-ui text-[10.5px] font-semibold text-accent hover:border-accent transition-colors shadow-xl backdrop-blur-[calc(var(--panel-blur)*1.5)] cursor-pointer select-none',
+          className
+        )}
+      >
+        <BookOpen className={cn('h-3.5 w-3.5', sessionRunning && 'animate-pulse')} />
+        <span>Narration</span>
+        {dmEntries.length > 0 && <span className="text-faint">({dmEntries.length})</span>}
+        <ChevronUp className="h-3 w-3 text-dim" />
+      </button>
+    )
   }
 
   return (
     <div
       className={cn(
-        'pointer-events-auto flex flex-col font-ui select-none transition-all duration-300 ease-out shadow-2xl backdrop-blur-[calc(var(--panel-blur)*1.5)]',
-        'w-[min(580px,calc(100vw-480px))]',
-        pinned || expanded || sessionRunning
-          ? 'border border-accent/60 tone-panel-95 opacity-100'
-          : 'border border-line/60 tone-well-85 opacity-95 hover:opacity-100 hover:border-accent/50',
+        'pointer-events-auto flex flex-col border border-line-strong/80 tone-panel-95 font-ui shadow-[0_14px_34px_color-mix(in_srgb,var(--color-shade)_85%,transparent)] backdrop-blur-[calc(var(--panel-blur)*1.5)]',
+        compact ? 'w-full max-h-56' : 'w-[min(340px,calc(100vw-48px))] max-h-[360px]',
         className
       )}
     >
-      {/* HEADER / TRANSMISSION TELEMETRY */}
-      <div className="flex h-6 items-center justify-between border-b border-line/40 bg-ink/[0.02] px-2 text-[9px] font-bold caps-5 text-dim">
-        <div className="flex items-center gap-1.5 text-accent truncate">
-          <Radio className={cn('h-3 w-3 text-accent', sessionRunning && 'animate-pulse')} />
-          <span className="text-ink">{sessionRunning ? 'LIVE // DM NARRATING…' : 'TRANSMISSION // DM NARRATION'}</span>
-          {latestEntry?.at && <span className="text-faint font-ui">[{latestEntry.at}]</span>}
+      {/* CLEAN DIEGETIC HEADER */}
+      <div className="flex h-7 shrink-0 items-center justify-between border-b border-line/40 tone-surface-70 px-3 text-[10px] select-none">
+        <div className="flex items-center gap-1.5 truncate">
+          <BookOpen className={cn('h-3 w-3 text-accent', sessionRunning && 'animate-pulse')} />
+          <span className="font-label text-[10px] font-bold caps-8 text-accent">
+            {sessionRunning ? 'Narrating…' : 'Narration'}
+          </span>
         </div>
 
         <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
-            onClick={() => setPinned(!pinned)}
-            title={pinned ? 'Unpin broadcast' : 'Pin broadcast open'}
-            className={cn(
-              'border px-1 py-0.2 text-[8px] transition-colors cursor-pointer',
-              pinned
-                ? 'border-accent bg-accent/20 text-accent font-bold'
-                : 'border-line/40 text-faint hover:text-ink'
-            )}
+            onClick={() => openConversation()}
+            title="Expand inside Play View"
+            className="flex items-center gap-1 border border-line/50 tone-well-60 px-1.5 py-0.5 text-[9px] text-tint-cyan hover:border-tint-cyan transition-colors cursor-pointer"
           >
-            {pinned ? 'PINNED' : 'PIN'}
+            <Maximize2 className="h-2.5 w-2.5" />
+            <span>Expand</span>
           </button>
-
-          {dmEntries.length > 1 && (
-            <button
-              type="button"
-              onClick={() => setExpanded(!expanded)}
-              title={expanded ? 'Show latest only' : 'View narrative history'}
-              className="flex items-center gap-0.5 border border-line/40 px-1 py-0.2 text-[8px] text-faint hover:text-ink transition-colors cursor-pointer"
-            >
-              <span>{expanded ? 'LATEST' : 'HISTORY'}</span>
-              {expanded ? <ChevronUp className="h-2.5 w-2.5" /> : <ChevronDown className="h-2.5 w-2.5" />}
-            </button>
-          )}
 
           <button
             type="button"
-            onClick={() => {
-              setVisible(false)
-              setPinned(false)
-              setExpanded(false)
-            }}
-            title="Dismiss transmission"
-            className="flex h-3.5 w-3.5 items-center justify-center border border-line/40 text-faint hover:border-alert hover:text-alert transition-colors cursor-pointer"
+            onClick={() => setHidden(true)}
+            title="Hide narration"
+            className="flex h-5 w-5 items-center justify-center border border-line/50 tone-well-60 text-faint hover:border-line hover:text-ink transition-colors cursor-pointer"
           >
-            <X className="h-2.5 w-2.5" />
+            <Minus className="h-3 w-3" />
           </button>
         </div>
       </div>
 
-      {/* STREAM PROSE CONTENT */}
+      {/* READABLE MULTI-PARAGRAPH PROSE */}
       <div
-        className={cn(
-          'flex flex-col gap-1.5 overflow-y-auto px-3 py-1.5 text-[11px] leading-relaxed text-ink select-text',
-          expanded ? 'max-h-64' : 'max-h-20'
-        )}
+        ref={scrollRef}
+        className="flex min-h-[72px] flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-2.5 font-body text-[12.5px] leading-[1.6] text-ink select-text"
       >
-        {!latestEntry && sessionRunning ? (
-          <div className="border-l border-accent/70 pl-2.5 py-0.5 text-[11px] text-dim animate-pulse">
-            Narrating scene…
+        {recentEntries.length === 0 ? (
+          <div className={cn('text-[12px] text-faint', sessionRunning && 'animate-pulse')}>
+            {sessionRunning ? 'Setting the scene…' : 'Narration appears here as the scene unfolds.'}
           </div>
         ) : (
-          (expanded ? dmEntries : latestEntry ? [latestEntry] : []).map((entry) => (
-            <div
-              key={entry.id}
-              onClick={() => !expanded && setExpanded(true)}
-              title={!expanded ? 'Click to expand narration' : undefined}
-              className={cn('border-l border-accent/70 pl-2.5 py-0.5', !expanded && 'cursor-pointer')}
-            >
-              {expanded && (
-                <div className="text-[9px] font-bold caps text-accent mb-0.5">
-                  {entry.speaker || 'WORLD NARRATOR'}
-                </div>
-              )}
-              <Markdown text={entry.text} className={cn('font-body text-[11.5px] text-ink antialiased leading-relaxed', !expanded && 'line-clamp-2')} />
-            </div>
-          ))
+          recentEntries.map((entry, idx) => {
+            const isLatest = idx === recentEntries.length - 1
+            return (
+              <div
+                key={entry.id}
+                className={cn(
+                  isLatest
+                    ? 'border-l-2 border-accent/70 pl-2.5 text-ink'
+                    : 'text-dim/90 text-[12px]'
+                )}
+              >
+                <Markdown
+                  text={entry.text}
+                  className={cn(
+                    'font-body leading-[1.6] antialiased',
+                    isLatest ? 'text-[12.5px] text-ink' : 'text-[12px] text-dim'
+                  )}
+                />
+              </div>
+            )
+          })
         )}
       </div>
+
+      {/* SLIM DIEGETIC WORLD ACTION INPUT */}
+      {!compact && (
+        <div className="flex shrink-0 items-center gap-1.5 border-t border-line/40 tone-well-90 px-2.5 py-1.5">
+          <input
+            type="text"
+            value={quickAction}
+            onChange={(e) => setQuickAction(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                sendQuick()
+              }
+            }}
+            placeholder="Act or narrate in world…"
+            className="h-6 flex-1 bg-transparent font-body text-[12px] text-ink placeholder:text-faint outline-none"
+          />
+          <button
+            type="button"
+            onClick={sendQuick}
+            disabled={!quickAction.trim()}
+            title="Send action"
+            className="flex h-6 items-center justify-center border border-accent/50 bg-accent/10 px-1.5 text-accent hover:bg-accent/20 disabled:opacity-40 transition-colors cursor-pointer"
+          >
+            <CornerDownLeft className="h-3 w-3" />
+          </button>
+        </div>
+      )}
     </div>
   )
 }

@@ -2,7 +2,7 @@ import { useState, type MouseEvent, type ReactNode } from 'react'
 import { hideTip, showTip } from '../../components/ui/TooltipHost'
 import { cn } from '../../lib/cn'
 import { ACTION_DRAG_MIME, setCompactDragGhost, type ActionDragPayload } from '../../components/play/hud/actionSlots'
-import { getGameVisual } from './gameVisuals'
+import { GameArtTile, type GameArtSize } from './GameArtTile'
 
 const MIME = 'application/x-seven-item'
 
@@ -15,6 +15,13 @@ export interface SlotItem {
   uid: string
   label: string
   count: number
+  image?: string | null
+}
+
+const TILE_DIM: Record<'sm' | 'md' | 'lg', string> = {
+  sm: 'h-10 w-10',
+  md: 'h-12 w-12',
+  lg: 'h-14 w-14'
 }
 
 export function ItemSlot({
@@ -22,6 +29,7 @@ export function ItemSlot({
   from,
   label,
   icon,
+  size = 'lg',
   compact,
   selected,
   dim,
@@ -29,6 +37,7 @@ export function ItemSlot({
   onDropItem,
   onClick,
   onDoubleClick,
+  onHover,
   onMenu,
   className
 }: {
@@ -36,6 +45,7 @@ export function ItemSlot({
   from: string
   label?: string
   icon?: ReactNode
+  size?: 'sm' | 'md' | 'lg'
   compact?: boolean
   selected?: boolean
   dim?: boolean
@@ -43,12 +53,11 @@ export function ItemSlot({
   onDropItem?: (drag: ItemDrag) => void
   onClick?: () => void
   onDoubleClick?: () => void
+  onHover?: () => void
   onMenu?: (e: MouseEvent) => void
   className?: string
 }) {
   const [over, setOver] = useState(false)
-  const visual = item ? getGameVisual(item.label, '', 'item') : null
-  const ItemIcon = visual?.Icon
 
   const dragProps = {
     draggable: !!item,
@@ -61,7 +70,7 @@ export function ItemSlot({
         JSON.stringify({ kind: 'item', uid: item.uid, id: item.uid, label: item.label } satisfies ActionDragPayload)
       )
       e.dataTransfer.effectAllowed = 'move'
-      setCompactDragGhost(e, item.label, '#38bdf8')
+      setCompactDragGhost(e, item.label, 'var(--color-accent)')
     },
     onDragOver: (e: React.DragEvent<HTMLDivElement>) => {
       if (!onDropItem || !e.dataTransfer.types.includes(MIME)) return
@@ -77,7 +86,10 @@ export function ItemSlot({
       const drag = JSON.parse(raw) as ItemDrag
       if (drag.from !== from || drag.uid !== item?.uid) onDropItem(drag)
     },
-    onMouseEnter: (e: React.MouseEvent<HTMLDivElement>) => tip && showTip(e.currentTarget, tip.title, tip.body, 'top'),
+    onMouseEnter: (e: React.MouseEvent<HTMLDivElement>) => {
+      onHover?.()
+      if (tip) showTip(e.currentTarget, tip.title, tip.body, 'top')
+    },
     onMouseLeave: () => hideTip('component'),
     onClick,
     onDoubleClick,
@@ -89,26 +101,30 @@ export function ItemSlot({
       <div
         {...dragProps}
         className={cn(
-          'group flex h-8 min-w-0 select-none items-center gap-1.5 border px-2 transition-colors',
+          'group flex h-9 min-w-0 select-none items-center gap-2 border px-1.5 transition-colors',
           item
-            ? 'cursor-grab border-line/60 tone-panel-50 hover:border-tint-cyan/70 active:cursor-grabbing'
-            : 'border-line/30 tone-panel-25 hover:border-line/60',
-          selected && 'border-tint-cyan bg-tint-cyan/10',
-          over && 'border-tint-cyan bg-tint-cyan/15',
+            ? 'cursor-grab border-line/50 tone-panel-50 hover:border-accent/70 active:cursor-grabbing'
+            : 'border-line/30 tone-panel-25 hover:border-line/55',
+          selected && 'border-accent bg-accent/10',
+          over && 'border-accent bg-accent/15',
           dim && 'opacity-40',
           className
         )}
       >
-        {item && ItemIcon ? (
-          <ItemIcon className={cn('h-3.5 w-3.5 shrink-0', visual?.color)} />
+        {item ? (
+          <GameArtTile image={item.image} label={item.label} category="item" size="xs" />
         ) : (
-          icon && <span className="shrink-0 text-faint/55 [&_svg]:h-3.5 [&_svg]:w-3.5">{icon}</span>
+          icon && (
+            <span className="flex h-7 w-7 shrink-0 items-center justify-center border border-line/30 tone-well-40 text-faint/55 [&_svg]:h-3.5 [&_svg]:w-3.5">
+              {icon}
+            </span>
+          )
         )}
         {label && (
           <span className="shrink-0 font-label text-[9.5px] caps-8 text-dim">{label}</span>
         )}
         <span className={cn('min-w-0 flex-1 truncate text-[12px]', item ? 'font-medium text-ink' : 'text-faint')}>
-          {item ? item.label : '—'}
+          {item ? item.label : 'Empty'}
         </span>
         {item && item.count > 1 && (
           <span className="shrink-0 font-data text-[10.5px] font-semibold tabular-nums text-accent">
@@ -119,53 +135,43 @@ export function ItemSlot({
     )
   }
 
+  const artSize: GameArtSize = size === 'sm' ? 'fill' : 'fill'
+
   return (
     <div
       {...dragProps}
+      title={item ? item.label : label}
       className={cn(
-        'group relative flex aspect-square min-w-0 select-none items-center justify-center border bg-surface transition-all',
-        item
-          ? cn(
-              'cursor-grab active:cursor-grabbing hover:border-tint-cyan hover:scale-[1.02]',
-              visual?.border,
-              visual?.glow
-            )
-          : 'border-line/40 hover:border-line-strong',
-        selected && 'border-tint-cyan ring-1 ring-tint-cyan bg-tint-cyan/10 shadow-[0_0_12px_color-mix(in_srgb,var(--color-tint-cyan)_calc(40%*var(--glow)),transparent)]',
-        over && 'border-tint-cyan bg-tint-cyan/20 scale-105 shadow-[0_0_16px_color-mix(in_srgb,var(--color-tint-cyan)_calc(60%*var(--glow)),transparent)]',
+        'group relative flex shrink-0 select-none items-center justify-center transition-all',
+        TILE_DIM[size],
+        item ? 'cursor-grab active:cursor-grabbing' : 'border border-line/40 tone-well-50 hover:border-line/70',
+        over && 'ring-2 ring-accent',
         dim && 'opacity-40',
         className
       )}
     >
-      {/* Slot label watermark */}
-      {label && (
-        <span
-          className={cn(
-            'pointer-events-none absolute left-1 top-0.5 truncate font-label text-[9px] caps-8 ',
-            item ? 'text-faint' : 'text-dim'
+      {item ? (
+        <GameArtTile
+          image={item.image}
+          label={item.label}
+          category="item"
+          size={artSize}
+          count={item.count}
+          selected={selected}
+        />
+      ) : (
+        <>
+          {icon && (
+            <span className="pointer-events-none text-faint/35 transition-colors group-hover:text-faint/65 [&_svg]:h-4 [&_svg]:w-4">
+              {icon}
+            </span>
           )}
-        >
-          {label}
-        </span>
-      )}
-
-      {/* Empty slot watermark icon */}
-      {!item && icon && (
-        <span className="pointer-events-none text-faint/40 group-hover:text-faint/70 transition-colors [&_svg]:h-5 [&_svg]:w-5">
-          {icon}
-        </span>
-      )}
-
-      {/* Filled item icon */}
-      {item && ItemIcon && (
-        <ItemIcon className={cn('pointer-events-none h-5 w-5 transition-transform group-hover:scale-110', visual?.color)} />
-      )}
-
-      {/* Stack count badge */}
-      {item && item.count > 1 && (
-        <span className="pointer-events-none absolute bottom-0.5 right-1 border border-accent/40 tone-panel-90 px-1 font-ui text-[10px] font-bold text-accent shadow-sm">
-          {item.count}
-        </span>
+          {label && (
+            <span className="pointer-events-none absolute bottom-0.5 inset-x-0.5 truncate text-center font-label text-[7.5px] caps text-faint/75">
+              {label}
+            </span>
+          )}
+        </>
       )}
     </div>
   )

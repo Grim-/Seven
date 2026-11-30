@@ -1,23 +1,27 @@
 import { useEffect } from 'react'
 import type { ChatMessage } from '@shared/types'
 import { engine } from '../../lib/ipc'
-import { openChat } from '../../lib/conversation'
 import { failed } from '../../lib/notify'
 import { useSessions } from '../../store/sessions'
+import { usePlayMode } from '../play/state/playModeStore'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 
-/** Open (or create and open) the meta-narrative chat session for a world event in the main Chat view. */
+/**
+ * Open (or create and open) the meta-narrative scene for a world event strictly inside Play View
+ * (`MetaNarrativeView` via `playModeStore`), never switching out to the Chat tab.
+ */
 export async function openMetaScene(worldId: string | null, eventId: string): Promise<string> {
   const existing = useSessions.getState().list.find((x) => x.scene?.mode === 'meta' && x.scene.eventId === eventId)
   if (existing) {
-    openChat(existing.id)
+    await useSessions.getState().load(existing.id)
+    usePlayMode.getState().enterMeta(eventId, existing.id)
     return existing.id
   }
   const meta = await engine('sessions.startMetaScene', { worldId: worldId ?? '', eventId })
   await useSessions.getState().refresh([meta.id])
   await useSessions.getState().load(meta.id)
-  openChat(meta.id)
+  usePlayMode.getState().enterMeta(eventId, meta.id)
   return meta.id
 }
 

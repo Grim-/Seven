@@ -1,6 +1,5 @@
 import { Stats, recordHealth } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
-import type { DndStats } from '@shared/dnd'
 import type { GameSave } from '@shared/game/save'
 import type { PlaceVisitor, Standing, WorldMapUse } from '@shared/maps'
 import { smallestAt } from '@shared/shapes'
@@ -166,8 +165,7 @@ export function buildWorldCast(opts: {
 
     const loc = n.archetype ? { placeKey: null, regionKey: null, mapId: null } : resolveLoc(actorId, n.story.where)
     const hpFromGame = recordHealth(n.game, catalog)
-    const dndHp: DndStats['hp'] | undefined = n.dnd?.hp
-    const hp = hpFromGame ?? (dndHp && dndHp.max > 0 ? dndHp : null)
+    const hp = hpFromGame && hpFromGame.max > 0 ? hpFromGame : null
     const doing = n.story.doing?.trim() ?? ''
     const goal = n.story.goal?.trim() ?? ''
     const mood = n.story.mood?.trim() ?? ''
@@ -214,7 +212,7 @@ export function buildWorldCast(opts: {
       const charWhere = save?.characters[v.sheet]?.where
       const loc = resolveLoc(v.sheet, charWhere)
       const hpFromGame = recordHealth(v.game, catalog)
-      const hp = hpFromGame ?? (v.dnd?.hp && v.dnd.hp.max > 0 ? v.dnd.hp : null)
+      const hp = hpFromGame && hpFromGame.max > 0 ? hpFromGame : null
       out.push({
         actorId: v.sheet,
         entry: actorEntry(v.sheet),
@@ -235,7 +233,7 @@ export function buildWorldCast(opts: {
         doing: '',
         goal: '',
         mood: '',
-        line: v.line ?? '',
+        line: '',
         hp,
         statPills: extractStatPills(v.game ?? null, catalog)
       })

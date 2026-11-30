@@ -28,6 +28,7 @@ export interface PlayHud {
   screen: string | null
   setScreen: (screen: string | null) => void
   screenSheet: string | null
+  setScreenSheet: (sheet: string | null) => void
   nav: StageNavigation | null
   time: ClockView | null
   clock: ClockControls | null

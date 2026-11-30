@@ -1,5 +1,11 @@
 import { refList } from './characterHold'
 import { cleanDnd, type DndStats } from './dnd'
+import {
+  cleanDialogueChoices,
+  cleanNpcQuestScript,
+  type DialogueChoice,
+  type NpcQuestScript
+} from './game/dialogue'
 import type { EntityRecord } from './game/core/GameEntity'
 import { toId } from './ids'
 import type { CreatureDisposition } from './maps'
@@ -119,6 +125,8 @@ export interface WorldNpc {
   sourceTemplateId?: string | null
   disposition?: CreatureDisposition
   lootTableId?: string | null
+  dialogueOptions?: DialogueChoice[]
+  script?: NpcQuestScript | null
   updatedAt: number
 }
 
@@ -138,6 +146,8 @@ export interface SaveNpcState {
   sourceTemplateId?: string | null
   disposition?: CreatureDisposition
   lootTableId?: string | null
+  dialogueOptions?: DialogueChoice[]
+  script?: NpcQuestScript | null
   updatedAt?: number
 }
 
@@ -157,6 +167,8 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
   const disposition = cleanDisposition(d.disposition)
   const sourceTemplateId = typeof d.sourceTemplateId === 'string' && d.sourceTemplateId.trim() ? d.sourceTemplateId.trim() : null
   const lootTableId = typeof d.lootTableId === 'string' && d.lootTableId.trim() ? d.lootTableId.trim() : null
+  const dialogueOptions = cleanDialogueChoices(d.dialogueOptions)
+  const script = cleanNpcQuestScript(d.script)
   const image = typeof d.image === 'string' && d.image.trim() ? d.image.trim() : null
   return {
     id,
@@ -176,6 +188,8 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
     ...(sourceTemplateId ? { sourceTemplateId } : {}),
     ...(disposition ? { disposition } : {}),
     ...(lootTableId ? { lootTableId } : {}),
+    ...(dialogueOptions.length ? { dialogueOptions } : {}),
+    ...(script ? { script } : {}),
     updatedAt: num(d.updatedAt, 0)
   }
 }
@@ -201,6 +215,8 @@ export function cleanSaveNpcState(raw: unknown): SaveNpcState | null {
   const disp = cleanDisposition(d.disposition)
   if (disp) out.disposition = disp
   if ('lootTableId' in d) out.lootTableId = typeof d.lootTableId === 'string' && d.lootTableId.trim() ? d.lootTableId.trim() : null
+  if ('dialogueOptions' in d) out.dialogueOptions = cleanDialogueChoices(d.dialogueOptions)
+  if ('script' in d) out.script = cleanNpcQuestScript(d.script)
   if (typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt)) out.updatedAt = d.updatedAt
   return out
 }
@@ -251,6 +267,8 @@ export function mergeNpcState(
     ...(state.sourceTemplateId !== undefined ? { sourceTemplateId: state.sourceTemplateId } : {}),
     ...(state.disposition !== undefined ? { disposition: state.disposition } : {}),
     ...(state.lootTableId !== undefined ? { lootTableId: state.lootTableId } : {}),
+    ...(state.dialogueOptions !== undefined ? { dialogueOptions: state.dialogueOptions } : {}),
+    ...(state.script !== undefined ? { script: state.script } : {}),
     updatedAt: Math.max(base.updatedAt, state.updatedAt ?? 0)
   }
 }

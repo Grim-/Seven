@@ -24,6 +24,7 @@ export type ParamKind =
   | 'worldFaction'
   | 'worldSpawner'
   | 'mapLayer'
+  | 'image'
 
 export interface ParamSpec {
   kind: ParamKind

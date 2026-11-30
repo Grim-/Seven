@@ -14,6 +14,12 @@ registerDefType({
   starter: DAMAGE_STARTER.map(([id, name]) => ({ id, name, values: { resistedBy: `${id}_resist`, scalesWith: '' } })),
   line: (def) => `reduced by ${String(def.values.resistedBy) || 'nothing'}${def.values.scalesWith ? `, scales with ${String(def.values.scalesWith)}` : ''}`,
   addTo: (data, def) => {
-    data.damageTypes.push({ id: def.id, label: def.name, resistedBy: String(def.values.resistedBy), scalesWith: String(def.values.scalesWith) || null })
+    data.damageTypes.push({
+      id: def.id,
+      label: def.name,
+      description: def.notes || undefined,
+      resistedBy: String(def.values.resistedBy),
+      scalesWith: String(def.values.scalesWith) || null
+    })
   }
 })

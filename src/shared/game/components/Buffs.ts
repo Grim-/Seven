@@ -10,6 +10,8 @@ export class Buff extends Component {
   static readonly DESCRIPTION: string = 'A buff or debuff: lasts its duration and holds the pieces that do its work. The same buff from the same source adds stacks.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which buff this is; with the source, decides when two applications stack.' },
+    image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this buff or condition.', section: 'Appearance' },
+    description: { kind: 'text' as const, default: '', description: 'Short description of what this buff does.' },
     duration: { kind: 'duration' as const, default: 0, min: 0, description: 'How long it lasts. 0 lasts until removed.', section: 'Duration and stacking' },
     potency: { kind: 'number' as const, default: 1, min: 0, description: 'Strength per stack, read by its pieces.', section: 'Duration and stacking' },
     maxStacks: { kind: 'number' as const, default: 1, min: 1, description: 'Most stacks it can reach.', section: 'Duration and stacking' },

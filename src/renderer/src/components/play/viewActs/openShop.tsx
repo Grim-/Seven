@@ -1,10 +1,25 @@
-import { engine } from '../../../lib/ipc'
-import { showPlay } from '../playStore'
-import { Shop } from '../Shop'
+import { usePlayMode } from '../state/playModeStore'
 import { registerViewAct } from './registry'
 
-registerViewAct('open_shop', async (data, { host, title, token }) => {
-  const table = String(data.table ?? '')
-  const stock = table ? (await engine('lootTables.roll', { id: table })).items.map((i) => i.itemId) : []
-  showPlay(String(data.title ?? '') || title, <Shop visitor={token?.visitor ?? null} catalog={host.catalog} stock={stock} buyRate={Number(data.buyRate)} sellRate={Number(data.sellRate)} text="" />, { wide: true })
+registerViewAct('open_shop', (data, { title, token }) => {
+  const shopTitle = String(data.title ?? '').trim() || title || 'Shop'
+  const tableId = String(data.table ?? '').trim()
+  const merchantSheet =
+    typeof data.merchantSheet === 'string' && data.merchantSheet.trim()
+      ? data.merchantSheet.trim()
+      : (token?.visitor.sheet ?? null)
+  const shopKey =
+    typeof data.shopKey === 'string' && data.shopKey.trim()
+      ? data.shopKey.trim()
+      : `${merchantSheet || 'shop'}:${tableId || shopTitle.toLowerCase().replace(/\s+/g, '_')}`
+  usePlayMode.getState().enterShop({
+    shopKey,
+    merchantSheet,
+    title: shopTitle,
+    tableId,
+    buyRate: Number.isFinite(Number(data.buyRate)) ? Number(data.buyRate) : 1,
+    sellRate: Number.isFinite(Number(data.sellRate)) ? Number(data.sellRate) : 0.5,
+    intro: typeof data.intro === 'string' ? data.intro : '',
+    returnTo: 'explore'
+  })
 })

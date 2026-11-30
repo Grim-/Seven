@@ -1,11 +1,38 @@
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
+import { HARM, HELP } from '../effectGroups'
 import { Resource } from './Resource'
-import { Action, ActionPiece, chainScore, type EffectLane, type UseContext } from './Action'
+import { Action, ActionPiece, actionHasGroup, chainScore, type EffectLane, type UseContext } from './Action'
 import { Equipment, Inventory, Item, Wearable } from './Inventory'
 import { ItemResource } from './item/ItemResource'
 import { Weapon } from './item/Weapon'
 
 export { ActionPiece as AbilityPiece, type ActionEvent as AbilityEvent } from './Action'
+
+export type AbilityTargetMode = 'single' | 'self' | 'multi' | 'cleave' | 'group'
+export type AbilityTargetSide = 'auto' | 'enemy' | 'ally' | 'any'
+
+export interface AbilityTargeting {
+  mode: AbilityTargetMode
+  side: 'enemy' | 'ally' | 'any'
+  count: number
+  allowRepeat: boolean
+  areaRadius: number
+}
+
+/** Picks up to `count` adjacent indices centered on `centerIndex` in a linear formation list. */
+export function cleaveIndices(length: number, centerIndex: number, count: number): number[] {
+  if (length <= 0 || centerIndex < 0 || centerIndex >= length) return []
+  const max = Math.max(1, Math.min(length, Math.round(count)))
+  const out = [centerIndex]
+  for (let offset = 1; out.length < max; offset++) {
+    const left = centerIndex - offset
+    const right = centerIndex + offset
+    if (left < 0 && right >= length) break
+    if (left >= 0 && out.length < max) out.push(left)
+    if (right < length && out.length < max) out.push(right)
+  }
+  return out.sort((a, b) => a - b)
+}
 
 interface ClassActiveLookup {
   isClassActive(id: string): boolean
@@ -39,6 +66,8 @@ export class Ability extends Action {
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which ability this is.' },
     label: { kind: 'text' as const, default: '', description: 'Its name.' },
+    image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this ability or spell.', section: 'Appearance' },
+    description: { kind: 'text' as const, default: '', description: 'Short description or rules summary.' },
     cost: { kind: 'values' as const, templateKind: 'stat', default: {}, description: 'Resource stat id to amount spent on use.', section: 'Costs' },
     range: { kind: 'number' as const, default: 5, min: 0, description: 'Reach in feet. 0 is self only.', section: 'Timing and reach' },
     weaponRange: { kind: 'flag' as const, default: false, description: 'Use the reach of the weapon it is inside instead of Range.', section: 'Timing and reach' },
@@ -46,6 +75,11 @@ export class Ability extends Action {
     itemCost: { kind: 'values' as const, default: {}, description: 'Item resource id (charges, a magazine) to amount spent, from the item it is inside.', section: 'Costs' },
     uses: { kind: 'values' as const, templateKind: 'game_item', default: {}, description: 'Items used up from the inventory on each use, e.g. an arrow.', section: 'Costs' },
     action: { kind: 'choice' as const, default: 'action', choices: ['action', 'bonus', 'free'], description: 'What it takes in a battle turn.', section: 'Timing and reach' },
+    targetMode: { kind: 'choice' as const, default: 'single', choices: ['single', 'self', 'multi', 'cleave', 'group'], description: 'How targets are picked: single, self, multi (pick up to Count), cleave (target + neighbours), or group (whole side).', section: 'Targeting' },
+    targetSide: { kind: 'choice' as const, default: 'auto', choices: ['auto', 'enemy', 'ally', 'any'], description: 'Which side can be targeted (auto infers from harm/help pieces).', section: 'Targeting' },
+    targetCount: { kind: 'number' as const, default: 1, min: 1, description: 'Max targets for multi-pick or cleave abilities.', section: 'Targeting' },
+    allowRepeat: { kind: 'flag' as const, default: false, description: 'For multi-pick abilities (like Magic Missile), allow picking the same target more than once.', section: 'Targeting' },
+    areaRadius: { kind: 'number' as const, default: 10, min: 0, description: 'Splash radius in feet around the primary target in Explore view for cleave/splash abilities.', section: 'Targeting' },
     sourceClass: { kind: 'template' as const, templateKind: 'game_class', default: '', description: 'Class id that granted this ability, if any.' },
     permanent: { kind: 'flag' as const, default: false, description: 'Keep this ability even if its granting class is lost.' }
   }
@@ -94,6 +128,41 @@ export class Ability extends Action {
     return weapon ? (weapon.reach() ?? 0) : Number(this.params.range)
   }
 
+  targeting(): AbilityTargeting {
+    const rawMode = String(this.params.targetMode || 'single')
+    const validModes = new Set<AbilityTargetMode>(['single', 'self', 'multi', 'cleave', 'group'])
+    let mode: AbilityTargetMode = validModes.has(rawMode as AbilityTargetMode) ? (rawMode as AbilityTargetMode) : 'single'
+    if (mode === 'single' && this.reach() === 0) mode = 'self'
+
+    const rawSide = String(this.params.targetSide || 'auto')
+    const side: 'enemy' | 'ally' | 'any' =
+      rawSide === 'enemy' || rawSide === 'ally' || rawSide === 'any'
+        ? rawSide
+        : mode === 'self'
+          ? 'ally'
+          : actionHasGroup(this, HARM)
+            ? 'enemy'
+            : actionHasGroup(this, HELP)
+              ? 'ally'
+              : 'any'
+
+    const rawCount = Math.max(1, Math.round(Number(this.params.targetCount ?? 1) || 1))
+    const count = mode === 'cleave' && rawCount === 1 ? 3 : mode === 'multi' && rawCount === 1 ? 2 : rawCount
+    const allowRepeat = Boolean(this.params.allowRepeat)
+    const areaRadius = Math.max(0, Number(this.params.areaRadius ?? 10) || 0)
+    return { mode, side, count, allowRepeat, areaRadius }
+  }
+
+  private spendCosts(user: GameEntity): void {
+    for (const [stat, amount] of Object.entries(this.cost)) Resource.of(user, stat)?.spend(amount)
+    for (const [id, amount] of Object.entries(this.itemCost)) if (this.item) ItemResource.of(this.item, id)?.spend(amount)
+    const bag = user.comp(Inventory)
+    for (const [id, count] of Object.entries(this.usesItems)) {
+      let left = count
+      for (const stack of [...(bag?.items ?? [])]) if (left > 0 && stack.id === id) left -= bag!.take(stack, left)
+    }
+  }
+
   private carried(user: GameEntity, id: string): number {
     return user.comp(Inventory)?.items.reduce((sum, i) => sum + (i.id === id ? i.count : 0), 0) ?? 0
   }
@@ -120,15 +189,38 @@ export class Ability extends Action {
   use(ctx: UseContext): true | string {
     const check = this.canUse(ctx)
     if (check !== true) return check
-    for (const [stat, amount] of Object.entries(this.cost)) Resource.of(ctx.user, stat)?.spend(amount)
-    for (const [id, amount] of Object.entries(this.itemCost)) if (this.item) ItemResource.of(this.item, id)?.spend(amount)
-    const bag = ctx.user.comp(Inventory)
-    for (const [id, count] of Object.entries(this.usesItems)) {
-      let left = count
-      for (const stack of [...(bag?.items ?? [])]) if (left > 0 && stack.id === id) left -= bag!.take(stack, left)
-    }
+    this.spendCosts(ctx.user)
     ctx.user.emit('OnCast', { ability: this.id, target: ctx.target?.uid ?? null })
     this.fire('OnUse', ctx)
+    return true
+  }
+
+  useMany(
+    user: GameEntity,
+    targets: (GameEntity | null)[],
+    base: Omit<UseContext, 'user' | 'target'> & {
+      onTarget?: (target: GameEntity | null, index: number, results: import('../../effects').EffectResult[]) => void
+    }
+  ): true | string {
+    const list = targets.length ? targets : [user]
+    const check = this.canUse({ ...base, user, target: list[0] })
+    if (check !== true) return check
+    this.spendCosts(user)
+    user.emit('OnCast', { ability: this.id, target: list[0]?.uid ?? null })
+    for (let i = 0; i < list.length; i++) {
+      const target = list[i]
+      const targetResults: import('../../effects').EffectResult[] = []
+      this.fire('OnUse', {
+        ...base,
+        user,
+        target,
+        collect: (r) => {
+          targetResults.push(r)
+          base.collect?.(r)
+        }
+      })
+      base.onTarget?.(target, i, targetResults)
+    }
     return true
   }
 

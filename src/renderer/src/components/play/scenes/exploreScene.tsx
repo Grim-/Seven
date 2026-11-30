@@ -1,20 +1,46 @@
-import { recordHealth, recordStat } from '@shared/game/components'
+import { Classes, Progression, recordHealth, recordStat } from '@shared/game/components'
+import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
 import type { MapToken } from '../../maps/TokenLayer'
-import { openEntry } from '../../../lib/library'
 import { buffChips } from '../battle/buffChips'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { useGameState } from '../state/gameStateStore'
 import { findGameplaySession } from '../gameplaySession'
+import { useFocusedConversation } from '../../../lib/conversation'
 import { useSessions } from '../../../store/sessions'
-import { AgentNarrationStream, PlayerChatOverlay, SpeechBubbleOverlay, TacticalActionDeck, UnitCardStack, type UnitCardData } from '../hud'
+import {
+  AgentNarrationStream,
+  CanvasActionBar,
+  MovablePartyHud,
+  MovableTargetHud,
+  PlayerChatOverlay,
+  SpeechBubbleOverlay,
+  type PartyPlateEntry,
+  type UnitCardData
+} from '../hud'
 import { ClockHud } from '../hud/ClockHud'
 import { GameMenu } from '../screens'
 import type { PlayHud, PlayScene } from './PlayScene'
-import { AimHint } from './AimHint'
 import { battleScene } from './battleScene'
 
-function partyOf(hud: PlayHud): UnitCardData[] {
+function gameSubtitleOf(visitor: MapToken['visitor'], catalog: Catalog | null): string | null {
+  if (!visitor.game || !catalog) return null
+  const ent = GameEntity.fromRecord(visitor.game, catalog)
+  const level = ent.comp(Progression)?.level ?? null
+  const cls =
+    ent
+      .comp(Classes)
+      ?.held.filter((c) => c.isActive())
+      .map((c) => c.title || c.id)
+      .filter(Boolean)
+      .join(' / ') ?? ''
+  if (cls && level) return `Lv ${level} ${cls}`
+  if (cls) return cls
+  if (level) return `Level ${level}`
+  return null
+}
+
+function partyEntriesOf(hud: PlayHud): PartyPlateEntry[] {
   const defaultAc = hud.catalog?.stat('armour')?.default ?? 0
   const partySet = new Set(hud.partyIds.length ? hud.partyIds : (hud.player ? [hud.player] : []))
   return hud.tokens
@@ -22,21 +48,24 @@ function partyOf(hud: PlayHud): UnitCardData[] {
     .sort((a, b) => Number(b.visitor.sheet === hud.player) - Number(a.visitor.sheet === hud.player))
     .map((t) => {
       const gHp = recordHealth(t.visitor.game, hud.catalog)
-      const hp = gHp ? { cur: gHp.cur, max: gHp.max } : (t.visitor.hp ?? t.visitor.dnd?.hp ?? { cur: 0, max: 0 })
-      const ac = recordStat(t.visitor.game, hud.catalog, 'armour') ?? t.visitor.dnd?.ac ?? defaultAc
+      const hp = gHp ? { cur: gHp.cur, max: gHp.max } : (t.visitor.hp ?? { cur: 0, max: 0 })
+      const ac = recordStat(t.visitor.game, hud.catalog, 'armour') ?? defaultAc
       return {
-        id: t.visitor.token || t.visitor.sheet,
-        name: t.visitor.name,
-        sheet: t.visitor.sheet,
-        image: t.visitor.image ?? null,
-        subtitle: t.visitor.line || null,
-        ac,
-        hp,
-        conditions: t.visitor.game ? buffChips(t.visitor.game, hud.catalog, hud.roundSeconds) : (t.visitor.dnd?.conditions ?? []),
-        isPlayer: t.visitor.sheet === hud.player,
-        isActiveTurn: false,
-        isSelected: t.visitor.sheet !== hud.player && hud.who === (t.visitor.token || t.visitor.sheet),
-        faction: t.visitor.faction ?? 'PARTY'
+        game: t.visitor.game,
+        unit: {
+          id: t.visitor.token || t.visitor.sheet,
+          name: t.visitor.name,
+          sheet: t.visitor.sheet,
+          image: t.visitor.image ?? null,
+          subtitle: gameSubtitleOf(t.visitor, hud.catalog),
+          ac,
+          hp,
+          conditions: t.visitor.game ? buffChips(t.visitor.game, hud.catalog, hud.roundSeconds) : [],
+          isPlayer: t.visitor.sheet === hud.player,
+          isActiveTurn: false,
+          isSelected: t.visitor.sheet !== hud.player && hud.who === (t.visitor.token || t.visitor.sheet),
+          faction: t.visitor.faction ?? 'PARTY'
+        }
       }
     })
 }
@@ -44,17 +73,17 @@ function partyOf(hud: PlayHud): UnitCardData[] {
 function targetOf(target: MapToken, hud: PlayHud): UnitCardData {
   const defaultAc = hud.catalog?.stat('armour')?.default ?? 0
   const gHp = recordHealth(target.visitor.game, hud.catalog)
-  const hp = gHp ? { cur: gHp.cur, max: gHp.max } : (target.visitor.hp ?? target.visitor.dnd?.hp ?? { cur: 0, max: 0 })
-  const ac = recordStat(target.visitor.game, hud.catalog, 'armour') ?? target.visitor.dnd?.ac ?? defaultAc
+  const hp = gHp ? { cur: gHp.cur, max: gHp.max } : (target.visitor.hp ?? { cur: 0, max: 0 })
+  const ac = recordStat(target.visitor.game, hud.catalog, 'armour') ?? defaultAc
   return {
     id: target.visitor.token || target.visitor.sheet,
     name: target.visitor.name,
     sheet: target.visitor.sheet,
     image: target.visitor.image ?? null,
-    subtitle: target.visitor.line || null,
+    subtitle: gameSubtitleOf(target.visitor, hud.catalog),
     ac,
     hp,
-    conditions: target.visitor.game ? buffChips(target.visitor.game, hud.catalog, hud.roundSeconds) : (target.visitor.dnd?.conditions ?? []),
+    conditions: target.visitor.game ? buffChips(target.visitor.game, hud.catalog, hud.roundSeconds) : [],
     isPlayer: false,
     isSelected: true,
     faction: target.visitor.faction ?? (target.visitor.source === 'creature' ? 'CREATURE' : 'NPC')
@@ -66,99 +95,108 @@ function engage(target: MapToken, hud: PlayHud): void {
   void useGameState.getState().startBattle(hud.player, [target.visitor.token || target.visitor.sheet])
 }
 
-const BUTTON = 'flex-1 flex items-center justify-center gap-1 border border-line/60 tone-well-90 py-1 text-[10px] font-bold text-dim transition-colors cursor-pointer'
-
 function ExploreScreen({ hud }: { hud: PlayHud }) {
-  const attackTarget = useGameState((s) => s.attackTarget)
   const sessions = useSessions((s) => s.list)
+  const focusedConv = useFocusedConversation()
   const gameplaySession = findGameplaySession(sessions, hud.world, hud.saveId)
+  const narrationSessionId = gameplaySession?.id ?? focusedConv?.sessionId ?? null
+  const conversationOpen = useDialogue((s) => s.conversationOpen || Boolean(s.activeNode))
   const target = hud.target && hud.target.visitor.sheet !== hud.player ? hud.target : null
+  const playerToken = hud.player ? (hud.tokens.find((t) => t.visitor.sheet === hud.player) ?? null) : null
+  const playerName = playerToken?.visitor.name ?? hud.player ?? 'Player'
+  const playerImage = playerToken?.visitor.image ?? null
   const sheet = hud.screenSheet ?? hud.player
+  const party = partyEntriesOf(hud)
+  const targetUnit = target ? targetOf(target, hud) : null
+
   return (
     <>
       <SpeechBubbleOverlay tokens={hud.tokens} camera={hud.camera} />
-      <AgentNarrationStream sessionId={gameplaySession?.id ?? null} className="absolute left-1/2 top-12 -translate-x-1/2 z-20" />
 
-      <div className="pointer-events-none absolute left-3 top-12 z-20 flex flex-col items-start gap-1.5">
-        <UnitCardStack side="left" title="PARTY" units={partyOf(hud)} activeId={null} selectedId={target ? hud.who : null} onSelect={hud.pickWho} />
-        {hud.catalog && hud.tokens.some((t) => t.visitor.game) ? (
-          <GameMenu open={hud.screen} onOpen={hud.setScreen} />
-        ) : (
-          sheet && (
-            <div className="pointer-events-auto flex gap-1.5 mt-0.5">
-              <button
-                type="button"
-                onClick={() => openEntry('sheet', sheet)}
-                className="flex items-center gap-1.5 border border-line/60 tone-well-90 px-2.5 py-1 font-ui text-[11px] font-bold text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
-              >
-                <span className="border border-line/60 bg-line/20 px-1 text-[9px] text-secondary-ink">C</span>
-                <span>CHARACTER SHEET</span>
-              </button>
-            </div>
-          )
-        )}
-      </div>
+      {/* INDEPENDENT MOVABLE & LOCKABLE PARTY & TARGET PLATES */}
+      <MovablePartyHud
+        party={party}
+        catalog={hud.catalog}
+        onSelect={(s) => hud.setScreenSheet(s)}
+        onInspect={(s) => {
+          hud.setScreenSheet(s)
+          hud.setScreen('character')
+        }}
+      />
 
-      {target && (
-        <div className="pointer-events-none absolute right-3 top-12 z-20 flex flex-col items-end gap-1.5">
-          <UnitCardStack
-            side="right"
-            title="TARGET"
-            units={[targetOf(target, hud)]}
-            selectedId={hud.who}
-            onSelect={(id) => hud.pickWho(id)}
-            onClear={() => {
-              hud.setWho(null)
-              useDialogue.getState().closeDialogue()
-            }}
-            footer={
-              <div className="flex flex-col gap-1 font-ui">
-                <div className="flex gap-1">
-                  {target.visitor.sheet && (
-                    <button type="button" onClick={() => exploreScene.talk(target)} title="Talk with entity (T)" className={`${BUTTON} hover:border-tint-purple hover:text-tint-purple`}>
-                      <span className="text-[8.5px] text-faint">[T]</span>
-                      <span>TALK</span>
-                    </button>
-                  )}
-                  <button type="button" onClick={() => hud.nav?.smartApproach(target.at, () => undefined)} title="Approach entity (A)" className={`${BUTTON} hover:border-secondary-ink hover:text-secondary-ink`}>
-                    <span className="text-[8.5px] text-faint">[A]</span>
-                    <span>APPROACH</span>
-                  </button>
-                </div>
-                <div className="flex gap-1">
-                  {target.visitor.sheet && (
-                    <button type="button" onClick={() => openEntry('sheet', target.visitor.sheet)} title="Inspect sheet (C)" className={`${BUTTON} hover:border-accent hover:text-accent`}>
-                      <span className="text-[8.5px] text-faint">[C]</span>
-                      <span>INSPECT</span>
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => exploreScene.act(target, hud)}
-                    title="Engage in combat (F)"
-                    className="flex-1 flex items-center justify-center gap-1 border border-alert/70 bg-alert/15 py-1 text-[10px] font-bold text-alert hover:border-alert hover:bg-alert hover:text-ink transition-all cursor-pointer shadow-[0_0_8px_color-mix(in_srgb,rgb(255,77,77)_calc(25%*var(--glow)),transparent)]"
-                  >
-                    <span className="text-[8.5px] text-alert/70">[F]</span>
-                    <span>ENGAGE</span>
-                  </button>
-                </div>
-              </div>
-            }
-          />
+      <MovableTargetHud
+        target={targetUnit}
+        game={target?.visitor.game}
+        catalog={hud.catalog}
+        onClear={() => {
+          hud.setWho(null)
+          useDialogue.getState().closeDialogue()
+        }}
+        onTalk={target?.visitor.sheet ? () => exploreScene.talk(target) : undefined}
+        onApproach={target ? () => hud.nav?.smartApproach(target.at, () => undefined) : undefined}
+        onInspect={
+          target?.visitor.sheet
+            ? () => {
+                hud.setScreenSheet(target.visitor.sheet)
+                hud.setScreen('character')
+              }
+            : undefined
+        }
+        onEngage={target ? () => exploreScene.act(target, hud) : undefined}
+      />
+
+      {/* OUT-OF-THE-WAY BOTTOM-LEFT CORNER CHARACTER / INVENTORY / SPELLBOOK DOCK */}
+      {!conversationOpen && (
+        <div className="pointer-events-auto absolute bottom-12 left-3 z-25">
+          {hud.catalog && hud.tokens.some((t) => t.visitor.game) ? (
+            <GameMenu open={hud.screen} onOpen={hud.setScreen} />
+          ) : sheet ? (
+            <button
+              type="button"
+              onClick={() => {
+                hud.setScreenSheet(sheet)
+                hud.setScreen('character')
+              }}
+              title="Character Sheet [C]"
+              className="flex h-8 items-center gap-1.5 border border-line/60 tone-panel-95 px-2.5 font-ui text-[10.5px] font-bold text-ink shadow-panel hover:border-accent hover:text-accent cursor-pointer"
+            >
+              <span className="font-data text-[9px] text-accent">C</span>
+              <span>Sheet</span>
+            </button>
+          ) : null}
         </div>
+      )}
+
+      {!conversationOpen && (
+        <AgentNarrationStream
+          sessionId={narrationSessionId}
+          worldId={hud.world}
+          saveId={hud.saveId}
+          playerSheet={hud.player}
+          playerName={playerName}
+          placeKey={hud.placeKey}
+          className="absolute bottom-3 right-3 z-25"
+        />
       )}
 
       {!hud.embedded && (
         <PlayerChatOverlay
           worldId={hud.world}
           saveId={hud.saveId}
-          mapId={hud.mapId}
           playerSheet={hud.player}
-          playerName={hud.actor?.visitor.name ?? 'Player'}
+          playerName={playerName}
+          playerImage={playerImage}
           targetSheet={target?.visitor.sheet ?? null}
           targetName={target?.visitor.name ?? null}
+          targetImage={target?.visitor.image ?? null}
+          tokens={hud.tokens}
           placeKey={hud.placeKey}
           placeName={hud.placeName}
+          onInspect={(inspectedSheet) => {
+            hud.setScreenSheet(inspectedSheet)
+            hud.setScreen('character')
+          }}
+          onEngage={target ? () => exploreScene.act(target, hud) : undefined}
         />
       )}
 
@@ -166,26 +204,19 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         <ClockHud
           view={hud.time}
           controls={hud.clock}
-          party={hud.tokens
-            .filter((t) => {
-              const partySet = new Set(hud.partyIds.length ? hud.partyIds : (hud.player ? [hud.player] : []))
-              return t.visitor.source !== 'creature' && partySet.has(t.visitor.sheet) && Boolean(t.visitor.game)
-            })
-            .map((t) => ({ sheet: t.visitor.sheet, name: t.visitor.name, hitDice: t.visitor.dnd?.hitDice ?? null }))}
           offsetRight={Boolean(hud.placeKey)}
         />
       )}
 
-      <TacticalActionDeck
-        visitor={hud.actor?.visitor ?? null}
+      {/* FIXED-SIZE SQUARE CRPG ACTION BAR (PAGING + RESIZABLE SECTIONS) */}
+      <CanvasActionBar
+        barId="explore"
+        visitor={playerToken?.visitor ?? hud.actor?.visitor ?? null}
         catalog={hud.catalog}
-        aiming={hud.aim?.uid ?? null}
-        onAim={hud.setAim}
-        selectedTargetId={target ? (target.visitor.token || target.visitor.sheet) : null}
-        onAttack={(tid, att) => attackTarget(tid, att)}
+        defaultDock="bottom"
+        defaultConfig={{ rows: 2, sectionCols: [2, 8, 2], slotSize: 'standard' }}
       />
 
-      <AimHint aim={hud.aim} />
       {hud.placeCard}
       {hud.cardHand}
     </>
@@ -200,7 +231,7 @@ export const exploreScene: PlayScene = {
     const t = hud.tokens.find((x) => x.visitor.sheet === sheet)
     if (!t) return
     const speedStat = useGameState.getState().timeDef?.speedStat ?? ''
-    const speed = (speedStat ? recordStat(t.visitor.game, hud.catalog, speedStat) : null) ?? t.visitor.dnd?.speed ?? 0
+    const speed = (speedStat ? recordStat(t.visitor.game, hud.catalog, speedStat) : null) ?? 30
     if (speed > 0) hud.clock?.pass((feet / speed) * hud.roundSeconds, 'walk')
   },
   startBattle: () => battleScene

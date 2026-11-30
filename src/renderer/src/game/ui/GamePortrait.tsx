@@ -37,25 +37,7 @@ export function GamePortrait({
       <SheetPortrait image={visitor.image} usedBy={`The portrait of ${showName(visitor.name)}`} className={cn('h-10 w-10 shrink-0', active && 'border-accent')} />
       <span className="flex min-w-0 flex-1 flex-col gap-1 pr-2">
         <span className="truncate text-[13px] font-semibold text-ink">{showName(visitor.name)}</span>
-        {visitor.game && catalog ? (
-          <RecordBars record={visitor.game} catalog={catalog} compact />
-        ) : visitor.dnd?.hp ? (
-          <div className="flex items-center gap-1.5 text-[10px]">
-            <div className="h-2 flex-1 border border-line/40 tone-panel-60">
-              <div
-                className="h-full bg-alert transition-all"
-                style={{
-                  width: `${Math.min(100, Math.max(0, (visitor.dnd.hp.cur / Math.max(1, visitor.dnd.hp.max)) * 100))}%`
-                }}
-              />
-            </div>
-            <span className="font-ui text-[9px] text-dim">
-              {visitor.dnd.hp.cur}/{visitor.dnd.hp.max}
-            </span>
-          </div>
-        ) : visitor.line ? (
-          <span className="truncate font-ui text-[10px] text-dim">{visitor.line}</span>
-        ) : null}
+        {visitor.game && catalog ? <RecordBars record={visitor.game} catalog={catalog} compact /> : null}
       </span>
       {trailing}
     </div>

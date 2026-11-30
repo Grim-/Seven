@@ -151,8 +151,21 @@ import { compendium } from '../modules/dnd/compendium'
 import { gameDefs } from '../modules/game/store'
 import { awardCharacterXp, changeCreatureHealth, changeHealth as changeGameHealth, characterMisfits, giveItem, takeItem, joinCharacter, leaveCharacter, onEntityMoved, saveCharacter, triggerStoryMoment } from '../modules/game/characters'
 import { saves } from './worlds/saves'
-import { advanceWorldTime, longRest, shortRest, syncAlmanacs } from './worlds/time'
-import { endBattle, endTurn, fleeBattle, joinBattle, moveInBattle, parleyInBattle, startBattle } from './worlds/battle'
+import { advanceWorldTime, longRest, performRest, shortRest, syncAlmanacs } from './worlds/time'
+import {
+  acceptBattleDefeat,
+  claimBattleVictory,
+  endBattle,
+  endTurn,
+  fleeBattle,
+  joinBattle,
+  parleyInBattle,
+  retreatFromBattle,
+  retryBattle,
+  startBattle,
+  wakeAtRestPoint
+} from './worlds/battle'
+import { buyFromShop, buybackFromShop, openShopState, restockShop, sellToShop, setShopDiscount } from './worlds/shops'
 import { stepAiTurn } from './worlds/battleAi'
 import { useAbilityInWorld, useItemInWorld } from './worlds/battleUse'
 import './worlds/sheetTokens'
@@ -1199,6 +1212,13 @@ const handlers: Handlers = {
   'contextPrefs.set': (patch) => contextPrefs.set(patch),
   'sessions.refreshInstructions': ({ id }) => runner.refreshInstructions(id),
   'sessions.saveCache': ({ id }) => runner.saveCache(id),
+  'sessions.warmCache': ({ id, save }) => runner.warmCache(id, save === true),
+  'sessions.restoreCache': ({ id }) => runner.restoreCache(id),
+  'sessions.cacheStatus': ({ id }) => runner.cacheStatus(id),
+  'cache.overview': () => runner.cacheOverview(),
+  'cache.delete': ({ sessionId }) => runner.deleteCache(sessionId),
+  'cache.clear': () => runner.clearAllCaches(),
+  'cache.clearLive': () => runner.clearLiveCache(),
   'sessions.context': ({ id }) => ({ usage: runner.usageFor(id), instructionsChanged: runner.instructionsChanged(id) }),
   'agents.contextUsage': ({ agentId }) => runner.draftUsage(agentId),
   'sessions.prompt': ({ id, agentId }) => runner.promptView(id, agentId),
@@ -1208,7 +1228,7 @@ const handlers: Handlers = {
   'sessions.rename': ({ id, title }) => sessions.update(id, { title: title.trim() || 'Untitled' }),
   'sessions.delete': ({ id }) => {
     runner.abort(id)
-    runner.forget(id)
+    runner.forget(id, true)
     return sessions.delete(id)
   },
   'ui.respond': ({ id, value }) => requests.respond(id, value),
@@ -1246,6 +1266,7 @@ const handlers: Handlers = {
   'saves.advance': ({ id, seconds, source, sheets }) => advanceWorldTime(id, seconds, source, sheets),
   'saves.shortRest': ({ id, sheets, hitDice }) => shortRest(id, sheets, hitDice),
   'saves.longRest': ({ id, sheets }) => longRest(id, sheets),
+  'saves.rest': ({ id, ...opts }) => performRest(id, opts),
   'saves.list': ({ world }) => saves.worldSaves(world),
   'saves.all': () => saves.list(),
   'saves.get': ({ id }) => saves.get(id),
@@ -1273,16 +1294,26 @@ const handlers: Handlers = {
   'game.changeHealth': ({ sheet, delta }) => changeGameHealth(sheet, delta),
   'game.changeCreatureHealth': ({ world, uid, delta }) => changeCreatureHealth(world, uid, delta),
   'effects.run': (req) => runEffects(req),
-  'game.useAbility': ({ sheet, ability, target, world, at, distance }) => useAbilityInWorld(sheet, ability, target, world, at, distance),
+  'game.useAbility': ({ sheet, ability, target, targets, world, at, distance }) => useAbilityInWorld(sheet, ability, target, world, at, distance, targets),
   'game.useItem': ({ sheet, item, target, world, at }) => useItemInWorld(sheet, item, target, world, at),
   'battle.start': ({ world, map, initiatorId, targetIds }) => startBattle({ world, map, initiatorId, targetIds }),
   'battle.join': ({ world, entries }) => joinBattle(world, entries),
   'battle.endTurn': ({ world }) => endTurn(world),
-  'battle.move': ({ world, actorId, at }) => moveInBattle(world, actorId, at),
   'battle.parley': (req) => parleyInBattle(req),
   'battle.flee': ({ world }) => fleeBattle(world),
   'battle.end': ({ world }) => endBattle(world),
-  'battle.stepAi': ({ world }) => stepAiTurn(world),
+  'battle.claimVictory': ({ world }) => claimBattleVictory(world),
+  'battle.retry': ({ world }) => retryBattle(world),
+  'battle.wakeAtRestPoint': ({ world }) => wakeAtRestPoint(world),
+  'battle.retreat': ({ world }) => retreatFromBattle(world),
+  'battle.acceptDefeat': ({ world }) => acceptBattleDefeat(world),
+  'battle.stepAi': ({ world, allowParty }) => stepAiTurn(world, { allowParty }),
+  'shops.open': (req) => openShopState(req),
+  'shops.restock': (req) => restockShop(req),
+  'shops.setDiscount': (req) => setShopDiscount(req),
+  'shops.buy': (req) => buyFromShop(req),
+  'shops.sell': (req) => sellToShop(req),
+  'shops.buyback': (req) => buybackFromShop(req),
   'game.awardXp': ({ sheet, amount, classId, reason }) => awardCharacterXp(sheet, { amount, classId, reason }),
   'game.onMove': (req) => onEntityMoved(req),
   'game.storyTrigger': ({ sheet, tag, summary, detail, flags }) => triggerStoryMoment(sheet, { tag, summary, detail, flags }),

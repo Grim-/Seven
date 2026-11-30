@@ -15,5 +15,6 @@ import './SignalParam'
 import './ConditionsParam'
 import './ClassRewardsParam'
 import './ClutchTriggersParam'
+import './ImageParam'
 
 export { paramEditor, paramLabel, paramWide, registerParamEditor, type ParamEditor, type ParamEditorProps } from './registry'

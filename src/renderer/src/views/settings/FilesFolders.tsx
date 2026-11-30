@@ -6,6 +6,7 @@ import { Button, Input, PathRow, SaveState, Segmented, SettingCard, SettingRow, 
 import { engine, main } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 import { failed } from '../../lib/notify'
+import { noteFailure } from '../../store/problems'
 import { FolderInput } from '../../components/files/FolderInput'
 import { ToolFolders } from '../../components/tools/ToolFolders'
 import { ModelFolders } from '../ModelFolders'
@@ -142,11 +143,26 @@ function Places() {
 
 export function FilesFolders() {
   const info = useApp((s) => s.info)
+  const [cacheDir, setCacheDir] = useState<string | null>(null)
+  const [cacheSummary, setCacheSummary] = useState<string | null>(null)
+  useEffect(() => {
+    void engine('cache.overview')
+      .then((ov) => {
+        setCacheDir(ov.storageDir)
+        setCacheSummary(`${ov.count} saved`)
+      })
+      .catch(noteFailure('cache', 'Could not read context cache folder'))
+  }, [])
   return (
     <>
       <SettingCard title="Where Seven keeps things" intro="The data folder holds agents, chats, data, memory and settings (back it up to keep everything). Tool modules and skills load from their own folders, which can live anywhere.">
         <PathRow label="Data" path={info?.dataDir ?? '…'}>
           <Button size="sm" variant="ghost" icon={<FolderOpen />} disabled={!info} onClick={() => info && void main('folder.open', { path: info.dataDir }).catch(failed('Could not open'))}>
+            Open
+          </Button>
+        </PathRow>
+        <PathRow label="Context caches" path={cacheDir ?? '…'} tags={cacheSummary ? [cacheSummary] : undefined}>
+          <Button size="sm" variant="ghost" icon={<FolderOpen />} disabled={!cacheDir} onClick={() => cacheDir && void main('folder.open', { path: cacheDir }).catch(failed('Could not open'))}>
             Open
           </Button>
         </PathRow>

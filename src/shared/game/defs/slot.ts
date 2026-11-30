@@ -23,6 +23,12 @@ registerDefType({
   starter: STARTER,
   line: (def) => (def.values.countStat ? `as many as ${String(def.values.countStat)}` : 'one'),
   addTo: (data, def) => {
-    data.slots.push({ id: def.id, label: def.name, icon: String(def.values.icon), countStat: def.values.countStat ? String(def.values.countStat) : null })
+    data.slots.push({
+      id: def.id,
+      label: def.name,
+      description: def.notes || undefined,
+      icon: String(def.values.icon),
+      countStat: def.values.countStat ? String(def.values.countStat) : null
+    })
   }
 })

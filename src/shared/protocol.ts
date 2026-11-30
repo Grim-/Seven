@@ -71,6 +71,9 @@ import type {
   WidgetInfo,
   SystemStats,
   ContextPrefs,
+  CacheOverview,
+  CachePhase,
+  SessionCacheStatus,
   AgentDraft,
   PanelItem,
   Backdrop,
@@ -283,7 +286,14 @@ export interface EngineRequests {
   'styles.save': Req<{ id: string | null; name: string; instruction: string; voices: { label: string; line: string }[]; constraints?: string }, ReasoningStyle>
   'styles.delete': Req<{ id: string }, boolean>
   'sessions.refreshInstructions': Req<{ id: string }, boolean>
-  'sessions.saveCache': Req<{ id: string }, boolean>
+  'sessions.saveCache': Req<{ id: string }, { ok: boolean; tokens: number | null; sizeBytes: number; filePath: string | null }>
+  'sessions.warmCache': Req<{ id: string; save?: boolean }, { ok: boolean; cachedTokens: number; evaluatedTokens: number; saved: boolean; sizeBytes: number | null }>
+  'sessions.restoreCache': Req<{ id: string }, { ok: boolean; match: string; tokens: number | null }>
+  'sessions.cacheStatus': Req<{ id: string }, SessionCacheStatus>
+  'cache.overview': Req<void, CacheOverview>
+  'cache.delete': Req<{ sessionId: string }, boolean>
+  'cache.clear': Req<void, { removed: number }>
+  'cache.clearLive': Req<void, boolean>
   'sessions.context': Req<{ id: string }, { usage: ContextUsage | null; instructionsChanged: boolean }>
   'agents.contextUsage': Req<{ agentId: string }, ContextUsage | null>
   'sessions.prompt': Req<{ id: string | null; agentId: string }, PromptView>
@@ -531,6 +541,30 @@ export interface EngineRequests {
   'saves.advance': Req<{ id: string; seconds: number; source: string; sheets: string[] }, GameSave>
   'saves.shortRest': Req<{ id: string; sheets: string[]; hitDice: Record<string, number> }, GameSave>
   'saves.longRest': Req<{ id: string; sheets: string[] }, GameSave>
+  'saves.rest': Req<{
+    id: string
+    kind: 'short' | 'long'
+    sheets?: string[]
+    hitDice?: Record<string, number>
+    safe?: boolean
+    setRespawn?: boolean
+    label?: string
+    map?: string
+    placeKey?: string | null
+    at?: Point
+    costGold?: number
+    wellRestedBuff?: string
+    ambushChance?: number
+    ambushModifier?: number
+  }, {
+    save: GameSave
+    ambushed: boolean
+    ambushEventId: string | null
+    ambushEventTitle: string | null
+    wellRestedApplied: boolean
+    respawnSet: boolean
+    message: string
+  }>
   'saves.list': Req<{ world: string }, WorldSaves>
   'saves.all': Req<void, SaveMeta[]>
   'saves.get': Req<{ id: string }, GameSave>
@@ -559,16 +593,90 @@ export interface EngineRequests {
   'game.changeHealth': Req<{ sheet: string; delta: number }, { from: number; to: number }>
   'game.changeCreatureHealth': Req<{ world: string; uid: string; delta: number }, { from: number; to: number }>
   'effects.run': Req<EffectRun, EffectOutcome>
-  'game.useAbility': Req<{ sheet: string; ability: string; target: EffectTargetRef | null; world: string | null; at: { x: number; y: number } | null; distance: number }, string>
+  'game.useAbility': Req<{ sheet: string; ability: string; target: EffectTargetRef | null; targets?: EffectTargetRef[]; world: string | null; at: { x: number; y: number } | null; distance: number }, string>
   'game.useItem': Req<{ sheet: string; item: string; target: EffectTargetRef | null; world: string | null; at: { x: number; y: number } | null }, string>
   'battle.start': Req<{ world: string; map: string; initiatorId: string; targetIds: string[] }, GameSave>
   'battle.join': Req<{ world: string; entries: { id: string; kind: 'sheet' | 'creature'; side?: BattleSide }[] }, GameSave>
   'battle.endTurn': Req<{ world: string }, GameSave>
-  'battle.move': Req<{ world: string; actorId: string; at: Point }, GameSave>
   'battle.parley': Req<{ world: string; targetId: string; mode: 'truce' | 'recruit'; checkId?: string }, GameSave>
   'battle.flee': Req<{ world: string }, GameSave>
   'battle.end': Req<{ world: string }, GameSave>
-  'battle.stepAi': Req<{ world: string }, GameSave>
+  'battle.claimVictory': Req<{ world: string }, GameSave>
+  'battle.retry': Req<{ world: string }, GameSave>
+  'battle.wakeAtRestPoint': Req<{ world: string }, GameSave>
+  'battle.retreat': Req<{ world: string }, GameSave>
+  'battle.acceptDefeat': Req<{ world: string }, { save: GameSave; defeatSummary: string }>
+  'battle.stepAi': Req<{ world: string; allowParty?: boolean }, GameSave>
+  'shops.open': Req<{ world: string; shopKey: string; tableId?: string; staticStock?: string[]; restockIntervalSeconds?: number }, {
+    shopKey: string
+    tableId: string
+    stock: { itemId: string; qty: number }[]
+    buyback: { uid: string; itemId: string; label: string; price: number; qty: number }[]
+    restockedAt: number
+    restockIntervalSeconds: number
+    discountBonus: number
+    haggledAt: number | null
+  }>
+  'shops.restock': Req<{ world: string; shopKey: string; tableId?: string; staticStock?: string[] }, {
+    shopKey: string
+    tableId: string
+    stock: { itemId: string; qty: number }[]
+    buyback: { uid: string; itemId: string; label: string; price: number; qty: number }[]
+    restockedAt: number
+    restockIntervalSeconds: number
+    discountBonus: number
+    haggledAt: number | null
+  }>
+  'shops.setDiscount': Req<{ world: string; shopKey: string; discountBonus: number; markHaggled?: boolean }, {
+    shopKey: string
+    tableId: string
+    stock: { itemId: string; qty: number }[]
+    buyback: { uid: string; itemId: string; label: string; price: number; qty: number }[]
+    restockedAt: number
+    restockIntervalSeconds: number
+    discountBonus: number
+    haggledAt: number | null
+  }>
+  'shops.buy': Req<{ world: string; shopKey: string; sheet: string; itemId: string; qty?: number; buyRate: number }, {
+    shop: {
+      shopKey: string
+      tableId: string
+      stock: { itemId: string; qty: number }[]
+      buyback: { uid: string; itemId: string; label: string; price: number; qty: number }[]
+      restockedAt: number
+      restockIntervalSeconds: number
+      discountBonus: number
+      haggledAt: number | null
+    }
+    bought: number
+    totalCost: number
+  }>
+  'shops.sell': Req<{ world: string; shopKey: string; sheet: string; itemUid: string; qty?: number; sellRate: number }, {
+    shop: {
+      shopKey: string
+      tableId: string
+      stock: { itemId: string; qty: number }[]
+      buyback: { uid: string; itemId: string; label: string; price: number; qty: number }[]
+      restockedAt: number
+      restockIntervalSeconds: number
+      discountBonus: number
+      haggledAt: number | null
+    }
+    sold: number
+    earned: number
+  }>
+  'shops.buyback': Req<{ world: string; shopKey: string; sheet: string; buybackUid: string }, {
+    shop: {
+      shopKey: string
+      tableId: string
+      stock: { itemId: string; qty: number }[]
+      buyback: { uid: string; itemId: string; label: string; price: number; qty: number }[]
+      restockedAt: number
+      restockIntervalSeconds: number
+      discountBonus: number
+      haggledAt: number | null
+    }
+  }>
   'game.awardXp': Req<{ sheet: string; amount: number; classId?: string; reason?: string }, { gained: number; level: number; xp: number; classUpdated: number }>
   'game.onMove': Req<{ sheet?: string; world?: string; token?: string; distance?: number }, { triggered: string[] }>
   'game.storyTrigger': Req<{ sheet: string; tag?: string; summary: string; detail?: string; flags?: Record<string, unknown> }, { logged: number }>
@@ -918,7 +1026,8 @@ export interface Events {
   'message.element': { sessionId: string; messageId: string; element: ChatElement }
   'view.events': { sessionId: string; world: string | null; title: string; events: ViewEvent[] }
   'turn.phase': { sessionId: string; messageId: string; phase: TurnPhase }
-  'cache.state': { sessionId: string; state: 'building' | 'saving' | 'restoring' | 'idle' }
+  'cache.state': { sessionId: string; state: CachePhase }
+  'cache.changed': { sessionId: string | null }
   'tool.draft': { sessionId: string; messageId: string; callIndex: number; name: string; chunk: string; done: boolean }
   'tool.output': { sessionId: string; messageId: string; partId: string; chunk: string }
   'ui.notify': { sessionId: string; title: string; message: string }

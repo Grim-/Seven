@@ -8,5 +8,6 @@ export const paths = {
   models: path.join(dataRoot, 'models.json'),
   agents: path.join(dataRoot, 'agents'),
   sessions: path.join(dataRoot, 'sessions'),
+  caches: path.join(dataRoot, 'caches'),
   data: path.join(dataRoot, 'data')
 }

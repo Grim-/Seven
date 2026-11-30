@@ -31,7 +31,7 @@ export interface ActionDragPayload {
 export function setCompactDragGhost(
   e: React.DragEvent | DragEvent,
   label: string,
-  accentColor: string = '#66fcf1'
+  accentColor: string = 'var(--color-accent)'
 ): void {
   const ghost = document.createElement('div')
   const initials = label
@@ -82,7 +82,9 @@ function saveAllSlots(data: Record<string, (ActionSlotDef | null)[]>): void {
   window.dispatchEvent(new CustomEvent(EVENT_NAME))
 }
 
-export const DEFAULT_TOTAL_SLOTS = 48
+export const ACTION_BAR_PAGES = 4
+export const PAGE_SLOT_STRIDE = 48
+export const DEFAULT_TOTAL_SLOTS = ACTION_BAR_PAGES * PAGE_SLOT_STRIDE
 
 export function getActionSlots(
   sheet: string,
@@ -132,6 +134,22 @@ export function clearActionSlot(
   const current = getActionSlots(sheet, undefined, totalSlots)
   current[index] = null
   all[sheet] = current
+  saveAllSlots(all)
+}
+
+export function clearAllActionSlots(sheet: string, totalSlots = DEFAULT_TOTAL_SLOTS): void {
+  const all = loadAllSlots()
+  all[sheet] = Array.from({ length: totalSlots }, () => null)
+  saveAllSlots(all)
+}
+
+export function fillActionSlots(
+  sheet: string,
+  defs: ActionSlotDef[],
+  totalSlots = DEFAULT_TOTAL_SLOTS
+): void {
+  const all = loadAllSlots()
+  all[sheet] = Array.from({ length: totalSlots }, (_, i) => defs[i] ?? null)
   saveAllSlots(all)
 }
 

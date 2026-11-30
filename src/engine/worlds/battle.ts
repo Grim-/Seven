@@ -1,34 +1,44 @@
-import { Health, Stats } from '@shared/game/components'
-import { GameEntity, type Catalog, type EntityLookup, type TimeDef } from '@shared/game/core'
+import { Health, Inventory, Progression, Stats } from '@shared/game/components'
+import { GameEntity, type Catalog, type EntityLookup, type EntityRecord, type TimeDef } from '@shared/game/core'
 import type { FactionStance, StoredFaction } from '@shared/game/factions'
-import { buildNavGrid, findPath, pointsDistanceFeet } from '@shared/game/nav'
+import { pointsDistanceFeet } from '@shared/game/nav'
 import { contest, rollCheck, rollLine } from '@shared/game/rules'
 import type { GameSave } from '@shared/game/save'
+import { ITEM_TEMPLATES } from '@shared/game/templateKinds'
 import {
+  type BattleActionImpact,
   type BattleLogEntry,
   type BattleLogType,
+  type BattleLootDrop,
   type BattleParticipant,
   type BattleRecord,
-  type BattleSide
+  type BattleSide,
+  type BattleSnapshot,
+  type BattleVictorySummary
 } from '@shared/game/state/battle'
-import type { CreatureDisposition, CreatureSpawner } from '@shared/maps'
+import { mapArea, type CreatureDisposition, type CreatureSpawner, type MapLayer, type Standing } from '@shared/maps'
 import { smallestAt, type Point } from '@shared/shapes'
 import { rollDie } from '@shared/storyRolls'
+import { ASSET_IDS_IN } from '@shared/ids'
+import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { actorLink, npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import {
+  awardCharacterXp,
   dropLostConcentration,
   gameCatalog,
   sheetTarget,
   type AbilityTarget
 } from '../../modules/game/characters'
 import { factions } from '../factions/store'
-import { findSheet, getSheet } from '../library/sheets'
+import { findSheet, getSheet, setGame } from '../library/sheets'
+import { lootTablesStore } from '../lootTables/store'
 import { maps } from '../maps/store'
 import { ToolError } from '../tools/types'
 import { noteFailure } from '../util/report'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
+import { evaluateWorldSimulation } from './simulation'
 import { worlds } from './store'
 import { advanceWorldTime, clockOf } from './time'
 import {
@@ -55,13 +65,72 @@ export interface BattleWorldContext {
   allEntities(): GameEntity[]
   setBattle(next: BattleRecord | null): void
   moveStand(map: string, actorId: string, at: Point): void
-  addLog(actorId: string, actorName: string, type: BattleLogType, text: string): void
+  addLog(
+    actorId: string,
+    actorName: string,
+    type: BattleLogType,
+    text: string,
+    extra?: { abilityName?: string; impacts?: BattleActionImpact[] }
+  ): void
 }
 
 const BATTLE_LOG_LIMIT = 60
 
-function logEntry(round: number, actorId: string, actorName: string, type: BattleLogType, text: string): BattleLogEntry {
-  return { id: crypto.randomUUID(), round, actorId, actorName, type, text, timestamp: Date.now() }
+function logEntry(
+  round: number,
+  actorId: string,
+  actorName: string,
+  type: BattleLogType,
+  text: string,
+  extra?: { abilityName?: string; impacts?: BattleActionImpact[] }
+): BattleLogEntry {
+  return {
+    id: crypto.randomUUID(),
+    round,
+    actorId,
+    actorName,
+    type,
+    text,
+    timestamp: Date.now(),
+    ...(extra?.abilityName ? { abilityName: extra.abilityName } : {}),
+    ...(extra?.impacts?.length ? { impacts: extra.impacts } : {})
+  }
+}
+
+function firstMapImage(layers: readonly MapLayer[]): string | null {
+  for (const layer of layers) {
+    if (!layer.visible) continue
+    if (layer.kind === 'image' && layer.image) return layer.image
+    if (layer.kind === 'group') {
+      const nested = firstMapImage(layer.layers)
+      if (nested) return nested
+    }
+  }
+  return null
+}
+
+function placeBackdropOf(worldId: string, placeKey: string | null, layers: readonly MapLayer[]): { placeName: string | null; backdropImage: string | null } {
+  let placeName: string | null = null
+  let placeImg: string | null = null
+  if (placeKey) {
+    const placeEntity = worlds.entities(worldId, PLACE_TYPE_KEY)[placeKey]
+    if (placeEntity) {
+      const rawName = placeEntity.name ?? placeEntity.Name
+      placeName = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : placeKey
+      const rawImg = placeEntity.Backdrop ?? placeEntity.image ?? placeEntity.Image ?? placeEntity.Picture ?? placeEntity.picture
+      placeImg = typeof rawImg === 'string' && rawImg.trim() ? rawImg.trim() : null
+      if (!placeImg && typeof placeEntity.Files === 'string') {
+        const match = placeEntity.Files.match(ASSET_IDS_IN)
+        if (match?.[0]) placeImg = match[0]
+      }
+    } else {
+      placeName = placeKey
+    }
+  }
+  return {
+    placeName,
+    backdropImage: placeImg ?? firstMapImage(layers)
+  }
 }
 
 function appendBattleLog(logs: BattleLogEntry[], entry: BattleLogEntry): BattleLogEntry[] {
@@ -106,6 +175,57 @@ function resolveSideFor(
     if (stance === 'allied') return 'ally'
   }
   return disposition === 'hostile' ? 'hostile' : null
+}
+
+function computeVictorySummary(
+  worldId: string,
+  battle: BattleRecord,
+  entitiesById: Map<string, GameEntity>,
+  cat: Catalog
+): BattleVictorySummary {
+  let xpAwarded = 0
+  let goldAwarded = 0
+  const itemCounts = new Map<string, BattleLootDrop>()
+  const defeatedNames: string[] = []
+
+  for (const p of battle.queue) {
+    if (p.side !== 'hostile') continue
+    const ent = entitiesById.get(p.id)
+    if (!ent) continue
+    if (!ent.comp(Health)?.isDead) continue
+    defeatedNames.push(ent.name)
+
+    const lvl = ent.comp(Progression)?.level ?? 1
+    const maxHp = Math.max(1, ent.comp(Health)?.max() ?? 10)
+    xpAwarded += Math.max(25, Math.round(lvl * 35 + maxHp * 2))
+
+    const bag = ent.comp(Inventory)
+    if (bag && bag.gold > 0) goldAwarded += Math.floor(bag.gold)
+
+    const npcRef = splitNpcRef(p.id)
+    const lootTableId = npcRef ? npcs.find(npcRef.id, worldId, 'play')?.lootTableId : null
+    if (lootTableId) {
+      try {
+        const drop = lootTablesStore.roll(lootTableId)
+        goldAwarded += Math.max(0, Math.floor(drop.gold))
+        for (const it of drop.items) {
+          const tpl = cat.template(ITEM_TEMPLATES, it.itemId)
+          const label = String(tpl?.label || it.itemId)
+          const prev = itemCounts.get(it.itemId)
+          itemCounts.set(it.itemId, { id: it.itemId, label, count: (prev?.count ?? 0) + it.quantity })
+        }
+      } catch (err) {
+        noteFailure(err, 'game', `Could not roll loot table ${lootTableId}`)
+      }
+    }
+  }
+
+  return {
+    xpAwarded,
+    goldAwarded,
+    items: [...itemCounts.values()],
+    defeatedNames
+  }
 }
 
 /**
@@ -181,11 +301,11 @@ export function withBattleWorld<T>(
       moveStand: (map, actorId, at) => {
         pendingMoves.set(actorId, { map, at })
       },
-      addLog: (actorId, actorName, type, text) => {
+      addLog: (actorId, actorName, type, text, extra) => {
         if (!currentBattle) return
         currentBattle = {
           ...currentBattle,
-          logs: appendBattleLog(currentBattle.logs, logEntry(currentBattle.round, actorId, actorName, type, text))
+          logs: appendBattleLog(currentBattle.logs, logEntry(currentBattle.round, actorId, actorName, type, text, extra))
         }
       }
     }
@@ -223,9 +343,11 @@ export function withBattleWorld<T>(
       const livingParty = currentBattle.queue.filter((p) => (p.side === 'party' || p.side === 'ally') && !entitiesById.get(p.id)?.comp(Health)?.isDead)
       const livingHostiles = currentBattle.queue.filter((p) => p.side === 'hostile' && !entitiesById.get(p.id)?.comp(Health)?.isDead)
       if (livingHostiles.length === 0) {
+        const victorySummary = computeVictorySummary(worldId, currentBattle, entitiesById, cat)
         currentBattle = {
           ...currentBattle,
           status: 'victory',
+          victorySummary,
           logs: appendBattleLog(currentBattle.logs, logEntry(currentBattle.round, 'system', 'Combat', 'info', 'All hostile combatants defeated — Victory!'))
         }
         for (const e of all) e.emit('OnBattleEnd', { status: 'victory' })
@@ -257,14 +379,6 @@ function rollInitiativeValue(entity: GameEntity, cat: Catalog, timeDef: TimeDef)
   return rollCheck(entity, checkDef, rollDie).total
 }
 
-function speedOf(entity: GameEntity | null, cat: Catalog, timeDef: TimeDef): number {
-  const statId = timeDef.speedStat
-  if (!statId) return 0
-  const fromEntity = entity?.comp(Stats)?.value(statId)
-  if (typeof fromEntity === 'number' && Number.isFinite(fromEntity) && fromEntity > 0) return fromEntity
-  return Math.max(0, cat.stat(statId)?.default ?? 0)
-}
-
 function spawnerRadiusFor(spawners: CreatureSpawner[] | undefined, save: GameSave, creatureId: string): number {
   const rec = save.records['spawners']
   if (!rec || !spawners?.length) return 0
@@ -288,9 +402,13 @@ export function startBattle(opts: {
   targetIds: string[]
   initialActionSpent?: CombatCost
 }): GameSave {
-  const save = saveInPlay(opts.world, true)
+  let save = saveInPlay(opts.world, true)
   if (!save) throw new ToolError('This world has no save in play.')
   if (save.battle?.status === 'active') return save
+  // Automatically clear any stale completed battle (defeat/victory/fled) so walking into combat never re-opens a dead state
+  if (save.battle) {
+    save = endBattle(opts.world)
+  }
 
   const mapData = maps.get(opts.map)
   if (!mapData) throw new ToolError(`Map "${opts.map}" not found.`)
@@ -306,6 +424,17 @@ export function startBattle(opts: {
     partySheets.unshift(opts.initiatorId)
   }
   const partyFactions = partySheets.map((id) => getSheet(id).faction ?? '').filter(Boolean)
+
+  // Guard: do not enter combat when every party member with a Game record is downed
+  const livingPartyCount = partySheets.filter((sheetId) => {
+    const s = getSheet(sheetId)
+    if (!s.game) return true
+    const hp = GameEntity.fromRecord(s.game, cat).comp(Health)
+    return !hp || (!hp.isDead && hp.get() > 0)
+  }).length
+  if (livingPartyCount === 0) {
+    throw new ToolError('Your party is downed — recover at a rest point or heal before entering combat.')
+  }
 
   const anchorId = opts.targetIds[0] ?? opts.initiatorId
   const anchorAt = standMap[anchorId]?.at ?? standMap[opts.initiatorId]?.at ?? { x: 0, y: 0 }
@@ -350,9 +479,13 @@ export function startBattle(opts: {
     opts.world,
     (ctx) => {
       const rolled: BattleParticipant[] = []
+      const snapshotRecords: Record<string, EntityRecord> = {}
+      const snapshotStand: Record<string, Standing> = {}
       for (const [id, meta] of candidateMeta) {
         const entity = ctx.entity(id)
         if (!entity || entity.comp(Health)?.isDead) continue
+        snapshotRecords[id] = entity.toRecord()
+        if (standMap[id]) snapshotStand[id] = { ...standMap[id], at: { ...standMap[id].at } }
         rolled.push({
           id,
           kind: meta.kind,
@@ -375,14 +508,25 @@ export function startBattle(opts: {
       }
       const first = rolled[0]
       const firstEntity = ctx.entity(first.id)
-      const moveMax = speedOf(firstEntity, ctx.catalog, ctx.timeDef)
+      const backdrop = placeBackdropOf(opts.world, anchorPlace, mapData.layers)
 
       const openingSpentAction = opts.initialActionSpent === 'action' && first.id === opts.initiatorId
       const openingSpentBonus = opts.initialActionSpent === 'bonus' && first.id === opts.initiatorId
 
+      const snapshot: BattleSnapshot = {
+        takenAt: Date.now(),
+        clockTime: save.clock.time,
+        map: opts.map,
+        records: snapshotRecords,
+        stand: snapshotStand
+      }
+
       const battle: BattleRecord = {
         id: crypto.randomUUID(),
         map: opts.map,
+        ...(anchorPlace ? { placeKey: anchorPlace } : {}),
+        ...(backdrop.placeName ? { placeName: backdrop.placeName } : {}),
+        ...(backdrop.backdropImage ? { backdropImage: backdrop.backdropImage } : {}),
         round: 1,
         activeIndex: 0,
         status: 'active',
@@ -390,9 +534,7 @@ export function startBattle(opts: {
         economy: {
           actionUsed: openingSpentAction,
           bonusActionUsed: openingSpentBonus,
-          reactionUsedBy: {},
-          movementRemaining: moveMax,
-          movementMax: moveMax
+          reactionUsedBy: {}
         },
         logs: [
           logEntry(
@@ -402,7 +544,8 @@ export function startBattle(opts: {
             'info',
             `Battle started! Turn order: ${rolled.map((p) => `${ctx.entity(p.id)?.name ?? p.id} (${p.initiative})`).join(', ')}.`
           )
-        ]
+        ],
+        snapshot
       }
       ctx.setBattle(battle)
 
@@ -489,7 +632,6 @@ export function advanceTurnInContext(ctx: BattleWorldContext): void {
   const nextRound = wrapped ? battle.round + 1 : battle.round
   const nextActor = battle.queue[nextIndex]
   const nextEntity = ctx.entity(nextActor.id)
-  const moveMax = speedOf(nextEntity, ctx.catalog, ctx.timeDef)
 
   if (wrapped && ctx.timeDef.roundSeconds > 0) {
     // Tick battle buffs cleanly for all mounted entities in combat
@@ -514,9 +656,7 @@ export function advanceTurnInContext(ctx: BattleWorldContext): void {
     economy: {
       actionUsed: false,
       bonusActionUsed: false,
-      reactionUsedBy: nextReactions,
-      movementRemaining: moveMax,
-      movementMax: moveMax
+      reactionUsedBy: nextReactions
     },
     logs: appendBattleLog(
       battle.logs,
@@ -536,46 +676,6 @@ export function endTurn(worldId: string): GameSave {
     assertTurnActor(battle, active.id, true)
     advanceTurnInContext(ctx)
   })
-  return saveInPlay(worldId, false)!
-}
-
-/** Moves the active turn actor along a valid NavGrid path, spending exact movement feet and running OnMove triggers. */
-export function moveInBattle(worldId: string, actorId: string, destination: Point): GameSave {
-  withBattleWorld(worldId, (ctx) => {
-    const battle = ctx.battle
-    if (!battle || battle.status !== 'active') throw new ToolError('No active battle.')
-    assertTurnActor(battle, actorId, true)
-
-    const mapData = maps.get(battle.map)
-    if (!mapData) throw new ToolError('Battle map not found.')
-    const startAt = ctx.save.stand[battle.map]?.[actorId]?.at
-    if (!startAt) throw new ToolError('Combatant has no position on the map.')
-
-    const grid = buildNavGrid(mapData, ctx.save.thingFlags)
-    const path = findPath(grid, startAt, destination)
-    if (!path || path.length < 2) throw new ToolError('No reachable path to that tile.')
-
-    const feet = (path.length - 1) * ctx.timeDef.tileFeet
-    if (feet > battle.economy.movementRemaining) {
-      throw new ToolError(`Destination needs ${feet} ft (${battle.economy.movementRemaining} ft remaining).`)
-    }
-
-    const arrivedAt = path[path.length - 1]
-    ctx.moveStand(battle.map, actorId, arrivedAt)
-    const nextBattle: BattleRecord = {
-      ...battle,
-      economy: {
-        ...battle.economy,
-        movementRemaining: Math.max(0, battle.economy.movementRemaining - feet)
-      }
-    }
-    ctx.setBattle(nextBattle)
-    const actor = ctx.entity(actorId)
-    const actorName = actor?.name ?? actorId
-    ctx.addLog(actorId, actorName, 'move', `${actorName} moved ${feet} ft.`)
-    actor?.emit('OnMove', { distance: feet })
-  })
-
   return saveInPlay(worldId, false)!
 }
 
@@ -634,7 +734,74 @@ export function parleyInBattle(opts: {
   return saveInPlay(opts.world, false)!
 }
 
-/** Flees active battle on a party turn. */
+function displacePartyFromHostiles(save: GameSave, battle: BattleRecord): Record<string, Record<string, Standing>> {
+  const mapStand = { ...(save.stand[battle.map] ?? {}) }
+  const hostiles = battle.queue
+    .filter((p) => p.side === 'hostile')
+    .map((p) => mapStand[p.id]?.at)
+    .filter((pt): pt is Point => Boolean(pt))
+  if (!hostiles.length) return save.stand
+
+  const cx = hostiles.reduce((s, p) => s + p.x, 0) / hostiles.length
+  const cy = hostiles.reduce((s, p) => s + p.y, 0) / hostiles.length
+  const mapData = maps.get(battle.map)
+  const bounds = mapData ? mapArea(mapData) : { w: 2000, h: 2000 }
+  const maxX = Math.max(64, bounds.w - (mapData?.tile.w ?? 32))
+  const maxY = Math.max(64, bounds.h - (mapData?.tile.h ?? 32))
+
+  for (const p of battle.queue) {
+    if (p.side !== 'party') continue
+    const st = mapStand[p.id]
+    if (!st) continue
+    const dx = st.at.x - cx
+    const dy = st.at.y - cy
+    const dist = Math.hypot(dx, dy)
+    const nx = dist > 1 ? dx / dist : 1
+    const ny = dist > 1 ? dy / dist : 0
+    const safeX = Math.max(16, Math.min(maxX, Math.round(cx + nx * 192)))
+    const safeY = Math.max(16, Math.min(maxY, Math.round(cy + ny * 192)))
+    mapStand[p.id] = { ...st, at: { x: safeX, y: safeY } }
+  }
+  return { ...save.stand, [battle.map]: mapStand }
+}
+
+function revivePartyMembers(
+  worldId: string,
+  partyIds: string[],
+  cat: Catalog,
+  fractionFn: (ent: GameEntity) => number
+): void {
+  for (const id of partyIds) {
+    const resolved = findSheet(id, worldId) ?? id
+    const s = getSheet(resolved)
+    if (!s.game) continue
+    const ent = GameEntity.fromRecord(s.game, cat)
+    ent.start()
+    try {
+      const hp = ent.comp(Health)
+      if (!hp) continue
+      const frac = Math.max(0.01, Math.min(1, fractionFn(ent)))
+      const targetHp = Math.max(1, Math.round(hp.max() * frac))
+      if (hp.isDead || hp.get() <= 0) {
+        hp.revive(frac)
+        if (hp.get() < targetHp) hp.set(targetHp)
+      } else if (hp.get() < targetHp) {
+        hp.set(targetHp)
+      }
+      setGame(s.id, ent.toRecord())
+    } finally {
+      ent.stop()
+    }
+  }
+}
+
+function recoveryRateOf(ent: GameEntity): number {
+  const raw = ent.comp(Stats)?.value('recovery_rate')
+  if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.max(0.05, Math.min(1, raw))
+  return 0.5
+}
+
+/** Flees active battle on a party turn, displacing the party clear of aggro and granting combatGrace. */
 export function fleeBattle(worldId: string): GameSave {
   withBattleWorld(worldId, (ctx) => {
     const battle = ctx.battle
@@ -646,7 +813,243 @@ export function fleeBattle(worldId: string): GameSave {
     ctx.setBattle({ ...ctx.battle!, status: 'fled' })
     for (const e of ctx.allEntities()) e.emit('OnBattleEnd', { status: 'fled' })
   })
+  const latest = saveInPlay(worldId, true)
+  if (latest?.battle) {
+    const displaced = displacePartyFromHostiles(latest, latest.battle)
+    saves.write({
+      ...latest,
+      stand: displaced,
+      combatGrace: { until: latest.clock.time + 180, map: latest.battle.map }
+    })
+  }
   return saveInPlay(worldId, false)!
+}
+
+/** Claims victory XP, gold, and loot drops, removes defeated non-party tokens, clears battle, and runs simulation cascade. */
+export function claimBattleVictory(worldId: string): GameSave {
+  const save = saveInPlay(worldId, true)
+  if (!save) throw new ToolError('This world has no save in play.')
+  const battle = save.battle
+  if (!battle) return save
+  const cat = gameCatalog()
+
+  const summary = battle.victorySummary
+  const partyIds = battle.queue.filter((p) => p.side === 'party').map((p) => p.id)
+
+  if (summary && partyIds.length) {
+    if (summary.xpAwarded > 0) {
+      const share = Math.max(1, Math.round(summary.xpAwarded / partyIds.length))
+      for (const sheetId of partyIds) {
+        try {
+          awardCharacterXp(sheetId, { amount: share, reason: 'Battle victory' })
+        } catch (err) {
+          noteFailure(err, 'game', `Could not award victory XP to ${sheetId}`)
+        }
+      }
+    }
+
+    const leaderId = partyIds[0]
+    const leaderSheet = findSheet(leaderId, worldId) ? getSheet(findSheet(leaderId, worldId)!) : null
+    if (leaderSheet?.game && (summary.goldAwarded > 0 || summary.items.length > 0)) {
+      const ent = GameEntity.fromRecord(leaderSheet.game, cat)
+      const bag = ent.comp(Inventory)
+      if (bag) {
+        if (summary.goldAwarded > 0) bag.changeGold(summary.goldAwarded)
+        for (const drop of summary.items) {
+          const tpl = cat.template(ITEM_TEMPLATES, drop.id)
+          if (tpl) bag.give(tpl, drop.count)
+        }
+        setGame(leaderSheet.id, ent.toRecord())
+      }
+    }
+  }
+
+  const ended = endBattle(worldId)
+  evaluateWorldSimulation(worldId, 'battle_victory', { mapId: battle.map })
+  return saveInPlay(worldId, false) ?? ended
+}
+
+/** Restores the pre-battle snapshot (HP, resources, buffs, positions, clock) and restarts Round 1 fresh. */
+export function retryBattle(worldId: string): GameSave {
+  const save = saveInPlay(worldId, true)
+  if (!save?.battle) throw new ToolError('No battle to retry.')
+  const battle = save.battle
+  const snap = battle.snapshot
+  const cat = gameCatalog()
+
+  if (snap) {
+    for (const [actorId, record] of Object.entries(snap.records)) {
+      const resolved = findSheet(actorId, worldId) ?? actorId
+      try {
+        setGame(resolved, record)
+      } catch (err) {
+        noteFailure(err, 'game', `Could not restore pre-battle snapshot for ${actorId}`)
+      }
+    }
+    const latest = saveInPlay(worldId, true) ?? save
+    const restoredStand = {
+      ...latest.stand,
+      [snap.map]: { ...(latest.stand[snap.map] ?? {}), ...snap.stand }
+    }
+    saves.write({
+      ...latest,
+      clock: { time: snap.clockTime },
+      stand: restoredStand,
+      battle: null
+    })
+  } else {
+    // Fallback if no snapshot exists: revive party & clear battle
+    const partyIds = battle.queue.filter((p) => p.side === 'party').map((p) => p.id)
+    revivePartyMembers(worldId, partyIds, cat, () => 1)
+    saves.write({ ...save, battle: null })
+  }
+
+  const partyIds = battle.queue.filter((p) => p.side === 'party').map((p) => p.id)
+  const hostileIds = battle.queue.filter((p) => p.side === 'hostile').map((p) => p.id)
+  const initiatorId = partyIds[0] ?? battle.queue[0]?.id
+  if (!initiatorId || !hostileIds.length) return saveInPlay(worldId, false)!
+
+  return startBattle({
+    world: worldId,
+    map: battle.map,
+    initiatorId,
+    targetIds: hostileIds
+  })
+}
+
+/**
+ * Defeat Option 1: Revives fallen party members at partial HP governed by `recovery_rate`,
+ * moves them to `save.respawn` (last rest point), leaves undefeated enemies intact,
+ * sets combatGrace, advances recovery time, clears battle, and returns to Explore.
+ */
+export function wakeAtRestPoint(worldId: string): GameSave {
+  const save = saveInPlay(worldId, true)
+  if (!save?.battle) throw new ToolError('No battle to resolve.')
+  const battle = save.battle
+  const cat = gameCatalog()
+  const timeDef = clockOf(save)
+
+  const partyIds = save.party?.length
+    ? save.party
+    : battle.queue.filter((p) => p.side === 'party').map((p) => p.id)
+
+  revivePartyMembers(worldId, partyIds, cat, (ent) => recoveryRateOf(ent))
+
+  const latest = saveInPlay(worldId, true) ?? save
+  const fallbackMap = latest.respawn?.map || battle.map
+  const respawnAt = latest.respawn?.at ?? { x: 400, y: 300 }
+  const respawnPlace = latest.respawn?.placeKey ?? null
+
+  const nextStand: Record<string, Record<string, Standing>> = { ...latest.stand }
+  // Remove party from old battle map if waking on a different map
+  if (battle.map !== fallbackMap && nextStand[battle.map]) {
+    const oldMap = { ...nextStand[battle.map] }
+    for (const id of partyIds) delete oldMap[id]
+    nextStand[battle.map] = oldMap
+  }
+  const destMap = { ...(nextStand[fallbackMap] ?? {}) }
+  partyIds.forEach((id, idx) => {
+    const prev = destMap[id] ?? { at: respawnAt, actions: '', decisions: '' }
+    destMap[id] = { ...prev, at: { x: respawnAt.x + idx * 18, y: respawnAt.y } }
+  })
+  nextStand[fallbackMap] = destMap
+
+  const nextChars = { ...latest.characters }
+  if (respawnPlace) {
+    const whereLink = worldLink(worldId, PLACE_TYPE_KEY, respawnPlace)
+    for (const id of partyIds) {
+      if (nextChars[id]) nextChars[id] = { ...nextChars[id], where: whereLink }
+    }
+  }
+
+  const recoverySeconds = Math.max(1800, Math.round((timeDef.longRestSeconds || 28800) / 2))
+  saves.write({
+    ...latest,
+    stand: nextStand,
+    characters: nextChars,
+    combatGrace: { until: latest.clock.time + recoverySeconds + 300, map: fallbackMap },
+    battle: null
+  })
+
+  try {
+    advanceWorldTime(latest.id, recoverySeconds, 'respawn_recovery', partyIds)
+  } catch (err) {
+    noteFailure(err, 'worlds', 'Could not advance recovery time after waking at rest point')
+  }
+  evaluateWorldSimulation(worldId, 'wake_at_rest_point', { mapId: fallbackMap })
+  return saveInPlay(worldId, false)!
+}
+
+/**
+ * Defeat Option 3: Revives fallen party members wounded, pushes party clear of hostile radius,
+ * sets combatGrace, advances brief recovery time, and returns to Explore.
+ */
+export function retreatFromBattle(worldId: string): GameSave {
+  const save = saveInPlay(worldId, true)
+  if (!save?.battle) throw new ToolError('No battle to retreat from.')
+  const battle = save.battle
+  const cat = gameCatalog()
+
+  const partyIds = save.party?.length
+    ? save.party
+    : battle.queue.filter((p) => p.side === 'party').map((p) => p.id)
+
+  revivePartyMembers(worldId, partyIds, cat, (ent) => Math.min(0.25, recoveryRateOf(ent)))
+
+  const latest = saveInPlay(worldId, true) ?? save
+  const displaced = displacePartyFromHostiles(latest, battle)
+  const recoverySeconds = 600
+  saves.write({
+    ...latest,
+    stand: displaced,
+    combatGrace: { until: latest.clock.time + recoverySeconds + 300, map: battle.map },
+    battle: null
+  })
+  try {
+    advanceWorldTime(latest.id, recoverySeconds, 'retreat_recovery', partyIds)
+  } catch (err) {
+    noteFailure(err, 'worlds', 'Could not advance recovery time after retreat')
+  }
+  evaluateWorldSimulation(worldId, 'battle_retreat', { mapId: battle.map })
+  return saveInPlay(worldId, false)!
+}
+
+/**
+ * Defeat Option 4: Revives fallen party members to 1 HP (wounded, not dead-locked),
+ * clears battle with combatGrace, and returns a structured defeat summary for the DM Conversation.
+ */
+export function acceptBattleDefeat(worldId: string): { save: GameSave; defeatSummary: string } {
+  const save = saveInPlay(worldId, true)
+  if (!save?.battle) throw new ToolError('No battle to resolve.')
+  const battle = save.battle
+  const cat = gameCatalog()
+
+  const partyIds = save.party?.length
+    ? save.party
+    : battle.queue.filter((p) => p.side === 'party').map((p) => p.id)
+
+  revivePartyMembers(worldId, partyIds, cat, () => 0.01)
+
+  const enemyNames = battle.queue
+    .filter((p) => p.side === 'hostile')
+    .map((p) => {
+      const resolved = findSheet(p.id, worldId)
+      return resolved ? getSheet(resolved).title : p.id
+    })
+
+  const latest = saveInPlay(worldId, true) ?? save
+  saves.write({
+    ...latest,
+    combatGrace: { until: latest.clock.time + 300, map: battle.map },
+    battle: null
+  })
+  evaluateWorldSimulation(worldId, 'battle_defeat_accepted', { mapId: battle.map, skipSpawners: true })
+
+  const where = battle.placeName ? ` at ${battle.placeName}` : ''
+  const foes = enemyNames.length ? enemyNames.join(', ') : 'their foes'
+  const defeatSummary = `[DEFEAT OUTCOME] The party was defeated in combat${where} after ${battle.round} round(s) against ${foes}. All fallen party members are alive at 1 HP (wounded/overwhelmed). Continue the narrative from this defeat — what happens to the party now?`
+
+  return { save: saveInPlay(worldId, false)!, defeatSummary }
 }
 
 /** Clears completed battle state from GameSave and removes defeated non-party NPC tokens from the map. */

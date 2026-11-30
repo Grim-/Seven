@@ -16,13 +16,13 @@ import {
 import type { PlaceVisitor, Standing } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
 import type { StoredFaction } from '@shared/game/factions'
-import { recordHealth } from '@shared/game/components'
+import { recordHealth, recordStat } from '@shared/game/components'
 import { getFactionStance, STANCE_BADGE } from '@shared/game/factions'
 import { showName } from '@shared/ids'
-import { DND_STATS, modifier, type DndStat } from '@shared/dnd'
 import { BrowsePick, Button, type BrowseOption } from '../ui'
 import { SheetPortrait } from '../data/SheetPortrait'
 import { useGameCatalog } from '../game/useGameCatalog'
+import { buffChips } from '../play/battle/buffChips'
 import { placeName } from './placeShapes'
 import { openSevenLink } from '../../lib/links'
 import { engine } from '../../lib/ipc'
@@ -73,7 +73,10 @@ export function WorldCharacterInspector({
   const stance = getFactionStance(factions, playerFactionId, targetFactionId)
   const stanceBadge = STANCE_BADGE[stance]
 
-  const hp = recordHealth(visitor.game, catalog) ?? visitor.dnd?.hp
+  const hp = recordHealth(visitor.game, catalog)
+  const ac = recordStat(visitor.game, catalog, 'armour')
+  const speed = recordStat(visitor.game, catalog, 'speed')
+  const activeBuffs = visitor.game ? buffChips(visitor.game, catalog, 6) : []
   const hpPercent = hp && hp.max > 0 ? Math.max(0, Math.min(100, (hp.cur / hp.max) * 100)) : 100
 
   const placeOptions: BrowseOption[] = Object.keys(places)
@@ -159,7 +162,6 @@ export function WorldCharacterInspector({
               ) : (
                 <span className="text-dim">[ NPC / CREATURE ]</span>
               )}
-              {visitor.line && <span className="text-faint truncate">· {visitor.line}</span>}
             </div>
 
             {standing?.at && (
@@ -174,7 +176,7 @@ export function WorldCharacterInspector({
         {/* VITALS & STATS */}
         <div className="flex flex-col gap-2 border border-line/40 tone-sidebar-20 p-2.5">
           <span className="text-[10px] font-bold caps-5 text-faint">
-            Tactical Vitals
+            Game Vitals
           </span>
 
           {/* HP BAR */}
@@ -182,10 +184,10 @@ export function WorldCharacterInspector({
             <div className="flex flex-col gap-1">
               <div className="flex items-center justify-between text-[11px]">
                 <span className="flex items-center gap-1 text-dim">
-                  <Heart className="h-3.5 w-3.5 text-alert" /> Hit Points
+                  <Heart className="h-3.5 w-3.5 text-alert" /> Health
                 </span>
                 <span className="font-bold text-ink">
-                  {hp.cur} / {hp.max} HP {'temp' in hp && hp.temp > 0 ? `(+${hp.temp} temp)` : ''}
+                  {hp.cur} / {hp.max} HP
                 </span>
               </div>
               <div className="h-1.5 w-full overflow-hidden tone-panel-60 border border-line/30">
@@ -199,49 +201,31 @@ export function WorldCharacterInspector({
               </div>
             </div>
           ) : (
-            <div className="text-[11px] text-faint">No DnD combat stats recorded.</div>
+            <div className="text-[11px] text-faint">Not joined to the Game tab yet.</div>
           )}
 
-          {/* AC & SPEED */}
-          {visitor.dnd && (
+          {/* AC & SPEED (GAME TAB ONLY) */}
+          {(ac !== null || speed !== null) && (
             <div className="grid grid-cols-2 gap-2 pt-1 border-t border-line/20">
-              <div className="flex items-center justify-between border border-line/30 tone-panel-30 px-2 py-1">
-                <span className="flex items-center gap-1 text-[10.5px] text-dim">
-                  <Shield className="h-3 w-3 text-accent" /> AC
-                </span>
-                <span className="font-bold text-ink text-[12px]">{visitor.dnd.ac || 10}</span>
-              </div>
-              <div className="flex items-center justify-between border border-line/30 tone-panel-30 px-2 py-1">
-                <span className="flex items-center gap-1 text-[10.5px] text-dim">
-                  <Footprints className="h-3 w-3 text-secondary-ink" /> Speed
-                </span>
-                <span className="font-bold text-ink text-[12px]">30 ft</span>
-              </div>
+              {ac !== null && (
+                <div className="flex items-center justify-between border border-line/30 tone-panel-30 px-2 py-1">
+                  <span className="flex items-center gap-1 text-[10.5px] text-dim">
+                    <Shield className="h-3 w-3 text-accent" /> Armour
+                  </span>
+                  <span className="font-bold text-ink text-[12px]">{Math.round(ac)}</span>
+                </div>
+              )}
+              {speed !== null && (
+                <div className="flex items-center justify-between border border-line/30 tone-panel-30 px-2 py-1">
+                  <span className="flex items-center gap-1 text-[10.5px] text-dim">
+                    <Footprints className="h-3 w-3 text-secondary-ink" /> Speed
+                  </span>
+                  <span className="font-bold text-ink text-[12px]">{Math.round(speed)} ft</span>
+                </div>
+              )}
             </div>
           )}
         </div>
-
-        {/* 6 ABILITY SCORES */}
-        {visitor.dnd?.stats && (
-          <div className="flex flex-col gap-1.5 border border-line/40 tone-sidebar-20 p-2.5">
-            <span className="text-[10px] font-bold caps-5 text-faint">
-              Ability Scores
-            </span>
-            <div className="grid grid-cols-6 gap-1 text-center">
-              {DND_STATS.map((stat) => {
-                const score = visitor.dnd?.stats?.[stat as DndStat] ?? 10
-                const mod = modifier(score)
-                return (
-                  <div key={stat} className="flex flex-col border border-line/30 tone-panel-40 py-1 px-0.5">
-                    <span className="text-[9px] caps font-bold text-dim">{stat}</span>
-                    <span className="text-[12px] font-bold text-ink">{score}</span>
-                    <span className="text-[9.5px] text-accent font-ui">{mod}</span>
-                  </div>
-                )
-              })}
-            </div>
-          </div>
-        )}
 
         {/* FACTION ASSIGNMENT */}
         <div className="flex flex-col gap-1.5 border border-line/40 tone-sidebar-20 p-2.5">
@@ -273,17 +257,17 @@ export function WorldCharacterInspector({
           />
         </div>
 
-        {/* CONDITIONS */}
-        {visitor.dnd?.conditions && visitor.dnd.conditions.length > 0 && (
+        {/* ACTIVE GAME BUFFS */}
+        {activeBuffs.length > 0 && (
           <div className="flex flex-col gap-1.5 border border-line/40 tone-sidebar-20 p-2.5">
-            <span className="text-[10px] font-bold caps-5 text-alert">
-              Active Conditions
+            <span className="text-[10px] font-bold caps-5 text-accent">
+              Active Buffs
             </span>
             <div className="flex flex-wrap gap-1">
-              {visitor.dnd.conditions.map((c) => (
+              {activeBuffs.map((c) => (
                 <span
                   key={c}
-                  className="border border-alert/40 bg-alert/10 px-1.5 py-0.5 text-[10px] caps text-alert font-bold"
+                  className="border border-accent/40 bg-accent/10 px-1.5 py-0.5 text-[10px] caps text-accent font-bold"
                 >
                   {c}
                 </span>

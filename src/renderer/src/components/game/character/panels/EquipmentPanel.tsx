@@ -6,13 +6,14 @@ import { BrowsePick } from '../../../ui/BrowsePick'
 import { KindIcon } from '../../../../lib/library'
 import { toast } from '../../../../store/toasts'
 import { GamePanel, ItemSlot, type ItemDrag } from '../../../../game/ui'
+import { itemMeta } from '../../../play/screens/gameMeta'
 import { itemName, itemTip } from '../../../play/screens/itemTip'
 import { registerComponentPanel, type PanelProps } from './registry'
 
 const slotFrom = (slot: string) => `slot:${slot}`
 const slotOfDrag = (from: string) => (from.startsWith('slot:') ? from.slice(5) : null)
 
-function EquipmentPanel({ comp, entity, changed }: PanelProps<Equipment>) {
+function EquipmentPanel({ comp, entity, catalog, changed }: PanelProps<Equipment>) {
   const bag = entity.comp(Inventory)
   const carried = bag?.items ?? []
   const stats = entity.comp(Stats)
@@ -65,6 +66,7 @@ function EquipmentPanel({ comp, entity, changed }: PanelProps<Equipment>) {
       <div className="grid grid-cols-2 gap-1 sm:grid-cols-3">
         {gearSlots.map(({ id: slot, label, icon }) => {
           const worn = comp.inSlot(slot)
+          const meta = worn ? itemMeta(worn, catalog) : null
           return (
             <ItemSlot
               key={slot}
@@ -72,9 +74,9 @@ function EquipmentPanel({ comp, entity, changed }: PanelProps<Equipment>) {
               from={slotFrom(slot)}
               label={label}
               icon={icon ? <KindIcon name={icon} /> : undefined}
-              item={worn ? { uid: worn.uid, label: itemName(worn), count: worn.count } : null}
+              item={worn && meta ? { uid: worn.uid, label: meta.label, count: worn.count, image: meta.image } : null}
               selected={activeSlot === slot}
-              tip={worn ? itemTip(worn) : { title: label, body: <span className="text-[11px] text-dim">Click to equip or drop gear here</span> }}
+              tip={worn ? itemTip(worn, undefined, catalog) : { title: label, body: <span className="text-[11px] text-dim">Click to equip or drop gear here</span> }}
               onDropItem={onDropTo(slot)}
               onClick={() => setActiveSlot((cur) => (cur === slot ? null : slot))}
               onDoubleClick={() => worn && act(comp.unequip(slot))}
@@ -90,6 +92,7 @@ function EquipmentPanel({ comp, entity, changed }: PanelProps<Equipment>) {
           <div className="grid grid-cols-2 gap-1 sm:grid-cols-4">
             {beltSlots.map(({ id: slot, label, icon }) => {
               const worn = comp.inSlot(slot)
+              const meta = worn ? itemMeta(worn, catalog) : null
               return (
                 <ItemSlot
                   key={slot}
@@ -97,9 +100,9 @@ function EquipmentPanel({ comp, entity, changed }: PanelProps<Equipment>) {
                   from={slotFrom(slot)}
                   label={label}
                   icon={icon ? <KindIcon name={icon} /> : undefined}
-                  item={worn ? { uid: worn.uid, label: itemName(worn), count: worn.count } : null}
+                  item={worn && meta ? { uid: worn.uid, label: meta.label, count: worn.count, image: meta.image } : null}
                   selected={activeSlot === slot}
-                  tip={worn ? itemTip(worn) : { title: label, body: <span className="text-[11px] text-dim">Drop utility item or click</span> }}
+                  tip={worn ? itemTip(worn, undefined, catalog) : { title: label, body: <span className="text-[11px] text-dim">Drop utility item or click</span> }}
                   onDropItem={onDropTo(slot)}
                   onClick={() => setActiveSlot((cur) => (cur === slot ? null : slot))}
                   onDoubleClick={() => worn && act(comp.unequip(slot))}
@@ -116,7 +119,12 @@ function EquipmentPanel({ comp, entity, changed }: PanelProps<Equipment>) {
           <span className="font-label text-[10.5px] caps text-tint-cyan">{comp.label(activeSlot)}:</span>
           {activeWorn ? (
             <>
-              <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{itemName(activeWorn)}</span>
+              <div className="flex min-w-0 flex-1 flex-col">
+                <span className="truncate text-[12.5px] font-medium text-ink">{itemName(activeWorn, catalog)}</span>
+                {itemMeta(activeWorn, catalog).description && (
+                  <span className="truncate text-[10.5px] text-dim">{itemMeta(activeWorn, catalog).description}</span>
+                )}
+              </div>
               <Button size="sm" variant="ghost" icon={<X />} onClick={() => act(comp.unequip(activeSlot))}>
                 Take off
               </Button>

@@ -1,32 +1,30 @@
-import { useState, type MouseEvent } from 'react'
+import { useMemo, useState, type MouseEvent } from 'react'
 import {
   Backpack,
+  Coins,
   Hand,
+  LayoutGrid,
+  List,
   Minus,
   Play,
+  Search,
   Shirt,
-  Trash2,
   Sparkles,
-  Coins,
-  Shield,
-  Weight,
-  Sparkle,
-  Package,
-  FlaskConical
+  Trash2,
+  Weight
 } from 'lucide-react'
 import { Equipment, Inventory, Item, Stats } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
 import { ActionBar, EmptyState, openMenu, type MenuItem } from '../../ui'
-import { KindIcon } from '../../../lib/library'
-import { GamePanel, ItemSlot, type ItemDrag } from '../../../game/ui'
+import { GameArtTile, ItemSlot, type ItemDrag } from '../../../game/ui'
 import { ItemBody, itemName, itemTip } from './itemTip'
+import { itemMeta } from './gameMeta'
 import { registerGameScreen, type GameAct, type ScreenProps } from './registry'
 import { setActionSlot } from '../hud/actionSlots'
 import { toast } from '../../../store/toasts'
 import { cn } from '../../../lib/cn'
 
 const BAG = 'bag'
-const slotFrom = (slot: string) => `slot:${slot}`
 const slotOfDrag = (from: string) => (from.startsWith('slot:') ? from.slice(5) : null)
 
 function findItem(entity: GameEntity, uid: string): Item | null {
@@ -56,7 +54,7 @@ function itemActions(item: Item, entity: GameEntity, act: GameAct, sheet: string
   }
   if (worn) {
     items.push({
-      label: 'Take off',
+      label: 'Unequip',
       icon: <Hand />,
       onSelect: () => act((e) => e.comp(Equipment)?.unequip(worn) ?? 'no equipment')
     })
@@ -77,20 +75,19 @@ function itemActions(item: Item, entity: GameEntity, act: GameAct, sheet: string
     })
   }
 
-  // Put on Action Bar submenu
   items.push({
-    label: 'Put on Action Bar',
+    label: 'Pin to Action Bar',
     icon: <Sparkles />,
-    children: Array.from({ length: 9 }, (_, i) => ({
-      label: `Slot ${i + 1}`,
+    children: Array.from({ length: 8 }, (_, i) => ({
+      label: `Items Slot ${i + 1}`,
       onSelect: () => {
-        setActionSlot(sheet, i, {
+        setActionSlot(sheet, 32 + i, {
           kind: 'item',
           uid: item.uid,
           id: item.id,
           label: itemName(item)
         })
-        toast.info('Action Bar', `Assigned ${itemName(item)} to Slot ${i + 1}`)
+        toast.info('Action Bar', `Assigned ${itemName(item)} to Items Slot ${i + 1}`)
       }
     }))
   })
@@ -118,320 +115,337 @@ function quick(item: Item, entity: GameEntity, act: GameAct, sheet: string): voi
   first?.onSelect?.()
 }
 
-function InventoryScreen({ entity, act, visitor }: ScreenProps) {
+type BagCategory = 'all' | 'equipped' | 'gear' | 'consumable' | 'misc'
+type BagSort = 'default' | 'name' | 'value' | 'weight'
+
+function InventoryScreen({ entity, act, visitor, catalog }: ScreenProps) {
   const bag = entity.comp(Inventory)
   const equipment = entity.comp(Equipment)
   const stats = entity.comp(Stats)
+  const metaOf = (item: Item) => itemMeta(item, catalog)
+
   const [picked, setPicked] = useState<string | null>(null)
-  const [category, setCategory] = useState<'all' | 'gear' | 'consumable'>('all')
+  const [hoveredUid, setHoveredUid] = useState<string | null>(null)
+  const [category, setCategory] = useState<BagCategory>('all')
+  const [sortBy, setSortBy] = useState<BagSort>('default')
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
+  const [search, setSearch] = useState('')
+
+  const wornItems = useMemo(
+    () => (equipment?.comps.filter((c): c is Item => c instanceof Item) ?? []),
+    [equipment]
+  )
+
+  const defaultUid = useMemo(
+    () => bag?.items[0]?.uid ?? wornItems[0]?.uid ?? null,
+    [bag, wornItems]
+  )
 
   if (!bag) return <EmptyState title="No inventory">This character's template has no inventory.</EmptyState>
 
-  const selected = picked ? findItem(entity, picked) : null
+  const inspectedUid = hoveredUid ?? picked ?? defaultUid
+  const selected = inspectedUid ? findItem(entity, inspectedUid) : null
+
   const wornIn = (item: Item) =>
     equipment && !equipment.slotOf(item) ? equipment.fitting(item).flatMap((s) => equipment.inSlot(s) ?? []) : []
   const menu = (item: Item) => (e: MouseEvent) =>
-    openMenu(e, itemName(item), itemActions(item, entity, act, visitor.sheet))
+    openMenu(e, itemName(item, catalog), itemActions(item, entity, act, visitor.sheet))
 
   const weight = bag.items.reduce((sum, i) => sum + Number(i.params.weight) * i.count, 0)
-  const maxCarry = stats?.value('carry weight') || stats?.value('carryweight') || 90
-  const size = Math.max(25, Number(bag.params.slots) || 20)
+  const maxCarry = stats?.value('carry') || stats?.value('carry weight') || 90
+  const capacity = Math.max(24, Number(bag.params.slots) || 24)
   const gold = bag.gold
 
-  // Filter items
-  const filteredItems = bag.items.filter((item) => {
-    if (category === 'all') return true
-    if (category === 'consumable') return item.usable()
-    if (category === 'gear') return equipment?.fitting(item).length ?? 0 > 0
-    return true
-  })
+  const filteredItems = useMemo(() => {
+    const q = search.trim().toLowerCase()
+    const source = category === 'equipped' ? wornItems : bag.items
+    const list = source.filter((item) => {
+      const m = itemMeta(item, catalog)
+      if (q && !m.label.toLowerCase().includes(q) && !m.description.toLowerCase().includes(q)) return false
+      if (category === 'all' || category === 'equipped') return true
+      if (category === 'consumable') return item.usable()
+      const isGear = (equipment?.fitting(item).length ?? 0) > 0
+      if (category === 'gear') return isGear
+      return !isGear && !item.usable()
+    })
+    if (sortBy === 'name') return [...list].sort((a, b) => itemName(a, catalog).localeCompare(itemName(b, catalog)))
+    if (sortBy === 'value') return [...list].sort((a, b) => Number(b.params.value || 0) - Number(a.params.value || 0))
+    if (sortBy === 'weight') return [...list].sort((a, b) => Number(b.params.weight || 0) - Number(a.params.weight || 0))
+    return list
+  }, [bag.items, wornItems, catalog, category, equipment, search, sortBy])
 
   const toBag = (drag: ItemDrag) => {
     const slot = slotOfDrag(drag.from)
     if (slot) act((e) => e.comp(Equipment)?.unequip(slot) ?? 'no equipment')
   }
 
-  const toSlot = (slot: string) => (drag: ItemDrag) =>
-    act((e) => {
-      const eq = e.comp(Equipment)
-      if (!eq) return 'no equipment'
-      const from = slotOfDrag(drag.from)
-      if (from) {
-        const off = eq.unequip(from)
-        if (off !== true) return off
-      }
-      const found = findItem(e, drag.uid)
-      return found ? eq.equip(found, slot) : 'it is gone'
-    })
-
-  // Summary stats for inspector idle view
-  const armour = stats?.value('armour') || stats?.value('armor') || 10
-  const speed = stats?.value('speed') || 30
-  const allEquipSlots = equipment?.slotList() ?? []
-  const gearSlots = allEquipSlots.filter((s) => s.kind !== 'belt')
-  const beltSlots = allEquipSlots.filter((s) => s.kind === 'belt')
-  const beltStatVal = stats?.value('belt') ?? beltSlots.length
-
   return (
-    <div className="h-full grid grid-cols-1 lg:grid-cols-[290px_1fr_320px] gap-3 min-h-0">
-      {/* 1. LEFT: EQUIPMENT & DEDICATED UTILITY BELT SLOTS */}
-      <GamePanel
-        title="Equipment"
-        className="h-full flex flex-col min-h-0"
-        bodyClassName="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto gap-3 p-3"
-        action={
-          <span className="flex items-center gap-1.5 font-ui text-[11px] font-bold text-accent">
-            <Shield className="h-3.5 w-3.5 text-tint-cyan" />
-            <span className="text-ink">{armour} AC</span>
-          </span>
-        }
-      >
-        {equipment && (
-          <div className="flex flex-col gap-3">
-            {/* A. Paper Doll Worn Equipment */}
-            <div className="flex flex-col gap-1.5">
-              <span className="font-label text-[10px] font-bold caps-5 text-tint-cyan">
-                Worn Gear
+    <div
+      className="grid h-full min-h-0 grid-cols-1 gap-3 lg:grid-cols-[1fr_324px]"
+      onMouseLeave={() => setHoveredUid(null)}
+    >
+      {/* 1. LEFT/MAIN: CLEAN FIXED 56x56 BACKPACK GRID / LIST */}
+      <section className="flex h-full min-h-0 flex-col border border-line/50 tone-panel-70 p-3">
+        <div className="flex shrink-0 flex-col gap-2 border-b border-line/45 pb-2.5">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <span className="font-label text-[10px] font-bold caps-8 text-accent">BACKPACK</span>
+              <span className="font-data text-[10.5px] text-dim">
+                {bag.items.length} / {capacity} stacks
               </span>
-              <div className="grid grid-cols-2 gap-2">
-                {gearSlots.map(({ id: slot, label, icon }) => {
-                  const item = equipment.inSlot(slot)
-                  return (
-                    <ItemSlot
-                      key={slot}
-                      from={slotFrom(slot)}
-                      label={label}
-                      icon={icon ? <KindIcon name={icon} /> : undefined}
-                      item={item ? { uid: item.uid, label: itemName(item), count: item.count } : null}
-                      selected={!!item && item.uid === picked}
-                      tip={item ? itemTip(item) : undefined}
-                      onDropItem={toSlot(slot)}
-                      onClick={() => item && setPicked(item.uid)}
-                      onDoubleClick={() => item && quick(item, entity, act, visitor.sheet)}
-                      onMenu={item ? menu(item) : undefined}
-                    />
-                  )
-                })}
-              </div>
-            </div>
-
-            {/* B. Dedicated Utility Belt Pouches (Count Governed by 'belt' Stat) */}
-            <div className="flex flex-col gap-1.5 border-t border-line/50 pt-2.5">
-              <div className="flex items-center justify-between">
-                <span className="font-label text-[10.5px] font-bold caps-5 text-accent flex items-center gap-1.5">
-                  <Package className="h-3.5 w-3.5 text-accent" />
-                  Utility Belt
-                </span>
-                <span className="font-ui text-[9.5px] font-bold text-accent border border-accent/40 bg-accent/15 px-1.5 py-0.2">
-                  {beltSlots.length} Pockets (Stat: {beltStatVal})
-                </span>
-              </div>
-
-              {beltSlots.length > 0 ? (
-                <div className="grid grid-cols-4 gap-1.5">
-                  {beltSlots.map((slot, index) => {
-                    const item = equipment.inSlot(slot.id)
-                    return (
-                      <ItemSlot
-                        key={slot.id}
-                        from={slotFrom(slot.id)}
-                        label={`B${index + 1}`}
-                        icon={<FlaskConical className="h-4 w-4 text-tint-green-ink/40" />}
-                        item={item ? { uid: item.uid, label: itemName(item), count: item.count } : null}
-                        selected={!!item && item.uid === picked}
-                        tip={item ? itemTip(item) : undefined}
-                        onDropItem={toSlot(slot.id)}
-                        onClick={() => item && setPicked(item.uid)}
-                        onDoubleClick={() => item && quick(item, entity, act, visitor.sheet)}
-                        onMenu={item ? menu(item) : undefined}
-                      />
-                    )
-                  })}
-                </div>
-              ) : (
-                <div className="border border-line/30 tone-panel-40 p-2 text-center font-ui text-[10px] text-faint">
-                  No Belt Pockets (Belt Stat is 0)
-                </div>
+              {wornItems.length > 0 && (
+                <span className="font-data text-[10px] text-faint">· {wornItems.length} equipped (see Character [C])</span>
               )}
             </div>
-          </div>
-        )}
 
-        {/* Quick equipment summary strip */}
-        <div className="border border-line/40 tone-panel-40 p-2 flex flex-col gap-1 font-ui text-[10.5px]">
-          <div className="flex items-center justify-between text-dim">
-            <span>Main Hand</span>
-            <span className="text-ink font-semibold truncate max-w-[140px]">
-              {equipment?.inSlot('mainHand') ? itemName(equipment.inSlot('mainHand')!) : 'Empty'}
-            </span>
+            <div className="flex items-center gap-3">
+              <div className="flex items-center gap-1.5 text-[10.5px] text-dim">
+                <Weight className="h-3.5 w-3.5 text-tint-cyan" />
+                <span className={cn('font-data font-semibold', weight > maxCarry ? 'text-alert' : 'text-ink')}>
+                  {Math.round(weight * 10) / 10} / {maxCarry} lbs
+                </span>
+              </div>
+              <span className="flex items-center gap-1 font-data text-[11.5px] font-bold text-accent">
+                <Coins className="h-3.5 w-3.5" />
+                <span>{gold} GP</span>
+              </span>
+            </div>
           </div>
-          <div className="flex items-center justify-between text-dim">
-            <span>Off Hand</span>
-            <span className="text-ink font-semibold truncate max-w-[140px]">
-              {equipment?.inSlot('offHand') ? itemName(equipment.inSlot('offHand')!) : 'Empty'}
-            </span>
-          </div>
-        </div>
-      </GamePanel>
 
-      {/* 2. CENTER: BACKPACK WITH CATEGORY FILTERS & GRID */}
-      <GamePanel
-        title="Backpack"
-        className="h-full flex flex-col min-h-0"
-        bodyClassName="flex-1 min-h-0 flex flex-col overflow-hidden gap-3 p-3"
-        aside={`${bag.items.length} / ${size}`}
-        action={
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1 font-ui text-[11.5px] font-bold text-accent">
-              <Coins className="h-3.5 w-3.5" />
-              <span>{gold} GP</span>
-            </span>
+          <div className="h-1 w-full overflow-hidden tone-well-80">
+            <div
+              className={cn(
+                'h-full transition-all duration-300',
+                weight > maxCarry ? 'bg-alert' : weight > maxCarry * 0.8 ? 'bg-accent' : 'bg-tint-cyan'
+              )}
+              style={{ width: `${Math.min(100, Math.round((weight / Math.max(1, maxCarry)) * 100))}%` }}
+            />
           </div>
-        }
-      >
-        {/* Category filters & encumbrance meter */}
-        <div className="flex flex-col gap-2 shrink-0">
-          <div className="flex items-center justify-between gap-2">
+
+          <div className="flex flex-wrap items-center gap-1.5">
             <div className="flex items-center gap-1">
-              {(['all', 'gear', 'consumable'] as const).map((cat) => (
+              {(
+                [
+                  { id: 'all', label: 'All' },
+                  { id: 'equipped', label: `Equipped (${wornItems.length})` },
+                  { id: 'gear', label: 'Gear' },
+                  { id: 'consumable', label: 'Consumables' },
+                  { id: 'misc', label: 'Misc' }
+                ] as const
+              ).map((c) => (
                 <button
-                  key={cat}
+                  key={c.id}
                   type="button"
-                  onClick={() => setCategory(cat)}
+                  onClick={() => setCategory(c.id)}
                   className={cn(
-                    'px-2.5 py-1 font-label text-[10.5px] font-bold caps-5 transition-all',
-                    category === cat
-                      ? 'border border-tint-cyan bg-tint-cyan/20 text-tint-cyan shadow-[0_0_10px_color-mix(in_srgb,var(--color-tint-cyan)_calc(30%*var(--glow)),transparent)]'
-                      : 'border border-line/40 tone-well-40 text-faint hover:text-ink hover:border-line-strong'
+                    'border px-2 py-0.5 font-label text-[9.5px] font-bold caps-5 transition-colors cursor-pointer',
+                    category === c.id
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-line/40 tone-well-50 text-dim hover:border-line hover:text-ink'
                   )}
                 >
-                  {cat === 'all' ? 'All' : cat === 'gear' ? 'Gear' : 'Consumables'}
+                  {c.label}
                 </button>
               ))}
             </div>
 
-            {/* Encumbrance stats */}
-            <div className="flex items-center gap-1.5 font-ui text-[11px] text-dim">
-              <Weight className="h-3.5 w-3.5 text-tint-cyan" />
-              <span>{Math.round(weight * 10) / 10} / {maxCarry} lbs</span>
+            <div className="relative min-w-[140px] flex-1">
+              <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-faint" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search items or descriptions…"
+                className="h-6 w-full border border-line/45 tone-well-80 pl-6 pr-2 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              />
+            </div>
+
+            <select
+              value={sortBy}
+              onChange={(e) => setSortBy(e.target.value as BagSort)}
+              className="h-6 border border-line/45 tone-well-80 px-1.5 text-[10.5px] text-dim focus:border-accent focus:outline-none"
+            >
+              <option value="default">Sort: Bag</option>
+              <option value="name">Sort: Name</option>
+              <option value="value">Sort: Value</option>
+              <option value="weight">Sort: Weight</option>
+            </select>
+
+            <div className="flex items-center border border-line/45 tone-well-70">
+              <button
+                type="button"
+                onClick={() => setViewMode('grid')}
+                title="Grid view"
+                className={cn(
+                  'flex h-6 w-6 items-center justify-center cursor-pointer',
+                  viewMode === 'grid' ? 'bg-accent/20 text-accent' : 'text-dim hover:text-ink'
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('list')}
+                title="List view"
+                className={cn(
+                  'flex h-6 w-6 items-center justify-center border-l border-line/40 cursor-pointer',
+                  viewMode === 'list' ? 'bg-accent/20 text-accent' : 'text-dim hover:text-ink'
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+              </button>
             </div>
           </div>
+        </div>
 
-          {/* Encumbrance progress bar */}
-          <div className="h-1.5 w-full tone-panel-60 border border-line/40 overflow-hidden">
+        <div className="min-h-0 flex-1 overflow-y-auto pt-3 pr-1">
+          {viewMode === 'grid' ? (
             <div
-              className={cn(
-                'h-full transition-all duration-300',
-                weight > maxCarry
-                  ? 'bg-alert'
-                  : weight > maxCarry * 0.8
-                  ? 'bg-tint-amber-ink'
-                  : 'bg-tint-cyan'
+              className="grid justify-start gap-1.5"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, 56px)' }}
+            >
+              {Array.from(
+                { length: category === 'equipped' ? filteredItems.length : Math.max(capacity, filteredItems.length) },
+                (_, i) => {
+                  const item = filteredItems[i] ?? null
+                  const meta = item ? metaOf(item) : null
+                  return (
+                    <ItemSlot
+                      key={item?.uid ?? `empty.${i}`}
+                      size="lg"
+                      from={BAG}
+                      item={item && meta ? { uid: item.uid, label: meta.label, count: item.count, image: meta.image } : null}
+                      selected={!!item && item.uid === (picked ?? defaultUid)}
+                      tip={item ? itemTip(item, wornIn(item), catalog) : undefined}
+                      onDropItem={toBag}
+                      onClick={() => item && setPicked(item.uid)}
+                      onHover={() => setHoveredUid(item ? item.uid : null)}
+                      onDoubleClick={() => item && quick(item, entity, act, visitor.sheet)}
+                      onMenu={item ? menu(item) : undefined}
+                    />
+                  )
+                }
               )}
-              style={{ width: `${Math.min(100, Math.round((weight / maxCarry) * 100))}%` }}
-            />
-          </div>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-1">
+              {filteredItems.map((item) => {
+                const meta = metaOf(item)
+                const isSelected = item.uid === (picked ?? defaultUid)
+                const wornSlot = equipment?.slotOf(item) ?? null
+                const itemWeight = Number(item.params.weight || 0)
+                const itemVal = Number(item.params.value || 0)
+                return (
+                  <div
+                    key={item.uid}
+                    onClick={() => setPicked(item.uid)}
+                    onMouseEnter={() => setHoveredUid(item.uid)}
+                    onDoubleClick={() => quick(item, entity, act, visitor.sheet)}
+                    onContextMenu={menu(item)}
+                    className={cn(
+                      'flex items-center gap-2.5 border px-2 py-1.5 transition-colors cursor-pointer',
+                      isSelected
+                        ? 'border-accent bg-accent/10'
+                        : 'border-line/35 tone-well-50 hover:border-line-strong'
+                    )}
+                  >
+                    <GameArtTile image={meta.image} label={meta.label} category="item" size="sm" count={item.count} />
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-[12px] font-semibold text-ink">{meta.label}</span>
+                        {wornSlot && (
+                          <span className="border border-tint-cyan/45 bg-tint-cyan/15 px-1 font-label text-[8px] font-bold caps text-tint-cyan">
+                            {equipment?.label(wornSlot)}
+                          </span>
+                        )}
+                      </div>
+                      {meta.description && <span className="truncate text-[10.5px] text-faint">{meta.description}</span>}
+                    </div>
+                    <span className="font-data text-[10.5px] text-dim">{itemWeight} lb</span>
+                    <span className="w-14 text-right font-data text-[10.5px] font-semibold text-accent">{itemVal} GP</span>
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        quick(item, entity, act, visitor.sheet)
+                      }}
+                      className="border border-line/50 tone-panel-80 px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-accent hover:text-accent cursor-pointer"
+                    >
+                      {wornSlot ? 'Unequip' : item.usable() ? 'Use' : 'Equip'}
+                    </button>
+                  </div>
+                )
+              })}
+              {filteredItems.length === 0 && (
+                <div className="py-10 text-center text-[12px] text-faint">No items match this filter.</div>
+              )}
+            </div>
+          )}
         </div>
+      </section>
 
-        {/* Backpack Slots Grid */}
-        <div className="flex-1 min-h-0 overflow-y-auto pr-1">
-          <div className="grid grid-cols-5 gap-2">
-            {Array.from({ length: Math.max(size, filteredItems.length) }, (_, i) => {
-              const item = filteredItems[i] ?? null
-              return (
-                <ItemSlot
-                  key={item?.uid ?? `empty.${i}`}
-                  from={BAG}
-                  item={item ? { uid: item.uid, label: itemName(item), count: item.count } : null}
-                  selected={!!item && item.uid === picked}
-                  tip={item ? itemTip(item, wornIn(item)) : undefined}
-                  onDropItem={toBag}
-                  onClick={() => item && setPicked(item.uid)}
-                  onDoubleClick={() => item && quick(item, entity, act, visitor.sheet)}
-                  onMenu={item ? menu(item) : undefined}
-                />
-              )
-            })}
-          </div>
-        </div>
-      </GamePanel>
-
-      {/* 3. RIGHT: ITEM DETAILS INSPECTOR / LOADOUT OVERVIEW */}
-      <GamePanel
-        title={selected ? itemName(selected) : 'Loadout & Vitals'}
-        className="h-full flex flex-col min-h-0"
-        bodyClassName="flex-1 min-h-0 flex flex-col justify-between overflow-y-auto p-3"
-        aside={selected && equipment?.slotOf(selected) ? `Equipped (${equipment.label(equipment.slotOf(selected)!)})` : undefined}
-      >
+      {/* 2. RIGHT COLUMN: LIVE ITEM INSPECTOR & COMPARISON */}
+      <section className="flex h-full min-h-0 flex-col justify-between border border-line/50 tone-panel-70 p-3">
         {selected ? (
-          <div className="flex flex-col gap-3">
-            <ItemBody item={selected} worn={wornIn(selected)} />
-            <div className="pt-2 border-t border-line/40">
+          <>
+            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+              <div className="flex items-start gap-3 border-b border-line/45 pb-3">
+                <GameArtTile
+                  image={metaOf(selected).image}
+                  label={metaOf(selected).label}
+                  category="item"
+                  size="xl"
+                  count={selected.count}
+                />
+                <div className="flex min-w-0 flex-1 flex-col gap-1">
+                  <span className="text-[15px] font-bold leading-snug text-ink">{metaOf(selected).label}</span>
+                  <div className="flex flex-wrap items-center gap-1">
+                    {equipment?.slotOf(selected) ? (
+                      <span className="border border-tint-cyan/45 bg-tint-cyan/15 px-1.5 py-0.5 font-label text-[9px] font-bold caps text-tint-cyan">
+                        Equipped · {equipment.label(equipment.slotOf(selected)!)}
+                      </span>
+                    ) : (
+                      <span className="border border-line/50 tone-well-70 px-1.5 py-0.5 font-label text-[9px] caps text-dim">
+                        In Backpack
+                      </span>
+                    )}
+                    {selected.usable() && (
+                      <span className="border border-ok/45 bg-ok/15 px-1.5 py-0.5 font-label text-[9px] font-bold caps text-ok">
+                        Usable
+                      </span>
+                    )}
+                  </div>
+                  <div className="mt-0.5 flex items-center gap-3 font-data text-[10.5px] text-dim">
+                    <span>{Number(selected.params.value || 0)} GP</span>
+                    <span>{Number(selected.params.weight || 0)} lbs</span>
+                    {selected.count > 1 && <span className="text-accent">Qty ×{selected.count}</span>}
+                  </div>
+                </div>
+              </div>
+
+              {metaOf(selected).description && (
+                <p className="border-l-2 border-accent/50 pl-2.5 text-[12px] leading-relaxed text-dim">
+                  {metaOf(selected).description}
+                </p>
+              )}
+
+              <div className="border border-line/35 tone-well-50 p-2.5">
+                <ItemBody item={selected} worn={wornIn(selected)} catalog={catalog} showDescription={false} />
+              </div>
+            </div>
+
+            <div className="mt-3 shrink-0 border-t border-line/45 pt-2.5">
               <ActionBar items={itemActions(selected, entity, act, visitor.sheet)} />
             </div>
-          </div>
+          </>
         ) : (
-          <div className="flex flex-col gap-4 text-ink">
-            <div className="flex items-center gap-2 border-b border-line/40 pb-2">
-              <Sparkle className="h-4 w-4 text-tint-cyan" />
-              <span className="font-label text-[11px] font-bold caps-5 text-tint-cyan">
-                Combat Loadout
-              </span>
-            </div>
-
-            <div className="flex flex-col gap-2 font-ui text-[11.5px]">
-              <div className="flex items-center justify-between border border-line/40 tone-panel-40 px-3 py-2">
-                <span className="text-dim">Armor Class</span>
-                <span className="font-bold text-tint-cyan">{armour} AC</span>
-              </div>
-              <div className="flex items-center justify-between border border-line/40 tone-panel-40 px-3 py-2">
-                <span className="text-dim">Movement Speed</span>
-                <span className="font-bold text-ink">{speed} ft</span>
-              </div>
-              <div className="flex items-center justify-between border border-line/40 tone-panel-40 px-3 py-2">
-                <span className="text-dim">Belt Pockets</span>
-                <span className="font-bold text-accent">{beltSlots.length} Pockets</span>
-              </div>
-              <div className="flex items-center justify-between border border-line/40 tone-panel-40 px-3 py-2">
-                <span className="text-dim">Carried Weight</span>
-                <span className={cn('font-bold', weight > maxCarry ? 'text-alert' : 'text-ok')}>
-                  {Math.round(weight * 10) / 10} / {maxCarry} lbs
-                </span>
-              </div>
-            </div>
-
-            {/* Belt Quick Slots Preview */}
-            <div className="border border-line/40 tone-panel-40 p-3 flex flex-col gap-2">
-              <span className="font-label text-[10.5px] caps-5 text-accent flex items-center justify-between">
-                <span>Belt Pouches ({beltSlots.filter((s) => equipment?.inSlot(s.id)).length} / {beltSlots.length})</span>
-                <span className="text-faint text-[9.5px]">Governed by Belt Stat</span>
-              </span>
-              <div className="flex flex-col gap-1.5 text-[12px]">
-                {beltSlots.map((slot, index) => {
-                  const item = equipment?.inSlot(slot.id)
-                  return (
-                    <div
-                      key={slot.id}
-                      onClick={() => item && setPicked(item.uid)}
-                      className={cn(
-                        'flex items-center justify-between p-1.5 border transition-colors',
-                        item
-                          ? 'border-line/40 tone-well-50 hover:border-tint-cyan hover:bg-tint-cyan/10 cursor-pointer'
-                          : 'border-line/20 tone-panel-20 text-faint'
-                      )}
-                    >
-                      <span className="font-label text-[10px] text-accent caps font-bold">B{index + 1}</span>
-                      <span className={cn('truncate max-w-[160px]', item ? 'font-semibold text-ink' : 'italic text-faint')}>
-                        {item ? itemName(item) : 'Empty'}
-                      </span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
+          <div className="flex h-full flex-col items-center justify-center gap-2 text-center text-faint">
+            <Backpack className="h-8 w-8 opacity-40" />
+            <span className="text-[12px]">Backpack is empty</span>
+            <span className="text-[11px] text-faint/80">Items looted, bought, or gifted appear here.</span>
           </div>
         )}
-      </GamePanel>
+      </section>
     </div>
   )
 }

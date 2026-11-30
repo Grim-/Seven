@@ -1,10 +1,9 @@
 import { noteFailure, reportError } from '../util/report'
 import { notFound } from '@shared/errors'
 import { EventEmitter } from 'node:events'
-import crypto from 'node:crypto'
 import type { ChatHistoryItem } from './items'
 import path from 'node:path'
-import { agentSheets, type AgentDraft, type AgentProfile, type ModelConfig, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type ToolPart } from '@shared/types'
+import { agentSheets, type AgentDraft, type AgentProfile, type CacheOverview, type CachePhase, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type ToolPart } from '@shared/types'
 import type { Events } from '@shared/protocol'
 import type { ChatElement } from '@shared/chatElements'
 import type { ModelHost } from '../model/host'
@@ -18,6 +17,7 @@ import { NEXT_TURN, activeSummary, rebuildHistory, summaryBlock, type FitResult 
 import { TOOLS_OFF, applyTrim, handoffRequest, planSummary, planTrim, summaryRequest } from './compact'
 import { data } from '../data/hub'
 import { contextPrefs } from './prefs'
+import { ContextCacheStore, hashHistory, matchSavedCache, prefixHashesOf } from './cacheStore'
 import { ChatBusy } from './busy'
 import { ApiChat } from '../model/apiChat'
 import type { ModelRegistry } from '../model/registry'
@@ -50,7 +50,7 @@ function activityOf(name: string, args: Record<string, unknown>): string | null 
   return typeof value === 'string' ? (value.length > 80 ? `${value.slice(0, 77)}...` : value) : null
 }
 import { buildFunctions, runTool, type WrapHooks } from '../tools/wrap'
-import { newId, readText, writeText } from '../util/fs'
+import { newId } from '../util/fs'
 import { secure } from '../util/secure'
 import { minds } from '../mind/store'
 import { characterMindFor } from '../library/sheets'
@@ -185,6 +185,10 @@ export class ChatRunner extends EventEmitter {
   private compacting: { sessionId: string; controller: AbortController } | null = null
   private preparing = false
   private recallCooldown = new Map<string, Map<string, number>>()
+  private liveSlotSessionId: string | null = null
+  private liveSlotTokens: number | null = null
+  private cachePhases = new Map<string, CachePhase>()
+  private cacheStore: ContextCacheStore
 
   get busy(): boolean {
     return this.preparing || this.turn !== null || this.compacting !== null
@@ -203,8 +207,26 @@ export class ChatRunner extends EventEmitter {
     private emitEvent: Emit
   ) {
     super()
+    this.cacheStore = new ContextCacheStore(
+      (sid) => this.sessions.stateFile(sid),
+      (sid) => this.sessions.list().find((s) => s.id === sid)?.title ?? ''
+    )
+    host.onBeforeUnload(async (modelId: string, opts?: { suspend?: boolean }) => {
+      if (opts?.suspend) return
+      const a = this.active
+      if (!a || a.chat.disposed || this.models.isRemote(a.modelId) || a.modelId !== modelId) return
+      if (!contextPrefs.get().saveChatState || this.liveSlotSessionId !== a.sessionId) return
+      await this.saveState(a, false)
+    })
     host.on('unloading', (_id: string, opts?: { suspend?: boolean }) => {
+      this.liveSlotSessionId = null
+      this.liveSlotTokens = null
       if (!opts?.suspend) this.closeActive()
+      this.emitEvent('cache.changed', { sessionId: null })
+    })
+    contextPrefs.on('changed', () => {
+      this.cacheStore.prune(this.sessions.list().map((s) => s.id))
+      this.emitEvent('cache.changed', { sessionId: null })
     })
     minds.on('pinned', (sessionId: string) => this.remembered(sessionId))
   }
@@ -339,14 +361,24 @@ export class ChatRunner extends EventEmitter {
     this.turn?.controller.abort()
     this.closeActive()
     this.grants.clear()
+    this.liveSlotSessionId = null
+    this.liveSlotTokens = null
     if (this.host.loadedId) void this.host.clearContext().catch((err: unknown) => noteFailure(err, 'chat', "Could not clear the model's context"))
+    this.emitEvent('cache.changed', { sessionId: null })
   }
 
-  forget(sessionId: string): void {
+  forget(sessionId: string, deleteSavedCache = false): void {
     if (this.active?.sessionId === sessionId) this.closeActive()
+    if (this.liveSlotSessionId === sessionId) {
+      this.liveSlotSessionId = null
+      this.liveSlotTokens = null
+    }
+    if (deleteSavedCache && this.cacheStore.remove(sessionId)) {
+      this.emitEvent('cache.changed', { sessionId })
+    }
   }
 
-  private async ensureModel(agent: AgentProfile, sessionId: string | null = null): Promise<string> {
+  private async ensureModel(agent: AgentProfile, _sessionId: string | null = null): Promise<string> {
     if (agent.modelId && this.models.isRemote(agent.modelId)) {
       this.models.remoteTarget(agent.modelId)
       return agent.modelId
@@ -354,12 +386,12 @@ export class ChatRunner extends EventEmitter {
     const wanted = agent.modelId
     if (wanted && this.host.loadedId !== wanted) {
       if (!this.models.has(wanted)) throw new Error(`${agent.name} is set to a model that is no longer in Models. Pick another model for ${agent.name} in Agents, or add the model back in Models.`)
-      await this.host.load(this.models.get(wanted), this.configFor(wanted, agent, sessionId))
+      await this.host.load(this.models.get(wanted), this.models.getConfig(wanted))
     }
     const loaded = this.host.loadedId
     if (!loaded) throw new Error('No model is loaded. Load one in Models, or give this agent a model.')
-    const config = this.configFor(loaded, agent, sessionId)
-    if (this.host.needsRestart(config)) await this.host.load(this.models.get(loaded), config)
+    const modelConfig = this.models.getConfig(loaded)
+    if (this.host.needsRestart(modelConfig)) await this.host.load(this.models.get(loaded), modelConfig)
     return loaded
   }
 
@@ -367,51 +399,314 @@ export class ChatRunner extends EventEmitter {
     return `${modelId}\u0000${this.host.stateKey() ?? ''}`
   }
 
-  private hashHistory(history: ChatHistoryItem[]): string {
-    return crypto.createHash('sha1').update(JSON.stringify(history)).digest('hex')
-  }
-
-  private cachePhase(sessionId: string, state: 'building' | 'saving' | 'restoring' | 'idle'): void {
+  private cachePhase(sessionId: string, state: CachePhase): void {
+    if (state === 'idle') this.cachePhases.delete(sessionId)
+    else this.cachePhases.set(sessionId, state)
     this.emitEvent('cache.state', { sessionId, state })
   }
 
-  private async saveState(active: ActiveChat, force = false): Promise<boolean> {
-    if ((!force && !contextPrefs.get().saveChatState) || active.chat.disposed || this.models.isRemote(active.modelId) || this.host.loadedId !== active.modelId) return false
-    const file = this.sessions.stateFile(active.sessionId)
-    if (!file) return false
+  private async saveState(active: ActiveChat, force = false): Promise<{ ok: boolean; tokens: number | null; sizeBytes: number; filePath: string | null }> {
+    const empty = { ok: false, tokens: null, sizeBytes: 0, filePath: null }
+    if ((!force && !contextPrefs.get().saveChatState) || active.chat.disposed || this.models.isRemote(active.modelId) || this.host.loadedId !== active.modelId) return empty
+    if (this.sessions.isIncognito(active.sessionId)) return empty
+    const file = this.cacheStore.binPathFor(active.sessionId)
     this.cachePhase(active.sessionId, 'saving')
     try {
-      await this.host.saveState(file)
-      writeText(`${file}.json`, JSON.stringify({ key: this.stateKey(active.modelId), history: this.hashHistory(active.chat.getChatHistory()), savedAt: Date.now() }))
-      this.sessions.pruneStates(3)
-      return true
+      const saved = await this.host.saveState(file)
+      if (!saved) return empty
+      const history = active.chat.getChatHistory()
+      const modelName = this.models.has(active.modelId) ? this.models.get(active.modelId).name : active.modelId
+      const sessionTitle = this.sessions.list().find((s) => s.id === active.sessionId)?.title ?? 'Chat'
+      const tokens = saved.tokens ?? this.liveSlotTokens ?? (active.chat.used || null)
+      this.cacheStore.writeMeta(file, {
+        version: 2,
+        sessionId: active.sessionId,
+        sessionTitle,
+        modelId: active.modelId,
+        modelName,
+        key: this.stateKey(active.modelId),
+        history: hashHistory(history),
+        prefixHashes: prefixHashesOf(history),
+        tokens,
+        savedAt: Date.now(),
+        encrypted: secure.enabled
+      })
+      if (tokens !== null) this.liveSlotTokens = tokens
+      this.cacheStore.prune(this.sessions.list().map((s) => s.id))
+      this.emitEvent('cache.changed', { sessionId: active.sessionId })
+      return { ok: true, tokens, sizeBytes: saved.sizeBytes, filePath: file }
     } catch (err) {
       this.emitEvent('engine.problem', { severity: 'error', area: 'chat', sessionId: active.sessionId, message: `Could not save the chat's model state: ${err instanceof Error ? err.message : String(err)}` })
-      return false
+      return empty
     } finally {
       this.cachePhase(active.sessionId, 'idle')
     }
   }
 
-  async saveCache(sessionId: string): Promise<boolean> {
-    if (!this.active || this.active.sessionId !== sessionId) return false
-    return this.saveState(this.active, true)
+  async saveCache(sessionId: string): Promise<{ ok: boolean; tokens: number | null; sizeBytes: number; filePath: string | null }> {
+    this.assertIdle(sessionId)
+    if (this.sessions.isIncognito(sessionId)) {
+      throw new Error('Incognito chats cannot save caches to disk.')
+    }
+    if (this.active && this.active.sessionId === sessionId && !this.active.chat.disposed && this.liveSlotSessionId === sessionId && !this.models.isRemote(this.active.modelId)) {
+      return this.saveState(this.active, true)
+    }
+    const warmed = await this.warmCache(sessionId, true)
+    const rec = this.cacheStore.find(sessionId)
+    return {
+      ok: warmed.saved,
+      tokens: rec?.meta?.tokens ?? (warmed.cachedTokens + warmed.evaluatedTokens || null),
+      sizeBytes: warmed.sizeBytes ?? 0,
+      filePath: rec?.binPath ?? null
+    }
   }
 
-  private async loadState(sessionId: string, modelId: string, history: ChatHistoryItem[] | null): Promise<void> {
-    if (!contextPrefs.get().saveChatState || !history) return
-    const file = this.sessions.stateFile(sessionId)
-    if (!file) return
+  async warmCache(sessionId: string, save = false): Promise<{ ok: boolean; cachedTokens: number; evaluatedTokens: number; saved: boolean; sizeBytes: number | null }> {
+    this.assertIdle(sessionId)
+    const meta = this.sessions.get(sessionId)
+    const agent = this.agents.getOrDefault(meta.agentId)
+    if (this.remoteModel(agent)) {
+      throw new Error('Manual KV cache creation is only available for local models running on llama-server.')
+    }
+    this.preparing = true
+    let cachedTokens = 0
+    let evaluatedTokens = 0
+    let saved = false
+    let sizeBytes: number | null = null
+    try {
+      const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+      const modelId = await this.ensureModel(agent, sessionId)
+      const chat = await this.ensureChat(sessionId, modelId, systemPrompt)
+      this.cachePhase(sessionId, 'warming')
+      const config = this.configFor(modelId, agent, sessionId)
+      const sampling = promptOptions(config, agent.sampling)
+      const functions = tools.length
+        ? Object.fromEntries(tools.map((t) => [t.name, { description: t.description, params: t.params, handler: () => '' }]))
+        : undefined
+      const result = await chat.warm({
+        ...(functions ? { functions } : {}),
+        extra: serverSampling(sampling, thinkingLevel(config), config)
+      })
+      cachedTokens = result.cachedTokens
+      evaluatedTokens = result.evaluatedTokens
+      this.liveSlotSessionId = sessionId
+      const total = cachedTokens + evaluatedTokens
+      if (total > 0) this.liveSlotTokens = total
+      this.cachePhase(sessionId, 'idle')
+      if (save && !this.sessions.isIncognito(sessionId) && this.active?.sessionId === sessionId) {
+        const res = await this.saveState(this.active, true)
+        saved = res.ok
+        sizeBytes = res.ok ? res.sizeBytes : null
+      }
+      this.emitEvent('cache.changed', { sessionId })
+      return { ok: true, cachedTokens, evaluatedTokens, saved, sizeBytes }
+    } finally {
+      this.preparing = false
+      this.cachePhase(sessionId, 'idle')
+    }
+  }
+
+  async restoreCache(sessionId: string): Promise<{ ok: boolean; match: string; tokens: number | null }> {
+    this.assertIdle(sessionId)
+    const meta = this.sessions.get(sessionId)
+    const agent = this.agents.getOrDefault(meta.agentId)
+    if (this.remoteModel(agent)) {
+      throw new Error('Remote models do not use local disk KV caches.')
+    }
+    const rec = this.cacheStore.find(sessionId)
+    if (!rec || !rec.meta) return { ok: false, match: 'none', tokens: null }
+    this.preparing = true
+    try {
+      const { systemPrompt } = this.instructionsFor(sessionId, agent)
+      const modelId = await this.ensureModel(agent, sessionId)
+      const saved = this.sessions.loadHistory(sessionId)
+      const rawHistory = saved ?? (this.sessions.messages(sessionId).length ? this.rebuildFor(sessionId, systemPrompt) : null)
+      const fullHistory = rawHistory?.length ? withSystemPrompt(rawHistory, systemPrompt) : (systemPrompt ? [{ type: 'system' as const, text: systemPrompt }] : null)
+      const match = matchSavedCache(rec.meta, this.stateKey(modelId), fullHistory)
+      if (match === 'model-mismatch') {
+        throw new Error(`This saved cache was created for "${rec.meta.modelName}" or different server settings and cannot be restored into the currently loaded model.`)
+      }
+      if (match === 'stale' || match === 'none') {
+        throw new Error('This saved cache no longer matches the chat prompt prefix. Build a fresh cache instead.')
+      }
+      const restored = await this.loadState(sessionId, modelId, fullHistory, true)
+      if (!restored.restored) return { ok: false, match, tokens: null }
+      if (this.active?.sessionId !== sessionId || this.active.chat.disposed) {
+        if (this.active && this.active.sessionId !== sessionId) this.closeActive()
+        const chat = new ApiChat(() => this.host.serverTarget(), systemPrompt)
+        if (fullHistory?.length) chat.setChatHistory(fullHistory)
+        this.active = { sessionId, modelId, systemPrompt, chat }
+      }
+      return { ok: true, match, tokens: restored.tokens }
+    } finally {
+      this.preparing = false
+    }
+  }
+
+  private async loadState(
+    sessionId: string,
+    modelId: string,
+    history: ChatHistoryItem[] | null,
+    force = false
+  ): Promise<{ restored: boolean; match: string; tokens: number | null }> {
+    if (!force && this.liveSlotSessionId === sessionId) {
+      return { restored: false, match: 'live', tokens: this.liveSlotTokens }
+    }
+    if (this.sessions.isIncognito(sessionId)) return { restored: false, match: 'none', tokens: null }
+    const rec = this.cacheStore.find(sessionId)
+    if (!rec || !rec.meta) return { restored: false, match: 'none', tokens: null }
+    const match = matchSavedCache(rec.meta, this.stateKey(modelId), history)
+    if (match !== 'exact' && match !== 'prefix') {
+      return { restored: false, match, tokens: null }
+    }
     this.cachePhase(sessionId, 'restoring')
     try {
-      const meta = JSON.parse(readText(`${file}.json`)) as { key: string; history: string }
-      if (meta.key !== this.stateKey(modelId) || meta.history !== this.hashHistory(history)) return
-      await this.host.loadState(file)
-    } catch {
-      await this.host.clearContext().catch((err: unknown) => noteFailure(err, 'chat', "Could not clear the model's context"))
+      const res = await this.host.loadState(rec.binPath)
+      const tokens = res?.tokens ?? rec.meta.tokens ?? null
+      this.liveSlotSessionId = sessionId
+      this.liveSlotTokens = tokens
+      this.emitEvent('cache.changed', { sessionId })
+      return { restored: true, match, tokens }
+    } catch (err) {
+      noteFailure(err, 'chat', 'Could not restore the saved KV cache; clearing slot to recover')
+      this.liveSlotSessionId = null
+      this.liveSlotTokens = null
+      await this.host.clearContext().catch((clearErr: unknown) => noteFailure(clearErr, 'chat', "Could not clear the model's context"))
+      return { restored: false, match: 'error', tokens: null }
     } finally {
       this.cachePhase(sessionId, 'idle')
     }
+  }
+
+  async cacheStatus(sessionId: string): Promise<SessionCacheStatus> {
+    const meta = this.sessions.get(sessionId)
+    const agent = this.agents.getOrDefault(meta.agentId)
+    const isRemote = this.remoteModel(agent)
+    const loadedId = this.host.loadedId
+    const loadedName = loadedId && this.models.has(loadedId) ? this.models.get(loadedId).name : loadedId
+    const slot = !isRemote && loadedId ? await this.host.slotStatus() : null
+    const settings = this.host.cacheSettings()
+    const ctx = this.sessions.loadContext(sessionId)
+    const frozenData = ctx.instructions
+    const tools = frozenData ? frozenData.tools.flatMap((name) => findTool(name) ?? []) : this.allowedFor(sessionId, agent)
+    const systemPrompt = frozenData ? frozenData.systemPrompt : this.promptFor(sessionId, agent, tools, this.memoryFor(agent))
+    const systemTokens = estimateTokens(systemPrompt)
+    const functions = tools.length ? Object.fromEntries(tools.map((t) => [t.name, { description: t.description, params: t.params }])) : {}
+    const toolTokens = tools.length ? estimateTokens(JSON.stringify(functions)) : 0
+    const totalFrozenTokens = systemTokens + toolTokens
+
+    const messages = this.sessions.messages(sessionId)
+    let turnsMeasured = 0
+    let cacheHits = 0
+    let totalPromptTokens = 0
+    let totalReusedTokens = 0
+    let totalEvaluatedTokens = 0
+    let lastReusedTokens: number | null = null
+    let lastPromptTokens: number | null = null
+    let lastEvaluatedTokens: number | null = null
+    for (const m of messages) {
+      if (m.role !== 'assistant' || !m.stats) continue
+      const st = m.stats
+      turnsMeasured += 1
+      totalPromptTokens += st.promptTokens
+      totalReusedTokens += st.reusedTokens
+      totalEvaluatedTokens += st.evaluatedTokens
+      if (st.reusedTokens > 0) cacheHits += 1
+      lastReusedTokens = st.reusedTokens
+      lastPromptTokens = st.promptTokens
+      lastEvaluatedTokens = st.evaluatedTokens
+    }
+    const stats: SessionCacheStats = {
+      turnsMeasured,
+      cacheHits,
+      totalPromptTokens,
+      totalReusedTokens,
+      totalEvaluatedTokens,
+      hitRate: totalPromptTokens > 0 ? Math.round((totalReusedTokens / totalPromptTokens) * 100) : null,
+      lastReusedTokens,
+      lastPromptTokens,
+      lastEvaluatedTokens
+    }
+
+    const frozen: FrozenPromptInfo = {
+      frozen: Boolean(frozenData),
+      builtAt: frozenData?.builtAt ?? null,
+      systemTokens,
+      toolTokens,
+      totalFrozenTokens,
+      toolCount: tools.length,
+      drifted: frozenData ? this.instructionsChanged(sessionId) : false,
+      estimatedTokensSaved: frozenData && cacheHits > 0 ? Math.min(totalReusedTokens, totalFrozenTokens * cacheHits) : 0
+    }
+
+    const rawHistory = this.sessions.loadHistory(sessionId) ?? (messages.length ? this.rebuildFor(sessionId, systemPrompt) : null)
+    const fullHistory = rawHistory?.length ? withSystemPrompt(rawHistory, systemPrompt) : (systemPrompt ? [{ type: 'system' as const, text: systemPrompt }] : null)
+    const stateKey = !isRemote && loadedId ? this.stateKey(loadedId) : null
+    const rec = this.cacheStore.find(sessionId)
+    const saved = rec ? this.cacheStore.toEntry(rec, stateKey, fullHistory) : null
+
+    const cachedTokens = slot?.cacheTokens ?? (this.liveSlotSessionId === sessionId ? this.liveSlotTokens : null)
+    return {
+      sessionId,
+      phase: this.cachePhases.get(sessionId) ?? 'idle',
+      storageDir: this.cacheStore.storageDir(),
+      defaultDir: this.cacheStore.defaultDir(),
+      isRemote,
+      encrypted: secure.enabled,
+      autoSave: contextPrefs.get().saveChatState,
+      live: {
+        loaded: Boolean(!isRemote && loadedId),
+        modelId: loadedId,
+        modelName: loadedName,
+        activeSessionId: this.liveSlotSessionId,
+        isThisSession: Boolean(!isRemote && loadedId && this.liveSlotSessionId === sessionId),
+        cachedTokens,
+        contextSize: slot?.nCtx ?? this.host.contextSize,
+        promptCacheEnabled: settings.promptCacheEnabled,
+        cacheReuseTokens: settings.cacheReuseTokens,
+        cacheRamMb: settings.cacheRamMb
+      },
+      saved,
+      frozen,
+      stats
+    }
+  }
+
+  cacheOverview(): CacheOverview {
+    const records = this.cacheStore.listRecords(this.sessions.list().map((s) => s.id))
+    const entries = records.map((r) => this.cacheStore.toEntry(r))
+    const totalSizeBytes = entries.reduce((sum, e) => sum + e.sizeBytes, 0)
+    return {
+      storageDir: this.cacheStore.storageDir(),
+      defaultDir: this.cacheStore.defaultDir(),
+      totalSizeBytes,
+      count: entries.length,
+      prefs: contextPrefs.get(),
+      encrypted: secure.enabled,
+      entries
+    }
+  }
+
+  deleteCache(sessionId: string): boolean {
+    const ok = this.cacheStore.remove(sessionId)
+    if (ok) this.emitEvent('cache.changed', { sessionId })
+    return ok
+  }
+
+  clearAllCaches(): { removed: number } {
+    const removed = this.cacheStore.clearAll(this.sessions.list().map((s) => s.id))
+    if (removed > 0) this.emitEvent('cache.changed', { sessionId: null })
+    return { removed }
+  }
+
+  async clearLiveCache(): Promise<boolean> {
+    if (this.busy) throw new ChatBusy('Wait for the active reply or summary to finish before clearing the live KV cache.')
+    if (!this.host.loadedId) return false
+    await this.host.clearContext()
+    this.liveSlotSessionId = null
+    this.liveSlotTokens = null
+    this.emitEvent('cache.changed', { sessionId: null })
+    return true
   }
 
   private configFor(modelId: string, agent: AgentProfile, sessionId: string | null = null): ModelConfig {
@@ -430,14 +725,15 @@ export class ChatRunner extends EventEmitter {
   private async ensureChat(sessionId: string, modelId: string, systemPrompt: string): Promise<ApiChat> {
     const a = this.active
     if (a && a.sessionId === sessionId && a.modelId === modelId && a.systemPrompt === systemPrompt && !a.chat.disposed) return a.chat
-    if (a && a.sessionId !== sessionId) await this.saveState(a)
+    if (a && a.sessionId !== sessionId && this.liveSlotSessionId === a.sessionId) await this.saveState(a)
     this.closeActive()
     const remoteModel = this.models.isRemote(modelId)
     const chat = new ApiChat(remoteModel ? this.models.remoteTarget(modelId) : () => this.host.serverTarget(), systemPrompt)
     const saved = this.sessions.loadHistory(sessionId)
     const history = saved ?? (this.sessions.messages(sessionId).length ? this.rebuildFor(sessionId, systemPrompt) : null)
-    if (!remoteModel && a?.sessionId !== sessionId) await this.loadState(sessionId, modelId, saved)
-    if (history?.length) chat.setChatHistory(withSystemPrompt(history, systemPrompt))
+    const fullHistory = history?.length ? withSystemPrompt(history, systemPrompt) : (systemPrompt ? [{ type: 'system' as const, text: systemPrompt }] : null)
+    if (!remoteModel && a?.sessionId !== sessionId) await this.loadState(sessionId, modelId, fullHistory)
+    if (fullHistory?.length) chat.setChatHistory(fullHistory)
     this.active = { sessionId, modelId, systemPrompt, chat }
     return chat
   }
@@ -956,7 +1252,22 @@ export class ChatRunner extends EventEmitter {
       chat = await this.ensureChat(sessionId, modelId, systemPrompt)
       const messages = this.sessions.messages(sessionId)
       checkIn = probe ? null : checkInText(messages, tools, agent.remindEvery ?? DEFAULT_REMIND_EVERY, activeSummary(ctx.summaries, messages))
-      if (checkIn && !addCheckIn(chat, checkIn)) checkIn = null
+      if (checkIn) {
+        if (!addCheckIn(chat, checkIn)) checkIn = null
+        else {
+          // Keep the preceding assistant turn's saved model.jsonl slice in sync so rebuilds preserve the KV prefix.
+          const prevAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
+          if (prevAssistant) {
+            const slices = this.sessions.turnModels(sessionId)
+            const prevSlice = slices.get(prevAssistant.id)
+            const updatedHistory = chat.getChatHistory()
+            const lastItem = updatedHistory[updatedHistory.length - 1]
+            if (prevSlice && prevSlice.length && lastItem?.type === 'model') {
+              this.sessions.saveTurnModel(sessionId, prevAssistant.id, [...prevSlice.slice(0, -1), lastItem])
+            }
+          }
+        }
+      }
       checkFits(chat.contextSize, systemPrompt, modelPrompt, tools)
     } catch (err) {
       this.turn = null
@@ -1036,7 +1347,7 @@ export class ChatRunner extends EventEmitter {
         maxRounds: turn.agent.maxToolRounds || undefined,
         images: turn.images,
         takeImages,
-        ...(local ? { extra: serverSampling(sampling, thinkingLevel(config)) } : {}),
+        ...(local ? { extra: serverSampling(sampling, thinkingLevel(config), config) } : {}),
         ...(functions ? { functions } : {}),
         signal: controller.signal,
         onFunctionCallParamsChunk: (chunk) => {
@@ -1072,6 +1383,10 @@ export class ChatRunner extends EventEmitter {
       clearBuilding()
     }
     const history = this.active?.chat === chat && !chat.disposed ? chat.getChatHistory() : null
+    if (local && !chat.disposed) {
+      this.liveSlotSessionId = sessionId
+      if (chat.used > 0) this.liveSlotTokens = chat.used
+    }
     if (!chat.disposed) {
       try {
         message.stats = meter.finish()
@@ -1114,6 +1429,12 @@ export class ChatRunner extends EventEmitter {
     }
     this.finish(turn, history)
     this.maintain(sessionId)
+    if (local) {
+      this.emitEvent('cache.changed', { sessionId })
+      if (message.status === 'complete' && contextPrefs.get().autoSaveAfterTurn && this.active?.sessionId === sessionId && !this.active.chat.disposed) {
+        void this.saveState(this.active, false)
+      }
+    }
   }
 
   private maintain(sessionId: string, fresh = false): void {
@@ -1193,12 +1514,12 @@ export class ChatRunner extends EventEmitter {
             ])
           )
         : undefined
-    const config = this.configFor(modelId, agent)
+    const config = this.configFor(modelId, agent, this.compacting?.sessionId ?? null)
     const sampling = promptOptions(config, agent.sampling)
     try {
       const text = await chat.prompt(request(Math.floor(maxTokens * 0.6)), {
         ...sampling,
-        ...(chat.local ? { extra: serverSampling(sampling, thinkingLevel(config)) } : {}),
+        ...(chat.local ? { extra: serverSampling(sampling, thinkingLevel(config), config) } : {}),
         ...(functions ? { functions } : {}),
         maxTokens,
         signal: local.signal
@@ -1367,20 +1688,40 @@ export class ChatRunner extends EventEmitter {
     data.refresh(restored)
     const kept = new Set(plan.messages.slice(0, plan.index).map((m) => m.id))
     this.sessions.truncate(sessionId, kept)
-    const summaries = this.sessions
-      .loadContext(sessionId)
-      .summaries.filter((s) => s.upTo === NEXT_TURN || kept.has(s.upTo) || s.upTo === plan.target.id)
+    const prevSummaries = this.sessions.loadContext(sessionId).summaries
+    const summaries = prevSummaries
+      .filter((s) => s.upTo === NEXT_TURN || kept.has(s.upTo) || s.upTo === plan.target.id)
       .map((s) => (s.upTo === plan.target.id ? { ...s, upTo: NEXT_TURN } : s))
     const pending = summaries.findIndex((s) => s.upTo === NEXT_TURN)
-    this.sessions.saveContext(sessionId, { usage: null, summaries: pending > -1 ? summaries.slice(0, pending + 1) : summaries })
-    this.forget(sessionId)
+    const nextSummaries = pending > -1 ? summaries.slice(0, pending + 1) : summaries
+    const summariesChanged = prevSummaries.length !== nextSummaries.length || prevSummaries.some((s, i) => s.upTo !== nextSummaries[i]?.upTo)
+    this.sessions.saveContext(sessionId, { usage: null, summaries: nextSummaries })
+    this.lastSceneSig.delete(sessionId)
+
     const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+    const { systemPrompt } = this.instructionsFor(sessionId, agent)
+    const activeForSession = this.active?.sessionId === sessionId && !this.active.chat.disposed ? this.active : null
     if (kept.size) {
-      this.sessions.saveHistory(sessionId, this.rebuildFor(sessionId, this.instructionsFor(sessionId, agent).systemPrompt))
+      let nextHistory: ChatHistoryItem[] | null = null
+      if (activeForSession && !summariesChanged && typeof plan.target.historyIndex === 'number') {
+        const live = activeForSession.chat.getChatHistory()
+        const idx = plan.target.historyIndex
+        if (idx > 0 && idx <= live.length && (idx === live.length || live[idx]?.type === 'user')) {
+          nextHistory = live.slice(0, idx)
+        }
+      }
+      const history = nextHistory ?? this.rebuildFor(sessionId, systemPrompt)
+      this.applyHistory(sessionId, history)
       this.maintain(sessionId, true)
-    } else this.sessions.clearHistory(sessionId)
+    } else {
+      this.sessions.clearHistory(sessionId)
+      if (activeForSession) {
+        activeForSession.chat.setChatHistory(systemPrompt ? [{ type: 'system', text: systemPrompt }] : [])
+      }
+    }
     this.sessions.update(sessionId, {})
     this.emitEvent('session.rewritten', { sessionId })
+    this.emitEvent('cache.changed', { sessionId })
     return { text: plan.text, restored: [...new Set(restored.map((f) => this.relative(sessionId, f)))] }
   }
 

@@ -3,7 +3,6 @@ import { eventLink, type ResolvedWorldEvent } from '@shared/game/worldEvents'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
-import { openEntry } from '../../lib/library'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import { isWaiting } from './useWorldEvents'
 
@@ -15,7 +14,12 @@ export function EventRow({ worldId, ev, onTable }: { worldId: string; ev: Resolv
       onContextMenu={(e) => entryMenuAt(e, 'world', eventLink(worldId, ev.id), ev.title, [])}
       className={cn('flex items-center gap-1.5 border px-2 py-1.5', isWaiting(ev) ? 'border-accent/60 bg-accent/5' : 'border-line/40 tone-well-60')}
     >
-      <button type="button" onClick={() => openEntry('world', eventLink(worldId, ev.id))} className="min-w-0 flex-1 truncate text-left text-ink hover:text-accent" title="Open the event">
+      <button
+        type="button"
+        onClick={() => onTable(ev.id)}
+        className="min-w-0 flex-1 truncate text-left text-ink hover:text-accent cursor-pointer"
+        title="Open event scene in Play View"
+      >
         {ev.title}
       </button>
       {ev.resolution && <span className="max-w-28 shrink-0 truncate text-[9px] caps text-ok">{ev.resolution.outcomeLabel}</span>}

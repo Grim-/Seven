@@ -2,6 +2,7 @@ import type { Flags } from '@shared/maps'
 import type { GameSave } from '@shared/game/save'
 import { saveInPlay } from '../../worlds/playLayer'
 import { saves } from '../../worlds/saves'
+import { evaluateWorldSimulation } from '../../worlds/simulation'
 import { registerWorldAct } from '../acts'
 
 const parse = (raw: string): string | number | boolean => (raw === 'true' ? true : raw === 'false' ? false : Number.isFinite(Number(raw)) ? Number(raw) : raw)
@@ -23,6 +24,9 @@ registerWorldAct('set_flag', (data, { world, targetKey }) => {
   const flag = String(data.flag ?? '').trim()
   const save = world ? saveInPlay(world, true) : null
   const next = flag && save ? flagged(save, data.scope, targetKey, flag, String(data.value ?? '')) : null
-  if (next) saves.write(next)
+  if (next && world) {
+    saves.write(next)
+    evaluateWorldSimulation(world, `flag:${flag}`)
+  }
   return null
 })

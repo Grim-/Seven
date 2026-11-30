@@ -11,6 +11,7 @@ import { readMachine, toChoices } from '../../machine'
 import { variantsByRank } from './variants/registry'
 import { verifyServer, unpackServer } from '../../serverBinary'
 import { registerAttribution } from '../../../credits'
+import { resolvedCacheDir } from '../../../chat/prefs'
 import './variants/builtin'
 
 registerAttribution({
@@ -51,18 +52,26 @@ const SCHEMA: ParamSchema = {
   stopSeconds: { section: 'Loading and stopping', kind: 'number', default: 10, min: 1, label: 'Stop time limit (seconds)', description: 'How long Seven waits for llama-server to exit before ending it forcibly.' },
   portRetries: { section: 'Loading and stopping', more: true, kind: 'number', default: 3, min: 0, label: 'Port retries', description: 'How many more ports Seven tries when another program takes the port llama-server was given.' },
   logLines: { section: 'Loading and stopping', more: true, kind: 'number', default: 200, min: 10, label: 'Log lines kept', description: 'How many of the last lines llama-server writes Seven keeps and shows.' },
-  slotFolder: { section: 'Loading and stopping', kind: 'text', default: '', label: 'Saved chat state folder', description: "Where llama-server writes saved chat state while it runs. Empty uses the system's temporary folder." }
+  slotFolder: { section: 'Loading and stopping', kind: 'text', default: '', label: 'Slot staging folder', description: "Where llama-server stages KV cache files while saving or restoring. Empty uses a staging subfolder inside your Context Cache folder so saves don't cross drives." }
 }
 
 export function llamaLimits(): ServerLimits {
   const s = settingsOf(LLAMA_SERVER)
+  const custom = String(s.slotFolder || '').trim()
+  let slotFolder = custom || path.join(resolvedCacheDir(), '.staging')
+  try {
+    fs.mkdirSync(slotFolder, { recursive: true })
+  } catch (err) {
+    noteFailure(err, 'install', 'Could not create the slot staging folder; falling back to temp folder')
+    slotFolder = os.tmpdir()
+  }
   return {
     stallSeconds: Number(s.loadStallSeconds),
     stopSeconds: Number(s.stopSeconds),
     portRetries: Number(s.portRetries),
     healthPollMs: Number(s.healthPollMs),
     logLines: Number(s.logLines),
-    slotFolder: String(s.slotFolder || os.tmpdir())
+    slotFolder
   }
 }
 

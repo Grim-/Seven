@@ -73,7 +73,7 @@ export function StatsTab() {
             <Tile label="Reading" value={`${n1(last.promptPerSecond)} t/s`} hint="Prompt tokens per second while the model read input (only when enough was read to measure)" />
             <Tile label="First token" value={secs(last.ttftMs)} />
             <Tile label="Written" value={`${k(last.genTokens ?? last.outputTokens)} tok`} />
-            <Tile label="Read" value={`${k(last.evalTokens ?? last.evaluatedTokens)} tok`} hint={`${k(last.reusedTokens)} more were reused from the cache`} />
+            <Tile label="Read" value={`${k(last.evalTokens ?? last.evaluatedTokens)} tok`} hint={`${k(last.reusedTokens)} tokens were reused from the KV cache${last.promptTokens ? ` (${Math.round((last.reusedTokens / last.promptTokens) * 100)}%)` : ''}`} />
             <Tile label="In tools" value={secs(last.toolMs)} hint={last.waitMs ? `Plus ${secs(last.waitMs)} waiting for you` : undefined} />
             <Tile label="Context" value={`${k(last.contextUsed)} / ${k(last.contextSize)}`} />
             {last.predictions && (

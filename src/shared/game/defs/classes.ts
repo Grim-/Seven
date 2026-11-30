@@ -24,6 +24,7 @@ export interface ClutchTrigger {
 export interface ClassTemplateDef {
   id: string
   label: string
+  image: string
   description: string
   parentClass: string
   curve: string
@@ -212,6 +213,13 @@ registerDefType({
   icon: 'Award',
   description: 'Optional character classes and specializations with independent XP, milestone rewards, conditions, and clutch unlock triggers.',
   params: {
+    image: {
+      label: 'Emblem / Art',
+      kind: 'image',
+      default: '',
+      description: 'Optional emblem or artwork for this class.',
+      section: 'Appearance'
+    },
     parentClass: {
       label: 'Specialization Of',
       kind: 'template',
@@ -265,7 +273,8 @@ registerDefType({
   line: (def: GameDef) => {
     const parent = String(def.values.parentClass || '')
     const rewards = Array.isArray(def.values.rewards) ? def.values.rewards.length : 0
-    return parent ? `Specialization of ${parent} · ${rewards} milestones` : `Class · ${rewards} milestones`
+    const meta = parent ? `Specialization of ${parent} · ${rewards} milestones` : `Class · ${rewards} milestones`
+    return def.notes ? `${def.notes} · ${meta}` : meta
   },
   addTo: (data, def) => {
     ;(data.templates[CLASS_TEMPLATES] ??= {})[def.id] = {
@@ -282,6 +291,7 @@ export function parseClassTemplateDef(raw: { id: string; [key: string]: unknown 
   return {
     id: raw.id,
     label: String(raw.label || raw.name || raw.id),
+    image: String(raw.image || ''),
     description: String(raw.description || ''),
     parentClass: String(raw.parentClass || ''),
     curve: String(raw.curve || 'standard'),

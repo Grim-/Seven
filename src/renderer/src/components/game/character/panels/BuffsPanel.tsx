@@ -1,17 +1,17 @@
 import { X } from 'lucide-react'
 import { Buffs } from '@shared/game/components'
 import { BUFF_TEMPLATES } from '@shared/game/defs'
-import { GamePanel, RowList, getGameVisual } from '../../../../game/ui'
+import { GameArtTile, GamePanel } from '../../../../game/ui'
 import { BrowsePick, type BrowseOption } from '../../../ui/BrowsePick'
 import { hideTip, showTip } from '../../../ui/TooltipHost'
-import { cn } from '../../../../lib/cn'
+import { buffMeta } from '../../../play/screens/gameMeta'
+import { buffTip } from '../../../play/screens/itemTip'
 import { useGameDefs } from '../../useGameDefs'
 import { gameTime } from './time'
 import { registerComponentPanel, type PanelProps } from './registry'
 
 function BuffsPanel({ comp, catalog, changed }: PanelProps<Buffs>) {
   const defs = useGameDefs(BUFF_TEMPLATES).list ?? []
-  const nameOf = (id: string) => defs.find((d) => d.id === id)?.name ?? id
   const options: BrowseOption[] = defs.map((d) => ({
     value: d.id,
     label: d.name,
@@ -42,46 +42,34 @@ function BuffsPanel({ comp, catalog, changed }: PanelProps<Buffs>) {
       {comp.held.length === 0 ? (
         <span className="font-ui text-[11.5px] text-faint">No active buffs or status effects.</span>
       ) : (
-        <div className="flex flex-wrap gap-1.5">
+        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {comp.held.map((b) => {
-            const label = nameOf(b.id)
-            const visual = getGameVisual(label, b.id, 'ability')
-            const Icon = visual.Icon
-            const rows = [
-              ...b.comps.flatMap((c) => c.tooltipRows()),
-              ...b.tooltipRows()
-            ]
+            const meta = buffMeta(b, catalog)
+            const label = defs.find((d) => d.id === b.id)?.name ?? meta.label
+            const description = meta.description || defs.find((d) => d.id === b.id)?.notes || ''
+            const tip = buffTip(b, catalog)
             return (
               <div
                 key={b.uid}
-                onMouseEnter={(e) =>
-                  showTip(
-                    e.currentTarget,
-                    label,
-                    <div className="flex flex-col gap-1">
-                      <span className="font-ui text-[10.5px] text-dim">
-                        {gameTime(b.remaining)} remaining{b.stacks > 1 ? ` · ×${b.stacks} stacks` : ''}
-                      </span>
-                      <RowList rows={rows} />
-                    </div>,
-                    'top'
-                  )
-                }
+                onMouseEnter={(e) => showTip(e.currentTarget, label, tip.body, 'top')}
                 onMouseLeave={() => hideTip('component')}
-                className={cn(
-                  'flex items-center gap-1.5 border px-2 py-1 text-[12px]',
-                  visual.border,
-                  visual.bg
-                )}
+                className="flex items-start gap-2 border border-line/45 tone-panel-40 px-2 py-1.5 text-[12px] hover:border-accent/60"
               >
-                <Icon className={cn('h-3.5 w-3.5 shrink-0', visual.color)} />
-                <span className="font-semibold text-ink">{label}</span>
-                {b.stacks > 1 && (
-                  <span className="border border-accent/40 tone-panel-60 px-1 font-ui text-[10px] font-bold text-accent">
-                    ×{b.stacks}
-                  </span>
-                )}
-                <span className="font-ui text-[10.5px] text-dim">{gameTime(b.remaining)}</span>
+                <GameArtTile image={meta.image} label={label} category="buff" size="xs" count={b.stacks} />
+                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate font-semibold text-ink">{label}</span>
+                    {b.stacks > 1 && (
+                      <span className="border border-accent/40 tone-panel-60 px-1 font-data text-[10px] font-bold text-accent">
+                        ×{b.stacks}
+                      </span>
+                    )}
+                    <span className="ml-auto shrink-0 font-ui text-[10.5px] text-dim">{gameTime(b.remaining)}</span>
+                  </div>
+                  {description && (
+                    <p className="m-0 line-clamp-2 text-[10.5px] leading-snug text-dim">{description}</p>
+                  )}
+                </div>
                 <button
                   type="button"
                   title="Remove buff"
@@ -90,7 +78,7 @@ function BuffsPanel({ comp, catalog, changed }: PanelProps<Buffs>) {
                     comp.removeBuff(b)
                     changed()
                   }}
-                  className="ml-0.5 text-faint hover:text-alert"
+                  className="ml-0.5 text-faint hover:text-alert cursor-pointer"
                 >
                   <X className="h-3 w-3" />
                 </button>

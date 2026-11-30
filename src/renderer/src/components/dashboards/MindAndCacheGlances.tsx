@@ -1,9 +1,9 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Copy, ExternalLink, FolderOpen, HardDriveDownload, Lock, LockOpen, MapPin, Play, Search, Sparkles, Target, Trash2, User, Users } from 'lucide-react'
-import { agentSheets, chatPlayer, type CharacterSheet, type ChatMessage } from '@shared/types'
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import { Copy, ExternalLink, Flame, FolderOpen, HardDriveDownload, HardDriveUpload, Lock, LockOpen, MapPin, Play, Search, Sparkles, Target, Trash2, User, Users } from 'lucide-react'
+import { agentSheets, chatPlayer, type CachePhase, type CharacterSheet, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
 import type { WorldMeta } from '@shared/world'
 import { stripRef } from '@shared/ids'
-import { Button, EmptyState, Eyebrow, Input, Meter, Select, StatusBadge, openMenu } from '../ui'
+import { Button, EmptyState, Eyebrow, Input, Meter, Select, StatusBadge, openMenu, type Tone } from '../ui'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { useSheetWorld } from '../worlds/useSheetWorld'
 import { OutcomeChoices } from '../worldEvents/OutcomeChoices'
@@ -12,72 +12,100 @@ import { useWorldEvents } from '../worldEvents/useWorldEvents'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { SheetPortrait } from '../data/SheetPortrait'
 import { engine, on } from '../../lib/ipc'
-import { formatRelative } from '../../lib/format'
+import { formatBytes, formatRelative } from '../../lib/format'
 import { copyText, failed } from '../../lib/notify'
 import { onLibraryChange, openEntry, showInData } from '../../lib/library'
 import { useConversation } from '../../lib/conversation'
 import { useSessions } from '../../store/sessions'
 import { useModels } from '../../store/models'
 import { useAgents } from '../../store/agents'
-import { useVault } from '../../store/vault'
 import { useData } from '../../store/data'
 import { useImageHost } from '../../store/image'
 import { toast } from '../../store/toasts'
 import { noteFailure } from '../../store/problems'
 import { cn } from '../../lib/cn'
 
-type CacheState = 'building' | 'saving' | 'restoring' | 'idle'
-const EMPTY_MESSAGES: ChatMessage[] = []
-
-const CACHE_LABEL = new Map<CacheState, string>([
+const CACHE_LABEL = new Map<CachePhase, string>([
   ['building', 'Building cache…'],
+  ['warming', 'Warming cache…'],
   ['saving', 'Saving cache…'],
   ['restoring', 'Restoring cache…']
 ])
 
-/** Live prompt/KV cache status, reuse ratio, vault encryption state, and manual disk save. */
+const GLANCE_MATCH = new Map<SavedCacheMatch, { label: string; tone: Tone }>([
+  ['exact', { label: 'Exact', tone: 'ok' }],
+  ['prefix', { label: 'Prefix', tone: 'ok' }],
+  ['model-mismatch', { label: 'Other model', tone: 'warn' }],
+  ['stale', { label: 'Outdated', tone: 'warn' }],
+  ['none', { label: 'None', tone: 'idle' }]
+])
+
+function fmtTok(n: number): string {
+  return n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+}
+
+/** Live prompt/KV cache status, disk cache size, hit rate, frozen-prompt savings, and manual warm/save/restore. */
 export function ModelCacheGlance() {
   const { sessionId } = useConversation()
   const usage = useSessions((s) => (sessionId ? (s.usage[sessionId] ?? null) : null))
-  const messages = useSessions((s) => (sessionId ? (s.messages[sessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES))
   const busy = useSessions((s) => (sessionId ? s.running[sessionId] === true || s.compacting[sessionId] === true : false))
   const loaded = useModels((s) => s.host.status === 'ready')
-  const vaultConfigured = useVault((s) => s.status.configured)
-  const [cacheState, setCacheState] = useState<CacheState>('idle')
-  const [saving, setSaving] = useState(false)
+  const [cacheState, setCacheState] = useState<CachePhase>('idle')
+  const [status, setStatus] = useState<SessionCacheStatus | null>(null)
+  const [working, setWorking] = useState<'warm' | 'save' | 'restore' | null>(null)
+
+  const refresh = useCallback(() => {
+    if (!sessionId) {
+      setStatus(null)
+      return
+    }
+    void engine('sessions.cacheStatus', { id: sessionId })
+      .then(setStatus)
+      .catch(noteFailure('cache', 'Could not read context cache status'))
+  }, [sessionId])
 
   useEffect(() => {
     setCacheState('idle')
+    refresh()
     if (!sessionId) return
-    return on('cache.state', (e) => {
+    const offState = on('cache.state', (e) => {
       if (e.sessionId === sessionId) setCacheState(e.state)
     })
-  }, [sessionId])
-
-  const lastStats = useMemo(() => {
-    for (let i = messages.length - 1; i >= 0; i--) {
-      if (messages[i].role === 'assistant' && messages[i].stats) return messages[i].stats!
+    const offChanged = on('cache.changed', refresh)
+    const offFinish = on('turn.finish', (e) => {
+      if (e.sessionId === sessionId) refresh()
+    })
+    return () => {
+      offState()
+      offChanged()
+      offFinish()
     }
-    return null
-  }, [messages])
+  }, [sessionId, refresh])
 
   if (!sessionId) {
-    return <EmptyState title="No active chat">Open a chat to inspect and save its model cache.</EmptyState>
+    return <EmptyState title="No active chat">Open a chat to inspect, warm, and save its model cache.</EmptyState>
   }
 
   const label = CACHE_LABEL.get(cacheState)
-  const reusedPct = lastStats?.promptTokens ? Math.round((lastStats.reusedTokens / lastStats.promptTokens) * 100) : null
   const usedFraction = usage && usage.size > 0 ? usage.used / usage.size : null
+  const canLocal = Boolean(loaded && status && !status.isRemote)
+  const disabled = busy || working !== null || cacheState !== 'idle' || !canLocal
+  const savedMatch = status?.saved?.match ? GLANCE_MATCH.get(status.saved.match) : undefined
+  const canRestore = Boolean(canLocal && status?.saved && (status.saved.match === 'exact' || status.saved.match === 'prefix') && !status.live.isThisSession)
 
   return (
-    <div className="flex h-full flex-col gap-2.5 overflow-y-auto">
-      <div className="flex items-center justify-between gap-2 font-ui text-[11px]">
-        <span className="inline-flex items-center gap-1.5 text-ink/90">
-          <span className={cn('h-1.5 w-1.5', label ? 'animate-pulse bg-accent' : loaded ? 'bg-secondary' : 'bg-faint')} />
-          <span>{label ?? (loaded ? 'Cache ready' : 'No model loaded')}</span>
+    <div className="flex h-full flex-col gap-2 overflow-y-auto font-ui text-[11px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex min-w-0 items-center gap-1.5 text-ink/90">
+          <span className={cn('h-1.5 w-1.5 shrink-0', label ? 'animate-pulse bg-accent' : status?.live.isThisSession ? 'bg-ok' : loaded ? 'bg-secondary' : 'bg-faint')} />
+          <span className="truncate">
+            {label ?? (status?.isRemote ? 'Remote prefix cache' : status?.live.isThisSession ? `In VRAM${status.live.cachedTokens ? ` · ${fmtTok(status.live.cachedTokens)} tok` : ''}` : loaded ? 'Cold in VRAM' : 'No model loaded')}
+          </span>
         </span>
-        {reusedPct !== null && (
-          <StatusBadge tone={reusedPct >= 80 ? 'idle' : 'busy'}>{reusedPct}% reused</StatusBadge>
+        {status && status.stats.hitRate !== null && (
+          <StatusBadge tone={status.stats.hitRate >= 70 ? 'ok' : status.stats.hitRate >= 30 ? 'warn' : 'idle'}>
+            {status.stats.hitRate}% reused
+          </StatusBadge>
         )}
       </div>
 
@@ -89,32 +117,100 @@ export function ModelCacheGlance() {
         />
       )}
 
-      <div className="flex items-center gap-1.5 font-ui text-[11px] text-dim">
-        {vaultConfigured ? <Lock className="h-3 w-3 shrink-0 text-ok" /> : <LockOpen className="h-3 w-3 shrink-0 text-faint" />}
-        <span className="truncate">{vaultConfigured ? 'Saved cache encrypted with vault' : 'Vault not set up (unencrypted)'}</span>
+      {status && (
+        <div className="grid grid-cols-2 gap-1.5 text-[10.5px]">
+          <div className="border border-line/35 tone-well-35 px-2 py-1">
+            <div className="flex items-center justify-between gap-1 text-faint">
+              <span className="caps-5">Disk</span>
+              {savedMatch && <StatusBadge tone={savedMatch.tone}>{savedMatch.label}</StatusBadge>}
+            </div>
+            <div className="truncate font-data text-[11.5px] text-ink">
+              {status.saved ? formatBytes(status.saved.sizeBytes) : 'Not saved'}
+            </div>
+            {status.saved && <div className="truncate text-dim">{formatRelative(status.saved.savedAt)}</div>}
+          </div>
+          <div className="border border-line/35 tone-well-35 px-2 py-1">
+            <div className="text-faint caps-5">Hits & frozen</div>
+            <div className="truncate font-data text-[11.5px] text-ink">
+              {status.stats.turnsMeasured > 0 ? `${status.stats.cacheHits}/${status.stats.turnsMeasured} hits` : `~${fmtTok(status.frozen.totalFrozenTokens)} frozen`}
+            </div>
+            <div className="truncate text-dim">
+              {status.frozen.estimatedTokensSaved > 0
+                ? `Saved ~${fmtTok(status.frozen.estimatedTokensSaved)} tok`
+                : `~${fmtTok(status.frozen.totalFrozenTokens)} tok prefix`}
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div className="flex items-center gap-1.5 text-dim">
+        {status?.encrypted ? <Lock className="h-3 w-3 shrink-0 text-ok" /> : <LockOpen className="h-3 w-3 shrink-0 text-faint" />}
+        <span className="truncate" title={status?.storageDir}>
+          {status?.encrypted ? 'Vault encrypted' : 'Unencrypted'} · {status?.autoSave ? 'Auto-save on' : 'Manual save'}
+        </span>
       </div>
 
-      <div className="mt-auto flex items-center gap-2 pt-1">
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={<HardDriveDownload />}
-          disabled={busy || saving || !loaded}
-          onClick={() => {
-            setSaving(true)
-            void engine('sessions.saveCache', { id: sessionId })
-              .then((ok) =>
-                ok
-                  ? toast.success('Cache saved to disk', vaultConfigured ? 'Encrypted with your vault key.' : 'Saved unencrypted.')
-                  : toast.info('Nothing to save', 'No active local model cache for this chat yet.')
-              )
-              .catch(failed('Could not save cache'))
-              .finally(() => setSaving(false))
-          }}
-        >
-          {saving || cacheState === 'saving' ? 'Saving…' : 'Save cache to disk'}
-        </Button>
-      </div>
+      {!status?.isRemote && (
+        <div className="mt-auto flex flex-wrap items-center gap-1.5 pt-1">
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<Flame />}
+            disabled={disabled}
+            onClick={() => {
+              setWorking('warm')
+              void engine('sessions.warmCache', { id: sessionId, save: false })
+                .then((r) => {
+                  toast.success('Cache warmed', `${r.cachedTokens.toLocaleString()} reused, ${r.evaluatedTokens.toLocaleString()} cached.`)
+                  refresh()
+                })
+                .catch(failed('Could not warm cache'))
+                .finally(() => setWorking(null))
+            }}
+          >
+            {working === 'warm' || cacheState === 'warming' ? 'Warming…' : 'Warm'}
+          </Button>
+          <Button
+            size="sm"
+            variant="secondary"
+            icon={<HardDriveDownload />}
+            disabled={disabled}
+            onClick={() => {
+              setWorking('save')
+              void engine('sessions.saveCache', { id: sessionId })
+                .then((res) => {
+                  if (res.ok) toast.success('Cache saved to disk', `${formatBytes(res.sizeBytes)} written.`)
+                  else toast.info('Nothing saved', 'Load a local model first.')
+                  refresh()
+                })
+                .catch(failed('Could not save cache'))
+                .finally(() => setWorking(null))
+            }}
+          >
+            {working === 'save' || cacheState === 'saving' ? 'Saving…' : 'Save'}
+          </Button>
+          {canRestore && (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<HardDriveUpload />}
+              disabled={disabled}
+              onClick={() => {
+                setWorking('restore')
+                void engine('sessions.restoreCache', { id: sessionId })
+                  .then((res) => {
+                    if (res.ok) toast.success('Cache restored', `Loaded into VRAM (${res.match} match).`)
+                    refresh()
+                  })
+                  .catch(failed('Could not restore cache'))
+                  .finally(() => setWorking(null))
+              }}
+            >
+              Restore
+            </Button>
+          )}
+        </div>
+      )}
     </div>
   )
 }

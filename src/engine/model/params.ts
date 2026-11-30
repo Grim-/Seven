@@ -104,7 +104,7 @@ export const PARAMS: ParamDef[] = [
   { key: 'reasoningPreserve', label: 'Keep thinking in history', group: 'load', section: 'thinking', target: 'load', type: 'bool', default: true, flag: ['--reasoning-preserve'], emit: 'both', hint: 'The model sees its own earlier thinking on later turns, for templates that support it. Uses more context.' },
   { key: 'reasoningEffort', label: 'Reasoning effort', group: 'load', section: 'thinking', target: 'load', type: 'select', default: 'default', options: ['default', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], flag: ['--reasoning-effort'], emit: 'value', hint: "The effort level given to the chat template, for models whose template has one. default keeps the template's own." },
   { key: 'budgetMessage', label: 'When thinking runs out', group: 'load', section: 'thinking', target: 'load', type: 'text', default: '', flag: ['--reasoning-budget-message'], emit: 'value', hint: 'Text put in just before thinking is ended at the Low, Medium or High limit, e.g. "Time is up, answer now." Empty puts nothing.' },
-  { key: 'thinking', label: 'Thinking', group: 'sampling', section: 'thinking', target: 'prompt', type: 'select', default: 'max', options: [...THINKING_LEVELS], boolMap: ['off', 'max'], hint: 'How much the model thinks before it replies. Off: the model is told not to think, through its chat template. Low, Medium and High: up to the token limits below (changing them reloads the model), and for remote OpenAI models that effort. Max: no limit. Only matters for models that think.' },
+  { key: 'thinking', label: 'Thinking', group: 'sampling', section: 'thinking', target: 'prompt', type: 'select', default: 'max', options: [...THINKING_LEVELS], boolMap: ['off', 'max'], hint: 'How much the model thinks before it replies. Off tells the model not to think; Low, Medium and High cap thinking tokens per request without reloading the model; Max leaves it unrestricted.' },
   { key: 'thinkingLow', label: 'Low: most thinking tokens', group: 'sampling', section: 'thinking', target: 'prompt', type: 'int', default: 1024, min: 0, max: 131072, step: 256, hint: 'How long the model may think at Low, in tokens. 0 means no limit. Remote Anthropic models use it as their thinking budget (at least 1024).' },
   { key: 'thinkingMedium', label: 'Medium: most thinking tokens', group: 'sampling', section: 'thinking', target: 'prompt', type: 'int', default: 4096, min: 0, max: 131072, step: 256, hint: 'How long the model may think at Medium, in tokens. 0 means no limit.' },
   { key: 'thinkingHigh', label: 'High: most thinking tokens', group: 'sampling', section: 'thinking', target: 'prompt', type: 'int', default: 16384, min: 0, max: 131072, step: 256, hint: 'How long the model may think at High, in tokens. 0 means no limit.' },
@@ -295,7 +295,14 @@ export function serverArgs(config: ModelConfig, model: ServerModel): string[] {
   if (cap > 0) args.push('--reasoning-budget', String(cap))
   return args
 }
-export function serverSampling(s: PromptSampling, level: ThinkingLevel): Record<string, unknown> {
+export function serverSampling(s: PromptSampling, level: ThinkingLevel, config?: ModelConfig): Record<string, unknown> {
+  let reasoningBudget: number | undefined
+  if (level === 'off') reasoningBudget = 0
+  else if (level === 'max') reasoningBudget = -1
+  else {
+    const cap = s.budgets?.thoughtTokens ?? (config ? Number(config[BUDGET[level]]) || 0 : 0)
+    if (cap > 0) reasoningBudget = cap
+  }
   return {
     top_k: s.topK,
     min_p: s.minP,
@@ -306,6 +313,7 @@ export function serverSampling(s: PromptSampling, level: ThinkingLevel): Record<
     ...(s.dryRepeatPenalty ? { dry_multiplier: s.dryRepeatPenalty.strength, dry_base: s.dryRepeatPenalty.base, dry_allowed_length: s.dryRepeatPenalty.allowedLength } : {}),
     ...(s.xtc ? { xtc_probability: s.xtc.probability, xtc_threshold: s.xtc.threshold } : {}),
     ...(s.seed !== undefined ? { seed: s.seed } : {}),
+    ...(reasoningBudget !== undefined ? { reasoning_budget: reasoningBudget } : {}),
     chat_template_kwargs: { enable_thinking: level !== 'off' }
   }
 }

@@ -6,7 +6,9 @@ import { ABILITY_TEMPLATES } from '@shared/game/defs'
 import { Button, Modal, StatusBadge } from '../../../ui'
 import { BrowsePick, type BrowseOption } from '../../../ui/BrowsePick'
 import { hideTip, showTip } from '../../../ui/TooltipHost'
-import { GamePanel, RowList, getGameVisual } from '../../../../game/ui'
+import { GameArtTile, GamePanel } from '../../../../game/ui'
+import { abilityMeta } from '../../../play/screens/gameMeta'
+import { abilityTip } from '../../../play/screens/itemTip'
 import { cn } from '../../../../lib/cn'
 import { useGameDefs } from '../../useGameDefs'
 import { PartsEditor } from '../../parts/PartsEditor'
@@ -73,14 +75,13 @@ function AbilitiesPanel({ comp, entity, catalog, changed }: PanelProps<Abilities
       ) : (
         <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
           {comp.known.map((a) => {
-            const label = String(a.params.label || a.id)
+            const meta = abilityMeta(a, catalog)
+            const tip = abilityTip(a, catalog)
             const cost = Object.entries(a.cost)
               .map(([stat, n]) => `${n} ${catalog.stat(stat)?.label ?? stat}`)
               .join(', ')
             const rows = a.comps.flatMap((c) => c.tooltipRows())
             const damageHint = rows.find((r) => /damage|heal/i.test(r.label))?.value ?? ''
-            const visual = getGameVisual(label, `${damageHint} ${rows.map((r) => r.value).join(' ')}`, 'ability')
-            const Icon = visual.Icon
             const suppressed = Boolean(a.params.unarmedOnly) && armed
             const srcClass = String(a.params.sourceClass || '')
             const classSuppressed = Boolean(srcClass && !a.available() && !suppressed)
@@ -89,30 +90,23 @@ function AbilitiesPanel({ comp, entity, catalog, changed }: PanelProps<Abilities
             return (
               <div
                 key={a.uid}
-                onMouseEnter={(e) =>
-                  showTip(
-                    e.currentTarget,
-                    label,
-                    <div className="flex flex-col gap-1.5">
-                      <span className="font-ui text-[10.5px] text-dim">
-                        {cost || 'Free action'}
-                        {range > 0 ? ` · Reach ${range} ft` : ''}
-                      </span>
-                      <RowList rows={rows} />
-                    </div>,
-                    'top'
-                  )
-                }
+                onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'top')}
                 onMouseLeave={() => hideTip('component')}
                 className={cn(
-                  'group flex items-start gap-2 border tone-panel-40 p-2 transition-colors',
+                  'group flex items-start gap-2.5 border tone-panel-40 p-2 transition-colors',
                   suppressed || classSuppressed ? 'border-line/30 opacity-60' : 'border-line/45 hover:border-tint-cyan/60'
                 )}
               >
-                <Icon className={cn('mt-0.5 h-4 w-4 shrink-0', visual.color)} />
+                <GameArtTile
+                  image={meta.image}
+                  label={meta.label}
+                  category="ability"
+                  damageType={damageHint}
+                  size="sm"
+                />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-1.5">
-                    <span className="truncate text-[12.5px] font-semibold text-ink">{label}</span>
+                    <span className="truncate text-[12.5px] font-semibold text-ink">{meta.label}</span>
                     {srcClass && (
                       <StatusBadge tone={classSuppressed ? 'warn' : 'idle'}>{srcClass}</StatusBadge>
                     )}
@@ -122,7 +116,10 @@ function AbilitiesPanel({ comp, entity, catalog, changed }: PanelProps<Abilities
                       </StatusBadge>
                     )}
                   </div>
-                  <div className="mt-0.5 truncate font-ui text-[11px] text-dim">
+                  {meta.description && (
+                    <p className="m-0 mt-0.5 line-clamp-2 text-[11px] leading-snug text-dim">{meta.description}</p>
+                  )}
+                  <div className="mt-0.5 truncate font-ui text-[10.5px] text-faint">
                     {rows.map((r) => r.value).slice(0, 2).join(' · ') || 'Custom action'}
                     {' · '}
                     <span className="text-ink/75">{cost || 'Free'}</span>

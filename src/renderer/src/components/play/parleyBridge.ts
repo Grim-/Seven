@@ -1,9 +1,9 @@
-import { conversationOf, focusedConversation, openChat } from '../../lib/conversation'
+import { formatQuestScriptForPrompt, type NpcQuestScript } from '@shared/game/dialogue'
+import { conversationOf, focusedConversation } from '../../lib/conversation'
 import { chatCanAnswer, sendOrQueue } from '../../lib/sendOrQueue'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useAgents } from '../../store/agents'
-import { useApp } from '../../store/app'
 import { draftOf, useSessions } from '../../store/sessions'
 import { toast } from '../../store/toasts'
 import { setTabletopMode } from '../chat/tabletopStore'
@@ -23,17 +23,13 @@ export interface ParleyHandoff {
   checkLine?: string | null
   outcome?: PlayOutcome | null
   effectLines?: string[]
-  switchToChat?: boolean
+  script?: NpcQuestScript | null
+  flags?: Record<string, string | number | boolean>
 }
 
 export function sendParleyToChat(handoff: ParleyHandoff): void {
   const sessions = useSessions.getState()
   const gameplaySession = handoff.worldId ? findGameplaySession(sessions.list, handoff.worldId, handoff.saveId) : null
-
-  if (handoff.worldId && !gameplaySession) {
-    toast.info('No Gameplay Chat Connected', 'Start a Gameplay Chat in the chat overlay to speak with the agent in this world.')
-    return
-  }
 
   const conv = focusedConversation() ?? conversationOf('chat')
   const targetSessionId = gameplaySession?.id ?? conv.sessionId
@@ -56,11 +52,13 @@ export function sendParleyToChat(handoff: ParleyHandoff): void {
       : ''
 
   const lines = [handoff.checkLine, ...(handoff.effectLines ?? [])].filter((x): x is string => Boolean(x))
+  const scriptBlock = formatQuestScriptForPrompt(handoff.script, handoff.flags)
 
   const prompt = [
     handoff.npcSheet
       ? `You are now playing as NPC: ${npcRef}${whereRef}.${playerRef}`
       : `In-world player action${whereRef}.${playerRef}`,
+    ...(scriptBlock ? [scriptBlock] : []),
     ...lines,
     `The user says: "${handoff.said}"`,
     handoff.npcSheet ? `Reply in character as ${handoff.npcName}.` : 'Respond as the world narrator.'
@@ -89,17 +87,4 @@ export function sendParleyToChat(handoff: ParleyHandoff): void {
     sendOrQueue(conv, prompt, canSend, [element])
   }
   setTabletopMode({ peekTable: false })
-
-  if (handoff.switchToChat) {
-    if (gameplaySession) openChat(gameplaySession.id)
-    useApp.getState().setView('chat')
-  } else if (!gameplaySession && useApp.getState().view !== 'chat') {
-    toast.info(`Sent to ${agent?.name ?? 'Agent'} (${handoff.npcName})`, handoff.said, {
-      label: 'Open Chat',
-      onSelect: () => {
-        setTabletopMode({ windowed: true, showPlayTable: true, peekTable: false })
-        useApp.getState().setView('chat')
-      }
-    })
-  }
 }

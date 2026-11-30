@@ -1,30 +1,37 @@
-import { useEffect, useState } from 'react'
-import { HardDriveDownload, Layers, Lock, LockOpen, RefreshCw, Square } from 'lucide-react'
-import { DEFAULT_CONTEXT, type ChatMessage, type ContextSettings, type ContextUsage, type ModelFacts } from '@shared/types'
-import { Button, Modal, Tooltip } from '../ui'
+import { useCallback, useEffect, useState } from 'react'
+import { Flame, FolderOpen, HardDriveDownload, HardDriveUpload, Layers, Lock, LockOpen, RefreshCw, Square, Trash2 } from 'lucide-react'
+import { DEFAULT_CONTEXT, type CachePhase, type ChatMessage, type ContextSettings, type ContextUsage, type ModelFacts, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
+import { Button, Modal, StatusBadge, Tooltip, type Tone } from '../ui'
 import { draftOf, useSessions } from '../../store/sessions'
 import { useAgentIdOf, useConversation } from '../../lib/conversation'
 import { useModels } from '../../store/models'
 import { useAgents } from '../../store/agents'
-import { useVault } from '../../store/vault'
 import { toast } from '../../store/toasts'
-import { engine, on } from '../../lib/ipc'
-import { formatBytes } from '../../lib/format'
+import { engine, main, on } from '../../lib/ipc'
+import { formatBytes, formatRelative } from '../../lib/format'
 import { cn } from '../../lib/cn'
 import { failed } from '../../lib/notify'
 import { noteFailure } from '../../store/problems'
 
 const EMPTY: ChatMessage[] = []
-type CacheState = 'building' | 'saving' | 'restoring' | 'idle'
 
-const CACHE_LABEL = new Map<CacheState, string>([
+const CACHE_LABEL = new Map<CachePhase, string>([
   ['building', 'Building cache…'],
+  ['warming', 'Warming cache…'],
   ['saving', 'Saving cache…'],
   ['restoring', 'Restoring cache…']
 ])
 
-function useCacheState(sessionId: string | null): CacheState {
-  const [state, setState] = useState<CacheState>('idle')
+const MATCH_META = new Map<SavedCacheMatch, { label: string; tone: Tone }>([
+  ['exact', { label: 'Exact match', tone: 'ok' }],
+  ['prefix', { label: 'Prefix match', tone: 'ok' }],
+  ['model-mismatch', { label: 'Other model', tone: 'warn' }],
+  ['stale', { label: 'Outdated', tone: 'warn' }],
+  ['none', { label: 'None', tone: 'idle' }]
+])
+
+function useCacheState(sessionId: string | null): CachePhase {
+  const [state, setState] = useState<CachePhase>('idle')
   useEffect(() => {
     setState('idle')
     if (!sessionId) return
@@ -69,103 +76,379 @@ function Bar({ usage, height = 'h-1.5' }: { usage: ContextUsage; height?: string
   )
 }
 
-function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: string | null; usage: ContextUsage | null; cacheState: CacheState; onClose: () => void }) {
+function StatTile({ label, value, sub, badge }: { label: string; value: string; sub?: string; badge?: { label: string; tone: Tone } }) {
+  return (
+    <div className="flex flex-col gap-0.5 border border-line/40 tone-well-35 px-2.5 py-2">
+      <div className="flex items-center justify-between gap-1">
+        <span className="font-label text-[9.5px] caps-10 text-faint">{label}</span>
+        {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
+      </div>
+      <div className="font-data text-[13.5px] font-semibold text-ink">{value}</div>
+      {sub && <div className="truncate font-ui text-[10.5px] text-dim" title={sub}>{sub}</div>}
+    </div>
+  )
+}
+
+function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: string | null; usage: ContextUsage | null; cacheState: CachePhase; onClose: () => void }) {
   const messages = useSessions((s) => (sessionId ? (s.messages[sessionId] ?? EMPTY) : EMPTY))
   const ctx = useContextSettings()
   const summaries = useSessions((s) => (sessionId ? (s.summaries[sessionId]?.length ?? 0) : 0))
   const busy = useSessions((s) => (sessionId ? s.running[sessionId] === true || s.compacting[sessionId] === true : true))
   const compact = useSessions((s) => s.compact)
   const loaded = useModels((s) => s.host.status === 'ready')
-  const vaultConfigured = useVault((s) => s.status.configured)
-  const [savingCache, setSavingCache] = useState(false)
+  const [actionBusy, setActionBusy] = useState<'warm' | 'save' | 'restore' | 'delete' | 'clearLive' | null>(null)
   const [facts, setFacts] = useState<ModelFacts | null | undefined>(undefined)
+  const [status, setStatus] = useState<SessionCacheStatus | null>(null)
+
+  const refreshStatus = useCallback(() => {
+    if (!sessionId) {
+      setStatus(null)
+      return
+    }
+    void engine('sessions.cacheStatus', { id: sessionId })
+      .then(setStatus)
+      .catch(noteFailure('cache', 'Could not read context cache status'))
+  }, [sessionId])
+
   useEffect(() => {
     engine('models.facts')
       .then(setFacts)
       .catch(noteFailure('model', 'Could not read the model facts', () => setFacts(null)))
   }, [])
+
+  useEffect(() => {
+    refreshStatus()
+    const offCache = on('cache.changed', refreshStatus)
+    const offFinish = on('turn.finish', (e) => {
+      if (e.sessionId === sessionId) refreshStatus()
+    })
+    return () => {
+      offCache()
+      offFinish()
+    }
+  }, [sessionId, refreshStatus])
+
   const turns = messages.filter((m) => m.role === 'assistant' && m.stats)
+  const canLocal = Boolean(sessionId && loaded && status && !status.isRemote)
+  const savedMatch = status?.saved?.match ? MATCH_META.get(status.saved.match) : undefined
+  const canRestore = Boolean(canLocal && status?.saved && (status.saved.match === 'exact' || status.saved.match === 'prefix') && !status.live.isThisSession)
+  const controlsDisabled = busy || actionBusy !== null || cacheState !== 'idle'
+
+  const vramValue = !status
+    ? '—'
+    : status.isRemote
+      ? 'Remote API'
+      : !status.live.loaded
+        ? 'No model'
+        : status.live.isThisSession
+          ? status.live.cachedTokens !== null
+            ? `${k(status.live.cachedTokens)} tok`
+            : 'Active'
+          : status.live.activeSessionId
+            ? 'Other chat'
+            : 'Cold'
+
+  const vramSub = !status
+    ? undefined
+    : status.isRemote
+      ? 'Provider-managed prefix cache'
+      : !status.live.loaded
+        ? 'Load a local model first'
+        : status.live.isThisSession
+          ? `Resident in VRAM (${status.live.modelName ?? 'slot 0'})`
+          : status.live.cachedTokens
+            ? `Slot 0 holds ${k(status.live.cachedTokens)} tok`
+            : 'Not warmed for this chat yet'
+
+  const diskValue = !status
+    ? '—'
+    : status.saved
+      ? formatBytes(status.saved.sizeBytes)
+      : 'Not saved'
+
+  const diskSub = !status
+    ? undefined
+    : status.saved
+      ? `${status.saved.tokens !== null ? `${k(status.saved.tokens)} tok · ` : ''}${formatRelative(status.saved.savedAt)}`
+      : status.autoSave
+        ? 'Auto-saves when switching chats'
+        : 'Manual save only'
+
+  const hitsValue = !status || status.stats.turnsMeasured === 0
+    ? 'No turns'
+    : `${status.stats.cacheHits}/${status.stats.turnsMeasured} hits`
+
+  const hitsSub = !status || status.stats.turnsMeasured === 0
+    ? 'Send a reply to measure'
+    : `${status.stats.hitRate ?? 0}% reused · ${k(status.stats.totalReusedTokens)} cached / ${k(status.stats.totalEvaluatedTokens)} read`
+
+  const frozenValue = !status
+    ? '—'
+    : `~${k(status.frozen.totalFrozenTokens)} tok`
+
+  const frozenSub = !status
+    ? undefined
+    : status.frozen.frozen
+      ? status.frozen.estimatedTokensSaved > 0
+        ? `Saved ~${k(status.frozen.estimatedTokensSaved)} tok across ${status.stats.cacheHits} hit${status.stats.cacheHits === 1 ? '' : 's'}`
+        : `~${k(status.frozen.systemTokens)} sys + ~${k(status.frozen.toolTokens)} tools`
+      : 'Freezes on first message'
+
   return (
-    <Modal open title="Context" onClose={onClose}>
-      <div className="flex max-h-[66vh] flex-col gap-4 overflow-y-auto pr-1 font-ui text-[12px]">
+    <Modal open title="Context & cache" onClose={onClose}>
+      <div className="flex max-h-[72vh] flex-col gap-4 overflow-y-auto pr-1 font-ui text-[12px]">
         {usage && (
           <div className="flex flex-col gap-1.5">
             <div className="flex justify-between">
-              <span className="text-dim">In use</span>
+              <span className="text-dim">Context window</span>
               <span className={tone(usage.used / usage.size, ctx)}>
                 {usage.used.toLocaleString()} / {usage.size.toLocaleString()} tokens ({Math.round((usage.used / usage.size) * 100)}%)
               </span>
             </div>
             <Bar usage={usage} height="h-2" />
-            <div className="flex gap-4 text-[11px]">
-              <span><span className="text-tint-purple">■</span> instructions + tools {k(usage.fixed)}</span>
+            <div className="flex flex-wrap gap-x-4 gap-y-1 text-[11px]">
+              <span><span className="text-tint-purple">■</span> frozen prompt + tools {k(usage.fixed)}</span>
               <span><span className="text-accent">■</span> history {k(usage.history)}</span>
               <span><span className="text-secondary-ink">■</span> last turn {k(usage.turn)}</span>
             </div>
             <div className="text-[11px] text-dim">
-              Old tool output is trimmed above {Math.round(ctx.trimAt * 100)}% (last {ctx.keepTurns} turns kept); a summary is {ctx.autoSummary ? 'written' : 'offered'} above{' '}
+              Old tool output trims above {Math.round(ctx.trimAt * 100)}% (last {ctx.keepTurns} turns kept); summary {ctx.autoSummary ? 'runs' : 'offered'} above{' '}
               {Math.round(ctx.summaryAt * 100)}%.{summaries ? ` ${summaries} summar${summaries > 1 ? 'ies' : 'y'} so far.` : ''}
             </div>
           </div>
         )}
-        {sessionId && (
-          <div className="flex flex-wrap items-center gap-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Layers />}
-              disabled={busy}
-              onClick={() => {
-                onClose()
-                void compact(sessionId).catch(failed('Could not summarise'))
-              }}
-            >
-              Compact now
-            </Button>
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<HardDriveDownload />}
-              disabled={busy || savingCache || !loaded}
-              onClick={() => {
-                setSavingCache(true)
-                void engine('sessions.saveCache', { id: sessionId })
-                  .then((ok) => (ok ? toast.success('Cache saved to disk', vaultConfigured ? 'Encrypted with your vault key.' : 'Saved unencrypted.') : toast.info('Nothing to save', 'No active local model cache for this chat yet.')))
-                  .catch(failed('Could not save cache'))
-                  .finally(() => setSavingCache(false))
-              }}
-            >
-              {savingCache || cacheState === 'saving' ? 'Saving cache…' : 'Save cache to disk'}
-            </Button>
-            <span className="inline-flex items-center gap-1 text-[11px] text-dim">
-              {vaultConfigured ? <Lock className="h-3 w-3 text-ok" /> : <LockOpen className="h-3 w-3 text-faint" />}
-              {vaultConfigured ? 'Saved cache encrypted with vault' : 'Vault not set up (unencrypted)'}
-            </span>
+
+        {sessionId && status && (
+          <div className="flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-[10.5px] caps-14 text-accent-soft">Cache state</span>
+              {CACHE_LABEL.get(cacheState) && (
+                <StatusBadge tone="busy">{CACHE_LABEL.get(cacheState)}</StatusBadge>
+              )}
+            </div>
+
+            <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-4">
+              <StatTile
+                label="Live VRAM"
+                value={vramValue}
+                sub={vramSub}
+                badge={status.live.isThisSession ? { label: 'Ready', tone: 'ok' } : undefined}
+              />
+              <StatTile
+                label="Disk cache"
+                value={diskValue}
+                sub={diskSub}
+                badge={savedMatch}
+              />
+              <StatTile
+                label="Cache hits"
+                value={hitsValue}
+                sub={hitsSub}
+                badge={status.stats.hitRate !== null ? { label: `${status.stats.hitRate}%`, tone: status.stats.hitRate >= 70 ? 'ok' : status.stats.hitRate >= 30 ? 'warn' : 'idle' } : undefined}
+              />
+              <StatTile
+                label="Frozen prefix"
+                value={frozenValue}
+                sub={frozenSub}
+                badge={status.frozen.drifted ? { label: 'Drifted', tone: 'warn' } : status.frozen.frozen ? { label: 'Locked', tone: 'ok' } : undefined}
+              />
+            </div>
+
+            <div className="border border-line/35 tone-panel-40 px-2.5 py-2 text-[11px] text-dim">
+              {status.frozen.frozen ? (
+                <span>
+                  <strong className="text-ink">Prompt freezing:</strong> ~{status.frozen.systemTokens.toLocaleString()} instruction tokens + ~{status.frozen.toolTokens.toLocaleString()} tool tokens ({status.frozen.toolCount} tool{status.frozen.toolCount === 1 ? '' : 's'}) were locked {status.frozen.builtAt ? formatRelative(status.frozen.builtAt) : 'at chat start'} so every reply reuses that prefix instead of re-reading ~{status.frozen.totalFrozenTokens.toLocaleString()} tokens.
+                  {status.frozen.estimatedTokensSaved > 0 ? ` Saved ~${status.frozen.estimatedTokensSaved.toLocaleString()} tokens so far.` : ''}
+                  {status.frozen.drifted ? ' Instructions or tools changed since freezing — use Refresh in the top banner to re-freeze.' : ''}
+                </span>
+              ) : (
+                <span>
+                  <strong className="text-ink">Prompt freezing:</strong> ~{status.frozen.totalFrozenTokens.toLocaleString()} tokens (~{status.frozen.systemTokens.toLocaleString()} instructions + ~{status.frozen.toolTokens.toLocaleString()} across {status.frozen.toolCount} tools) will freeze on the first reply or when you warm the cache below.
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {!status.isRemote && (
+                <>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<Flame />}
+                    disabled={controlsDisabled || !canLocal}
+                    onClick={() => {
+                      setActionBusy('warm')
+                      void engine('sessions.warmCache', { id: sessionId, save: false })
+                        .then((r) => {
+                          toast.success(
+                            'KV cache built in VRAM',
+                            `${r.cachedTokens.toLocaleString()} reused, ${r.evaluatedTokens.toLocaleString()} newly cached.`
+                          )
+                          refreshStatus()
+                        })
+                        .catch(failed('Could not warm cache'))
+                        .finally(() => setActionBusy(null))
+                    }}
+                  >
+                    {actionBusy === 'warm' || cacheState === 'warming' ? 'Warming…' : status.live.isThisSession ? 'Refresh VRAM cache' : 'Build cache'}
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    icon={<HardDriveDownload />}
+                    disabled={controlsDisabled || !canLocal}
+                    onClick={() => {
+                      setActionBusy('save')
+                      void engine('sessions.saveCache', { id: sessionId })
+                        .then((res) => {
+                          if (res.ok) {
+                            toast.success(
+                              'Cache saved to disk',
+                              `${formatBytes(res.sizeBytes)}${res.tokens !== null ? ` (${res.tokens.toLocaleString()} tok)` : ''} · ${status.encrypted ? 'Encrypted with vault' : 'Unencrypted'}`
+                            )
+                          } else {
+                            toast.info('Nothing saved', 'Load a local model and try again.')
+                          }
+                          refreshStatus()
+                        })
+                        .catch(failed('Could not save cache'))
+                        .finally(() => setActionBusy(null))
+                    }}
+                  >
+                    {actionBusy === 'save' || cacheState === 'saving' ? 'Saving…' : status.saved ? 'Update disk cache' : 'Save cache to disk'}
+                  </Button>
+                  {canRestore && (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<HardDriveUpload />}
+                      disabled={controlsDisabled}
+                      onClick={() => {
+                        setActionBusy('restore')
+                        void engine('sessions.restoreCache', { id: sessionId })
+                          .then((res) => {
+                            if (res.ok) {
+                              toast.success('Cache restored to VRAM', `${res.tokens !== null ? `${res.tokens.toLocaleString()} tokens` : 'State'} loaded (${res.match} match).`)
+                            } else {
+                              toast.info('Could not restore cache', 'No matching cache found on disk.')
+                            }
+                            refreshStatus()
+                          })
+                          .catch(failed('Could not restore cache'))
+                          .finally(() => setActionBusy(null))
+                      }}
+                    >
+                      {actionBusy === 'restore' || cacheState === 'restoring' ? 'Restoring…' : 'Restore to VRAM'}
+                    </Button>
+                  )}
+                  {status.saved && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      icon={<Trash2 />}
+                      disabled={controlsDisabled}
+                      onClick={() => {
+                        setActionBusy('delete')
+                        void engine('cache.delete', { sessionId })
+                          .then((ok) => {
+                            if (ok) toast.success('Saved cache deleted', 'Removed disk cache for this chat.')
+                            refreshStatus()
+                          })
+                          .catch(failed('Could not delete cache'))
+                          .finally(() => setActionBusy(null))
+                      }}
+                    >
+                      Delete disk cache
+                    </Button>
+                  )}
+                  {status.live.loaded && status.live.cachedTokens !== null && status.live.cachedTokens > 0 && (
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={controlsDisabled}
+                      onClick={() => {
+                        setActionBusy('clearLive')
+                        void engine('cache.clearLive')
+                          .then((ok) => {
+                            if (ok) toast.success('Live VRAM cleared', 'Slot 0 cache erased.')
+                            refreshStatus()
+                          })
+                          .catch(failed('Could not clear VRAM slot'))
+                          .finally(() => setActionBusy(null))
+                      }}
+                    >
+                      Clear VRAM
+                    </Button>
+                  )}
+                </>
+              )}
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Layers />}
+                disabled={busy}
+                onClick={() => {
+                  onClose()
+                  void compact(sessionId).catch(failed('Could not summarise'))
+                }}
+              >
+                Compact now
+              </Button>
+            </div>
+
+            {!status.isRemote && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-line/25 pt-2 text-[11px] text-dim">
+                <div className="flex min-w-0 flex-1 items-center gap-1.5">
+                  {status.encrypted ? <Lock className="h-3 w-3 shrink-0 text-ok" /> : <LockOpen className="h-3 w-3 shrink-0 text-faint" />}
+                  <span className="truncate font-mono text-[10.5px]" title={status.storageDir}>
+                    {status.storageDir}
+                  </span>
+                </div>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon={<FolderOpen />}
+                  onClick={() => void main('folder.open', { path: status.storageDir }).catch(failed('Could not open cache folder'))}
+                >
+                  Open folder
+                </Button>
+              </div>
+            )}
           </div>
         )}
+
         <div>
-          <div className="mb-1 text-[10.5px] caps-14 text-accent-soft">Model</div>
+          <div className="mb-1 text-[10.5px] caps-14 text-accent-soft">Model & runtime cache</div>
           {facts === undefined ? (
             <span className="text-dim">Loading…</span>
           ) : facts === null ? (
-            <span className="text-dim">No model loaded.</span>
+            <span className="text-dim">No local model loaded.</span>
           ) : (
-            <div className="grid grid-cols-[170px_1fr] gap-y-0.5">
-              <span className="text-faint">Chat format</span>
-              <span className="text-ink/90">{facts.wrapper}</span>
+            <div className="grid grid-cols-[170px_1fr] gap-y-0.5 text-[11.5px]">
+              <span className="text-faint">Runner</span>
+              <span className="text-ink/90">{facts.wrapper}{facts.server?.tag ? ` (${facts.server.tag})` : ''}</span>
               <span className="text-faint">Context</span>
               <span className="text-ink/90">
                 {facts.contextSize.toLocaleString()} (trained on {facts.trainContextSize.toLocaleString()})
               </span>
-              <span className="text-faint">Sliding window</span>
-              <span className="text-ink/90">{facts.swaSize ? `${facts.swaSize.toLocaleString()} tokens` : 'none'}</span>
-              <span className="text-faint">Cache checkpoints</span>
-              <span className="text-ink/90">{facts.needsCheckpoints ? `used (${formatBytes(facts.checkpointMemory)} in RAM)` : 'not needed'}</span>
+              {status && !status.isRemote && (
+                <>
+                  <span className="text-faint">Prompt cache</span>
+                  <span className="text-ink/90">
+                    {status.live.promptCacheEnabled ? 'On' : 'Off'}
+                    {status.live.cacheRamMb > 0 ? ` · ${status.live.cacheRamMb.toLocaleString()} MiB RAM cache` : status.live.cacheRamMb < 0 ? ' · unlimited RAM cache' : ' · RAM cache off'}
+                    {status.live.cacheReuseTokens > 0 ? ` · reuse ≥${status.live.cacheReuseTokens} tok` : ''}
+                  </span>
+                </>
+              )}
+              <span className="text-faint">Auto-save on switch</span>
+              <span className="text-ink/90">{status?.autoSave ? 'On (configurable in Settings › Memory and context)' : 'Off (manual saves still restore automatically)'}</span>
             </div>
           )}
         </div>
+
         <div>
-          <div className="mb-1 text-[10.5px] caps-14 text-accent-soft">Turns</div>
+          <div className="mb-1 text-[10.5px] caps-14 text-accent-soft">Turns (real server cache hits)</div>
           {turns.length === 0 ? (
             <span className="text-dim">No measured turns in this chat yet.</span>
           ) : (
@@ -189,7 +472,9 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
                     <tr key={m.id} className="border-t border-line/20 text-ink/90">
                       <td className="py-1 pr-2 text-faint">{i + 1}</td>
                       <td className="pr-2">{k(st.promptTokens)}</td>
-                      <td className={cn('pr-2', reusedPct >= 80 ? 'text-ok' : reusedPct >= 40 ? 'text-accent' : 'text-alert')}>{reusedPct}%</td>
+                      <td className={cn('pr-2', reusedPct >= 75 ? 'text-ok' : reusedPct >= 30 ? 'text-accent' : 'text-alert')} title={`${st.reusedTokens.toLocaleString()} tokens reused from cache`}>
+                        {reusedPct}% ({k(st.reusedTokens)})
+                      </td>
                       <td className="pr-2">{k(st.evaluatedTokens)}</td>
                       <td className="pr-2">{seconds(st.ttftMs)}</td>
                       <td className="pr-2">{k(st.outputTokens)}</td>
@@ -217,13 +502,13 @@ export function ContextMeter({ compact = false }: { compact?: boolean }) {
   const cacheLabel = CACHE_LABEL.get(cacheState)
   const fraction = usage ? usage.used / usage.size : 0
   const body = usage
-    ? `${usage.used.toLocaleString()} of ${usage.size.toLocaleString()} tokens. Instructions and tools ${k(usage.fixed)}, history ${k(usage.history)}, last turn ${k(usage.turn)}. Click for details.`
+    ? `${usage.used.toLocaleString()} of ${usage.size.toLocaleString()} tokens. Frozen prompt + tools ${k(usage.fixed)}, history ${k(usage.history)}, last turn ${k(usage.turn)}. Click to inspect & manage cache.`
     : loaded
-      ? 'Not measured yet. Click for details.'
+      ? 'Not measured yet. Click to inspect & manage cache.'
       : 'No model loaded, so nothing to measure yet.'
   return (
     <>
-      <Tooltip title="Context" side="bottom" body={cacheLabel ? `${cacheLabel} ${body}` : body}>
+      <Tooltip title="Context & cache" side="bottom" body={cacheLabel ? `${cacheLabel} ${body}` : body}>
         <button onClick={() => setOpen(true)} className={cn('flex flex-col items-stretch gap-1', compact ? 'w-20' : 'w-28', !loaded && 'opacity-60')}>
           <span className={cn('flex justify-between font-label text-[10px] caps-5 ', cacheLabel ? 'text-accent' : usage ? tone(fraction, ctx) : 'text-dim')}>
             <span className="inline-flex items-center gap-1">
@@ -248,7 +533,7 @@ export function InstructionsBanner() {
   if (!activeId || !changed) return null
   return (
     <div className="flex shrink-0 items-center gap-3 border-b border-accent/40 bg-accent/[0.06] px-3.5 py-1.5 text-[12.5px] text-ink/90">
-      <span className="min-w-0 flex-1">The agent's instructions or tools changed since this chat started. This chat keeps the old ones until you refresh, which re-reads the chat once.</span>
+      <span className="min-w-0 flex-1">The agent's instructions or tools changed since this chat started. This chat keeps the frozen prefix until you refresh, which re-reads the prompt once.</span>
       <Button
         size="sm"
         variant="secondary"

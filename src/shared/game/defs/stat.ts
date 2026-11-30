@@ -1,7 +1,12 @@
 import { registerDefType, type StarterDef } from './defs'
 import { refillRule, REFILL_PARAMS } from '../components/refill'
 
-const attribute = (id: string, name: string): StarterDef => ({ id, name, values: { domain: 'attribute', default: 10, min: 1, max: 30 } })
+const attribute = (id: string, name: string, notes: string): StarterDef => ({
+  id,
+  name,
+  notes,
+  values: { domain: 'attribute', default: 10, min: 1, max: 30 }
+})
 const resist = (id: string, name: string): StarterDef => ({ id: `${id}_resist`, name: `${name} resist`, notes: '0 takes it normally, 0.5 takes half, 1 takes none, -1 takes double.', values: { domain: 'resist', default: 0, min: -3, max: 1 } })
 
 export const DAMAGE_STARTER: [string, string][] = [
@@ -35,12 +40,12 @@ registerDefType({
     ...REFILL_PARAMS
   },
   starter: [
-    attribute('str', 'Strength'),
-    attribute('dex', 'Dexterity'),
-    attribute('con', 'Constitution'),
-    attribute('int', 'Intelligence'),
-    attribute('wis', 'Wisdom'),
-    attribute('cha', 'Charisma'),
+    attribute('str', 'Strength', 'Physical might, melee weapon power, lifting, and feats of brute force.'),
+    attribute('dex', 'Dexterity', 'Agility, reflexes, balance, initiative, and finesse.'),
+    attribute('con', 'Constitution', 'Stamina, vitality, and resilience against fatigue or poison.'),
+    attribute('int', 'Intelligence', 'Reasoning, arcane knowledge, memory, and sharp deduction.'),
+    attribute('wis', 'Wisdom', 'Perception, intuition, survival instinct, and willpower.'),
+    attribute('cha', 'Charisma', 'Presence, persuasion, leadership, and force of personality.'),
     { id: 'health', name: 'Health', notes: 'The most Health. At zero Health a creature dies. A long rest fills it.', values: { domain: 'resource', default: 10, min: 0, max: 9999, colour: 'alert', refillOn: ['OnLongRest'], refillFraction: 1 } },
     { id: 'stamina', name: 'Stamina', notes: 'The most Stamina. A short or long rest fills it.', values: { domain: 'resource', default: 20, min: 0, max: 9999, colour: 'ok', refillOn: ['OnShortRest', 'OnLongRest'], refillFraction: 1 } },
     { id: 'mana', name: 'Mana', notes: 'The most Mana. Spells cost it by default. A long rest fills it.', values: { domain: 'resource', default: 10, min: 0, max: 9999, colour: 'purple', refillOn: ['OnLongRest'], refillFraction: 1 } },
@@ -48,6 +53,7 @@ registerDefType({
     { id: 'speed', name: 'Speed', notes: 'Feet moved in a battle turn. 5 ft is one tile.', values: { domain: 'combat', default: 30, min: 0, max: 200 } },
     { id: 'belt', name: 'Belt slots', notes: 'How many quick slots the tool belt has.', values: { domain: 'combat', default: 4, min: 0, max: 12 } },
     { id: 'carry', name: 'Carry weight', notes: 'Pounds carried before being slowed.', values: { domain: 'combat', default: 90, min: 0, max: 2000 } },
+    { id: 'recovery_rate', name: 'Recovery rate', notes: 'Fraction of max Health recovered when waking at a rest point after defeat (0.5 = 50%). Modifiable by passives, traits, buffs, classes, and items.', values: { domain: 'combat', default: 0.5, min: 0.05, max: 1 } },
     ...DAMAGE_STARTER.map(([id, name]) => resist(id, name))
   ],
   line: (def) => {
@@ -67,6 +73,7 @@ registerDefType({
     data.stats.push({
       id: def.id,
       label: def.name,
+      description: def.notes || undefined,
       domain: String(v.domain),
       default: Number(v.default),
       min: Number(v.min),

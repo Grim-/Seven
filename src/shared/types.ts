@@ -839,6 +839,87 @@ export interface AgentReaction {
 export interface ContextPrefs {
   memoryCap: number
   saveChatState: boolean
+  autoSaveAfterTurn: boolean
+  cacheDir: string
+  maxSavedCaches: number
+  maxCacheSizeMb: number
+}
+
+export type CachePhase = 'building' | 'saving' | 'restoring' | 'warming' | 'idle'
+
+export type SavedCacheMatch = 'exact' | 'prefix' | 'stale' | 'model-mismatch' | 'none'
+
+export interface SavedCacheEntry {
+  sessionId: string
+  sessionTitle: string
+  filePath: string
+  sizeBytes: number
+  tokens: number | null
+  savedAt: number
+  modelId: string
+  modelName: string
+  encrypted: boolean
+  match?: SavedCacheMatch
+}
+
+export interface FrozenPromptInfo {
+  frozen: boolean
+  builtAt: number | null
+  systemTokens: number
+  toolTokens: number
+  totalFrozenTokens: number
+  toolCount: number
+  drifted: boolean
+  estimatedTokensSaved: number
+}
+
+export interface SessionCacheStats {
+  turnsMeasured: number
+  cacheHits: number
+  totalPromptTokens: number
+  totalReusedTokens: number
+  totalEvaluatedTokens: number
+  hitRate: number | null
+  lastReusedTokens: number | null
+  lastPromptTokens: number | null
+  lastEvaluatedTokens: number | null
+}
+
+export interface LiveSlotCacheInfo {
+  loaded: boolean
+  modelId: string | null
+  modelName: string | null
+  activeSessionId: string | null
+  isThisSession: boolean
+  cachedTokens: number | null
+  contextSize: number | null
+  promptCacheEnabled: boolean
+  cacheReuseTokens: number
+  cacheRamMb: number
+}
+
+export interface SessionCacheStatus {
+  sessionId: string
+  phase: CachePhase
+  storageDir: string
+  defaultDir: string
+  isRemote: boolean
+  encrypted: boolean
+  autoSave: boolean
+  live: LiveSlotCacheInfo
+  saved: SavedCacheEntry | null
+  frozen: FrozenPromptInfo
+  stats: SessionCacheStats
+}
+
+export interface CacheOverview {
+  storageDir: string
+  defaultDir: string
+  totalSizeBytes: number
+  count: number
+  prefs: ContextPrefs
+  encrypted: boolean
+  entries: SavedCacheEntry[]
 }
 
 export interface ContextSummary {
@@ -853,6 +934,7 @@ export interface TurnStats {
   promptTokens: number
   reusedTokens: number
   evaluatedTokens: number
+  cacheExact?: boolean
   ttftMs: number | null
   inputTokens: number
   outputTokens: number
@@ -947,6 +1029,11 @@ export interface ServerTimings {
   genTps: number | null
   drafted: number | null
   accepted: number | null
+  cacheTokens?: number | null
+  promptTokens?: number | null
+  promptMs?: number | null
+  predictedTokens?: number | null
+  predictedMs?: number | null
 }
 
 export interface ServerFacts {

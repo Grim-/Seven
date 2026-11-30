@@ -6,7 +6,6 @@ export class TurnMeter {
   private inputBefore: number
   private outputBefore: number
   private firstAt: number | null = null
-  private firstInput = 0
   private firstIndex = 0
 
   private span: { kind: string; at: number; input: number; output: number } | null = null
@@ -43,7 +42,6 @@ export class TurnMeter {
   mark(): void {
     if (this.firstAt !== null) return
     this.firstAt = Date.now()
-    this.firstInput = this.chat.usage.input - this.inputBefore
     this.firstIndex = this.chat.used
   }
 
@@ -52,29 +50,43 @@ export class TurnMeter {
     const end = Date.now()
     this.close(end)
     const t = this.totals
+    const m = chat.turnMetrics
     const inputTokens = chat.usage.input - this.inputBefore
     const outputTokens = chat.usage.output - this.outputBefore
-    const promptTokens = this.firstAt !== null ? this.firstIndex : chat.used
-    const evaluatedTokens = this.firstAt !== null ? this.firstInput : inputTokens
-    const genMs = this.firstAt !== null ? end - this.firstAt : 0
+    const promptTokens = m.firstPrompt || m.totalPrompt || (this.firstAt !== null ? this.firstIndex : chat.used)
+    const reusedTokens = m.exact ? m.firstCached : 0
+    const evaluatedTokens = m.exact ? m.firstEvaluated : promptTokens
+    const evalTokens = m.exact ? m.totalEvaluated : t.evalTokens || evaluatedTokens
+    const evalMs = m.promptMs > 0 ? Math.round(m.promptMs) : t.evalMs
+    const genTokens = m.predictedTokens > 0 ? m.predictedTokens : t.genTokens || outputTokens
+    const genPureMs = m.predictedMs > 0 ? Math.round(m.predictedMs) : t.genMs
+    const genMs = this.firstAt !== null ? end - this.firstAt : genPureMs
+    const tps =
+      genPureMs > 200 && genTokens > 0
+        ? Math.round((genTokens / (genPureMs / 1000)) * 10) / 10
+        : genMs > 0 && outputTokens > 0
+          ? Math.round((outputTokens / (genMs / 1000)) * 10) / 10
+          : null
+    const pps = evalMs > 50 && evalTokens > 0 ? Math.round((evalTokens / (evalMs / 1000)) * 10) / 10 : null
     return {
       promptTokens,
-      reusedTokens: Math.max(0, promptTokens - evaluatedTokens),
+      reusedTokens,
       evaluatedTokens,
+      cacheExact: m.exact,
       ttftMs: this.firstAt !== null ? this.firstAt - this.start : null,
       inputTokens,
       outputTokens,
       genMs,
-      tokensPerSecond: t.genMs > 200 && t.genTokens > 0 ? Math.round((t.genTokens / (t.genMs / 1000)) * 10) / 10 : genMs > 0 && outputTokens > 0 ? Math.round((outputTokens / (genMs / 1000)) * 10) / 10 : null,
+      tokensPerSecond: tps,
       contextUsed: chat.used,
       contextSize: chat.contextSize,
-      evalTokens: t.evalTokens,
-      evalMs: t.evalMs,
-      genTokens: t.genTokens,
-      genPureMs: t.genMs,
+      evalTokens,
+      evalMs,
+      genTokens,
+      genPureMs,
       toolMs: t.toolMs,
       waitMs: t.waitMs,
-      promptPerSecond: t.evalMs > 200 && t.evalTokens > 0 ? Math.round((t.evalTokens / (t.evalMs / 1000)) * 10) / 10 : null
+      promptPerSecond: pps
     }
   }
 }

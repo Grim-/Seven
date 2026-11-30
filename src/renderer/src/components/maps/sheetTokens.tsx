@@ -35,8 +35,7 @@ function otherItems(ctx: TokenContext): MenuItem[] {
       icon: <MessageSquarePlus className="h-4 w-4 text-secondary-ink" />,
       onSelect: () =>
         ctx.approach(() => {
-          if (ctx.onSelect) ctx.onSelect(v.sheet)
-          else useDialogue.getState().startDialogue(defaultDialogueTree(v.sheet, v.name), v.name)
+          useDialogue.getState().startDialogue(defaultDialogueTree(v.sheet, v.name), v.name)
         })
     },
     {

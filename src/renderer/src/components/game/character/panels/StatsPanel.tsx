@@ -1,5 +1,6 @@
 import { Stats } from '@shared/game/components'
 import { Fold } from '../../../ui'
+import { hideTip, showTip } from '../../../ui/TooltipHost'
 import { GamePanel } from '../../../../game/ui'
 import { cn } from '../../../../lib/cn'
 import { EffectTokenButton } from '../../effects/EffectTokenButton'
@@ -36,7 +37,20 @@ function StatsPanel({ comp, catalog, changed }: PanelProps<Stats>) {
             const mod = Math.floor((now - 10) / 2)
             const modText = signed(mod)
             return (
-              <div key={def.id} className="flex items-center gap-1.5 border border-line/40 tone-panel-40 px-2 py-1">
+              <div
+                key={def.id}
+                onMouseEnter={(e) =>
+                  def.description &&
+                  showTip(
+                    e.currentTarget,
+                    def.label,
+                    <span className="max-w-xs text-[11.5px] leading-relaxed text-dim">{def.description}</span>,
+                    'top'
+                  )
+                }
+                onMouseLeave={() => hideTip('component')}
+                className="flex items-center gap-1.5 border border-line/40 tone-panel-40 px-2 py-1"
+              >
                 <span className="w-7 shrink-0 font-label text-[10px] font-bold caps-10 text-tint-cyan" title={def.label}>
                   {def.label.slice(0, 3)}
                 </span>
@@ -79,7 +93,20 @@ function StatsPanel({ comp, catalog, changed }: PanelProps<Stats>) {
                 const now = comp.value(def.id)
                 const mod = isCustom ? Math.floor((now - 10) / 2) : round(now - base)
                 return (
-                  <div key={def.id} className="flex items-center gap-1.5 border-b border-line/20 py-0.5">
+                  <div
+                    key={def.id}
+                    onMouseEnter={(e) =>
+                      def.description &&
+                      showTip(
+                        e.currentTarget,
+                        def.label,
+                        <span className="max-w-xs text-[11.5px] leading-relaxed text-dim">{def.description}</span>,
+                        'top'
+                      )
+                    }
+                    onMouseLeave={() => hideTip('component')}
+                    className="flex items-center gap-1.5 border-b border-line/20 py-0.5"
+                  >
                     <span className="min-w-0 flex-1 truncate text-[12px] text-ink/90" title={def.id}>
                       {def.label}
                     </span>

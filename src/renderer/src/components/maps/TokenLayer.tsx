@@ -39,7 +39,7 @@ function Token({ token, handlers, mapSize }: { token: MapToken; handlers: TokenH
   return (
     <div
       data-hit
-      title={`${showName(v.name)} · ${v.line}`}
+      title={v.hp ? `${showName(v.name)} · HP ${v.hp.cur}/${v.hp.max}` : showName(v.name)}
       onPointerDown={drag.begin('move')}
       onPointerMove={drag.move}
       onPointerUp={drag.end}

@@ -11,7 +11,6 @@ import {
 } from 'lucide-react'
 import type { Point } from '@shared/shapes'
 import {
-  AddMovement,
   ApplyBuff,
   Equipment,
   Inventory,
@@ -27,6 +26,7 @@ import type { BattleState } from '@shared/game/state/BattleStateMachine'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
+import { useTargeting } from '../targeting/targetingStore'
 
 export interface SlotTheme {
   Icon: LucideIcon
@@ -94,11 +94,6 @@ export function abilityLabel(a: Ability): string {
   return String(a.params.label || a.id)
 }
 
-/** Returns true if an Ability grants tactical movement (`action.addMovement`). */
-export function isMovementAbility(a: Ability): boolean {
-  return a.comps.some((c) => c instanceof AddMovement)
-}
-
 /** Returns true if an Ability applies a Buff conferring a `buff.rollModifier` (`incoming`/`outgoing`). */
 export function isDefenseRollAbility(a: Ability, catalog: Catalog | null): boolean {
   if (!catalog) return false
@@ -116,54 +111,49 @@ export function isDefenseRollAbility(a: Ability, catalog: Catalog | null): boole
   })
 }
 
-export function findMovementAbility(entity: GameEntity): Ability | undefined {
-  return usableAbilities(entity).find(isMovementAbility)
-}
-
 export function findDefenseRollAbility(entity: GameEntity, catalog: Catalog | null): Ability | undefined {
   return usableAbilities(entity).find((a) => isDefenseRollAbility(a, catalog))
 }
 
-/** Resolves the active party combatant's real movement (Dash) and defense-roll (Dodge) abilities and turn-budget readiness. */
+/** Resolves the active party combatant's defense-roll (Dodge) ability and turn-budget readiness. */
 export function activeCombatManeuvers(
   battle: BattleState | null,
   tokens: { visitor: { sheet: string; game?: import('@shared/game/core').EntityRecord | null } }[],
   catalog: Catalog | null
-): { canDash: boolean; canDodge: boolean; dashLabel: string; dodgeLabel: string } {
+): { canDodge: boolean; dodgeLabel: string } {
   if (!battle || battle.status !== 'active' || !catalog) {
-    return { canDash: false, canDodge: false, dashLabel: 'DASH', dodgeLabel: 'DODGE' }
+    return { canDodge: false, dodgeLabel: 'DODGE' }
   }
   const active = battle.queue[battle.activeTurnIndex]
   if (!active?.isPlayer || !active.sheet) {
-    return { canDash: false, canDodge: false, dashLabel: 'DASH', dodgeLabel: 'DODGE' }
+    return { canDodge: false, dodgeLabel: 'DODGE' }
   }
   const tok = tokens.find((t) => t.visitor.sheet === active.sheet)
   const ent = tok?.visitor.game ? GameEntity.fromRecord(tok.visitor.game, catalog) : null
   if (!ent) {
-    return { canDash: false, canDodge: false, dashLabel: 'DASH', dodgeLabel: 'DODGE' }
+    return { canDodge: false, dodgeLabel: 'DODGE' }
   }
-  const dash = findMovementAbility(ent)
   const dodge = findDefenseRollAbility(ent, catalog)
   return {
-    canDash: Boolean(dash) && canSpendTurnCost(battle, active.sheet, String(dash?.params.action || 'action')),
     canDodge:
       Boolean(dodge) &&
       !battle.economy.isDodging &&
       canSpendTurnCost(battle, active.sheet, String(dodge?.params.action || 'action')),
-    dashLabel: dash ? abilityLabel(dash) : 'DASH',
     dodgeLabel: dodge ? abilityLabel(dodge) : 'DODGE'
   }
 }
 
 /**
- * Shared ability execution path across ActionBarHud, TacticalActionDeck, and SpellBookScreen:
- * enforces combat turn economy, delegates ranged aiming, and runs world-authoritative IPC or offline sandbox use.
+ * Shared ability execution path across ActionBarHud, TacticalActionDeck, BattleView, and SpellBookScreen:
+ * enforces combat turn economy, opens unified BG3-style targeting for multi/cleave/group/untargeted abilities,
+ * and runs world-authoritative IPC or offline sandbox use.
  */
 export function runAbilityUse(opts: {
   sheet: string
   entity: GameEntity | null
   ability: Ability
   target?: { sheet?: string; creature?: string }
+  targets?: { sheet?: string; creature?: string }[]
   at?: Point | null
   distance?: number
   world: string | null
@@ -185,7 +175,7 @@ export function runAbilityUse(opts: {
       user: opts.entity,
       target: opts.entity,
       at: opts.at ?? null,
-      distance: opts.distance ?? 0
+      distance: opts.battle?.status === 'active' ? 0 : (opts.distance ?? 0)
     })
     if (check !== true) {
       toast.info(label, String(check))
@@ -193,21 +183,41 @@ export function runAbilityUse(opts: {
     }
   }
 
-  if (opts.ability.reach() > 0 && opts.onAim && !opts.target?.creature && !(opts.target?.sheet && opts.target.sheet !== opts.sheet)) {
-    opts.onAim(opts.aiming === opts.ability.uid ? null : { uid: opts.ability.uid, label })
+  const spec = opts.ability.targeting()
+  const hasExplicitTargets = Boolean(
+    opts.targets?.length ||
+      opts.target?.creature ||
+      (opts.target?.sheet && opts.target.sheet !== opts.sheet)
+  )
+
+  // Multi-pick, cleave, and group always go through the BG3-style targeting session unless explicit targets were already confirmed
+  if (spec.mode !== 'self' && !hasExplicitTargets && (spec.mode !== 'single' || opts.ability.reach() > 0)) {
+    useTargeting.getState().start({
+      actorSheet: opts.sheet,
+      abilityUid: opts.ability.uid,
+      abilityId: opts.ability.id,
+      abilityLabel: label,
+      spec,
+      range: opts.ability.reach(),
+      cost
+    })
     opts.onAimStart?.()
     return true
   }
 
-  const resolvedTarget = opts.target ?? { sheet: opts.sheet }
+  const resolvedTargets = opts.targets?.length
+    ? opts.targets
+    : [opts.target ?? { sheet: opts.sheet }]
+  const resolvedPrimary = resolvedTargets[0] ?? { sheet: opts.sheet }
   if (opts.world && opts.sheet) {
     void engine('game.useAbility', {
       sheet: opts.sheet,
       ability: opts.ability.uid,
-      target: resolvedTarget,
+      target: resolvedPrimary,
+      targets: resolvedTargets,
       world: opts.world,
       at: opts.at ?? null,
-      distance: opts.distance ?? 0
+      distance: opts.battle?.status === 'active' ? 0 : (opts.distance ?? 0)
     })
       .then((msg) => toast.info(label, msg))
       .catch(failed(`Could not use ${label}`))

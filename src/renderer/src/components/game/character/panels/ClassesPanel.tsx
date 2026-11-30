@@ -16,7 +16,7 @@ import {
   type ShellTrait
 } from '../../../ui'
 import { BrowsePick, type BrowseOption } from '../../../ui/BrowsePick'
-import { GameBar, GamePanel } from '../../../../game/ui'
+import { GameArtTile, GameBar, GamePanel } from '../../../../game/ui'
 import { cn } from '../../../../lib/cn'
 import { useGameDefs } from '../../useGameDefs'
 import { EffectTokenButton } from '../../effects/EffectTokenButton'
@@ -117,12 +117,15 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
                 )}
               >
                 <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
-                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-                    <span className="text-[13px] font-semibold text-ink" title={def?.description || cls.title}>
-                      {cls.title}
-                    </span>
-                    <StatusBadge tone={restricted ? 'warn' : 'ok'}>{restricted ? 'Restricted' : 'Active'}</StatusBadge>
-                    {tags.length > 0 && <TraitChips traits={tags} />}
+                  <div className="flex min-w-0 flex-1 items-center gap-2">
+                    <GameArtTile image={def?.image || ''} label={cls.title} category="class" size="xs" />
+                    <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+                      <span className="text-[13px] font-semibold text-ink">
+                        {cls.title}
+                      </span>
+                      <StatusBadge tone={restricted ? 'warn' : 'ok'}>{restricted ? 'Restricted' : 'Active'}</StatusBadge>
+                      {tags.length > 0 && <TraitChips traits={tags} />}
+                    </div>
                   </div>
 
                   <div className="flex shrink-0 items-center gap-1 [--tone:var(--color-accent)]">
@@ -177,6 +180,10 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
                     />
                   </div>
                 </div>
+
+                {def?.description && (
+                  <p className="m-0 text-[11.5px] leading-snug text-dim">{def.description}</p>
+                )}
 
                 <div className="flex items-center gap-2">
                   <GameBar value={cls.xp} max={needed} colour={restricted ? 'warn' : null} size="xs" className="flex-1" />
@@ -233,24 +240,31 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
 
       <Modal open={Boolean(inspected && inspectedDef)} onClose={() => setInspectId(null)} title={inspected ? `${inspected.title} Milestones` : ''}>
         {inspected && inspectedDef && (
-          <div className="flex flex-col">
-            {inspectedDef.rewards.length === 0 ? (
-              <p className="text-[12.5px] text-dim">No milestone rewards configured on this class yet.</p>
-            ) : (
-              inspectedDef.rewards.map((r) => {
-                const earned = inspected.level >= r.level
-                return (
-                  <ListRow
-                    key={r.level}
-                    active={earned}
-                    title={`Level ${r.level}${r.permanent ? ' · Permanent' : ''}`}
-                    subtitle={r.summary || 'Class milestone'}
-                    meta={<StatusBadge tone={earned ? 'ok' : 'idle'}>{earned ? 'Earned' : 'Locked'}</StatusBadge>}
-                    onClick={() => undefined}
-                  />
-                )
-              })
+          <div className="flex flex-col gap-2">
+            {inspectedDef.description && (
+              <p className="m-0 border-l-2 border-accent/50 pl-2.5 text-[12px] leading-relaxed text-dim">
+                {inspectedDef.description}
+              </p>
             )}
+            <div className="flex flex-col">
+              {inspectedDef.rewards.length === 0 ? (
+                <p className="text-[12.5px] text-dim">No milestone rewards configured on this class yet.</p>
+              ) : (
+                inspectedDef.rewards.map((r) => {
+                  const earned = inspected.level >= r.level
+                  return (
+                    <ListRow
+                      key={r.level}
+                      active={earned}
+                      title={`Level ${r.level}${r.permanent ? ' · Permanent' : ''}`}
+                      subtitle={r.summary || 'Class milestone'}
+                      meta={<StatusBadge tone={earned ? 'ok' : 'idle'}>{earned ? 'Earned' : 'Locked'}</StatusBadge>}
+                      onClick={() => undefined}
+                    />
+                  )
+                })
+              )}
+            </div>
           </div>
         )}
       </Modal>

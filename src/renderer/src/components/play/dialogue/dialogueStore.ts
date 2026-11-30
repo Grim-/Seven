@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { DialogueTree, DialogueNode, DialogueChoice } from '@shared/game/dialogue'
 import { rollDie } from '@shared/storyRolls'
 import { sendParleyToChat } from '../parleyBridge'
+import { usePlayMode } from '../state/playModeStore'
 
 export interface ActiveSpeechBubble {
   id: string
@@ -21,21 +22,23 @@ export interface NarrationLogEntry {
 }
 
 export interface DialogueState {
+  conversationOpen: boolean
   activeTree: DialogueTree | null
   activeNode: DialogueNode | null
   speakerSheet: string | null
   speakerName: string | null
-  
-  // In-world bubbles
+  /** Contextual decision choices pushed dynamically by the DM agent (`offer_choices` tool). Cleared on pick or reply. */
+  dynamicChoices: DialogueChoice[]
+
   bubbles: Record<string, ActiveSpeechBubble>
-  
-  // Floating top narration log
   narrationLog: NarrationLogEntry[]
-  
-  // Player chat recent stream
   playerChatLog: { id: string; speaker: string; text: string; kind: 'pc' | 'npc' | 'dm'; at: string }[]
 
-  // Actions
+  openConversation: (speakerSheet?: string | null, speakerName?: string | null) => void
+  closeConversation: () => void
+  setSpeaker: (speakerSheet: string | null, speakerName: string | null) => void
+  setDynamicChoices: (choices: DialogueChoice[]) => void
+  clearDynamicChoices: () => void
   say: (sheet: string, speakerName: string, text: string, wide?: boolean) => void
   dismissBubble: (sheet: string) => void
   addNarration: (kind: 'dm' | 'npc' | 'player' | 'check', speaker: string, text: string) => void
@@ -43,44 +46,68 @@ export interface DialogueState {
   clearNarration: () => void
 
   startDialogue: (tree: DialogueTree, speakerName?: string) => void
-  pickChoice: (choice: DialogueChoice, playerMod?: number) => void
+  pickChoice: (choice: DialogueChoice, playerMod?: number, playerName?: string) => void
   closeDialogue: () => void
 }
 
 export const useDialogue = create<DialogueState>((set, get) => ({
+  conversationOpen: false,
   activeTree: null,
   activeNode: null,
   speakerSheet: null,
   speakerName: null,
+  dynamicChoices: [],
   bubbles: {},
-  narrationLog: [
-    {
-      id: 'initial_dm',
-      kind: 'dm',
-      speaker: 'WORLD NARRATOR',
-      text: 'The common room is bathed in low candlelight. The smell of cedar embers, smoked trout, and bitter stout hangs in the air.',
-      at: '12:00'
-    }
-  ],
+  narrationLog: [],
   playerChatLog: [],
 
+  openConversation: (speakerSheet, speakerName) => {
+    set(() => ({
+      conversationOpen: true,
+      ...(speakerSheet !== undefined ? { speakerSheet } : {}),
+      ...(speakerName !== undefined ? { speakerName } : {}),
+      ...(speakerSheet !== undefined ? { activeTree: null, activeNode: null } : {})
+    }))
+    const mode = usePlayMode.getState().mode
+    if (mode.kind === 'explore' || mode.kind === 'conversation') {
+      usePlayMode.getState().enterConversation(
+        speakerSheet !== undefined ? speakerSheet : get().speakerSheet,
+        speakerName !== undefined ? speakerName : get().speakerName
+      )
+    }
+  },
+
+  closeConversation: () => {
+    set({ conversationOpen: false })
+    if (usePlayMode.getState().mode.kind === 'conversation') {
+      usePlayMode.getState().setExplore()
+    }
+  },
+
+  setSpeaker: (speakerSheet, speakerName) => {
+    set({ speakerSheet, speakerName, activeTree: null, activeNode: null })
+  },
+
+  setDynamicChoices: (dynamicChoices) => set({ dynamicChoices }),
+  clearDynamicChoices: () => set({ dynamicChoices: [] }),
+
   say: (sheet, speakerName, text, wide = false) => {
+    const trimmed = text.trim()
+    if (!trimmed) return
     const id = crypto.randomUUID()
-    const readDuration = Math.max(3500, text.length * 45)
+    const readDuration = Math.max(3500, trimmed.length * 45)
     const expiresAt = Date.now() + readDuration
 
     set((state) => ({
       bubbles: {
         ...state.bubbles,
-        [sheet]: { id, sheet, speakerName, text, expiresAt, wide }
+        [sheet]: { id, sheet, speakerName, text: trimmed, expiresAt, wide }
       }
     }))
 
-    // Echo to narration log & player chat log
-    get().addNarration('npc', speakerName, text)
-    get().addPlayerChat(speakerName, text, 'npc')
+    get().addNarration('npc', speakerName, trimmed)
+    get().addPlayerChat(speakerName, trimmed, 'npc')
 
-    // Auto dismiss after reading duration
     setTimeout(() => {
       const current = get().bubbles[sheet]
       if (current && current.id === id) {
@@ -133,25 +160,31 @@ export const useDialogue = create<DialogueState>((set, get) => ({
     if (!root) return
     const name = speakerName ?? root.speakerName ?? tree.title
     set({
+      conversationOpen: true,
       activeTree: tree,
       activeNode: root,
       speakerSheet: tree.sheetId,
       speakerName: name
     })
 
-    // Trigger in-world speech bubble for the initial greeting
-    get().say(tree.sheetId, name, root.prompt)
+    if (usePlayMode.getState().mode.kind === 'explore' || usePlayMode.getState().mode.kind === 'conversation') {
+      usePlayMode.getState().enterConversation(tree.sheetId, name)
+    }
+
+    if (root.prompt.trim()) {
+      get().say(tree.sheetId, name, root.prompt)
+    }
   },
 
-  pickChoice: (choice, playerMod = 0) => {
+  pickChoice: (choice, playerMod = 0, playerName = 'You') => {
     const state = get()
     const tree = state.activeTree
-    if (!tree) return
+    const speakerSheet = tree?.sheetId ?? state.speakerSheet
+    const speakerName = state.speakerName ?? tree?.title ?? 'Narrator'
 
-    // Log the player's picked choice
-    get().addPlayerChat('Alistair Finch', choice.label, 'pc')
+    get().addPlayerChat(playerName, choice.label, 'pc')
+    set({ dynamicChoices: [] })
 
-    // Handle Skill Check if present
     if (choice.check) {
       const roll = rollDie(20)
       const total = roll + playerMod
@@ -163,8 +196,8 @@ export const useDialogue = create<DialogueState>((set, get) => ({
       get().addNarration('check', 'SYSTEM', rollResultText)
 
       sendParleyToChat({
-        npcSheet: tree.sheetId,
-        npcName: state.speakerName ?? tree.title,
+        npcSheet: speakerSheet,
+        npcName: speakerName,
         said: choice.label,
         checkLine: rollResultText,
         outcome: {
@@ -174,52 +207,59 @@ export const useDialogue = create<DialogueState>((set, get) => ({
         }
       })
 
-      const nextNode = tree.nodes[nextId]
+      const nextNode = tree && nextId ? tree.nodes[nextId] : null
       if (nextNode) {
         set({ activeNode: nextNode })
-        get().say(tree.sheetId, state.speakerName ?? tree.title, nextNode.prompt)
-      } else {
-        get().closeDialogue()
+        if (nextNode.prompt.trim() && speakerSheet) get().say(speakerSheet, speakerName, nextNode.prompt)
       }
       return
     }
 
-    // Direct transition
-    if (choice.nextNodeId && tree.nodes[choice.nextNodeId]) {
+    if (tree && choice.nextNodeId && tree.nodes[choice.nextNodeId]) {
       const nextNode = tree.nodes[choice.nextNodeId]
       set({ activeNode: nextNode })
-      get().say(tree.sheetId, state.speakerName ?? tree.title, nextNode.prompt)
+      if (nextNode.prompt.trim()) get().say(tree.sheetId, speakerName, nextNode.prompt)
       return
     }
 
-    // Combat Parley outcomes
-    if (choice.action?.type === 'recruit') {
-      import('../state/gameStateStore').then(({ useGameState }) => {
-        useGameState.getState().parleyWithEnemy(tree.sheetId, true)
+    if (choice.action?.type === 'recruit' && speakerSheet) {
+      void import('../state/gameStateStore').then(({ useGameState }) => {
+        void useGameState.getState().parleyWithEnemy(speakerSheet, true)
       })
       get().closeDialogue()
       return
     }
-    if (choice.action?.type === 'truce') {
-      import('../state/gameStateStore').then(({ useGameState }) => {
-        useGameState.getState().parleyWithEnemy(tree.sheetId, false)
+    if (choice.action?.type === 'truce' && speakerSheet) {
+      void import('../state/gameStateStore').then(({ useGameState }) => {
+        void useGameState.getState().parleyWithEnemy(speakerSheet, false)
       })
       get().closeDialogue()
       return
     }
-
-    // Exit action or unhandled next
-    if (choice.action?.type === 'exit' || !choice.nextNodeId) {
+    if (choice.action?.type === 'exit') {
       get().closeDialogue()
+      return
     }
+
+    // Dynamic DM choice or custom freeform option without a tree node -> hand directly to DM
+    sendParleyToChat({
+      npcSheet: speakerSheet,
+      npcName: speakerName,
+      said: choice.label
+    })
   },
 
   closeDialogue: () => {
     set({
+      conversationOpen: false,
       activeTree: null,
       activeNode: null,
       speakerSheet: null,
-      speakerName: null
+      speakerName: null,
+      dynamicChoices: []
     })
+    if (usePlayMode.getState().mode.kind === 'conversation') {
+      usePlayMode.getState().setExplore()
+    }
   }
 }))

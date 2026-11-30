@@ -1,7 +1,19 @@
 import type { EffectResult, EffectTargetRef } from '@shared/effects'
-import { Action, actionHasGroup, Equipment, Inventory, Item, usableAbilities, type UseContext } from '@shared/game/components'
+import {
+  Ability,
+  Action,
+  actionHasGroup,
+  Equipment,
+  Health,
+  Inventory,
+  Item,
+  usableAbilities,
+  type UseContext
+} from '@shared/game/components'
+import type { GameEntity } from '@shared/game/core'
 import { HARM } from '@shared/game/effectGroups'
 import { buildNavGrid, pointsDistanceFeet } from '@shared/game/nav'
+import type { BattleActionImpact } from '@shared/game/state/battle'
 import type { Point } from '@shared/shapes'
 import { useAbility } from '../../modules/game/characters'
 import { maps } from '../maps/store'
@@ -29,18 +41,52 @@ function actionTitle(action: Action): string {
   return String(action.params.label || id || action.type)
 }
 
+function impactFromDelta(
+  targetId: string,
+  targetName: string,
+  hpBefore: number,
+  hpAfter: number,
+  results: EffectResult[]
+): BattleActionImpact {
+  const crit = results.some((r) => /\bcrit/i.test(r.line))
+  if (hpAfter < hpBefore) {
+    const amount = Math.max(1, Math.round(hpBefore - hpAfter))
+    return {
+      targetId,
+      targetName,
+      kind: hpAfter <= 0 ? 'death' : 'damage',
+      amount,
+      ...(crit ? { crit: true } : {})
+    }
+  }
+  if (hpAfter > hpBefore) {
+    return {
+      targetId,
+      targetName,
+      kind: 'heal',
+      amount: Math.max(1, Math.round(hpAfter - hpBefore))
+    }
+  }
+  if (results.some((r) => /\bmiss(ed|es)?\b/i.test(r.line))) {
+    return { targetId, targetName, kind: 'miss', label: 'MISS' }
+  }
+  const note = results.map((r) => r.line).filter(Boolean).join(' ').slice(0, 42)
+  return { targetId, targetName, kind: note ? 'buff' : 'info', ...(note ? { label: note } : {}) }
+}
+
 interface ResolvedAction {
   action: Action
+  ability?: Ability
   reach: number
   cost: CombatCost
   harmful: boolean
-  run: (ctx: UseContext) => true | string
+  runSingle: (ctx: UseContext) => true | string
 }
 
 function runWorldAction(
   world: string,
   sheet: string,
-  target: EffectTargetRef | null,
+  targets: EffectTargetRef[],
   at: Point | null,
   clientDistance: number,
   resolve: (ctx: BattleWorldContext, user: NonNullable<ReturnType<BattleWorldContext['entity']>>) => ResolvedAction
@@ -48,20 +94,22 @@ function runWorldAction(
   const initial = saveInPlay(world, true)
   if (!initial) throw new ToolError('This world has no save in play.')
 
-  const targetId = targetIdOf(target)
-  const isSelf = !target || targetId === sheet
+  const refList = targets.length ? targets : [{ sheet }]
+  const targetIds = refList.map((r) => targetIdOf(r)).filter((x): x is string => Boolean(x))
   const mapId = mapOfToken(initial, sheet)
   const mapData = mapId ? maps.get(mapId) : null
 
   let message = ''
-  let autoEngage: { map: string; targetId: string; cost: CombatCost } | null = null
+  let autoEngage: { map: string; targetIds: string[]; cost: CombatCost } | null = null
+
+  const extraSheets = [sheet, ...refList.map((r) => r.sheet).filter((s): s is string => Boolean(s && s !== sheet))]
+  const extraCreatures = refList.map((r) => r.creature).filter((c): c is string => Boolean(c))
 
   withBattleWorld(
     world,
     (ctx) => {
       const user = ctx.entity(sheet)
       if (!user) throw new ToolError(`${sheet} is not in the game.`)
-      const targetEntity = isSelf ? user : (targetId ? ctx.entity(targetId) : null)
       const resolved = resolve(ctx, user)
 
       const activeBattle = ctx.battle?.status === 'active' ? ctx.battle : null
@@ -70,65 +118,107 @@ function runWorldAction(
         assertActionCost(activeBattle, resolved.cost)
       }
 
+      const resolvedPairs: { id: string; entity: GameEntity }[] = []
+      for (const ref of refList) {
+        const tid = targetIdOf(ref) ?? sheet
+        const ent = tid === sheet ? user : ctx.entity(tid)
+        if (ent) resolvedPairs.push({ id: tid, entity: ent })
+      }
+      if (!resolvedPairs.length) resolvedPairs.push({ id: sheet, entity: user })
+
+      // In formation combat, distance is always 0 (no grid movement).
+      // In Explore mode, check distance & line of sight against the primary non-self target.
+      const primary = resolvedPairs[0]
+      const primaryIsSelf = primary.id === sheet
       const stand = mapId ? (ctx.save.stand[mapId] ?? {}) : {}
       const userPos = stand[sheet]?.at ?? null
-      const targetPos = (targetId ? stand[targetId]?.at : null) ?? at
-      let dist = clientDistance
-      if (mapData && userPos && targetPos && !isSelf) {
+      const targetPos = stand[primary.id]?.at ?? at
+      let dist = activeBattle ? 0 : clientDistance
+      if (!activeBattle && mapData && userPos && targetPos && !primaryIsSelf) {
         dist = Math.round(pointsDistanceFeet(userPos, targetPos, mapData.tile.w, ctx.timeDef.tileFeet))
         if (resolved.reach > ctx.timeDef.tileFeet && !buildNavGrid(mapData, ctx.save.thingFlags).clear(userPos, targetPos)) {
           throw new ToolError('Target is behind an obstacle (no line of sight).')
         }
-      } else if (isSelf) {
+      } else if (primaryIsSelf) {
         dist = 0
       }
 
-      let grantedFeet = 0
       const collected: EffectResult[] = []
-      const done = resolved.run({
-        user,
-        target: targetEntity,
-        at: targetPos,
-        distance: dist,
-        collect: (r) => collected.push(r),
-        grantMovement: (feet) => {
-          grantedFeet += feet
+      const impacts: BattleActionImpact[] = []
+      const hpSnapshots = resolvedPairs.map((p) => p.entity.comp(Health)?.get() ?? 0)
+
+      let done: true | string
+      if (resolved.ability) {
+        done = resolved.ability.useMany(
+          user,
+          resolvedPairs.map((p) => p.entity),
+          {
+            at: targetPos,
+            distance: dist,
+            collect: (r) => collected.push(r),
+            onTarget: (target, idx, targetResults) => {
+              if (!target) return
+              const pair = resolvedPairs[idx]
+              const before = hpSnapshots[idx] ?? 0
+              const after = target.comp(Health)?.get() ?? before
+              for (let j = idx + 1; j < resolvedPairs.length; j++) {
+                if (resolvedPairs[j].entity === target) hpSnapshots[j] = after
+              }
+              impacts.push(impactFromDelta(pair?.id ?? target.uid, target.name, before, after, targetResults))
+            }
+          }
+        )
+      } else {
+        const singleResults: EffectResult[] = []
+        done = resolved.runSingle({
+          user,
+          target: primary.entity,
+          at: targetPos,
+          distance: dist,
+          collect: (r) => {
+            singleResults.push(r)
+            collected.push(r)
+          }
+        })
+        if (done === true) {
+          const after = primary.entity.comp(Health)?.get() ?? hpSnapshots[0]
+          impacts.push(impactFromDelta(primary.id, primary.entity.name, hpSnapshots[0], after, singleResults))
         }
-      })
+      }
       if (done !== true) throw new ToolError(done)
 
       const label = actionTitle(resolved.action)
       const summary = collected.map((c) => c.line).filter(Boolean).join(' ')
-      message = summary || `${user.name} used ${label}${targetEntity && !isSelf ? ` on ${targetEntity.name}` : ''}.`
+      const uniqueTargets = [...new Set(resolvedPairs.filter((p) => p.id !== sheet).map((p) => p.entity.name))]
+      message = summary || `${user.name} used ${label}${uniqueTargets.length ? ` on ${uniqueTargets.join(', ')}` : ''}.`
 
       if (activeBattle) {
-        let next = consumeTurnCost(activeBattle, resolved.cost)
-        if (grantedFeet > 0) {
-          next = {
-            ...next,
-            economy: { ...next.economy, movementRemaining: next.economy.movementRemaining + grantedFeet }
-          }
+        ctx.setBattle(consumeTurnCost(activeBattle, resolved.cost))
+        ctx.addLog(sheet, user.name, resolved.harmful ? 'attack' : 'info', message, {
+          abilityName: label,
+          impacts
+        })
+      } else if (mapId && resolved.harmful) {
+        const hostileIds = [...new Set(targetIds.filter((id) => id !== sheet))]
+        if (hostileIds.length) {
+          autoEngage = { map: mapId, targetIds: hostileIds, cost: resolved.cost }
         }
-        ctx.setBattle(next)
-        ctx.addLog(sheet, user.name, resolved.harmful ? 'attack' : 'info', message)
-      } else if (!isSelf && targetId && mapId && resolved.harmful) {
-        autoEngage = { map: mapId, targetId, cost: resolved.cost }
       }
     },
     {
-      sheets: [sheet, ...(target?.sheet && target.sheet !== sheet ? [target.sheet] : [])],
-      creatures: target?.creature ? [target.creature] : []
+      sheets: [...new Set(extraSheets)],
+      creatures: [...new Set(extraCreatures)]
     }
   )
 
   if (autoEngage) {
-    const eng = autoEngage as { map: string; targetId: string; cost: CombatCost }
+    const eng = autoEngage as { map: string; targetIds: string[]; cost: CombatCost }
     if (!activeBattleOf(saveInPlay(world, false))) {
       startBattle({
         world,
         map: eng.map,
         initiatorId: sheet,
-        targetIds: [eng.targetId],
+        targetIds: eng.targetIds,
         initialActionSpent: eng.cost
       })
     }
@@ -138,8 +228,8 @@ function runWorldAction(
 }
 
 /**
- * Resolves ability use inside a world with strict active-turn gating, action economy checks,
- * authoritative map distance + NavGrid line-of-sight verification, and hostile auto-combat.
+ * Resolves single or multi-target ability use inside a world with strict active-turn gating,
+ * action economy checks, Explore-mode distance/LOS checks (skipped in formation battle), and hostile auto-combat.
  */
 export function useAbilityInWorld(
   sheet: string,
@@ -147,22 +237,26 @@ export function useAbilityInWorld(
   target: EffectTargetRef | null,
   world: string | null,
   at: Point | null,
-  clientDistance: number
+  clientDistance: number,
+  targets?: EffectTargetRef[]
 ): string {
-  if (!world) return useAbility(sheet, ability, target, null, at, clientDistance)
-  if (!saveInPlay(world, true)) return useAbility(sheet, ability, target, null, at, clientDistance)
+  const targetList = targets?.length ? targets : target ? [target] : []
+  if (!world || !saveInPlay(world, true)) {
+    return useAbility(sheet, ability, target, world, at, clientDistance, targetList.length ? targetList : undefined)
+  }
 
-  return runWorldAction(world, sheet, target, at, clientDistance, (_ctx, user) => {
+  return runWorldAction(world, sheet, targetList, at, clientDistance, (_ctx, user) => {
     const found = usableAbilities(user).find(
       (a) => a.uid === ability || a.id === ability || String(a.params.label ?? '').toLowerCase() === ability.toLowerCase()
     )
     if (!found) throw new ToolError(`${user.name} can't use that now.`)
     return {
       action: found,
+      ability: found,
       reach: found.reach(),
       cost: String(found.params.action || 'action') as CombatCost,
       harmful: actionHasGroup(found, HARM),
-      run: (useCtx) => found.use(useCtx)
+      runSingle: (useCtx) => found.use(useCtx)
     }
   })
 }
@@ -179,7 +273,7 @@ export function useItemInWorld(
 ): string {
   if (!world) throw new ToolError('A world save is required to use items.')
 
-  return runWorldAction(world, sheet, target, at, 0, (_ctx, user) => {
+  return runWorldAction(world, sheet, target ? [target] : [], at, 0, (_ctx, user) => {
     const bag = user.comp(Inventory)?.items ?? []
     const worn = user.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
     const item = [...bag, ...worn].find((i) => i.uid === itemKey || i.id === itemKey)
@@ -190,7 +284,7 @@ export function useItemInWorld(
       reach: 0,
       cost: String(item.params.action || 'action') as CombatCost,
       harmful: actionHasGroup(item, HARM),
-      run: (useCtx) => item.use(useCtx)
+      runSingle: (useCtx) => item.use(useCtx)
     }
   })
 }

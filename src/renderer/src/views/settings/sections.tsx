@@ -54,9 +54,9 @@ export function registerCoreSettings(): void {
     Page: Keybinds
   })
   registerSettings({ id: 'startup', group: 'Look and feel', label: 'Startup and overlay', hint: 'Start with Windows, overlay', icon: <Command />, words: ['start with windows', 'overlay', 'hotkey', 'button position', 'tray'], Page: Startup })
-  registerSettings({ id: 'files', group: 'Storage', label: 'Files and folders', hint: 'Data, tools, models, linked', icon: <FolderOpen />, words: ['data folder', 'tools folder', 'skills folder', 'model folders', 'linked folders', 'dropped pictures', 'off limits'], Page: FilesFolders })
+  registerSettings({ id: 'files', group: 'Storage', label: 'Files and folders', hint: 'Data, caches, tools, models, linked', icon: <FolderOpen />, words: ['data folder', 'cache folder', 'context cache', 'tools folder', 'skills folder', 'model folders', 'linked folders', 'dropped pictures', 'off limits'], Page: FilesFolders })
   registerSettings({ id: 'upkeep', group: 'Storage', label: 'Backup and upkeep', hint: 'Backup, restore, clear, index, problems', icon: <ArchiveRestore />, words: ['back up', 'backup', 'export', 'obsidian', 'restore', 'clear everything', 'search index', 'check files', 'problems', 'errors', 'crash'], Page: Upkeep })
-  registerSettings({ id: 'memory', group: 'Agents', label: 'Memory and context', hint: 'Memory limits, search, model state', icon: <Brain />, words: ['pinned memories', 'model state', 'memory search model', 'embedding'], Page: MemoryPanel })
+  registerSettings({ id: 'memory', group: 'Agents', label: 'Memory and context', hint: 'Memory limits, context cache, storage, search', icon: <Brain />, words: ['pinned memories', 'model state', 'context cache', 'kv cache', 'prompt cache', 'cache folder', 'cache hits', 'memory search model', 'embedding'], Page: MemoryPanel })
   registerSettings({ id: 'permissions', group: 'Agents', label: 'Permissions', hint: 'Allow, deny, protect', icon: <ShieldCheck />, words: ['allowed commands', 'denied commands', 'protected paths', 'shell'], Page: PermissionsPanel })
   registerSettings({ id: 'vault', group: 'Security', label: 'Vault', hint: 'Encryption, keys, vaults', icon: <Lock />, words: ['passphrase', 'lock', 'keys', 'api keys', 'vaults', 'switch vault', 'encryption'], Page: Vault })
   registerSettings({

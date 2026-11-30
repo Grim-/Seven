@@ -208,7 +208,7 @@ export type CanvasSnapSettings = {
   guides: boolean
 }
 
-export type ToolbarDock = 'top' | 'bottom' | 'free'
+export type ToolbarDock = 'top' | 'bottom' | 'left' | 'right' | 'free'
 
 export type ToolbarLayout = {
   x: number

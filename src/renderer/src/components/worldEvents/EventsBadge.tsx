@@ -1,10 +1,8 @@
-import { Flame, Plus } from 'lucide-react'
-import { eventLink, type ResolvedWorldEvent } from '@shared/game/worldEvents'
+import { Flame } from 'lucide-react'
+import type { ResolvedWorldEvent } from '@shared/game/worldEvents'
 import { cn } from '../../lib/cn'
-import { openEntry } from '../../lib/library'
 import { failed } from '../../lib/notify'
 import { Eyebrow, Popover } from '../ui'
-import { NEW_ENTRY } from '../decisions/StoredScreen'
 import { EventRow } from './EventRow'
 import { openMetaScene } from './useMetaScene'
 import { isWaiting, useWorldEvents } from './useWorldEvents'
@@ -40,14 +38,6 @@ export function EventsBadge({ worldId, className }: { worldId: string; className
       <div className="flex max-h-96 flex-col gap-2 overflow-y-auto">
         <div className="flex items-center justify-between border-b border-line/50 pb-1">
           <span className="text-[9.5px] font-bold caps-5 text-accent">World Events (Current Save)</span>
-          <button
-            type="button"
-            title="New world event"
-            onClick={() => openEntry('world', eventLink(worldId, NEW_ENTRY))}
-            className="text-secondary-ink hover:text-ink"
-          >
-            <Plus className="h-3.5 w-3.5" />
-          </button>
         </div>
         {events.length === 0 ? (
           <span className="py-2 text-center text-[10px] text-faint">No world events defined in this world.</span>

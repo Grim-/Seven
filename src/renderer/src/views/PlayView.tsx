@@ -20,6 +20,7 @@ import { ContextMeter } from '../components/chat/ContextMeter'
 import { DraftAgentSelect } from '../components/chat/DraftAgentSelect'
 import { ChatSettings } from '../components/chat/ChatSettings'
 import { BackdropButton } from '../components/backdrop/Backdrop'
+import { GameplayGmControl } from '../components/play/hud/GameplayGmControl'
 import { GameplaySettingsModal } from '../components/play/settings/GameplaySettingsModal'
 import { toast } from '../store/toasts'
 import { failed } from '../lib/notify'
@@ -198,6 +199,17 @@ export function PlayView() {
           >
             SETTINGS
           </Button>
+
+          {/* GAME MASTER & MODEL SETUP POPOVER */}
+          {activeWorldId && (
+            <GameplayGmControl
+              worldId={activeWorldId}
+              worldName={worlds.find((w) => w.id === activeWorldId)?.name ?? null}
+              saveId={currentSave?.id ?? null}
+              playerSheet={effectivePlayerId}
+              playerName={currentPlayerTitle ?? 'Player'}
+            />
+          )}
         </div>
 
         {/* RIGHT: AGENT, MODEL, CTX METER, CONTROLS */}

@@ -76,13 +76,13 @@ function BattleScreen({ hud }: { hud: PlayHud }) {
         <PlayerChatOverlay
           worldId={hud.world}
           saveId={hud.saveId}
-          mapId={hud.mapId}
           playerSheet={hud.player}
           playerName={hud.actor?.visitor.name ?? 'Player'}
           targetSheet={hud.target?.visitor.sheet ?? null}
           targetName={hud.target?.visitor.name ?? null}
+          targetImage={hud.target?.visitor.image ?? null}
+          tokens={hud.tokens}
           placeKey={hud.placeKey}
-          placeName={hud.placeName}
         />
       )}
       <TacticalActionDeck

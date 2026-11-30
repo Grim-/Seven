@@ -403,28 +403,57 @@ export function creatureTarget(uid: string, world: string | null, cat: Catalog):
   return sheetTarget(resolved, cat)
 }
 
-export function useAbility(sheet: string, ability: string, target: EffectTargetRef | null, world: string | null, at: Point | null, distance: number): string {
+export function useAbility(
+  sheet: string,
+  ability: string,
+  target: EffectTargetRef | null,
+  world: string | null,
+  at: Point | null,
+  distance: number,
+  targets?: EffectTargetRef[]
+): string {
   const s = getSheet(sheet)
   if (!s.game) throw new ToolError(`${s.title} is not in the game.`)
   const cat = catalog()
   const user = GameEntity.fromRecord(s.game, cat)
-  const self = target?.sheet === s.id
-  const other = self || !target ? null : target.sheet ? sheetTarget(target.sheet, cat) : target.creature ? creatureTarget(target.creature, world, cat) : null
+  const rawList = targets?.length ? targets : target ? [target] : []
+  const resolvedByKey = new Map<string, AbilityTarget>()
+  const entityTargets: (GameEntity | null)[] = []
+  const targetNames: string[] = []
+  const resolveRef = (ref: EffectTargetRef): GameEntity | null => {
+    if (ref.sheet === s.id) return user
+    const key = ref.sheet ? `s:${ref.sheet}` : ref.creature ? `c:${ref.creature}` : ''
+    if (!key) return null
+    let hit = resolvedByKey.get(key)
+    if (!hit) {
+      hit = ref.sheet ? sheetTarget(ref.sheet, cat) : ref.creature ? creatureTarget(ref.creature, world, cat) : undefined
+      if (hit) {
+        resolvedByKey.set(key, hit)
+        hit.entity.start()
+      }
+    }
+    if (hit) targetNames.push(hit.title)
+    return hit?.entity ?? null
+  }
   user.start()
-  other?.entity.start()
   try {
+    for (const ref of rawList) entityTargets.push(resolveRef(ref))
     const found = usableAbilities(user).find((a) => a.uid === ability || a.id === ability || String(a.params.label ?? '').toLowerCase() === ability.toLowerCase())
     if (!found) throw new ToolError(`${s.title} can't use that now.`)
-    const done = found.use({ user, target: self ? user : (other?.entity ?? null), at, distance })
+    const done =
+      entityTargets.length > 1
+        ? found.useMany(user, entityTargets, { at, distance })
+        : found.use({ user, target: entityTargets[0] ?? (rawList.length ? null : user), at, distance })
     if (done !== true) throw new ToolError(done)
     const nextUser = user.toRecord()
     setGame(s.id, nextUser)
     diffAndLogProgression(s.id, s.game, nextUser, cat)
-    other?.persist()
-    return `${s.title} used ${String(found.params.label || found.id)}${other ? ` on ${other.title}` : ''}.`
+    for (const other of resolvedByKey.values()) other.persist()
+    const uniqueNames = [...new Set(targetNames)]
+    return `${s.title} used ${String(found.params.label || found.id)}${uniqueNames.length ? ` on ${uniqueNames.join(', ')}` : ''}.`
   } finally {
     user.stop()
-    other?.entity.stop()
+    for (const other of resolvedByKey.values()) other.entity.stop()
   }
 }
 

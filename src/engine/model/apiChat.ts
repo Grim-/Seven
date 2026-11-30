@@ -21,6 +21,7 @@ export interface ApiTarget {
   local?: boolean
   vision?: boolean
   keepThinking?: boolean
+  noCachePrompt?: boolean
   onTimings?: (timings: ServerTimings) => void
 }
 
@@ -59,6 +60,8 @@ interface Round {
   calls: Call[]
   input: number
   output: number
+  cached: number
+  evaluated: number | null
   timings?: ServerTimings
 }
 
@@ -173,7 +176,7 @@ function openaiMessages(items: ChatHistoryItem[], known: Set<string>, vision: bo
     let thought = ''
     let calls: { id: string; call: ChatModelFunctionCall }[] = []
     const flush = () => {
-      if (!text && !calls.length) return
+      if (!text && !calls.length && !(thinking && thought)) return
       out.push({
         role: 'assistant',
         content: text || null,
@@ -286,7 +289,7 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
   const client = new OpenAI({ apiKey: target.key || 'none', ...(target.spec.baseUrl ? { baseURL: target.spec.baseUrl } : {}) })
   const fns = o.functions ?? {}
   const tools = Object.entries(fns).map(([name, f]) => ({ type: 'function' as const, function: { name, description: f.description ?? '', parameters: schemaOf(f.params) } }))
-  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0 }
+  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
   const splitter = new ThinkSplitter()
   const emit = (kind: 'text' | 'thought', text: string) => {
     if (!text) return
@@ -299,6 +302,7 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
     }
   }
   const toolChoice = resolveOpenAiToolChoice(o.toolChoice, fns)
+  const localCache = target.local ? { cache_prompt: !target.noCachePrompt, id_slot: 0 } : {}
   const stream = await client.chat.completions.create(
     {
       model: target.spec.model,
@@ -311,31 +315,65 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
       ...(o.topP !== undefined ? { top_p: o.topP } : {}),
       ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}),
       ...(o.effort && !target.local ? { reasoning_effort: o.effort } : {}),
+      ...localCache,
       ...(o.extra ?? {})
     },
     { signal: o.signal }
   )
-  for await (const chunk of stream) {
-    const t = (chunk as { timings?: Record<string, unknown> }).timings
-    if (t) round.timings = { promptTps: num(t.prompt_per_second), genTps: num(t.predicted_per_second), drafted: num(t.draft_n), accepted: num(t.draft_n_accepted) }
-    if (chunk.usage) {
-      round.input = chunk.usage.prompt_tokens ?? round.input
-      round.output = chunk.usage.completion_tokens ?? round.output
+  try {
+    for await (const chunk of stream) {
+      const t = (chunk as { timings?: Record<string, unknown> }).timings
+      if (t) {
+        const cacheTokens = num(t.cache_n)
+        const promptTokens = num(t.prompt_n)
+        const promptMs = num(t.prompt_ms)
+        const predictedTokens = num(t.predicted_n)
+        const predictedMs = num(t.predicted_ms)
+        round.timings = {
+          promptTps: num(t.prompt_per_second),
+          genTps: num(t.predicted_per_second),
+          drafted: num(t.draft_n),
+          accepted: num(t.draft_n_accepted),
+          cacheTokens,
+          promptTokens,
+          promptMs,
+          predictedTokens,
+          predictedMs
+        }
+        if (cacheTokens !== null) round.cached = cacheTokens
+        if (promptTokens !== null) round.evaluated = promptTokens
+      }
+      if (chunk.usage) {
+        round.input = chunk.usage.prompt_tokens ?? round.input
+        round.output = chunk.usage.completion_tokens ?? round.output
+        const cachedDetails = num((chunk.usage as { prompt_tokens_details?: { cached_tokens?: unknown } }).prompt_tokens_details?.cached_tokens)
+        if (cachedDetails !== null && round.evaluated === null) {
+          round.cached = cachedDetails
+          round.evaluated = Math.max(0, round.input - cachedDetails)
+        }
+      }
+      const delta = chunk.choices[0]?.delta as (OpenAI.Chat.ChatCompletionChunk.Choice.Delta & { reasoning_content?: string | null; reasoning?: string | null }) | undefined
+      if (!delta) continue
+      const reasoning = delta.reasoning_content ?? delta.reasoning
+      if (reasoning) emit('thought', reasoning)
+      if (delta.content) splitter.push(delta.content, emit)
+      for (const tc of delta.tool_calls ?? []) {
+        const call = (round.calls[tc.index] ??= { id: tc.id ?? `call_${tc.index}`, name: '', args: '' })
+        if (tc.id) call.id = tc.id
+        if (tc.function?.name) call.name += tc.function.name
+        if (tc.function?.arguments) call.args += tc.function.arguments
+        const sig = (tc as { extra_content?: { google?: { thought_signature?: unknown } } }).extra_content?.google?.thought_signature
+        if (typeof sig === 'string' && sig) call.thoughtSignature = sig
+        o.onFunctionCallParamsChunk?.({ callIndex: tc.index, functionName: call.name, paramsChunk: tc.function?.arguments ?? '', done: false })
+      }
     }
-    const delta = chunk.choices[0]?.delta as (OpenAI.Chat.ChatCompletionChunk.Choice.Delta & { reasoning_content?: string | null; reasoning?: string | null }) | undefined
-    if (!delta) continue
-    const reasoning = delta.reasoning_content ?? delta.reasoning
-    if (reasoning) emit('thought', reasoning)
-    if (delta.content) splitter.push(delta.content, emit)
-    for (const tc of delta.tool_calls ?? []) {
-      const call = (round.calls[tc.index] ??= { id: tc.id ?? `call_${tc.index}`, name: '', args: '' })
-      if (tc.id) call.id = tc.id
-      if (tc.function?.name) call.name += tc.function.name
-      if (tc.function?.arguments) call.args += tc.function.arguments
-      const sig = (tc as { extra_content?: { google?: { thought_signature?: unknown } } }).extra_content?.google?.thought_signature
-      if (typeof sig === 'string' && sig) call.thoughtSignature = sig
-      o.onFunctionCallParamsChunk?.({ callIndex: tc.index, functionName: call.name, paramsChunk: tc.function?.arguments ?? '', done: false })
+  } catch (err) {
+    if (o.signal?.aborted) {
+      splitter.flush(emit)
+      round.calls = round.calls.filter(Boolean)
+      return round
     }
+    throw err
   }
   splitter.flush(emit)
   round.calls = round.calls.filter(Boolean)
@@ -347,7 +385,7 @@ async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: Pr
   const fns = o.functions ?? {}
   const tools = Object.entries(fns).map(([name, f]) => ({ name, description: f.description ?? '', input_schema: schemaOf(f.params) as Anthropic.Messages.Tool.InputSchema }))
   const { system, messages } = anthropicMessages(items, new Set(Object.keys(fns)))
-  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0 }
+  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
   const byBlock = new Map<number, number>()
   const thinking = o.effort && o.budgets?.thoughtTokens ? Math.max(1024, o.budgets.thoughtTokens) : 0
   const toolChoice = resolveAnthropicToolChoice(o.toolChoice, fns)
@@ -364,28 +402,42 @@ async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: Pr
     },
     { signal: o.signal }
   )
-  for await (const ev of stream) {
-    if (ev.type === 'message_start') round.input = ev.message.usage?.input_tokens ?? 0
-    else if (ev.type === 'message_delta') round.output = ev.usage?.output_tokens ?? round.output
-    else if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
-      byBlock.set(ev.index, round.calls.length)
-      round.calls.push({ id: ev.content_block.id, name: ev.content_block.name, args: '' })
-    } else if (ev.type === 'content_block_delta') {
-      const d = ev.delta
-      if (d.type === 'text_delta') {
-        round.text += d.text
-        o.onResponseChunk?.({ text: d.text })
-      } else if (d.type === 'thinking_delta') {
-        round.thought += d.thinking
-        o.onResponseChunk?.({ type: 'segment', segmentType: 'thought', text: d.thinking })
-      } else if (d.type === 'input_json_delta') {
-        const at = byBlock.get(ev.index)
-        if (at === undefined) continue
-        const call = round.calls[at]
-        call.args += d.partial_json
-        o.onFunctionCallParamsChunk?.({ callIndex: at, functionName: call.name, paramsChunk: d.partial_json, done: false })
+  try {
+    for await (const ev of stream) {
+      if (ev.type === 'message_start') {
+        const u = ev.message.usage as { input_tokens?: number; cache_read_input_tokens?: number; cache_creation_input_tokens?: number } | undefined
+        const fresh = u?.input_tokens ?? 0
+        const cacheRead = u?.cache_read_input_tokens ?? 0
+        const cacheWrite = u?.cache_creation_input_tokens ?? 0
+        round.input = fresh + cacheRead + cacheWrite
+        if (cacheRead > 0 || cacheWrite > 0) {
+          round.cached = cacheRead
+          round.evaluated = fresh + cacheWrite
+        }
+      } else if (ev.type === 'message_delta') round.output = ev.usage?.output_tokens ?? round.output
+      else if (ev.type === 'content_block_start' && ev.content_block.type === 'tool_use') {
+        byBlock.set(ev.index, round.calls.length)
+        round.calls.push({ id: ev.content_block.id, name: ev.content_block.name, args: '' })
+      } else if (ev.type === 'content_block_delta') {
+        const d = ev.delta
+        if (d.type === 'text_delta') {
+          round.text += d.text
+          o.onResponseChunk?.({ text: d.text })
+        } else if (d.type === 'thinking_delta') {
+          round.thought += d.thinking
+          o.onResponseChunk?.({ type: 'segment', segmentType: 'thought', text: d.thinking })
+        } else if (d.type === 'input_json_delta') {
+          const at = byBlock.get(ev.index)
+          if (at === undefined) continue
+          const call = round.calls[at]
+          call.args += d.partial_json
+          o.onFunctionCallParamsChunk?.({ callIndex: at, functionName: call.name, paramsChunk: d.partial_json, done: false })
+        }
       }
     }
+  } catch (err) {
+    if (o.signal?.aborted) return round
+    throw err
   }
   return round
 }
@@ -510,7 +562,7 @@ async function googleRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
   })
   if (!res.ok) throw await readHttpError(res)
 
-  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0 }
+  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
   const reader = res.body?.getReader()
   if (!reader) return round
   const decoder = new TextDecoder()
@@ -520,7 +572,7 @@ async function googleRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
     const trimmed = payload.trim()
     if (!trimmed || trimmed === '[DONE]') return
     const dataChunk = JSON.parse(trimmed) as {
-      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number }
+      usageMetadata?: { promptTokenCount?: number; candidatesTokenCount?: number; thoughtsTokenCount?: number; cachedContentTokenCount?: number }
       candidates?: Array<{
         content?: {
           parts?: Array<{
@@ -534,6 +586,10 @@ async function googleRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
     }
     if (dataChunk.usageMetadata) {
       if (typeof dataChunk.usageMetadata.promptTokenCount === 'number') round.input = dataChunk.usageMetadata.promptTokenCount
+      if (typeof dataChunk.usageMetadata.cachedContentTokenCount === 'number') {
+        round.cached = dataChunk.usageMetadata.cachedContentTokenCount
+        round.evaluated = Math.max(0, round.input - round.cached)
+      }
       const cand = dataChunk.usageMetadata.candidatesTokenCount ?? 0
       const th = dataChunk.usageMetadata.thoughtsTokenCount ?? 0
       if (cand || th) round.output = cand + th
@@ -557,17 +613,22 @@ async function googleRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
     }
   }
 
-  for (;;) {
-    const { done, value } = await reader.read()
-    if (done) break
-    buffer += decoder.decode(value, { stream: true })
-    const lines = buffer.split(/\r?\n/)
-    buffer = lines.pop() ?? ''
-    for (const line of lines) {
-      if (line.startsWith('data:')) handlePayload(line.slice(5))
+  try {
+    for (;;) {
+      const { done, value } = await reader.read()
+      if (done) break
+      buffer += decoder.decode(value, { stream: true })
+      const lines = buffer.split(/\r?\n/)
+      buffer = lines.pop() ?? ''
+      for (const line of lines) {
+        if (line.startsWith('data:')) handlePayload(line.slice(5))
+      }
     }
+    if (buffer.startsWith('data:')) handlePayload(buffer.slice(5))
+  } catch (err) {
+    if (o.signal?.aborted) return round
+    throw err
   }
-  if (buffer.startsWith('data:')) handlePayload(buffer.slice(5))
   return round
 }
 
@@ -679,10 +740,41 @@ export async function listRemoteModels(target: { spec: Pick<RemoteSpec, 'api' | 
   return lister(target.spec.baseUrl, target.key)
 }
 
+export interface TurnCacheMetrics {
+  rounds: number
+  firstPrompt: number
+  firstCached: number
+  firstEvaluated: number
+  totalPrompt: number
+  totalCached: number
+  totalEvaluated: number
+  promptMs: number
+  predictedMs: number
+  predictedTokens: number
+  exact: boolean
+}
+
+function emptyTurnMetrics(): TurnCacheMetrics {
+  return {
+    rounds: 0,
+    firstPrompt: 0,
+    firstCached: 0,
+    firstEvaluated: 0,
+    totalPrompt: 0,
+    totalCached: 0,
+    totalEvaluated: 0,
+    promptMs: 0,
+    predictedMs: 0,
+    predictedTokens: 0,
+    exact: false
+  }
+}
+
 export class ApiChat {
   disposed = false
   capped = false
   timings: ServerTimings | null = null
+  turnMetrics: TurnCacheMetrics = emptyTurnMetrics()
   private items: ChatHistoryItem[]
   readonly usage = { input: 0, output: 0 }
   used = 0
@@ -718,23 +810,102 @@ export class ApiChat {
     this.disposed = true
   }
 
+  /**
+   * Pre-fills the local llama-server KV cache for the current history without generating
+   * any reply tokens or mutating `this.items`.
+   */
+  async warm(o: { functions?: Record<string, Handler>; extra?: Record<string, unknown>; signal?: AbortSignal } = {}): Promise<{ cachedTokens: number; evaluatedTokens: number }> {
+    const target = this.resolveTarget()
+    if (!target.local || !target.spec.baseUrl) {
+      throw new Error('Manual cache warming is only available for local models running on llama-server.')
+    }
+    const fns = o.functions ?? {}
+    const tools = Object.entries(fns).map(([name, f]) => ({
+      type: 'function' as const,
+      function: { name, description: f.description ?? '', parameters: schemaOf(f.params) }
+    }))
+    const messages = openaiMessages(this.items, new Set(Object.keys(fns)), target.vision === true, target.keepThinking === true)
+    if (!messages.length) return { cachedTokens: 0, evaluatedTokens: 0 }
+    const url = `${target.spec.baseUrl.replace(/\/+$/, '')}/chat/completions`
+    const body: Record<string, unknown> = {
+      model: target.spec.model,
+      messages,
+      stream: false,
+      n_predict: 0,
+      max_tokens: 0,
+      cache_prompt: true,
+      id_slot: 0,
+      ...(tools.length ? { tools } : {}),
+      ...(o.extra ?? {})
+    }
+    const res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(target.key ? { Authorization: `Bearer ${target.key}` } : {})
+      },
+      body: JSON.stringify(body),
+      signal: o.signal
+    })
+    if (!res.ok) throw friendly(await readHttpError(res), target)
+    const json = (await res.json().catch(() => null)) as { timings?: Record<string, unknown>; usage?: { prompt_tokens?: number } } | null
+    const t = json?.timings
+    const cachedTokens = num(t?.cache_n) ?? 0
+    const evaluatedTokens = num(t?.prompt_n) ?? Math.max(0, (json?.usage?.prompt_tokens ?? 0) - cachedTokens)
+    const total = cachedTokens + evaluatedTokens
+    if (total > 0) this.used = total
+    if (t) {
+      const timings: ServerTimings = {
+        promptTps: num(t.prompt_per_second),
+        genTps: num(t.predicted_per_second),
+        drafted: num(t.draft_n),
+        accepted: num(t.draft_n_accepted),
+        cacheTokens: cachedTokens,
+        promptTokens: evaluatedTokens,
+        promptMs: num(t.prompt_ms),
+        predictedTokens: num(t.predicted_n),
+        predictedMs: num(t.predicted_ms)
+      }
+      this.timings = timings
+      target.onTimings?.(timings)
+    }
+    return { cachedTokens, evaluatedTokens }
+  }
+
   private async round(o: PromptOptions): Promise<Round> {
     const target = this.resolveTarget()
     try {
       const handler = ROUND_HANDLERS.get(target.spec.api) ?? openaiRound
       const r = await handler(target, this.items, o)
-      const input = r.input || estimate(this.items)
+      const hasExact = r.evaluated !== null || r.cached > 0
+      const totalPrompt = r.evaluated !== null ? r.cached + r.evaluated : r.input || estimate(this.items)
+      const cached = hasExact ? Math.min(totalPrompt, Math.max(0, r.cached)) : 0
+      const evaluated = r.evaluated !== null ? r.evaluated : Math.max(0, totalPrompt - cached)
       const output = r.output || estimate(r.text + r.thought + r.calls.map((c) => c.args).join(''))
-      this.usage.input += input
+      this.usage.input += totalPrompt
       this.usage.output += output
-      this.used = input + output
+      this.used = totalPrompt + output
+      const m = this.turnMetrics
+      if (m.rounds === 0) {
+        m.firstPrompt = totalPrompt
+        m.firstCached = cached
+        m.firstEvaluated = evaluated
+      }
+      m.rounds += 1
+      m.totalPrompt += totalPrompt
+      m.totalCached += cached
+      m.totalEvaluated += evaluated
+      if (hasExact) m.exact = true
       if (r.timings) {
+        if (r.timings.promptMs !== null && r.timings.promptMs !== undefined) m.promptMs += r.timings.promptMs
+        if (r.timings.predictedMs !== null && r.timings.predictedMs !== undefined) m.predictedMs += r.timings.predictedMs
+        if (r.timings.predictedTokens !== null && r.timings.predictedTokens !== undefined) m.predictedTokens += r.timings.predictedTokens
         this.timings = r.timings
         target.onTimings?.(r.timings)
       }
       return r
     } catch (err) {
-      if (o.signal?.aborted) return { text: '', thought: '', calls: [], input: 0, output: 0 }
+      if (o.signal?.aborted) return { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
       throw friendly(err, target)
     }
   }
@@ -747,6 +918,7 @@ export class ApiChat {
     let finalText = ''
     this.capped = false
     this.timings = null
+    this.turnMetrics = emptyTurnMetrics()
     for (let i = 0; !o.signal?.aborted; i++) {
       if (o.maxRounds && i >= o.maxRounds) {
         this.capped = true
@@ -759,14 +931,15 @@ export class ApiChat {
         reply.response.push(r.text)
         finalText += r.text
       }
-      if (!r.calls.length) break
+      if (!r.calls.length || o.signal?.aborted) break
       r.calls.forEach((c, index) => o.onFunctionCallParamsChunk?.({ callIndex: index, functionName: c.name, paramsChunk: '', done: true }))
       for (const call of r.calls) {
         let params: unknown = {}
         let result: unknown
         try {
           params = call.args.trim() ? JSON.parse(call.args) : {}
-        } catch {
+        } catch (err) {
+          noteFailure(err, 'models', `Model returned invalid JSON arguments for ${call.name}`)
           result = `The arguments for ${call.name} were not valid JSON. Call it again with valid JSON.`
         }
         const fn = fns[call.name]

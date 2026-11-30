@@ -1,10 +1,15 @@
 import { BUFF_TEMPLATES, CHARACTER_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES, defTypes } from '@shared/game/defs'
+import { FACTION_STANCES, type FactionStance } from '@shared/game/factions'
 import { toId } from '@shared/ids'
 import { getSheet, sheetIds } from '../../engine/library/sheets'
 import { ToolError, type ToolDef } from '../../engine/tools/types'
 import { paramsSchema } from '../../engine/tools/effectSchema'
 import { checkKeys, registerSchemaSource } from '../../engine/tools/schemaSources'
 import { almanacs } from '../../engine/almanac/store'
+import { factions } from '../../engine/factions/store'
+import { startBattle } from '../../engine/worlds/battle'
+import { worldEvents } from '../../engine/worlds/events'
+import { evaluateWorldSimulation } from '../../engine/worlds/simulation'
 import { worlds } from '../../engine/worlds/store'
 import { noteFailure } from '../../engine/util/report'
 import {
@@ -27,7 +32,8 @@ import {
 } from './characters'
 import { gameDefs } from './store'
 import { saves } from '../../engine/worlds/saves'
-import { advanceWorldTime, longRest, shortRest } from '../../engine/worlds/time'
+import { advanceWorldTime, performRest } from '../../engine/worlds/time'
+import { restockShop, setShopDiscount } from '../../engine/worlds/shops'
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
@@ -298,6 +304,328 @@ export const gameTools: ToolDef[] = [
     }
   },
   {
+    name: 'offer_choices',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Push contextual clickable decision choices or skill checks into the active Play View Conversation Window. Clears automatically after the player responds.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        choices: {
+          type: 'array',
+          description: 'Situational choices to present to the player',
+          items: {
+            type: 'object',
+            properties: {
+              id: { type: 'string' },
+              label: { type: 'string', description: 'Choice text shown on the button' },
+              check: {
+                type: ['object', 'null'],
+                properties: {
+                  stat: { type: 'string', description: 'Optional skill or attribute check (e.g. persuasion, intimidation, insight, STR)' },
+                  dc: { type: 'number', description: 'Difficulty Class' }
+                }
+              }
+            },
+            required: ['label']
+          }
+        }
+      },
+      required: ['world', 'choices']
+    },
+    async execute(params, ctx) {
+      const world = str(params.world)
+      const choices = Array.isArray(params.choices) ? params.choices : []
+      if (!world) throw new ToolError('world is required')
+      ctx.viewEvents?.([{ kind: 'offer_choices', data: { choices } }], 'Choices', world)
+      return choices.length ? `Offered ${choices.length} contextual choice(s) in Play View.` : 'Cleared offered choices.'
+    }
+  },
+  {
+    name: 'world_shop',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Open a merchant shop inside Play View, force a restock, or adjust a merchant\'s discount/markup.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        action: { enum: ['open', 'restock', 'set_discount'], description: 'Shop operation' },
+        shopKey: { type: 'string', description: 'Unique shop identifier (e.g. npc:blacksmith or dock_market)' },
+        title: { type: ['string', 'null'], description: 'Shop display title for open' },
+        merchantSheet: { type: ['string', 'null'], description: 'Optional merchant character sheet/NPC id' },
+        tableId: { type: ['string', 'null'], description: 'Loot table id for stock rolling' },
+        buyRate: { type: ['number', 'null'], description: 'Buy price multiplier (default 1)' },
+        sellRate: { type: ['number', 'null'], description: 'Sell price multiplier (default 0.5)' },
+        discountBonus: { type: ['number', 'null'], description: 'Price adjustment for set_discount (-0.5 to 0.5; positive is cheaper for player)' }
+      },
+      required: ['world', 'action', 'shopKey']
+    },
+    async execute(params, ctx) {
+      const world = str(params.world)
+      const action = str(params.action)
+      const shopKey = str(params.shopKey)
+      if (!world || !shopKey) throw new ToolError('world and shopKey are required')
+      if (action === 'restock') {
+        const res = restockShop({ world, shopKey, tableId: str(params.tableId) || undefined })
+        return `Restocked shop "${shopKey}" (${res.stock.length} item lines).`
+      }
+      if (action === 'set_discount') {
+        const bonus = typeof params.discountBonus === 'number' ? params.discountBonus : 0.1
+        const res = setShopDiscount({ world, shopKey, discountBonus: bonus })
+        return `Updated shop "${shopKey}" discount to ${Math.round(res.discountBonus * 100)}%.`
+      }
+      ctx.viewEvents?.(
+        [
+          {
+            kind: 'open_shop',
+            data: {
+              shopKey,
+              title: str(params.title) || shopKey,
+              merchantSheet: str(params.merchantSheet) || null,
+              table: str(params.tableId),
+              buyRate: typeof params.buyRate === 'number' ? params.buyRate : 1,
+              sellRate: typeof params.sellRate === 'number' ? params.sellRate : 0.5
+            }
+          }
+        ],
+        str(params.title) || 'Shop',
+        world
+      )
+      return `Opened shop "${str(params.title) || shopKey}" in Play View.`
+    }
+  },
+  {
+    name: 'world_flag',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Read, set, or clear a world flag (save.flags) or map-object flag (save.thingFlags). Automatically evaluates dependent World Events, map layers, and spawners.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        action: { enum: ['get', 'set', 'clear'], description: 'Operation to perform' },
+        flag: { type: 'string', description: 'Flag key (e.g. quest_bandits_cleared, harbor_blockade)' },
+        value: { type: ['string', 'number', 'boolean', 'null'], description: 'Flag value for set (defaults to true)' },
+        thingKey: { type: ['string', 'null'], description: 'Optional placed object key for per-object thingFlags' }
+      },
+      required: ['world', 'action', 'flag']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const action = str(params.action)
+      const flag = str(params.flag)
+      const thingKey = str(params.thingKey)
+      if (!world || !flag) throw new ToolError('world and flag are required')
+      const save = saves.current(world)
+      if (!save) throw new ToolError(`There is no save of ${world}`)
+
+      if (action === 'get') {
+        const val = thingKey ? save.thingFlags[thingKey]?.[flag] : save.flags[flag]
+        return val === undefined ? `Flag "${flag}" is unset.` : `Flag "${flag}" = ${JSON.stringify(val)}.`
+      }
+
+      if (thingKey) {
+        const prev = { ...(save.thingFlags[thingKey] ?? {}) }
+        if (action === 'clear') delete prev[flag]
+        else prev[flag] = params.value === undefined || params.value === null ? true : (params.value as string | number | boolean)
+        saves.write({ ...save, thingFlags: { ...save.thingFlags, [thingKey]: prev } })
+      } else {
+        const prev = { ...save.flags }
+        if (action === 'clear') delete prev[flag]
+        else prev[flag] = params.value === undefined || params.value === null ? true : (params.value as string | number | boolean)
+        saves.write({ ...save, flags: prev })
+      }
+      const sim = evaluateWorldSimulation(world, `dm_flag:${flag}`)
+      const extra = sim.activatedEvents.length ? ` Activated world event(s): ${sim.activatedEvents.join(', ')}.` : ''
+      return action === 'clear'
+        ? `Cleared flag "${flag}".${extra}`
+        : `Set flag "${flag}" = ${JSON.stringify(params.value ?? true)}.${extra}`
+    }
+  },
+  {
+    name: 'world_event',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'List, create an emergent World Event mid-play, activate a dormant event, or resolve an active event with concrete world impact.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        action: { enum: ['list', 'create', 'start', 'resolve'], description: 'Operation' },
+        eventId: { type: ['string', 'null'], description: 'Event id for start or resolve' },
+        outcomeId: { type: ['string', 'null'], description: 'Optional specific outcome id for resolve (omit for scored fate roll)' },
+        transcriptSummary: { type: ['string', 'null'], description: 'Optional summary of how the event unfolded' },
+        title: { type: ['string', 'null'], description: 'Title for create' },
+        premise: { type: ['string', 'null'], description: 'Premise/stakes for create' },
+        tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Optional tags (e.g. ["camp_ambush"])' },
+        startsActive: { type: ['boolean', 'null'], description: 'Activate immediately on create (default true)' }
+      },
+      required: ['world', 'action']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const action = str(params.action)
+      if (!world) throw new ToolError('world is required')
+      if (action === 'list') {
+        const list = worldEvents.list(world)
+        if (!list.length) return `No world events in "${world}".`
+        return list.map((e) => `- ${e.id}: ${e.title} [${e.status}${e.resolution ? ` · ${e.resolution.outcomeLabel}` : ''}]`).join('\n')
+      }
+      if (action === 'create') {
+        const title = str(params.title)
+        if (!title) throw new ToolError('title is required for create')
+        const tags = Array.isArray(params.tags) ? params.tags.map(String).filter(Boolean) : []
+        const saved = worldEvents.save({
+          worldId: world,
+          title,
+          premise: str(params.premise),
+          tags,
+          startsActive: params.startsActive !== false
+        })
+        if (params.startsActive !== false && saves.current(world)) {
+          worldEvents.setStatus(saved.id, 'active', world)
+        }
+        return `Created world event "${saved.title}" (${saved.id}).`
+      }
+      const eventId = str(params.eventId)
+      if (!eventId) throw new ToolError('eventId is required')
+      if (action === 'start') {
+        const ev = worldEvents.setStatus(eventId, 'active', world)
+        return `Activated world event "${ev.title}" (${ev.id}).`
+      }
+      const resolved = worldEvents.resolve(eventId, {
+        worldId: world,
+        outcomeId: str(params.outcomeId) || null,
+        transcriptSummary: str(params.transcriptSummary) || null
+      })
+      evaluateWorldSimulation(world, `dm_event_resolved:${eventId}`)
+      return `Resolved world event "${resolved.title}" with outcome "${resolved.resolution?.outcomeLabel ?? 'Complete'}".`
+    }
+  },
+  {
+    name: 'world_faction',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Update a faction\'s stance or power in the active save (affects shop prices, combat hostility, and World Event odds).',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        factionId: { type: 'string', description: 'Faction id or name' },
+        action: { enum: ['set_stance', 'update_power'], description: 'Operation' },
+        stance: { type: ['string', 'null'], enum: [...FACTION_STANCES, null], description: 'New stance for set_stance' },
+        delta: { type: ['number', 'null'], description: 'Power delta (e.g. +10 or -15) for update_power' },
+        setPower: { type: ['number', 'null'], description: 'Exact power value for update_power' }
+      },
+      required: ['world', 'factionId', 'action']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const factionId = str(params.factionId)
+      const action = str(params.action)
+      if (!world || !factionId) throw new ToolError('world and factionId are required')
+      const current = factions.get(factionId, world, 'play')
+      if (action === 'set_stance') {
+        const stance = str(params.stance)
+        if (!(FACTION_STANCES as readonly string[]).includes(stance)) {
+          throw new ToolError(`Invalid stance "${stance}".`)
+        }
+        factions.updateInSave(world, current.id, { defaultStance: stance as FactionStance })
+        evaluateWorldSimulation(world, `dm_faction_stance:${current.id}`, { skipSpawners: true })
+        return `Set faction "${current.name}" stance to ${stance}.`
+      }
+      const nextPower =
+        typeof params.setPower === 'number' && Number.isFinite(params.setPower)
+          ? params.setPower
+          : (current.power ?? 0) + (typeof params.delta === 'number' && Number.isFinite(params.delta) ? params.delta : 0)
+      factions.updateInSave(world, current.id, { power: nextPower })
+      evaluateWorldSimulation(world, `dm_faction_power:${current.id}`, { skipSpawners: true })
+      return `Updated faction "${current.name}" power to ${nextPower}.`
+    }
+  },
+  {
+    name: 'world_map_layer',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Show, hide, open (passable), or block (solid) a map layer live in the active save (e.g. secret doors, lowered bridges, barricades).',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        mapId: { type: ['string', 'null'], description: 'Optional map id (defaults to first map in world)' },
+        layerId: { type: 'string', description: 'Map layer id' },
+        mode: { enum: ['show', 'hide', 'open', 'block'], description: 'Layer state change' }
+      },
+      required: ['world', 'layerId', 'mode']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const layerId = str(params.layerId)
+      const mode = str(params.mode)
+      const save = saves.current(world)
+      if (!save) throw new ToolError(`There is no save of ${world}`)
+      const targetMap = str(params.mapId) || worlds.mapUses(world)[0]?.map || ''
+      if (!targetMap || !layerId) throw new ToolError('mapId and layerId are required')
+
+      const prevMap = save.mapLayers?.[targetMap] ?? {}
+      const prevLayer = prevMap[layerId] ?? {}
+      const patch =
+        mode === 'show'
+          ? { visible: true }
+          : mode === 'hide'
+            ? { visible: false }
+            : mode === 'open'
+              ? { solid: false }
+              : { solid: true }
+      saves.write({
+        ...save,
+        mapLayers: {
+          ...(save.mapLayers ?? {}),
+          [targetMap]: {
+            ...prevMap,
+            [layerId]: { ...prevLayer, ...patch }
+          }
+        }
+      })
+      return `Updated layer "${layerId}" on map "${targetMap}" (${mode}).`
+    }
+  },
+  {
+    name: 'world_battle',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Start a turn-based combat encounter in Play View when roleplay escalates to violence.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        mapId: { type: ['string', 'null'], description: 'Optional map id (defaults to map where the party stands)' },
+        initiatorId: { type: ['string', 'null'], description: 'Initiating party character sheet id (defaults to party leader)' },
+        targetIds: { type: 'array', items: { type: 'string' }, description: 'Hostile NPC/creature actor ids to engage' }
+      },
+      required: ['world', 'targetIds']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const targetIds = Array.isArray(params.targetIds) ? params.targetIds.map(String).filter(Boolean) : []
+      if (!world || !targetIds.length) throw new ToolError('world and non-empty targetIds are required')
+      const save = saves.current(world)
+      if (!save) throw new ToolError(`There is no save of ${world}`)
+      const initiatorId = str(params.initiatorId) || save.party?.[0] || Object.keys(save.characters)[0] || ''
+      if (!initiatorId) throw new ToolError('No party character found to enter battle.')
+      const mapId =
+        str(params.mapId) ||
+        Object.keys(save.stand).find((m) => Boolean(save.stand[m]?.[initiatorId])) ||
+        worlds.mapUses(world)[0]?.map ||
+        ''
+      if (!mapId) throw new ToolError('No map found for battle.')
+      const updated = startBattle({ world, map: mapId, initiatorId, targetIds })
+      return `Started battle (${updated.battle?.queue.length ?? 0} combatants) on map "${mapId}".`
+    }
+  },
+  {
     name: 'advance_time',
     group: 'game',
     needsWorkspace: false,
@@ -323,12 +651,14 @@ export const gameTools: ToolDef[] = [
     name: 'short_rest',
     group: 'game',
     needsWorkspace: false,
-    description: 'The party in a world takes a short rest (1 h). Characters may spend hit dice to heal.',
+    description: 'The party in a world takes a short rest (1 h). Characters may spend hit dice to heal. Pass safe=false for camping in unsafe wilderness (rolls ambush check).',
     params: {
       type: 'object',
       properties: {
         world: { type: 'string', description: 'World id' },
-        hitDice: { type: 'object', additionalProperties: { type: 'number' }, description: 'Character sheet id to hit dice spent' }
+        hitDice: { type: 'object', additionalProperties: { type: 'number' }, description: 'Character sheet id to hit dice spent' },
+        safe: { type: ['boolean', 'null'], description: 'True when resting in a safe location (skips ambush roll). Defaults to true for DM calls.' },
+        ambushChance: { type: ['number', 'null'], description: 'Optional ambush chance (0-1) when safe=false' }
       },
       required: ['world']
     },
@@ -336,29 +666,54 @@ export const gameTools: ToolDef[] = [
       const save = saves.current(str(params.world))
       if (!save) throw new ToolError(`There is no save of ${str(params.world)}`)
       const raw = params.hitDice && typeof params.hitDice === 'object' ? (params.hitDice as Record<string, unknown>) : {}
-      const party = Object.keys(save.characters)
-      shortRest(save.id, party, Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Number(v) || 0])))
-      for (const sheet of party) journalForSheet(sheet, 'Took a short rest')
-      return 'Short rest taken.'
+      const party = save.party?.length ? save.party : Object.keys(save.characters)
+      const res = performRest(save.id, {
+        kind: 'short',
+        sheets: party,
+        hitDice: Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, Number(v) || 0])),
+        safe: params.safe !== false,
+        ambushChance: typeof params.ambushChance === 'number' ? params.ambushChance : undefined
+      })
+      for (const sheet of party) journalForSheet(sheet, res.ambushed ? 'Short rest interrupted by ambush' : 'Took a short rest')
+      return res.message
     }
   },
   {
     name: 'long_rest',
     group: 'game',
     needsWorkspace: false,
-    description: 'The party in a world takes a long rest (8 h).',
+    description: 'The party in a world takes a long rest (8 h). Set safe=true and setRespawn=true when sleeping at an inn, sanctuary, or safe camp to grant Well Rested and update the party respawn point.',
     params: {
       type: 'object',
-      properties: { world: { type: 'string', description: 'World id' } },
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        safe: { type: ['boolean', 'null'], description: 'True for safe rest points (avoids camp ambushes, grants Well Rested). Defaults to true.' },
+        setRespawn: { type: ['boolean', 'null'], description: 'Update the party respawn point to this location (defaults to true when safe=true).' },
+        label: { type: ['string', 'null'], description: 'Name of the rest location (e.g. "The Rusty Anchor Inn")' },
+        map: { type: ['string', 'null'], description: 'Optional map id for the respawn point' },
+        place: { type: ['string', 'null'], description: 'Optional place key for the respawn point' },
+        ambushChance: { type: ['number', 'null'], description: 'Optional ambush probability (0-1) when safe=false' }
+      },
       required: ['world']
     },
     async execute(params) {
       const save = saves.current(str(params.world))
       if (!save) throw new ToolError(`There is no save of ${str(params.world)}`)
-      const party = Object.keys(save.characters)
-      longRest(save.id, party)
-      for (const sheet of party) journalForSheet(sheet, 'Took a long rest')
-      return 'Long rest taken.'
+      const party = save.party?.length ? save.party : Object.keys(save.characters)
+      const safe = params.safe !== false
+      const setRespawn = params.setRespawn !== undefined && params.setRespawn !== null ? params.setRespawn === true : safe
+      const res = performRest(save.id, {
+        kind: 'long',
+        sheets: party,
+        safe,
+        setRespawn,
+        label: str(params.label) || undefined,
+        map: str(params.map) || undefined,
+        placeKey: str(params.place) || undefined,
+        ambushChance: typeof params.ambushChance === 'number' ? params.ambushChance : undefined
+      })
+      for (const sheet of party) journalForSheet(sheet, res.ambushed ? 'Long rest interrupted by ambush' : `Took a long rest${str(params.label) ? ` at ${str(params.label)}` : ''}`)
+      return res.message
     }
   },
   {

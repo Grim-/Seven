@@ -85,7 +85,6 @@ export const KEYBIND_DEFS: KeybindDef[] = [
   { id: 'tactical.targetTalk', group: 'tactical', label: 'Talk to target', hint: 'Start dialogue with the selected target in Play.', defaultSpec: { code: 'KeyT', display: 'T' } },
   { id: 'tactical.targetApproach', group: 'tactical', label: 'Approach target', hint: 'Move toward the selected target in Play.', defaultSpec: { code: 'KeyA', display: 'A' } },
   { id: 'tactical.targetAttack', group: 'tactical', label: 'Attack / engage target', hint: 'Strike or start combat with the selected target.', defaultSpec: { code: 'KeyF', display: 'F' } },
-  { id: 'tactical.dash', group: 'tactical', label: 'Combat Dash', hint: 'Use the Dash maneuver on your combat turn.', defaultSpec: { code: 'KeyC', display: 'C' } },
   { id: 'tactical.dodge', group: 'tactical', label: 'Combat Dodge', hint: 'Use the Dodge maneuver on your combat turn.', defaultSpec: { code: 'KeyZ', display: 'Z' } },
   { id: 'tactical.disengage', group: 'tactical', label: 'Combat Disengage', hint: 'Trigger Disengage hint on your combat turn.', defaultSpec: { code: 'KeyX', display: 'X' } },
   { id: 'tactical.parley', group: 'tactical', label: 'Combat Parley', hint: 'Open dialogue with your combat target.', defaultSpec: { code: 'KeyP', display: 'P' } },

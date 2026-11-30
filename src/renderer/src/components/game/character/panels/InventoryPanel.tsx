@@ -7,8 +7,9 @@ import { BrowsePick, type BrowseOption } from '../../../ui/BrowsePick'
 import { hideTip, showTip } from '../../../ui/TooltipHost'
 import { ACTION_DRAG_MIME, setCompactDragGhost, type ActionDragPayload } from '../../../play/hud/actionSlots'
 import { toast } from '../../../../store/toasts'
-import { GameBar, GamePanel, getGameVisual, statNumber, type ItemDrag } from '../../../../game/ui'
+import { GameArtTile, GameBar, GamePanel, statNumber, type ItemDrag } from '../../../../game/ui'
 import { EffectTokenButton } from '../../effects/EffectTokenButton'
+import { itemMeta } from '../../../play/screens/gameMeta'
 import { itemName, itemRows, itemTip } from '../../../play/screens/itemTip'
 import { cn } from '../../../../lib/cn'
 import { registerComponentPanel, type PanelProps } from './registry'
@@ -172,9 +173,8 @@ function InventoryPanel({ comp, entity, catalog, changed }: PanelProps<Inventory
           </div>
         ) : (
           filtered.map((item) => {
-            const label = itemName(item)
-            const visual = getGameVisual(label, '', 'item')
-            const ItemIcon = visual.Icon
+            const meta = itemMeta(item, catalog)
+            const label = meta.label
             const fits = equipment?.fitting(item) ?? []
             const itemWeight = Math.round(Number(item.params.weight || 0) * item.count * 10) / 10
             const summary = itemRows(item)
@@ -182,7 +182,7 @@ function InventoryPanel({ comp, entity, catalog, changed }: PanelProps<Inventory
               .filter(Boolean)
               .slice(0, 2)
               .join(' · ')
-            const tip = itemTip(item)
+            const tip = itemTip(item, undefined, catalog)
 
             return (
               <div
@@ -196,7 +196,7 @@ function InventoryPanel({ comp, entity, catalog, changed }: PanelProps<Inventory
                     JSON.stringify({ kind: 'item', uid: item.uid, id: item.uid, label } satisfies ActionDragPayload)
                   )
                   e.dataTransfer.effectAllowed = 'move'
-                  setCompactDragGhost(e, label, '#38bdf8')
+                  setCompactDragGhost(e, label, 'var(--color-accent)')
                 }}
                 onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'top')}
                 onMouseLeave={() => hideTip('component')}
@@ -205,18 +205,25 @@ function InventoryPanel({ comp, entity, catalog, changed }: PanelProps<Inventory
                   else if (fits.length > 0) equipItem(item, fits[0])
                 }}
                 onContextMenu={menu(item)}
-                className="group flex cursor-grab items-center gap-2 px-1.5 py-1 hover:bg-ink/[0.03] active:cursor-grabbing"
+                className="group flex cursor-grab items-center gap-2 px-1.5 py-1.5 hover:bg-ink/[0.03] active:cursor-grabbing"
               >
-                <ItemIcon className={cn('h-3.5 w-3.5 shrink-0', visual.color)} />
-                <span className="min-w-0 truncate text-[12.5px] font-medium text-ink">{label}</span>
-                {item.count > 1 && (
-                  <span className="shrink-0 font-data text-[11px] font-semibold tabular-nums text-accent">
-                    ×{item.count}
-                  </span>
-                )}
-                <span className="min-w-0 flex-1 truncate font-ui text-[11px] text-dim">
-                  {summary}
-                </span>
+                <GameArtTile image={meta.image} label={label} category="item" size="xs" count={item.count} />
+                <div className="flex min-w-0 flex-1 flex-col">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-[12.5px] font-medium text-ink">{label}</span>
+                    {item.count > 1 && (
+                      <span className="shrink-0 font-data text-[11px] font-semibold tabular-nums text-accent">
+                        ×{item.count}
+                      </span>
+                    )}
+                    {summary && (
+                      <span className="truncate font-ui text-[10.5px] text-faint">· {summary}</span>
+                    )}
+                  </div>
+                  {meta.description && (
+                    <span className="truncate font-ui text-[10.5px] text-dim">{meta.description}</span>
+                  )}
+                </div>
                 {itemWeight > 0 && (
                   <span className="shrink-0 font-data text-[10.5px] tabular-nums text-faint">
                     {itemWeight} lb

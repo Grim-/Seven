@@ -1,7 +1,10 @@
+import { Health } from '@shared/game/components'
+import { GameEntity } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import { layerOn, mapThingKey, SPAWNER_THING, type CreatureSpawner, type MapData, type WorldMapUse } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
+import { findSheet, getSheet } from '../library/sheets'
 import { maps } from '../maps/store'
 import { report } from '../util/report'
 import { effectCatalog } from '../effects/catalog'
@@ -25,7 +28,30 @@ function spawnedBy(save: GameSave, spawner: string): Spawned | null {
   return held && typeof held.creature === 'string' && typeof held.at === 'number' ? { creature: held.creature, at: held.at } : null
 }
 
+function partyHasLivingMember(save: GameSave): boolean {
+  const cat = effectCatalog()
+  if (!cat) return true
+  const partyIds = save.party?.length ? save.party : Object.keys(save.characters)
+  if (!partyIds.length) return true
+  let sawGameRecord = false
+  for (const id of partyIds) {
+    const rec = save.characters[id]?.game ?? (findSheet(id, save.world) ? getSheet(findSheet(id, save.world)!).game : null)
+    if (!rec) continue
+    sawGameRecord = true
+    const health = GameEntity.fromRecord(rec, cat).comp(Health)
+    if (!health || (!health.isDead && health.get() > 0)) return true
+  }
+  return !sawGameRecord
+}
+
+function inCombatGrace(save: GameSave): boolean {
+  const grace = save.combatGrace
+  if (!grace) return false
+  return save.clock.time < grace.until
+}
+
 function partyOn(save: GameSave, map: string): Point[] {
+  if (!partyHasLivingMember(save) || inCombatGrace(save)) return []
   const stand = save.stand[map] ?? {}
   const partyIds = save.party?.length ? save.party : Object.keys(save.characters)
   return partyIds.flatMap((id) => (stand[id] ? [stand[id].at] : []))

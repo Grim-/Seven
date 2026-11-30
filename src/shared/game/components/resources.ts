@@ -16,7 +16,8 @@ export function resourcesOf(entity: GameEntity): ResourceView[] {
     .filter((c): c is Resource => c instanceof Resource)
     .map((r) => {
       const def = entity.catalog.stat(r.stat)
-      return { stat: r.stat, label: def?.label ?? r.stat, current: r.get(), max: r.max(), colour: def?.colour ?? null }
+      const current = r instanceof Health && r.isDead ? 0 : r.get()
+      return { stat: r.stat, label: def?.label ?? r.stat, current, max: r.max(), colour: def?.colour ?? null }
     })
 }
 
@@ -26,12 +27,14 @@ export function recordHealth(
   catalog: Catalog | null | undefined
 ): { cur: number; max: number; dead: boolean } | null {
   if (!record || !catalog) return null
-  const hp = GameEntity.fromRecord(record, catalog).comp(Health)
+  const entity = GameEntity.fromRecord(record, catalog)
+  const hp = entity.comp(Health) ?? Resource.of(entity, 'health')
   if (!hp) return null
+  const dead = hp instanceof Health ? hp.isDead : hp.get() <= 0
   return {
-    cur: hp.isDead ? 0 : Math.max(0, Math.round(hp.get())),
+    cur: dead ? 0 : Math.max(0, Math.round(hp.get())),
     max: Math.max(0, Math.round(hp.max())),
-    dead: hp.isDead
+    dead
   }
 }
 

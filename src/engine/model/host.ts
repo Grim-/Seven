@@ -5,8 +5,10 @@ import { execFile } from 'node:child_process'
 import type { ChatServerStatus, ModelConfig, ModelEntry, ModelFacts, ModelHostState } from '@shared/types'
 import { unsupportedFlags } from '@shared/modelParams'
 import { readBytes, removePath, writeBytes, writeUserFile } from '../util/fs'
+import { secure } from '../util/secure'
+import { noteFailure } from '../util/report'
 import { serverArgs, templateFile, type ServerModel } from './params'
-import { LlamaServer } from './server/process'
+import { LlamaServer, type LiveSlotStatus } from './server/process'
 import { llamaLimits, serverBuild, serverExe, serverLease, serverVersion } from './server/install'
 import type { ApiTarget } from './apiChat'
 
@@ -32,9 +34,14 @@ export class ModelHost extends EventEmitter {
   private loadingId: string | null = null
   private wanted = 0
   private state: ModelHostState = { status: 'unloaded', modelId: null, progress: 0, contextSize: null, error: null, restartNeeded: false }
+  private beforeUnloadHooks: Array<(modelId: string, opts?: { suspend?: boolean }) => Promise<void>> = []
 
   constructor(private serverModel: (entry: ModelEntry) => ServerModel) {
     super()
+  }
+
+  onBeforeUnload(fn: (modelId: string, opts?: { suspend?: boolean }) => Promise<void>): void {
+    this.beforeUnloadHooks.push(fn)
   }
 
   async restartOnActive(): Promise<void> {
@@ -53,6 +60,7 @@ export class ModelHost extends EventEmitter {
       local: true,
       vision: s.server.args.includes('--mmproj'),
       keepThinking: s.server.args.includes('--reasoning-preserve'),
+      noCachePrompt: s.server.args.includes('--no-cache-prompt'),
       onTimings: (timings) => {
         s.server.timings = timings
       }
@@ -74,27 +82,63 @@ export class ModelHost extends EventEmitter {
     return s ? [s.entry.id, s.server.version, ...s.server.args].join('\u0000') : null
   }
 
-  async saveState(file: string): Promise<void> {
-    if (!this.served) return
+  cacheSettings(): { promptCacheEnabled: boolean; cacheReuseTokens: number; cacheRamMb: number } {
+    const cfg = this.served?.config
+    if (!cfg) return { promptCacheEnabled: true, cacheReuseTokens: 0, cacheRamMb: 8192 }
+    return {
+      promptCacheEnabled: cfg.cachePrompt !== false,
+      cacheReuseTokens: Number(cfg.cacheReuse) || 0,
+      cacheRamMb: typeof cfg.cacheRam === 'number' ? cfg.cacheRam : 8192
+    }
+  }
+
+  async slotStatus(): Promise<LiveSlotStatus | null> {
+    return (await this.served?.server.slotStatus().catch(() => null)) ?? null
+  }
+
+  async saveState(file: string): Promise<{ tokens: number | null; sizeBytes: number } | null> {
+    if (!this.served) return null
     const { server } = this.served
     const name = `state-${Date.now().toString(36)}.bin`
     const temp = path.join(server.slotDir, name)
     try {
-      await server.slot('save', name)
-      writeBytes(file, fs.readFileSync(temp))
+      const res = await server.slot('save', name)
+      fs.mkdirSync(path.dirname(file), { recursive: true })
+      if (secure.enabled) {
+        writeBytes(file, fs.readFileSync(temp))
+      } else {
+        try {
+          fs.renameSync(temp, file)
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
+            fs.copyFileSync(temp, file)
+          } else {
+            throw err
+          }
+        }
+        secure.forget(file)
+      }
+      const sizeBytes = fs.existsSync(file) ? fs.statSync(file).size : (res.nWritten ?? 0)
+      return { tokens: res.nSaved, sizeBytes }
     } finally {
       removePath(temp)
     }
   }
 
-  async loadState(file: string): Promise<void> {
-    if (!this.served) return
+  async loadState(file: string): Promise<{ tokens: number | null } | null> {
+    if (!this.served) return null
     const { server } = this.served
     const name = `state-${Date.now().toString(36)}.bin`
     const temp = path.join(server.slotDir, name)
     try {
-      writeUserFile(temp, readBytes(file))
-      await server.slot('restore', name)
+      fs.mkdirSync(path.dirname(temp), { recursive: true })
+      if (secure.enabled) {
+        writeUserFile(temp, readBytes(file))
+      } else {
+        fs.copyFileSync(file, temp)
+      }
+      const res = await server.slot('restore', name)
+      return { tokens: res.nRestored }
     } finally {
       removePath(temp)
     }
@@ -219,6 +263,13 @@ export class ModelHost extends EventEmitter {
     if (!served) {
       if (this.state.status !== 'error' && this.state.status !== 'loading') this.setState({ status: 'unloaded', modelId: null, progress: 0, contextSize: null, restartNeeded: false })
       return this.getState()
+    }
+    for (const hook of this.beforeUnloadHooks) {
+      try {
+        await hook(served.entry.id, opts)
+      } catch (err) {
+        noteFailure(err, 'models', 'A pre-unload cache hook failed')
+      }
     }
     this.emit('unloading', served.entry.id, opts)
     this.served = null

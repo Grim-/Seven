@@ -1,4 +1,3 @@
-import { useState } from 'react'
 import type { MapToken } from '../../maps/TokenLayer'
 import { useDialogue, type ActiveSpeechBubble } from '../dialogue/dialogueStore'
 import type { View } from '../../../game/engine/Camera'
@@ -18,8 +17,8 @@ function BubbleItem({
   screenX: number
   screenY: number
 }) {
-  const [wide, setWide] = useState(bubble.wide ?? false)
   const dismiss = useDialogue((s) => s.dismissBubble)
+  const openConversation = useDialogue((s) => s.openConversation)
 
   return (
     <div
@@ -28,39 +27,37 @@ function BubbleItem({
         top: `${screenY - 24}px`,
         transform: 'translate(-50%, -100%)'
       }}
-      className={`pointer-events-auto absolute z-40 flex flex-col border-2 border-accent tone-panel-95 p-2.5 font-ui text-[12px] shadow-[0_8px_32px_color-mix(in_srgb,var(--color-shade)_90%,transparent)] backdrop-blur-[var(--panel-blur)] transition-all duration-150 ${
-        wide ? 'max-h-[360px] w-[min(540px,90vw)]' : 'max-h-[220px] w-[min(340px,80vw)]'
-      }`}
+      className="pointer-events-auto absolute z-30 flex max-h-[210px] w-[min(320px,80vw)] flex-col border border-accent/75 tone-panel-95 px-3 py-2 font-ui shadow-[0_10px_28px_color-mix(in_srgb,var(--color-shade)_88%,transparent)] backdrop-blur-[calc(var(--panel-blur)*1.5)]"
     >
-      {/* COMIC TAIL ARROW */}
-      <div
-        className="pointer-events-none absolute -bottom-[8px] left-1/2 -translate-x-1/2 border-l-[8px] border-r-[8px] border-t-[8px] border-l-transparent border-r-transparent border-t-accent"
-      />
+      {/* SPEECH TAIL */}
+      <div className="pointer-events-none absolute -bottom-[7px] left-1/2 h-3 w-3 -translate-x-1/2 rotate-45 border-b border-r border-accent/75 tone-panel-95" />
 
       {/* HEADER */}
-      <div className="flex items-center justify-between border-b border-line pb-1 text-[9px] font-bold caps-5 text-faint">
-        <span className="text-accent">{bubble.speakerName}</span>
-        <div className="flex items-center gap-2">
+      <div className="flex items-center justify-between gap-2 border-b border-accent/25 pb-1 text-[9.5px] select-none">
+        <span className="truncate font-label font-bold caps-8 text-accent">{bubble.speakerName}</span>
+        <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
-            onClick={() => setWide(!wide)}
-            className="text-tint-cyan hover:underline"
+            onClick={() => openConversation(bubble.sheet, bubble.speakerName)}
+            title="Open full conversation inside Play View"
+            className="text-[9px] font-semibold text-tint-cyan hover:underline cursor-pointer"
           >
-            [{wide ? 'COMPACT' : 'WIDE'}]
+            Talk ↗
           </button>
           <button
             type="button"
             onClick={() => dismiss(bubble.sheet)}
-            className="text-faint hover:text-ink"
+            title="Dismiss"
+            className="text-faint hover:text-ink cursor-pointer"
           >
             ✕
           </button>
         </div>
       </div>
 
-      {/* BODY CONTENT - FLUID AUTO-EXPANDING */}
-      <div className="mt-1.5 overflow-y-auto leading-relaxed text-ink">
-        {bubble.text}
+      {/* BODY CONTENT */}
+      <div className="mt-1.5 overflow-y-auto font-body text-[12px] leading-snug text-ink select-text">
+        &ldquo;{bubble.text}&rdquo;
       </div>
     </div>
   )
@@ -73,7 +70,7 @@ export function SpeechBubbleOverlay({ tokens, camera }: SpeechBubbleOverlayProps
   if (!camera || activeEntries.length === 0) return null
 
   return (
-    <div className="pointer-events-none absolute inset-0 z-30 overflow-hidden">
+    <div className="pointer-events-none absolute inset-0 z-25 overflow-hidden">
       {activeEntries.map((bubble) => {
         const token = tokens.find((t) => t.visitor.sheet === bubble.sheet)
         if (!token) return null

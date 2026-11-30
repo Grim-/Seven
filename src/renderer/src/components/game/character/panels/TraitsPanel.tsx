@@ -5,7 +5,10 @@ import { createComponent, type Component, type ComponentDef } from '@shared/game
 import { TRAIT_TEMPLATES } from '@shared/game/defs'
 import { ListRow, Modal, RowAction, StatusBadge, TraitChips, type ShellTrait } from '../../../ui'
 import { BrowsePick, type BrowseOption } from '../../../ui/BrowsePick'
-import { GamePanel } from '../../../../game/ui'
+import { hideTip, showTip } from '../../../ui/TooltipHost'
+import { GameArtTile, GamePanel } from '../../../../game/ui'
+import { traitMeta } from '../../../play/screens/gameMeta'
+import { traitTip } from '../../../play/screens/itemTip'
 import { useGameDefs } from '../../useGameDefs'
 import { ParamTokens } from '../../ParamTokens'
 import { PartsEditor } from '../../parts/PartsEditor'
@@ -64,49 +67,58 @@ function TraitsPanel({ comp, catalog, changed }: PanelProps<Traits>) {
       ) : (
         <div className="flex flex-col border-y border-line/40">
           {comp.held.map((t) => {
+            const meta = traitMeta(t, catalog)
+            const tip = traitTip(t, catalog)
             const st = statusMeta(t)
             const chips: ShellTrait[] = [
               ...(t.sourceClass ? [{ key: 'src', label: t.sourceClass, tone: 'busy' as const }] : []),
               ...(t.isPermanent ? [{ key: 'perm', label: 'permanent', tone: 'ok' as const }] : [])
             ]
             return (
-              <ListRow
+              <div
                 key={t.uid}
-                active={st.tone === 'ok'}
-                title={nameOf(t)}
-                subtitle={noteOf(t) || undefined}
-                meta={
-                  <span className="flex items-center gap-1.5">
-                    <TraitChips traits={chips} />
-                    <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
-                  </span>
-                }
-                onClick={() => setConfiguring(t.uid)}
-                actions={
-                  <>
-                    {(t.exhausted || t.cooldownLeft > 0 || t.uses > 0) && (
+                onMouseEnter={(e) => showTip(e.currentTarget, nameOf(t), tip.body, 'top')}
+                onMouseLeave={() => hideTip('component')}
+              >
+                <ListRow
+                  active={st.tone === 'ok'}
+                  icon={<GameArtTile image={meta.image} label={nameOf(t)} category="trait" size="xs" />}
+                  title={nameOf(t)}
+                  subtitle={noteOf(t) || meta.description || undefined}
+                  meta={
+                    <span className="flex items-center gap-1.5">
+                      <TraitChips traits={chips} />
+                      <StatusBadge tone={st.tone}>{st.label}</StatusBadge>
+                    </span>
+                  }
+                  onClick={() => setConfiguring(t.uid)}
+                  actions={
+                    <>
+                      {(t.exhausted || t.cooldownLeft > 0 || t.uses > 0) && (
+                        <RowAction
+                          icon={<RotateCcw />}
+                          title="Reset cooldown & uses"
+                          onClick={() => {
+                            t.resetUsage()
+                            changed()
+                          }}
+                        />
+                      )}
+                      <RowAction icon={<SlidersHorizontal />} title="Configure trait" onClick={() => setConfiguring(t.uid)} />
                       <RowAction
-                        icon={<RotateCcw />}
-                        title="Reset cooldown & uses"
+                        danger
+                        icon={<X />}
+                        title="Remove trait"
                         onClick={() => {
-                          t.resetUsage()
+                          hideTip('component')
+                          comp.removeTrait(t)
                           changed()
                         }}
                       />
-                    )}
-                    <RowAction icon={<SlidersHorizontal />} title="Configure trait" onClick={() => setConfiguring(t.uid)} />
-                    <RowAction
-                      danger
-                      icon={<X />}
-                      title="Remove trait"
-                      onClick={() => {
-                        comp.removeTrait(t)
-                        changed()
-                      }}
-                    />
-                  </>
-                }
-              />
+                    </>
+                  }
+                />
+              </div>
             )
           })}
         </div>

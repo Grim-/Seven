@@ -19,8 +19,6 @@ import type { View } from '../../game/engine/Camera'
 import { passTime, restLong, restShort } from '../play/time'
 import { useGameCatalog } from '../game/useGameCatalog'
 
-import type { BattleState } from '@shared/game/state/BattleStateMachine'
-
 export interface ClockControls {
   pass: (seconds: number, source: string) => void
   shortRest: (hitDice: Record<string, number>) => void
@@ -56,18 +54,51 @@ interface Props {
   onTime?: (view: ClockView | null) => void
   onClock?: (controls: ClockControls | null) => void
   onWalked?: (sheet: string, feet: number) => void
-  onBattleMove?: (at: Point) => void
   onNavigation?: (nav: StageNavigation | null) => void
   onTarget?: (target: { sheet: string | null; token?: string; at: Point; label: string }) => boolean
+  onTokenHover?: (token: MapToken | null) => void
   onCamera?: (camera: View) => void
   aiming?: boolean
   aimRange?: number
+  splashCenter?: Point | null
+  splashRadius?: number
+  highlightedTargetIds?: readonly string[]
   activeActorId?: string | null
-  battle?: BattleState | null
   className?: string
 }
 
-export function PlayStage({ world, save, triggers, onTrigger, map, shapes, places, here, place, tokens, mine, selected, onPlace, onBlankMenu, tokenHandlers, objects, onTime, onClock, onWalked, onBattleMove, onNavigation, onTarget, onCamera, aiming = false, aimRange = 0, activeActorId = null, battle = null, className }: Props) {
+export function PlayStage({
+  world,
+  save,
+  triggers,
+  onTrigger,
+  map,
+  shapes,
+  places,
+  here,
+  place,
+  tokens,
+  mine,
+  selected,
+  onPlace,
+  onBlankMenu,
+  tokenHandlers,
+  objects,
+  onTime,
+  onClock,
+  onWalked,
+  onNavigation,
+  onTarget,
+  onTokenHover,
+  onCamera,
+  aiming = false,
+  aimRange = 0,
+  splashCenter = null,
+  splashRadius = 0,
+  highlightedTargetIds,
+  activeActorId = null,
+  className
+}: Props) {
   const catalog = useGameCatalog()
   const factions: StoredFaction[] =
     useLive(() => engine('factions.list', { world, layer: 'play' }), ['factions.changed', 'saves.changed'], [world]) ?? []
@@ -97,13 +128,54 @@ export function PlayStage({ world, save, triggers, onTrigger, map, shapes, place
       tileFeet: timeDef?.tileFeet ?? 5,
       aiming,
       aimRange,
+      splashCenter,
+      splashRadius,
+      highlightedTargetIds,
       activeActorId,
-      battle,
       hostileFactions
     }),
-    [map, shapes, names, tokens, here, mine, selected, catalog, save?.id, save?.clockId, save?.clock, save?.longRestAt, triggers, save?.used, save?.thingFlags, timeDef?.tileFeet, aiming, aimRange, activeActorId, battle, hostileFactions]
+    [
+      map,
+      shapes,
+      names,
+      tokens,
+      here,
+      mine,
+      selected,
+      catalog,
+      save?.id,
+      save?.clockId,
+      save?.clock,
+      save?.longRestAt,
+      triggers,
+      save?.used,
+      save?.thingFlags,
+      timeDef?.tileFeet,
+      aiming,
+      aimRange,
+      splashCenter,
+      splashRadius,
+      highlightedTargetIds,
+      activeActorId,
+      hostileFactions
+    ]
   )
-  const latest = useLatest({ data, world, onTrigger, onPlace, onBlankMenu, tokenHandlers, objects, onTime, onClock, onWalked, onBattleMove, onNavigation, onTarget, onCamera })
+  const latest = useLatest({
+    data,
+    world,
+    onTrigger,
+    onPlace,
+    onBlankMenu,
+    tokenHandlers,
+    objects,
+    onTime,
+    onClock,
+    onWalked,
+    onNavigation,
+    onTarget,
+    onTokenHover,
+    onCamera
+  })
   const scene = useRef<ExploreScene | null>(null)
 
   useEffect(() => {
@@ -121,11 +193,14 @@ export function PlayStage({ world, save, triggers, onTrigger, map, shapes, place
           if (latest.current.onTarget?.({ sheet: null, at: hit.world, label: 'there' })) return
           latest.current.onPlace(key)
         })
-        on.on('blankMenu', ({ hit }) => latest.current.onTarget?.({ sheet: null, at: hit.world, label: 'there' }) || latest.current.onBlankMenu(hit.native, hit.world))
-        on.on('token', ({ token, hit }) => latest.current.onTarget?.({ sheet: token.visitor.sheet, token: token.visitor.token, at: token.at, label: token.visitor.name }) || latest.current.tokenHandlers.onPick?.(token, hit.native))
+        on.on('blankMenu', ({ hit }) => latest.current.onBlankMenu(hit.native, hit.world))
+        on.on('token', ({ token, hit }) => {
+          if (latest.current.onTarget?.({ sheet: token.visitor.sheet, token: token.visitor.token, at: token.at, label: token.visitor.name })) return
+          latest.current.tokenHandlers.onPick?.(token, hit.native)
+        })
+        on.on('tokenHover', ({ token }) => latest.current.onTokenHover?.(token))
         on.on('tokenMenu', ({ token, hit }) => latest.current.tokenHandlers.onMenu?.(token, hit.native))
         on.on('tokenMove', ({ sheet, at }) => latest.current.tokenHandlers.onMove?.(sheet, at))
-        on.on('battleMove', ({ at }) => latest.current.onBattleMove?.(at))
         on.on('arrive', ({ sheet, at, place, feet }) => {
           latest.current.tokenHandlers.onMove?.(sheet, at)
           latest.current.onWalked?.(sheet, feet)

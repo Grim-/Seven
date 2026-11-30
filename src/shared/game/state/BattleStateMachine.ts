@@ -1,4 +1,5 @@
 import type { Point } from '../../shapes'
+import type { BattleActionImpact, BattleLogType, BattleVictorySummary } from './battle'
 
 export interface CombatAttack {
   id: string
@@ -24,8 +25,6 @@ export interface Combatant {
 }
 
 export interface ActionEconomy {
-  movementRemaining: number
-  movementMax: number
   actionUsed: boolean
   bonusActionUsed: boolean
   reactionUsed: boolean
@@ -35,18 +34,26 @@ export interface ActionEconomy {
 export interface CombatLogEntry {
   id: string
   round: number
+  actorId: string
   actorName: string
   text: string
-  type: 'attack' | 'damage' | 'heal' | 'move' | 'turn' | 'parley' | 'info' | 'death'
+  type: BattleLogType
   timestamp: number
+  abilityName?: string
+  impacts?: BattleActionImpact[]
 }
 
 export interface BattleState {
   id: string
+  placeKey?: string | null
+  placeName?: string | null
+  backdropImage?: string | null
   round: number
   queue: Combatant[]
   activeTurnIndex: number
   economy: ActionEconomy
   status: 'active' | 'victory' | 'defeat' | 'fled'
   logs: CombatLogEntry[]
+  victorySummary?: BattleVictorySummary | null
+  hasSnapshot?: boolean
 }

@@ -9,7 +9,7 @@ export interface DialogueChoice {
     failureNodeId: string
   }
   action?: {
-    type: 'shop' | 'giveItem' | 'takeGold' | 'setFlag' | 'battle' | 'exit' | 'recruit' | 'truce'
+    type: 'shop' | 'rest' | 'giveItem' | 'takeGold' | 'setFlag' | 'battle' | 'exit' | 'recruit' | 'truce'
     payload?: Record<string, unknown>
   }
   condition?: {
@@ -35,89 +35,152 @@ export interface DialogueTree {
   nodes: Record<string, DialogueNode>
 }
 
-export function defaultDialogueTree(sheetId: string, sheetName: string): DialogueTree {
+export interface NpcScriptBeat {
+  id: string
+  title: string
+  /** What this NPC must convey, ask for, or react to during this beat. */
+  direction: string
+  /** Optional world flag required for this beat to be active. */
+  needsFlag?: string
+  /** Optional world flag that marks this beat already resolved/completed. */
+  doneFlag?: string
+}
+
+export interface NpcQuestScript {
+  isQuestNpc: boolean
+  /** High-level plot role, secrets, boundaries, and voice instructions for the DM. */
+  brief: string
+  /** Ordered plot beats injected into the DM prompt whenever active. */
+  beats: NpcScriptBeat[]
+}
+
+const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+
+export function cleanDialogueChoices(raw: unknown): DialogueChoice[] {
+  if (!Array.isArray(raw)) return []
+  const out: DialogueChoice[] = []
+  for (let i = 0; i < raw.length; i++) {
+    const v = obj(raw[i])
+    const label = str(v.label)
+    if (!label) continue
+    const id = str(v.id) || `choice_${i + 1}`
+    const choice: DialogueChoice = { id, label }
+    if (str(v.nextNodeId)) choice.nextNodeId = str(v.nextNodeId)
+    if (v.check && typeof v.check === 'object') {
+      const c = obj(v.check)
+      const stat = str(c.stat) as NonNullable<DialogueChoice['check']>['stat']
+      const dc = typeof c.dc === 'number' && Number.isFinite(c.dc) ? c.dc : 10
+      if (stat) {
+        choice.check = {
+          stat,
+          dc,
+          successNodeId: str(c.successNodeId),
+          failureNodeId: str(c.failureNodeId)
+        }
+      }
+    }
+    if (v.action && typeof v.action === 'object') {
+      const a = obj(v.action)
+      const type = str(a.type) as NonNullable<DialogueChoice['action']>['type']
+      if (type) {
+        choice.action = {
+          type,
+          ...(a.payload && typeof a.payload === 'object' && !Array.isArray(a.payload)
+            ? { payload: a.payload as Record<string, unknown> }
+            : {})
+        }
+      }
+    }
+    if (v.condition && typeof v.condition === 'object') {
+      const cond = obj(v.condition)
+      const cleaned: NonNullable<DialogueChoice['condition']> = {}
+      if (str(cond.flagRequired)) cleaned.flagRequired = str(cond.flagRequired)
+      if (str(cond.flagForbidden)) cleaned.flagForbidden = str(cond.flagForbidden)
+      if (str(cond.itemRequired)) cleaned.itemRequired = str(cond.itemRequired)
+      if (Object.keys(cleaned).length) choice.condition = cleaned
+    }
+    out.push(choice)
+  }
+  return out
+}
+
+export function cleanNpcQuestScript(raw: unknown): NpcQuestScript | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const v = obj(raw)
+  const isQuestNpc = v.isQuestNpc === true
+  const brief = typeof v.brief === 'string' ? v.brief.trim() : ''
+  const beats: NpcScriptBeat[] = Array.isArray(v.beats)
+    ? v.beats
+        .map((b, idx) => {
+          const bv = obj(b)
+          const title = str(bv.title)
+          const direction = typeof bv.direction === 'string' ? bv.direction.trim() : ''
+          if (!title && !direction) return null
+          return {
+            id: str(bv.id) || `beat_${idx + 1}`,
+            title: title || `Beat ${idx + 1}`,
+            direction,
+            ...(str(bv.needsFlag) ? { needsFlag: str(bv.needsFlag) } : {}),
+            ...(str(bv.doneFlag) ? { doneFlag: str(bv.doneFlag) } : {})
+          }
+        })
+        .filter((x): x is NpcScriptBeat => x !== null)
+    : []
+  if (!isQuestNpc && !brief && !beats.length) return null
+  return { isQuestNpc, brief, beats }
+}
+
+/**
+ * Formats an NPC's active quest script beats for injection into the DM prompt.
+ * Only includes beats whose `needsFlag` is satisfied and whose `doneFlag` is not yet set.
+ */
+export function formatQuestScriptForPrompt(
+  script: NpcQuestScript | null | undefined,
+  flags: Record<string, string | number | boolean> = {}
+): string | null {
+  if (!script || (!script.isQuestNpc && !script.brief && !script.beats.length)) return null
+  const activeBeats = script.beats.filter((beat) => {
+    if (beat.needsFlag && !flags[beat.needsFlag]) return false
+    if (beat.doneFlag && Boolean(flags[beat.doneFlag])) return false
+    return true
+  })
+  const lines: string[] = ['[QUEST NPC SCRIPT — STICK TO THESE PLOT BEATS]']
+  if (script.brief) lines.push(`Role & Boundaries: ${script.brief}`)
+  if (activeBeats.length) {
+    lines.push('Active Plot Beats:')
+    for (const beat of activeBeats) {
+      const doneNote = beat.doneFlag ? ` (When completed in RP, call world_flag to set "${beat.doneFlag}" = true.)` : ''
+      lines.push(`- ${beat.title}: ${beat.direction}${doneNote}`)
+    }
+  } else if (script.beats.length > 0) {
+    lines.push('All scripted plot beats for this NPC are currently completed or waiting on prerequisite world flags.')
+  }
+  return lines.join('\n')
+}
+
+/**
+ * Default NPC conversation state: ZERO built-in dialogue options by default (`[]`).
+ * Options appear only if authored on that NPC (`customChoices`) or pushed dynamically by the DM agent.
+ */
+export function defaultDialogueTree(
+  sheetId: string,
+  sheetName: string,
+  customChoices: DialogueChoice[] = [],
+  prompt = ''
+): DialogueTree {
   return {
     id: `tree_${sheetId}`,
     sheetId,
-    title: `Dialogue with ${sheetName}`,
+    title: sheetName,
     rootNodeId: 'root',
     nodes: {
       root: {
         id: 'root',
-        prompt: `Greetings, traveler. What brings you to speak with me?`,
+        prompt,
         speakerName: sheetName,
         speakerSheet: sheetId,
-        choices: [
-          {
-            id: 'c_rumors',
-            label: 'Have you heard any rumors or news around here?',
-            nextNodeId: 'node_rumors'
-          },
-          {
-            id: 'c_persuade',
-            label: '[Persuasion DC 12] "You look like someone who knows more than they let on."',
-            check: {
-              stat: 'persuasion',
-              dc: 12,
-              successNodeId: 'node_persuade_success',
-              failureNodeId: 'node_persuade_failure'
-            }
-          },
-          {
-            id: 'c_leave',
-            label: 'Never mind. I must be on my way. [Leave]',
-            action: { type: 'exit' }
-          }
-        ]
-      },
-      node_rumors: {
-        id: 'node_rumors',
-        prompt: `The roads have grown dangerous lately. Strange sightings along the eastern borders have the guards on high alert.`,
-        speakerName: sheetName,
-        speakerSheet: sheetId,
-        choices: [
-          {
-            id: 'c_back',
-            label: 'Tell me something else.',
-            nextNodeId: 'root'
-          },
-          {
-            id: 'c_leave_2',
-            label: 'I should prepare myself. [Leave]',
-            action: { type: 'exit' }
-          }
-        ]
-      },
-      node_persuade_success: {
-        id: 'node_persuade_success',
-        prompt: `Keep your voice down... Since you ask with respect, I will tell you. There are old tunnels beneath the foundations that connect past the river patrol. Watch your step if you seek them out.`,
-        speakerName: sheetName,
-        speakerSheet: sheetId,
-        choices: [
-          {
-            id: 'c_thanks',
-            label: 'I appreciate the warning.',
-            action: { type: 'exit' }
-          }
-        ]
-      },
-      node_persuade_failure: {
-        id: 'node_persuade_failure',
-        prompt: `I have nothing more to say to you on that subject. Tend to your own affairs.`,
-        speakerName: sheetName,
-        speakerSheet: sheetId,
-        choices: [
-          {
-            id: 'c_apologize',
-            label: 'My apologies. Let us speak of something else.',
-            nextNodeId: 'root'
-          },
-          {
-            id: 'c_leave_3',
-            label: '[Leave]',
-            action: { type: 'exit' }
-          }
-        ]
+        choices: customChoices
       }
     }
   }

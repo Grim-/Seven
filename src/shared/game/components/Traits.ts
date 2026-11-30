@@ -29,6 +29,7 @@ export class Trait extends Action implements PassiveHost {
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Identifier of this trait.' },
     label: { kind: 'text' as const, default: '', description: 'Display name shown on sheets.' },
+    image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this trait.', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'Short summary of what this trait does.' },
     signal: { kind: 'signal' as const, default: '', description: 'Optional signal on the entity that fires this trait (e.g. OnMove, OnHit, OnBeforeDeath, OnSpawn).' },
     when: { kind: 'conditions' as const, default: [], description: 'Signal conditions that must hold when the signal fires.', section: 'Conditions' },

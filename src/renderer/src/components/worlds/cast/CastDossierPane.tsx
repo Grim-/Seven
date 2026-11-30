@@ -14,6 +14,7 @@ import { toast } from '../../../store/toasts'
 import { entryMenuAt } from '../../../views/data/entryMenu'
 import { CAST_ROLE_LABELS, type CastMember } from './castTypes'
 import { castMemberExtraMenuItems, type CastActionCallbacks } from './castActions'
+import { NpcScriptPanel } from './NpcScriptPanel'
 
 export function CastDossierPane({
   member,
@@ -220,6 +221,9 @@ export function CastDossierPane({
 
       {/* FULL 6-TAB CHARACTER SHEET EDITOR */}
       <div className="min-h-0 flex-1 overflow-y-auto p-3.5">
+        {member.isWorldNpc && member.npcId && (
+          <NpcScriptPanel worldId={actionsCtx.worldId} npcId={member.npcId} />
+        )}
         {!sheet ? (
           <div className="p-6 text-center text-[12px] text-dim">Loading character sheet…</div>
         ) : (

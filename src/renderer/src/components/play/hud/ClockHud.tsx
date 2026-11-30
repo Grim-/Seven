@@ -3,8 +3,6 @@ import type { ClockView } from '../../../game/explore/WorldClock'
 import type { ClockControls } from '../../worlds/PlayStage'
 import { Eyebrow, Popover } from '../../ui'
 import { cn } from '../../../lib/cn'
-import { ShortRestPop, type RestMember } from './ShortRestPop'
-import { LongRestPop } from './LongRestPop'
 
 function SkyArc({ dayPart }: { dayPart: number }) {
   const day = dayPart >= 0.25 && dayPart < 0.75
@@ -13,7 +11,7 @@ function SkyArc({ dayPart }: { dayPart: number }) {
   const x = 36 + 28 * Math.cos(angle)
   const y = 32 - 28 * Math.sin(angle)
   return (
-    <svg width="60" height="30" viewBox="0 0 72 38" role="img" aria-label={day ? 'Day' : 'Night'}>
+    <svg width="56" height="28" viewBox="0 0 72 38" role="img" aria-label={day ? 'Day' : 'Night'}>
       <path d="M8 32 A28 28 0 0 1 64 32" fill="none" stroke="var(--color-line)" strokeWidth="1.5" strokeDasharray="3 3" />
       <line x1="2" y1="32" x2="70" y2="32" stroke="var(--color-faint)" strokeWidth="1" />
       <circle cx={x} cy={y} r="5" fill={day ? 'var(--color-accent)' : 'var(--color-cyan)'} opacity={day ? 1 : 0.8} />
@@ -26,12 +24,10 @@ const two = (n: number) => String(n).padStart(2, '0')
 export function ClockHud({
   view,
   controls,
-  party = [],
   offsetRight = false
 }: {
   view: ClockView
   controls: ClockControls | null
-  party?: RestMember[]
   offsetRight?: boolean
 }) {
   const { calendar } = view
@@ -54,7 +50,7 @@ export function ClockHud({
           <span className="font-label text-[9px] caps-14 text-dim">
             Day {calendar.day}
           </span>
-          <span className="font-ui text-[16px] font-bold text-ink">
+          <span className="font-ui text-[15px] font-bold text-ink">
             {two(calendar.hour)}:{two(calendar.minute)}
           </span>
         </div>
@@ -79,7 +75,7 @@ export function ClockHud({
                       controls?.pass(w.seconds, 'wait')
                       close()
                     }}
-                    className="border border-line/60 px-2.5 py-1 font-ui text-[12px] text-dim hover:border-dim hover:text-ink"
+                    className="border border-line/60 px-2.5 py-1 font-ui text-[12px] text-dim hover:border-dim hover:text-ink cursor-pointer"
                   >
                     {w.label}
                   </button>
@@ -88,8 +84,6 @@ export function ClockHud({
             </>
           )}
         </Popover>
-        <ShortRestPop controls={controls} party={party} label={view.shortRestLabel} />
-        <LongRestPop controls={controls} waitHours={Math.ceil(view.longRestIn / view.hourSeconds)} label={view.longRestLabel} />
       </div>
     </div>
   )

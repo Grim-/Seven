@@ -23,6 +23,20 @@ export interface ServerOptions {
   hold?: () => () => void
 }
 
+export interface SlotActionResult {
+  nSaved: number | null
+  nRestored: number | null
+  nWritten: number | null
+  ms: number | null
+}
+
+export interface LiveSlotStatus {
+  isProcessing: boolean
+  nCtx: number | null
+  nPast: number | null
+  cacheTokens: number | null
+}
+
 export class LlamaServer {
   contextSize = 0
   trainContextSize: number | null = null
@@ -94,6 +108,28 @@ export class LlamaServer {
   async processing(): Promise<boolean> {
     const slots = await this.get<{ is_processing?: boolean }[]>('/slots')
     return Array.isArray(slots) && slots.some((s) => s.is_processing === true)
+  }
+
+  async slotStatus(): Promise<LiveSlotStatus | null> {
+    const slots = await this.get<Array<Record<string, unknown>>>('/slots')
+    if (!Array.isArray(slots) || !slots.length) return null
+    const s = slots[0]
+    const nCtx = typeof s.n_ctx === 'number' && Number.isFinite(s.n_ctx) ? s.n_ctx : null
+    const nPast = typeof s.n_past === 'number' && Number.isFinite(s.n_past) ? s.n_past : null
+    const nextToken = Array.isArray(s.next_token) ? (s.next_token[0] as Record<string, unknown> | undefined) : undefined
+    const nextDecoded = typeof nextToken?.n_decoded === 'number' ? nextToken.n_decoded : null
+    let cacheTokens: number | null = null
+    if (typeof s.n_cache === 'number' && Number.isFinite(s.n_cache)) cacheTokens = s.n_cache
+    else if (typeof s.n_cache_tokens === 'number' && Number.isFinite(s.n_cache_tokens)) cacheTokens = s.n_cache_tokens
+    else if (Array.isArray(s.cache_tokens)) cacheTokens = s.cache_tokens.length
+    else if (nPast !== null) cacheTokens = nPast
+    else if (nextDecoded !== null) cacheTokens = nextDecoded
+    return {
+      isProcessing: s.is_processing === true,
+      nCtx,
+      nPast,
+      cacheTokens
+    }
   }
 
   static async start(o: ServerOptions): Promise<LlamaServer> {
@@ -191,9 +227,18 @@ export class LlamaServer {
     await fetch(`${this.root}/slots/0?action=erase`, { method: 'POST', headers: { Authorization: `Bearer ${this.key}` } }).catch(() => undefined)
   }
 
-  async slot(action: 'save' | 'restore', filename: string): Promise<void> {
+  async slot(action: 'save' | 'restore', filename: string): Promise<SlotActionResult> {
     const res = await fetch(`${this.root}/slots/0?action=${action}`, { method: 'POST', headers: { Authorization: `Bearer ${this.key}`, 'Content-Type': 'application/json' }, body: JSON.stringify({ filename }) })
     if (!res.ok) throw new Error(`llama-server could not ${action} the chat state: ${(await res.text().catch(() => '')) || res.status}`)
+    const data = (await res.json().catch(() => null)) as Record<string, unknown> | null
+    const timings = data?.timings && typeof data.timings === 'object' ? (data.timings as Record<string, unknown>) : null
+    const n = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null)
+    return {
+      nSaved: n(data?.n_saved),
+      nRestored: n(data?.n_restored),
+      nWritten: n(data?.n_written),
+      ms: action === 'save' ? n(timings?.save_ms) : n(timings?.restore_ms)
+    }
   }
 
   private async exitWithin(seconds: number): Promise<boolean> {

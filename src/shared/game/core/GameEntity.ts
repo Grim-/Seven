@@ -11,6 +11,7 @@ export interface TemplateRef {
 export interface Template {
   ref: TemplateRef
   name: string
+  description?: string
   components: ComponentDef[]
 }
 

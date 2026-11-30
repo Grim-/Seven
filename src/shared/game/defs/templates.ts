@@ -49,7 +49,10 @@ function componentTemplate(spec: TemplateSpec & { root: string; pieces: string }
   registerDefType({
     ...spec,
     params: { ...own, comps: { label: 'Pieces', kind: 'components', host: spec.root, default: [], description: spec.pieces, section: 'Pieces' } },
-    line: (def) => `${pieces(def.values.comps)} piece${pieces(def.values.comps) === 1 ? '' : 's'}`,
+    line: (def) => {
+      const count = `${pieces(def.values.comps)} piece${pieces(def.values.comps) === 1 ? '' : 's'}`
+      return def.notes ? `${def.notes} · ${count}` : count
+    },
     addTo: (data, def) => {
       const { comps, ...values } = def.values
       const named = Object.fromEntries([...NAMED].filter((key) => key in Class.PARAMS).map((key) => [key, key === 'id' ? def.id : def.name]))
@@ -63,9 +66,17 @@ function entityTemplate(spec: TemplateSpec & { components: string }): void {
   registerDefType({
     ...spec,
     params: { components: { label: 'Components', kind: 'components', host: ENTITY_HOST, default: [], description: spec.components, section: 'Components' } },
-    line: (def) => `${pieces(def.values.components)} components`,
+    line: (def) => {
+      const count = `${pieces(def.values.components)} components`
+      return def.notes ? `${def.notes} · ${count}` : count
+    },
     addTo: (data, def) => {
-      ;(data.entities[spec.type] ??= {})[def.id] = { ref: { kind: spec.type, id: def.id }, name: def.name, components: def.values.components as ComponentDef[] }
+      ;(data.entities[spec.type] ??= {})[def.id] = {
+        ref: { kind: spec.type, id: def.id },
+        name: def.name,
+        ...(def.notes ? { description: def.notes } : {}),
+        components: def.values.components as ComponentDef[]
+      }
     }
   })
 }
@@ -82,6 +93,7 @@ componentTemplate({
   starter: [
     { id: 'poisoned', name: 'Poisoned', notes: '1 poison damage every 10 minutes for an hour. Stacks up to 3 times.', values: { duration: 3600, potency: 1, maxStacks: 3, comps: [{ type: 'buff.damageOverTime', damageType: 'poison', perHit: 1, every: 600 }] } },
     { id: 'well_fed', name: 'Well fed', notes: '+2 most Health for 6 hours.', values: { duration: 21600, comps: [{ type: 'buff.statBonus', stat: 'health', amount: 2 }] } },
+    { id: 'well_rested', name: 'Well Rested', notes: 'Restored by a safe rest point: +1 Armour and +10% defeat recovery rate for 12 hours.', values: { duration: 43200, tags: ['rest'], comps: [{ type: 'buff.statBonus', stat: 'armour', amount: 1 }, { type: 'buff.statBonus', stat: 'recovery_rate', amount: 0.1 }] } },
     { id: 'shielded', name: 'Shielded', notes: '+2 Armour for a minute.', values: { duration: 60, comps: [{ type: 'buff.statBonus', stat: 'armour', amount: 2 }] } },
     {
       id: 'dodging',
@@ -202,20 +214,45 @@ componentTemplate({
   root: 'ability',
   pieces: 'What happens when it is used. Each piece runs on an event (OnUse first) and can send the next one.',
   starter: [
-    { id: 'cure_wounds', name: 'Cure Wounds', notes: 'Heals someone you touch.', values: { cost: { mana: 4 }, range: 5, comps: [{ type: 'action.heal', on: 'OnUse', amount: '1d8 + 3' }] } },
-    { id: 'fire_bolt', name: 'Fire Bolt', notes: 'A mote of fire at one creature. Costs nothing.', values: { range: 120, comps: [{ type: 'action.damage', on: 'OnUse', amount: '1d10', damageType: 'fire' }] } },
-    { id: 'guiding_bolt', name: 'Guiding Bolt', notes: 'A flash of radiant light. Skeletons take double.', values: { cost: { mana: 4 }, range: 120, comps: [{ type: 'action.damage', on: 'OnUse', amount: '4d6', damageType: 'radiant' }] } },
+    { id: 'cure_wounds', name: 'Cure Wounds', notes: 'Heals someone you touch.', values: { cost: { mana: 4 }, range: 5, targetMode: 'single', targetSide: 'ally', comps: [{ type: 'action.heal', on: 'OnUse', amount: '1d8 + 3' }] } },
+    { id: 'fire_bolt', name: 'Fire Bolt', notes: 'A mote of fire at one creature. Costs nothing.', values: { range: 120, targetMode: 'single', targetSide: 'enemy', comps: [{ type: 'action.damage', on: 'OnUse', amount: '1d10', damageType: 'fire' }] } },
+    { id: 'guiding_bolt', name: 'Guiding Bolt', notes: 'A flash of radiant light. Skeletons take double.', values: { cost: { mana: 4 }, range: 120, targetMode: 'single', targetSide: 'enemy', comps: [{ type: 'action.damage', on: 'OnUse', amount: '4d6', damageType: 'radiant' }] } },
     {
-      id: 'dash',
-      name: 'Dash',
-      notes: 'Double your movement speed for the rest of this turn.',
-      values: { range: 0, action: 'action', comps: [{ type: 'action.addMovement', on: 'OnUse', who: 'caster', amount: 'user.speed' }] }
+      id: 'cleave',
+      name: 'Cleave',
+      notes: 'A sweeping strike that hits a target and adjacent foes beside them.',
+      values: {
+        cost: { stamina: 3 },
+        range: 5,
+        targetMode: 'cleave',
+        targetSide: 'enemy',
+        targetCount: 3,
+        areaRadius: 10,
+        comps: [
+          { type: 'action.attackRoll', on: 'OnUse', emit: 'OnStrikeHit', bonus: 'floor((user.str - 10) / 2)', defenseStat: 'armour' },
+          { type: 'action.damage', on: 'OnStrikeHit', amount: '1d8 + floor((user.str - 10) / 2)', damageType: 'slashing' }
+        ]
+      }
+    },
+    {
+      id: 'magic_missile',
+      name: 'Magic Missile',
+      notes: 'Hurl three unerring darts of force at one or more targets.',
+      values: {
+        cost: { mana: 4 },
+        range: 120,
+        targetMode: 'multi',
+        targetSide: 'enemy',
+        targetCount: 3,
+        allowRepeat: true,
+        comps: [{ type: 'action.damage', on: 'OnUse', amount: '1d4 + 1', damageType: 'force' }]
+      }
     },
     {
       id: 'dodge',
       name: 'Dodge',
       notes: 'Focus entirely on evasion until the start of your next turn.',
-      values: { range: 0, action: 'action', comps: [{ type: 'action.applyBuff', on: 'OnUse', who: 'caster', buff: 'dodging' }] }
+      values: { range: 0, targetMode: 'self', action: 'action', comps: [{ type: 'action.applyBuff', on: 'OnUse', who: 'caster', buff: 'dodging' }] }
     },
     {
       id: 'unarmed_strike',
@@ -239,6 +276,7 @@ const ATTACK = {
   type: 'ability',
   id: 'attack',
   label: 'Attack',
+  description: 'Strike a target within weapon reach using your equipped weapon.',
   weaponRange: true,
   comps: [
     { type: 'action.attackRoll', on: 'OnUse', emit: 'OnStrikeHit', bonus: 'floor((user.str - 10) / 2)', defenseStat: 'armour' },
@@ -256,10 +294,10 @@ componentTemplate({
   root: 'item',
   pieces: 'What it does: worn (stat changes), wielded (a weapon), used (pieces that run on OnUse), resources kept on the item (charges, a magazine), and abilities it gives while worn or carried (a weapon\'s attacks are abilities with Weapon hit).',
   starter: [
-    { id: 'healing_draught', name: 'Healing draught', values: { value: 50, weight: 0.5, maxStack: 10, usedUp: true, comps: [{ type: 'action.heal', on: 'OnUse', amount: '2d4 + 2' }] } },
-    { id: 'shortsword', name: 'Shortsword', values: { value: 10, weight: 2, comps: [{ type: 'item.weapon', slots: ['mainHand'], range: 5, damage: '1d6', damageType: 'slashing' }, ATTACK] } },
-    { id: 'shortbow', name: 'Shortbow', values: { value: 25, weight: 2, comps: [{ type: 'item.weapon', slots: ['mainHand'], range: 80, damage: '1d6', damageType: 'piercing' }, ATTACK] } },
-    { id: 'leather_armour', name: 'Leather armour', values: { value: 10, weight: 10, comps: [{ type: 'item.wear', slots: ['chest'], bonuses: { armour: 1 } }] } }
+    { id: 'healing_draught', name: 'Healing draught', notes: 'A ruby-red restorative tonic that rapidly knits wounds and restores 2d4 + 2 Health.', values: { value: 50, weight: 0.5, maxStack: 10, usedUp: true, comps: [{ type: 'action.heal', on: 'OnUse', amount: '2d4 + 2' }] } },
+    { id: 'shortsword', name: 'Shortsword', notes: 'A balanced steel blade suited for swift close-quarters strikes.', values: { value: 10, weight: 2, comps: [{ type: 'item.weapon', slots: ['mainHand'], range: 5, damage: '1d6', damageType: 'slashing' }, ATTACK] } },
+    { id: 'shortbow', name: 'Shortbow', notes: 'A compact recurve bow built for agile ranged shots up to 80 feet.', values: { value: 25, weight: 2, comps: [{ type: 'item.weapon', slots: ['mainHand'], range: 80, damage: '1d6', damageType: 'piercing' }, ATTACK] } },
+    { id: 'leather_armour', name: 'Leather armour', notes: 'Boiled and stitched hide jerkin offering light protection without hindering movement.', values: { value: 10, weight: 10, comps: [{ type: 'item.wear', slots: ['chest'], bonuses: { armour: 1 } }] } }
   ]
 })
 
@@ -275,7 +313,7 @@ entityTemplate({
     {
       id: 'adventurer',
       name: 'Adventurer',
-      notes: 'Stats, Health, Stamina, buffs, an unarmed strike + spell book, a 20-stack inventory, and equipment with the starter slots (belt slots come from the Belt slots stat).',
+      notes: 'Stats, Health, Stamina, buffs, an empty spell book, a 20-stack inventory, and equipment with the starter slots (belt slots come from the Belt slots stat).',
       values: {
         components: [
           { type: 'stats', base: {} },
@@ -286,8 +324,9 @@ entityTemplate({
           { type: 'classes' },
           { type: 'health', stat: 'health' },
           { type: 'resource', stat: 'stamina' },
+          { type: 'resource', stat: 'mana' },
           { type: 'buffs' },
-          { type: 'abilities', comps: [{ type: 'ability', id: 'unarmed_strike', label: 'Unarmed Strike', range: 5, unarmedOnly: true, comps: [{ type: 'action.damage', on: 'OnUse', amount: 'max(1, 1 + floor((user.str - 10) / 2))', damageType: 'bludgeoning' }] }] },
+          { type: 'abilities', comps: [] },
           { type: 'inventory', slots: 20 },
           { type: 'equipment' }
         ]

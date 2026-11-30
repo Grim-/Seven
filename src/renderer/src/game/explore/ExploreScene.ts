@@ -19,8 +19,6 @@ import { TokenView, type TokenBar } from './TokenView'
 import { MoveMarker } from './MoveMarker'
 import { Walk } from './Walk'
 import { WorldClock, type ClockView } from './WorldClock'
-import type { BattleState, Combatant } from '@shared/game/state/BattleStateMachine'
-import { toast } from '../../store/toasts'
 
 export interface ExploreData {
   map: MapData
@@ -38,17 +36,19 @@ export interface ExploreData {
   tileFeet?: number
   aiming?: boolean
   aimRange?: number
+  splashCenter?: Point | null
+  splashRadius?: number
+  highlightedTargetIds?: readonly string[]
   activeActorId?: string | null
-  battle?: BattleState | null
   hostileFactions?: ReadonlySet<string>
 }
 
 export interface ExploreEvents {
   place: { key: string | null; hit: PointerHit }
   token: { token: MapToken; hit: PointerHit }
+  tokenHover: { token: MapToken | null }
   tokenMenu: { token: MapToken; hit: PointerHit }
   tokenMove: { sheet: string; at: Point }
-  battleMove: { at: Point }
   arrive: { sheet: string; at: Point; place: string | null; feet: number }
   time: ClockView | null
   trigger: { id: string; sheet: string }
@@ -95,13 +95,10 @@ export class ExploreScene implements Scene {
   private clock: WorldClock | null = null
   private clockFor = ''
   private night = new Graphics()
-  private battleGrid = new Graphics()
-  private battleRadius = new Graphics()
+  private aimOverlay = new Graphics()
   private triggerAreas: PlaceAreas | null = null
   private inside = new Set<string>()
   private aim: string | null = null
-  private inBattle = false
-  private prevTurnActorId = ''
 
   constructor(
     private data: ExploreData,
@@ -117,18 +114,13 @@ export class ExploreScene implements Scene {
     this.areas = new PlaceAreas(engine)
     this.marker = new MoveMarker(engine)
     this.triggerAreas = new PlaceAreas(engine, 'purple')
-    this.battleGrid.eventMode = 'none'
-    this.battleRadius.eventMode = 'none'
+    this.aimOverlay.eventMode = 'none'
     this.night.eventMode = 'none'
-    this.root.addChild(this.areas.root, this.triggerAreas.root, this.battleGrid, this.battleRadius, this.marker.root, this.tokenLayer, this.night)
+    this.root.addChild(this.areas.root, this.triggerAreas.root, this.aimOverlay, this.marker.root, this.tokenLayer, this.night)
     this.label = new PlaceLabel(engine)
     engine.input.blank = {
       tap: (hit) => {
-        if (!this.data.aiming && this.data.battle && this.data.battle.status === 'active') {
-          this.walkTo(hit.world)
-        } else {
-          this.events.emit('place', { key: smallestAt(this.data.shapes, hit.world), hit })
-        }
+        this.events.emit('place', { key: smallestAt(this.data.shapes, hit.world), hit })
       },
       menu: (hit) => {
         if (this.data.aiming || !this.walkTo(hit.world)) {
@@ -136,6 +128,7 @@ export class ExploreScene implements Scene {
         }
       },
       hover: (world) => {
+        this.events.emit('tokenHover', { token: null })
         const trigger = world ? this.triggerAt(world) : null
         const key = world && !trigger ? smallestAt(this.data.shapes, world) : null
         this.areas?.hover(key)
@@ -242,58 +235,10 @@ export class ExploreScene implements Scene {
   }
 
   walkTo(target: Point, onArrive?: () => void): boolean {
-    const battle = this.data.battle
-    const inCombat = Boolean(battle && battle.status === 'active')
-    const activeActor = inCombat && battle ? battle.queue[battle.activeTurnIndex] : null
-    const walkerKey = inCombat && activeActor ? (activeActor.sheet || activeActor.id) : this.data.mine
-    const view = walkerKey ? this.tokens.get(walkerKey) : undefined
+    const view = this.data.mine ? this.tokens.get(this.data.mine) : undefined
     if (!view) return false
-    const tileFeet = this.data.tileFeet ?? 5
 
-    // Turn-based combat movement gating
-    if (inCombat && battle) {
-      if (!activeActor || !activeActor.isPlayer) {
-        toast.info('Combat Turn', 'Waiting for enemy turn to finish')
-        return false
-      }
-      if (battle.economy.movementRemaining <= 0) {
-        toast.info('Movement Speed', 'Movement budget depleted for this turn (0 FT)')
-        return false
-      }
-
-      const path = findPath(this.grid(), view.at, target)
-      if (!path || path.length < 2) {
-        this.marker?.show(target, false)
-        return true
-      }
-
-      const tilesCount = path.length - 1
-      const distanceFeet = tilesCount * tileFeet
-
-      if (distanceFeet > battle.economy.movementRemaining) {
-        toast.info('Movement Budget', `Destination requires ${distanceFeet} FT (${battle.economy.movementRemaining} FT remaining)`)
-        return false
-      }
-
-      const aimed = this.triggerAt(target)
-      this.aim = aimed && aimed.fires === 'interact' ? aimed.id : null
-      this.inside = this.zonesAt(view.at)
-      const dest = path[path.length - 1]
-
-      this.walk = {
-        view,
-        walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * this.data.map.tile.w),
-        onArrive: () => {
-          this.events.emit('battleMove', { at: dest })
-          onArrive?.()
-        }
-      }
-      this.marker?.show(this.walk.walk.end, true)
-      this.engine?.invalidate()
-      return true
-    }
-
-    // Standard exploration walking (out of combat)
+    // Standard exploration walking
     const aimed = this.triggerAt(target)
     this.aim = aimed && aimed.fires === 'interact' ? aimed.id : null
     this.inside = this.zonesAt(view.at)
@@ -481,21 +426,18 @@ export class ExploreScene implements Scene {
         },
         drag: {
           move: (at) => {
-            if (this.data.battle?.status === 'active') return
             if (this.walk?.view === view) this.stopWalk()
             view.drag(at)
           },
           drop: (at) => {
-            if (this.data.battle?.status === 'active') {
-              view.snapBack()
-              return
-            }
             view.drop()
             this.events.emit('tokenMove', { sheet: key, at: { x: Math.round(at.x), y: Math.round(at.y) } })
           },
           cancel: () => view.snapBack()
         }
       })
+      view.root.on('pointerover', () => this.events.emit('tokenHover', { token: view.token }))
+      view.root.on('pointerout', () => this.events.emit('tokenHover', { token: null }))
       this.tokens.set(key, view)
       this.tokenLayer.addChild(view.root)
     }
@@ -506,128 +448,45 @@ export class ExploreScene implements Scene {
       this.tokens.delete(key)
     }
     this.syncMarkers()
-    this.syncBattle()
+    this.drawAimOverlay()
   }
 
-  private syncBattle(): void {
-    const battle = this.data.battle
-    if (!battle || battle.status !== 'active') {
-      if (this.inBattle) {
-        this.inBattle = false
-        this.prevTurnActorId = ''
-        this.resetCamera()
-      }
-      this.drawReachableTiles(undefined, 0)
-      return
-    }
-
-    const wasInBattle = this.inBattle
-    this.inBattle = true
-
-    const combatants = battle.queue
-    const activeActor = combatants[battle.activeTurnIndex]
-    const actorPoints = combatants.map((c) => c.at).filter((p): p is Point => Boolean(p))
-
-    // When entering battle for the first time, zoom into the encounter center
-    if (!wasInBattle && actorPoints.length > 0) {
-      this.focusEncounter(actorPoints)
-    } else if (activeActor && activeActor.id !== this.prevTurnActorId) {
-      this.prevTurnActorId = activeActor.id
-      if (activeActor.at) {
-        this.centerOn(activeActor.at)
-      }
-    }
-
-    // Render discrete reachable grid tiles via BFS and aim reach ring when targeting
-    this.drawReachableTiles(activeActor, battle.economy.movementRemaining)
-  }
-
-  private drawReachableTiles(activeActor: Combatant | undefined, movementRemaining: number): void {
-    this.battleGrid.clear()
-    this.battleRadius.clear()
+  private drawAimOverlay(): void {
+    this.aimOverlay.clear()
     const tileW = this.data.map.tile.w || 32
-    const tileH = this.data.map.tile.h || 32
     const tileFeet = this.data.tileFeet ?? 5
 
     if (this.data.aiming && (this.data.aimRange ?? 0) > 0) {
-      const casterKey = this.data.activeActorId || activeActor?.sheet || activeActor?.id || this.data.mine
+      const casterKey = this.data.activeActorId || this.data.mine
       const casterView = casterKey ? this.tokens.get(casterKey) : undefined
       if (casterView) {
         const pxRadius = ((this.data.aimRange ?? 0) / Math.max(1, tileFeet)) * tileW
-        this.battleRadius
+        this.aimOverlay
           .circle(casterView.at.x, casterView.at.y, pxRadius)
           .fill({ color: this.engine.theme.secondary, alpha: 0.04 })
           .stroke({ width: 1.5, color: this.engine.theme.secondary, alpha: 0.55 })
       }
     }
 
-    if (!activeActor?.at || movementRemaining <= 0) return
-
-    const grid = this.grid()
-    const startCell = grid.cellOf(activeActor.at)
-    const maxTiles = Math.floor(movementRemaining / tileFeet)
-
-    if (maxTiles <= 0) return
-
-    // BFS to find all reachable cells within movement budget
-    const reachable = new Map<string, { col: number; row: number; dist: number }>()
-    const queue: [number, number, number][] = [[startCell[0], startCell[1], 0]]
-    const visited = new Set<string>([`${startCell[0]},${startCell[1]}`])
-
-    const DIRS: [number, number][] = [
-      [1, 0],
-      [-1, 0],
-      [0, 1],
-      [0, -1],
-      [1, 1],
-      [1, -1],
-      [-1, 1],
-      [-1, -1]
-    ]
-
-    while (queue.length > 0) {
-      const [c, r, dist] = queue.shift()!
-      if (dist > 0) {
-        reachable.set(`${c},${r}`, { col: c, row: r, dist })
-      }
-
-      if (dist >= maxTiles) continue
-
-      for (const [dc, dr] of DIRS) {
-        const nc = c + dc
-        const nr = r + dr
-        const key = `${nc},${nr}`
-        if (visited.has(key)) continue
-        if (!grid.open(nc, nr)) continue
-
-        // Prevent diagonal movement cutting through blocked corners
-        if (dc !== 0 && dr !== 0) {
-          if (!grid.open(c + dc, r) || !grid.open(c, r + dr)) continue
-        }
-
-        visited.add(key)
-        queue.push([nc, nr, dist + 1])
-      }
+    if (this.data.aiming && this.data.splashCenter && (this.data.splashRadius ?? 0) > 0) {
+      const splashPx = ((this.data.splashRadius ?? 0) / Math.max(1, tileFeet)) * tileW
+      this.aimOverlay
+        .circle(this.data.splashCenter.x, this.data.splashCenter.y, splashPx)
+        .fill({ color: this.engine.theme.alert, alpha: 0.1 })
+        .stroke({ width: 2, color: this.engine.theme.alert, alpha: 0.75 })
     }
 
-    const isPlayer = Boolean(activeActor.isPlayer)
-    const tileColor = isPlayer ? this.engine.theme.secondary : this.engine.theme.alert
-
-    // 1. Highlight active actor's origin tile with 2px sharp border
-    const originX = startCell[0] * tileW
-    const originY = startCell[1] * tileH
-    this.battleGrid
-      .rect(originX, originY, tileW, tileH)
-      .stroke({ width: 2, color: tileColor, alpha: 0.85 })
-
-    // 2. Render discrete square highlights for every reachable tile
-    for (const cell of reachable.values()) {
-      const x = cell.col * tileW
-      const y = cell.row * tileH
-      this.battleRadius
-        .rect(x + 1, y + 1, tileW - 2, tileH - 2)
-        .fill({ color: tileColor, alpha: 0.09 })
-        .stroke({ width: 1, color: tileColor, alpha: 0.35 })
+    const highlighted = this.data.highlightedTargetIds
+    if (highlighted?.length) {
+      const ringRadius = Math.max(22, tileW * 0.9)
+      for (const id of new Set(highlighted)) {
+        const view = this.tokens.get(id)
+        if (!view) continue
+        this.aimOverlay
+          .circle(view.at.x, view.at.y, ringRadius)
+          .fill({ color: this.engine.theme.accent, alpha: 0.12 })
+          .stroke({ width: 2.5, color: this.engine.theme.accent, alpha: 0.9 })
+      }
     }
   }
 
@@ -772,8 +631,7 @@ export class ExploreScene implements Scene {
     this.walk = null
     this.engine.input.blank = {}
     this.marker?.destroy()
-    this.battleGrid.destroy()
-    this.battleRadius.destroy()
+    this.aimOverlay.destroy()
     for (const t of this.tokens.values()) t.destroy()
     for (const m of this.markers.values()) m.destroy()
     this.tokens.clear()

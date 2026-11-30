@@ -34,6 +34,8 @@ export class Item extends Action {
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which item this is; same ids stack.' },
     label: { kind: 'text' as const, default: '', description: 'Its name.' },
+    image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this item.', section: 'Appearance' },
+    description: { kind: 'text' as const, default: '', description: 'Short lore or item description.' },
     value: { kind: 'number' as const, default: 0, min: 0, description: 'Price in gold.', section: 'Trade and carrying' },
     weight: { kind: 'number' as const, default: 0, min: 0, description: 'Weight.', section: 'Trade and carrying' },
     maxStack: { kind: 'number' as const, default: 1, min: 1, description: 'How many fit in one stack.', section: 'Trade and carrying' },
@@ -198,7 +200,14 @@ export class Equipment extends Component {
 
   slotList(): EquipSlot[] {
     const catalog = this.entity?.catalog
-    const base = (this.params.slots as string[]).flatMap((kind) => {
+    const configured = Array.isArray(this.params.slots) ? [...(this.params.slots as string[])] : []
+    // Ensure catalog belt slot (driven by countStat) is included on older characters whose saved slot list predates 'belt'
+    const beltDef = slotDef(catalog, 'belt')
+    if (beltDef?.countStat && !configured.some((k) => sameSlot(k, 'belt'))) {
+      const beltCount = Math.max(0, Math.floor(this.entity?.comp(Stats)?.value(beltDef.countStat) ?? 0))
+      if (beltCount > 0) configured.push('belt')
+    }
+    const base = configured.flatMap((kind) => {
       const def = slotDef(catalog, kind)
       const label = def?.label ?? slotLabel(kind)
       const icon = def?.icon ?? ''

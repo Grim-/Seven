@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { Skills } from '@shared/game/components'
 import { checkBonus } from '@shared/game/rules'
 import { SearchBox } from '../../../ui'
+import { hideTip, showTip } from '../../../ui/TooltipHost'
 import { GamePanel } from '../../../../game/ui'
 import { cn } from '../../../../lib/cn'
 import { EffectTokenButton } from '../../effects/EffectTokenButton'
@@ -32,7 +33,20 @@ function SkillsPanel({ comp, entity, catalog, changed }: PanelProps<Skills>) {
             const rank = comp.rank(def.id)
             const total = checkBonus(entity, def)
             return (
-              <div key={def.id} className="flex items-center gap-2 border-b border-line/20 py-0.5">
+              <div
+                key={def.id}
+                onMouseEnter={(e) =>
+                  def.description &&
+                  showTip(
+                    e.currentTarget,
+                    def.label,
+                    <span className="max-w-xs text-[11.5px] leading-relaxed text-dim">{def.description}</span>,
+                    'top'
+                  )
+                }
+                onMouseLeave={() => hideTip('component')}
+                className="flex items-center gap-2 border-b border-line/20 py-0.5"
+              >
                 <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink/90" title={def.id}>
                   {def.label}
                 </span>

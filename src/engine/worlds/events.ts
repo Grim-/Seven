@@ -238,17 +238,23 @@ export class WorldEventStore extends EventEmitter {
       }
     }
     this.emit('changed')
+    this.checkTriggers(targetWorld)
 
     return resolveWorldEventState(ev, nextRuntime, true)
   }
 
-  checkTriggers(worldId: string): void {
+  checkTriggers(worldId: string): string[] {
     const save = saves.current(worldId)
-    if (!save) return
+    if (!save) return []
+    const activated: string[] = []
     const state = { time: save.clock?.time ?? null, flags: save.flags }
     for (const ev of this.list(worldId)) {
-      if (ev.status === 'dormant' && triggerMet(ev, state)) this.setStatus(ev.id, 'active', worldId)
+      if (ev.status === 'dormant' && triggerMet(ev, state)) {
+        this.setStatus(ev.id, 'active', worldId)
+        activated.push(ev.id)
+      }
     }
+    return activated
   }
 }
 

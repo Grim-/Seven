@@ -1,11 +1,27 @@
 import type { ClockState } from './core/clock'
 import type { EntityRecord } from './core/GameEntity'
+import type { Point } from '../shapes'
 import { cleanStand, type JourneyEntry, type Standing } from '../maps'
 import type { WorldPost } from '../world'
 import { cleanEntityRecord, cleanSaveNpcs, type SaveNpcState } from '../worldNpcs'
 import { cleanBattleRecord, type BattleRecord } from './state/battle'
 import { cleanSaveFactionState, type SaveFactionState } from './factions'
 import { cleanWorldEventRuntime, type WorldEventRuntime } from './worldEvents'
+
+export interface SaveRespawnPoint {
+  map: string
+  at: Point
+  placeKey?: string | null
+  label: string
+  setAt: number
+}
+
+export interface SaveCombatGrace {
+  until: number
+  map?: string
+  avoidAt?: Point
+  avoidRadiusPx?: number
+}
 
 export interface SaveCharacter {
   game: EntityRecord | null
@@ -65,6 +81,8 @@ export interface GameSave {
   placed: Record<string, EntityRecord>
   thingFlags: Record<string, Record<string, string | number | boolean>>
   longRestAt?: number
+  respawn?: SaveRespawnPoint | null
+  combatGrace?: SaveCombatGrace | null
   battle?: BattleRecord | null
   eventStates?: Record<string, WorldEventRuntime>
   factions?: Record<string, SaveFactionState>
@@ -120,9 +138,40 @@ function cleanFlags(raw: unknown): Record<string, string | number | boolean> {
   return flags
 }
 
+function cleanRespawn(raw: unknown): SaveRespawnPoint | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const v = obj(raw)
+  const map = str(v.map)
+  const at = obj(v.at)
+  if (!map || typeof at.x !== 'number' || typeof at.y !== 'number') return null
+  return {
+    map,
+    at: { x: at.x, y: at.y },
+    ...(str(v.placeKey) ? { placeKey: str(v.placeKey) } : {}),
+    label: str(v.label) || map,
+    setAt: num(v.setAt, 0)
+  }
+}
+
+function cleanCombatGrace(raw: unknown): SaveCombatGrace | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const v = obj(raw)
+  const until = num(v.until, 0)
+  if (!(until > 0)) return null
+  const av = obj(v.avoidAt)
+  return {
+    until,
+    ...(str(v.map) ? { map: str(v.map) } : {}),
+    ...(typeof av.x === 'number' && typeof av.y === 'number' ? { avoidAt: { x: av.x, y: av.y } } : {}),
+    ...(typeof v.avoidRadiusPx === 'number' && Number.isFinite(v.avoidRadiusPx) ? { avoidRadiusPx: v.avoidRadiusPx } : {})
+  }
+}
+
 export function cleanSave(raw: unknown, id: string): GameSave {
   const v = obj(raw)
   const flags = cleanFlags(v.flags)
+  const respawn = cleanRespawn(v.respawn)
+  const combatGrace = cleanCombatGrace(v.combatGrace)
   return {
     id,
     name: typeof v.name === 'string' && v.name.trim() ? v.name.trim() : id,
@@ -133,6 +182,8 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     clockId: str(v.clockId),
     clock: cleanClockState(v.clock),
     ...(typeof v.longRestAt === 'number' ? { longRestAt: v.longRestAt } : {}),
+    ...(respawn ? { respawn } : {}),
+    ...(combatGrace ? { combatGrace } : {}),
     ...(cleanBattleRecord(v.battle) ? { battle: cleanBattleRecord(v.battle) } : {}),
     ...(v.eventStates && typeof v.eventStates === 'object' && !Array.isArray(v.eventStates)
       ? {

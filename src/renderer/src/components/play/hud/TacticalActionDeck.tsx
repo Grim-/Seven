@@ -23,7 +23,6 @@ import type { PlaceVisitor } from '@shared/maps'
 import {
   canSpendTurnCost,
   findDefenseRollAbility,
-  findMovementAbility,
   runAbilityUse,
   runItemUse,
   slotThemeFor
@@ -114,7 +113,6 @@ export function TacticalActionDeck({
 
   const battle = useGameState((s) => s.battle)
   const tileFeet = useGameState((s) => s.tileFeet)
-  const dashAction = useGameState((s) => s.dashAction)
   const dodgeAction = useGameState((s) => s.dodgeAction)
   const endTurn = useGameState((s) => s.endTurn)
   const endTurnDisplay = useGameplaySettings((s) => s.settings.keybinds.endTurn?.display ?? 'Space')
@@ -126,7 +124,6 @@ export function TacticalActionDeck({
     actionUsed: false,
     bonusActionUsed: false,
     reactionUsed: false,
-    movementRemaining: 0,
     isDodging: false
   }
 
@@ -166,26 +163,22 @@ export function TacticalActionDeck({
     ]
   }, [entity])
 
-  // Derive class label dynamically from held classes first, falling back to first header segment of visitor.line
+  // Derive class label dynamically from held Game classes only (never D&D sheet text)
   const dynamicClassName = useMemo(() => {
     const active = heldClasses.filter((c) => c.isActive())
     if (active.length === 1) return active[0].title.toUpperCase()
     if (active.length > 1) return `${active[0].title.toUpperCase()} +${active.length - 1}`
     if (heldClasses.length > 0) return heldClasses[0].title.toUpperCase()
-    const head = (visitor?.line.split(',')[0] ?? '').trim()
-    return head ? head.toUpperCase() : 'CLASS'
-  }, [heldClasses, visitor?.line])
+    return 'CLASS'
+  }, [heldClasses])
 
-  // Active buffs & conditions from visitor dnd stats
+  // Active combat stances & buffs (strictly Game state, never D&D sheet conditions)
   const activeConditions = useMemo(() => {
     const list: string[] = []
     if (economy.isDodging) list.push('DODGING')
     if (nonLethal) list.push('NON-LETHAL')
-    if (visitor?.dnd?.conditions) {
-      list.push(...visitor.dnd.conditions.map((c) => c.toUpperCase()))
-    }
     return list
-  }, [economy.isDodging, nonLethal, visitor?.dnd?.conditions])
+  }, [economy.isDodging, nonLethal])
 
   // Dynamic slot grid counts based on rowCount:
   // Class slots: 8 columns x rowCount (16, 24, 32)
@@ -207,7 +200,6 @@ export function TacticalActionDeck({
       ) ?? abilities.find((a) => actionHasGroup(a, HARM)),
     [abilities, rangedMode, tileFeet]
   )
-  const dashAbility = useMemo(() => (entity ? findMovementAbility(entity) : undefined), [entity])
   const dodgeAbility = useMemo(() => (entity ? findDefenseRollAbility(entity, catalog ?? null) : undefined), [entity, catalog])
 
   const useSlot = (slot: ActionSlotDef | null) => {
@@ -257,22 +249,9 @@ export function TacticalActionDeck({
     if (onAttack) onAttack(targetCombatant.id, strikeAbility.uid)
   }
 
-  const executeDash = () => {
-    if (!inCombat) {
-      toast.info('Combat Only', 'Dash is used during tactical combat turns')
-      return
-    }
-    const cost = String(dashAbility?.params.action || 'action')
-    if (!canSpendTurnCost(battle, sheet, cost)) {
-      toast.info('Turn Economy', !isPlayerTurn ? 'Not your turn' : `${cost === 'bonus' ? 'Bonus action' : 'Action'} already used this turn`)
-      return
-    }
-    void dashAction()
-  }
-
   const executeDodge = () => {
     if (!inCombat) {
-      toast.info('Combat Only', 'Dodge is used during tactical combat turns')
+      toast.info('Combat Only', 'Dodge is used during combat turns')
       return
     }
     const cost = String(dodgeAbility?.params.action || 'action')
@@ -297,7 +276,6 @@ export function TacticalActionDeck({
     inCombat,
     targetCombatant,
     executeStrike,
-    executeDash,
     executeDodge,
     executeParley,
     endTurn
@@ -312,11 +290,6 @@ export function TacticalActionDeck({
         if (latestRef.current.inCombat && latestRef.current.isPlayerTurn) {
           e.preventDefault()
           latestRef.current.executeStrike()
-        }
-      } else if (k === '2' || matchesKeybind('tactical.dash', e)) {
-        if (latestRef.current.inCombat && latestRef.current.isPlayerTurn) {
-          e.preventDefault()
-          latestRef.current.executeDash()
         }
       } else if (k === '3' || matchesKeybind('tactical.dodge', e)) {
         if (latestRef.current.inCombat && latestRef.current.isPlayerTurn) {
@@ -410,8 +383,6 @@ export function TacticalActionDeck({
   const speedStat = timeDef?.speedStat ?? ''
   const defaultSpeed = speedStat ? (catalog?.stat(speedStat)?.default ?? 0) : 0
   const maxSpeed = activeActor?.speedMax ?? (speedStat ? entity?.comp(Stats)?.value(speedStat) : undefined) ?? defaultSpeed
-  const speedRem = inCombat ? economy.movementRemaining : maxSpeed
-  const speedPercent = Math.max(0, Math.min(100, (speedRem / Math.max(1, maxSpeed)) * 100))
 
   return (
     <div
@@ -575,9 +546,7 @@ export function TacticalActionDeck({
 
           <div className="flex items-center gap-1 border-l border-line/50 pl-2 text-tint-cyan">
             <Footprints className="h-3 w-3" />
-            <strong className={speedRem > 0 ? 'text-tint-cyan font-extrabold' : 'text-faint'}>
-              {speedRem}/{maxSpeed} FT
-            </strong>
+            <strong className="text-tint-cyan font-extrabold">{maxSpeed} FT</strong>
           </div>
         </div>
       </div>
@@ -626,32 +595,7 @@ export function TacticalActionDeck({
             )
           })()}
 
-          {/* 2. DASH */}
-          {(() => {
-            const dashCost = String(dashAbility?.params.action || 'action')
-            const canDash = Boolean(dashAbility) && (!inCombat || canSpendTurnCost(battle, sheet, dashCost))
-            const dashBadge = dashCost === 'bonus' ? 'BON' : dashCost === 'free' ? 'FREE' : 'ACT'
-            return (
-              <button
-                type="button"
-                onClick={executeDash}
-                disabled={!canDash && inCombat}
-                title={`${dashAbility ? name(dashAbility) : 'Dash'} (${dashBadge} · [2/C])`}
-                className={cn(
-                  'group relative flex h-9 w-9 items-center justify-center border font-ui text-[10px] font-bold transition-all',
-                  canDash
-                    ? 'border-line/60 tone-well-60 text-ink hover:border-tint-cyan hover:text-tint-cyan hover:scale-105 cursor-pointer'
-                    : 'border-line/30 tone-panel-40 text-faint cursor-not-allowed'
-                )}
-              >
-                <Footprints className="h-4 w-4 text-tint-cyan" />
-                <span className="absolute bottom-0.5 left-0.5 text-[7.5px] font-extrabold text-ink/80">C</span>
-                <span className="absolute top-0.5 right-0.5 text-[7px] text-tint-cyan">{dashBadge}</span>
-              </button>
-            )
-          })()}
-
-          {/* 3. DODGE */}
+          {/* 2. DODGE */}
           {(() => {
             const dodgeCost = String(dodgeAbility?.params.action || 'action')
             const canDodge = Boolean(dodgeAbility) && (!inCombat || canSpendTurnCost(battle, sheet, dodgeCost)) && !economy.isDodging
@@ -1195,24 +1139,7 @@ export function TacticalActionDeck({
         </div>
       </div>
 
-      {/* 3. FULL-WIDTH MOVEMENT GAUGE TRACK (RUNNING ACROSS THE ENTIRE DECK) */}
-      <div
-        className="relative h-1.5 w-full border-t border-b border-line/60 tone-panel-90 overflow-hidden"
-        title={`Tactical Movement: ${speedRem}/${maxSpeed} FT remaining`}
-      >
-        <div
-          className="h-full bg-tint-cyan shadow-[0_0_10px_color-mix(in_srgb,rgb(0,216,246)_calc(80%*var(--glow)),transparent)] transition-all duration-200"
-          style={{ width: `${speedPercent}%` }}
-        />
-        {/* Discrete 5-foot tick marks across the gauge */}
-        <div className="absolute inset-0 flex justify-between pointer-events-none opacity-30">
-          {Array.from({ length: 6 }).map((_, i) => (
-            <span key={i} className="h-full w-px bg-ink" />
-          ))}
-        </div>
-      </div>
-
-      {/* 4. BOTTOM FILTER TABS & DYNAMIC CLASS DRAWER */}
+      {/* 3. BOTTOM FILTER TABS & DYNAMIC CLASS DRAWER */}
       <div className="flex h-5 items-center gap-1 border border-line/70 border-t-0 tone-well-95 px-2 text-[8.5px] font-bold text-dim">
         {(
           [
