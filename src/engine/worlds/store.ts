@@ -355,12 +355,13 @@ class WorldStore extends EventEmitter {
     }
     const uses = this.mapUses(id)
     const regionThing = mapThingKey(REGION_THING, k)
-    if (uses.some((u) => Boolean(u.regionShapes?.[k] || u.layerOf?.[regionThing]))) {
+    if (uses.some((u) => Boolean(u.regionShapes?.[k] || u.regionSeeds?.[k] || u.layerOf?.[regionThing]))) {
       this.saveMapUses(
         id,
         uses.map((u) => ({
           ...forgetMapThing(u, regionThing),
-          regionShapes: Object.fromEntries(Object.entries(u.regionShapes ?? {}).filter(([rk]) => rk !== k))
+          regionShapes: Object.fromEntries(Object.entries(u.regionShapes ?? {}).filter(([rk]) => rk !== k)),
+          regionSeeds: Object.fromEntries(Object.entries(u.regionSeeds ?? {}).filter(([rk]) => rk !== k))
         }))
       )
     }
@@ -421,6 +422,7 @@ class WorldStore extends EventEmitter {
         map: mapId,
         shapes: { ...(targetMap.shapes ?? {}) },
         regionShapes: {},
+        regionSeeds: {},
         spawns,
         stand: {},
         triggers: [...(targetMap.triggers ?? [])]

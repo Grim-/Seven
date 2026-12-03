@@ -53,8 +53,9 @@ export function AudioHost() {
   const saved = useApp((s) => (s.settings?.audio ?? DEFAULT_AUDIO).volume)
   const live = useAudio((s) => s.volume)
   const skip = useAudio((s) => s.skip)
+  const playTrack = useAudio((s) => s.playTrack)
   const assets = useData((s) => s.assets)
-  const ids = ambience.music ?? theme.music
+  const ids = playTrack ? [playTrack] : (ambience.music ?? theme.music)
   const tracks = useMemo(() => ids.map((id) => assets.find((a) => a.id === id && a.kind === 'audio')).filter((a) => a !== undefined), [ids.join(','), assets])
   const key = tracks.map((t) => t.id).join(',')
   const target = Math.min(1, (live ?? saved) * theme.volume)

@@ -9,6 +9,7 @@ import { maps } from '../maps/store'
 import { report } from '../util/report'
 import { effectCatalog } from '../effects/catalog'
 import { npcs } from './npcs'
+import { sweepDeadNpcs } from './mortality'
 import { isSpawnedNpcStanding, resolveSpawnerTemplate, stampIntoSaveState, type ResolvedSpawnerTemplate } from './npcStamp'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
@@ -83,7 +84,8 @@ function place(save: GameSave, map: string, spawner: CreatureSpawner, target: Re
     map,
     at: spawner.at,
     actions: spawner.actions ?? '',
-    decisions: spawner.decisions ?? ''
+    decisions: spawner.decisions ?? '',
+    isSpawnerCreature: true
   })
   return {
     ...stamped.save,
@@ -123,7 +125,9 @@ export function wakeMapSpawners(world: string, mapId: string, entering: boolean)
   const map = maps.get(mapId)
   const save = saveInPlay(world, true)
   if (!map || !save) return save
-  const next = wakeSpawners(save, map, entering, worlds.mapUses(world).find((u) => u.map === mapId) ?? null)
+  const swept = sweepDeadNpcs(save, { activeMapId: entering ? mapId : null, catalog: effectCatalog() })
+  const baseSave = swept.changed ? swept.save : save
+  const next = wakeSpawners(baseSave, map, entering, worlds.mapUses(world).find((u) => u.map === mapId) ?? null)
   if (next === save) return save
   const written = saves.write(next)
   npcs.emit('changed', world)

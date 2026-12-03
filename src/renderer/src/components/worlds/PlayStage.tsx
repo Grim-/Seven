@@ -55,7 +55,7 @@ interface Props {
   onClock?: (controls: ClockControls | null) => void
   onWalked?: (sheet: string, feet: number) => void
   onNavigation?: (nav: StageNavigation | null) => void
-  onTarget?: (target: { sheet: string | null; token?: string; at: Point; label: string }) => boolean
+  onTarget?: (target: { sheet: string | null; token?: string; objectId?: string; at: Point; label: string }) => boolean
   onTokenHover?: (token: MapToken | null) => void
   onCamera?: (camera: View) => void
   aiming?: boolean
@@ -64,6 +64,11 @@ interface Props {
   splashRadius?: number
   highlightedTargetIds?: readonly string[]
   activeActorId?: string | null
+  partyIds?: readonly string[]
+  partyTravelMode?: 'crest' | 'group'
+  cameraFollow?: boolean
+  walkSpeedMultiplier?: number
+  onPartyFollow?: (positions: Record<string, Point>) => void
   className?: string
 }
 
@@ -97,6 +102,11 @@ export function PlayStage({
   splashRadius = 0,
   highlightedTargetIds,
   activeActorId = null,
+  partyIds,
+  partyTravelMode = 'crest',
+  cameraFollow = false,
+  walkSpeedMultiplier = 1,
+  onPartyFollow,
   className
 }: Props) {
   const catalog = useGameCatalog()
@@ -132,7 +142,11 @@ export function PlayStage({
       splashRadius,
       highlightedTargetIds,
       activeActorId,
-      hostileFactions
+      hostileFactions,
+      partyIds,
+      partyTravelMode,
+      cameraFollow,
+      walkSpeedMultiplier
     }),
     [
       map,
@@ -157,7 +171,11 @@ export function PlayStage({
       splashRadius,
       highlightedTargetIds,
       activeActorId,
-      hostileFactions
+      hostileFactions,
+      partyIds,
+      partyTravelMode,
+      cameraFollow,
+      walkSpeedMultiplier
     ]
   )
   const latest = useLatest({
@@ -174,7 +192,8 @@ export function PlayStage({
     onNavigation,
     onTarget,
     onTokenHover,
-    onCamera
+    onCamera,
+    onPartyFollow
   })
   const scene = useRef<ExploreScene | null>(null)
 
@@ -201,12 +220,13 @@ export function PlayStage({
         on.on('tokenHover', ({ token }) => latest.current.onTokenHover?.(token))
         on.on('tokenMenu', ({ token, hit }) => latest.current.tokenHandlers.onMenu?.(token, hit.native))
         on.on('tokenMove', ({ sheet, at }) => latest.current.tokenHandlers.onMove?.(sheet, at))
+        on.on('partyFollow', ({ positions }) => latest.current.onPartyFollow?.(positions))
         on.on('arrive', ({ sheet, at, place, feet }) => {
           latest.current.tokenHandlers.onMove?.(sheet, at)
           latest.current.onWalked?.(sheet, feet)
           latest.current.onPlace(place)
         })
-        on.on('object', ({ object, hit }) => latest.current.onTarget?.({ sheet: null, at: hit.world, label: 'the object' }) || latest.current.objects.onPick?.(object, hit.native))
+        on.on('object', ({ object, hit }) => latest.current.onTarget?.({ sheet: null, objectId: object.id, at: hit.world, label: object.name }) || latest.current.objects.onPick?.(object, hit.native))
         on.on('objectMenu', ({ object, hit }) => latest.current.objects.onMenu?.(object, hit.native))
         on.on('time', (view) => latest.current.onTime?.(view))
         on.on('camera', (cam) => latest.current.onCamera?.(cam))

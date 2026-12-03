@@ -1,11 +1,12 @@
-import { useState, useEffect, useMemo, useRef } from 'react'
-import { BookOpen, ChevronUp, CornerDownLeft, Maximize2, Minus } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronDown, ChevronUp, Feather, X } from 'lucide-react'
 import type { ChatMessage } from '@shared/types'
 import { useDialogue, type NarrationLogEntry } from '../dialogue/dialogueStore'
-import { sendParleyToChat } from '../parleyBridge'
 import { useSessions } from '../../../store/sessions'
 import { Markdown } from '../../chat/Markdown'
 import { cn } from '../../../lib/cn'
+
+export const STAGE_DIRECTION_SPEAKER = '__director__'
 
 export interface AgentNarrationStreamProps {
   sessionId?: string | null
@@ -26,25 +27,24 @@ function assistantTextOf(m: ChatMessage): string {
     .trim()
 }
 
+/**
+ * Frameless Top-Screen Storybook / Comic Narration Vignette.
+ * Zero boxes, zero borders, zero input bar — displays live DM prose smoothly over a soft
+ * top-edge vignette, expands smoothly when reading longer passages, and routes player
+ * Stage Direction straight into the Play Dialogue Stage's permanent Director channel.
+ */
 export function AgentNarrationStream({
   sessionId = null,
-  worldId = null,
-  saveId = null,
-  playerSheet = null,
-  playerName = 'Player',
-  placeKey = null,
   className,
   compact = false
 }: AgentNarrationStreamProps) {
   const narrationLog = useDialogue((s) => s.narrationLog)
   const openConversation = useDialogue((s) => s.openConversation)
-  const say = useDialogue((s) => s.say)
-  const addPlayerChat = useDialogue((s) => s.addPlayerChat)
   const sessionMessages = useSessions((s) => (sessionId ? s.messages[sessionId] : undefined))
   const sessionRunning = useSessions((s) => (sessionId ? Boolean(s.running[sessionId]) : false))
 
-  const [hidden, setHidden] = useState(false)
-  const [quickAction, setQuickAction] = useState('')
+  const [expanded, setExpanded] = useState(false)
+  const [dismissedId, setDismissedId] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
 
   const dmEntries = useMemo<NarrationLogEntry[]>(() => {
@@ -64,152 +64,139 @@ export function AgentNarrationStream({
     return narrationLog.filter((e) => e.kind === 'dm' || e.kind === 'check')
   }, [sessionMessages, narrationLog])
 
-  const recentEntries = dmEntries.slice(-6)
-  const latestEntry = recentEntries[recentEntries.length - 1]
+  const recentEntries = dmEntries.slice(-5)
+  const latestEntry = recentEntries[recentEntries.length - 1] ?? null
+
+  // Automatically wake vignette when a brand-new beat streams in
+  useEffect(() => {
+    if (latestEntry && latestEntry.id !== dismissedId) {
+      // Keep visible when new content arrives
+    }
+  }, [latestEntry?.id, dismissedId])
 
   useEffect(() => {
+    if (!expanded) return
     const el = scrollRef.current
     if (el) el.scrollTop = el.scrollHeight
-  }, [latestEntry?.id, latestEntry?.text.length, sessionRunning, hidden])
+  }, [expanded, latestEntry?.id, latestEntry?.text.length])
 
-  const sendQuick = () => {
-    const trimmed = quickAction.trim()
-    if (!trimmed) return
-    if (playerSheet) say(playerSheet, playerName, trimmed)
-    else addPlayerChat(playerName, trimmed, 'pc')
-    sendParleyToChat({
-      npcSheet: null,
-      npcName: 'Narrator',
-      worldId,
-      saveId,
-      playerSheet,
-      playerName,
-      placeKey,
-      said: trimmed
-    })
-    setQuickAction('')
-  }
-
-  // Collapsed bottom-right tab (stays completely out of the way of the map & Action Bar)
-  if (hidden) {
+  // Compact inline fallback (e.g. BattleView if ever used inline)
+  if (compact) {
+    if (!latestEntry && !sessionRunning) return null
     return (
-      <button
-        type="button"
-        onClick={() => setHidden(false)}
-        title="Show narration"
-        className={cn(
-          'pointer-events-auto flex h-8 items-center gap-1.5 border border-line-strong/80 tone-panel-95 px-3 font-ui text-[10.5px] font-semibold text-accent hover:border-accent transition-colors shadow-xl backdrop-blur-[calc(var(--panel-blur)*1.5)] cursor-pointer select-none',
-          className
-        )}
-      >
-        <BookOpen className={cn('h-3.5 w-3.5', sessionRunning && 'animate-pulse')} />
-        <span>Narration</span>
-        {dmEntries.length > 0 && <span className="text-faint">({dmEntries.length})</span>}
-        <ChevronUp className="h-3 w-3 text-dim" />
-      </button>
+      <div className={cn('pointer-events-auto w-full px-4 py-2 font-body text-[13px] leading-relaxed text-ink', className)}>
+        {latestEntry ? <Markdown text={latestEntry.text} /> : <span className="italic text-dim animate-pulse">Unfolding…</span>}
+      </div>
     )
   }
 
+  // Nothing narrated yet -> stay completely out of the way (zero dead placeholder boxes!)
+  if (!latestEntry && !sessionRunning) return null
+
+  // Dismissed -> whisper-quiet top-center reopen tab
+  if (latestEntry && dismissedId === latestEntry.id && !sessionRunning) {
+    return (
+      <div className={cn('pointer-events-none absolute inset-x-0 top-2 z-20 flex justify-center', className)}>
+        <button
+          type="button"
+          onClick={() => setDismissedId(null)}
+          title="Reveal latest narration"
+          className="pointer-events-auto inline-flex items-center gap-1.5 bg-bg/55 px-3 py-1 font-display text-[11px] italic text-dim backdrop-blur-sm transition-colors hover:text-accent cursor-pointer"
+        >
+          <Feather className="h-3 w-3 text-accent/80" />
+          <span>Show Narration</span>
+        </button>
+      </div>
+    )
+  }
+
+  const isLong = Boolean(latestEntry && latestEntry.text.length > 220)
+
   return (
     <div
+      data-canvas-ui
       className={cn(
-        'pointer-events-auto flex flex-col border border-line-strong/80 tone-panel-95 font-ui shadow-[0_14px_34px_color-mix(in_srgb,var(--color-shade)_85%,transparent)] backdrop-blur-[calc(var(--panel-blur)*1.5)]',
-        compact ? 'w-full max-h-56' : 'w-[min(340px,calc(100vw-48px))] max-h-[360px]',
+        'pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center px-6 pt-3 pb-10 transition-all duration-300 ease-out',
         className
       )}
+      style={{
+        background: expanded
+          ? 'linear-gradient(to bottom, color-mix(in srgb, var(--color-bg) 94%, transparent) 0%, color-mix(in srgb, var(--color-bg) 82%, transparent) 78%, transparent 100%)'
+          : 'linear-gradient(to bottom, color-mix(in srgb, var(--color-bg) 86%, transparent) 0%, color-mix(in srgb, var(--color-bg) 52%, transparent) 66%, transparent 100%)'
+      }}
     >
-      {/* CLEAN DIEGETIC HEADER */}
-      <div className="flex h-7 shrink-0 items-center justify-between border-b border-line/40 tone-surface-70 px-3 text-[10px] select-none">
-        <div className="flex items-center gap-1.5 truncate">
-          <BookOpen className={cn('h-3 w-3 text-accent', sessionRunning && 'animate-pulse')} />
-          <span className="font-label text-[10px] font-bold caps-8 text-accent">
-            {sessionRunning ? 'Narrating…' : 'Narration'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => openConversation()}
-            title="Expand inside Play View"
-            className="flex items-center gap-1 border border-line/50 tone-well-60 px-1.5 py-0.5 text-[9px] text-tint-cyan hover:border-tint-cyan transition-colors cursor-pointer"
-          >
-            <Maximize2 className="h-2.5 w-2.5" />
-            <span>Expand</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setHidden(true)}
-            title="Hide narration"
-            className="flex h-5 w-5 items-center justify-center border border-line/50 tone-well-60 text-faint hover:border-line hover:text-ink transition-colors cursor-pointer"
-          >
-            <Minus className="h-3 w-3" />
-          </button>
-        </div>
-      </div>
-
-      {/* READABLE MULTI-PARAGRAPH PROSE */}
-      <div
-        ref={scrollRef}
-        className="flex min-h-[72px] flex-1 flex-col gap-3 overflow-y-auto px-3.5 py-2.5 font-body text-[12.5px] leading-[1.6] text-ink select-text"
-      >
-        {recentEntries.length === 0 ? (
-          <div className={cn('text-[12px] text-faint', sessionRunning && 'animate-pulse')}>
-            {sessionRunning ? 'Setting the scene…' : 'Narration appears here as the scene unfolds.'}
-          </div>
-        ) : (
-          recentEntries.map((entry, idx) => {
-            const isLatest = idx === recentEntries.length - 1
-            return (
+      <div className="group pointer-events-auto flex w-full max-w-[68ch] flex-col items-center">
+        {/* FRAMELESS STORYBOOK PROSE — SMOOTHLY EXPANDS ON DEMAND */}
+        <div
+          ref={scrollRef}
+          onClick={() => isLong && setExpanded((v) => !v)}
+          className={cn(
+            'w-full overflow-y-auto text-center font-body text-[14.5px] leading-[1.7] text-ink drop-shadow-[0_2px_10px_color-mix(in_srgb,var(--color-shade)_98%,transparent)] transition-all duration-300 ease-out select-text',
+            expanded ? 'max-h-[46vh] text-left space-y-3 pr-1' : 'max-h-[5.4em] overflow-hidden',
+            isLong && !expanded && 'cursor-pointer'
+          )}
+        >
+          {expanded ? (
+            recentEntries.map((entry, idx) => (
               <div
                 key={entry.id}
-                className={cn(
-                  isLatest
-                    ? 'border-l-2 border-accent/70 pl-2.5 text-ink'
-                    : 'text-dim/90 text-[12px]'
-                )}
+                className={cn(idx === recentEntries.length - 1 ? 'text-ink' : 'text-dim/80 text-[13.5px]')}
               >
-                <Markdown
-                  text={entry.text}
-                  className={cn(
-                    'font-body leading-[1.6] antialiased',
-                    isLatest ? 'text-[12.5px] text-ink' : 'text-[12px] text-dim'
-                  )}
-                />
+                <Markdown text={entry.text} className="font-body leading-[1.7]" />
               </div>
-            )
-          })
-        )}
-      </div>
+            ))
+          ) : latestEntry ? (
+            <Markdown
+              text={latestEntry.text}
+              className="line-clamp-3 font-body text-[14.5px] leading-[1.68] text-ink"
+            />
+          ) : (
+            <span className="italic text-dim animate-pulse">The scene unfolds…</span>
+          )}
+        </div>
 
-      {/* SLIM DIEGETIC WORLD ACTION INPUT */}
-      {!compact && (
-        <div className="flex shrink-0 items-center gap-1.5 border-t border-line/40 tone-well-90 px-2.5 py-1.5">
-          <input
-            type="text"
-            value={quickAction}
-            onChange={(e) => setQuickAction(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                sendQuick()
-              }
-            }}
-            placeholder="Act or narrate in world…"
-            className="h-6 flex-1 bg-transparent font-body text-[12px] text-ink placeholder:text-faint outline-none"
-          />
+        {/* WHISPER-QUIET CONTROLS ON HOVER OR WHEN EXPANDED */}
+        <div
+          className={cn(
+            'mt-1.5 flex items-center gap-3 text-[10.5px] text-dim transition-opacity duration-200 select-none',
+            expanded || isLong ? 'opacity-85 hover:opacity-100' : 'opacity-0 group-hover:opacity-100'
+          )}
+        >
+          {(isLong || recentEntries.length > 1) && (
+            <button
+              type="button"
+              onClick={() => setExpanded((v) => !v)}
+              className="inline-flex items-center gap-1 font-display italic text-dim hover:text-accent transition-colors cursor-pointer"
+            >
+              {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+              <span>{expanded ? 'Tuck Away' : 'Read Full'}</span>
+            </button>
+          )}
+
           <button
             type="button"
-            onClick={sendQuick}
-            disabled={!quickAction.trim()}
-            title="Send action"
-            className="flex h-6 items-center justify-center border border-accent/50 bg-accent/10 px-1.5 text-accent hover:bg-accent/20 disabled:opacity-40 transition-colors cursor-pointer"
+            onClick={() => openConversation(STAGE_DIRECTION_SPEAKER, 'Stage Direction')}
+            className="inline-flex items-center gap-1 font-display italic text-accent/90 hover:text-accent transition-colors cursor-pointer"
           >
-            <CornerDownLeft className="h-3 w-3" />
+            <Feather className="h-3 w-3" />
+            <span>Stage Direction</span>
           </button>
+
+          {latestEntry && (
+            <button
+              type="button"
+              onClick={() => {
+                setExpanded(false)
+                setDismissedId(latestEntry.id)
+              }}
+              title="Fade narration away until next beat"
+              className="inline-flex items-center text-faint hover:text-ink transition-colors cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
         </div>
-      )}
+      </div>
     </div>
   )
 }

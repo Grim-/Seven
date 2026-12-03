@@ -12,8 +12,11 @@ import { noteFailure } from '../util/report'
 import { saves } from './saves'
 import { worldEvents } from './events'
 import { wakeMapSpawners } from './spawners'
+import { sweepDeadNpcs } from './mortality'
+import { resolveActorZoneStack, tickZoneAuras } from './zoneTick'
 import { assertOutOfCombat } from './battleGate'
 import { WorldError, worlds } from './store'
+import { npcs } from './npcs'
 
 export interface RestOptions {
   kind: 'short' | 'long'
@@ -85,11 +88,26 @@ export function advanceWorldTime(
   const saved = saves.writeClock(id, save.clockId || def.id, { time: from + seconds })
   syncAlmanacs(saved)
   try {
-    worldEvents.checkTriggers(saved.world)
+    tickZoneAuras(saved, sheets, from, from + seconds)
+  } catch (err) {
+    noteFailure(err, 'worlds', 'Could not evaluate zone auras after advancing time')
+  }
+  let latest = saved
+  try {
+    const swept = sweepDeadNpcs(saved, { catalog: catalogFrom(gameDefs.catalog()) })
+    if (swept.changed) {
+      latest = saves.write(swept.save)
+      if (swept.removed.length > 0) npcs.emit('changed', latest.world)
+    }
+  } catch (err) {
+    noteFailure(err, 'worlds', 'Could not sweep decayed corpses after advancing time')
+  }
+  try {
+    worldEvents.checkTriggers(latest.world)
   } catch (err) {
     noteFailure(err, 'worlds', 'Could not evaluate world event triggers after advancing time')
   }
-  return saved
+  return latest
 }
 
 const rollDie = (sides: number): number => 1 + Math.floor(Math.random() * sides)
@@ -193,9 +211,17 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   const sheets = resolvePartySheets(initial, opts.sheets)
   const timeDef = clockOf(initial)
 
+  const loc = resolveRestLocation(initial, sheets, opts)
+  const leaderSheet = sheets[0] ?? initial.party?.[0] ?? Object.keys(initial.characters)[0] ?? ''
+  const zoneStack = leaderSheet
+    ? resolveActorZoneStack(initial, leaderSheet, loc ? { map: loc.map, at: loc.at, placeKey: loc.placeKey } : undefined)
+    : null
+  const effectiveSafe = opts.safe === true || (opts.safe === undefined && Boolean(zoneStack?.safety?.safeForRest))
+  const effectiveSetRespawn = opts.setRespawn ?? Boolean(zoneStack?.safety?.setsRespawn)
+
   if (opts.kind === 'long') {
     const wait = longRestIn(initial)
-    if (wait > 0 && opts.safe !== true) {
+    if (wait > 0 && !effectiveSafe) {
       throw new WorldError(`A long rest is possible again in ${Math.ceil(wait / 3600)} h.`)
     }
   }
@@ -203,11 +229,15 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   const costGold = Math.max(0, Math.round(opts.costGold ?? 0))
   if (costGold > 0) spendPartyGold(initial, sheets, costGold)
 
-  const loc = resolveRestLocation(initial, sheets, opts)
-
   // Unsafe camp rest rolls an ambush check before completing rest
-  if (opts.safe !== true) {
-    const baseChance = opts.ambushChance ?? (opts.kind === 'long' ? 0.35 : 0.15)
+  if (!effectiveSafe) {
+    const zoneCampPct =
+      zoneStack?.encounters?.chanceOnCamp ??
+      zoneStack?.safety?.ambushChancePct ??
+      null
+    const baseChance =
+      opts.ambushChance ??
+      (zoneCampPct !== null ? zoneCampPct / 100 : (opts.kind === 'long' ? 0.35 : 0.15))
     const modifier = Math.max(0, opts.ambushModifier ?? 1)
     const effectiveChance = Math.max(0, Math.min(1, baseChance * modifier))
     if (effectiveChance > 0 && Math.random() < effectiveChance) {
@@ -216,7 +246,11 @@ export function performRest(id: string, opts: RestOptions): RestResult {
         Math.round((opts.kind === 'long' ? timeDef.longRestSeconds : timeDef.shortRestSeconds) * 0.4)
       )
       advanceWorldTime(id, partialSeconds, 'camp_ambush', sheets)
-      const ambushEv = findCampAmbushEvent(initial.world, loc?.map, loc?.placeKey)
+      const explicitAmbushId = zoneStack?.encounters?.ambushEventId || ''
+      const explicitAmbush = explicitAmbushId
+        ? worldEvents.list(initial.world).find((e) => e.id === explicitAmbushId && e.status !== 'resolved') ?? null
+        : null
+      const ambushEv = explicitAmbush ?? findCampAmbushEvent(initial.world, loc?.map, loc?.placeKey)
       if (ambushEv) {
         if (ambushEv.status === 'dormant') worldEvents.setStatus(ambushEv.id, 'active', initial.world)
         return {
@@ -261,7 +295,10 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   }
 
   // Long rest
-  const wellRestedBuff = opts.wellRestedBuff !== undefined ? opts.wellRestedBuff : (opts.safe ? 'well_rested' : '')
+  const wellRestedBuff =
+    opts.wellRestedBuff !== undefined
+      ? opts.wellRestedBuff
+      : (zoneStack?.safety?.wellRestedBuff || (effectiveSafe ? 'well_rested' : ''))
   const wellRestedApplied = reviveAndBuffOnRest(initial, sheets, 'long', wellRestedBuff)
   advanceWorldTime(id, timeDef.longRestSeconds, 'long_rest', sheets)
   signalCharacters(sheets, 'OnLongRest')
@@ -272,7 +309,7 @@ export function performRest(id: string, opts: RestOptions): RestResult {
 
   let respawnSet = false
   const respawn: SaveRespawnPoint | null =
-    opts.setRespawn && loc
+    effectiveSetRespawn && loc
       ? {
           map: loc.map,
           at: loc.at,

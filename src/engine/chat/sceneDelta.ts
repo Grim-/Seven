@@ -2,7 +2,8 @@ import { formatAlmanacClock, type SessionSceneBinding } from '@shared/almanac'
 import { Stats, recordHealth } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
 import { localPlaceMermaid, placePath, placesIn } from '@shared/maps'
-import { PLACE_TYPE_KEY } from '@shared/world'
+import { resolveZoneStack, summarizeZoneConditions } from '@shared/game/zones'
+import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
 import { actorLink } from '@shared/worldNpcs'
 import { formatRelationshipsMarkdown } from '@shared/relationships'
 import { worldEventRumours } from '@shared/game/worldEvents'
@@ -83,6 +84,8 @@ export function buildGameplaySceneDelta(
   const save = (scene.saveId ? saves.read(scene.saveId) : null) ?? saves.current(worldId)
   const playerSheet = scene.playerSheet ?? worlds.meta(worldId).player ?? null
   const places = worlds.entities(worldId, PLACE_TYPE_KEY, false)
+  const regions = worlds.entities(worldId, REGION_TYPE_KEY, false)
+  const uses = worlds.mapUses(worldId)
   const presenceMap = whoIsHere(worldId)
 
   let currentKey = scene.placeKey ?? ''
@@ -98,6 +101,28 @@ export function buildGameplaySceneDelta(
     currentKey = placesIn(scene.where, worldId, places)[0] ?? ''
   }
 
+  // Resolve full Voronoi Region -> Place ECS ZoneStack from live map coordinates
+  let activeUse = scene.mapId ? (uses.find((u) => u.map === scene.mapId) ?? null) : null
+  let playerPoint = playerSheet && activeUse ? (save?.stand[activeUse.map]?.[playerSheet]?.at ?? activeUse.stand[playerSheet]?.at ?? null) : null
+  if (!playerPoint && playerSheet) {
+    for (const u of uses) {
+      const pt = save?.stand[u.map]?.[playerSheet]?.at ?? u.stand[playerSheet]?.at ?? null
+      if (pt) {
+        activeUse = u
+        playerPoint = pt
+        break
+      }
+    }
+  }
+  const zoneStack = resolveZoneStack({
+    point: playerPoint,
+    use: activeUse,
+    regions,
+    places,
+    ...(currentKey ? { placeKey: currentKey } : {})
+  })
+  const zoneConditions = summarizeZoneConditions(zoneStack)
+
   const visitors = currentKey ? (presenceMap[currentKey] ?? []) : []
   const presentIds = visitors.map((v) => v.sheet).sort().join(',')
   const inBattle = Boolean(save?.battle && save.battle.status === 'active')
@@ -106,11 +131,17 @@ export function buildGameplaySceneDelta(
   const ancestorPlaces = currentKey && places[currentKey] ? placePath(places, currentKey) : []
   const rumours = worldEventRumours(worldEvents.list(worldId), { mapId: scene.mapId ?? null, placeKeys: ancestorPlaces })
   const rumourSig = rumours.map((r) => `${r.eventId}:${r.text.slice(0, 24)}`).join('|')
-  const sig = `${currentKey}|${presentIds}|${inBattle ? 1 : 0}|${clockHour}|${npcId ?? ''}|${rumourSig}`
+  const zoneSig = `${zoneStack.regionKey ?? ''}:${zoneConditions.join(';')}`
+  const sig = `${currentKey}|${zoneSig}|${presentIds}|${inBattle ? 1 : 0}|${clockHour}|${npcId ?? ''}|${rumourSig}`
 
   if (prevSig !== null && sig === prevSig) return { sig, block: '' }
 
   const lines: string[] = ['[SCENE UPDATE]']
+  if (zoneStack.regionKey && zoneStack.regionName) {
+    lines.push(
+      `- Region: ${zoneStack.regionName} (@world:${worldId}/region/${zoneStack.regionKey})${zoneStack.regionSummary ? ` — ${zoneStack.regionSummary}` : ''}`
+    )
+  }
   if (currentKey && places[currentKey]) {
     const place = places[currentKey]
     const breadcrumb = ancestorPlaces
@@ -123,6 +154,9 @@ export function buildGameplaySceneDelta(
     if (now) lines.push(`- Now: ${now}`)
     const exits = localPlaceMermaid(places, currentKey)
     if (exits) lines.push(`- Immediate exits:\n\`\`\`mermaid\n${exits}\n\`\`\``)
+  }
+  if (zoneConditions.length) {
+    lines.push(`- Zone conditions: ${zoneConditions.join(' | ')}`)
   }
   if (save?.clock?.time !== undefined) {
     lines.push(`- Clock: ${formatAlmanacClock(save.clock.time)}`)

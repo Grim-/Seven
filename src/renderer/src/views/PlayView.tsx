@@ -16,6 +16,7 @@ import { useKindEntries } from '../views/data/useKindEntries'
 import { cleanDnd } from '@shared/dnd'
 import { GameplayGmControl } from '../components/play/hud/GameplayGmControl'
 import { GameplaySettingsModal } from '../components/play/settings/GameplaySettingsModal'
+import { EventsBadge } from '../components/worldEvents/EventsBadge'
 import { toast } from '../store/toasts'
 import { failed } from '../lib/notify'
 
@@ -195,8 +196,9 @@ export function PlayView() {
           </button>
         </div>
 
-        {/* RIGHT: AUTO-BOUND PLAY DM & GAMEPLAY SETTINGS */}
+        {/* RIGHT: EVENTS, AUTO-BOUND PLAY DM & GAMEPLAY SETTINGS */}
         <div className="flex shrink-0 items-center gap-1.5">
+          {activeWorldId && confirmedSaveId && <EventsBadge worldId={activeWorldId} />}
           {activeWorldId && (
             <GameplayGmControl
               worldId={activeWorldId}

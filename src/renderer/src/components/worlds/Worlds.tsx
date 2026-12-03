@@ -32,6 +32,7 @@ import { CopyLinkButton } from '../data/CopyLinkButton'
 import { WorldBoard } from './Board'
 import { SchemaEditor } from './SchemaEditor'
 import { WorldOpening } from './WorldOpening'
+import { StoryboardGraphEditor } from './StoryboardGraphEditor'
 import { WorldPartyScreen } from './WorldPartyScreen'
 import { WorldAlmanacTab } from './WorldAlmanacTab'
 import { WorldCastStage } from './cast/WorldCastStage'
@@ -62,7 +63,7 @@ import { entryMenuAt } from '../../views/data/entryMenu'
 
 type WorldMode = 'player' | 'editor'
 type PlayerTabId = 'atlas' | 'party' | 'cast' | 'events' | 'almanac' | 'factions' | 'board' | 'lore'
-type EditorTabId = 'atlas' | 'opening' | 'cast' | 'events' | 'factions' | 'lore' | 'board' | 'rules' | 'schema'
+type EditorTabId = 'atlas' | 'opening' | 'storyboards' | 'cast' | 'events' | 'factions' | 'lore' | 'board' | 'rules' | 'schema'
 type RulesSubTabId = 'flags' | 'actions' | 'triggers'
 type SchemaSubTabId = 'schema' | 'records'
 
@@ -482,6 +483,11 @@ function WorldWorkspace({
       value: 'opening',
       label: 'Opening',
       render: () => <WorldOpening key={world.id} world={world} />
+    },
+    {
+      value: 'storyboards',
+      label: 'Storyboards',
+      render: () => <StoryboardGraphEditor key={world.id} worldId={world.id} />
     },
     {
       value: 'cast',

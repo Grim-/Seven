@@ -1,6 +1,7 @@
 import { worldId, PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldBinding } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import { placeBreadcrumbNames, placePath, placesIn, type Standing } from '@shared/maps'
+import { resolveRegionAt } from '@shared/game/zones'
 import { smallestAt } from '@shared/shapes'
 import { GameClock } from '@shared/game/core/clock'
 import type { GameSave } from '@shared/game/save'
@@ -56,7 +57,7 @@ function resolveSpatialLocation(
     if (placeKey) {
       return { map: use.map, place: placeKey, placeName: placeName(places, placeKey) }
     }
-    const regionKey = smallestAt(use.regionShapes ?? {}, st.at)
+    const regionKey = resolveRegionAt(st.at, use, regions, places, null)
     if (regionKey) {
       return { map: use.map, place: null, placeName: placeName(regions, regionKey) }
     }

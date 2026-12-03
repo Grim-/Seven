@@ -1,22 +1,25 @@
 import { useEffect, useState } from 'react'
-import { Users } from 'lucide-react'
+import { Crosshair, DoorOpen, Flame, Layers, MessageCircle, Navigation, Users } from 'lucide-react'
 import { Classes, Progression, recordHealth, recordStat } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
+import { showName } from '@shared/ids'
 import type { MapToken } from '../../maps/TokenLayer'
 import { buffChips } from '../battle/buffChips'
 import { useDialogue } from '../dialogue/dialogueStore'
+import { useGameplaySettings } from '../settings/gameplaySettingsStore'
 import { useGameState } from '../state/gameStateStore'
+import { usePlayMode } from '../state/playModeStore'
 import { findGameplaySession } from '../gameplaySession'
 import { useSessions } from '../../../store/sessions'
 import { isTypingTarget } from '../../../store/keybinds'
-import { HudButton } from '../../../game/ui'
+import { cn } from '../../../lib/cn'
 import {
   AgentNarrationStream,
-  CanvasActionBar,
   MovablePartyHud,
   MovableTargetHud,
   PartyHub,
+  PlayCardHand,
   PlayerChatOverlay,
   SpeechBubbleOverlay,
   type PartyPlateEntry,
@@ -101,19 +104,44 @@ function engage(target: MapToken, hud: PlayHud): void {
 
 function ExploreScreen({ hud }: { hud: PlayHud }) {
   const [partyOpen, setPartyOpen] = useState(false)
+  const partyTravelMode = useGameplaySettings((s) => s.settings.partyTravelMode)
+  const cameraFollow = useGameplaySettings((s) => s.settings.cameraFollow)
+  const updateSettings = useGameplaySettings((s) => s.update)
+  const enterShop = usePlayMode((s) => s.enterShop)
+  const openRestModal = usePlayMode((s) => s.openRestModal)
+  const openLootModal = usePlayMode((s) => s.openLootModal)
   const sessions = useSessions((s) => s.list)
   const gameplaySession = findGameplaySession(sessions, hud.world, hud.saveId)
   const narrationSessionId = gameplaySession?.id ?? null
+  const sessionRunning = useSessions((s) => (narrationSessionId ? Boolean(s.running[narrationSessionId]) : false))
   const conversationOpen = useDialogue((s) => s.conversationOpen || Boolean(s.activeNode))
+  const openConversation = useDialogue((s) => s.openConversation)
   const target = hud.target && hud.target.visitor.sheet !== hud.player ? hud.target : null
   const playerToken = hud.player ? (hud.tokens.find((t) => t.visitor.sheet === hud.player) ?? null) : null
+  const playerEntity = playerToken?.visitor.game && hud.catalog ? GameEntity.fromRecord(playerToken.visitor.game, hud.catalog) : null
   const playerName = playerToken?.visitor.name ?? hud.player ?? 'Player'
   const playerImage = playerToken?.visitor.image ?? null
   const sheet = hud.screenSheet ?? hud.player
   const party = partyEntriesOf(hud)
   const targetUnit = target ? targetOf(target, hud) : null
+  const partySet = new Set(hud.partyIds)
+  const targetIsParty = Boolean(target?.visitor.sheet && partySet.has(target.visitor.sheet))
+  const targetIsCreature = Boolean(
+    target &&
+      (target.visitor.source === 'creature' ||
+        target.visitor.sheet.startsWith('spawner:') ||
+        target.visitor.token.startsWith('creature:'))
+  )
 
-  // Hotkey `G` toggles Party Hub when not typing
+  const focusSheet = (targetSheetId: string | null) => {
+    const tok = targetSheetId
+      ? (hud.tokens.find((t) => t.visitor.sheet === targetSheetId || t.visitor.token === targetSheetId) ?? playerToken)
+      : playerToken
+    if (tok) hud.nav?.centerOn?.(tok.at)
+    else hud.nav?.resetCamera?.()
+  }
+
+  // Hotkeys: `G` toggles Party Hub, `Home` or `Space` smoothly focuses camera on active character
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
@@ -121,53 +149,149 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
       if (e.code === 'KeyG') {
         e.preventDefault()
         setPartyOpen((prev) => !prev)
+      } else if ((e.code === 'Home' || e.code === 'Space') && !conversationOpen) {
+        e.preventDefault()
+        focusSheet(hud.screenSheet ?? hud.player)
       }
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  })
 
   return (
     <>
       <SpeechBubbleOverlay tokens={hud.tokens} camera={hud.camera} />
 
-      {/* INDEPENDENT MOVABLE & LOCKABLE PARTY & TARGET PLATES */}
-      <MovablePartyHud
-        party={party}
-        catalog={hud.catalog}
-        onSelect={(s) => hud.setScreenSheet(s)}
-        onInspect={(s) => {
-          hud.setScreenSheet(s)
-          hud.setScreen('character')
-        }}
-      />
-
-      <MovableTargetHud
-        target={targetUnit}
-        game={target?.visitor.game}
-        catalog={hud.catalog}
-        onClear={() => {
-          hud.setWho(null)
-          useDialogue.getState().closeDialogue()
-        }}
-        onTalk={target?.visitor.sheet ? () => exploreScene.talk(target) : undefined}
-        onApproach={target ? () => hud.nav?.smartApproach(target.at, () => undefined) : undefined}
-        onInspect={
-          target?.visitor.sheet
-            ? () => {
-                hud.setScreenSheet(target.visitor.sheet)
-                hud.setScreen('character')
-              }
-            : undefined
-        }
-        onEngage={target ? () => exploreScene.act(target, hud) : undefined}
-      />
-
-      {/* OUT-OF-THE-WAY BOTTOM-LEFT CORNER CHARACTER / INVENTORY / SPELLBOOK / PARTY DOCK */}
+      {/* BG3-STYLE ILLUSTRATED PARTY PORTRAIT CARDS (UPPER-LEFT EDGE, ZERO BLACK BOXES) */}
       {!conversationOpen && (
-        <div className="pointer-events-auto absolute bottom-12 left-3 z-25 flex items-center gap-1">
+        <MovablePartyHud
+          party={party}
+          catalog={hud.catalog}
+          onSelect={(s) => hud.setScreenSheet(s)}
+          onFocus={(s) => focusSheet(s)}
+          onInspect={(s) => {
+            hud.setScreenSheet(s)
+            hud.setScreen('character')
+          }}
+        />
+      )}
+
+      {/* ILLUSTRATED TARGET CARD WITH DIRECT STORY ACTIONS (BOTTOM-RIGHT ABOVE NARRATION) */}
+      {!conversationOpen && (
+        <MovableTargetHud
+          worldId={hud.world}
+          target={targetUnit}
+          game={target?.visitor.game}
+          catalog={hud.catalog}
+          isPartyMember={targetIsParty}
+          isCreature={targetIsCreature}
+          onClear={() => {
+            hud.setWho(null)
+            useDialogue.getState().closeDialogue()
+          }}
+          onTalk={target?.visitor.sheet ? () => exploreScene.talk(target) : undefined}
+          onTrade={
+            target?.visitor.sheet
+              ? (npc) => {
+                  const m = npc.roles?.merchant
+                  enterShop({
+                    shopKey: `npc:${npc.id}`,
+                    merchantSheet: target.visitor.sheet,
+                    title: m?.shopTitle || `${showName(target.visitor.name)}'s Wares`,
+                    tableId: m?.tableId || npc.lootTableId || '',
+                    staticStock: m?.staticStock,
+                    buyRate: m?.buyRate ?? 1,
+                    sellRate: m?.sellRate ?? 0.5,
+                    intro: m?.intro,
+                    backdropImage: m?.backdropImage ?? null,
+                    returnTo: 'explore'
+                  })
+                }
+              : undefined
+          }
+          onInn={
+            target?.visitor.sheet
+              ? (npc) => {
+                  const inn = npc.roles?.innkeeper
+                  openRestModal({
+                    label: inn?.innName || `${showName(target.visitor.name)} · Lodging`,
+                    allowShort: true,
+                    allowLong: true,
+                    costGold: inn?.costGold ?? 5,
+                    setsRespawn: inn?.setsRespawn ?? true,
+                    wellRestedBuff: inn?.wellRestedBuff ?? '',
+                    safe: true,
+                    map: hud.mapId,
+                    placeKey: hud.placeKey
+                  })
+                }
+              : undefined
+          }
+          onApproach={target ? () => hud.nav?.smartApproach(target.at, () => undefined) : undefined}
+          onInspect={
+            target?.visitor.sheet
+              ? () => {
+                  hud.setScreenSheet(target.visitor.sheet)
+                  hud.setScreen('character')
+                }
+              : undefined
+          }
+          onLoot={
+            target?.visitor.sheet
+              ? () =>
+                  openLootModal({
+                    sourceKind: 'npc',
+                    npcSheet: target.visitor.sheet,
+                    title: `Fallen · ${showName(target.visitor.name)}`
+                  })
+              : undefined
+          }
+          onEngage={target ? () => exploreScene.act(target, hud) : undefined}
+        />
+      )}
+
+      {/* SCULPTED GAME-NATIVE BOTTOM-LEFT EMBLEMS (ZERO FIGMA PILL TOOLBARS!) */}
+      {!conversationOpen && (
+        <div
+          data-canvas-ui
+          className="pointer-events-auto absolute bottom-3 left-3 z-30 flex items-center gap-1.5 select-none"
+        >
+          {/* Direct Enter Place crest whenever standing at / inside a Place */}
+          {!hud.embedded && hud.placeKey && hud.placeName && hud.onEnterPlace && (
+            <button
+              type="button"
+              onClick={() => hud.onEnterPlace?.(hud.placeKey!)}
+              title={`Enter ${hud.placeName}`}
+              className="shell-slate flex h-9 items-center gap-1.5 border-l-2 border-l-ok/85 px-3 font-display text-[12px] font-bold text-ink shadow-lg transition-all duration-150 hover:-translate-y-0.5 hover:text-accent cursor-pointer"
+            >
+              <DoorOpen className="h-3.5 w-3.5 text-ok" />
+              <span className="max-w-[140px] truncate">{hud.placeName}</span>
+            </button>
+          )}
+
+          {/* Direct Talk crest */}
+          {!hud.embedded && (
+            <button
+              type="button"
+              onClick={() => openConversation(target?.visitor.sheet ?? null, target?.visitor.name ?? null)}
+              title={target ? `Speak with ${showName(target.visitor.name)}` : 'Open scene dialogue'}
+              className={cn(
+                'shell-slate flex h-9 items-center gap-1.5 px-3 font-display text-[12px] font-bold shadow-lg transition-all duration-150 cursor-pointer',
+                sessionRunning
+                  ? 'border-l-2 border-l-accent text-accent -translate-y-0.5'
+                  : 'border-l-2 border-l-accent/70 text-ink hover:-translate-y-0.5 hover:text-accent'
+              )}
+            >
+              <MessageCircle className={cn('h-3.5 w-3.5 text-accent', sessionRunning && 'animate-pulse')} />
+              <span className="max-w-[100px] truncate">
+                {target ? showName(target.visitor.name) : 'Speak'}
+              </span>
+            </button>
+          )}
+
+          {/* Carved Play Window Emblems (Character, Equipment, Inventory, Classes, Spellbook) */}
           {hud.catalog && hud.tokens.some((t) => t.visitor.game) ? (
-            <GameMenu open={hud.screen} onOpen={hud.setScreen} />
+            <GameMenu open={hud.screen} onOpen={hud.setScreen} entity={playerEntity} catalog={hud.catalog} />
           ) : sheet ? (
             <button
               type="button"
@@ -176,20 +300,108 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
                 hud.setScreen('character')
               }}
               title="Character Sheet [C]"
-              className="flex h-8 items-center gap-1.5 border border-line/60 tone-panel-95 px-2.5 font-ui text-[10.5px] font-bold text-ink shadow-panel hover:border-accent hover:text-accent cursor-pointer"
+              className="shell-slate flex h-9 items-center px-3 font-display text-[12px] font-semibold text-ink hover:-translate-y-0.5 hover:text-accent cursor-pointer"
             >
-              <span className="font-data text-[9px] text-accent">C</span>
-              <span>Sheet</span>
+              Sheet
             </button>
           ) : null}
 
-          <HudButton
-            icon={<Users className="h-3.5 w-3.5" />}
-            label={`Party (${party.length})`}
-            keyHint="G"
-            active={partyOpen}
+          {/* Party Hub emblem */}
+          <button
+            type="button"
             onClick={() => setPartyOpen((v) => !v)}
-          />
+            title="Party & Companions [G]"
+            className={cn(
+              'shell-slate relative flex h-9 w-9 items-center justify-center p-0 shadow-lg transition-all duration-150 cursor-pointer',
+              partyOpen
+                ? 'border-l-2 border-l-tint-cyan text-tint-cyan -translate-y-0.5'
+                : 'text-dim hover:-translate-y-0.5 hover:text-ink'
+            )}
+          >
+            <Users className="h-4 w-4" />
+            <span className="pointer-events-none absolute -bottom-0.5 right-0.5 font-data text-[8.5px] font-extrabold text-tint-cyan">
+              {party.length}
+            </span>
+          </button>
+
+          {/* Pitch Camp / Rest emblem (lets the party rest anywhere in the world!) */}
+          <button
+            type="button"
+            onClick={() =>
+              openRestModal({
+                label: hud.placeName
+                  ? `Camp · ${hud.placeName}`
+                  : hud.regionName
+                    ? `Camp · ${hud.regionName}`
+                    : 'Make Camp',
+                allowShort: true,
+                allowLong: true,
+                costGold: 0,
+                setsRespawn: hud.zoneSetsRespawn ?? true,
+                wellRestedBuff: hud.zoneWellRestedBuff ?? '',
+                safe: Boolean(hud.zoneSafe),
+                map: hud.mapId,
+                placeKey: hud.placeKey,
+                at: playerToken?.at
+              })
+            }
+            title="Make Camp / Rest"
+            className="shell-slate flex h-9 w-9 items-center justify-center p-0 text-accent/85 shadow-lg transition-all duration-150 hover:-translate-y-0.5 hover:text-accent cursor-pointer"
+          >
+            <Flame className="h-4 w-4" />
+          </button>
+
+          {party.length > 1 && (
+            <button
+              type="button"
+              onClick={() => updateSettings({ partyTravelMode: partyTravelMode === 'crest' ? 'group' : 'crest' })}
+              title={
+                partyTravelMode === 'crest'
+                  ? 'Party Travel: Single Crest (click to walk as following group)'
+                  : 'Party Travel: Following Group (click to fold into single crest)'
+              }
+              className={cn(
+                'shell-slate flex h-9 w-9 items-center justify-center p-0 shadow-lg transition-all duration-150 cursor-pointer',
+                partyTravelMode === 'group'
+                  ? 'border-l-2 border-l-tint-cyan text-tint-cyan -translate-y-0.5'
+                  : 'text-dim hover:-translate-y-0.5 hover:text-ink'
+              )}
+            >
+              <Layers className="h-4 w-4" />
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* TOP-RIGHT MAP CAMERA CONTROLS (TUCKED CLEANLY BELOW CELESTIAL CLOCK) */}
+      {!conversationOpen && (
+        <div
+          data-canvas-ui
+          className={cn(
+            'pointer-events-auto absolute top-14 z-20 flex items-center gap-1.5 transition-all duration-300 ease-out select-none',
+            hud.placeKey ? 'right-[360px]' : 'right-3'
+          )}
+        >
+          <button
+            type="button"
+            onClick={() => focusSheet(hud.screenSheet ?? hud.player)}
+            title="Focus camera on character [Space / Home]"
+            className="shell-slate flex h-7 w-7 items-center justify-center p-0 text-dim shadow-md hover:text-ink cursor-pointer"
+          >
+            <Crosshair className="h-3.5 w-3.5" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => updateSettings({ cameraFollow: !cameraFollow })}
+            title={cameraFollow ? 'Camera Follow: ON (click for free camera)' : 'Camera Follow: OFF (free camera — click to follow)'}
+            className={cn(
+              'shell-slate flex h-7 w-7 items-center justify-center p-0 shadow-md cursor-pointer',
+              cameraFollow ? 'border-l-2 border-l-accent text-accent' : 'text-faint hover:text-ink'
+            )}
+          >
+            <Navigation className="h-3.5 w-3.5" />
+          </button>
         </div>
       )}
 
@@ -221,7 +433,6 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           playerSheet={hud.player}
           playerName={playerName}
           placeKey={hud.placeKey}
-          className="absolute bottom-3 right-3 z-25"
         />
       )}
 
@@ -243,6 +454,11 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           tileFeet={hud.tileFeet}
           placeKey={hud.placeKey}
           placeName={hud.placeName}
+          placeDescription={hud.placeDescription}
+          backdropImage={hud.backdropImage}
+          dayPhase={hud.dayPhase}
+          clockLabel={hud.clockLabel}
+          hideLauncher
           onInspect={(inspectedSheet) => {
             hud.setScreenSheet(inspectedSheet)
             hud.setScreen('character')
@@ -251,7 +467,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         />
       )}
 
-      {hud.time && (
+      {hud.time && !conversationOpen && (
         <ClockHud
           view={hud.time}
           controls={hud.clock}
@@ -259,17 +475,16 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         />
       )}
 
-      {/* FIXED-SIZE SQUARE CRPG ACTION BAR (PAGING + RESIZABLE SECTIONS) */}
-      <CanvasActionBar
-        barId="explore"
-        visitor={playerToken?.visitor ?? hud.actor?.visitor ?? null}
-        catalog={hud.catalog}
-        defaultDock="bottom"
-        defaultConfig={{ rows: 2, sectionCols: [2, 8, 2], slotSize: 'standard' }}
-      />
+      {/* UNIFIED COMPACT PLAYABLE CARD HAND (ABILITIES + ITEMS + STORY DECK) */}
+      {!conversationOpen && (
+        <PlayCardHand
+          visitor={playerToken?.visitor ?? hud.actor?.visitor ?? null}
+          catalog={hud.catalog}
+          deckHand={hud.cardHand}
+        />
+      )}
 
       {hud.placeCard}
-      {hud.cardHand}
     </>
   )
 }

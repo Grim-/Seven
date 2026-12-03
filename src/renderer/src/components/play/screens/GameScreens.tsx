@@ -1,160 +1,297 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { GripHorizontal, Maximize2, Minimize2, RotateCcw, X } from 'lucide-react'
-import { Classes, Progression } from '@shared/game/components'
-import { showName } from '@shared/ids'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Layers,
+  MoreHorizontal,
+  PanelLeft,
+  PanelRight,
+  RotateCcw,
+  Ungroup,
+  X
+} from 'lucide-react'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
+import { showName } from '@shared/ids'
 import type { MapToken } from '../../maps/TokenLayer'
 import { useEscapeLayer } from '../../../lib/escape'
 import { useLatest } from '../../../game/react/useLatest'
-import { useViewPlace } from '../../../lib/viewPlace'
-import { HudButton } from '../../../game/ui'
+import { openMenu, Popover, type MenuItem } from '../../ui'
 import { SheetPortrait } from '../../data/SheetPortrait'
 import { cn } from '../../../lib/cn'
 import { gameScreen, gameScreens, type GameScreen } from './registry'
 import { useGameAct } from './useGameAct'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
+import { usePlayWindows, type PlayPanelGeometry, type PlayPanelSnap } from './playWindowsStore'
 
 const typing = (t: EventTarget | null) =>
   t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
-interface SheetWinLayout {
-  x: number | null
-  y: number | null
-  w: number
-  h: number
-  maximized: boolean
-}
+const SNAP_EDGE_PX = 38
 
-const DEFAULT_WIN: SheetWinLayout = {
-  x: null,
-  y: null,
-  w: 1080,
-  h: 680,
-  maximized: false
-}
-
-export function GameMenu({ open, onOpen }: { open: string | null; onOpen: (id: string | null) => void }) {
-  const latest = useLatest({ open, onOpen })
+/**
+ * Corner dock menu for opening/toggling independent Play Panels.
+ * Automatically evaluates each screen's `when(entity, catalog)` predicate so conditional tabs
+ * only appear for characters where they apply, and renders live badges (such as pending Class Awakenings).
+ */
+export function GameMenu({
+  open,
+  onOpen,
+  entity,
+  catalog
+}: {
+  open: string | null
+  onOpen: (id: string | null) => void
+  entity?: GameEntity | null
+  catalog?: Catalog | null
+}) {
+  const openIds = usePlayWindows((s) => s.openIds)
+  const toggleWindow = usePlayWindows((s) => s.toggleWindow)
+  const visibleScreens = useMemo(() => gameScreens(entity, catalog), [entity, catalog])
+  const latest = useLatest({ open, onOpen, visibleScreens, toggleWindow })
   const binds = useGameplaySettings((s) => s.settings.keybinds)
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
       const currentBinds = useGameplaySettings.getState().settings.keybinds
-      const screen = gameScreens().find((s) => {
+      const screen = latest.current.visibleScreens.find((s) => {
         const customBind = currentBinds[s.id]
         if (customBind && (customBind.code === e.code || customBind.display.toLowerCase() === e.key.toLowerCase())) return true
         return s.key === e.key.toLowerCase()
       })
       if (!screen) return
       e.preventDefault()
-      latest.current.onOpen(latest.current.open === screen.id ? null : screen.id)
+      latest.current.toggleWindow(screen.id, screen.defaultSize)
     }
     window.addEventListener('keydown', key)
     return () => window.removeEventListener('keydown', key)
   }, [latest])
 
   return (
-    <div className="pointer-events-auto flex items-center gap-1">
-      {gameScreens().map((s) => (
-        <HudButton
-          key={s.id}
-          icon={s.icon}
-          label={s.label}
-          keyHint={binds[s.id]?.display ?? s.key.toUpperCase()}
-          active={open === s.id}
-          onClick={() => onOpen(open === s.id ? null : s.id)}
-        />
-      ))}
+    <div className="pointer-events-auto flex items-center gap-1.5">
+      {visibleScreens.map((s) => {
+        const isOpen = openIds.includes(s.id)
+        const badge = entity && catalog && s.badge ? s.badge(entity, catalog) : null
+        const keyLabel = binds[s.id]?.display ?? s.key.toUpperCase()
+        return (
+          <button
+            key={s.id}
+            type="button"
+            onClick={() => toggleWindow(s.id, s.defaultSize)}
+            title={`${s.label} [${keyLabel}]`}
+            className={cn(
+              'shell-slate relative flex h-9 w-9 items-center justify-center p-0 shadow-lg transition-all duration-150 cursor-pointer [&_svg]:h-4 [&_svg]:w-4',
+              isOpen
+                ? 'border-l-2 border-l-accent text-accent -translate-y-0.5 shadow-[0_8px_22px_color-mix(in_srgb,var(--color-accent)_26%,transparent)]'
+                : 'text-dim hover:-translate-y-0.5 hover:text-ink'
+            )}
+          >
+            {s.icon}
+            {badge !== null && badge !== undefined && badge !== 0 && (
+              <span className="pointer-events-none absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center bg-accent px-1 font-data text-[9px] font-extrabold text-on-accent shadow-md animate-pulse">
+                {badge}
+              </span>
+            )}
+          </button>
+        )
+      })}
     </div>
   )
 }
 
-function MovableSheetFrame({
-  storageKey,
-  defaultSize,
-  headerLeft,
-  headerRight,
-  onClose,
-  children
-}: {
-  storageKey: string
-  defaultSize: { w: number; h: number }
-  headerLeft: ReactNode
-  headerRight?: ReactNode
+function snapRectFor(zone: PlayPanelSnap, viewport: { w: number; h: number }): { x: number; y: number; w: number; h: number } | null {
+  if (!zone) return null
+  const pad = 12
+  const top = 12
+  const bottom = 104
+  const h = Math.max(360, viewport.h - top - bottom)
+  const halfW = Math.max(360, Math.floor((viewport.w - pad * 3) / 2))
+  if (zone === 'left') return { x: pad, y: top, w: halfW, h }
+  return { x: viewport.w - halfW - pad, y: top, w: halfW, h }
+}
+
+interface FloatingPanelProps {
+  screen: GameScreen
+  stackMembers: GameScreen[]
+  layout: PlayPanelGeometry
+  viewport: { w: number; h: number }
+  cascadeIndex: number
+  zIndex: number
+  stackHighlight: boolean
+  visitor: PlaceVisitor
+  party: PlaceVisitor[]
+  entity: GameEntity
+  catalog: Catalog
+  act: ReturnType<typeof useGameAct>['act']
+  onSheet: (sheet: string) => void
+  onAim?: (aim: { uid: string; label: string } | null) => void
+  onFocus: () => void
   onClose: () => void
-  children: ReactNode
-}) {
-  const fallback: SheetWinLayout = { ...DEFAULT_WIN, w: defaultSize.w, h: defaultSize.h }
-  const [saved, setSaved] = useViewPlace<SheetWinLayout>(storageKey, fallback)
-  const layout: SheetWinLayout = { ...fallback, ...saved }
+  onDragHoverHeader: (draggedId: string, clientX: number, clientY: number) => void
+  onDragEndHeader: (draggedId: string, clientX: number, clientY: number) => boolean
+  onSnapPreview: (zone: PlayPanelSnap) => void
+}
 
-  const hostRef = useRef<HTMLDivElement>(null)
-  const winRef = useRef<HTMLDivElement>(null)
+function FloatingPlayPanel({
+  screen,
+  stackMembers,
+  layout,
+  viewport,
+  cascadeIndex,
+  zIndex,
+  stackHighlight,
+  visitor,
+  party,
+  entity,
+  catalog,
+  act,
+  onSheet,
+  onAim,
+  onFocus,
+  onClose,
+  onDragHoverHeader,
+  onDragEndHeader,
+  onSnapPreview
+}: FloatingPanelProps) {
+  const updateLayout = usePlayWindows((s) => s.updateLayout)
+  const resetLayout = usePlayWindows((s) => s.resetLayout)
+  const setStackActive = usePlayWindows((s) => s.setStackActive)
+  const popOutOfStack = usePlayWindows((s) => s.popOutOfStack)
+
+  const defaultSize = screen.defaultSize ?? { w: 680, h: 540 }
   const [liveRect, setLiveRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
-  const [dragging, setDragging] = useState(false)
+  const [interacting, setInteracting] = useState(false)
+  const [hovered, setHovered] = useState(false)
 
-  // Resolve centered default coordinates on mount / viewport resize
-  const [viewport, setViewport] = useState({ w: 1280, h: 760 })
-  useEffect(() => {
-    const host = hostRef.current
-    if (!host) return
-    const sync = () => setViewport({ w: host.clientWidth || window.innerWidth, h: host.clientHeight || window.innerHeight })
-    sync()
-    const ro = new ResizeObserver(sync)
-    ro.observe(host)
-    return () => ro.disconnect()
-  }, [])
+  const hasStack = stackMembers.length > 1
+  const stackIdx = Math.max(0, stackMembers.findIndex((m) => m.id === screen.id))
+  const collapsed = Boolean(layout.collapsed)
 
-  const clampedW = Math.min(Math.max(660, layout.w), Math.max(660, viewport.w - 24))
-  const clampedH = Math.min(Math.max(420, layout.h), Math.max(420, viewport.h - 24))
-  const defaultX = Math.max(12, Math.round((viewport.w - clampedW) / 2))
-  const defaultY = Math.max(12, Math.round((viewport.h - clampedH) / 2 - 24))
+  const snappedRect = !collapsed ? snapRectFor(layout.snapped ?? null, viewport) : null
+  const clampedW = Math.min(Math.max(320, layout.w || defaultSize.w), Math.max(320, viewport.w - 24))
+  const clampedH = Math.min(Math.max(280, layout.h || defaultSize.h), Math.max(280, viewport.h - 48))
 
-  const resolvedX = layout.x === null ? defaultX : Math.max(8, Math.min(Math.max(8, viewport.w - clampedW - 8), layout.x))
-  const resolvedY = layout.y === null ? defaultY : Math.max(8, Math.min(Math.max(8, viewport.h - 48), layout.y))
+  // Clean staggered default positions so opening Equipment + Inventory puts them side-by-side naturally!
+  const defaultX = Math.max(
+    14,
+    Math.min(
+      Math.max(14, viewport.w - clampedW - 14),
+      Math.round((viewport.w - clampedW) / 2) + (cascadeIndex === 0 ? -90 : cascadeIndex === 1 ? 120 : cascadeIndex * 36)
+    )
+  )
+  const defaultY = Math.max(14, Math.min(Math.max(14, viewport.h - clampedH - 96), 44 + cascadeIndex * 24))
 
-  const activeRect = layout.maximized
-    ? { x: 16, y: 12, w: Math.max(660, viewport.w - 32), h: Math.max(420, viewport.h - 24) }
-    : (liveRect ?? { x: resolvedX, y: resolvedY, w: clampedW, h: clampedH })
+  const baseRect = snappedRect ?? {
+    x: layout.x === null ? defaultX : Math.max(8, Math.min(Math.max(8, viewport.w - clampedW - 8), layout.x)),
+    y: layout.y === null ? defaultY : Math.max(8, Math.min(Math.max(8, viewport.h - 44), layout.y)),
+    w: clampedW,
+    h: clampedH
+  }
+
+  const activeRect = liveRect ?? baseRect
+
+  const stepStack = (delta: number) => {
+    if (!hasStack || !layout.stackId) return
+    const next = stackMembers[(stackIdx + delta + stackMembers.length) % stackMembers.length]
+    if (next) setStackActive(layout.stackId, next.id)
+  }
+
+  const applySnap = (zone: PlayPanelSnap) => {
+    if (!zone) {
+      updateLayout(
+        screen.id,
+        {
+          snapped: null,
+          ...(layout.restoreSize ? { w: layout.restoreSize.w, h: layout.restoreSize.h, restoreSize: null } : {})
+        },
+        defaultSize
+      )
+      return
+    }
+    const r = snapRectFor(zone, viewport)
+    if (!r) return
+    updateLayout(
+      screen.id,
+      {
+        snapped: zone,
+        collapsed: false,
+        restoreSize: layout.snapped ? layout.restoreSize : { w: baseRect.w, h: baseRect.h },
+        x: r.x,
+        y: r.y
+      },
+      defaultSize
+    )
+  }
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
-    if (e.button !== 0 || (e.target as HTMLElement).closest('button, nav, input, select')) return
-    if (layout.maximized) return
+    if (e.button !== 0) return
+    if ((e.target as HTMLElement).closest('button, [role="button"], a, input, select')) return
+    onFocus()
+
+    // Shift+Click on stacked header pops this tab cleanly out of the stack!
+    if (e.shiftKey && hasStack) {
+      e.preventDefault()
+      popOutOfStack(screen.id, { x: activeRect.x + 32, y: activeRect.y + 32 })
+      return
+    }
+
     e.preventDefault()
-    const host = hostRef.current
-    if (!host) return
     const startX = e.clientX
     const startY = e.clientY
     const originX = activeRect.x
     const originY = activeRect.y
-    const curW = activeRect.w
-    const curH = activeRect.h
+    const dragW = layout.snapped && layout.restoreSize ? layout.restoreSize.w : activeRect.w
+    const dragH = layout.snapped && layout.restoreSize ? layout.restoreSize.h : activeRect.h
     let finalX = originX
     let finalY = originY
     let moved = false
-    setDragging(true)
+    let pendingSnap: PlayPanelSnap = null
+    setInteracting(true)
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startX
       const dy = ev.clientY - startY
-      if (!moved && Math.hypot(dx, dy) < 3) return
+      if (!moved && Math.hypot(dx, dy) < 4) return
       moved = true
-      const maxX = Math.max(8, host.clientWidth - curW - 8)
-      const maxY = Math.max(8, host.clientHeight - 48)
-      finalX = Math.max(8, Math.min(maxX, originX + dx))
-      finalY = Math.max(8, Math.min(maxY, originY + dy))
-      setLiveRect({ x: finalX, y: finalY, w: curW, h: curH })
+      finalX = Math.max(8, Math.min(Math.max(8, viewport.w - dragW - 8), originX + dx))
+      finalY = Math.max(8, Math.min(Math.max(8, viewport.h - 44), originY + dy))
+      setLiveRect({ x: finalX, y: finalY, w: dragW, h: dragH })
+
+      if (!collapsed && ev.clientX <= SNAP_EDGE_PX) pendingSnap = 'left'
+      else if (!collapsed && ev.clientX >= window.innerWidth - SNAP_EDGE_PX) pendingSnap = 'right'
+      else pendingSnap = null
+      onSnapPreview(pendingSnap)
+      onDragHoverHeader(screen.id, ev.clientX, ev.clientY)
     }
 
-    const onUp = () => {
-      setDragging(false)
+    const onUp = (ev: PointerEvent) => {
+      setInteracting(false)
       setLiveRect(null)
+      onSnapPreview(null)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
-      if (moved) setSaved({ ...layout, x: Math.round(finalX), y: Math.round(finalY) })
+      if (!moved) return
+
+      // Check drop-to-stack onto another open panel header first
+      if (onDragEndHeader(screen.id, ev.clientX, ev.clientY)) return
+
+      if (pendingSnap) {
+        applySnap(pendingSnap)
+      } else {
+        updateLayout(
+          screen.id,
+          {
+            x: Math.round(finalX),
+            y: Math.round(finalY),
+            snapped: null,
+            ...(layout.snapped && layout.restoreSize ? { w: layout.restoreSize.w, h: layout.restoreSize.h, restoreSize: null } : {})
+          },
+          defaultSize
+        )
+      }
     }
 
     window.addEventListener('pointermove', onMove)
@@ -163,11 +300,10 @@ function MovableSheetFrame({
   }
 
   const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0 || layout.maximized) return
+    if (e.button !== 0 || collapsed) return
     e.preventDefault()
     e.stopPropagation()
-    const host = hostRef.current
-    if (!host) return
+    onFocus()
     const startX = e.clientX
     const startY = e.clientY
     const originX = activeRect.x
@@ -176,21 +312,34 @@ function MovableSheetFrame({
     const originH = activeRect.h
     let finalW = originW
     let finalH = originH
+    setInteracting(true)
 
     const onMove = (ev: PointerEvent) => {
-      const maxW = Math.max(660, host.clientWidth - originX - 8)
-      const maxH = Math.max(420, host.clientHeight - originY - 8)
-      finalW = Math.max(660, Math.min(maxW, originW + (ev.clientX - startX)))
-      finalH = Math.max(420, Math.min(maxH, originH + (ev.clientY - startY)))
+      const maxW = Math.max(320, viewport.w - originX - 8)
+      const maxH = Math.max(280, viewport.h - originY - 8)
+      finalW = Math.max(320, Math.min(maxW, originW + (ev.clientX - startX)))
+      finalH = Math.max(280, Math.min(maxH, originH + (ev.clientY - startY)))
       setLiveRect({ x: originX, y: originY, w: finalW, h: finalH })
     }
 
     const onUp = () => {
+      setInteracting(false)
       setLiveRect(null)
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
-      setSaved({ ...layout, x: Math.round(originX), y: Math.round(originY), w: Math.round(finalW), h: Math.round(finalH) })
+      updateLayout(
+        screen.id,
+        {
+          x: Math.round(originX),
+          y: Math.round(originY),
+          w: Math.round(finalW),
+          h: Math.round(finalH),
+          snapped: null,
+          restoreSize: null
+        },
+        defaultSize
+      )
     }
 
     window.addEventListener('pointermove', onMove)
@@ -198,222 +347,268 @@ function MovableSheetFrame({
     window.addEventListener('pointercancel', onUp)
   }
 
+  const panelMenuItems = (): MenuItem[] => [
+    {
+      label: layout.snapped === 'left' ? 'Unsnap from Left' : 'Snap Left Half',
+      icon: <PanelLeft className="h-3.5 w-3.5" />,
+      onSelect: () => applySnap(layout.snapped === 'left' ? null : 'left')
+    },
+    {
+      label: layout.snapped === 'right' ? 'Unsnap from Right' : 'Snap Right Half',
+      icon: <PanelRight className="h-3.5 w-3.5" />,
+      onSelect: () => applySnap(layout.snapped === 'right' ? null : 'right')
+    },
+    ...(hasStack
+      ? [
+          {
+            label: 'Pop Out of Stack (Shift+Click)',
+            icon: <Ungroup className="h-3.5 w-3.5" />,
+            onSelect: () => popOutOfStack(screen.id)
+          }
+        ]
+      : []),
+    {
+      label: 'Reset Position & Size',
+      icon: <RotateCcw className="h-3.5 w-3.5" />,
+      onSelect: () => resetLayout(screen.id, defaultSize)
+    }
+  ]
+
+  const collapsedIdle = collapsed && !hovered && !interacting && !stackHighlight
+
   return (
-    <div ref={hostRef} className="pointer-events-none absolute inset-0 z-50 overflow-hidden">
+    <div
+      data-play-panel-id={screen.id}
+      style={{
+        left: activeRect.x,
+        top: activeRect.y,
+        width: collapsed ? Math.min(280, activeRect.w) : activeRect.w,
+        height: collapsed ? 'auto' : activeRect.h,
+        zIndex: interacting ? 90 : zIndex
+      }}
+      onMouseDown={onFocus}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      className="pointer-events-auto absolute select-none"
+    >
+      {/* PEEKING STACKED CARD EDGES BEHIND THE TOP CARD */}
+      {hasStack && (
+        <div
+          className={cn(
+            'pointer-events-none absolute inset-x-2 -top-1.5 z-0 h-2 border-x border-t border-line/40 bg-panel/75 transition-opacity',
+            collapsedIdle ? 'opacity-30' : 'opacity-85'
+          )}
+        />
+      )}
+
+      {/* MAIN OBSIDIAN FOLIO CARD */}
       <div
-        ref={winRef}
-        style={{
-          left: activeRect.x,
-          top: activeRect.y,
-          width: activeRect.w,
-          height: activeRect.h
-        }}
         className={cn(
-          'pointer-events-auto absolute flex flex-col overflow-hidden border tone-panel-95 font-ui shadow-[0_24px_70px_color-mix(in_srgb,var(--color-shade)_90%,transparent)] backdrop-blur-[var(--panel-blur)]',
-          dragging ? 'border-accent' : 'border-line/75'
+          'relative z-10 flex h-full w-full flex-col overflow-hidden border font-ui backdrop-blur-xl transition-all duration-200',
+          collapsedIdle
+            ? 'border-line/25 bg-bg/55 opacity-55 shadow-none'
+            : stackHighlight
+              ? 'border-accent bg-bg/95 shadow-[0_0_32px_color-mix(in_srgb,var(--color-accent)_40%,transparent)] ring-1 ring-accent'
+              : interacting
+                ? 'border-accent/80 bg-bg/95 shadow-[0_28px_80px_color-mix(in_srgb,var(--color-shade)_92%,transparent)]'
+                : 'border-line/45 bg-bg/92 shadow-[0_24px_70px_color-mix(in_srgb,var(--color-shade)_90%,transparent)]'
         )}
       >
+        {/* TOP ACCENT GLEAM */}
+        {!collapsedIdle && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 h-[2px] bg-gradient-to-r from-transparent via-accent/70 to-transparent" />
+        )}
+
+        {/* DROP TO STACK INDICATOR */}
+        {stackHighlight && (
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-10 items-center justify-center bg-accent/20 backdrop-blur-sm">
+            <span className="border border-accent bg-accent px-2.5 py-0.5 font-label text-[10px] font-extrabold caps-8 text-on-accent shadow-md">
+              DROP TO STACK
+            </span>
+          </div>
+        )}
+
+        {/* DRAGGABLE HEADER RAIL */}
         <header
+          data-play-panel-header={screen.id}
           onPointerDown={startDrag}
-          onDoubleClick={() => setSaved({ ...layout, maximized: !layout.maximized })}
-          title={layout.maximized ? 'Double-click to restore size' : 'Drag header to move window · double-click to maximize'}
-          className={cn(
-            'flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line/55 tone-well-85 px-3 select-none',
-            layout.maximized ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
-          )}
+          onWheel={(e) => {
+            if (!hasStack) return
+            e.preventDefault()
+            stepStack(e.deltaY > 0 ? 1 : -1)
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault()
+            openMenu(e, screen.label, panelMenuItems())
+          }}
+          title={hasStack ? 'Drag to move · Scroll to flip stack · Shift+Click to pop out' : 'Drag to move · Drag to screen edge to snap · Drop on another panel header to stack'}
+          className="relative z-10 flex h-10 shrink-0 items-center justify-between gap-2 px-3 cursor-grab active:cursor-grabbing"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-            <GripHorizontal className="h-3.5 w-3.5 shrink-0 text-faint" />
-            {headerLeft}
+          <div className="flex min-w-0 items-center gap-2">
+            <button
+              type="button"
+              onClick={() => updateLayout(screen.id, { collapsed: !collapsed }, defaultSize)}
+              title={collapsed ? 'Expand panel' : 'Collapse into pill'}
+              className="flex h-5 w-5 shrink-0 items-center justify-center text-faint hover:text-ink transition-colors cursor-pointer"
+            >
+              {collapsed ? <ChevronRight className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
+            </button>
+
+            <span className="shrink-0 text-accent [&_svg]:h-3.5 [&_svg]:w-3.5">{screen.icon}</span>
+            <span className="truncate font-display text-[15px] font-bold tracking-tight text-ink">
+              {screen.label}
+            </span>
+
+            {!collapsed && (
+              <span className="hidden truncate text-[11px] italic text-faint sm:inline">
+                · {showName(visitor.name)}
+              </span>
+            )}
+
+            {/* COMPACT PARTY PORTRAIT SWITCHER PIPS */}
+            {!collapsed && party.length > 1 && (
+              <div className="ml-1 flex items-center gap-1 border-l border-line/30 pl-2">
+                {party.map((p) => {
+                  const active = p.sheet === visitor.sheet
+                  return (
+                    <button
+                      key={p.sheet}
+                      type="button"
+                      onClick={() => onSheet(p.sheet)}
+                      title={showName(p.name)}
+                      className={cn(
+                        'h-5 w-5 overflow-hidden transition-all cursor-pointer',
+                        active ? 'ring-1 ring-accent opacity-100' : 'opacity-45 hover:opacity-95'
+                      )}
+                    >
+                      <SheetPortrait image={p.image ?? null} className="h-full w-full object-cover object-top" />
+                    </button>
+                  )
+                })}
+              </div>
+            )}
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
-            {headerRight}
+          <div className="flex shrink-0 items-center gap-1">
+            {/* STACK PAGER + VERTICAL POPOVER */}
+            {hasStack && layout.stackId && (
+              <div className="mr-1 flex items-center gap-0.5 text-[10px]">
+                <button
+                  type="button"
+                  onClick={() => stepStack(-1)}
+                  title="Previous stacked panel"
+                  className="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
+                >
+                  <ChevronLeft className="h-3 w-3" />
+                </button>
+                <Popover
+                  side="bottom"
+                  align="end"
+                  title="Stacked panels"
+                  className="w-52 border border-line tone-panel-95 p-1.5 shadow-2xl"
+                  trigger={
+                    <span className="inline-flex h-5 items-center gap-1 px-1.5 font-data text-[10px] font-semibold text-accent hover:text-ink cursor-pointer">
+                      <Layers className="h-3 w-3" />
+                      <span>
+                        {stackIdx + 1}/{stackMembers.length}
+                      </span>
+                    </span>
+                  }
+                >
+                  {(close) => (
+                    <div className="flex flex-col gap-0.5">
+                      {stackMembers.map((m) => (
+                        <div key={m.id} className="flex items-center justify-between gap-1">
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setStackActive(layout.stackId!, m.id)
+                              close()
+                            }}
+                            className={cn(
+                              'flex min-w-0 flex-1 items-center gap-2 px-2 py-1 text-left text-[11.5px] transition-colors cursor-pointer',
+                              m.id === screen.id ? 'bg-accent/15 font-semibold text-accent' : 'text-dim hover:text-ink'
+                            )}
+                          >
+                            <span className="[&_svg]:h-3 [&_svg]:w-3">{m.icon}</span>
+                            <span className="truncate">{m.label}</span>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              popOutOfStack(m.id)
+                              close()
+                            }}
+                            title="Pop out of stack"
+                            className="p-1 text-faint hover:text-accent cursor-pointer"
+                          >
+                            <Ungroup className="h-3 w-3" />
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Popover>
+                <button
+                  type="button"
+                  onClick={() => stepStack(1)}
+                  title="Next stacked panel"
+                  className="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
+                >
+                  <ChevronRight className="h-3 w-3" />
+                </button>
+              </div>
+            )}
+
             <button
               type="button"
-              onClick={() => setSaved(fallback)}
-              title="Reset window position & size"
-              className="flex h-7 w-7 items-center justify-center border border-line/45 tone-panel-70 text-dim hover:border-line hover:text-ink cursor-pointer"
+              onClick={(e) => openMenu(e, screen.label, panelMenuItems())}
+              title="Snap / stack / layout options"
+              className="flex h-6 w-6 items-center justify-center text-faint hover:text-ink transition-colors cursor-pointer"
             >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setSaved({ ...layout, maximized: !layout.maximized })}
-              title={layout.maximized ? 'Restore size' : 'Maximize'}
-              className="flex h-7 w-7 items-center justify-center border border-line/45 tone-panel-70 text-dim hover:border-line hover:text-ink cursor-pointer"
-            >
-              {layout.maximized ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+              <MoreHorizontal className="h-3.5 w-3.5" />
             </button>
             <button
               type="button"
               onClick={onClose}
-              title="Close [Esc]"
-              className="flex h-7 w-7 items-center justify-center border border-line/45 tone-panel-70 text-dim hover:border-alert hover:text-alert cursor-pointer"
+              title="Close panel"
+              className="flex h-6 w-6 items-center justify-center text-dim hover:text-alert transition-colors cursor-pointer"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         </header>
 
-        <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
-          {children}
-        </div>
+        {/* BODY (NORMAL FLEX FLOW — NEVER STUCK BEHIND HEADER) */}
+        {!collapsed && (
+          <>
+            <div className="mx-3 h-px shrink-0 bg-gradient-to-r from-transparent via-line/45 to-transparent" />
+            <div key={screen.id} className="relative z-10 flex min-h-0 flex-1 flex-col overflow-hidden px-4 pb-4 pt-3">
+              <screen.Screen
+                entity={entity}
+                catalog={catalog}
+                visitor={visitor}
+                act={act}
+                onClose={onClose}
+                onAim={onAim}
+              />
+            </div>
+          </>
+        )}
 
-        {/* BOTTOM-RIGHT RESIZE HANDLE */}
-        {!layout.maximized && (
+        {/* RESIZE HANDLE */}
+        {!collapsed && (
           <div
             onPointerDown={startResize}
             title="Drag corner to resize"
-            className="absolute bottom-0 right-0 z-10 h-4 w-4 cursor-nwse-resize"
+            className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
             style={{
-              background: 'linear-gradient(135deg, transparent 50%, color-mix(in srgb, var(--color-accent) 60%, transparent) 50%)'
+              background: 'linear-gradient(135deg, transparent 55%, color-mix(in srgb, var(--color-accent) 55%, transparent) 55%)'
             }}
           />
         )}
       </div>
     </div>
-  )
-}
-
-function ScreenWindow({
-  screen,
-  visitor,
-  party,
-  catalog,
-  onOpen,
-  onSheet,
-  onAim
-}: {
-  screen: GameScreen
-  visitor: PlaceVisitor
-  party: PlaceVisitor[]
-  catalog: Catalog
-  onOpen: (id: string | null) => void
-  onSheet: (sheet: string) => void
-  onAim?: (aim: { uid: string; label: string } | null) => void
-}) {
-  const { shown, act } = useGameAct(visitor.sheet, visitor.game!, catalog)
-  const entity = useMemo(() => GameEntity.fromRecord(shown, catalog), [shown, catalog])
-  const tabs = gameScreens()
-  const level = entity.comp(Progression)?.level ?? null
-  const clsText =
-    entity
-      .comp(Classes)
-      ?.held.filter((c) => c.isActive())
-      .map((c) => c.title || c.id)
-      .filter(Boolean)
-      .join(' / ') ?? ''
-  const subtitle = [level ? `Level ${level}` : '', clsText, visitor.faction || ''].filter(Boolean).join(' · ')
-
-  return (
-    <MovableSheetFrame
-      storageKey="play.gameSheet.window"
-      defaultSize={{ w: 1120, h: 680 }}
-      onClose={() => onOpen(null)}
-      headerLeft={
-        <>
-          <div className="h-8 w-8 shrink-0 overflow-hidden border border-accent/60 tone-panel-80">
-            <SheetPortrait image={visitor.image ?? null} className="h-full w-full object-cover" />
-          </div>
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-[13.5px] font-bold leading-tight text-ink">
-              {showName(visitor.name)}
-            </span>
-            {subtitle && <span className="truncate text-[10px] text-dim">{subtitle}</span>}
-          </div>
-
-          {party.length > 1 && (
-            <div className="ml-2 flex items-center gap-1 border-l border-line/45 pl-2.5">
-              {party.map((p) => {
-                const active = p.sheet === visitor.sheet
-                return (
-                  <button
-                    key={p.sheet}
-                    type="button"
-                    onClick={() => onSheet(p.sheet)}
-                    title={showName(p.name)}
-                    className={cn(
-                      'flex items-center gap-1.5 border px-2 py-0.5 text-[10.5px] font-semibold transition-colors cursor-pointer',
-                      active
-                        ? 'border-accent bg-accent/15 text-ink'
-                        : 'border-line/40 tone-panel-60 text-dim hover:border-line hover:text-ink'
-                    )}
-                  >
-                    <SheetPortrait image={p.image ?? null} className="h-3.5 w-3.5 shrink-0 border border-line/40" />
-                    <span className="max-w-[76px] truncate">{showName(p.name)}</span>
-                  </button>
-                )
-              })}
-            </div>
-          )}
-        </>
-      }
-      headerRight={
-        <nav className="mr-1 flex items-center gap-1">
-          {tabs.map((t) => {
-            const active = t.id === screen.id
-            return (
-              <button
-                key={t.id}
-                type="button"
-                onClick={() => onOpen(t.id)}
-                className={cn(
-                  'flex h-7 items-center gap-1.5 border px-2.5 font-label text-[10px] font-bold caps-5 transition-colors cursor-pointer',
-                  active
-                    ? 'border-accent bg-accent/20 text-accent'
-                    : 'border-line/45 tone-panel-70 text-dim hover:border-line hover:text-ink'
-                )}
-              >
-                <span className="[&_svg]:h-3.5 [&_svg]:w-3.5">{t.icon}</span>
-                <span>{t.label}</span>
-                <span className="font-data text-[9px] text-faint">[{t.key.toUpperCase()}]</span>
-              </button>
-            )
-          })}
-        </nav>
-      }
-    >
-      <screen.Screen
-        entity={entity}
-        catalog={catalog}
-        visitor={visitor}
-        act={act}
-        onClose={() => onOpen(null)}
-        onAim={onAim}
-      />
-    </MovableSheetFrame>
-  )
-}
-
-function PlainInspectWindow({
-  visitor,
-  onClose
-}: {
-  visitor: PlaceVisitor
-  onClose: () => void
-}) {
-  return (
-    <MovableSheetFrame
-      storageKey="play.gameSheet.plainWindow"
-      defaultSize={{ w: 660, h: 420 }}
-      onClose={onClose}
-      headerLeft={
-        <>
-          <div className="h-8 w-8 shrink-0 overflow-hidden border border-accent/50">
-            <SheetPortrait image={visitor.image ?? null} className="h-full w-full object-cover" />
-          </div>
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate text-[13.5px] font-bold text-ink">{showName(visitor.name)}</span>
-            {visitor.faction && <span className="font-label text-[9.5px] caps-5 text-dim">{visitor.faction}</span>}
-          </div>
-        </>
-      }
-    >
-      <div className="p-2 text-[12.5px] leading-relaxed text-dim">
-        This character has not joined the Game tab yet, so no Game stats, equipment, inventory, or abilities are attached.
-      </div>
-    </MovableSheetFrame>
   )
 }
 
@@ -436,6 +631,27 @@ export function GameScreens({
   onSheet: (sheet: string) => void
   onAim?: (aim: { uid: string; label: string } | null) => void
 }) {
+  const openIds = usePlayWindows((s) => s.openIds)
+  const layouts = usePlayWindows((s) => s.layouts)
+  const stackActive = usePlayWindows((s) => s.stackActive)
+  const openWindow = usePlayWindows((s) => s.openWindow)
+  const closeWindow = usePlayWindows((s) => s.closeWindow)
+  const focusWindow = usePlayWindows((s) => s.focusWindow)
+  const stackOnto = usePlayWindows((s) => s.stackOnto)
+
+  const hostRef = useRef<HTMLDivElement>(null)
+  const [viewport, setViewport] = useState({ w: 1280, h: 760 })
+  const [snapPreview, setSnapPreview] = useState<PlayPanelSnap>(null)
+  const [stackTargetId, setStackTargetId] = useState<string | null>(null)
+
+  // Sync legacy single-screen callers (e.g., Inspect button passing `open="character"`) into multi-window store
+  useEffect(() => {
+    if (!open) return
+    const sc = gameScreen(open)
+    if (sc) openWindow(sc.id, sc.defaultSize)
+    onOpen(null)
+  }, [open, openWindow, onOpen])
+
   const partySet = new Set(partyIds?.length ? partyIds : (sheet ? [sheet] : []))
   const party = tokens.flatMap((t) =>
     t.visitor.source !== 'creature' && partySet.has(t.visitor.sheet) && t.visitor.game ? [t.visitor] : []
@@ -444,23 +660,145 @@ export function GameScreens({
     ? (tokens.find((t) => t.visitor.sheet === sheet || t.visitor.token === sheet)?.visitor ?? null)
     : null
   const visitor = inspected ?? party[0] ?? null
-  const screen = open ? gameScreen(open) : null
-  useEscapeLayer(!!screen && !!visitor, () => onOpen(null))
-  if (!screen || !visitor) return null
-  if (!visitor.game) {
-    return <PlainInspectWindow visitor={visitor} onClose={() => onOpen(null)} />
-  }
+
+  const { shown, act } = useGameAct(
+    visitor?.sheet ?? '',
+    visitor?.game ?? (null as unknown as NonNullable<PlaceVisitor['game']>),
+    catalog
+  )
+  const entity = useMemo(() => (visitor?.game && shown ? GameEntity.fromRecord(shown, catalog) : null), [visitor?.game, shown, catalog])
+
+  const hostMounted = Boolean(visitor && entity && openIds.length > 0)
+
+  // Track viewport size for snapping & clamping whenever host mounts
+  useEffect(() => {
+    if (!hostMounted) return
+    const host = hostRef.current
+    if (!host) return
+    const sync = () => setViewport({ w: host.clientWidth || window.innerWidth, h: host.clientHeight || window.innerHeight })
+    sync()
+    const ro = new ResizeObserver(sync)
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [hostMounted])
+
+  // Escape closes the frontmost open panel one by one
+  useEscapeLayer(openIds.length > 0 && Boolean(visitor), () => {
+    const top = openIds[openIds.length - 1]
+    if (top) {
+      closeWindow(top)
+      if (openIds.length <= 1) onOpen(null)
+    }
+  })
+
+  if (!visitor || !entity || openIds.length === 0) return null
+
   const showPartyRail = party.some((p) => p.sheet === visitor.sheet) ? party : [visitor]
+
+  // Resolve visible panels (collapsing stacked siblings into their active visible tab!)
+  const renderedStacks = new Set<string>()
+  const visiblePanels: { screen: GameScreen; stackMembers: GameScreen[]; zOrder: number }[] = []
+
+  openIds.forEach((id, zOrder) => {
+    const sc = gameScreen(id)
+    if (!sc) return
+    if (sc.when && !sc.when(entity, catalog)) return
+    const lay = layouts[id]
+    const sid = lay?.stackId ?? null
+    if (sid) {
+      if (renderedStacks.has(sid)) return
+      renderedStacks.add(sid)
+      const members = openIds
+        .filter((x) => layouts[x]?.stackId === sid)
+        .map((x) => gameScreen(x))
+        .filter((x): x is GameScreen => Boolean(x && (!x.when || x.when(entity, catalog))))
+        .sort((a, b) => (layouts[a.id]?.stackOrder ?? 0) - (layouts[b.id]?.stackOrder ?? 0))
+      if (!members.length) return
+      const activeId = stackActive[sid]
+      const activeSc = members.find((m) => m.id === activeId) ?? members[members.length - 1]
+      const topZ = Math.max(...members.map((m) => openIds.indexOf(m.id)))
+      visiblePanels.push({ screen: activeSc, stackMembers: members, zOrder: topZ })
+    } else {
+      visiblePanels.push({ screen: sc, stackMembers: [sc], zOrder })
+    }
+  })
+
+  const findHeaderHit = (draggedId: string, clientX: number, clientY: number): string | null => {
+    const headers = document.querySelectorAll<HTMLElement>('[data-play-panel-header]')
+    for (const el of headers) {
+      const targetId = el.dataset.playPanelHeader
+      if (!targetId || targetId === draggedId) continue
+      const r = el.getBoundingClientRect()
+      if (clientX >= r.left && clientX <= r.right && clientY >= r.top && clientY <= r.bottom + 14) {
+        return targetId
+      }
+    }
+    return null
+  }
+
+  const snapPreviewRect = snapRectFor(snapPreview, viewport)
+
   return (
-    <ScreenWindow
-      key={visitor.sheet}
-      screen={screen}
-      visitor={visitor}
-      party={showPartyRail}
-      catalog={catalog}
-      onOpen={onOpen}
-      onSheet={onSheet}
-      onAim={onAim}
-    />
+    <div ref={hostRef} className="pointer-events-none absolute inset-0 z-50 overflow-hidden">
+      {/* MAGNETIC EDGE SNAP PREVIEW GHOST */}
+      {snapPreviewRect && (
+        <div
+          style={{
+            left: snapPreviewRect.x,
+            top: snapPreviewRect.y,
+            width: snapPreviewRect.w,
+            height: snapPreviewRect.h
+          }}
+          className="pointer-events-none absolute z-[85] flex items-center justify-center border-2 border-dashed border-accent bg-accent/10 backdrop-blur-[2px] transition-all duration-150"
+        >
+          <span className="border border-accent bg-bg/90 px-3 py-1 font-label text-[11px] font-bold caps-8 text-accent shadow-lg">
+            {snapPreview === 'left' ? 'SNAP LEFT HALF' : 'SNAP RIGHT HALF'}
+          </span>
+        </div>
+      )}
+
+      {visiblePanels.map(({ screen, stackMembers, zOrder }, idx) => (
+        <FloatingPlayPanel
+          key={screen.id}
+          screen={screen}
+          stackMembers={stackMembers}
+          layout={
+            layouts[screen.id] ?? {
+              x: null,
+              y: null,
+              w: screen.defaultSize?.w ?? 640,
+              h: screen.defaultSize?.h ?? 540
+            }
+          }
+          viewport={viewport}
+          cascadeIndex={idx}
+          zIndex={55 + zOrder}
+          stackHighlight={stackTargetId === screen.id}
+          visitor={visitor}
+          party={showPartyRail}
+          entity={entity}
+          catalog={catalog}
+          act={act}
+          onSheet={onSheet}
+          onAim={onAim}
+          onFocus={() => focusWindow(screen.id)}
+          onClose={() => {
+            closeWindow(screen.id)
+            if (openIds.length <= 1) onOpen(null)
+          }}
+          onDragHoverHeader={(draggedId, cx, cy) => {
+            setStackTargetId(findHeaderHit(draggedId, cx, cy))
+          }}
+          onDragEndHeader={(draggedId, cx, cy) => {
+            const hit = findHeaderHit(draggedId, cx, cy)
+            setStackTargetId(null)
+            if (!hit) return false
+            stackOnto(draggedId, hit)
+            return true
+          }}
+          onSnapPreview={setSnapPreview}
+        />
+      ))}
+    </div>
   )
 }

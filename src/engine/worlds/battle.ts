@@ -1,4 +1,4 @@
-import { Health, Inventory, Progression, Stats } from '@shared/game/components'
+import { Health, Inventory, Progression, Stats, resolveMortality } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityLookup, type EntityRecord, type TimeDef } from '@shared/game/core'
 import type { FactionStance, StoredFaction } from '@shared/game/factions'
 import { pointsDistanceFeet } from '@shared/game/nav'
@@ -1052,7 +1052,7 @@ export function acceptBattleDefeat(worldId: string): { save: GameSave; defeatSum
   return { save: saveInPlay(worldId, false)!, defeatSummary }
 }
 
-/** Clears completed battle state from GameSave and removes defeated non-party NPC tokens from the map. */
+/** Clears completed battle state from GameSave and applies each fallen actor's `Mortality` ECS component. */
 export function endBattle(worldId: string): GameSave {
   const save = saveInPlay(worldId, true)
   if (!save) throw new ToolError('This world has no save in play.')
@@ -1060,34 +1060,51 @@ export function endBattle(worldId: string): GameSave {
   if (!battle) return save
   const cat = gameCatalog()
 
-  const deadTokens = new Set<string>()
-  const deadTransientNpcs = new Set<string>()
+  const nextNpcs = { ...save.npcs }
+  const vanishedTokens = new Set<string>()
+  let npcsChanged = false
+
   for (const p of battle.queue) {
     if (save.party?.includes(p.id) || p.side === 'party') continue
     const npcRef = splitNpcRef(p.id)
     if (!npcRef) continue
     const found = npcs.find(npcRef.id, worldId, 'play')
     if (!found?.game) continue
-    if (GameEntity.fromRecord(found.game, cat).comp(Health)?.isDead) {
-      deadTokens.add(p.id)
-      if (!npcs.hasTemplate(worldId, npcRef.id)) deadTransientNpcs.add(npcRef.id)
+    if (!GameEntity.fromRecord(found.game, cat).comp(Health)?.isDead) continue
+
+    const isSpawnedCreature = !npcs.hasTemplate(worldId, npcRef.id)
+    const mortality = resolveMortality(found.game, cat, { isSpawnedCreature })
+
+    if (mortality.onDeath === 'vanish' || (mortality.onDeath === 'decay' && mortality.decayMinutes <= 0)) {
+      vanishedTokens.add(p.id)
+      if (isSpawnedCreature) delete nextNpcs[npcRef.id]
+      else nextNpcs[npcRef.id] = { ...(nextNpcs[npcRef.id] ?? {}), dead: true, diedAt: save.clock.time }
+      npcsChanged = true
+    } else {
+      // Persist or timed-decay: keep token in-world for now and stamp `diedAt` for Mortality decay sweeps
+      const prev = nextNpcs[npcRef.id]
+      nextNpcs[npcRef.id] = {
+        ...(prev ?? {}),
+        dead: true,
+        diedAt: prev?.diedAt ?? save.clock.time
+      }
+      npcsChanged = true
     }
   }
-
-  const nextNpcs = { ...save.npcs }
-  for (const npcId of deadTransientNpcs) delete nextNpcs[npcId]
 
   const written = saves.write({
     ...save,
     npcs: nextNpcs,
-    stand: Object.fromEntries(
-      Object.entries(save.stand).map(([m, list]) => [
-        m,
-        Object.fromEntries(Object.entries(list).filter(([tok]) => !deadTokens.has(tok)))
-      ])
-    ),
+    stand: vanishedTokens.size
+      ? Object.fromEntries(
+          Object.entries(save.stand).map(([m, list]) => [
+            m,
+            Object.fromEntries(Object.entries(list).filter(([tok]) => !vanishedTokens.has(tok)))
+          ])
+        )
+      : save.stand,
     battle: null
   })
-  if (deadTransientNpcs.size) npcs.emit('changed', worldId)
+  if (npcsChanged) npcs.emit('changed', worldId)
   return written
 }

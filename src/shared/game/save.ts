@@ -1,4 +1,5 @@
 import type { ClockState } from './core/clock'
+import type { ComponentRecord } from './core/Component'
 import type { EntityRecord } from './core/GameEntity'
 import type { Point } from '../shapes'
 import { cleanStand, type JourneyEntry, type Standing } from '../maps'
@@ -7,6 +8,7 @@ import { cleanEntityRecord, cleanSaveNpcs, type SaveNpcState } from '../worldNpc
 import { cleanBattleRecord, type BattleRecord } from './state/battle'
 import { cleanSaveFactionState, type SaveFactionState } from './factions'
 import { cleanWorldEventRuntime, type WorldEventRuntime } from './worldEvents'
+import { cleanSaveAtmosphere, type SaveAtmosphereState } from './weather'
 
 export interface SaveRespawnPoint {
   map: string
@@ -59,6 +61,17 @@ export interface SaveSpawnerState {
   disabled?: boolean
 }
 
+export interface SaveObjectState {
+  hp?: number
+  locked?: boolean
+  burning?: boolean
+  destroyed?: boolean
+  looted?: boolean
+  gold?: number
+  items?: ComponentRecord[]
+  initialized?: boolean
+}
+
 export interface GameSave {
   id: string
   name: string
@@ -88,6 +101,12 @@ export interface GameSave {
   factions?: Record<string, SaveFactionState>
   mapLayers?: Record<string, Record<string, SaveMapLayerState>>
   spawnerStates?: Record<string, Record<string, SaveSpawnerState>>
+  /** Per-save live runtime state for interactive Map Objects (`objects[mapId][objectId]`). */
+  objects?: Record<string, Record<string, SaveObjectState>>
+  /** Save-level DM / Storyboard atmosphere & weather override. */
+  atmosphere?: SaveAtmosphereState | null
+  /** Storyboard IDs already completed in this save (for `once: true` triggers). */
+  completedStoryboards?: string[]
 }
 
 export interface SaveMeta {
@@ -167,11 +186,50 @@ function cleanCombatGrace(raw: unknown): SaveCombatGrace | null {
   }
 }
 
+function cleanObjectState(raw: unknown): SaveObjectState | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const v = obj(raw)
+  const out: SaveObjectState = {}
+  if (typeof v.hp === 'number' && Number.isFinite(v.hp)) out.hp = Math.max(0, v.hp)
+  if (typeof v.locked === 'boolean') out.locked = v.locked
+  if (typeof v.burning === 'boolean') out.burning = v.burning
+  if (typeof v.destroyed === 'boolean') out.destroyed = v.destroyed
+  if (typeof v.looted === 'boolean') out.looted = v.looted
+  if (typeof v.gold === 'number' && Number.isFinite(v.gold)) out.gold = Math.max(0, Math.round(v.gold))
+  if (Array.isArray(v.items)) {
+    out.items = v.items.filter(
+      (item): item is ComponentRecord =>
+        Boolean(item) && typeof item === 'object' && typeof (item as ComponentRecord).type === 'string' && typeof (item as ComponentRecord).uid === 'string'
+    )
+  }
+  if (typeof v.initialized === 'boolean') out.initialized = v.initialized
+  return Object.keys(out).length ? out : null
+}
+
+function cleanSaveObjects(raw: unknown): Record<string, Record<string, SaveObjectState>> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, Record<string, SaveObjectState>> = {}
+  for (const [mapId, byObj] of Object.entries(obj(raw))) {
+    const cleanMapObjs: Record<string, SaveObjectState> = {}
+    for (const [objId, st] of Object.entries(obj(byObj))) {
+      const cleaned = cleanObjectState(st)
+      if (cleaned) cleanMapObjs[objId] = cleaned
+    }
+    if (Object.keys(cleanMapObjs).length) out[mapId] = cleanMapObjs
+  }
+  return Object.keys(out).length ? out : undefined
+}
+
 export function cleanSave(raw: unknown, id: string): GameSave {
   const v = obj(raw)
   const flags = cleanFlags(v.flags)
   const respawn = cleanRespawn(v.respawn)
   const combatGrace = cleanCombatGrace(v.combatGrace)
+  const objects = cleanSaveObjects(v.objects)
+  const atmosphere = cleanSaveAtmosphere(v.atmosphere)
+  const completedStoryboards = Array.isArray(v.completedStoryboards)
+    ? [...new Set(v.completedStoryboards.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())))]
+    : []
   return {
     id,
     name: typeof v.name === 'string' && v.name.trim() ? v.name.trim() : id,
@@ -209,6 +267,9 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     ...(v.spawnerStates && typeof v.spawnerStates === 'object' && !Array.isArray(v.spawnerStates)
       ? { spawnerStates: v.spawnerStates as GameSave['spawnerStates'] }
       : {}),
+    ...(objects ? { objects } : {}),
+    ...(atmosphere ? { atmosphere } : {}),
+    ...(completedStoryboards.length ? { completedStoryboards } : {}),
     npcs: cleanSaveNpcs(v.npcs),
     flags,
     used: Array.isArray(v.used) ? v.used.filter((u): u is string => typeof u === 'string') : [],

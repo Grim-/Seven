@@ -33,6 +33,9 @@ import type { Ambience, AmbienceCue, Theme } from './theme'
 import type { Avatar, AvatarInput } from './avatars'
 import type { StoredFaction } from './game/factions'
 import type { WorldKnowledge } from './worldKnowledge'
+import type { ComponentRecord } from './game/core/Component'
+import type { WorldMutation } from './game/mutations'
+import type { Storyboard } from './game/storyboards'
 import type { WorldNpc } from './worldNpcs'
 import type { Destination, Whereabouts } from './whereabouts'
 import type { CharacterHold } from './characterHold'
@@ -606,6 +609,74 @@ export interface EngineRequests {
   'saves.updateCreature': Req<{ world: string; creature: EntityRecord; faction?: string }, GameSave>
   'saves.spawnBlueprint': Req<{ world: string; map: string; source: string; id: string; name: string; faction: string; at: Point }, GameSave>
   'worlds.wakeSpawners': Req<{ world: string; map: string; entering?: boolean }, GameSave | null>
+  'worlds.navigatePlace': Req<
+    { world: string; placeKey: string; travelMinutes?: number },
+    { mode: 'map' | 'scene'; placeKey: string; placeName: string; mapId: string | null; travelMinutes: number; message: string | null }
+  >
+  'objects.openContainer': Req<
+    { world: string; sourceKind: 'object' | 'npc'; mapId?: string; objectId?: string; npcSheet?: string; actorSheet: string },
+    {
+      sourceKind: 'object' | 'npc'
+      title: string
+      locked: boolean
+      lockInfo: { dc: number; skill: string; keyItemId: string; hasKey: boolean; breakable: boolean; lockedMessage: string } | null
+      gold: number
+      capacity: number
+      items: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
+      actorGold: number
+      actorItems: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
+    }
+  >
+  'objects.unlock': Req<
+    { world: string; mapId: string; objectId: string; actorSheet: string; method: 'key' | 'pick' | 'force' },
+    {
+      unlocked: boolean
+      message: string
+      container: {
+        sourceKind: 'object' | 'npc'
+        title: string
+        locked: boolean
+        lockInfo: { dc: number; skill: string; keyItemId: string; hasKey: boolean; breakable: boolean; lockedMessage: string } | null
+        gold: number
+        capacity: number
+        items: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
+        actorGold: number
+        actorItems: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
+      }
+    }
+  >
+  'objects.transfer': Req<
+    { world: string; sourceKind: 'object' | 'npc'; mapId?: string; objectId?: string; npcSheet?: string; actorSheet: string; direction: 'take' | 'put' | 'take_all' | 'take_gold'; itemUid?: string },
+    {
+      sourceKind: 'object' | 'npc'
+      title: string
+      locked: boolean
+      lockInfo: { dc: number; skill: string; keyItemId: string; hasKey: boolean; breakable: boolean; lockedMessage: string } | null
+      gold: number
+      capacity: number
+      items: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
+      actorGold: number
+      actorItems: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
+    }
+  >
+  'objects.hitWithAbility': Req<
+    { world: string; mapId: string; objectId: string; actorSheet: string; abilityUid: string },
+    { affected: boolean; ignited: boolean; destroyed: boolean; damageDealt: number; hpRemaining: number | null; message: string }
+  >
+  'storyboards.list': Req<{ world: string }, Storyboard[]>
+  'storyboards.get': Req<{ world: string; id: string }, Storyboard | null>
+  'storyboards.save': Req<{ world: string; storyboard: Storyboard; previousId?: string | null }, Storyboard>
+  'storyboards.createStarter': Req<{ world: string; title?: string }, Storyboard>
+  'storyboards.delete': Req<{ world: string; id: string }, boolean>
+  'storyboards.markCompleted': Req<{ world: string; id: string }, boolean>
+  'storyboards.rollCheck': Req<
+    { world: string; actorSheet: string; checkId: string; dc: number },
+    { passed: boolean; total: number; roll: number; bonus: number; label: string; dc: number }
+  >
+  'worlds.applyMutations': Req<
+    { world: string; mutations: WorldMutation[]; actorSheet?: string | null },
+    { applied: number; log: string[] }
+  >
   'blueprints.sources': Req<void, BlueprintSource[]>
   'blueprints.search': Req<{ source: string; query: string; limit: number }, BlueprintRow[]>
   'game.misfits': Req<{ sheet: string }, string[]>
@@ -1073,6 +1144,7 @@ export interface Events {
   'decisions.changed': Record<string, never>
   'storyActions.changed': Record<string, never>
   'factions.changed': Record<string, never>
+  'storyboards.changed': Record<string, never>
   'npcs.changed': { world: string }
   'knowledge.changed': { world: string }
   'worldEvents.changed': Record<string, never>

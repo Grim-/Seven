@@ -38,6 +38,18 @@ export { Inventory, Item, Equipment, Wearable, slotLabel, slotName, slotDef, sam
 export { Wear } from './item/Wear'
 export { Weapon } from './item/Weapon'
 export { ItemResource } from './item/ItemResource'
+export { Communicator, type CommunicatorChannel, type CommunicatorRange } from './item/Communicator'
+export {
+  Mortality,
+  DEFAULT_NPC_MORTALITY_DEF,
+  DEFAULT_CREATURE_MORTALITY_DEF,
+  resolveMortality,
+  type DeathBehaviour,
+  type ResolvedMortality
+} from './Mortality'
+export * from './zone'
+export * from './place'
+export * from './object'
 export { WeaponHit } from './action/WeaponHit'
 export { Refill } from './action/Refill'
 export { GiveItem } from './action/GiveItem'

@@ -1,12 +1,16 @@
-import { BookOpen, X } from 'lucide-react'
+import { useState, type CSSProperties } from 'react'
+import { ArrowLeft, BookOpen, Sparkles } from 'lucide-react'
 import { Markdown } from '../../chat/Markdown'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { useEscapeLayer } from '../../../lib/escape'
 import type { LorePlatePayload } from '../state/playModeStore'
+import { StageBackdrop, openArtMenu } from '../stageVisuals'
 
 /**
- * Clean, spacious, readable in-Play reading plate for map objects linked to lore/handouts.
- * Keeps the player 100% inside Play View — never redirects to the Data tab.
+ * Full-Viewport Illustrated Lore / Handout / Artifact Folio Stage.
+ * Replaces the plain bordered modal box with a painted ambient backdrop, large uncropped
+ * artwork showcase (with 1-click Generate/Pick Art), and crisp serif book typography —
+ * keeping the player 100% immersed in Play View.
  */
 export function LorePlateModal({
   payload,
@@ -16,49 +20,90 @@ export function LorePlateModal({
   onClose: () => void
 }) {
   useEscapeLayer(true, onClose)
+  const [customImage, setCustomImage] = useState<string | null>(null)
+  const shownImage = customImage ?? payload.image ?? null
 
   return (
     <div
-      className="pointer-events-auto absolute inset-0 z-50 flex items-center justify-center bg-scrim/65 p-4 backdrop-blur-[2px]"
+      className="pointer-events-auto absolute inset-0 z-50 flex flex-col overflow-hidden bg-bg font-ui text-ink"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="flex max-h-[min(84vh,740px)] w-[min(760px,calc(100vw-3rem))] flex-col overflow-hidden border border-line/70 tone-panel-95 font-ui shadow-2xl">
-        <header className="flex shrink-0 items-center justify-between border-b border-line/55 tone-well-80 px-5 py-3">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <BookOpen className="h-4 w-4 shrink-0 text-accent" />
-            <div className="flex flex-col min-w-0">
-              <span className="truncate text-[15px] font-bold text-ink">{payload.title}</span>
-              {payload.subtitle && (
-                <span className="font-label text-[9.5px] caps-5 text-dim">{payload.subtitle}</span>
-              )}
-            </div>
+      {/* AMBIENT BACKDROP ECHOING THE ARTIFACT / HANDOUT IMAGE */}
+      <StageBackdrop
+        backdropImage={null}
+        ambientImage={shownImage && !shownImage.startsWith('data:') ? shownImage : null}
+        dayPhase="dusk"
+        darken="deep"
+      />
+
+      {/* FLOATING TOP BAR */}
+      <header className="relative z-20 flex shrink-0 items-center justify-between gap-4 px-7 pt-5 pb-3 select-none">
+        <div className="flex min-w-0 items-baseline gap-3">
+          <BookOpen className="h-5 w-5 shrink-0 text-accent drop-shadow" />
+          <div className="min-w-0">
+            <h1 className="truncate font-display text-[28px] font-bold leading-tight text-ink drop-shadow">
+              {payload.title}
+            </h1>
+            {payload.subtitle && (
+              <span className="font-display text-[12px] italic text-accent/90">{payload.subtitle}</span>
+            )}
           </div>
+        </div>
+
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={(e) =>
+              openArtMenu(e, {
+                title: `${payload.title} Illustration`,
+                currentImage: shownImage && !shownImage.startsWith('data:') ? shownImage : null,
+                prompt: `Richly illustrated fantasy RPG codex plate / artifact artwork for "${payload.title}"${payload.subtitle ? ` (${payload.subtitle})` : ''}, dramatic candlelit parchment and oil-painted detail, no text`,
+                onPicked: (assetId) => setCustomImage(assetId)
+              })
+            }
+            title="Generate or pick an illustration for this lore plate"
+            className="shell-slate inline-flex h-8 items-center gap-1.5 px-3 text-[11px] font-semibold text-dim hover:text-accent cursor-pointer"
+          >
+            <Sparkles className="h-3.5 w-3.5 text-accent" />
+            <span className="hidden sm:inline">Illustrate</span>
+          </button>
+
           <button
             type="button"
             onClick={onClose}
             title="Close [Esc]"
-            className="flex h-7 w-7 items-center justify-center border border-line/45 text-dim hover:border-line hover:text-ink cursor-pointer"
+            className="shell-slate inline-flex h-8 items-center gap-1.5 px-3.5 text-[11px] font-semibold text-ink hover:text-accent cursor-pointer"
           >
-            <X className="h-3.5 w-3.5" />
+            <ArrowLeft className="h-3.5 w-3.5" />
+            <span>Close</span>
           </button>
-        </header>
+        </div>
+      </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          {payload.image && (
-            <div className="mb-4 max-h-64 overflow-hidden border border-line/50 tone-well-70">
-              {payload.image.startsWith('data:') ? (
-                <img src={payload.image} alt={payload.title} className="max-h-64 w-full object-contain" />
+      {/* MAIN ILLUSTRATED FOLIO SPREAD */}
+      <div className="relative z-10 mx-auto flex min-h-0 w-full max-w-[1160px] flex-1 flex-col gap-6 overflow-hidden px-7 pb-7 pt-2 lg:flex-row">
+        {shownImage && (
+          <div className="flex shrink-0 items-center justify-center lg:w-[44%]">
+            <div className="relative max-h-[68vh] w-full overflow-hidden shadow-[0_24px_60px_color-mix(in_srgb,var(--color-shade)_92%,transparent)]">
+              {shownImage.startsWith('data:') ? (
+                <img src={shownImage} alt={payload.title} className="max-h-[68vh] w-full object-contain" />
               ) : (
-                <AssetMedia id={payload.image} className="max-h-64 w-full object-contain" />
+                <AssetMedia id={shownImage} className="max-h-[68vh] w-full object-cover" />
               )}
             </div>
-          )}
-          <div className="mx-auto max-w-[66ch] font-body text-[14px] leading-[1.72] text-ink">
-            <Markdown text={payload.markdown || 'Nothing is written here.'} />
           </div>
-        </div>
+        )}
+
+        <article
+          style={{ '--c': 'var(--color-accent)' } as CSSProperties}
+          className="shell-slate flex min-h-0 flex-1 flex-col overflow-y-auto px-8 py-7 shadow-[0_20px_54px_color-mix(in_srgb,var(--color-shade)_88%,transparent)] select-text"
+        >
+          <div className="mx-auto w-full max-w-[64ch] font-body text-[15.5px] leading-[1.82] text-ink/95">
+            <Markdown text={payload.markdown || 'The page lies faint and weathered.'} />
+          </div>
+        </article>
       </div>
     </div>
   )

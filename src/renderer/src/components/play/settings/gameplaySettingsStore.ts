@@ -9,12 +9,16 @@ export interface KeybindDef {
   display: string
 }
 
+export type PartyTravelMode = 'crest' | 'group'
+
 export interface GameplaySettings {
   // Controls
   mouseMoveButton: 'right' | 'left'
   shiftForceMove: boolean
   interactionReachFt: number
   cameraFollow: boolean
+  cameraFollowExplicit?: boolean
+  partyTravelMode: PartyTravelMode
   
   // Display
   ambientOpacity: number
@@ -54,7 +58,9 @@ const DEFAULT_SETTINGS: GameplaySettings = {
   mouseMoveButton: 'right',
   shiftForceMove: true,
   interactionReachFt: 5,
-  cameraFollow: true,
+  cameraFollow: false,
+  cameraFollowExplicit: false,
+  partyTravelMode: 'crest',
   ambientOpacity: 35,
   bubbleWideDefault: false,
   showCombatQueue: true,
@@ -74,6 +80,8 @@ function loadPersistedSettings(): GameplaySettings {
   return {
     ...DEFAULT_SETTINGS,
     ...parsed,
+    // Camera follow stays OFF unless the user explicitly enabled it
+    cameraFollow: parsed.cameraFollowExplicit === true ? Boolean(parsed.cameraFollow) : false,
     keybinds: { ...DEFAULT_KEYBINDS, ...(parsed.keybinds ?? {}) }
   }
 }
@@ -89,7 +97,11 @@ export const useGameplaySettings = create<GameplaySettingsStore>((set) => ({
   settings: loadPersistedSettings(),
   update: (patch) =>
     set((state) => {
-      const next = { ...state.settings, ...patch }
+      const next = {
+        ...state.settings,
+        ...patch,
+        ...(patch.cameraFollow !== undefined ? { cameraFollowExplicit: true } : {})
+      }
       writeStored(STORAGE_KEY, next)
       return { settings: next }
     }),

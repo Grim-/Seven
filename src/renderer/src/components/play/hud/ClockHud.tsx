@@ -11,16 +11,20 @@ function SkyArc({ dayPart }: { dayPart: number }) {
   const x = 36 + 28 * Math.cos(angle)
   const y = 32 - 28 * Math.sin(angle)
   return (
-    <svg width="56" height="28" viewBox="0 0 72 38" role="img" aria-label={day ? 'Day' : 'Night'}>
-      <path d="M8 32 A28 28 0 0 1 64 32" fill="none" stroke="var(--color-line)" strokeWidth="1.5" strokeDasharray="3 3" />
-      <line x1="2" y1="32" x2="70" y2="32" stroke="var(--color-faint)" strokeWidth="1" />
-      <circle cx={x} cy={y} r="5" fill={day ? 'var(--color-accent)' : 'var(--color-cyan)'} opacity={day ? 1 : 0.8} />
+    <svg width="62" height="32" viewBox="0 0 72 38" role="img" aria-label={day ? 'Day' : 'Night'}>
+      <path d="M8 32 A28 28 0 0 1 64 32" fill="none" stroke="var(--color-line)" strokeWidth="1.5" strokeDasharray="2 3" opacity="0.7" />
+      <line x1="4" y1="32" x2="68" y2="32" stroke="var(--color-faint)" strokeWidth="1" opacity="0.5" />
+      <circle cx={x} cy={y} r="7.5" fill={day ? 'var(--color-accent)' : 'var(--color-cyan)'} opacity="0.22" />
+      <circle cx={x} cy={y} r="4.5" fill={day ? 'var(--color-accent)' : 'var(--color-cyan)'} />
     </svg>
   )
 }
 
 const two = (n: number) => String(n).padStart(2, '0')
 
+/**
+ * Frameless sculpted Celestial Sun/Moon Arc Dial floating cleanly in the upper-right of Play View.
+ */
 export function ClockHud({
   view,
   controls,
@@ -34,38 +38,41 @@ export function ClockHud({
   const waits = [
     { label: '1 round', seconds: view.roundSeconds },
     { label: '10 min', seconds: view.hourSeconds / 6 },
-    { label: '1 h', seconds: view.hourSeconds },
+    { label: '1 hour', seconds: view.hourSeconds },
     { label: 'Until dawn', seconds: view.toDawn }
   ]
 
   return (
     <div
-      className={`pointer-events-auto absolute top-2.5 z-20 flex items-stretch border border-line/60 tone-panel-90 transition-all duration-300 ease-out ${
+      data-canvas-ui
+      className={cn(
+        'pointer-events-auto absolute top-3 z-20 flex items-center gap-2 px-2 py-1 drop-shadow-[0_4px_14px_color-mix(in_srgb,var(--color-shade)_95%,transparent)] transition-all duration-300 ease-out select-none',
         offsetRight ? 'right-[360px]' : 'right-3'
-      }`}
+      )}
     >
-      <div className="flex items-center gap-2 py-0.5 pl-2 pr-2.5" title={view.label}>
+      <div className="flex items-center gap-2" title={view.label}>
         <SkyArc dayPart={view.dayPart} />
-        <div className="flex flex-col leading-tight">
-          <span className="font-label text-[9px] caps-14 text-dim">
+        <div className="flex flex-col leading-none">
+          <span className="font-display text-[11px] font-semibold text-accent/90 drop-shadow">
             Day {calendar.day}
           </span>
-          <span className="font-ui text-[15px] font-bold text-ink">
+          <span className="mt-0.5 font-display text-[17px] font-bold tracking-tight text-ink drop-shadow">
             {two(calendar.hour)}:{two(calendar.minute)}
           </span>
         </div>
       </div>
-      <div className={cn('flex items-center gap-0.5 border-l border-line/40 px-1', !controls && 'opacity-35')}>
+
+      <div className={cn(!controls && 'opacity-35')}>
         <Popover
-          title="Wait"
+          title="Pass Time"
           disabled={!controls}
-          triggerClassName="flex h-7 min-w-8 items-center justify-center border border-transparent px-1 text-dim hover:bg-ink/5 hover:text-ink"
+          triggerClassName="shell-slate flex h-8 w-8 items-center justify-center p-0 text-dim hover:text-accent cursor-pointer"
           trigger={<Hourglass className="h-3.5 w-3.5" />}
           className="notch-sm flex flex-col gap-2.5 p-3"
         >
           {(close) => (
             <>
-              <Eyebrow>Wait</Eyebrow>
+              <Eyebrow>Pass Time</Eyebrow>
               <div className="flex flex-wrap gap-1.5">
                 {waits.map((w) => (
                   <button
@@ -75,7 +82,7 @@ export function ClockHud({
                       controls?.pass(w.seconds, 'wait')
                       close()
                     }}
-                    className="border border-line/60 px-2.5 py-1 font-ui text-[12px] text-dim hover:border-dim hover:text-ink cursor-pointer"
+                    className="shell-slate px-2.5 py-1 font-ui text-[12px] text-dim hover:text-ink cursor-pointer"
                   >
                     {w.label}
                   </button>

@@ -3,7 +3,8 @@ import {
   BookOpen,
   Clock,
   Crosshair,
-  GripVertical,
+  LayoutGrid,
+  List,
   Play,
   Search,
   Sparkle,
@@ -11,10 +12,11 @@ import {
 } from 'lucide-react'
 import { Classes, Traits, usableAbilities, type Ability, type Trait } from '@shared/game/components'
 import { EmptyState, openMenu } from '../../ui'
+import { hideTip, showTip } from '../../ui/TooltipHost'
 import { GameArtTile } from '../../../game/ui'
 import { cn } from '../../../lib/cn'
 import { gameTime } from '../../game/character/panels/time'
-import { itemName } from './itemTip'
+import { abilityTip, itemName } from './itemTip'
 import { abilityMeta, traitMeta } from './gameMeta'
 import { registerGameScreen, type ScreenProps } from './registry'
 import {
@@ -24,7 +26,7 @@ import {
   type ActionDragPayload
 } from '../hud/actionSlots'
 import { toast } from '../../../store/toasts'
-import { runAbilityUse } from '../state/combatGate'
+import { abilityBlockReason, runAbilityUse } from '../state/combatGate'
 import { useGameState } from '../state/gameStateStore'
 
 function targetBadge(a: Ability): string {
@@ -36,67 +38,142 @@ function targetBadge(a: Ability): string {
   return 'Single'
 }
 
+function elementOfAbility(a: Ability): string {
+  const rows = a.comps.flatMap((c) => c.tooltipRows())
+  const dmg = rows.find((r) => r.label.toLowerCase() === 'damage')?.value
+  if (dmg) {
+    const word = dmg.trim().split(/\s+/).pop()
+    if (word && /^[A-Za-z]+$/.test(word)) return word[0].toUpperCase() + word.slice(1).toLowerCase()
+  }
+  if (rows.some((r) => r.label.toLowerCase().includes('heal'))) return 'Healing'
+  if (rows.some((r) => r.label.toLowerCase().includes('applies'))) return 'Status'
+  return 'Utility'
+}
+
+type FacetFilter =
+  | { kind: 'all' }
+  | { kind: 'known' }
+  | { kind: 'gear' }
+  | { kind: 'traits' }
+  | { kind: 'class'; id: string }
+  | { kind: 'element'; name: string }
+  | { kind: 'action'; cost: string }
+
+/**
+ * Scalable Grimoire & Ability Codex built for 100+ spells, arts, and traits:
+ * - Dynamic left facet rail (by Calling, Element/Type, Action Cost, Gear, Traits)
+ * - Ultra-dense fixed-square icon grid (default — shows 50+ spells at a glance) or compact 1-line index
+ * - Drag any spell tile directly onto the Action Bar, double-click to cast
+ */
 function SpellBookScreen(props: ScreenProps) {
   const { entity, act, visitor, catalog } = props
   const all = usableAbilities(entity)
   const traits = entity.comp(Traits)?.held ?? []
   const heldClasses = entity.comp(Classes)?.held ?? []
+
   const classTitleOf = (classId: string) =>
     heldClasses.find((c) => c.id === classId)?.title || String(catalog.template('game_class', classId)?.label || classId)
 
   const [selectedUid, setSelectedUid] = useState<string | null>(all[0]?.uid ?? traits[0]?.uid ?? null)
   const [search, setSearch] = useState('')
-  const [filterType, setFilterType] = useState<'all' | 'spells' | 'items' | 'traits'>('all')
-
-  const filteredAbilities = useMemo(() => {
-    if (filterType === 'traits') return []
-    const q = search.trim().toLowerCase()
-    return all.filter((a) => {
-      const m = abilityMeta(a, catalog)
-      const name = m.label.toLowerCase()
-      const desc = m.description.toLowerCase()
-      const src = String(a.params.sourceClass || '').toLowerCase()
-      if (q && !name.includes(q) && !desc.includes(q) && !src.includes(q)) return false
-      if (filterType === 'spells' && a.item) return false
-      if (filterType === 'items' && !a.item) return false
-      return true
-    })
-  }, [all, catalog, search, filterType])
-
-  const filteredTraits = useMemo(() => {
-    if (filterType === 'spells' || filterType === 'items') return []
-    const q = search.trim().toLowerCase()
-    if (!q) return traits
-    return traits.filter((t) => {
-      const m = traitMeta(t, catalog)
-      const haystack = `${m.label} ${m.description} ${t.sourceClass} ${String(t.params.signal || '')}`.toLowerCase()
-      return haystack.includes(q)
-    })
-  }, [traits, catalog, search, filterType])
-
-  const selectedTrait: Trait | null = traits.find((t) => t.uid === selectedUid) ?? null
-  const selectedAbility = selectedTrait ? null : (all.find((a) => a.uid === selectedUid) ?? all[0] ?? null)
+  const [facet, setFacet] = useState<FacetFilter>({ kind: 'all' })
+  const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
 
   const world = useGameState((s) => s.world)
   const battle = useGameState((s) => s.battle)
 
+  // Dynamically compute facet buckets from whatever spells & classes this character actually has
+  const { classFacets, elementFacets, actionFacets } = useMemo(() => {
+    const clsMap = new Map<string, number>()
+    const elMap = new Map<string, number>()
+    const actMap = new Map<string, number>()
+    for (const a of all) {
+      const sc = String(a.params.sourceClass || '').trim()
+      if (sc) clsMap.set(sc, (clsMap.get(sc) ?? 0) + 1)
+      const el = elementOfAbility(a)
+      elMap.set(el, (elMap.get(el) ?? 0) + 1)
+      const c = String(a.params.action || 'action').toLowerCase()
+      actMap.set(c, (actMap.get(c) ?? 0) + 1)
+    }
+    return {
+      classFacets: [...clsMap.entries()].sort((a, b) => b[1] - a[1]),
+      elementFacets: [...elMap.entries()].sort((a, b) => b[1] - a[1]),
+      actionFacets: [...actMap.entries()]
+    }
+  }, [all])
+
+  const filteredAbilities = useMemo(() => {
+    if (facet.kind === 'traits') return []
+    const q = search.trim().toLowerCase()
+    return all.filter((a) => {
+      const m = abilityMeta(a, catalog)
+      const el = elementOfAbility(a)
+      const sc = String(a.params.sourceClass || '').trim()
+      const actCost = String(a.params.action || 'action').toLowerCase()
+      if (q) {
+        const hay = `${m.label} ${m.description} ${el} ${sc}`.toLowerCase()
+        if (!hay.includes(q)) return false
+      }
+      if (facet.kind === 'known') return !a.item
+      if (facet.kind === 'gear') return Boolean(a.item)
+      if (facet.kind === 'class') return sc === facet.id
+      if (facet.kind === 'element') return el === facet.name
+      if (facet.kind === 'action') return actCost === facet.cost
+      return true
+    })
+  }, [all, catalog, search, facet])
+
+  const filteredTraits = useMemo(() => {
+    if (facet.kind !== 'all' && facet.kind !== 'traits' && facet.kind !== 'class') return []
+    const q = search.trim().toLowerCase()
+    return traits.filter((t) => {
+      if (facet.kind === 'class' && t.sourceClass !== facet.id) return false
+      if (!q) return true
+      const m = traitMeta(t, catalog)
+      const hay = `${m.label} ${m.description} ${t.sourceClass} ${String(t.params.signal || '')}`.toLowerCase()
+      return hay.includes(q)
+    })
+  }, [traits, catalog, search, facet])
+
+  // Group filtered abilities cleanly by Calling / Gear / General so 100+ abilities stay organized!
+  const groupedAbilities = useMemo(() => {
+    const groups = new Map<string, Ability[]>()
+    for (const a of filteredAbilities) {
+      const groupName = a.item
+        ? `From ${itemName(a.item, catalog)}`
+        : a.params.sourceClass
+          ? classTitleOf(String(a.params.sourceClass))
+          : 'General'
+      const list = groups.get(groupName) ?? []
+      list.push(a)
+      groups.set(groupName, list)
+    }
+    return [...groups.entries()]
+  }, [filteredAbilities, catalog])
+
+  const selectedTrait: Trait | null = traits.find((t) => t.uid === selectedUid) ?? null
+  const selectedAbility = selectedTrait ? null : (all.find((a) => a.uid === selectedUid) ?? filteredAbilities[0] ?? all[0] ?? null)
+
   if (!all.length && !traits.length) {
     return (
-      <EmptyState title="Nothing to use">
-        This character knows no abilities, spells, or traits, and nothing they wear or carry grants any.
+      <EmptyState title="Empty Grimoire">
+        This character knows no abilities, spells, or traits yet.
       </EmptyState>
     )
   }
 
   const selReach = selectedAbility?.reach() ?? 0
   const selSelf = selReach === 0
-  const selReady = selectedAbility?.canUse({ user: entity, target: entity, at: null, distance: 0 })
+  const selBlocked = selectedAbility
+    ? abilityBlockReason({ battle, sheet: visitor.sheet, entity, ability: selectedAbility, catalog })
+    : null
   const selAbilityMeta = selectedAbility ? abilityMeta(selectedAbility, catalog) : null
   const selLabel = selAbilityMeta?.label ?? ''
   const selImage = selAbilityMeta?.image ?? ''
   const selDesc = selAbilityMeta?.description ?? ''
   const selAction = selectedAbility ? String(selectedAbility.params.action || 'action') : 'action'
   const selRows = selectedAbility ? selectedAbility.comps.flatMap((c) => c.tooltipRows()) : []
+  const selDamage = selRows.find((r) => r.label.toLowerCase() === 'damage')?.value
   const selCosts = selectedAbility ? Object.entries(selectedAbility.cost) : []
   const selTraitMeta = selectedTrait ? traitMeta(selectedTrait, catalog) : null
 
@@ -125,6 +202,7 @@ function SpellBookScreen(props: ScreenProps) {
   }
 
   const handleDragStart = (e: React.DragEvent, a: Ability) => {
+    hideTip('component')
     const label = String(a.params.label || a.id)
     e.dataTransfer.setData(
       ACTION_DRAG_MIME,
@@ -144,7 +222,7 @@ function SpellBookScreen(props: ScreenProps) {
     const label = String(ability.params.label || ability.id)
     openMenu(
       e,
-      `Bind ${label} to:`,
+      `Pin ${label} to:`,
       Array.from({ length: 9 }, (_, i) => ({
         label: `Action Bar Slot ${i + 1}`,
         onSelect: () => {
@@ -154,365 +232,424 @@ function SpellBookScreen(props: ScreenProps) {
             id: ability.id,
             label
           })
-          toast.info('Action Bar', `Bound ${label} to Slot ${i + 1}`)
+          toast.info('Action Bar', `Pinned ${label} to Slot ${i + 1}`)
         }
       }))
     )
   }
 
+  const isFacet = (f: FacetFilter) => JSON.stringify(facet) === JSON.stringify(f)
+
   return (
-    <div className="grid h-full min-h-0 grid-cols-1 gap-3 text-ink lg:grid-cols-[1fr_340px]">
-      {/* 1. LEFT: ABILITIES, SPELLS & TRAITS CATALOG */}
-      <section className="flex h-full min-h-0 flex-col border border-line/50 tone-panel-70 p-3">
-        <div className="flex flex-col gap-2 border-b border-line/45 pb-2.5 shrink-0">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <span className="font-label text-[10px] font-bold caps-8 text-accent">ABILITIES & TRAITS</span>
-              <span className="font-data text-[10.5px] text-dim">({all.length + traits.length})</span>
-            </div>
-            <div className="flex items-center gap-1">
-              {(['all', 'spells', 'items', 'traits'] as const).map((t) => (
+    <div className="grid h-full min-h-0 grid-cols-1 gap-5 text-ink lg:grid-cols-[152px_minmax(0,1fr)_286px]">
+      {/* 1. LEFT: DYNAMIC FACET RAIL (SCALES TO 100+ SPELLS ACROSS ANY NUMBER OF SCHOOLS/CALLINGS) */}
+      <aside className="hidden min-h-0 flex-col gap-4 overflow-y-auto pr-2 lg:flex lg:border-r lg:border-line/25">
+        <div className="flex flex-col gap-0.5 text-[11.5px]">
+          {(
+            [
+              { f: { kind: 'all' } as FacetFilter, label: 'All Powers', count: all.length + traits.length },
+              { f: { kind: 'known' } as FacetFilter, label: 'Known', count: all.filter((a) => !a.item).length },
+              { f: { kind: 'gear' } as FacetFilter, label: 'From Gear', count: all.filter((a) => Boolean(a.item)).length },
+              { f: { kind: 'traits' } as FacetFilter, label: 'Passive Traits', count: traits.length }
+            ] as const
+          )
+            .filter((x) => x.count > 0 || x.f.kind === 'all')
+            .map((x) => {
+              const active = isFacet(x.f)
+              return (
                 <button
-                  key={t}
+                  key={x.label}
                   type="button"
-                  onClick={() => setFilterType(t)}
+                  onClick={() => setFacet(x.f)}
                   className={cn(
-                    'border px-2 py-0.5 font-label text-[9.5px] font-bold caps-5 transition-colors cursor-pointer',
-                    filterType === t
-                      ? 'border-accent bg-accent/15 text-accent'
-                      : 'border-line/40 tone-well-50 text-dim hover:border-line hover:text-ink'
+                    'flex items-center justify-between px-2 py-1 text-left transition-colors cursor-pointer',
+                    active ? 'border-l-2 border-accent font-semibold text-accent' : 'text-dim hover:text-ink'
                   )}
                 >
-                  {t === 'all' ? 'All' : t === 'spells' ? 'Known' : t === 'items' ? 'From Gear' : 'Traits'}
+                  <span className="truncate">{x.label}</span>
+                  <span className="font-data text-[10px] text-faint">{x.count}</span>
                 </button>
-              ))}
-            </div>
-          </div>
+              )
+            })}
+        </div>
 
-          <div className="relative">
-            <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+        {classFacets.length > 0 && (
+          <div className="flex flex-col gap-0.5 text-[11px]">
+            <span className="px-2 pb-1 text-[9.5px] font-semibold text-faint">By Calling</span>
+            {classFacets.map(([clsId, count]) => {
+              const f: FacetFilter = { kind: 'class', id: clsId }
+              const active = isFacet(f)
+              return (
+                <button
+                  key={clsId}
+                  type="button"
+                  onClick={() => setFacet(f)}
+                  className={cn(
+                    'flex items-center justify-between px-2 py-1 text-left transition-colors cursor-pointer',
+                    active ? 'border-l-2 border-tint-cyan font-semibold text-tint-cyan' : 'text-dim hover:text-ink'
+                  )}
+                >
+                  <span className="truncate">{classTitleOf(clsId)}</span>
+                  <span className="font-data text-[10px] text-faint">{count}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {elementFacets.length > 1 && (
+          <div className="flex flex-col gap-0.5 text-[11px]">
+            <span className="px-2 pb-1 text-[9.5px] font-semibold text-faint">By Element / Type</span>
+            {elementFacets.map(([el, count]) => {
+              const f: FacetFilter = { kind: 'element', name: el }
+              const active = isFacet(f)
+              return (
+                <button
+                  key={el}
+                  type="button"
+                  onClick={() => setFacet(f)}
+                  className={cn(
+                    'flex items-center justify-between px-2 py-1 text-left transition-colors cursor-pointer',
+                    active ? 'border-l-2 border-accent font-semibold text-accent' : 'text-dim hover:text-ink'
+                  )}
+                >
+                  <span className="truncate">{el}</span>
+                  <span className="font-data text-[10px] text-faint">{count}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+
+        {actionFacets.length > 1 && (
+          <div className="flex flex-col gap-0.5 text-[11px]">
+            <span className="px-2 pb-1 text-[9.5px] font-semibold text-faint">By Timing</span>
+            {actionFacets.map(([cost, count]) => {
+              const f: FacetFilter = { kind: 'action', cost }
+              const active = isFacet(f)
+              return (
+                <button
+                  key={cost}
+                  type="button"
+                  onClick={() => setFacet(f)}
+                  className={cn(
+                    'flex items-center justify-between px-2 py-1 text-left capitalize transition-colors cursor-pointer',
+                    active ? 'border-l-2 border-accent font-semibold text-accent' : 'text-dim hover:text-ink'
+                  )}
+                >
+                  <span className="truncate">{cost}</span>
+                  <span className="font-data text-[10px] text-faint">{count}</span>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </aside>
+
+      {/* 2. CENTER: DENSE FIXED-SQUARE ICON GRID OR COMPACT 1-LINE INDEX */}
+      <section className="flex h-full min-h-0 flex-col">
+        <div className="flex shrink-0 items-center justify-between gap-3 pb-3">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-0 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
             <input
               type="text"
-              placeholder="Filter abilities, spells, or traits…"
+              placeholder="Search spells, elements, effects, traits…"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              className="h-7 w-full border border-line/45 tone-well-80 pl-8 pr-3 text-[11.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              className="h-7 w-full border-b border-line/35 bg-transparent pl-5 pr-2 text-[11.5px] text-ink placeholder:text-faint/75 focus:border-accent focus:outline-none"
             />
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1.5">
+            <span className="font-data text-[10px] text-faint">
+              {filteredAbilities.length + filteredTraits.length}
+            </span>
+            <button
+              type="button"
+              onClick={() => setViewMode((m) => (m === 'grid' ? 'list' : 'grid'))}
+              title={viewMode === 'grid' ? 'Compact 1-line index' : 'Dense icon grid'}
+              className="flex h-7 w-7 items-center justify-center text-dim hover:text-accent transition-colors cursor-pointer"
+            >
+              {viewMode === 'grid' ? <List className="h-4 w-4" /> : <LayoutGrid className="h-4 w-4" />}
+            </button>
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 space-y-2 overflow-y-auto pt-3 pr-1">
-          {filteredAbilities.map((a) => {
-            const meta = abilityMeta(a, catalog)
-            const label = meta.label
-            const reach = a.reach()
-            const rows = a.comps.flatMap((c) => c.tooltipRows())
-            const damageRow = rows.find((r) => r.label.toLowerCase() === 'damage')
-            const healRow = rows.find((r) => r.label.toLowerCase() === 'heal')
-            const isSelected = selectedAbility?.uid === a.uid
-            const costEntries = Object.entries(a.cost)
-            const ready = a.canUse({ user: entity, target: entity, at: null, distance: 0 })
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-4">
+          {groupedAbilities.map(([groupName, groupList]) => (
+            <div key={groupName} className="flex flex-col gap-2">
+              <div className="flex items-baseline justify-between">
+                <span className="font-display text-[13.5px] font-semibold text-dim">{groupName}</span>
+                <span className="font-data text-[9.5px] text-faint">{groupList.length}</span>
+              </div>
 
-            return (
-              <div
-                key={a.uid}
-                onClick={() => setSelectedUid(a.uid)}
-                onContextMenu={(e) => handleOpenSlotMenu(e, a)}
-                className={cn(
-                  'group flex items-start gap-3 border p-2.5 transition-colors cursor-pointer',
-                  isSelected
-                    ? 'border-accent bg-accent/[0.08]'
-                    : 'border-line/40 tone-well-50 hover:border-line-strong'
-                )}
-              >
+              {viewMode === 'grid' ? (
                 <div
-                  draggable
-                  onDragStart={(e) => handleDragStart(e, a)}
-                  title="Drag onto Action Bar"
-                  className="relative shrink-0 cursor-grab active:cursor-grabbing"
+                  className="grid justify-start gap-2"
+                  style={{ gridTemplateColumns: 'repeat(auto-fill, 54px)' }}
                 >
-                  <GameArtTile
-                    image={meta.image}
-                    label={label}
-                    category="ability"
-                    damageType={damageRow?.value}
-                    size="md"
-                    selected={isSelected}
-                  />
-                  <GripVertical className="pointer-events-none absolute -right-1 -top-1 h-3 w-3 text-faint opacity-0 group-hover:opacity-100" />
-                </div>
+                  {groupList.map((a) => {
+                    const meta = abilityMeta(a, catalog)
+                    const rows = a.comps.flatMap((c) => c.tooltipRows())
+                    const damageRow = rows.find((r) => r.label.toLowerCase() === 'damage')
+                    const isSelected = selectedAbility?.uid === a.uid
+                    const blocked = abilityBlockReason({ battle, sheet: visitor.sheet, entity, ability: a, catalog })
+                    const tip = abilityTip(a, catalog)
+                    const firstCost = Object.values(a.cost)[0]
 
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-[13px] font-semibold text-ink">{label}</span>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <span className="border border-line/45 tone-panel-70 px-1.5 py-0.5 font-label text-[9px] caps text-dim">
-                        {targetBadge(a)}
-                      </span>
-                      <button
-                        type="button"
-                        disabled={ready !== true}
-                        onClick={(e) => {
-                          e.stopPropagation()
-                          handleCast(a)
-                        }}
+                    return (
+                      <div
+                        key={a.uid}
+                        draggable
+                        onDragStart={(e) => handleDragStart(e, a)}
+                        onClick={() => setSelectedUid(a.uid)}
+                        onDoubleClick={() => !blocked && handleCast(a)}
+                        onContextMenu={(e) => handleOpenSlotMenu(e, a)}
+                        onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'top')}
+                        onMouseLeave={() => hideTip('component')}
                         className={cn(
-                          'flex items-center gap-1 border px-2 py-0.5 font-label text-[9.5px] font-bold caps transition-colors',
-                          ready === true
-                            ? 'border-accent/70 bg-accent/15 text-accent hover:bg-accent/25 cursor-pointer'
-                            : 'border-line/35 tone-panel-40 text-faint opacity-50 cursor-not-allowed'
+                          'relative h-[54px] w-[54px] shrink-0 cursor-pointer transition-transform hover:scale-105',
+                          blocked && 'opacity-45 grayscale-[35%]'
                         )}
                       >
-                        <Play className="h-2.5 w-2.5" />
-                        <span>Use</span>
-                      </button>
-                    </div>
-                  </div>
-
-                  {meta.description && (
-                    <p className="m-0 line-clamp-2 text-[11px] leading-snug text-dim">{meta.description}</p>
-                  )}
-
-                  <div className="flex flex-wrap items-center gap-1.5 text-[10px]">
-                    <span className="border border-line/45 tone-panel-70 px-1.5 py-px caps text-ink/85">
-                      {String(a.params.action || 'action')}
-                    </span>
-                    <span className="flex items-center gap-1 border border-line/45 tone-panel-70 px-1.5 py-px text-dim">
-                      <Crosshair className="h-2.5 w-2.5 text-tint-cyan" />
-                      <span>{reach === 0 ? 'Self' : `${reach} ft`}</span>
-                    </span>
-                    {damageRow && (
-                      <span className="border border-tint-amber/40 bg-tint-amber/10 px-1.5 py-px font-data font-bold text-tint-amber-ink">
-                        {damageRow.value}
-                      </span>
-                    )}
-                    {healRow && (
-                      <span className="border border-ok/40 bg-ok/10 px-1.5 py-px font-data font-bold text-ok">
-                        {healRow.value}
-                      </span>
-                    )}
-                    {costEntries.length > 0 ? (
-                      costEntries.map(([s, n]) => (
-                        <span key={s} className="border border-tint-purple/40 bg-tint-purple/10 px-1.5 py-px font-data font-bold text-tint-purple">
-                          {n} {catalog.stat(s)?.label ?? s}
-                        </span>
-                      ))
-                    ) : (
-                      <span className="text-faint">Free</span>
-                    )}
-                    {a.item && <span className="ml-auto text-[9.5px] text-dim">from {itemName(a.item, catalog)}</span>}
-                    {Boolean(a.params.sourceClass) && (
-                      <span className={cn('font-label text-[9px] caps text-tint-cyan', !a.item && 'ml-auto')}>
-                        {classTitleOf(String(a.params.sourceClass))}
-                      </span>
-                    )}
-                  </div>
+                        <GameArtTile
+                          image={meta.image}
+                          label={meta.label}
+                          category="ability"
+                          damageType={damageRow?.value}
+                          badge={firstCost ? `${firstCost}` : null}
+                          size="lg"
+                          selected={isSelected}
+                          className="h-full w-full"
+                        />
+                      </div>
+                    )
+                  })}
                 </div>
-              </div>
-            )
-          })}
+              ) : (
+                <div className="flex flex-col">
+                  {groupList.map((a) => {
+                    const meta = abilityMeta(a, catalog)
+                    const reach = a.reach()
+                    const rows = a.comps.flatMap((c) => c.tooltipRows())
+                    const damageRow = rows.find((r) => r.label.toLowerCase() === 'damage')
+                    const isSelected = selectedAbility?.uid === a.uid
+                    const costEntries = Object.entries(a.cost)
+                    const blocked = abilityBlockReason({ battle, sheet: visitor.sheet, entity, ability: a, catalog })
 
-          {filteredTraits.length > 0 && (
-            <div className="space-y-1.5 border-t border-line/40 pt-2.5">
-              <span className="font-label text-[9.5px] font-bold caps-8 text-tint-purple">
-                PASSIVE & REACTIVE TRAITS ({filteredTraits.length})
-              </span>
-              {filteredTraits.map((t) => {
-                const tMeta = traitMeta(t, catalog)
-                const active = t.isActive()
-                const isSelected = selectedTrait?.uid === t.uid
-                return (
-                  <div
-                    key={t.uid}
-                    onClick={() => setSelectedUid(t.uid)}
-                    className={cn(
-                      'flex items-start gap-3 border p-2.5 transition-colors cursor-pointer',
-                      isSelected
-                        ? 'border-tint-purple bg-tint-purple/10'
-                        : 'border-line/40 tone-well-50 hover:border-line-strong',
-                      !active && 'opacity-55'
-                    )}
-                  >
-                    <GameArtTile
-                      image={tMeta.image}
-                      label={tMeta.label}
-                      category="trait"
-                      size="sm"
-                      selected={isSelected}
-                    />
-                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                      <div className="flex items-center justify-between gap-2">
-                        <span className="truncate text-[12.5px] font-semibold text-ink">{tMeta.label}</span>
-                        <span className={cn('font-label text-[9px] caps', active ? 'text-ok' : 'text-faint')}>
-                          {t.exhausted ? 'Exhausted' : t.cooldownLeft > 0 ? gameTime(t.cooldownLeft) : active ? 'Active' : 'Inactive'}
+                    return (
+                      <div
+                        key={a.uid}
+                        draggable
+                        onDragStart={(e) => handleDragStart(e, a)}
+                        onClick={() => setSelectedUid(a.uid)}
+                        onDoubleClick={() => !blocked && handleCast(a)}
+                        onContextMenu={(e) => handleOpenSlotMenu(e, a)}
+                        className={cn(
+                          'flex items-center gap-2.5 border-b border-line/15 px-1.5 py-1 text-[11.5px] transition-colors cursor-pointer',
+                          isSelected ? 'bg-accent/12 text-accent' : 'hover:bg-panel/40 text-ink',
+                          blocked && 'opacity-50'
+                        )}
+                      >
+                        <GameArtTile
+                          image={meta.image}
+                          label={meta.label}
+                          category="ability"
+                          damageType={damageRow?.value}
+                          size="xs"
+                          selected={isSelected}
+                        />
+                        <span className="min-w-0 flex-1 truncate font-medium">{meta.label}</span>
+                        {damageRow && (
+                          <span className="shrink-0 font-data text-[10px] text-tint-amber-ink">{damageRow.value}</span>
+                        )}
+                        <span className="w-10 shrink-0 text-right font-data text-[10px] text-faint">
+                          {reach === 0 ? 'Self' : `${reach}ft`}
+                        </span>
+                        <span className="w-14 shrink-0 text-right font-data text-[10px] text-tint-purple">
+                          {costEntries.length ? `${costEntries[0][1]} ${costEntries[0][0].slice(0, 3)}` : 'Free'}
                         </span>
                       </div>
-                      {tMeta.description && (
-                        <p className="m-0 line-clamp-2 text-[11px] leading-snug text-dim">{tMeta.description}</p>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+
+          {filteredTraits.length > 0 && (
+            <div className="flex flex-col gap-2 border-t border-line/25 pt-3">
+              <div className="flex items-baseline justify-between">
+                <span className="font-display text-[13.5px] font-semibold text-tint-purple">Passive Traits</span>
+                <span className="font-data text-[9.5px] text-faint">{filteredTraits.length}</span>
+              </div>
+              <div
+                className="grid justify-start gap-2"
+                style={{ gridTemplateColumns: 'repeat(auto-fill, 54px)' }}
+              >
+                {filteredTraits.map((t) => {
+                  const tMeta = traitMeta(t, catalog)
+                  const active = t.isActive()
+                  const isSelected = selectedTrait?.uid === t.uid
+                  return (
+                    <div
+                      key={t.uid}
+                      onClick={() => setSelectedUid(t.uid)}
+                      onMouseEnter={(e) =>
+                        showTip(
+                          e.currentTarget,
+                          tMeta.label,
+                          <span className="text-[11px] text-dim">{tMeta.description || 'Passive trait'}</span>,
+                          'top'
+                        )
+                      }
+                      onMouseLeave={() => hideTip('component')}
+                      className={cn(
+                        'h-[54px] w-[54px] shrink-0 cursor-pointer transition-transform hover:scale-105',
+                        !active && 'opacity-45 grayscale'
                       )}
+                    >
+                      <GameArtTile
+                        image={tMeta.image}
+                        label={tMeta.label}
+                        category="trait"
+                        size="lg"
+                        selected={isSelected}
+                        className="h-full w-full"
+                      />
                     </div>
-                  </div>
-                )
-              })}
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {filteredAbilities.length === 0 && filteredTraits.length === 0 && (
+            <div className="py-12 text-center font-body text-[12.5px] italic text-faint">
+              No abilities or traits match this filter.
             </div>
           )}
         </div>
       </section>
 
-      {/* 2. RIGHT: CODEX INSPECTOR */}
-      <section className="flex h-full min-h-0 flex-col justify-between border border-line/50 tone-panel-70 p-3.5">
+      {/* 3. RIGHT: ILLUMINATED SPELL CODEX PAGE */}
+      <aside className="flex h-full min-h-0 flex-col overflow-y-auto lg:border-l lg:border-line/25 lg:pl-5 pr-0.5">
         {selectedAbility ? (
-          <>
-            <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-              <div className="flex items-start gap-3 border-b border-line/45 pb-3">
+          <div className="flex flex-col gap-4">
+            <div className="relative flex items-start gap-3 pt-0.5">
+              <div className="relative shrink-0">
+                <div className="pointer-events-none absolute -inset-3 rounded-full bg-[radial-gradient(circle,color-mix(in_srgb,var(--color-accent)_22%,transparent)_0%,transparent_70%)]" />
                 <GameArtTile
                   image={selImage}
                   label={selLabel}
                   category="ability"
-                  size="xl"
+                  damageType={selDamage}
+                  size="lg"
+                  className="relative"
                 />
-                <div className="flex min-w-0 flex-1 flex-col gap-1">
-                  <span className="text-[16px] font-bold leading-snug text-ink">{selLabel}</span>
-                  <span className="font-label text-[9.5px] font-bold caps-5 text-accent">
-                    {targetBadge(selectedAbility)} · {selAction}
-                  </span>
-                  {Boolean(selectedAbility.params.sourceClass) && (
-                    <span className="text-[10.5px] text-tint-cyan">
-                      Class: {classTitleOf(String(selectedAbility.params.sourceClass))}
-                    </span>
-                  )}
-                  {selectedAbility.item && (
-                    <span className="text-[10.5px] text-dim">
-                      Granted by {itemName(selectedAbility.item)}
-                    </span>
-                  )}
-                </div>
               </div>
-
-              <div className="grid grid-cols-2 gap-1.5 font-ui text-[11px]">
-                <div className="border border-line/35 tone-well-60 p-2">
-                  <span className="block font-label text-[9px] caps text-faint">Action Economy</span>
-                  <span className="font-bold caps text-ink">{selAction}</span>
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <h2 className="font-display text-[19px] font-bold leading-tight text-ink">{selLabel}</h2>
+                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-dim">
+                  <span className="capitalize font-semibold text-accent">{selAction}</span>
+                  <span className="text-line/60">·</span>
+                  <span className="inline-flex items-center gap-0.5 text-tint-cyan">
+                    <Crosshair className="h-3 w-3" />
+                    {selSelf ? 'Self' : `${selReach} ft`}
+                  </span>
+                  <span className="text-line/60">·</span>
+                  <span>{targetBadge(selectedAbility)}</span>
                 </div>
-                <div className="border border-line/35 tone-well-60 p-2">
-                  <span className="block font-label text-[9px] caps text-faint">Range</span>
-                  <span className="font-data font-bold text-tint-cyan">{selSelf ? 'Self' : `${selReach} ft`}</span>
-                </div>
-                <div className="border border-line/35 tone-well-60 p-2">
-                  <span className="block font-label text-[9px] caps text-faint">Targeting</span>
-                  <span className="font-bold text-ink">{targetBadge(selectedAbility)}</span>
-                </div>
-                <div className="border border-line/35 tone-well-60 p-2">
-                  <span className="block font-label text-[9px] caps text-faint">Cost</span>
-                  <span className="font-data font-bold text-tint-purple">
+                <div className="text-[10.5px]">
+                  <span className="font-data font-semibold text-tint-purple">
                     {selCosts.length
                       ? selCosts.map(([s, n]) => `${n} ${catalog.stat(s)?.label ?? s}`).join(', ')
                       : 'Free'}
                   </span>
+                  {Boolean(selectedAbility.params.sourceClass) && (
+                    <span className="ml-1.5 text-faint">· {classTitleOf(String(selectedAbility.params.sourceClass))}</span>
+                  )}
                 </div>
               </div>
-
-              {selDesc && (
-                <p className="border-l-2 border-accent/50 pl-2.5 text-[12px] leading-relaxed text-dim">
-                  {selDesc}
-                </p>
-              )}
-
-              {selRows.length > 0 && (
-                <div className="flex flex-col gap-1 border border-line/35 tone-well-50 p-2.5 text-[11.5px]">
-                  <span className="font-label text-[9.5px] font-bold caps-8 text-faint">EFFECTS</span>
-                  {selRows.map((r, i) => (
-                    <div key={`${r.label}:${i}`} className="flex items-center justify-between gap-2 border-t border-line/25 pt-1 first:border-t-0 first:pt-0">
-                      <span className="text-dim">{r.label}</span>
-                      <span className="font-data font-semibold text-ink">{r.value}</span>
-                    </div>
-                  ))}
-                </div>
-              )}
             </div>
 
-            <div className="mt-3 flex shrink-0 flex-col gap-1.5 border-t border-line/45 pt-3">
-              <button
-                type="button"
-                disabled={selReady !== true}
-                onClick={() => handleCast(selectedAbility)}
-                className={cn(
-                  'flex h-9 items-center justify-center gap-1.5 border font-label text-[11px] font-bold caps-5 transition-colors',
-                  selReady === true
-                    ? 'border-accent bg-accent text-on-accent hover:opacity-90 cursor-pointer'
-                    : 'border-line/35 tone-well-50 text-faint opacity-50 cursor-not-allowed'
-                )}
-              >
-                <Play className="h-3.5 w-3.5" />
-                <span>{selReach > 0 ? `Use (${selReach} ft)` : 'Use Now'}</span>
-              </button>
-              <button
-                type="button"
-                onClick={(e) => handleOpenSlotMenu(e, selectedAbility)}
-                className="flex h-8 items-center justify-center gap-1.5 border border-line/50 tone-well-70 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent cursor-pointer"
-              >
-                <Sparkle className="h-3.5 w-3.5" />
-                <span>Bind to Action Bar</span>
-              </button>
-            </div>
-          </>
-        ) : selectedTrait && selTraitMeta ? (
-          <div className="flex flex-col gap-3 overflow-y-auto">
-            <div className="flex items-start gap-3 border-b border-line/45 pb-3">
-              <GameArtTile
-                image={selTraitMeta.image}
-                label={selTraitMeta.label}
-                category="trait"
-                size="xl"
-              />
-              <div className="flex min-w-0 flex-1 flex-col gap-1">
-                <span className="text-[16px] font-bold text-ink">{selTraitMeta.label}</span>
-                <span className="font-label text-[9.5px] font-bold caps-5 text-tint-purple">
-                  {selectedTrait.isActive() ? 'Active Trait' : 'Inactive Trait'}
-                </span>
-                {selectedTrait.sourceClass && (
-                  <span className="text-[10.5px] text-tint-cyan">
-                    Class: {classTitleOf(selectedTrait.sourceClass)}
-                  </span>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-2 gap-1.5 text-[11px]">
-              <div className="border border-line/35 tone-well-60 p-2">
-                <span className="block font-label text-[9px] caps text-faint">Trigger</span>
-                <span className="font-bold text-ink">{String(selectedTrait.params.signal || 'Passive')}</span>
-              </div>
-              <div className="border border-line/35 tone-well-60 p-2">
-                <span className="block font-label text-[9px] caps text-faint">Uses</span>
-                <span className="font-data font-bold text-tint-cyan">
-                  {Number(selectedTrait.params.maxUses ?? 0) > 0
-                    ? `${Math.max(0, Number(selectedTrait.params.maxUses) - selectedTrait.uses)}/${Number(selectedTrait.params.maxUses)}`
-                    : 'Unlimited'}
-                </span>
-              </div>
-            </div>
-
-            {selTraitMeta.description && (
-              <p className="border-l-2 border-tint-purple/50 pl-2.5 text-[12px] leading-relaxed text-dim">
-                {selTraitMeta.description}
+            {selDesc && (
+              <p className="border-l-2 border-accent/60 pl-2.5 font-body text-[12.5px] italic leading-relaxed text-dim">
+                {selDesc}
               </p>
             )}
 
+            {selRows.length > 0 && (
+              <div className="flex flex-col gap-1 border-t border-line/25 pt-2.5 text-[11.5px]">
+                {selRows.map((r, i) => (
+                  <div key={`${r.label}:${i}`} className="flex items-baseline justify-between gap-2 py-0.5">
+                    <span className="text-dim">{r.label}</span>
+                    <span className="font-data font-semibold text-ink">{r.value}</span>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {selBlocked && (
+              <div className="border-l-2 border-alert pl-2.5 text-[11px] font-medium text-alert">
+                {selBlocked}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-4 border-t border-line/25 pt-3 text-[12.5px] font-semibold">
+              <button
+                type="button"
+                disabled={Boolean(selBlocked)}
+                onClick={() => handleCast(selectedAbility)}
+                className={cn(
+                  'flex items-center gap-1.5 transition-opacity',
+                  !selBlocked ? 'text-accent hover:opacity-80 cursor-pointer' : 'text-faint/55 cursor-not-allowed'
+                )}
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span>{selReach > 0 ? `Cast (${selReach} ft)` : 'Cast Now'}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={(e) => handleOpenSlotMenu(e, selectedAbility)}
+                className="flex items-center gap-1 text-dim hover:text-ink transition-colors cursor-pointer"
+              >
+                <Sparkle className="h-3.5 w-3.5" />
+                <span>Pin to Bar</span>
+              </button>
+            </div>
+          </div>
+        ) : selectedTrait && selTraitMeta ? (
+          <div className="flex flex-col gap-3.5">
+            <div className="flex items-start gap-3">
+              <GameArtTile image={selTraitMeta.image} label={selTraitMeta.label} category="trait" size="lg" />
+              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                <h2 className="font-display text-[19px] font-bold leading-tight text-ink">{selTraitMeta.label}</h2>
+                <span className="text-[10.5px] font-semibold text-tint-purple">
+                  {selectedTrait.isActive() ? 'Active' : 'Inactive'} · {String(selectedTrait.params.signal || 'Passive')}
+                </span>
+              </div>
+            </div>
+            {selTraitMeta.description && (
+              <p className="border-l-2 border-tint-purple/60 pl-2.5 font-body text-[12.5px] italic leading-relaxed text-dim">
+                {selTraitMeta.description}
+              </p>
+            )}
             {selectedTrait.cooldownLeft > 0 && (
-              <div className="flex items-center gap-2 border border-line/40 tone-well-60 px-3 py-2 text-[11.5px] text-dim">
+              <div className="flex items-center gap-1.5 text-[11px] text-dim">
                 <Clock className="h-3.5 w-3.5 text-faint" />
                 <span>Cooldown: {gameTime(selectedTrait.cooldownLeft)}</span>
               </div>
             )}
           </div>
         ) : (
-          <div className="flex h-full flex-col items-center justify-center gap-2 text-faint">
-            <Sparkles className="h-6 w-6 opacity-40" />
-            <span className="text-[12px]">Select an ability or trait</span>
+          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-faint">
+            <Sparkles className="h-6 w-6 opacity-35" />
+            <span className="font-body text-[12px] italic">Select a spell or trait</span>
           </div>
         )}
-      </section>
+      </aside>
     </div>
   )
 }
@@ -523,5 +660,7 @@ registerGameScreen({
   icon: <BookOpen />,
   key: 'k',
   order: 30,
+  defaultSize: { w: 880, h: 540 },
+  when: (entity) => usableAbilities(entity).length > 0 || Boolean(entity.comp(Traits)?.held.length),
   Screen: SpellBookScreen
 })

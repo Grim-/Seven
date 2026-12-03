@@ -22,6 +22,7 @@ import { readJson, writeJson } from '../util/fs'
 import { noteFailure } from '../util/report'
 import { ToolError } from '../tools/types'
 import { almanacs } from '../almanac/store'
+import { applyWorldMutations } from './mutations'
 import { factions } from '../factions/store'
 import { triggerActionsStore } from '../triggerActions/store'
 import { runEffects } from '../effects/run'
@@ -214,6 +215,14 @@ export class WorldEventStore extends EventEmitter {
         [ev.id]: nextRuntime
       }
     }))
+
+    if (chosen.mutations?.length) {
+      try {
+        applyWorldMutations(targetWorld, chosen.mutations)
+      } catch (err) {
+        noteFailure(err, 'worlds', `Could not apply outcome mutations for ${ev.title}`)
+      }
+    }
 
     if (save.almanacId) {
       try {

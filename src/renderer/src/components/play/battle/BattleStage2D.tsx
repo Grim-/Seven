@@ -4,6 +4,7 @@ import { SheetPortrait } from '../../data/SheetPortrait'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { countTargetPicks } from '../targeting/targetingStore'
 import type { BattleDayPhase, BattleStageRendererProps, StageCombatant, StageImpactCue } from './BattleStageTypes'
+import { BattleVfxLayer } from './BattleVfxLayer'
 
 function impactText(cue: StageImpactCue): string {
   if (cue.kind === 'death') return cue.amount ? `-${cue.amount} KO` : 'KO'
@@ -90,6 +91,7 @@ function CombatantFigure({
 
   return (
     <div
+      data-combatant-id={unit.id}
       className={cn(
         'relative flex flex-col items-center transition-all duration-200',
         isLunging && (isFriendly ? 'translate-x-7 scale-[1.04]' : '-translate-x-7 scale-[1.04]'),
@@ -616,6 +618,9 @@ export function BattleStage2D({
           </div>
         </section>
       </div>
+
+      {/* 2D CANVAS PARTICLE VFX LAYER (PROJECTILES, ELEMENTAL BURSTS, SHOCKWAVES) */}
+      <BattleVfxLayer cues={activeCues} />
 
       {/* SUBTLE LATEST BATTLE BEAT TICKER (WHEN NOT IN TARGETING MODE) */}
       {!targetingActive && !activeBanner && latestBeat && (

@@ -20,6 +20,8 @@ export interface MerchantRole {
   sellRate?: number
   haggleDc?: number
   intro?: string
+  /** Optional painted interior / stall backdrop asset ID displayed full-bleed in the Shop stage. */
+  backdropImage?: string
 }
 
 export interface InnkeeperRole {
@@ -114,7 +116,8 @@ export function cleanNpcRoles(raw: unknown): NpcRoles | undefined {
       ...(buyRate !== undefined ? { buyRate: Math.max(0.1, buyRate) } : {}),
       ...(sellRate !== undefined ? { sellRate: Math.max(0, sellRate) } : {}),
       ...(haggleDc !== undefined ? { haggleDc: Math.max(1, Math.round(haggleDc)) } : {}),
-      ...(str(m.intro) ? { intro: str(m.intro) } : {})
+      ...(str(m.intro) ? { intro: str(m.intro) } : {}),
+      ...(str(m.backdropImage) ? { backdropImage: str(m.backdropImage) } : {})
     }
   }
 

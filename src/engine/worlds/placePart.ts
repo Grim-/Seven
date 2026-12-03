@@ -1,4 +1,5 @@
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldValue } from '@shared/world'
+import { resolveZoneStack, summarizeZoneConditions } from '@shared/game/zones'
 import { localPlaceMermaid, placeBreadcrumbNames, regionPath } from '@shared/maps'
 import { linkFor } from '@shared/text'
 import { agentAccess } from '../agents/access'
@@ -33,6 +34,14 @@ function placeMarkdown(world: string, key: string): string {
   const mermaid = localPlaceMermaid(places, key)
   const mapUse = worlds.mapUses(world).find((u) => Boolean(u.shapes[key])) ?? null
   const spawn = mapUse?.spawns?.[key] ?? null
+  const zoneStack = resolveZoneStack({
+    point: spawn,
+    use: mapUse,
+    regions,
+    places,
+    placeKey: key
+  })
+  const zoneNotes = summarizeZoneConditions(zoneStack)
   const here = (whoIsHere(world)[key] ?? []).map((v) => {
     const agent = v.agent ? agentAccess.get(v.agent) : null
     return `- ${linkFor('sheet', v.sheet)} (${v.name}) — ${v.line}${agent ? ` (played by ${linkFor('agent', agent.name)})` : ''}`
@@ -45,6 +54,7 @@ function placeMarkdown(world: string, key: string): string {
     ...(mapUse ? [`map: @map:${mapUse.map}${spawn ? ` (spawn ${spawn.x}, ${spawn.y})` : ''}`] : []),
     ...(looks ? [`looks: ${looks}`] : []),
     `now: ${String(p.Now || '').trim() || 'nothing happening'}`,
+    ...(zoneNotes.length ? [`zone rules:\n${zoneNotes.map((n) => `- ${n}`).join('\n')}`] : []),
     here.length ? `here:\n${here.join('\n')}` : 'here: nobody',
     ...(mermaid ? [`local exits:\n\`\`\`mermaid\n${mermaid}\n\`\`\``] : [])
   ]
@@ -61,12 +71,21 @@ function regionMarkdown(world: string, key: string): string {
   const summary = typeof r.Summary === 'string' ? r.Summary.trim() : ''
   const subregions = Object.keys(regions).filter((k) => k !== key && regions[k]?.Parent === key)
   const regionPlaces = Object.keys(places).filter((k) => places[k]?.Region === key)
-  const drawn = worlds.mapUses(world).filter((u) => Boolean(u.regionShapes?.[key]))
+  const drawn = worlds.mapUses(world).filter((u) => Boolean(u.regionShapes?.[key] || u.regionSeeds?.[key]))
+  const zoneStack = resolveZoneStack({
+    point: null,
+    use: null,
+    regions: { [key]: r },
+    places: {},
+    placeKey: null
+  })
+  const zoneNotes = summarizeZoneConditions({ ...zoneStack, regionKey: key, region: r, regionName: regionTitle(world, key) })
   return [
     `# ${regionTitle(world, key)}`,
     `path: ${path.join(' › ')}`,
     `world: ${worlds.meta(world).name}`,
     ...(summary ? [`summary: ${summary}`] : []),
+    ...(zoneNotes.length ? [`zone rules:\n${zoneNotes.map((n) => `- ${n}`).join('\n')}`] : []),
     ...(subregions.length ? [`subregions: ${subregions.map((k) => `@world:${world}/region/${k}`).join(' ')}`] : []),
     regionPlaces.length ? `places in region: ${regionPlaces.map((k) => `@world:${world}/place/${k}`).join(' ')}` : 'places in region: none',
     ...(drawn.length ? [`on maps: ${drawn.map((u) => `@map:${u.map}`).join(' ')}`] : [])

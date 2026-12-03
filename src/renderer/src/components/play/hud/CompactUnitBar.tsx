@@ -1,193 +1,37 @@
-import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import {
+  BedDouble,
+  Crosshair,
   Eye,
   Footprints,
-  GripVertical,
-  Lock,
   MessageSquare,
-  RotateCcw,
+  PackageOpen,
   Shield,
+  Skull,
+  Store,
   Swords,
-  Unlock,
+  UserRound,
   X
 } from 'lucide-react'
-import { Buffs, resourcesOf, type Buff, type ResourceView } from '@shared/game/components'
+import { Buffs, resolveMortality, resourcesOf, type Buff, type ResourceView } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
-import { SheetPortrait } from '../../data/SheetPortrait'
+import { effectiveNpcRoles, isNpcAlive } from '@shared/game/npcRoles'
+import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
+import { AssetMedia } from '../../pictures/AssetMedia'
 import { openMenu, type MenuItem } from '../../ui'
+import { ShellSweep } from '../../ui/ShellParts'
 import { hideTip, showTip } from '../../ui/TooltipHost'
+import { engine } from '../../../lib/ipc'
 import { cn } from '../../../lib/cn'
-import { useViewPlace } from '../../../lib/viewPlace'
 import { buffMeta } from '../screens/gameMeta'
 import { buffTip } from '../screens/itemTip'
 import { gameTime } from '../../game/character/panels/time'
 import type { UnitCardData } from './UnitCardStack'
 
-interface FloatingPlateState {
-  x: number
-  y: number
-  locked: boolean
-}
-
-/**
- * Independently movable, lockable, viewport-clamped HUD plate.
- * Persists screen coordinates and lock state via `useViewPlace`.
- */
-export function FloatingHudPlate({
-  storageKey,
-  title,
-  defaultPos,
-  onClear,
-  className,
-  children
-}: {
-  storageKey: string
-  title: string
-  defaultPos: { x: number; y: number }
-  onClear?: () => void
-  className?: string
-  children: ReactNode
-}) {
-  const fallback: FloatingPlateState = { x: defaultPos.x, y: defaultPos.y, locked: false }
-  const [saved, setSaved] = useViewPlace<FloatingPlateState>(storageKey, fallback)
-  const state: FloatingPlateState = { ...fallback, ...saved }
-
-  const rootRef = useRef<HTMLDivElement>(null)
-  const [livePos, setLivePos] = useState<{ x: number; y: number } | null>(null)
-
-  useEffect(() => {
-    const el = rootRef.current
-    const parent = el?.parentElement
-    if (!el || !parent) return
-    const clamp = () => {
-      const maxX = Math.max(8, parent.clientWidth - el.offsetWidth - 8)
-      const maxY = Math.max(8, parent.clientHeight - el.offsetHeight - 8)
-      const nx = Math.max(8, Math.min(maxX, state.x))
-      const ny = Math.max(8, Math.min(maxY, state.y))
-      if (nx !== state.x || ny !== state.y) setSaved({ ...state, x: nx, y: ny })
-    }
-    clamp()
-    const ro = new ResizeObserver(clamp)
-    ro.observe(parent)
-    return () => ro.disconnect()
-  }, [state, setSaved])
-
-  const startDrag = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (state.locked || e.button !== 0 || (e.target as HTMLElement).closest('button')) return
-    e.preventDefault()
-    e.stopPropagation()
-    const el = rootRef.current
-    const parent = el?.parentElement
-    if (!el || !parent) return
-
-    const parentRect = parent.getBoundingClientRect()
-    const elRect = el.getBoundingClientRect()
-    const startX = e.clientX
-    const startY = e.clientY
-    const originX = elRect.left - parentRect.left
-    const originY = elRect.top - parentRect.top
-    let finalX = originX
-    let finalY = originY
-    let moved = false
-
-    const onMove = (ev: PointerEvent) => {
-      const dx = ev.clientX - startX
-      const dy = ev.clientY - startY
-      if (!moved && Math.hypot(dx, dy) < 3) return
-      moved = true
-      const maxX = Math.max(8, parent.clientWidth - el.offsetWidth - 8)
-      const maxY = Math.max(8, parent.clientHeight - el.offsetHeight - 8)
-      finalX = Math.max(8, Math.min(maxX, originX + dx))
-      finalY = Math.max(8, Math.min(maxY, originY + dy))
-      setLivePos({ x: finalX, y: finalY })
-    }
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      setLivePos(null)
-      if (moved) setSaved({ ...state, x: Math.round(finalX), y: Math.round(finalY) })
-    }
-
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-  }
-
-  const pos = livePos ?? { x: state.x, y: state.y }
-
-  const handleGripMenu = (e: MouseEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    openMenu(e, `${title} Panel`, [
-      {
-        label: state.locked ? 'Unlock Position' : 'Lock Position',
-        icon: state.locked ? <Unlock className="h-3.5 w-3.5" /> : <Lock className="h-3.5 w-3.5" />,
-        onSelect: () => setSaved({ ...state, locked: !state.locked })
-      },
-      {
-        label: 'Reset Position',
-        icon: <RotateCcw className="h-3.5 w-3.5" />,
-        onSelect: () => setSaved(fallback)
-      }
-    ])
-  }
-
-  return (
-    <div
-      ref={rootRef}
-      data-canvas-ui
-      style={{ left: pos.x, top: pos.y }}
-      className={cn(
-        'pointer-events-auto absolute z-25 flex flex-col border tone-panel-95 font-ui shadow-panel backdrop-blur-[var(--panel-blur)] select-none',
-        livePos ? 'border-accent' : 'border-line/70',
-        className
-      )}
-    >
-      <div
-        onPointerDown={startDrag}
-        onContextMenu={handleGripMenu}
-        title={state.locked ? `${title} locked — click lock icon to move` : `Drag to move ${title} · right-click to reset`}
-        className={cn(
-          'flex h-[18px] items-center justify-between gap-2 border-b border-line/40 tone-well-85 px-1.5',
-          state.locked ? 'cursor-default' : 'cursor-grab active:cursor-grabbing'
-        )}
-      >
-        <div className="flex items-center gap-1">
-          <GripVertical className="h-2.5 w-2.5 text-faint" />
-          <span className="font-label text-[8px] font-bold caps-10 text-faint">{title}</span>
-        </div>
-        <div className="flex items-center gap-0.5">
-          <button
-            type="button"
-            onClick={() => setSaved({ ...state, locked: !state.locked })}
-            title={state.locked ? `Unlock ${title}` : `Lock ${title}`}
-            className={cn(
-              'flex h-3.5 w-4 items-center justify-center cursor-pointer',
-              state.locked ? 'text-accent' : 'text-faint hover:text-ink'
-            )}
-          >
-            {state.locked ? <Lock className="h-2.5 w-2.5" /> : <Unlock className="h-2.5 w-2.5" />}
-          </button>
-          {onClear && (
-            <button
-              type="button"
-              onClick={onClear}
-              title="Clear target [Esc]"
-              className="flex h-3.5 w-4 items-center justify-center text-faint hover:text-ink cursor-pointer"
-            >
-              <X className="h-2.5 w-2.5" />
-            </button>
-          )}
-        </div>
-      </div>
-      {children}
-    </div>
-  )
-}
-
-function liveEntityVitals(record: EntityRecord | null | undefined, catalog: Catalog | null): { buffs: Buff[]; resources: ResourceView[] } {
+function liveEntityVitals(
+  record: EntityRecord | null | undefined,
+  catalog: Catalog | null
+): { buffs: Buff[]; resources: ResourceView[] } {
   if (!record || !catalog) return { buffs: [], resources: [] }
   const ent = GameEntity.fromRecord(record, catalog)
   return {
@@ -207,241 +51,496 @@ function resourceBarTone(res: ResourceView): { bar: string; text: string } {
   return { bar: 'bg-tint-cyan', text: 'text-tint-cyan' }
 }
 
-function UnitPlateRow({
-  unit,
-  game,
-  catalog,
-  side,
-  onClick,
-  onDoubleClick,
-  onContextMenu
-}: {
-  unit: UnitCardData
-  game?: EntityRecord | null
-  catalog: Catalog | null
-  side: 'party' | 'target'
-  onClick?: () => void
-  onDoubleClick?: () => void
-  onContextMenu?: (e: MouseEvent) => void
-}) {
-  const isDead = unit.hp.cur <= 0
-  const max = Math.max(1, unit.hp.max)
-  const pct = Math.max(0, Math.min(100, Math.round((unit.hp.cur / max) * 100)))
-  const barColor = isDead
-    ? 'bg-line/40'
-    : pct <= 25
-      ? 'bg-alert'
-      : pct <= 50
-        ? 'bg-accent'
-        : side === 'party'
-          ? 'bg-ok'
-          : 'bg-alert'
-  const { buffs, resources } = liveEntityVitals(game, catalog)
-
-  return (
-    <div
-      onClick={onClick}
-      onDoubleClick={onDoubleClick}
-      onContextMenu={onContextMenu}
-      className={cn(
-        'flex w-[236px] flex-col gap-1 border-b border-line/30 px-2 py-1.5 last:border-b-0 transition-colors',
-        onClick && 'cursor-pointer hover:bg-ink/[0.03]',
-        unit.isSelected && side === 'party' && 'bg-accent/[0.06]'
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <div
-          className={cn(
-            'h-9 w-9 shrink-0 overflow-hidden border tone-well-85',
-            isDead
-              ? 'border-line/40 grayscale opacity-60'
-              : side === 'target'
-                ? 'border-alert/70'
-                : unit.isPlayer
-                  ? 'border-accent/80'
-                  : 'border-line/60'
-          )}
-        >
-          {unit.image ? (
-            <SheetPortrait image={unit.image} className="h-full w-full object-cover" />
-          ) : (
-            <span className="flex h-full w-full items-center justify-center font-ui text-[10px] font-bold text-dim">
-              {unit.name.slice(0, 2).toUpperCase()}
-            </span>
-          )}
-        </div>
-
-        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <div className="flex items-center justify-between gap-1.5">
-            <span className={cn('truncate text-[11.5px] font-semibold leading-none', isDead ? 'text-faint line-through' : 'text-ink')}>
-              {unit.name}
-            </span>
-            {unit.ac !== undefined && (
-              <span className="flex shrink-0 items-center gap-0.5 font-data text-[9.5px] font-bold text-accent" title={`Armour Class ${unit.ac}`}>
-                <Shield className="h-2.5 w-2.5" />
-                <span>{Math.round(unit.ac)}</span>
-              </span>
-            )}
-          </div>
-
-          {/* HP BAR */}
-          <div className="flex items-center gap-1.5" title={`Health: ${unit.hp.cur} / ${unit.hp.max}`}>
-            <span className="w-5 shrink-0 font-label text-[8px] font-bold caps text-faint">HP</span>
-            <div className="h-1.5 flex-1 overflow-hidden border border-line/40 tone-well-80">
-              <div className={cn('h-full transition-all duration-300', barColor)} style={{ width: `${pct}%` }} />
-            </div>
-            <span
-              className={cn(
-                'w-10 shrink-0 text-right font-data text-[9.5px] font-bold tabular-nums leading-none',
-                isDead || pct <= 25 ? 'text-alert' : 'text-ink'
-              )}
-            >
-              {isDead ? 'DOWN' : `${unit.hp.cur}/${unit.hp.max}`}
-            </span>
-          </div>
-
-          {/* SECONDARY RESOURCE BARS (MANA, STAMINA, CUSTOM RESOURCES) */}
-          {resources.map((res) => {
-            const cur = Math.round(res.current)
-            const rMax = Math.round(res.max)
-            const rPct = rMax > 0 ? Math.max(0, Math.min(100, Math.round((cur / rMax) * 100))) : 0
-            const tone = resourceBarTone(res)
-            const short = res.label.slice(0, 3).toUpperCase()
-            return (
-              <div key={res.stat} className="flex items-center gap-1.5" title={`${res.label}: ${cur} / ${rMax}`}>
-                <span className={cn('w-5 shrink-0 font-label text-[8px] font-bold caps', tone.text)}>{short}</span>
-                <div className="h-1 flex-1 overflow-hidden border border-line/30 tone-well-80">
-                  <div className={cn('h-full transition-all duration-300', tone.bar)} style={{ width: `${rPct}%` }} />
-                </div>
-                <span className="w-10 shrink-0 text-right font-data text-[9px] font-semibold tabular-nums leading-none text-dim">
-                  {cur}/{rMax}
-                </span>
-              </div>
-            )
-          })}
-
-          {unit.subtitle && <span className="truncate pt-0.5 text-[9px] leading-none text-faint">{unit.subtitle}</span>}
-        </div>
-      </div>
-
-      {/* FULL BUFF CHIPS WITH RICH HOVER TOOLTIPS (IDENTICAL ON PARTY & TARGET) */}
-      {buffs.length > 0 && (
-        <div className="flex flex-wrap gap-1 pt-0.5">
-          {buffs.map((b) => {
-            const meta = buffMeta(b, catalog)
-            const tip = buffTip(b, catalog)
-            return (
-              <span
-                key={b.uid}
-                onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'bottom')}
-                onMouseLeave={() => hideTip('component')}
-                className="inline-flex items-center gap-1 border border-accent/40 bg-accent/10 px-1 py-px font-label text-[8px] font-bold caps text-accent"
-              >
-                <span className="max-w-[84px] truncate">{meta.label}</span>
-                {b.stacks > 1 && <span className="font-data">×{b.stacks}</span>}
-                {b.remaining !== Infinity && <span className="font-data text-dim">{gameTime(b.remaining)}</span>}
-              </span>
-            )
-          })}
-        </div>
-      )}
-    </div>
-  )
-}
-
 export interface PartyPlateEntry {
   unit: UnitCardData
   game?: EntityRecord | null
 }
 
+/**
+ * Baldur's Gate 3-style illustrated Party Portrait Cards docked cleanly along the upper-left edge.
+ * Full-bleed vertical portrait art, thin luminous resource ribbons hugging the bottom edge,
+ * floating buff pips, zero dark wrapper boxes or admin headers.
+ */
 export function MovablePartyHud({
   party,
   catalog,
   onSelect,
-  onInspect
+  onInspect,
+  onFocus
 }: {
   party: PartyPlateEntry[]
   catalog: Catalog | null
   onSelect: (sheet: string) => void
   onInspect: (sheet: string) => void
+  onFocus?: (sheet: string) => void
 }) {
   if (!party.length) return null
+
   return (
-    <FloatingHudPlate storageKey="play.hud.partyPlate" title="Party" defaultPos={{ x: 12, y: 12 }}>
-      {party.map(({ unit, game }) => (
-        <UnitPlateRow
-          key={unit.id}
-          unit={unit}
-          game={game}
-          catalog={catalog}
-          side="party"
-          onClick={() => unit.sheet && onSelect(unit.sheet)}
-          onDoubleClick={() => unit.sheet && onInspect(unit.sheet)}
-          onContextMenu={(e) => {
-            if (!unit.sheet) return
-            e.preventDefault()
-            e.stopPropagation()
-            openMenu(e, unit.name, [
-              { label: 'Open Character Sheet', icon: <Eye className="h-3.5 w-3.5" />, onSelect: () => onInspect(unit.sheet!) }
-            ])
-          }}
-        />
-      ))}
-    </FloatingHudPlate>
+    <div
+      data-canvas-ui
+      className="pointer-events-none absolute left-3 top-3 z-25 flex flex-col gap-2.5 select-none"
+    >
+      {party.map(({ unit, game }) => {
+        const isDead = unit.hp.cur <= 0
+        const max = Math.max(1, unit.hp.max)
+        const hpPct = Math.max(0, Math.min(100, Math.round((unit.hp.cur / max) * 100)))
+        const hpBarColor = isDead
+          ? 'bg-line/40'
+          : hpPct <= 25
+            ? 'bg-alert'
+            : hpPct <= 50
+              ? 'bg-accent'
+              : 'bg-ok'
+        const { buffs, resources } = liveEntityVitals(game, catalog)
+        const cardColor = unit.isPlayer ? 'var(--color-accent)' : 'var(--color-tint-cyan)'
+
+        const hoverBody = (
+          <div className="flex flex-col gap-1 text-[11px]">
+            <div className="flex items-center justify-between gap-4">
+              <span className="text-dim">Health</span>
+              <span className={cn('font-data font-bold', isDead || hpPct <= 25 ? 'text-alert' : 'text-ok')}>
+                {isDead ? 'Downed' : `${unit.hp.cur} / ${unit.hp.max}`}
+              </span>
+            </div>
+            {resources.map((r) => (
+              <div key={r.stat} className="flex items-center justify-between gap-4">
+                <span className="text-dim">{r.label}</span>
+                <span className={cn('font-data font-semibold', resourceBarTone(r).text)}>
+                  {Math.round(r.current)} / {Math.round(r.max)}
+                </span>
+              </div>
+            ))}
+            {unit.ac !== undefined && (
+              <div className="flex items-center justify-between gap-4">
+                <span className="text-dim">Armour Class</span>
+                <span className="font-data font-bold text-accent">{Math.round(unit.ac)}</span>
+              </div>
+            )}
+            {unit.subtitle && <div className="pt-0.5 text-[10px] text-faint">{unit.subtitle}</div>}
+            <div className="pt-0.5 text-[9.5px] italic text-faint">
+              Click to select · Double-click to focus · Right-click for options
+            </div>
+          </div>
+        )
+
+        return (
+          <div key={unit.id} className="pointer-events-auto flex items-start gap-1.5">
+            <button
+              type="button"
+              onClick={() => unit.sheet && onSelect(unit.sheet)}
+              onDoubleClick={() => {
+                if (!unit.sheet) return
+                if (onFocus) onFocus(unit.sheet)
+                else onInspect(unit.sheet)
+              }}
+              onContextMenu={(e) => {
+                if (!unit.sheet) return
+                e.preventDefault()
+                e.stopPropagation()
+                const items: MenuItem[] = [
+                  ...(onFocus
+                    ? [{ label: 'Focus Camera', icon: <Crosshair className="h-3.5 w-3.5" />, onSelect: () => onFocus(unit.sheet!) }]
+                    : []),
+                  {
+                    label: 'Open Character Sheet',
+                    icon: <Eye className="h-3.5 w-3.5" />,
+                    onSelect: () => onInspect(unit.sheet!)
+                  }
+                ]
+                openMenu(e, unit.name, items)
+              }}
+              onMouseEnter={(e) => showTip(e.currentTarget, unit.name, hoverBody, 'bottom')}
+              onMouseLeave={() => hideTip('component')}
+              style={{ '--c': cardColor } as CSSProperties}
+              className={cn(
+                'shell-slate group relative h-[116px] w-[84px] shrink-0 overflow-hidden p-0 text-left shadow-[0_10px_28px_color-mix(in_srgb,var(--color-shade)_80%,transparent)] transition-all duration-200 cursor-pointer',
+                unit.isSelected
+                  ? 'ring-2 ring-accent shadow-[0_0_20px_color-mix(in_srgb,var(--color-accent)_35%,transparent)] scale-[1.03]'
+                  : 'hover:scale-[1.03] hover:ring-1 hover:ring-accent/70',
+                isDead && 'grayscale opacity-80'
+              )}
+            >
+              <ShellSweep />
+
+              {/* Full-bleed illustrated character portrait */}
+              {unit.image ? (
+                <AssetMedia id={unit.image} className="h-full w-full object-cover object-top" />
+              ) : (
+                <div className="flex h-full w-full flex-col items-center justify-center bg-gradient-to-b from-accent/15 via-surface/80 to-bg text-dim">
+                  <UserRound className="h-8 w-8 opacity-65" />
+                </div>
+              )}
+
+              {/* Subtle top-right AC crest */}
+              {unit.ac !== undefined && (
+                <span className="pointer-events-none absolute right-1 top-1 flex items-center gap-0.5 rounded-full bg-bg/75 px-1.5 py-0.5 font-data text-[9px] font-bold text-accent backdrop-blur-sm">
+                  <Shield className="h-2.5 w-2.5" />
+                  <span>{Math.round(unit.ac)}</span>
+                </span>
+              )}
+
+              {isDead && (
+                <span className="pointer-events-none absolute left-1 top-1 flex h-5 w-5 items-center justify-center rounded-full bg-bg/85 text-alert">
+                  <Skull className="h-3 w-3" />
+                </span>
+              )}
+
+              {/* Bottom integrated name + thin luminous resource ribbons */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1 bg-gradient-to-t from-bg via-bg/85 to-transparent px-1.5 pb-1.5 pt-7">
+                <span
+                  className={cn(
+                    'truncate font-display text-[11px] font-bold leading-tight drop-shadow',
+                    isDead ? 'text-faint line-through' : 'text-ink'
+                  )}
+                >
+                  {unit.name}
+                </span>
+
+                <div className="flex flex-col gap-[2px]">
+                  <div className="h-[3.5px] w-full overflow-hidden rounded-full bg-bg/90">
+                    <div className={cn('h-full transition-all duration-300', hpBarColor)} style={{ width: `${hpPct}%` }} />
+                  </div>
+                  {resources.map((res) => {
+                    const rPct = res.max > 0 ? Math.max(0, Math.min(100, Math.round((res.current / res.max) * 100))) : 0
+                    const tone = resourceBarTone(res)
+                    return (
+                      <div key={res.stat} className="h-[2.5px] w-full overflow-hidden rounded-full bg-bg/85">
+                        <div className={cn('h-full transition-all duration-300', tone.bar)} style={{ width: `${rPct}%` }} />
+                      </div>
+                    )
+                  })}
+                </div>
+              </div>
+            </button>
+
+            {/* Floating active buff pips beside the portrait card */}
+            {buffs.length > 0 && (
+              <div className="flex flex-col gap-1 pt-1">
+                {buffs.slice(0, 4).map((b) => {
+                  const meta = buffMeta(b, catalog)
+                  const tip = buffTip(b, catalog)
+                  return (
+                    <span
+                      key={b.uid}
+                      onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'bottom')}
+                      onMouseLeave={() => hideTip('component')}
+                      className="flex h-6 min-w-6 items-center justify-center rounded-full bg-bg/80 px-1.5 font-data text-[8.5px] font-bold text-accent shadow-md ring-1 ring-accent/50 backdrop-blur-sm"
+                    >
+                      <span className="max-w-[54px] truncate">{meta.label.slice(0, 3).toUpperCase()}</span>
+                      {b.stacks > 1 && <span className="ml-0.5 text-ink">×{b.stacks}</span>}
+                    </span>
+                  )
+                })}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
   )
 }
 
+/**
+ * Illustrated RPG Target Card anchored cleanly in the bottom-right corner above Narration.
+ * Uses Seven's physical card craft (`shell-slate` + `ShellSweep` + full-bleed portrait art)
+ * with direct story-first interaction actions right on the card (Talk, Trade, Room, Walk Over,
+ * Inspect, Fight) — while keeping right-click menus fully working as a shortcut.
+ */
 export function MovableTargetHud({
+  worldId,
   target,
   game,
   catalog,
+  isPartyMember = false,
+  isCreature = false,
   onClear,
   onTalk,
+  onTrade,
+  onInn,
   onApproach,
   onInspect,
+  onLoot,
   onEngage
 }: {
+  worldId?: string | null
   target: UnitCardData | null
   game?: EntityRecord | null
   catalog: Catalog | null
+  isPartyMember?: boolean
+  isCreature?: boolean
   onClear: () => void
   onTalk?: () => void
+  onTrade?: (npc: WorldNpc) => void
+  onInn?: (npc: WorldNpc) => void
   onApproach?: () => void
   onInspect?: () => void
+  onLoot?: () => void
   onEngage?: () => void
 }) {
+  const [npcData, setNpcData] = useState<WorldNpc | null>(null)
+
+  useEffect(() => {
+    const ref = target?.sheet ? splitNpcRef(target.sheet) : null
+    if (!ref || !worldId) {
+      setNpcData(null)
+      return
+    }
+    let alive = true
+    void engine('npcs.get', { id: ref.id, world: ref.world || worldId, layer: 'play' })
+      .then((npc) => {
+        if (alive) setNpcData(npc)
+      })
+      .catch(() => {
+        if (alive) setNpcData(null)
+      })
+    return () => {
+      alive = false
+    }
+  }, [worldId, target?.sheet])
+
+  const roles = useMemo(() => effectiveNpcRoles(npcData, isCreature), [npcData, isCreature])
+  const alive = useMemo(() => {
+    if (!target) return false
+    if (target.hp.cur <= 0) return false
+    return isNpcAlive(npcData, game, catalog)
+  }, [target, npcData, game, catalog])
+
   if (!target) return null
+
+  const max = Math.max(1, target.hp.max)
+  const hpPct = Math.max(0, Math.min(100, Math.round((target.hp.cur / max) * 100)))
+  const { buffs, resources } = liveEntityVitals(game, catalog)
+  const canTrade = Boolean(alive && onTrade && npcData && roles.merchant?.enabled && (roles.merchant.tableId || roles.merchant.staticStock?.length || npcData.lootTableId))
+  const canInn = Boolean(alive && onInn && npcData && roles.innkeeper?.enabled)
+  const canTalk = Boolean(onTalk && (!isCreature || roles.talkable?.allowWhenCreature))
+  const cardColor = !alive
+    ? 'var(--color-faint)'
+    : isPartyMember
+      ? 'var(--color-tint-cyan)'
+      : isCreature
+        ? 'var(--color-alert)'
+        : 'var(--color-accent)'
 
   const openTargetMenu = (e: MouseEvent) => {
     e.preventDefault()
     e.stopPropagation()
     const items: MenuItem[] = [
-      ...(onTalk ? [{ label: 'Talk', icon: <MessageSquare className="h-3.5 w-3.5" />, onSelect: onTalk }] : []),
-      ...(onApproach ? [{ label: 'Approach', icon: <Footprints className="h-3.5 w-3.5" />, onSelect: onApproach }] : []),
-      ...(onInspect ? [{ label: 'Inspect Character Sheet', icon: <Eye className="h-3.5 w-3.5" />, onSelect: onInspect }] : []),
-      ...(onEngage ? [{ label: 'Engage in Combat', icon: <Swords className="h-3.5 w-3.5" />, danger: true, onSelect: onEngage }] : []),
+      ...(canTalk && onTalk ? [{ label: alive ? 'Talk' : 'Examine Body', icon: <MessageSquare className="h-3.5 w-3.5" />, onSelect: onTalk }] : []),
+      ...(canTrade && onTrade && npcData ? [{ label: 'Browse Wares', icon: <Store className="h-3.5 w-3.5" />, onSelect: () => onTrade(npcData) }] : []),
+      ...(canInn && onInn && npcData ? [{ label: 'Take a Room', icon: <BedDouble className="h-3.5 w-3.5" />, onSelect: () => onInn(npcData) }] : []),
+      ...(onApproach ? [{ label: 'Walk Over', icon: <Footprints className="h-3.5 w-3.5" />, onSelect: onApproach }] : []),
+      ...(onInspect ? [{ label: 'Inspect Sheet', icon: <Eye className="h-3.5 w-3.5" />, onSelect: onInspect }] : []),
+      ...(onEngage && alive && !isPartyMember
+        ? [{ label: 'Engage in Combat', icon: <Swords className="h-3.5 w-3.5" />, danger: true, onSelect: onEngage }]
+        : []),
       { separator: true, label: '' },
-      { label: 'Clear Target', icon: <X className="h-3.5 w-3.5" />, onSelect: onClear }
+      { label: 'Dismiss', icon: <X className="h-3.5 w-3.5" />, onSelect: onClear }
     ]
     openMenu(e, target.name, items)
   }
 
   return (
-    <FloatingHudPlate
-      storageKey="play.hud.targetPlate"
-      title={target.faction || 'Target'}
-      defaultPos={{ x: 260, y: 12 }}
-      onClear={onClear}
-      className="border-alert/55"
+    <div
+      data-canvas-ui
+      onContextMenu={openTargetMenu}
+      style={{ '--c': cardColor } as CSSProperties}
+      className="shell-slate pointer-events-auto absolute bottom-3 right-3 z-25 flex w-[256px] flex-col overflow-hidden p-0 font-ui shadow-[0_18px_46px_color-mix(in_srgb,var(--color-shade)_88%,transparent)] select-none"
     >
-      <UnitPlateRow
-        unit={target}
-        game={game}
-        catalog={catalog}
-        side="target"
-        onClick={onInspect}
-        onContextMenu={openTargetMenu}
-      />
-    </FloatingHudPlate>
+      <ShellSweep />
+
+      {/* 1. ILLUSTRATED PORTRAIT ARTWORK HEADER */}
+      <div className="relative h-[126px] w-full overflow-hidden">
+        {target.image ? (
+          <AssetMedia
+            id={target.image}
+            className={cn('h-full w-full object-cover object-top', !alive && 'grayscale brightness-75')}
+          />
+        ) : (
+          <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-accent/15 via-surface/80 to-bg text-dim">
+            {!alive ? <Skull className="h-10 w-10 text-alert/70" /> : <UserRound className="h-11 w-11 opacity-55" />}
+          </div>
+        )}
+
+        {/* Floating AC / Fallen & Close pills */}
+        <div className="absolute inset-x-2 top-2 flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            {target.ac !== undefined && (
+              <span className="inline-flex items-center gap-0.5 rounded-full bg-bg/75 px-2 py-0.5 font-data text-[9.5px] font-bold text-accent backdrop-blur-sm">
+                <Shield className="h-2.5 w-2.5" />
+                <span>{Math.round(target.ac)}</span>
+              </span>
+            )}
+            {!alive && (
+              <span className="inline-flex items-center gap-1 rounded-full bg-alert/25 px-2 py-0.5 text-[9.5px] font-bold text-alert backdrop-blur-sm">
+                <Skull className="h-2.5 w-2.5" />
+                <span>Fallen</span>
+              </span>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={onClear}
+            title="Dismiss [Esc]"
+            className="flex h-6 w-6 items-center justify-center rounded-full bg-bg/70 text-dim backdrop-blur-sm transition-colors hover:bg-bg hover:text-ink cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" />
+          </button>
+        </div>
+
+        {/* Name & subtitle seamlessly overlaid on bottom portrait gradient */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/85 to-transparent px-3 pb-2 pt-8">
+          <div className={cn('truncate font-display text-[17px] font-bold leading-tight drop-shadow', !alive ? 'text-dim line-through' : 'text-ink')}>
+            {target.name}
+          </div>
+          {(target.subtitle || target.faction) && (
+            <div className="truncate text-[10.5px] text-dim">
+              {target.subtitle ?? target.faction}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* 2. LIVE RESOURCE POOLS & ACTIVE BUFFS */}
+      <div className="flex flex-col gap-1.5 px-3 py-2">
+        <div className="flex items-center gap-2">
+          <div className="h-[5px] flex-1 overflow-hidden rounded-full bg-bg/85">
+            <div
+              className={cn(
+                'h-full transition-all duration-300',
+                !alive ? 'bg-line/40' : isPartyMember ? 'bg-ok' : hpPct <= 30 ? 'bg-alert' : 'bg-accent'
+              )}
+              style={{ width: `${hpPct}%` }}
+            />
+          </div>
+          <span className={cn('font-data text-[10px] font-bold tabular-nums', !alive ? 'text-alert' : 'text-ink')}>
+            {alive ? `${target.hp.cur}/${target.hp.max}` : '0/' + target.hp.max}
+          </span>
+        </div>
+
+        {resources.map((res) => {
+          const cur = Math.round(res.current)
+          const rMax = Math.round(res.max)
+          const rPct = rMax > 0 ? Math.max(0, Math.min(100, Math.round((cur / rMax) * 100))) : 0
+          const tone = resourceBarTone(res)
+          return (
+            <div key={res.stat} className="flex items-center gap-2" title={`${res.label}: ${cur}/${rMax}`}>
+              <div className="h-[3.5px] flex-1 overflow-hidden rounded-full bg-bg/85">
+                <div className={cn('h-full transition-all duration-300', tone.bar)} style={{ width: `${rPct}%` }} />
+              </div>
+              <span className={cn('font-data text-[9.5px] font-semibold tabular-nums', tone.text)}>
+                {cur}/{rMax}
+              </span>
+            </div>
+          )
+        })}
+
+        {buffs.length > 0 && (
+          <div className="flex flex-wrap gap-1 pt-0.5">
+            {buffs.map((b) => {
+              const meta = buffMeta(b, catalog)
+              const tip = buffTip(b, catalog)
+              return (
+                <span
+                  key={b.uid}
+                  onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'top')}
+                  onMouseLeave={() => hideTip('component')}
+                  className="inline-flex items-center gap-1 rounded-full bg-accent/14 px-2 py-0.5 text-[9.5px] font-medium text-accent"
+                >
+                  <span className="max-w-[90px] truncate">{meta.label}</span>
+                  {b.stacks > 1 && <span className="font-data">×{b.stacks}</span>}
+                  {b.remaining !== Infinity && <span className="font-data text-dim">{gameTime(b.remaining)}</span>}
+                </span>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* 3. DIRECT STORY-FIRST INTERACTION ACTIONS (NO RIGHT-CLICK HUNTING!) */}
+      <div className="flex flex-wrap items-center gap-1.5 border-t border-line/25 px-3 pb-3 pt-2">
+        {canTalk && onTalk && (
+          <button
+            type="button"
+            onClick={onTalk}
+            className="inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-full bg-accent px-3 text-[11px] font-bold text-on-accent shadow-sm transition-all hover:brightness-110 cursor-pointer"
+          >
+            <MessageSquare className="h-3 w-3" />
+            <span>{alive ? 'Talk' : 'Examine'}</span>
+          </button>
+        )}
+
+        {canTrade && onTrade && npcData && (
+          <button
+            type="button"
+            onClick={() => onTrade(npcData)}
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-accent/18 px-2.5 text-[11px] font-semibold text-accent transition-colors hover:bg-accent hover:text-on-accent cursor-pointer"
+          >
+            <Store className="h-3 w-3" />
+            <span>Trade</span>
+          </button>
+        )}
+
+        {canInn && onInn && npcData && (
+          <button
+            type="button"
+            onClick={() => onInn(npcData)}
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-tint-cyan/18 px-2.5 text-[11px] font-semibold text-tint-cyan transition-colors hover:bg-tint-cyan hover:text-on-accent cursor-pointer"
+          >
+            <BedDouble className="h-3 w-3" />
+            <span>Room</span>
+          </button>
+        )}
+
+        {onApproach && (
+          <button
+            type="button"
+            onClick={onApproach}
+            title="Walk over to them"
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-bg/65 px-2.5 text-[11px] font-medium text-dim transition-colors hover:bg-bg hover:text-ink cursor-pointer"
+          >
+            <Footprints className="h-3 w-3" />
+            <span>Go</span>
+          </button>
+        )}
+
+        {onInspect && (
+          <button
+            type="button"
+            onClick={onInspect}
+            title="Inspect character sheet"
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-bg/65 px-2.5 text-[11px] font-medium text-dim transition-colors hover:bg-bg hover:text-ink cursor-pointer"
+          >
+            <Eye className="h-3 w-3" />
+            <span>Sheet</span>
+          </button>
+        )}
+
+        {onLoot && !alive && resolveMortality(game, catalog, { isSpawnedCreature: isCreature }).lootable && (
+          <button
+            type="button"
+            onClick={onLoot}
+            title="Loot fallen body"
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-accent/18 px-2.5 text-[11px] font-semibold text-accent transition-colors hover:bg-accent hover:text-on-accent cursor-pointer"
+          >
+            <PackageOpen className="h-3 w-3" />
+            <span>Loot</span>
+          </button>
+        )}
+
+        {onEngage && alive && !isPartyMember && (
+          <button
+            type="button"
+            onClick={onEngage}
+            title="Engage in combat"
+            className="inline-flex h-7 items-center gap-1 rounded-full bg-alert/15 px-2.5 text-[11px] font-semibold text-alert transition-colors hover:bg-alert hover:text-on-accent cursor-pointer"
+          >
+            <Swords className="h-3 w-3" />
+            <span>Fight</span>
+          </button>
+        )}
+      </div>
+    </div>
   )
 }

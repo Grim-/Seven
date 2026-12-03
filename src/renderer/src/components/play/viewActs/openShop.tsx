@@ -20,6 +20,7 @@ registerViewAct('open_shop', (data, { title, token }) => {
     buyRate: Number.isFinite(Number(data.buyRate)) ? Number(data.buyRate) : 1,
     sellRate: Number.isFinite(Number(data.sellRate)) ? Number(data.sellRate) : 0.5,
     intro: typeof data.intro === 'string' ? data.intro : '',
+    backdropImage: typeof data.backdropImage === 'string' ? data.backdropImage : null,
     returnTo: 'explore'
   })
 })

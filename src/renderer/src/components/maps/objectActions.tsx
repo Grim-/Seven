@@ -1,4 +1,6 @@
-import { BookOpen, Footprints, Pencil, Sparkles, Trash2 } from 'lucide-react'
+import { BookOpen, Flame, Footprints, PackageOpen, Pencil, Radio, Sparkles, Trash2 } from 'lucide-react'
+import { CampSite, Communicator, Container, Lockable } from '@shared/game/components'
+import { createComponent } from '@shared/game/core'
 import { parseActions } from '@shared/actions'
 import { parseDecisions } from '@shared/decisions'
 import type { ObjectLayerData } from '@shared/maps'
@@ -35,12 +37,53 @@ async function openObjectLoreInPlay(object: ObjectLayerData, entry: { kind: stri
   }
 }
 
+function firstCompOf<T>(object: ObjectLayerData, type: string): T | null {
+  const def = (object.comps ?? []).find((c) => c.type === type)
+  if (!def) return null
+  return (createComponent(def) as unknown as T) ?? null
+}
+
 async function interactObjectInPlay(
   world: string,
   mapId: string,
   character: string | null,
-  object: ObjectLayerData
+  object: ObjectLayerData,
+  onOpenScreen?: (screen: string) => void
 ): Promise<void> {
+  const containerComp = firstCompOf<Container>(object, Container.type)
+  const lockComp = firstCompOf<Lockable>(object, Lockable.type)
+  if (containerComp || lockComp) {
+    usePlayMode.getState().openLootModal({
+      sourceKind: 'object',
+      mapId,
+      objectId: object.id,
+      title: containerComp?.title || object.name
+    })
+    return
+  }
+
+  const campComp = firstCompOf<CampSite>(object, CampSite.type)
+  if (campComp) {
+    usePlayMode.getState().openRestModal({
+      label: campComp.label || object.name,
+      allowShort: true,
+      allowLong: campComp.allowLongRest,
+      costGold: campComp.costGold,
+      setsRespawn: campComp.setsRespawn,
+      wellRestedBuff: campComp.wellRestedBuff,
+      safe: campComp.safeForRest,
+      map: mapId,
+      at: object.offset
+    })
+    return
+  }
+
+  const commComp = firstCompOf<Communicator>(object, Communicator.type)
+  if (commComp && onOpenScreen) {
+    onOpenScreen('communicator')
+    return
+  }
+
   const hasComps = Array.isArray(object.comps) && object.comps.length > 0
   if (hasComps) {
     try {
@@ -91,12 +134,24 @@ export function objectHandlers(
   mapId: string,
   character: string | null,
   onWalk?: (target: Point) => void,
-  onApproach?: (target: Point, onReach: () => void) => void
+  onApproach?: (target: Point, onReach: () => void) => void,
+  onOpenScreen?: (screen: string) => void
 ): MapObjectHandlers {
   const open = (object: ObjectLayerData, e: MenuEvent) =>
-    openMenu(e, object.name, objectItems(object, objectPlay(object, mapId, character, [], null, world), null, onWalk, onApproach, { world, mapId, character }))
+    openMenu(
+      e,
+      object.name,
+      objectItems(
+        object,
+        objectPlay(object, mapId, character, [], null, world),
+        null,
+        onWalk,
+        onApproach,
+        { world, mapId, character, onOpenScreen }
+      )
+    )
   const pick = (object: ObjectLayerData) => {
-    const run = () => void interactObjectInPlay(world, mapId, character, object)
+    const run = () => void interactObjectInPlay(world, mapId, character, object, onOpenScreen)
     if (onApproach) onApproach(object.offset, run)
     else run()
   }
@@ -114,25 +169,52 @@ export function objectItems(
   edit: ObjectEdit | null,
   onWalk?: (target: Point) => void,
   onApproach?: (target: Point, onReach: () => void) => void,
-  playCtx?: { world: string; mapId: string; character: string | null }
+  playCtx?: { world: string; mapId: string; character: string | null; onOpenScreen?: (screen: string) => void }
 ): MenuItem[] {
   const entry = entryOf(object)
   const hasComps = Array.isArray(object.comps) && object.comps.length > 0
+  const hasContainer = Boolean(firstCompOf<Container>(object, Container.type) || firstCompOf<Lockable>(object, Lockable.type))
+  const hasCampSite = Boolean(firstCompOf<CampSite>(object, CampSite.type))
+  const hasCommunicator = Boolean(firstCompOf<Communicator>(object, Communicator.type))
   const withApproach = (cb: () => void) => {
     if (onApproach) onApproach(object.offset, cb)
     else cb()
   }
 
   return [
-    ...(hasComps && playCtx
+    ...(hasContainer && playCtx
       ? [
           {
-            label: `Interact with ${object.name}`,
-            icon: <Sparkles className="h-4 w-4 text-accent" />,
-            onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object))
+            label: `Open ${object.name}`,
+            icon: <PackageOpen className="h-4 w-4 text-accent" />,
+            onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
           }
         ]
-      : []),
+      : hasCampSite && playCtx
+        ? [
+            {
+              label: `Rest at ${object.name}`,
+              icon: <Flame className="h-4 w-4 text-accent" />,
+              onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
+            }
+          ]
+        : hasCommunicator && playCtx
+          ? [
+              {
+                label: `Use ${object.name}`,
+                icon: <Radio className="h-4 w-4 text-accent" />,
+                onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
+              }
+            ]
+          : hasComps && playCtx
+            ? [
+                {
+                  label: `Interact with ${object.name}`,
+                  icon: <Sparkles className="h-4 w-4 text-accent" />,
+                  onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
+                }
+              ]
+            : []),
     ...(onWalk
       ? [
           {

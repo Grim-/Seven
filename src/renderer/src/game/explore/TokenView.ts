@@ -1,4 +1,4 @@
-import { Container, Graphics, Sprite, type Texture } from 'pixi.js'
+import { Container, Graphics, Sprite, Text, type Texture } from 'pixi.js'
 import type { Point } from '@shared/shapes'
 import { showName } from '@shared/ids'
 import type { MapToken } from '../../components/maps/TokenLayer'
@@ -26,8 +26,11 @@ const STEP_HEIGHT = 3
 export class TokenView {
   readonly root = new Container()
   private body = new Container()
+  private crestBack = new Graphics()
   private portrait = new Sprite()
   private frame = new Graphics()
+  private crestBadge = new Graphics()
+  private crestText: Text
   private bar = new Graphics()
   private label: Label | null
   private image: string | null = null
@@ -37,6 +40,7 @@ export class TokenView {
   private dragging = false
   private walking = false
   private bars: TokenBar[] | null = null
+  private partySize = 1
 
   constructor(
     private engine: GameEngine,
@@ -45,7 +49,19 @@ export class TokenView {
   ) {
     this.label = look.label ? new Label(engine.theme) : null
     this.portrait.visible = false
-    this.body.addChild(this.portrait, this.frame, this.bar)
+    this.crestText = new Text({
+      text: '',
+      style: {
+        fontFamily: 'system-ui, sans-serif',
+        fontSize: 10,
+        fontWeight: '700',
+        fill: engine.theme.bg
+      }
+    })
+    this.crestText.anchor.set(0.5)
+    this.crestText.visible = false
+    this.crestBadge.visible = false
+    this.body.addChild(this.crestBack, this.portrait, this.frame, this.crestBadge, this.crestText, this.bar)
     if (this.label) this.body.addChild(this.label.root)
     this.root.addChild(this.body)
     this.root.position.set(token.at.x, token.at.y)
@@ -85,6 +101,14 @@ export class TokenView {
   setBorder(color: string): void {
     if (this.look.border === color) return
     this.look = { ...this.look, border: color }
+    this.zoom = 0
+  }
+
+  /** Shows stacked party crest cards + companion count pill when traveling as a single unified Party Crest. */
+  setPartySize(count: number): void {
+    const clean = Math.max(1, Math.round(count))
+    if (this.partySize === clean) return
+    this.partySize = clean
     this.zoom = 0
   }
 
@@ -142,10 +166,42 @@ export class TokenView {
     this.portrait.width = side
     this.portrait.height = side
     this.portrait.position.set(-side / 2, -side / 2)
+
+    this.crestBack.clear()
+    if (this.partySize > 1) {
+      const stacks = Math.min(2, this.partySize - 1)
+      for (let i = stacks; i >= 1; i--) {
+        const off = i * 4
+        this.crestBack
+          .rect(-side / 2 + off, -side / 2 - off, side, side)
+          .fill({ color: this.engine.theme.card, alpha: 0.9 })
+          .stroke({ width: 1.5, color: this.engine.theme.cyan, alpha: 0.72 - i * 0.14 })
+      }
+    }
+
     this.frame.clear()
     this.frame.rect(-side / 2, -side / 2, side, side)
     if (!this.portrait.visible) this.frame.fill({ color: this.engine.theme.card, alpha: 0.95 })
     this.frame.stroke({ width: 2, color: this.look.border })
+
+    this.crestBadge.clear()
+    if (this.partySize > 1) {
+      const bw = 20
+      const bh = 14
+      const bx = side / 2 - bw + 3
+      const by = side / 2 - bh + 3
+      this.crestBadge
+        .rect(bx, by, bw, bh)
+        .fill({ color: this.engine.theme.accent, alpha: 0.98 })
+        .stroke({ width: 1.2, color: this.engine.theme.bg, alpha: 0.9 })
+      this.crestBadge.visible = true
+      this.crestText.text = `×${this.partySize}`
+      this.crestText.position.set(bx + bw / 2, by + bh / 2)
+      this.crestText.visible = true
+    } else {
+      this.crestBadge.visible = false
+      this.crestText.visible = false
+    }
     const hp = this.token.visitor.hp ?? this.token.visitor.dnd?.hp
     const bars = this.bars ?? (hp ? [{ value: hp.max ? hp.cur / hp.max : 0, colour: hp.max && hp.cur / hp.max < 0.4 ? this.engine.theme.alert : this.engine.theme.cyan }] : [])
     this.bar.clear()

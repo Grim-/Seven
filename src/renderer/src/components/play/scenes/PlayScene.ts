@@ -39,6 +39,16 @@ export interface PlayHud {
   tileFeet?: number
   placeKey: string | null
   placeName: string | null
+  placeDescription?: string | null
+  regionKey?: string | null
+  regionName?: string | null
+  zoneSafe?: boolean
+  zoneSetsRespawn?: boolean
+  zoneWellRestedBuff?: string
+  onEnterPlace?: (placeKey: string) => void
+  backdropImage?: string | null
+  dayPhase?: 'dawn' | 'day' | 'dusk' | 'night'
+  clockLabel?: string | null
   placeCard: ReactNode
   cardHand: ReactNode
 }

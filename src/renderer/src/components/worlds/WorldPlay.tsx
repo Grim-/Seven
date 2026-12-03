@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { Footprints, MessageSquarePlus, Swords, UserPlus } from 'lucide-react'
-import { recordHealth, recordStat, resourcesOf, usableAbilities } from '@shared/game/components'
+import { DoorOpen, Footprints, MessageSquarePlus, Swords, UserPlus } from 'lucide-react'
+import { usableAbilities } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
+import { resolveZoneStack } from '@shared/game/zones'
 import { mapArea, mapInPlay, mapUseInPlay, placePath, type MapData, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
 import { showName } from '@shared/ids'
 import { placedKey } from '@shared/effects'
@@ -13,7 +14,7 @@ import { Markdown } from '../chat/Markdown'
 import { EntryPicker } from '../library/EntryPicker'
 import { bringHere } from '../play/bringHere'
 import { engine } from '../../lib/ipc'
-import { useLive, useLibraryData } from '../../lib/useLive'
+import { useLive } from '../../lib/useLive'
 import { useKindEntries } from '../../views/data/useKindEntries'
 import { startChatItems } from '../../views/data/entryMenu'
 import { useEscapeLayer } from '../../lib/escape'
@@ -27,7 +28,6 @@ import type { PlayAim, PlayHud } from '../play/scenes/PlayScene'
 import { TargetingConfirmBar } from '../play/targeting/TargetingConfirmBar'
 import { resolveSplashIdsOnMap, useTargeting } from '../play/targeting/targetingStore'
 import { useLatest } from '../../game/react/useLatest'
-import { SavePicker } from '../play/SavePicker'
 import { useCurrentSave } from '../play/useSaves'
 import { useTriggerPlay } from '../play/triggers/useTriggerPlay'
 import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
@@ -35,19 +35,19 @@ import { useGameplaySettings } from '../play/settings/gameplaySettingsStore'
 import '../play/triggers'
 import { useWorldViewHost } from '../play/viewActs'
 import { CharacterRow } from '../maps/CharacterRow'
-import { SheetPortrait } from '../data/SheetPortrait'
-import { RecordBars } from '../game/ResourceBars'
 import { useGameCatalog } from '../game/useGameCatalog'
 import { placeName } from '../maps/placeShapes'
 import { useWorldMaps } from '../maps/useMap'
 import { usePresenceData } from '../maps/usePresence'
 import { WorldMapLoad } from '../maps/WorldMapView'
-import { EventsBadge } from '../worldEvents/EventsBadge'
 import { objectHandlers } from '../maps/objectActions'
 import { useMapTokens } from '../maps/useMapTokens'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
-import type { PlaceData } from '../maps/usePlaceRecords'
+import { useRegionRecords, type PlaceData } from '../maps/usePlaceRecords'
+import { MoodGlow } from '../shell/MoodGlow'
+import { setPlayAudioTrack } from '../../store/audio'
+import { RegionBanner, zoneMoodLight } from '../play/hud/RegionBanner'
 import { PlayList } from '../play/PlayList'
 import { placePlay } from '../play/playHolder'
 import { useWorldPlayer } from '../play/useWorldPlayer'
@@ -61,6 +61,11 @@ import { useGameState } from '../play/state/gameStateStore'
 import { usePlayMode } from '../play/state/playModeStore'
 import { RestModal } from '../play/hud/RestModal'
 import { LorePlateModal } from '../play/hud/LorePlateModal'
+import { LootModal } from '../play/hud/LootModal'
+import { PlayerChatOverlay } from '../play/hud/PlayerChatOverlay'
+import { WeatherCanvasLayer } from '../play/hud/WeatherCanvasLayer'
+import { PlaceSceneView } from '../play/PlaceSceneView'
+import { StoryboardRunner } from '../play/StoryboardRunner'
 import { ShopView } from '../play/ShopView'
 import { MetaNarrativeView } from '../play/MetaNarrativeView'
 import { openMetaScene } from '../worldEvents/useMetaScene'
@@ -68,14 +73,31 @@ import { isWaiting, useWorldEvents } from '../worldEvents/useWorldEvents'
 
 const agentsOf = (here: PlaceVisitor[]) => here.flatMap((v) => (v.agent ? [v.agent] : []))
 
-function PlayCard({ world, placeKey, data, player, onClose }: { world: string; placeKey: string; data: PlaceData; player: string | null; onClose: () => void }) {
+function PlayCard({
+  world,
+  placeKey,
+  data,
+  player,
+  onEnter,
+  onClose
+}: {
+  world: string
+  placeKey: string
+  data: PlaceData
+  player: string | null
+  onEnter: () => void
+  onClose: () => void
+}) {
   const [expanded, setExpanded] = useState(true)
   const { places, here } = data
   const place = places[placeKey] ?? {}
   const now = typeof place.Now === 'string' ? place.Now : ''
   const there = here[placeKey] ?? []
   const breadcrumb = placePath(places, placeKey).map((k) => placeName(places, k)).join(' › ')
-  const actions: MenuItem[] = [{ label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(sceneLink(`@world:${world}/place/${placeKey}`, player) ?? '', agentsOf(there)) }]
+  const actions: MenuItem[] = [
+    { label: `Enter ${placeName(places, placeKey)}`, icon: <DoorOpen className="h-4 w-4 text-ok" />, onSelect: onEnter },
+    { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(sceneLink(`@world:${world}/place/${placeKey}`, player) ?? '', agentsOf(there)) }
+  ]
   return (
     <SlateContainer
       title={placeName(places, placeKey)}
@@ -130,6 +152,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   const roundSeconds = timeDef?.roundSeconds ?? 0
   const tileFeet = timeDef?.tileFeet ?? 5
   const battle = useGameState((s) => s.battle)
+  const partyTravelMode = useGameplaySettings((s) => s.settings.partyTravelMode)
+  const cameraFollow = useGameplaySettings((s) => s.settings.cameraFollow)
   const sheets = useKindEntries('sheet')
 
   // Auto-place player character at map center if not yet positioned on this map
@@ -367,9 +391,65 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     useDialogue.getState().closeDialogue()
   })
   useEscapeLayer(aim !== null, () => setAim(null))
-  const target = (picked: { sheet: string | null; token?: string; at: { x: number; y: number }; label: string }) => {
+  const playMode = usePlayMode((s) => s.mode)
+  const setExplore = usePlayMode((s) => s.setExplore)
+  const enterPlace = usePlayMode((s) => s.enterPlace)
+  const enterStoryboard = usePlayMode((s) => s.enterStoryboard)
+  const restModal = usePlayMode((s) => s.restModal)
+  const closeRestModal = usePlayMode((s) => s.closeRestModal)
+  const lorePlate = usePlayMode((s) => s.lorePlate)
+  const closeLorePlate = usePlayMode((s) => s.closeLorePlate)
+  const lootModal = usePlayMode((s) => s.lootModal)
+  const closeLootModal = usePlayMode((s) => s.closeLootModal)
+  const eventBanner = usePlayMode((s) => s.eventBanner)
+  const showEventBanner = usePlayMode((s) => s.showEventBanner)
+
+  const handleNavigatePlace = async (nextPlaceKey: string, travelMinutes?: number) => {
+    try {
+      const res = await engine('worlds.navigatePlace', {
+        world,
+        placeKey: nextPlaceKey,
+        ...(travelMinutes !== undefined ? { travelMinutes } : {})
+      })
+      if (res.message) toast.info(res.placeName, res.message)
+      if (res.mode === 'map' && res.mapId) {
+        setExplore()
+        onGo(res.mapId)
+      } else {
+        setLooking(null)
+        enterPlace(res.placeKey)
+      }
+    } catch (err) {
+      failed('Could not enter place')(err)
+    }
+  }
+
+  const hitMapObject = (abilityUid: string, abilityLabel: string, objectId: string) => {
+    if (!actor?.visitor.sheet) return
+    void engine('objects.hitWithAbility', {
+      world,
+      mapId: map.id,
+      objectId,
+      actorSheet: actor.visitor.sheet,
+      abilityUid
+    })
+      .then((res) => toast.info(abilityLabel, res.message))
+      .catch(failed(`Could not use ${abilityLabel} on object`))
+  }
+
+  const target = (picked: { sheet: string | null; token?: string; objectId?: string; at: { x: number; y: number }; label: string }) => {
+    if (targeting && picked.objectId) {
+      hitMapObject(targeting.abilityUid, targeting.abilityLabel, picked.objectId)
+      cancelTargeting()
+      return true
+    }
     if (targeting) return handleExploreTargetingClick(picked)
     if (!aim || !actor) return false
+    if (picked.objectId) {
+      hitMapObject(aim.uid, aim.label, picked.objectId)
+      setAim(null)
+      return true
+    }
     castAt(aim, actor, picked)
     setAim(null)
     return true
@@ -401,6 +481,89 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     return () => window.removeEventListener('keydown', onKey)
   }, [catalog, allTokens, screenSheet, player])
 
+  const regions = useRegionRecords(world)
+  const activePlaceKey = shown ?? at
+  const playerTokenNow = player ? (allTokens.find((t) => t.visitor.sheet === player) ?? null) : null
+  const zoneStack = useMemo(
+    () =>
+      resolveZoneStack({
+        point: playerTokenNow?.at ?? null,
+        use: live,
+        regions,
+        places: data.places,
+        ...(activePlaceKey ? { placeKey: activePlaceKey } : {})
+      }),
+    [playerTokenNow?.at.x, playerTokenNow?.at.y, live, regions, data.places, activePlaceKey]
+  )
+  const activeWeatherId = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
+  const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
+  const activeMoodStrength = save?.atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
+  const zoneLight = useMemo(
+    () => zoneMoodLight(activeMoodPreset, activeMoodStrength),
+    [activeMoodPreset, activeMoodStrength]
+  )
+  const zoneAmbientTrack = save?.atmosphere?.ambientTrack || zoneStack.atmosphere?.ambientTrack || null
+  useEffect(() => {
+    setPlayAudioTrack(zoneAmbientTrack)
+    return () => setPlayAudioTrack(null)
+  }, [zoneAmbientTrack])
+
+  // Auto-trigger `new_save`, `enter_place`, `enter_region`, and `on_flag` Storyboards cleanly
+  const storyboardsList = useLive(
+    () => engine('storyboards.list', { world }).catch(() => []),
+    'storyboards.changed',
+    [world]
+  ) ?? []
+  useEffect(() => {
+    if (!save || playMode.kind !== 'explore' || battle || !storyboardsList.length) return
+    const done = new Set(save.completedStoryboards ?? [])
+    const match = storyboardsList.find((sb) => {
+      if (sb.trigger.once !== false && done.has(sb.id)) return false
+      if (sb.trigger.on === 'new_save') return true
+      if (sb.trigger.on === 'enter_place' && sb.trigger.refId && sb.trigger.refId === activePlaceKey) return true
+      if (sb.trigger.on === 'enter_region' && sb.trigger.refId && sb.trigger.refId === zoneStack.regionKey) return true
+      if (sb.trigger.on === 'on_flag' && sb.trigger.refId && Boolean(save.flags?.[sb.trigger.refId])) return true
+      return false
+    })
+    if (match) enterStoryboard(match.id)
+  }, [save?.id, save?.completedStoryboards?.length, save?.flags, playMode.kind, battle, storyboardsList, activePlaceKey, zoneStack.regionKey, enterStoryboard])
+
+  const activePlaceRec = activePlaceKey ? data.places[activePlaceKey] : null
+  const activePlaceDescRaw =
+    activePlaceRec?.Now ?? activePlaceRec?.Description ?? activePlaceRec?.description ?? activePlaceRec?.Summary
+  const activePlaceDescription =
+    typeof activePlaceDescRaw === 'string' && activePlaceDescRaw.trim() ? activePlaceDescRaw.trim() : null
+  const activePlaceImgRaw =
+    activePlaceRec?.Backdrop ??
+    activePlaceRec?.backdrop ??
+    activePlaceRec?.SceneImage ??
+    activePlaceRec?.Image ??
+    activePlaceRec?.image
+  const activePlaceImage =
+    typeof activePlaceImgRaw === 'string' && activePlaceImgRaw.trim() ? activePlaceImgRaw.trim() : null
+
+  const calNow = time?.calendar ?? null
+  const hourNow = calNow?.hour ?? 12
+  const dayPhaseNow: 'dawn' | 'day' | 'dusk' | 'night' =
+    hourNow >= 5 && hourNow < 8 ? 'dawn' : hourNow >= 8 && hourNow < 17 ? 'day' : hourNow >= 17 && hourNow < 21 ? 'dusk' : 'night'
+  const clockLabelNow = calNow
+    ? `Day ${calNow.day} · ${String(calNow.hour).padStart(2, '0')}:${String(calNow.minute).padStart(2, '0')}`
+    : null
+
+  const findFirstLayerImage = (layers: typeof map.layers): string | null => {
+    for (const l of layers) {
+      if (!l.visible) continue
+      if (l.kind === 'image' && l.image) return l.image
+      if (l.kind === 'group') {
+        const nested = findFirstLayerImage(l.layers)
+        if (nested) return nested
+      }
+    }
+    return null
+  }
+  const mapLayerBackdrop = findFirstLayerImage(shownMap.layers)
+  const stageBackdropImage = activePlaceImage ?? mapLayerBackdrop
+
   const hud: PlayHud = {
     world,
     saveId: save?.id ?? null,
@@ -428,9 +591,28 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     roundSeconds,
     tileWidth: map.tile.w,
     tileFeet,
-    placeKey: shown ?? at,
-    placeName: (shown ?? at) ? placeName(data.places, (shown ?? at)!) : null,
-    placeCard: shown ? <PlayCard world={world} placeKey={shown} data={data} player={player} onClose={() => pickPlace(null)} /> : null,
+    placeKey: activePlaceKey,
+    placeName: activePlaceKey ? placeName(data.places, activePlaceKey) : null,
+    placeDescription: activePlaceDescription,
+    regionKey: zoneStack.regionKey,
+    regionName: zoneStack.regionName,
+    zoneSafe: Boolean(zoneStack.safety?.safeForRest),
+    zoneSetsRespawn: zoneStack.safety?.setsRespawn ?? true,
+    zoneWellRestedBuff: zoneStack.safety?.wellRestedBuff ?? '',
+    onEnterPlace: (pk) => void handleNavigatePlace(pk),
+    backdropImage: stageBackdropImage,
+    dayPhase: dayPhaseNow,
+    clockLabel: clockLabelNow,
+    placeCard: shown ? (
+      <PlayCard
+        world={world}
+        placeKey={shown}
+        data={data}
+        player={player}
+        onEnter={() => void handleNavigatePlace(shown)}
+        onClose={() => pickPlace(null)}
+      />
+    ) : null,
     cardHand: deck ? <CardHand entries={deck.entries} buttons formsFor={(card) => cardForms(card, where)} onPlay={(card, form) => void playCard(card, deck.ref, where, form)} className="!absolute inset-x-0 bottom-0" /> : null
   }
   const latestHud = useLatest(hud)
@@ -504,15 +686,6 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     }),
     [player, allTokens, nav, people.handlers, pickWhoRef]
   )
-
-  const playMode = usePlayMode((s) => s.mode)
-  const setExplore = usePlayMode((s) => s.setExplore)
-  const restModal = usePlayMode((s) => s.restModal)
-  const closeRestModal = usePlayMode((s) => s.closeRestModal)
-  const lorePlate = usePlayMode((s) => s.lorePlate)
-  const closeLorePlate = usePlayMode((s) => s.closeLorePlate)
-  const eventBanner = usePlayMode((s) => s.eventBanner)
-  const showEventBanner = usePlayMode((s) => s.showEventBanner)
 
   // Surface a subtle non-blocking banner whenever a dormant World Event newly activates during play
   const worldEventsList = useWorldEvents(world)
@@ -601,6 +774,110 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     )
   }
 
+  // MODE SWITCH: Dedicated full-viewport Storyboard & WOTR Story Scroll Runner (stays 100% inside Play View)
+  if (playMode.kind === 'storyboard') {
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border border-line/40 tone-panel-40">
+        <StoryboardRunner
+          world={world}
+          storyboardId={playMode.storyboardId}
+          save={save}
+          playerSheet={player}
+          playerGame={playerTokenNow?.visitor.game ?? null}
+          catalog={catalog}
+          dayPhase={dayPhaseNow}
+          onFinish={setExplore}
+        />
+      </div>
+    )
+  }
+
+  // MODE SWITCH: Dedicated full-viewport Illustrated Place Scene Stage (stays 100% inside Play View)
+  if (playMode.kind === 'place') {
+    const placeRec = data.places[playMode.placeKey] ?? null
+    const placeTitle = placeName(data.places, playMode.placeKey)
+    const placeDesc =
+      typeof placeRec?.Now === 'string' && placeRec.Now.trim()
+        ? placeRec.Now.trim()
+        : typeof placeRec?.Looks === 'string' && placeRec.Looks.trim()
+          ? placeRec.Looks.trim()
+          : null
+    const placeImgRaw = placeRec?.Backdrop ?? placeRec?.backdrop ?? placeRec?.SceneImage ?? placeRec?.Image ?? placeRec?.image
+    const placeBg = (typeof placeImgRaw === 'string' && placeImgRaw.trim() ? placeImgRaw.trim() : null) ?? stageBackdropImage
+    const pTok = player ? (allTokens.find((t) => t.visitor.sheet === player) ?? null) : null
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border border-line/40 tone-panel-40">
+        <PlaceSceneView
+          world={world}
+          save={save}
+          mapUse={live}
+          placeKey={playMode.placeKey}
+          places={data.places}
+          regions={regions}
+          here={data.here}
+          player={player}
+          catalog={catalog}
+          fallbackBackdropImage={stageBackdropImage}
+          dayPhase={dayPhaseNow}
+          clockLabel={clockLabelNow}
+          onNavigatePlace={handleNavigatePlace}
+          onOpenScreen={(nextScreen, nextSheet) => {
+            if (nextSheet) setScreenSheet(nextSheet)
+            setScreen(nextScreen)
+          }}
+          onStepOutside={setExplore}
+        />
+        {!embedded && (
+          <PlayerChatOverlay
+            worldId={world}
+            saveId={save?.id ?? null}
+            mapId={map.id}
+            playerSheet={player}
+            playerName={pTok?.visitor.name ?? player ?? 'Player'}
+            playerImage={pTok?.visitor.image ?? null}
+            partyIds={hud.partyIds}
+            targetSheet={null}
+            targetName={null}
+            targetImage={null}
+            tokens={allTokens}
+            catalog={catalog}
+            tileWidth={map.tile.w}
+            tileFeet={tileFeet}
+            placeKey={playMode.placeKey}
+            placeName={placeTitle}
+            placeDescription={placeDesc}
+            backdropImage={placeBg}
+            dayPhase={dayPhaseNow}
+            clockLabel={clockLabelNow}
+            hideLauncher
+            onInspect={(inspectedSheet) => {
+              setScreenSheet(inspectedSheet)
+              setScreen('character')
+            }}
+          />
+        )}
+        {restModal && (
+          <RestModal
+            world={world}
+            save={save}
+            mapId={map.id}
+            placeKey={playMode.placeKey}
+            partyIds={hud.partyIds}
+            tokens={allTokens}
+            catalog={catalog}
+            payload={restModal}
+            onClose={closeRestModal}
+          />
+        )}
+        {lootModal && player && (
+          <LootModal world={world} actorSheet={screenSheet ?? player} payload={lootModal} onClose={closeLootModal} />
+        )}
+        {lorePlate && <LorePlateModal payload={lorePlate} onClose={closeLorePlate} />}
+        {catalog && <GameScreens open={screen} sheet={screenSheet ?? player} partyIds={hud.partyIds} tokens={allTokens} catalog={catalog} onOpen={setScreen} onSheet={setScreenSheet} onAim={aimAbility} />}
+      </div>
+    )
+  }
+
   // MODE SWITCH: Dedicated full-viewport Shop View (stays 100% inside Play View)
   if (playMode.kind === 'shop') {
     return (
@@ -612,6 +889,11 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           partyIds={hud.partyIds}
           tokens={allTokens}
           catalog={catalog}
+          placeKey={activePlaceKey}
+          placeName={hud.placeName}
+          backdropImage={stageBackdropImage}
+          dayPhase={dayPhaseNow}
+          clockLabel={clockLabelNow}
           onInspect={(inspectedSheet) => {
             setScreenSheet(inspectedSheet)
             setScreen('character')
@@ -680,17 +962,51 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         splashRadius={exploreSplashPreview.splashRadius}
         highlightedTargetIds={highlightedTargetIds}
         activeActorId={actor?.visitor.token || actor?.visitor.sheet || null}
+        partyIds={hud.partyIds}
+        partyTravelMode={partyTravelMode}
+        cameraFollow={cameraFollow}
+        walkSpeedMultiplier={zoneStack.terrain?.speedMultiplier ?? 1}
+        onPartyFollow={(positions) => {
+          const entries = Object.entries(positions)
+          if (!entries.length) return
+          const nextStand = { ...use.stand }
+          let changed = false
+          for (const [key, pt] of entries) {
+            const prev = nextStand[key]
+            if (prev && prev.at.x === pt.x && prev.at.y === pt.y) continue
+            nextStand[key] = { ...(prev ?? { actions: '', decisions: '' }), at: pt }
+            changed = true
+          }
+          if (!changed) return
+          void engine('worlds.saveMapUse', { id: world, use: { ...use, stand: nextStand } }).catch(
+            failed('Could not move party companions')
+          )
+        }}
         tokenHandlers={combinedTokenHandlers}
         objects={objectHandlers(
           world,
           map.id,
           player,
           nav ? (t) => nav.walkTo(t) : undefined,
-          nav ? (t, cb) => nav.smartApproach(t, cb) : undefined
+          nav ? (t, cb) => nav.smartApproach(t, cb) : undefined,
+          (nextScreen) => setScreen(nextScreen)
         )}
         onNavigation={setNav}
         className="h-full"
       />
+
+      {/* ZONE ATMOSPHERE AMBIENT MOOD LIGHT WASH (DRIVEN BY `zone.atmosphere` ECS COMPONENT) */}
+      {zoneLight && (
+        <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
+          <MoodGlow light={zoneLight} />
+        </div>
+      )}
+
+      {/* DATA-DEFINED 2D CANVAS WEATHER VFX LAYER (SLEEPS AT 0 FPS WHEN CLEAR) */}
+      <WeatherCanvasLayer weatherId={activeWeatherId} />
+
+      {/* FRAMELESS CINEMATIC REGION ARRIVAL BANNER */}
+      <RegionBanner stack={zoneStack} />
 
       {/* SHARED BG3-STYLE MULTI-TARGET / CLEAVE / GROUP CONFIRM BAR (EXPLORE MODE) */}
       {targeting && (
@@ -815,71 +1131,12 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           onClose={closeRestModal}
         />
       )}
+      {lootModal && player && (
+        <LootModal world={world} actorSheet={screenSheet ?? player} payload={lootModal} onClose={closeLootModal} />
+      )}
       {lorePlate && <LorePlateModal payload={lorePlate} onClose={closeLorePlate} />}
       {catalog && <GameScreens open={screen} sheet={screenSheet ?? player} partyIds={hud.partyIds} tokens={allTokens} catalog={catalog} onOpen={setScreen} onSheet={setScreenSheet} onAim={aimAbility} />}
     </div>
-  )
-}
-
-function You({
-  player,
-  onPick,
-  onInspect
-}: {
-  player: string | null
-  onPick?: () => void
-  onInspect?: () => void
-}) {
-  const visitors = useLibraryData(() => (player ? engine('places.visitors', { sheets: [player] }) : Promise.resolve([] as PlaceVisitor[])), `you.${player}`) ?? []
-  const me = visitors[0] ?? null
-  const catalog = useGameCatalog()
-  if (!player) {
-    return (
-      <Button
-        size="sm"
-        variant="primary"
-        icon={<UserPlus className="h-3 w-3" />}
-        onClick={onPick}
-        className="h-6 border-alert bg-alert/20 text-alert hover:bg-alert/30 text-[10px]"
-        title="Pick which character you are playing as"
-      >
-        [ SELECT CHARACTER TO PLAY ]
-      </Button>
-    )
-  }
-  return (
-    <span
-      className="flex items-center gap-2 cursor-pointer hover:opacity-90"
-      onClick={() => onInspect?.()}
-      title="Inspect character (stays in Play View)"
-    >
-      <SheetPortrait image={me?.image ?? null} className="h-7 w-7 border border-accent" />
-      <span className="flex flex-col">
-        <span className="text-[12.5px] font-semibold text-ink">{me?.name ?? player}</span>
-        {(() => {
-          if (me?.game && catalog) {
-            const ent = GameEntity.fromRecord(me.game, catalog)
-            const gHp = recordHealth(me.game, catalog)
-            const gAc = recordStat(me.game, catalog, 'armour')
-            const extras = resourcesOf(ent)
-              .filter((r) => r.stat.toLowerCase() !== 'health' && r.stat.toLowerCase() !== 'hp')
-              .map((r) => `${r.label} ${Math.round(r.current)}/${Math.round(r.max)}`)
-            const parts = [
-              gHp ? `HP ${gHp.cur}/${gHp.max}` : '',
-              ...extras,
-              gAc !== null ? `AC ${Math.round(gAc)}` : ''
-            ].filter(Boolean)
-            return <span className="font-ui text-[10.5px] text-dim">{parts.join(' · ') || 'Player Character'}</span>
-          }
-          return <span className="font-ui text-[10.5px] text-dim">Player Character</span>
-        })()}
-      </span>
-      {me?.game && catalog && (
-        <span className="w-28">
-          <RecordBars record={me.game} catalog={catalog} compact />
-        </span>
-      )}
-    </span>
   )
 }
 
@@ -889,67 +1146,24 @@ export function WorldPlay({ world, embedded = false }: { world: string; embedded
   const here = usePresenceData(world)
   const at = here ? (Object.entries(here).find(([, list]) => list.some((v) => v.sheet === player))?.[0] ?? null) : null
   const [picked, setPicked] = useState<string | null>(null)
-  const [showTopPickModal, setShowTopPickModal] = useState(false)
-  const [inspectMe, setInspectMe] = useState(0)
   const home = uses?.find((u) => at && u.shapes[at])?.map ?? uses?.[0]?.map ?? null
   const current = uses?.find((u) => u.map === picked)?.map ?? home
   const names = useLive(() => engine('maps.list'), 'maps.changed')
   if (uses && !uses.length) return <EmptyState title="Nothing to play on yet">Use a map in this world's Maps tab, draw its places, and put your character in one with Start here.</EmptyState>
   return (
-    <div className={`relative flex min-h-0 flex-1 flex-col ${embedded ? 'h-full gap-0' : 'gap-2'}`}>
-        {!embedded && (
-          <div className="flex items-center gap-3">
-            <You
-              player={player}
-              onPick={() => setShowTopPickModal(true)}
-              onInspect={() => setInspectMe((n) => n + 1)}
+    <div className="relative flex min-h-0 flex-1 flex-col h-full">
+        {!embedded && uses && uses.length > 1 && (
+          <div className="pointer-events-auto absolute left-1/2 top-2.5 z-30 -translate-x-1/2">
+            <ShellTabs
+              value={current ?? ''}
+              options={uses.map((u) => ({ value: u.map, label: names?.find((m) => m.id === u.map)?.name ?? u.map }))}
+              onChange={setPicked}
             />
-            <span className="flex-1" />
-            <EventsBadge worldId={world} />
-            <SavePicker world={world} />
-            {uses && uses.length > 1 && <ShellTabs value={current ?? ''} options={uses.map((u) => ({ value: u.map, label: names?.find((m) => m.id === u.map)?.name ?? u.map }))} onChange={setPicked} />}
           </div>
-        )}
-        {showTopPickModal && (
-          <Modal
-            open={true}
-            title="Select Active Player Character"
-            onClose={() => setShowTopPickModal(false)}
-          >
-            <div className="flex flex-col gap-3 font-ui">
-              <p className="text-[12px] text-dim">
-                Choose which character you want to control in this world:
-              </p>
-              <EntryPicker
-                kind="sheet"
-                title="Select Character"
-                inline
-                onClose={() => setShowTopPickModal(false)}
-                onPick={async (hit) => {
-                  setShowTopPickModal(false)
-                  try {
-                    await engine('worlds.setPlayer', { id: world, sheet: hit.id })
-                    await bringHere(world, hit.id)
-                    const targetUse = uses?.find((u) => u.map === current) ?? uses?.[0]
-                    if (targetUse && !targetUse.stand[hit.id]) {
-                      const stand = {
-                        ...targetUse.stand,
-                        [hit.id]: { at: { x: 400, y: 300 }, actions: '', decisions: '' }
-                      }
-                      await engine('worlds.saveMapUse', { id: world, use: { ...targetUse, stand } })
-                    }
-                    toast.success('Player Selected', `Now playing as ${hit.title}`)
-                  } catch (err) {
-                    failed('Could not set player')(err)
-                  }
-                }}
-              />
-            </div>
-          </Modal>
         )}
         {current && here && (
           <WorldMapLoad key={current} world={world} mapId={current}>
-            {(map, use, data) => <PlayMap world={world} map={map} use={use} uses={uses ?? []} data={data} player={player} at={at} onGo={setPicked} embedded={embedded} inspectMe={inspectMe} />}
+            {(map, use, data) => <PlayMap world={world} map={map} use={use} uses={uses ?? []} data={data} player={player} at={at} onGo={setPicked} embedded={embedded} />}
           </WorldMapLoad>
         )}
     </div>

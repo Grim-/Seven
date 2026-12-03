@@ -1,5 +1,5 @@
-import { Health } from '@shared/game/components'
-import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
+import { DEFAULT_CREATURE_MORTALITY_DEF, Health, Mortality } from '@shared/game/components'
+import { createComponent, GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import type { CreatureDisposition, WorldMapUse } from '@shared/maps'
 import { shapeBounds, smallestAt, type Point } from '@shared/shapes'
@@ -193,6 +193,8 @@ export interface StampSaveOptions {
   actions?: string
   decisions?: string
   index?: number
+  /** When true (e.g. map CreatureSpawner), attaches default decaying `mortality` ECS component if absent. */
+  isSpawnerCreature?: boolean
 }
 
 export function stampIntoSaveState(
@@ -229,6 +231,18 @@ export function stampIntoSaveState(
     disposition: opts.disposition,
     lootTableId: opts.lootTableId
   })
+  if (opts.isSpawnerCreature && built.state.game && !built.state.game.comps.some((c) => c.type === Mortality.type)) {
+    const mortComp = createComponent(DEFAULT_CREATURE_MORTALITY_DEF)
+    if (mortComp) {
+      built.state = {
+        ...built.state,
+        game: {
+          ...built.state.game,
+          comps: [...built.state.game.comps, mortComp.toJSON()]
+        }
+      }
+    }
+  }
   const actorId = npcActorId(worldId, built.npcId)
   const nextStand =
     resolvedMap && resolvedAt

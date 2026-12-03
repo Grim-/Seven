@@ -12,7 +12,7 @@ import type { CardVariation } from './variations'
 
 const BURN_MS = 1100
 const DRAG_PLAY = -70
-const SPREAD = 600
+const SPREAD = 360
 
 export type PlayChosen = (card: Card, form?: CardVariation | null) => Promise<void> | void
 

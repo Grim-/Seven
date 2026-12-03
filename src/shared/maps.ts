@@ -252,6 +252,8 @@ export interface WorldMapUse {
   shapes: Record<string, ShapeForm>
   /** Logical region/area zones splitting up this map (separate from place zones). */
   regionShapes?: Record<string, ShapeForm>
+  /** Voronoi seed points per Region key so 100% of playable ground belongs to a Region (overridden by explicit `regionShapes`). */
+  regionSeeds?: Record<string, Point>
   /** Explicit spawn/placement point per place key on this map. */
   spawns?: Record<string, Point>
   stand: Record<string, Standing>
@@ -523,6 +525,7 @@ export function cleanMapUses(raw: unknown): WorldMapUse[] {
     map: String(u.map),
     shapes: cleanShapes(u.shapes),
     regionShapes: cleanShapes(u.regionShapes),
+    regionSeeds: cleanSpawns(u.regionSeeds),
     spawns: cleanSpawns(u.spawns),
     stand: cleanStand(u.stand),
     triggers: cleanTriggers(u.triggers),

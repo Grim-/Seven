@@ -1,0 +1,147 @@
+import { resolvePlaceNav } from '@shared/game/zones'
+import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
+import { shapeBounds } from '@shared/shapes'
+import { maps } from '../maps/store'
+import { ToolError } from '../tools/types'
+import { noteFailure } from '../util/report'
+import { travelParty } from './party'
+import { saveInPlay } from './playLayer'
+import { saves } from './saves'
+import { wakeMapSpawners } from './spawners'
+import { WorldError, worlds } from './store'
+import { advanceWorldTime } from './time'
+
+export interface NavigatePlaceRequest {
+  world: string
+  placeKey: string
+  travelMinutes?: number
+}
+
+export interface NavigatePlaceResult {
+  mode: 'map' | 'scene'
+  placeKey: string
+  placeName: string
+  mapId: string | null
+  travelMinutes: number
+  message: string | null
+}
+
+/**
+ * Navigates the active party into a Place:
+ * - Honors `place.map_portal` (transitions the party onto another playable map at `spawnPlaceKey` or `(spawnX, spawnY)`).
+ * - Otherwise positions the party at the destination Place for the full-viewport Illustrated Place Scene Stage.
+ * - Advances `WorldClock` cleanly whenever `travelMinutes > 0` (triggering `zone.aura` ticks and corpse decay sweeps),
+ *   while instant room-to-room transitions (`travelMinutes === 0`) pass zero time.
+ */
+export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
+  const { world, placeKey } = req
+  if (!worlds.exists(world)) throw new WorldError(`There is no world "${world}".`)
+  const save = saveInPlay(world, true)
+  if (!save) throw new WorldError('No active save in play.')
+
+  const places = worlds.entities(world, PLACE_TYPE_KEY, false)
+  const targetRec = places[placeKey]
+  if (!targetRec) throw new ToolError(`Place "${placeKey}" not found in "${world}".`)
+
+  const nav = resolvePlaceNav(placeKey, places, save.flags)
+  const placeName = String(targetRec.Name || placeKey)
+
+  if (nav.portal?.requiredFlag && !save.flags[nav.portal.requiredFlag]) {
+    throw new ToolError(nav.portal.lockedMessage || 'The way ahead is sealed.')
+  }
+
+  const travelMinutes = Math.max(
+    0,
+    Math.round(req.travelMinutes ?? nav.portal?.travelMinutes ?? nav.scene?.travelMinutes ?? 0)
+  )
+  const partySheets = save.party?.length ? save.party : Object.keys(save.characters)
+
+  if (travelMinutes > 0) {
+    try {
+      advanceWorldTime(save.id, travelMinutes * 60, `travel:${placeKey}`, partySheets)
+    } catch (err) {
+      noteFailure(err, 'worlds', `Could not advance time during travel to ${placeKey}`)
+    }
+  }
+
+  // Mode A: Map Transition (`place.map_portal`)
+  if (nav.portal?.targetMapId) {
+    const targetMapId = nav.portal.targetMapId
+    const targetMap = maps.get(targetMapId)
+    if (!targetMap) throw new ToolError(`Destination map "${targetMapId}" does not exist.`)
+
+    const destPlace = nav.portal.spawnPlaceKey || ''
+    if (destPlace) {
+      travelParty(save.id, targetMapId, destPlace)
+    } else if (nav.portal.spawnX >= 0 && nav.portal.spawnY >= 0) {
+      const pt = { x: Math.round(nav.portal.spawnX), y: Math.round(nav.portal.spawnY) }
+      saves.change(save.id, (s) => {
+        const nextMapStand = { ...(s.stand[targetMapId] ?? {}) }
+        for (const actorId of partySheets) {
+          const prev = nextMapStand[actorId]
+          nextMapStand[actorId] = { actions: prev?.actions ?? '', decisions: prev?.decisions ?? '', at: pt }
+        }
+        return {
+          ...s,
+          stand: { ...s.stand, [targetMapId]: nextMapStand }
+        }
+      })
+    } else {
+      travelParty(save.id, targetMapId, '')
+    }
+
+    wakeMapSpawners(world, targetMapId, true)
+    return {
+      mode: 'map',
+      placeKey: destPlace || placeKey,
+      placeName,
+      mapId: targetMapId,
+      travelMinutes,
+      message: travelMinutes > 0 ? `Travelled to ${placeName} (${travelMinutes} min).` : `Entered ${placeName}.`
+    }
+  }
+
+  // Mode B: Illustrated Place Scene Stage (update party `where` + stand point if this place is drawn on a map)
+  const whereLink = worldLink(world, PLACE_TYPE_KEY, placeKey)
+  const mapUse = worlds.mapUses(world).find((u) => Boolean(u.spawns?.[placeKey] || u.shapes[placeKey])) ?? null
+  const targetPt = mapUse
+    ? mapUse.spawns?.[placeKey] ??
+      (mapUse.shapes[placeKey]
+        ? (() => {
+            const b = shapeBounds(mapUse.shapes[placeKey])
+            return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) }
+          })()
+        : null)
+    : null
+
+  saves.change(save.id, (s) => {
+    const nextChars = { ...s.characters }
+    for (const actorId of partySheets) {
+      const prev = nextChars[actorId]
+      nextChars[actorId] = { game: prev?.game ?? null, where: whereLink }
+    }
+    const nextStand = { ...s.stand }
+    if (mapUse && targetPt) {
+      const mapStand = { ...(nextStand[mapUse.map] ?? {}) }
+      for (const actorId of partySheets) {
+        const prev = mapStand[actorId]
+        mapStand[actorId] = { actions: prev?.actions ?? '', decisions: prev?.decisions ?? '', at: targetPt }
+      }
+      nextStand[mapUse.map] = mapStand
+    }
+    return {
+      ...s,
+      characters: nextChars,
+      stand: nextStand
+    }
+  })
+
+  return {
+    mode: 'scene',
+    placeKey,
+    placeName,
+    mapId: mapUse?.map ?? null,
+    travelMinutes,
+    message: travelMinutes > 0 ? `Arrived at ${placeName} (${travelMinutes} min).` : null
+  }
+}

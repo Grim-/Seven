@@ -1,9 +1,10 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Bot,
   Crown,
   Eye,
   Flame,
+  Layers,
   MessageCircle,
   Skull,
   Tent,
@@ -33,6 +34,7 @@ import { cn } from '../../../lib/cn'
 import { toast } from '../../../store/toasts'
 import { buffChips } from '../battle/buffChips'
 import { useDialogue } from '../dialogue/dialogueStore'
+import { useGameplaySettings } from '../settings/gameplaySettingsStore'
 import { useGameState } from '../state/gameStateStore'
 import { PARTY_CIRCLE_SPEAKER } from './PlayerChatOverlay'
 
@@ -53,20 +55,30 @@ export interface PartyHubProps {
   onClose: () => void
 }
 
-function classSummary(tok: MapToken, catalog: Catalog | null): string | null {
+type StageTab = 'company' | 'camp' | 'nearby'
+
+function classSubtitle(tok: MapToken, catalog: Catalog | null): string | null {
   if (!tok.visitor.game || !catalog) return null
   const ent = GameEntity.fromRecord(tok.visitor.game, catalog)
   const cls = ent.comp(Classes)?.held ?? []
-  if (cls.length) return cls.map((c) => `${c.title} Lv.${c.level}`).join(' · ')
+  if (cls.length) return cls.map((c) => `${c.title} · Lv.${c.level}`).join(', ')
   const prog = ent.comp(Progression)
   return prog ? `Lv.${prog.level}` : null
 }
 
+function resourceTone(stat: string): string {
+  const k = stat.toLowerCase()
+  if (k.includes('mana') || k.includes('mp') || k.includes('arcana')) return 'bg-tint-purple'
+  if (k.includes('stamina') || k.includes('sp') || k.includes('energy')) return 'bg-ok'
+  return 'bg-tint-cyan'
+}
+
 /**
- * Dedicated in-world Party Hub & Companion Circle:
- * - Talk 1-on-1 with any companion or gather the entire party in a Group Huddle
- * - Manage Active Squad vs. Camp Reserve so you can recruit anyone without bloating combat
- * - View full live vitals (HP + all resources + active buffs) and toggle Manual / Auto-AI stance
+ * Illustrated RPG Party Staging (Hades / Fire Emblem / Persona style):
+ * - Frameless atmospheric vignette floating directly over the living map
+ * - Tall full-bleed character portrait figures standing side-by-side — zero nested boxes or admin tables
+ * - Focused character lifts forward with a clean minimal action strip floating below
+ * - Live 1-click toggle between Single Party Crest and Following Group travel on the map
  */
 export function PartyHub({
   open,
@@ -88,7 +100,12 @@ export function PartyHub({
 
   const autoAiIds = useGameState((s) => s.autoAiIds)
   const toggleAutoAi = useGameState((s) => s.toggleAutoAi)
+  const partyTravelMode = useGameplaySettings((s) => s.settings.partyTravelMode)
+  const updateSettings = useGameplaySettings((s) => s.update)
   const openConversation = useDialogue((s) => s.openConversation)
+
+  const [tab, setTab] = useState<StageTab>('company')
+  const [focusedSheet, setFocusedSheet] = useState<string | null>(null)
   const [busySheet, setBusySheet] = useState<string | null>(null)
 
   const reserveKey = `play.partyReserve.${world}.${saveId ?? 'default'}`
@@ -120,7 +137,7 @@ export function PartyHub({
     [tokens, reserveSet]
   )
 
-  const recruitableNearby = useMemo(() => {
+  const nearbyFaces = useMemo(() => {
     return tokens
       .filter(
         (t) =>
@@ -139,9 +156,36 @@ export function PartyHub({
       .slice(0, 8)
   }, [tokens, partySet, reserveSet, catalog, playerToken, tileWidth, tileFeet])
 
+  const shownTokens = useMemo<MapToken[]>(() => {
+    if (tab === 'camp') return reserveMembers
+    if (tab === 'nearby') return nearbyFaces.map((x) => x.token)
+    return activeMembers
+  }, [tab, activeMembers, reserveMembers, nearbyFaces])
+
+  const distanceBySheet = useMemo(
+    () => new Map(nearbyFaces.map((x) => [x.token.visitor.sheet, x.feet])),
+    [nearbyFaces]
+  )
+
+  // Keep focus pointed at a visible character in the current lineup
+  useEffect(() => {
+    if (!open) return
+    if (tab === 'camp' && reserveMembers.length === 0) {
+      setTab('company')
+      return
+    }
+    if (focusedSheet && shownTokens.some((t) => t.visitor.sheet === focusedSheet)) return
+    setFocusedSheet(shownTokens[0]?.visitor.sheet ?? null)
+  }, [open, tab, reserveMembers.length, shownTokens, focusedSheet])
+
   if (!open) return null
 
   const companionCount = activeMembers.filter((m) => m.visitor.sheet !== player).length
+  const focusedToken = shownTokens.find((t) => t.visitor.sheet === focusedSheet) ?? shownTokens[0] ?? null
+  const focusedIsLeader = Boolean(focusedToken && focusedToken.visitor.sheet === player)
+  const focusedIsAuto = Boolean(
+    focusedToken && (autoAiSet.has(focusedToken.visitor.sheet) || autoAiSet.has(focusedToken.visitor.token))
+  )
 
   const sendToReserve = async (sheet: string, name: string) => {
     if (!saveId || busySheet || sheet === player) return
@@ -149,385 +193,432 @@ export function PartyHub({
     try {
       await engine('saves.removePartyMember', { id: saveId, sheet })
       setReserveIds([...new Set([...reserveIds, sheet])])
-      toast.info('Moved to Camp Reserve', `${showName(name)} will wait safely at camp.`)
+      toast.info('Resting at Camp', `${showName(name)} will wait safely at camp.`)
     } catch (err) {
-      failed('Could not move companion to reserve')(err)
+      failed('Could not move companion to camp')(err)
     } finally {
       setBusySheet(null)
     }
   }
 
-  const bringIntoSquad = async (sheet: string, name: string) => {
+  const bringIntoCompany = async (sheet: string, name: string) => {
     if (!saveId || busySheet) return
     setBusySheet(sheet)
     try {
       await engine('saves.addPartyMember', { id: saveId, sheet, map: mapId, place: placeKey })
       setReserveIds(reserveIds.filter((id) => id !== sheet))
-      toast.success('Joined Active Squad', `${showName(name)} is now traveling with your party!`)
+      setTab('company')
+      setFocusedSheet(sheet)
+      toast.success('Joined Your Company', `${showName(name)} now travels with you.`)
     } catch (err) {
-      failed('Could not add companion to party')(err)
+      failed('Could not recruit companion')(err)
     } finally {
       setBusySheet(null)
     }
   }
 
-  const handleGroupHuddle = () => {
-    onClose()
-    openConversation(PARTY_CIRCLE_SPEAKER, 'Party Circle')
+  const toggleTravelMode = () => {
+    const next = partyTravelMode === 'crest' ? 'group' : 'crest'
+    updateSettings({ partyTravelMode: next })
+    toast.info(
+      next === 'crest' ? 'Single Party Crest' : 'Following Group',
+      next === 'crest'
+        ? 'Your company travels together under one crest on the map.'
+        : 'Companions visibly trail behind you across the map.'
+    )
   }
 
   return (
     <div
-      className="pointer-events-auto absolute inset-0 z-40 flex items-center justify-center bg-scrim/65 p-4 backdrop-blur-[2px]"
+      className="pointer-events-auto absolute inset-0 z-40 flex flex-col justify-between overflow-hidden bg-gradient-to-b from-bg/88 via-bg/58 to-bg/95 backdrop-blur-[5px] font-ui text-ink select-none"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose()
       }}
     >
-      <div className="flex h-[min(86vh,780px)] w-[min(1060px,95vw)] flex-col overflow-hidden border border-line-strong tone-panel-95 font-ui text-ink shadow-[0_24px_60px_color-mix(in_srgb,var(--color-shade)_92%,transparent)]">
-        {/* HERO HEADER */}
-        <header className="relative flex shrink-0 items-center justify-between gap-3 border-b border-line/60 tone-surface-85 px-5 py-3.5">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-tint-cyan/60 bg-tint-cyan/15 text-tint-cyan">
-              <Users className="h-4.5 w-4.5" />
-            </div>
-            <div className="flex min-w-0 flex-col">
-              <span className="font-display text-[17px] font-bold leading-tight text-ink">
-                Adventuring Party
-              </span>
-              <span className="text-[11px] text-dim">
-                {activeMembers.length} active in squad
-                {reserveMembers.length > 0 ? ` · ${reserveMembers.length} resting at camp` : ''}
-              </span>
-            </div>
-          </div>
+      {/* AMBIENT STAGE RADIAL LIGHT */}
+      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_75%_50%_at_50%_54%,color-mix(in_srgb,var(--color-accent)_12%,transparent)_0%,transparent_70%)]" />
 
-          <div className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={handleGroupHuddle}
-              title="Open a group conversation with your traveling companions"
-              className="flex h-8 items-center gap-1.5 border border-accent bg-accent/15 px-3 text-[11px] font-bold text-accent hover:bg-accent hover:text-on-accent transition-colors cursor-pointer"
-            >
-              <Flame className="h-3.5 w-3.5" />
-              <span>
-                {companionCount > 0 ? `Gather Party (${companionCount + 1})` : 'Campfire Monologue'}
-              </span>
-            </button>
-            <button
-              type="button"
-              onClick={onClose}
-              title="Close Party Hub (Esc)"
-              className="flex h-8 w-8 items-center justify-center border border-line/60 tone-well-75 text-dim hover:border-accent hover:text-ink transition-colors cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
-          </div>
-        </header>
+      {/* TOP FRAMELESS NAVIGATION STRIP */}
+      <header className="relative z-10 flex items-center justify-between gap-4 px-8 pt-6 pb-2">
+        <div className="flex items-baseline gap-7">
+          <h1 className="font-display text-[24px] font-bold tracking-tight text-ink">
+            Your Company
+          </h1>
 
-        {/* BODY */}
-        <div className="min-h-0 flex-1 overflow-y-auto p-5 space-y-5">
-          {/* ACTIVE SQUAD */}
-          <section className="flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <span className="font-label text-[10px] font-bold caps-8 text-tint-cyan">
-                ACTIVE SQUAD ({activeMembers.length})
-              </span>
-              <span className="text-[10.5px] text-faint">
-                Active members travel beside you and join combat formations
-              </span>
-            </div>
-
-            {activeMembers.length === 0 ? (
-              <div className="border border-line/40 tone-well-50 p-6 text-center text-[12px] text-faint">
-                No party members placed on this map yet.
-              </div>
-            ) : (
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {activeMembers.map((tok) => {
-                  const isLeader = tok.visitor.sheet === player
-                  const hp = recordHealth(tok.visitor.game, catalog)
-                  const alive = isNpcAlive(null, tok.visitor.game, catalog)
-                  const hpPct = hp && hp.max > 0 ? Math.max(0, Math.min(100, Math.round((hp.cur / hp.max) * 100))) : 100
-                  const ent = tok.visitor.game && catalog ? GameEntity.fromRecord(tok.visitor.game, catalog) : null
-                  const pools = ent ? resourcesOf(ent).filter((r) => r.stat !== 'health' && r.stat !== 'hp') : []
-                  const buffs = tok.visitor.game ? buffChips(tok.visitor.game, catalog, roundSeconds) : []
-                  const clsText = classSummary(tok, catalog)
-                  const isAuto = autoAiSet.has(tok.visitor.sheet) || autoAiSet.has(tok.visitor.token)
-
-                  return (
-                    <div
-                      key={tok.visitor.sheet}
-                      className={cn(
-                        'flex flex-col justify-between gap-3 border p-3.5 transition-colors',
-                        !alive
-                          ? 'border-alert/50 tone-well-50 opacity-80'
-                          : isLeader
-                            ? 'border-accent/65 tone-well-70'
-                            : 'border-line/55 tone-well-65 hover:border-tint-cyan/65'
-                      )}
-                    >
-                      <div className="flex items-start gap-3">
-                        <div
-                          className={cn(
-                            'relative h-16 w-16 shrink-0 overflow-hidden border',
-                            !alive ? 'border-alert grayscale' : isLeader ? 'border-accent' : 'border-tint-cyan/70'
-                          )}
-                        >
-                          <SheetPortrait image={tok.visitor.image ?? null} className="h-full w-full object-cover" />
-                          {!alive && (
-                            <div className="absolute inset-0 flex items-center justify-center bg-scrim/65">
-                              <Skull className="h-5 w-5 text-alert" />
-                            </div>
-                          )}
-                        </div>
-
-                        <div className="flex min-w-0 flex-1 flex-col gap-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate text-[14px] font-bold text-ink">
-                              {showName(tok.visitor.name)}
-                            </span>
-                            {isLeader ? (
-                              <span className="inline-flex shrink-0 items-center gap-1 border border-accent/60 bg-accent/15 px-1.5 py-px font-label text-[8.5px] font-bold caps-5 text-accent">
-                                <Crown className="h-2.5 w-2.5" />
-                                LEADER
-                              </span>
-                            ) : (
-                              <span className="shrink-0 border border-tint-cyan/50 bg-tint-cyan/10 px-1.5 py-px font-label text-[8.5px] font-bold caps-5 text-tint-cyan">
-                                COMPANION
-                              </span>
-                            )}
-                          </div>
-
-                          <div className="truncate text-[10.5px] text-dim">
-                            {[clsText, tok.visitor.faction].filter(Boolean).join(' · ') || 'Adventurer'}
-                          </div>
-
-                          {/* HP BAR */}
-                          {hp && (
-                            <div className="mt-0.5 flex flex-col gap-0.5">
-                              <div className="flex items-center justify-between text-[10px]">
-                                <span className="font-label text-[9px] font-bold caps-5 text-faint">HEALTH</span>
-                                <span className={cn('font-data font-bold', !alive ? 'text-alert' : 'text-ink')}>
-                                  {Math.max(0, hp.cur)}/{hp.max}
-                                </span>
-                              </div>
-                              <div className="h-1.5 w-full overflow-hidden tone-panel-90">
-                                <div
-                                  className={cn(
-                                    'h-full transition-all',
-                                    !alive ? 'bg-line/40' : hpPct <= 30 ? 'bg-alert' : 'bg-ok'
-                                  )}
-                                  style={{ width: `${hpPct}%` }}
-                                />
-                              </div>
-                            </div>
-                          )}
-
-                          {/* OTHER RESOURCE POOLS (MANA / STAMINA / FOCUS) */}
-                          {pools.length > 0 && (
-                            <div className="mt-1 flex flex-wrap gap-2">
-                              {pools.map((r) => {
-                                const pct = r.max > 0 ? Math.max(0, Math.min(100, (r.current / r.max) * 100)) : 0
-                                const key = r.stat.toLowerCase()
-                                const barCls = key.includes('mana')
-                                  ? 'bg-tint-purple'
-                                  : key.includes('stamina')
-                                    ? 'bg-ok'
-                                    : 'bg-tint-cyan'
-                                return (
-                                  <div key={r.stat} className="flex min-w-[82px] flex-1 flex-col gap-0.5">
-                                    <div className="flex items-center justify-between text-[9px]">
-                                      <span className="truncate text-dim">{r.label}</span>
-                                      <span className="font-data text-faint">
-                                        {Math.round(r.current)}/{Math.round(r.max)}
-                                      </span>
-                                    </div>
-                                    <div className="h-1 w-full overflow-hidden tone-panel-90">
-                                      <div className={cn('h-full', barCls)} style={{ width: `${pct}%` }} />
-                                    </div>
-                                  </div>
-                                )
-                              })}
-                            </div>
-                          )}
-
-                          {/* ACTIVE BUFFS */}
-                          {buffs.length > 0 && (
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              {buffs.slice(0, 5).map((b) => (
-                                <span
-                                  key={b}
-                                  className="border border-tint-purple/50 bg-tint-purple/12 px-1.5 py-px text-[8.5px] font-semibold text-tint-purple"
-                                >
-                                  {b}
-                                </span>
-                              ))}
-                            </div>
-                          )}
-                        </div>
-                      </div>
-
-                      {/* COMPANION ACTIONS */}
-                      <div className="flex flex-wrap items-center gap-1.5 border-t border-line/35 pt-2.5 text-[10.5px] font-semibold">
-                        {!isLeader && (
-                          <button
-                            type="button"
-                            onClick={() => {
-                              onClose()
-                              openConversation(tok.visitor.sheet, tok.visitor.name)
-                            }}
-                            className="flex h-7 items-center gap-1 border border-accent/65 bg-accent/12 px-2.5 text-accent hover:bg-accent hover:text-on-accent transition-colors cursor-pointer"
-                          >
-                            <MessageCircle className="h-3 w-3" />
-                            <span>Talk</span>
-                          </button>
-                        )}
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            onClose()
-                            onInspect(tok.visitor.sheet)
-                          }}
-                          className="flex h-7 items-center gap-1 border border-line/55 tone-panel-70 px-2.5 text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
-                        >
-                          <Eye className="h-3 w-3" />
-                          <span>Sheet</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => toggleAutoAi(tok.visitor.sheet)}
-                          title={isAuto ? 'AI controls this character in battle' : 'You control this character manually in battle'}
-                          className={cn(
-                            'flex h-7 items-center gap-1 border px-2 text-[10px] transition-colors cursor-pointer',
-                            isAuto
-                              ? 'border-accent/60 bg-accent/12 text-accent'
-                              : 'border-line/45 tone-panel-60 text-dim hover:text-ink'
-                          )}
-                        >
-                          {isAuto ? <Bot className="h-3 w-3" /> : <User className="h-3 w-3" />}
-                          <span>{isAuto ? 'Auto-AI' : 'Manual'}</span>
-                        </button>
-
-                        {!isLeader && saveId && (
-                          <button
-                            type="button"
-                            disabled={busySheet === tok.visitor.sheet}
-                            onClick={() => void sendToReserve(tok.visitor.sheet, tok.visitor.name)}
-                            title="Move companion to Camp Reserve (keeps them recruited without joining combat)"
-                            className="ml-auto flex h-7 items-center gap-1 border border-line/45 tone-panel-55 px-2 text-[10px] text-faint hover:border-line-strong hover:text-ink transition-colors cursor-pointer"
-                          >
-                            <Tent className="h-3 w-3" />
-                            <span>To Camp</span>
-                          </button>
-                        )}
-                      </div>
-                    </div>
-                  )
-                })}
-              </div>
-            )}
-          </section>
-
-          {/* CAMP RESERVE */}
-          {reserveMembers.length > 0 && (
-            <section className="flex flex-col gap-2 border-t border-line/40 pt-4">
-              <div className="flex items-center gap-1.5">
-                <Tent className="h-3.5 w-3.5 text-accent" />
-                <span className="font-label text-[10px] font-bold caps-8 text-accent">
-                  CAMP RESERVE ({reserveMembers.length})
-                </span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {reserveMembers.map((tok) => (
-                  <div
-                    key={tok.visitor.sheet}
-                    className="flex items-center gap-2.5 border border-line/45 tone-well-55 p-2.5"
+          <nav className="flex items-center gap-5 text-[12.5px]">
+            {(
+              [
+                { id: 'company', label: 'Traveling', count: activeMembers.length, show: true },
+                { id: 'camp', label: 'At Camp', count: reserveMembers.length, show: reserveMembers.length > 0 },
+                { id: 'nearby', label: 'Nearby', count: nearbyFaces.length, show: nearbyFaces.length > 0 && Boolean(saveId) }
+              ] as const
+            )
+              .filter((item) => item.show)
+              .map((item) => {
+                const active = tab === item.id
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setTab(item.id)}
+                    className={cn(
+                      'relative pb-1.5 font-medium transition-colors cursor-pointer',
+                      active ? 'text-ink' : 'text-dim/75 hover:text-ink'
+                    )}
                   >
-                    <SheetPortrait image={tok.visitor.image ?? null} className="h-10 w-10 shrink-0 border border-line/50" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12px] font-bold text-ink">{showName(tok.visitor.name)}</div>
-                      <div className="truncate text-[10px] text-faint">Resting at camp</div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        disabled={busySheet === tok.visitor.sheet}
-                        onClick={() => void bringIntoSquad(tok.visitor.sheet, tok.visitor.name)}
-                        className="flex h-7 items-center gap-1 border border-tint-cyan/60 bg-tint-cyan/12 px-2 text-[10px] font-bold text-tint-cyan hover:bg-tint-cyan hover:text-on-accent transition-colors cursor-pointer"
-                      >
-                        <UserPlus className="h-3 w-3" />
-                        <span>Add</span>
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setReserveIds(reserveIds.filter((id) => id !== tok.visitor.sheet))}
-                        title="Dismiss from Camp Reserve"
-                        className="flex h-7 w-7 items-center justify-center border border-line/40 tone-panel-55 text-faint hover:border-alert hover:text-alert cursor-pointer"
-                      >
-                        <UserMinus className="h-3 w-3" />
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
-
-          {/* NEARBY CHARACTERS & UNIVERSAL RECRUITMENT */}
-          {recruitableNearby.length > 0 && saveId && (
-            <section className="flex flex-col gap-2 border-t border-line/40 pt-4">
-              <div className="flex items-center justify-between">
-                <span className="font-label text-[10px] font-bold caps-8 text-dim">
-                  OTHERS ON THIS MAP · RECRUIT OR SPEAK ({recruitableNearby.length})
-                </span>
-                <span className="text-[10px] text-faint">Anyone can join your story</span>
-              </div>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {recruitableNearby.map(({ token: tok, feet }) => (
-                  <div
-                    key={tok.visitor.sheet}
-                    className="flex items-center gap-2.5 border border-line/40 tone-well-45 p-2.5 hover:border-line-strong transition-colors"
-                  >
-                    <SheetPortrait image={tok.visitor.image ?? null} className="h-9 w-9 shrink-0 border border-line/50" />
-                    <div className="min-w-0 flex-1">
-                      <div className="truncate text-[12px] font-semibold text-ink">{showName(tok.visitor.name)}</div>
-                      <div className="truncate text-[10px] text-faint">
-                        {tok.visitor.faction ? `${tok.visitor.faction} · ` : ''}
-                        {feet} ft away
-                      </div>
-                    </div>
-                    <div className="flex shrink-0 items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onClose()
-                          openConversation(tok.visitor.sheet, tok.visitor.name)
-                        }}
-                        title={`Speak with ${showName(tok.visitor.name)}`}
-                        className="flex h-7 w-7 items-center justify-center border border-line/50 tone-panel-65 text-dim hover:border-accent hover:text-accent cursor-pointer"
-                      >
-                        <MessageCircle className="h-3 w-3" />
-                      </button>
-                      <button
-                        type="button"
-                        disabled={busySheet === tok.visitor.sheet}
-                        onClick={() => void bringIntoSquad(tok.visitor.sheet, tok.visitor.name)}
-                        title={`Recruit ${showName(tok.visitor.name)} into your active squad`}
-                        className="flex h-7 items-center gap-1 border border-accent/55 bg-accent/10 px-2 text-[10px] font-semibold text-accent hover:bg-accent hover:text-on-accent transition-colors cursor-pointer"
-                      >
-                        <UserPlus className="h-3 w-3" />
-                        <span>Recruit</span>
-                      </button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </section>
-          )}
+                    <span>{item.label}</span>
+                    <span className="ml-1.5 font-data text-[10.5px] text-faint">{item.count}</span>
+                    {active && (
+                      <span className="absolute inset-x-0 bottom-0 h-[2px] bg-gradient-to-r from-transparent via-accent to-transparent" />
+                    )}
+                  </button>
+                )
+              })}
+          </nav>
         </div>
-      </div>
+
+        <div className="flex items-center gap-4">
+          {/* LIVE MAP TRAVEL MODE TOGGLE */}
+          <button
+            type="button"
+            onClick={toggleTravelMode}
+            title="Switch how your company appears and moves on the map"
+            className="flex items-center gap-2 text-[12px] font-medium text-dim hover:text-ink transition-colors cursor-pointer"
+          >
+            {partyTravelMode === 'crest' ? (
+              <Layers className="h-4 w-4 text-accent" />
+            ) : (
+              <Users className="h-4 w-4 text-tint-cyan" />
+            )}
+            <span>{partyTravelMode === 'crest' ? 'Map: Single Crest' : 'Map: Following Group'}</span>
+          </button>
+
+          <span className="h-4 w-px bg-line/40" />
+
+          {/* GATHER PARTY GROUP CONVERSATION */}
+          <button
+            type="button"
+            onClick={() => {
+              onClose()
+              openConversation(PARTY_CIRCLE_SPEAKER, 'Party Circle')
+            }}
+            className="flex items-center gap-1.5 text-[12.5px] font-semibold text-accent hover:opacity-85 transition-opacity cursor-pointer"
+          >
+            <Flame className="h-4 w-4" />
+            <span>{companionCount > 0 ? 'Gather Around' : 'Speak Aloud'}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={onClose}
+            title="Return to map (Esc)"
+            className="ml-1 flex h-8 w-8 items-center justify-center text-dim hover:text-ink transition-colors cursor-pointer"
+          >
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+      </header>
+
+      {/* CENTER STAGE — TALL ILLUSTRATED CHARACTER PORTRAIT LINEUP */}
+      <main
+        className="relative z-10 flex min-h-0 flex-1 items-center justify-center overflow-x-auto px-8 py-4"
+        onMouseDown={(e) => {
+          if (e.target === e.currentTarget) onClose()
+        }}
+      >
+        {shownTokens.length === 0 ? (
+          <div className="text-center font-body text-[15px] italic text-dim">
+            You walk alone for now. Speak to people along your journey to invite them into your company.
+          </div>
+        ) : (
+          <div className="flex items-end justify-center gap-6 sm:gap-8">
+            {shownTokens.map((tok) => {
+              const sheet = tok.visitor.sheet
+              const isFocused = focusedToken?.visitor.sheet === sheet
+              const isLeader = sheet === player
+              const hp = recordHealth(tok.visitor.game, catalog)
+              const alive = isNpcAlive(null, tok.visitor.game, catalog)
+              const hpPct = hp && hp.max > 0 ? Math.max(0, Math.min(100, Math.round((hp.cur / hp.max) * 100))) : 100
+              const ent = tok.visitor.game && catalog ? GameEntity.fromRecord(tok.visitor.game, catalog) : null
+              const pools = ent ? resourcesOf(ent).filter((r) => r.stat !== 'health' && r.stat !== 'hp') : []
+              const buffs = tok.visitor.game ? buffChips(tok.visitor.game, catalog, roundSeconds) : []
+              const subtitle =
+                tab === 'nearby'
+                  ? `${distanceBySheet.get(sheet) ?? 0} ft away${tok.visitor.faction ? ` · ${tok.visitor.faction}` : ''}`
+                  : (classSubtitle(tok, catalog) ?? tok.visitor.faction ?? (isLeader ? 'Protagonist' : 'Companion'))
+
+              return (
+                <div
+                  key={sheet}
+                  role="button"
+                  tabIndex={0}
+                  onMouseEnter={() => setFocusedSheet(sheet)}
+                  onClick={(e) => {
+                    e.stopPropagation()
+                    setFocusedSheet(sheet)
+                  }}
+                  onDoubleClick={() => {
+                    onClose()
+                    if (isLeader) onInspect(sheet)
+                    else openConversation(sheet, tok.visitor.name)
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault()
+                      setFocusedSheet(sheet)
+                    }
+                  }}
+                  className={cn(
+                    'group relative flex flex-col items-center transition-all duration-300 cursor-pointer outline-none',
+                    isFocused
+                      ? '-translate-y-3 scale-[1.03] opacity-100 z-20'
+                      : 'opacity-72 hover:opacity-95 z-10'
+                  )}
+                >
+                  {/* FLOOR HALO REFLECTION UNDER FOCUSED CHARACTER */}
+                  <div
+                    className={cn(
+                      'pointer-events-none absolute -bottom-5 left-1/2 h-8 w-[88%] -translate-x-1/2 rounded-full blur-xl transition-opacity duration-300',
+                      isFocused
+                        ? isLeader
+                          ? 'bg-accent/40 opacity-100'
+                          : tab === 'nearby'
+                            ? 'bg-tint-purple/35 opacity-95'
+                            : 'bg-tint-cyan/35 opacity-100'
+                        : 'opacity-0'
+                    )}
+                  />
+
+                  {/* TALL FULL-BLEED PORTRAIT MONOLITH */}
+                  <div
+                    className={cn(
+                      'relative h-[340px] w-[212px] sm:h-[404px] sm:w-[244px] overflow-hidden transition-all duration-300',
+                      !alive && 'grayscale',
+                      isFocused
+                        ? isLeader
+                          ? 'shadow-[0_24px_60px_color-mix(in_srgb,var(--color-shade)_85%,transparent),0_0_32px_color-mix(in_srgb,var(--color-accent)_calc(26%*var(--glow)),transparent)]'
+                          : 'shadow-[0_24px_60px_color-mix(in_srgb,var(--color-shade)_85%,transparent),0_0_32px_color-mix(in_srgb,var(--color-tint-cyan)_calc(24%*var(--glow)),transparent)]'
+                        : 'shadow-[0_18px_42px_color-mix(in_srgb,var(--color-shade)_75%,transparent)]'
+                    )}
+                  >
+                    {/* PORTRAIT ARTWORK */}
+                    {tok.visitor.image ? (
+                      <SheetPortrait
+                        image={tok.visitor.image}
+                        className="h-full w-full object-cover object-top transition-transform duration-500 group-hover:scale-[1.04]"
+                      />
+                    ) : (
+                      <div className="flex h-full w-full items-center justify-center bg-gradient-to-b from-panel/90 via-well/80 to-bg">
+                        <span className="font-display text-[56px] font-bold tracking-tight text-dim/35">
+                          {showName(tok.visitor.name).slice(0, 2).toUpperCase()}
+                        </span>
+                      </div>
+                    )}
+
+                    {/* SUBTLE TOP-EDGE HAIRLINE WHEN FOCUSED */}
+                    <div
+                      className={cn(
+                        'pointer-events-none absolute inset-x-0 top-0 h-[2px] transition-opacity duration-300',
+                        isFocused
+                          ? isLeader
+                            ? 'bg-gradient-to-r from-transparent via-accent to-transparent opacity-100'
+                            : 'bg-gradient-to-r from-transparent via-tint-cyan to-transparent opacity-100'
+                          : 'opacity-0'
+                      )}
+                    />
+
+                    {/* QUIET FLOATING BUFF WISPS (TOP-LEFT) */}
+                    {buffs.length > 0 && alive && (
+                      <div className="pointer-events-none absolute left-3 top-3 flex flex-col gap-1">
+                        {buffs.slice(0, 3).map((b) => (
+                          <span
+                            key={b}
+                            className="bg-bg/70 px-1.5 py-0.5 text-[9.5px] font-medium text-tint-purple backdrop-blur-sm"
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+
+                    {/* FALLEN MARK */}
+                    {!alive && (
+                      <div className="pointer-events-none absolute inset-x-0 top-1/3 flex items-center justify-center gap-1.5 bg-bg/80 py-2 text-[11px] font-bold tracking-widest text-alert">
+                        <Skull className="h-4 w-4" />
+                        <span>FALLEN</span>
+                      </div>
+                    )}
+
+                    {/* DEEP BOTTOM VIGNETTE + INTEGRATED NAME & RAZOR-THIN VITALS */}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 flex flex-col gap-1.5 bg-gradient-to-t from-bg via-bg/82 to-transparent px-4 pb-3.5 pt-24">
+                      <div className="flex items-center gap-1.5">
+                        {isLeader && <Crown className="h-4 w-4 shrink-0 text-accent" />}
+                        <span className="truncate font-display text-[21px] font-bold leading-none tracking-tight text-ink">
+                          {showName(tok.visitor.name)}
+                        </span>
+                      </div>
+
+                      <span className="truncate font-body text-[12px] italic text-dim/90">
+                        {subtitle}
+                      </span>
+
+                      {/* RAZOR-THIN VITALS HAIRLINES */}
+                      {hp && (
+                        <div className="mt-1 flex flex-col gap-1.5">
+                          <div className="flex flex-col gap-0.5">
+                            <div className="flex items-baseline justify-between font-data text-[10px]">
+                              <span className="text-dim/80">HP</span>
+                              <span className={cn('font-semibold', !alive ? 'text-alert' : 'text-ink')}>
+                                {Math.max(0, hp.cur)} / {hp.max}
+                              </span>
+                            </div>
+                            <div className="h-[3px] w-full overflow-hidden bg-line/35">
+                              <div
+                                className={cn(
+                                  'h-full transition-all duration-300',
+                                  !alive ? 'bg-line/40' : hpPct <= 30 ? 'bg-alert' : 'bg-ok'
+                                )}
+                                style={{ width: `${hpPct}%` }}
+                              />
+                            </div>
+                          </div>
+
+                          {pools.slice(0, 2).map((r) => {
+                            const pct = r.max > 0 ? Math.max(0, Math.min(100, (r.current / r.max) * 100)) : 0
+                            return (
+                              <div key={r.stat} className="flex flex-col gap-0.5">
+                                <div className="flex items-baseline justify-between font-data text-[9.5px] text-dim/75">
+                                  <span className="truncate">{r.label}</span>
+                                  <span>
+                                    {Math.round(r.current)} / {Math.round(r.max)}
+                                  </span>
+                                </div>
+                                <div className="h-[2px] w-full overflow-hidden bg-line/30">
+                                  <div
+                                    className={cn('h-full transition-all duration-300', resourceTone(r.stat))}
+                                    style={{ width: `${pct}%` }}
+                                  />
+                                </div>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </main>
+
+      {/* BOTTOM FLOATING FOCUSED CHARACTER ACTION RIBBON (ZERO BOXES) */}
+      <footer className="relative z-10 flex min-h-[76px] flex-col items-center justify-center gap-2 px-8 pb-6 pt-1">
+        {focusedToken && (
+          <>
+            <div className="h-px w-64 bg-gradient-to-r from-transparent via-line/60 to-transparent" />
+            <div className="flex flex-wrap items-center justify-center gap-6 pt-1 text-[13px] font-medium">
+              {tab === 'company' && !focusedIsLeader && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose()
+                    openConversation(focusedToken.visitor.sheet, focusedToken.visitor.name)
+                  }}
+                  className="flex items-center gap-2 text-accent hover:opacity-80 transition-opacity cursor-pointer"
+                >
+                  <MessageCircle className="h-4 w-4" />
+                  <span>Speak with {showName(focusedToken.visitor.name)}</span>
+                </button>
+              )}
+
+              {tab === 'camp' && saveId && (
+                <button
+                  type="button"
+                  disabled={busySheet === focusedToken.visitor.sheet}
+                  onClick={() => void bringIntoCompany(focusedToken.visitor.sheet, focusedToken.visitor.name)}
+                  className="flex items-center gap-2 text-accent hover:opacity-80 transition-opacity cursor-pointer"
+                >
+                  <UserPlus className="h-4 w-4" />
+                  <span>Rejoin Company</span>
+                </button>
+              )}
+
+              {tab === 'nearby' && saveId && (
+                <>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onClose()
+                      openConversation(focusedToken.visitor.sheet, focusedToken.visitor.name)
+                    }}
+                    className="flex items-center gap-2 text-ink hover:text-accent transition-colors cursor-pointer"
+                  >
+                    <MessageCircle className="h-4 w-4 text-accent" />
+                    <span>Speak</span>
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busySheet === focusedToken.visitor.sheet}
+                    onClick={() => void bringIntoCompany(focusedToken.visitor.sheet, focusedToken.visitor.name)}
+                    className="flex items-center gap-2 text-accent hover:opacity-80 transition-opacity cursor-pointer"
+                  >
+                    <UserPlus className="h-4 w-4" />
+                    <span>Invite to Company</span>
+                  </button>
+                </>
+              )}
+
+              <button
+                type="button"
+                onClick={() => {
+                  onClose()
+                  onInspect(focusedToken.visitor.sheet)
+                }}
+                className="flex items-center gap-2 text-ink/90 hover:text-accent transition-colors cursor-pointer"
+              >
+                <Eye className="h-4 w-4 text-dim" />
+                <span>Character Sheet</span>
+              </button>
+
+              {tab === 'company' && (
+                <button
+                  type="button"
+                  onClick={() => toggleAutoAi(focusedToken.visitor.sheet)}
+                  className="flex items-center gap-2 text-dim hover:text-ink transition-colors cursor-pointer"
+                >
+                  {focusedIsAuto ? <Bot className="h-4 w-4 text-accent" /> : <User className="h-4 w-4 text-dim" />}
+                  <span>{focusedIsAuto ? 'Battle: Auto-AI' : 'Battle: Manual'}</span>
+                </button>
+              )}
+
+              {tab === 'company' && !focusedIsLeader && saveId && (
+                <button
+                  type="button"
+                  disabled={busySheet === focusedToken.visitor.sheet}
+                  onClick={() => void sendToReserve(focusedToken.visitor.sheet, focusedToken.visitor.name)}
+                  className="flex items-center gap-2 text-dim hover:text-ink transition-colors cursor-pointer"
+                >
+                  <Tent className="h-4 w-4" />
+                  <span>Rest at Camp</span>
+                </button>
+              )}
+
+              {tab === 'camp' && (
+                <button
+                  type="button"
+                  onClick={() => setReserveIds(reserveIds.filter((id) => id !== focusedToken.visitor.sheet))}
+                  className="flex items-center gap-2 text-dim hover:text-alert transition-colors cursor-pointer"
+                >
+                  <UserMinus className="h-4 w-4" />
+                  <span>Part Ways</span>
+                </button>
+              )}
+            </div>
+          </>
+        )}
+      </footer>
     </div>
   )
 }

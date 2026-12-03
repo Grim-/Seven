@@ -3,6 +3,7 @@ import { worldLink } from '../world'
 import { cleanComponents } from './core/params'
 import type { ComponentDef } from './core/registry'
 import type { StoredFaction } from './factions'
+import { cleanWorldMutations, type WorldMutation } from './mutations'
 
 export type WorldEventScopeLevel = 'global' | 'map' | 'area' | 'place'
 export type WorldEventStatus = 'dormant' | 'active' | 'resolved'
@@ -54,6 +55,7 @@ export interface WorldEventOutcome {
   varianceDie?: number
   triggerActionIds: string[]
   effects: ComponentDef[]
+  mutations?: WorldMutation[]
 }
 
 export interface WorldEventScoreRow {
@@ -268,7 +270,10 @@ export function cleanWorldEvent(raw: unknown): WorldEvent | null {
             factors,
             ...(typeof item.varianceDie === 'number' && item.varianceDie > 0 ? { varianceDie: Math.floor(item.varianceDie) } : {}),
             triggerActionIds: Array.isArray(item.triggerActionIds) ? item.triggerActionIds.map(str).filter(Boolean) : [],
-            effects: cleanComponents(item.effects)
+            effects: cleanComponents(item.effects),
+            ...(Array.isArray(item.mutations) && cleanWorldMutations(item.mutations).length
+              ? { mutations: cleanWorldMutations(item.mutations) }
+              : {})
           }
         })
         .filter((x): x is WorldEventOutcome => Boolean(x))

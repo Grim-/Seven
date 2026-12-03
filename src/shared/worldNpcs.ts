@@ -130,6 +130,7 @@ export interface WorldNpc {
   script?: NpcQuestScript | null
   roles?: NpcRoles
   dead?: boolean
+  diedAt?: number
   updatedAt: number
 }
 
@@ -153,6 +154,7 @@ export interface SaveNpcState {
   script?: NpcQuestScript | null
   roles?: NpcRoles
   dead?: boolean
+  diedAt?: number
   updatedAt?: number
 }
 
@@ -176,6 +178,7 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
   const script = cleanNpcQuestScript(d.script)
   const roles = cleanNpcRoles(d.roles)
   const dead = d.dead === true
+  const diedAt = typeof d.diedAt === 'number' && Number.isFinite(d.diedAt) ? d.diedAt : undefined
   const image = typeof d.image === 'string' && d.image.trim() ? d.image.trim() : null
   return {
     id,
@@ -199,6 +202,7 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
     ...(script ? { script } : {}),
     ...(roles ? { roles } : {}),
     ...(dead ? { dead: true } : {}),
+    ...(diedAt !== undefined ? { diedAt } : {}),
     updatedAt: num(d.updatedAt, 0)
   }
 }
@@ -228,6 +232,7 @@ export function cleanSaveNpcState(raw: unknown): SaveNpcState | null {
   if ('script' in d) out.script = cleanNpcQuestScript(d.script)
   if ('roles' in d) out.roles = cleanNpcRoles(d.roles)
   if (typeof d.dead === 'boolean') out.dead = d.dead
+  if (typeof d.diedAt === 'number' && Number.isFinite(d.diedAt)) out.diedAt = d.diedAt
   if (typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt)) out.updatedAt = d.updatedAt
   return out
 }
@@ -282,6 +287,7 @@ export function mergeNpcState(
     ...(state.script !== undefined ? { script: state.script } : {}),
     ...(state.roles !== undefined ? { roles: state.roles } : {}),
     ...(state.dead !== undefined ? { dead: state.dead } : {}),
+    ...(state.diedAt !== undefined ? { diedAt: state.diedAt } : {}),
     updatedAt: Math.max(base.updatedAt, state.updatedAt ?? 0)
   }
 }

@@ -39,7 +39,7 @@ import { toast } from '../../../store/toasts'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { sendParleyToChat } from '../parleyBridge'
 import { findGameplaySession } from '../gameplaySession'
-import { AgentNarrationStream, CanvasActionBar, PlayerChatOverlay } from '../hud'
+import { AgentNarrationStream, PlayCardHand, PlayerChatOverlay } from '../hud'
 import { GameScreens } from '../screens'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
 import { abilityBlockReason, canSpendTurnCost, runAbilityUse, runItemUse, turnCostDeniedReason } from '../state/combatGate'
@@ -806,13 +806,10 @@ export function BattleView({
           </aside>
         )}
 
-        {/* CONFIGURABLE CANVAS ACTION BAR (DRAGGABLE, DOCKABLE, LOCKABLE, HOVER-REVEAL) */}
-        <CanvasActionBar
-          barId="battle"
+        {/* UNIFIED COMPACT PLAYABLE CARD HAND (BATTLE MODE) */}
+        <PlayCardHand
           visitor={activeToken?.visitor ?? null}
           catalog={catalog}
-          defaultDock="bottom"
-          defaultConfig={{ rows: 2, sectionCols: [2, 8, 2], slotSize: 'standard' }}
           disabled={!isManualPartyTurn}
           disabledHint={
             activeUnit?.isAutoAi

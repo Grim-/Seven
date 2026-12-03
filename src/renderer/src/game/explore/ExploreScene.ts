@@ -41,6 +41,10 @@ export interface ExploreData {
   highlightedTargetIds?: readonly string[]
   activeActorId?: string | null
   hostileFactions?: ReadonlySet<string>
+  partyIds?: readonly string[]
+  partyTravelMode?: 'crest' | 'group'
+  cameraFollow?: boolean
+  walkSpeedMultiplier?: number
 }
 
 export interface ExploreEvents {
@@ -49,6 +53,7 @@ export interface ExploreEvents {
   tokenHover: { token: MapToken | null }
   tokenMenu: { token: MapToken; hit: PointerHit }
   tokenMove: { sheet: string; at: Point }
+  partyFollow: { positions: Record<string, Point> }
   arrive: { sheet: string; at: Point; place: string | null; feet: number }
   time: ClockView | null
   trigger: { id: string; sheet: string }
@@ -99,6 +104,8 @@ export class ExploreScene implements Scene {
   private triggerAreas: PlaceAreas | null = null
   private inside = new Set<string>()
   private aim: string | null = null
+  private leaderTrail: Point[] = []
+  private lastPartyMode: 'crest' | 'group' | null = null
 
   constructor(
     private data: ExploreData,
@@ -254,7 +261,8 @@ export class ExploreScene implements Scene {
       this.engine?.invalidate()
       return true
     }
-    this.walk = { view, walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * this.data.map.tile.w), onArrive }
+    const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
+    this.walk = { view, walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w), onArrive }
     this.marker?.show(this.walk.walk.end, true)
     this.engine?.invalidate()
     return true
@@ -345,9 +353,10 @@ export class ExploreScene implements Scene {
     const aimed = this.triggerAt(target)
     this.aim = aimed && aimed.fires === 'interact' ? aimed.id : null
     this.inside = this.zonesAt(view.at)
+    const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
     this.walk = {
       view,
-      walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * this.data.map.tile.w),
+      walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w),
       onArrive: onReach
     }
     this.marker?.show(this.walk.walk.end, true)
@@ -358,18 +367,22 @@ export class ExploreScene implements Scene {
   stopWalk(): void {
     if (!this.walk) return
     this.walk.view.stopWalking()
+    for (const fKey of this.followerKeys()) {
+      this.tokens.get(fKey)?.stopWalking()
+    }
     this.marker?.hide()
     this.walk = null
     this.engine?.invalidate()
   }
 
   private follow(at: Point): void {
+    if (!this.data.cameraFollow) return
     const view = this.engine.camera.current
     const screen = this.engine.app.screen
     const x = at.x * view.zoom + view.x
     const y = at.y * view.zoom + view.y
     const inside = x > screen.width * FOLLOW_EDGE && x < screen.width * (1 - FOLLOW_EDGE) && y > screen.height * FOLLOW_EDGE && y < screen.height * (1 - FOLLOW_EDGE)
-    if (!inside) this.engine.camera.centerOn(at)
+    if (!inside) this.engine.camera.centerOn(at, true)
   }
 
   private barsOf(token: MapToken): TokenBar[] | null {
@@ -388,22 +401,69 @@ export class ExploreScene implements Scene {
     return visitor.agent ? theme.purple : theme.cyan
   }
 
+  private followerKeys(): string[] {
+    const mine = this.data.mine
+    const party = this.data.partyIds ?? []
+    if (!mine || party.length <= 1) return []
+    const set = new Set(party)
+    return this.data.tokens
+      .filter((t) => Boolean(t.visitor.sheet) && t.visitor.sheet !== mine && set.has(t.visitor.sheet))
+      .map((t) => t.visitor.token || t.visitor.sheet)
+  }
+
+  private fanPositionsAround(anchor: Point, count: number): Point[] {
+    const r = Math.max(36, this.data.map.tile.w * 1.1)
+    const out: Point[] = []
+    for (let i = 0; i < count; i++) {
+      const angle = (Math.PI * 0.72) + (i - (count - 1) / 2) * 0.68
+      out.push({
+        x: Math.round(anchor.x + Math.cos(angle) * r),
+        y: Math.round(anchor.y + Math.sin(angle) * r)
+      })
+    }
+    return out
+  }
+
+  private sampleTrail(distBack: number, fallback: Point): Point {
+    const trail = this.leaderTrail
+    if (trail.length < 2) return fallback
+    let remain = distBack
+    for (let i = trail.length - 1; i > 0; i--) {
+      const a = trail[i]
+      const b = trail[i - 1]
+      const seg = Math.hypot(a.x - b.x, a.y - b.y)
+      if (seg <= 1e-3) continue
+      if (remain <= seg) {
+        const t = remain / seg
+        return { x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t }
+      }
+      remain -= seg
+    }
+    return trail[0] ?? fallback
+  }
+
   private sync(): void {
     this.syncClock()
     this.triggerAreas?.set(Object.fromEntries(this.live().map((t) => [t.id, t.shape])), null)
     this.areas?.set(this.data.shapes, this.data.selected)
     const base = this.data.map.tile.w * 2
+    const partyMode = this.data.partyTravelMode ?? 'crest'
+    const followers = this.followerKeys()
+    const followerSet = new Set(followers)
+    const activePartyCount = followers.length + (this.data.mine ? 1 : 0)
     const seen = new Set<string>()
     for (const token of this.data.tokens) {
       const key = token.visitor.token || token.visitor.sheet
       const isMine = Boolean(token.visitor.sheet && token.visitor.sheet === this.data.mine)
-      const visible = !token.visitor.hidden || isMine
+      const foldedInCrest = partyMode === 'crest' && followerSet.has(key)
+      const visible = !foldedInCrest && (!token.visitor.hidden || isMine)
       seen.add(key)
       const border = this.tokenLook(token.visitor)
       const known = this.tokens.get(key)
       if (known) {
         known.setBorder(border)
         known.setBars(this.barsOf(token))
+        known.setPartySize(isMine && partyMode === 'crest' ? activePartyCount : 1)
         known.root.visible = visible
         known.root.alpha = token.visitor.hidden ? 0.45 : 1
         known.update(token)
@@ -413,6 +473,7 @@ export class ExploreScene implements Scene {
       view.root.visible = visible
       view.root.alpha = token.visitor.hidden ? 0.45 : 1
       view.setBars(this.barsOf(token))
+      view.setPartySize(isMine && partyMode === 'crest' ? activePartyCount : 1)
       this.engine.input.bind(view.root, {
         tap: (hit) => {
           this.events.emit('token', { token: view.token, hit })
@@ -431,7 +492,16 @@ export class ExploreScene implements Scene {
           },
           drop: (at) => {
             view.drop()
-            this.events.emit('tokenMove', { sheet: key, at: { x: Math.round(at.x), y: Math.round(at.y) } })
+            const dest = { x: Math.round(at.x), y: Math.round(at.y) }
+            this.events.emit('tokenMove', { sheet: key, at: dest })
+            if (isMine && followers.length > 0) {
+              const positions: Record<string, Point> = {}
+              const fanned = this.fanPositionsAround(dest, followers.length)
+              followers.forEach((fKey, idx) => {
+                positions[fKey] = partyMode === 'crest' ? dest : fanned[idx]
+              })
+              this.events.emit('partyFollow', { positions })
+            }
           },
           cancel: () => view.snapBack()
         }
@@ -447,6 +517,21 @@ export class ExploreScene implements Scene {
       view.destroy()
       this.tokens.delete(key)
     }
+
+    // When toggling from Single Crest -> Following Group, gently fan companions out around the leader
+    if (this.lastPartyMode === 'crest' && partyMode === 'group' && this.data.mine && followers.length > 0) {
+      const leaderView = this.tokens.get(this.data.mine)
+      if (leaderView) {
+        const fanned = this.fanPositionsAround(leaderView.at, followers.length)
+        const positions: Record<string, Point> = {}
+        followers.forEach((fKey, idx) => {
+          positions[fKey] = fanned[idx]
+        })
+        this.events.emit('partyFollow', { positions })
+      }
+    }
+    this.lastPartyMode = partyMode
+
     this.syncMarkers()
     this.drawAimOverlay()
   }
@@ -585,7 +670,27 @@ export class ExploreScene implements Scene {
     const going = this.walk
     if (!going) return
     const at = going.walk.step(dt)
-    going.view.walkTo(at, going.walk.distance / this.data.map.tile.w)
+    const steps = going.walk.distance / this.data.map.tile.w
+    going.view.walkTo(at, steps)
+
+    // Record leader footsteps & walk companions smoothly along the trail in Group mode
+    const lastPt = this.leaderTrail[this.leaderTrail.length - 1]
+    if (!lastPt || Math.hypot(at.x - lastPt.x, at.y - lastPt.y) >= 4) {
+      this.leaderTrail.push({ x: at.x, y: at.y })
+      if (this.leaderTrail.length > 260) this.leaderTrail.shift()
+    }
+    const partyMode = this.data.partyTravelMode ?? 'crest'
+    const followers = this.followerKeys()
+    if (partyMode === 'group' && followers.length > 0) {
+      const spacing = Math.max(32, this.data.map.tile.w * 1.1)
+      followers.forEach((fKey, idx) => {
+        const fv = this.tokens.get(fKey)
+        if (!fv) return
+        const pt = this.sampleTrail(spacing * (idx + 1), fv.at)
+        fv.walkTo(pt, steps + (idx + 1) * 0.35)
+      })
+    }
+
     this.follow(at)
     const now = this.zonesAt(at)
     for (const t of this.live()) if (t.fires === 'enter' && now.has(t.id) && !this.inside.has(t.id)) this.events.emit('trigger', { id: t.id, sheet: going.view.key })
@@ -593,9 +698,25 @@ export class ExploreScene implements Scene {
     this.engine.invalidate()
     if (!going.walk.done) return
     const callback = going.onArrive
-    this.stopWalk()
     const end = { x: Math.round(at.x), y: Math.round(at.y) }
+    const followPositions: Record<string, Point> = {}
+    if (followers.length > 0) {
+      const fanned = this.fanPositionsAround(end, followers.length)
+      followers.forEach((fKey, idx) => {
+        if (partyMode === 'crest') {
+          followPositions[fKey] = end
+        } else {
+          const fv = this.tokens.get(fKey)
+          const settled = fv ? { x: Math.round(fv.at.x), y: Math.round(fv.at.y) } : fanned[idx]
+          followPositions[fKey] = settled
+        }
+      })
+    }
+    this.stopWalk()
     this.events.emit('arrive', { sheet: going.view.key, at: end, place: smallestAt(this.data.shapes, end), feet: (going.walk.distance / this.data.map.tile.w) * (this.data.tileFeet ?? 5) })
+    if (followers.length > 0) {
+      this.events.emit('partyFollow', { positions: followPositions })
+    }
     if (this.aim && now.has(this.aim)) this.events.emit('trigger', { id: this.aim, sheet: going.view.key })
     this.aim = null
     callback?.()

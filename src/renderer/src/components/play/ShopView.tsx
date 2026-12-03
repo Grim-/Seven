@@ -27,7 +27,7 @@ import { rollDie } from '@shared/storyRolls'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import type { MapToken } from '../maps/TokenLayer'
 import { GameArtTile } from '../../game/ui'
-import { SheetPortrait } from '../data/SheetPortrait'
+import { AssetMedia } from '../pictures/AssetMedia'
 import { Markdown } from '../chat/Markdown'
 import { BrowsePick, type BrowseOption } from '../ui'
 import { hideTip, showTip } from '../ui/TooltipHost'
@@ -41,6 +41,16 @@ import { useDialogue } from './dialogue/dialogueStore'
 import { itemMeta } from './screens/gameMeta'
 import { itemTip } from './screens/itemTip'
 import type { ShopModePayload } from './state/playModeStore'
+import {
+  CharacterStandee,
+  StageBackdrop,
+  openArtMenu,
+  persistItemTemplateArt,
+  persistMerchantShopBackdrop,
+  persistNpcPortrait,
+  persistPlaceBackdrop,
+  type StageDayPhase
+} from './stageVisuals'
 
 interface ShopStockRow {
   itemId: string
@@ -76,7 +86,7 @@ function stanceModifier(stance: FactionStance | null): { buyMult: number; sellMu
   if (stance === 'friendly') return { buyMult: 0.95, sellMult: 1.05, label: 'Friendly · -5% buy / +5% sell', refused: false }
   if (stance === 'unfriendly') return { buyMult: 1.15, sellMult: 0.85, label: 'Unfriendly · +15% buy / -15% sell', refused: false }
   if (stance === 'hostile') return { buyMult: 1, sellMult: 0, label: 'Hostile — Refuses Trade', refused: true }
-  return { buyMult: 1, sellMult: 1, label: 'Neutral · Standard Rates', refused: false }
+  return { buyMult: 1, sellMult: 1, label: 'Standard Rates', refused: false }
 }
 
 function resolveMerchantStance(
@@ -129,6 +139,8 @@ const SORT_OPTIONS: BrowseOption[] = [
   { value: 'desc', label: 'Price: High → Low', group: 'Sort wares' }
 ]
 
+type ShopTab = 'buy' | 'sell' | 'buyback'
+
 export function ShopView({
   world,
   save,
@@ -136,6 +148,11 @@ export function ShopView({
   partyIds,
   tokens,
   catalog,
+  placeKey = null,
+  placeName = null,
+  backdropImage = null,
+  dayPhase = 'day',
+  clockLabel = null,
   onInspect,
   onClose
 }: {
@@ -145,6 +162,11 @@ export function ShopView({
   partyIds: string[]
   tokens: MapToken[]
   catalog: Catalog | null
+  placeKey?: string | null
+  placeName?: string | null
+  backdropImage?: string | null
+  dayPhase?: StageDayPhase
+  clockLabel?: string | null
   onInspect: (sheet: string) => void
   onClose: () => void
 }) {
@@ -158,17 +180,24 @@ export function ShopView({
   const [buyerSheet, setBuyerSheet] = useState<string>(() => partyTokens[0]?.visitor.sheet ?? partyIds[0] ?? '')
   const [shopState, setShopState] = useState<ShopRecordView | null>(null)
   const [merchantNpc, setMerchantNpc] = useState<WorldNpc | null>(null)
+  const [localBackdrop, setLocalBackdrop] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
+  const [tab, setTab] = useState<ShopTab>('buy')
   const [category, setCategory] = useState<'all' | 'gear' | 'consumable' | 'misc'>('all')
   const [search, setSearch] = useState('')
   const [sortPrice, setSortPrice] = useState<'none' | 'asc' | 'desc'>('none')
-  const [rightTab, setRightTab] = useState<'sell' | 'buyback'>('sell')
+  const [selectedKey, setSelectedKey] = useState<string | null>(null)
   const [hoveredWare, setHoveredWare] = useState<{ label: string; price: number; affordable: boolean } | null>(null)
   const [banterOverride, setBanterOverride] = useState<string | null>(null)
 
   const factions =
     useLive(() => engine('factions.list', { world, layer: 'play' }), ['factions.changed', 'saves.changed'], [world]) ?? []
+
+  useEffect(() => {
+    setLocalBackdrop(null)
+    setSelectedKey(null)
+  }, [shop.shopKey])
 
   useEffect(() => {
     let alive = true
@@ -224,7 +253,11 @@ export function ShopView({
     ? (tokens.find((t) => t.visitor.sheet === shop.merchantSheet || t.visitor.token === shop.merchantSheet) ?? null)
     : null
   const merchantName = merchantToken ? showName(merchantToken.visitor.name) : (merchantNpc?.title ?? shop.title)
+  const merchantPortrait = merchantNpc?.image ?? merchantToken?.visitor.image ?? null
   const merchantAlive = isNpcAlive(merchantNpc, merchantToken?.visitor.game, catalog)
+
+  const effectiveBackdrop =
+    localBackdrop ?? merchantNpc?.roles?.merchant?.backdropImage ?? shop.backdropImage ?? backdropImage ?? null
 
   const stance = resolveMerchantStance(factions, merchantToken?.visitor.faction ?? merchantNpc?.faction, buyerToken?.visitor.faction)
   const stanceInfo = stanceModifier(stance)
@@ -269,6 +302,7 @@ export function ShopView({
           row,
           def,
           item,
+          meta,
           price: buyPrice(def, effectiveBuyRate),
           compare: compareToEquipped(item, equipment, catalog),
           isGear,
@@ -394,34 +428,90 @@ export function ShopView({
     }
   }
 
-  // FALLEN MERCHANT STATE (Mortal world consequence!)
+  const canPaintMerchant = Boolean(shop.merchantSheet && splitNpcRef(shop.merchantSheet))
+  const canPaintShopBackdrop = Boolean(canPaintMerchant || placeKey)
+
+  const handlePaintBackdrop = (e: React.MouseEvent) => {
+    openArtMenu(e, {
+      title: 'Shop Interior',
+      currentImage: effectiveBackdrop,
+      prompt: `Painted fantasy RPG shop interior for "${shop.title}"${placeName ? ` in ${placeName}` : ''}, carved wooden merchant counter, warm lantern glow, rich shelves of potions, weapons, and curiosities, ${dayPhase} atmosphere, painterly illustration, no text`,
+      onPicked: async (assetId) => {
+        setLocalBackdrop(assetId)
+        if (canPaintMerchant && shop.merchantSheet) {
+          const saved = await persistMerchantShopBackdrop(world, shop.merchantSheet, merchantNpc, assetId)
+          if (saved) setMerchantNpc(saved)
+        } else if (placeKey) {
+          await persistPlaceBackdrop(world, placeKey, assetId)
+        }
+      }
+    })
+  }
+
+  const handlePaintItem = (e: React.MouseEvent, itemId: string, label: string, description: string, currentImage?: string) => {
+    openArtMenu(e, {
+      title: `${label} Art`,
+      currentImage: currentImage ?? null,
+      prompt: `Painted fantasy RPG item illustration of ${label}${description ? ` — ${description.slice(0, 140)}` : ''}, ornate craftsmanship resting on dark velvet, warm studio rim lighting, painterly game icon art, no text`,
+      onPicked: async (assetId) => {
+        await persistItemTemplateArt(itemId, assetId)
+      }
+    })
+  }
+
+  // Active showcase item at the bottom counter velvet strip
+  const focusedBuy =
+    tab === 'buy'
+      ? (stockItems.find((s) => `buy:${s.row.itemId}` === selectedKey) ?? stockItems[0] ?? null)
+      : null
+  const focusedSell =
+    tab === 'sell' && bag
+      ? (bag.items.find((i) => `sell:${i.uid}` === selectedKey) ?? bag.items[0] ?? null)
+      : null
+  const focusedBuyback =
+    tab === 'buyback' && shopState
+      ? (shopState.buyback.find((b) => `bb:${b.uid}` === selectedKey) ?? shopState.buyback[0] ?? null)
+      : null
+
+  // FALLEN MERCHANT STATE (Full-bleed atmospheric memorial — zero boxed modal!)
   if (!merchantAlive) {
     return (
-      <div className="relative flex h-full min-h-0 w-full flex-col items-center justify-center overflow-hidden bg-bg p-6 font-ui text-ink">
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-alert)_12%,transparent)_0%,transparent_65%)]" />
-        <div className="relative z-10 flex w-[460px] max-w-[94vw] flex-col items-center gap-4 border border-alert/50 tone-panel-95 p-6 text-center shadow-2xl">
-          <div className="relative h-24 w-24 overflow-hidden border-2 border-alert/60 grayscale">
-            {merchantToken?.visitor.image ? (
-              <SheetPortrait image={merchantToken.visitor.image} className="h-full w-full object-cover" />
-            ) : (
-              <div className="flex h-full w-full items-center justify-center tone-well-85">
-                <Skull className="h-9 w-9 text-alert" />
-              </div>
-            )}
+      <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-bg font-ui text-ink">
+        <StageBackdrop
+          backdropImage={effectiveBackdrop}
+          ambientImage={merchantPortrait}
+          dayPhase="night"
+          darken="deep"
+        />
+
+        <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center gap-6 px-6 text-center">
+          <div className="h-[340px] w-[280px] max-h-[48vh]">
+            <CharacterStandee
+              image={merchantPortrait}
+              name={merchantName}
+              fallen
+              align="center"
+              fallbackIcon={<Skull className="h-14 w-14 text-alert/70 stroke-[1.25]" />}
+            />
           </div>
-          <div className="flex flex-col gap-1">
-            <span className="font-label text-[10px] font-extrabold caps-10 text-alert">STALL CLOSED · MERCHANT FALLEN</span>
-            <h2 className="font-display text-[20px] font-bold text-ink">{shop.title}</h2>
-            <p className="mt-1 text-[12.5px] leading-relaxed text-dim">
-              {merchantName} has fallen. The counter stands empty and silent — until they are brought back or someone else reopens the stall.
+
+          <div className="flex max-w-[460px] flex-col items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-alert/18 px-3 py-0.5 text-[11px] font-semibold text-alert">
+              <Skull className="h-3.5 w-3.5" />
+              <span>Counter Silent</span>
+            </span>
+            <h1 className="font-display text-[32px] font-bold leading-tight text-ink">{shop.title}</h1>
+            <p className="font-body text-[14.5px] leading-relaxed text-dim">
+              {merchantName} has fallen. The counter stands empty until they are brought back or another keeper takes their place.
             </p>
           </div>
-          <div className="flex items-center gap-2 pt-1">
+
+          <div className="flex items-center gap-2.5">
             {merchantToken && (
               <button
                 type="button"
                 onClick={() => onInspect(merchantToken.visitor.sheet)}
-                className="flex h-8 items-center gap-1.5 border border-line/60 tone-well-80 px-3 text-[11px] font-semibold text-dim hover:border-accent hover:text-ink cursor-pointer"
+                className="inline-flex h-9 items-center gap-1.5 rounded-full bg-bg/70 px-4 text-[12px] font-medium text-dim backdrop-blur-md hover:text-ink cursor-pointer"
               >
                 <Eye className="h-3.5 w-3.5" />
                 <span>Inspect</span>
@@ -430,10 +520,10 @@ export function ShopView({
             <button
               type="button"
               onClick={onClose}
-              className="flex h-8 items-center gap-1.5 border border-accent bg-accent px-4 text-[11px] font-bold text-on-accent hover:opacity-90 cursor-pointer"
+              className="inline-flex h-9 items-center gap-1.5 rounded-full bg-accent px-5 text-[12px] font-bold text-on-accent shadow-lg hover:brightness-110 cursor-pointer"
             >
               <ArrowLeft className="h-3.5 w-3.5" />
-              <span>Leave Counter [Esc]</span>
+              <span>Leave Counter</span>
             </button>
           </div>
         </div>
@@ -442,315 +532,400 @@ export function ShopView({
   }
 
   return (
-    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-bg font-ui text-ink">
-      {/* SUBTLE LANTERN-WARM COUNTER ATMOSPHERE */}
-      <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_70%_45%_at_18%_22%,color-mix(in_srgb,var(--color-accent)_11%,transparent)_0%,transparent_72%)]" />
+    <div className="relative flex h-full min-h-0 w-full overflow-hidden bg-bg font-ui text-ink">
+      {/* 1. FULL-BLEED PAINTED SHOP INTERIOR BACKDROP */}
+      <StageBackdrop
+        backdropImage={effectiveBackdrop}
+        ambientImage={merchantPortrait}
+        dayPhase={dayPhase}
+        darken="medium"
+        blurBackdrop={!localBackdrop && !merchantNpc?.roles?.merchant?.backdropImage && !shop.backdropImage}
+      />
 
-      {/* COUNTER HEADER */}
-      <header className="relative z-10 flex h-12 shrink-0 items-center justify-between gap-3 border-b border-line/60 tone-panel-90 px-4 backdrop-blur-[var(--panel-blur)]">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <div className="flex h-7 w-7 shrink-0 items-center justify-center border border-accent/60 bg-accent/15 text-accent">
-            <Store className="h-3.5 w-3.5" />
-          </div>
-          <div className="flex min-w-0 flex-col">
-            <span className="truncate font-display text-[15px] font-bold leading-tight text-ink">{shop.title}</span>
-            <span className="truncate text-[10px] text-dim">
-              Kept by <strong className="text-ink">{merchantName}</strong>
-              {merchantToken?.visitor.faction ? ` · ${merchantToken.visitor.faction}` : ''}
-            </span>
-          </div>
-
-          {discountBonus !== 0 && (
-            <span className="hidden border border-accent/50 bg-accent/12 px-2 py-0.5 text-[10px] font-semibold text-accent md:inline-flex items-center gap-1">
-              <Sparkles className="h-3 w-3" />
-              {discountBonus > 0
-                ? `Haggled -${Math.round(discountBonus * 100)}%`
-                : `Markup +${Math.round(Math.abs(discountBonus) * 100)}%`}
-            </span>
-          )}
-          {flagMarkup > 0 && (
-            <span className="hidden border border-tint-amber/50 bg-tint-amber/12 px-2 py-0.5 text-[10px] font-semibold text-tint-amber-ink md:inline">
-              Blockade Shortage +{Math.round(flagMarkup * 100)}%
-            </span>
-          )}
+      {/* 2. LEFT STAGE: TALL FULL-BLEED ILLUSTRATED MERCHANT STANDEE */}
+      <aside className="relative z-10 hidden lg:flex w-[34%] max-w-[430px] shrink-0 flex-col justify-end overflow-hidden">
+        <div className="absolute inset-0 pt-4">
+          <CharacterStandee
+            image={merchantPortrait}
+            name={merchantName}
+            fallbackIcon={<Store className="h-14 w-14 text-accent/65 stroke-[1.25]" />}
+            artActionLabel={merchantPortrait ? 'Change Portrait' : 'Paint Portrait'}
+            onArtAction={
+              canPaintMerchant && shop.merchantSheet
+                ? (e) =>
+                    openArtMenu(e, {
+                      title: `${merchantName} Portrait`,
+                      currentImage: merchantPortrait,
+                      prompt: `Illustrated fantasy RPG merchant portrait of ${merchantName}, keeper of "${shop.title}", expressive character behind a wooden shop counter, warm lantern light, painterly illustration, clean composition`,
+                      onPicked: async (assetId) => {
+                        const saved = await persistNpcPortrait(world, shop.merchantSheet!, merchantNpc, assetId)
+                        if (saved) setMerchantNpc(saved)
+                      }
+                    })
+                : undefined
+            }
+          />
         </div>
 
-        <button
-          type="button"
-          onClick={onClose}
-          className="flex h-8 shrink-0 items-center gap-1.5 border border-line/60 tone-well-80 px-3 text-[11px] font-semibold text-dim hover:border-accent hover:text-ink transition-colors cursor-pointer"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          <span>Leave Counter [Esc]</span>
-        </button>
-      </header>
-
-      {/* THREE-ZONE IN-WORLD MERCHANT COUNTER */}
-      <div className="relative z-10 grid min-h-0 flex-1 grid-cols-1 gap-3.5 overflow-hidden p-4 lg:grid-cols-[292px_minmax(0,1.25fr)_minmax(0,0.9fr)]">
-        {/* 1. LEFT: THE MERCHANT ACROSS THE COUNTER */}
-        <aside className="flex h-full min-h-0 flex-col justify-between border border-line/55 tone-panel-85 p-3.5 shadow-xl backdrop-blur-[var(--panel-blur)]">
-          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
-            {/* Portrait + Standing Seal */}
-            <div className="relative h-[220px] w-full shrink-0 overflow-hidden border border-accent/60 tone-well-90 shadow-[0_8px_28px_color-mix(in_srgb,var(--color-shade)_75%,transparent)]">
-              {merchantToken?.visitor.image ? (
-                <SheetPortrait image={merchantToken.visitor.image} className="h-full w-full object-cover" />
-              ) : (
-                <div className="flex h-full w-full flex-col items-center justify-center gap-2 text-dim">
-                  <Store className="h-10 w-10 text-accent/70" />
-                  <span className="font-label text-[10px] caps-8 text-faint">{merchantName}</span>
-                </div>
-              )}
-              <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg/95 via-bg/65 to-transparent px-3 pb-2.5 pt-8">
-                <div className="truncate text-[14px] font-bold text-ink">{merchantName}</div>
-                <div
-                  className={cn(
-                    'mt-0.5 text-[10px] font-semibold',
-                    stanceInfo.refused
-                      ? 'text-alert'
-                      : stance === 'allied' || stance === 'friendly'
-                        ? 'text-ok'
-                        : stance === 'unfriendly'
-                          ? 'text-tint-amber-ink'
-                          : 'text-dim'
-                  )}
-                >
-                  {stanceInfo.label}
-                </div>
-              </div>
-            </div>
-
-            {/* LIVE REACTIVE MERCHANT BANTER BUBBLE */}
-            <div className="relative border border-accent/40 tone-well-70 p-3 font-body text-[12.5px] leading-relaxed text-ink">
-              <span className="mb-1 block font-label text-[8.5px] font-bold caps-8 text-accent">
-                ACROSS THE COUNTER
+        {/* FLOATING MERCHANT IDENTITY, LIVE SPOKEN BANTER & ACTIONS */}
+        <div className="relative z-20 flex flex-col gap-3 bg-gradient-to-t from-bg via-bg/88 to-transparent px-7 pb-6 pt-20">
+          <div className="flex flex-col gap-0.5">
+            <h1 className="truncate font-display text-[28px] font-bold leading-tight text-ink drop-shadow">
+              {shop.title}
+            </h1>
+            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[12px]">
+              <span className="font-medium text-ink/90">{merchantName}</span>
+              <span
+                className={cn(
+                  'font-medium',
+                  stanceInfo.refused
+                    ? 'text-alert'
+                    : stance === 'allied' || stance === 'friendly'
+                      ? 'text-ok'
+                      : stance === 'unfriendly'
+                        ? 'text-tint-amber-ink'
+                        : 'text-dim'
+                )}
+              >
+                · {stanceInfo.label}
               </span>
-              <Markdown text={`"${liveBanter}"`} className="font-body text-[12.5px] italic leading-relaxed text-ink/95" />
             </div>
 
-            {/* RATE SUMMARY */}
-            <div className="grid grid-cols-2 gap-1.5 text-[10px]">
-              <div className="border border-line/40 tone-well-50 px-2.5 py-1.5">
-                <span className="block font-label text-[8.5px] caps-5 text-faint">BUY RATE</span>
-                <span className="font-data text-[12px] font-bold text-ink">×{Math.round(effectiveBuyRate * 100)}%</span>
+            {(discountBonus !== 0 || flagMarkup > 0) && (
+              <div className="mt-1 flex flex-wrap items-center gap-2 text-[11px] font-semibold">
+                {discountBonus !== 0 && (
+                  <span className="inline-flex items-center gap-1 text-accent">
+                    <Sparkles className="h-3 w-3" />
+                    {discountBonus > 0
+                      ? `Haggled -${Math.round(discountBonus * 100)}%`
+                      : `Markup +${Math.round(Math.abs(discountBonus) * 100)}%`}
+                  </span>
+                )}
+                {flagMarkup > 0 && (
+                  <span className="text-tint-amber-ink">· Shortage +{Math.round(flagMarkup * 100)}%</span>
+                )}
               </div>
-              <div className="border border-line/40 tone-well-50 px-2.5 py-1.5">
-                <span className="block font-label text-[8.5px] caps-5 text-faint">SELL RATE</span>
-                <span className="font-data text-[12px] font-bold text-ink">×{Math.round(effectiveSellRate * 100)}%</span>
-              </div>
-            </div>
+            )}
           </div>
 
-          {/* COUNTER INTERACTIONS */}
-          <div className="mt-3 flex shrink-0 flex-col gap-1.5 border-t border-line/45 pt-3">
+          {/* LIVE SPOKEN SPEECH CAPTION (NO BOXED BUBBLE!) */}
+          <div className="border-l-2 border-accent/65 pl-3.5">
+            <Markdown
+              text={`"${liveBanter}"`}
+              className="font-body text-[14px] italic leading-relaxed text-ink/95"
+            />
+          </div>
+
+          {/* SLEEK FLOATING ACTION PILLS */}
+          <div className="flex flex-wrap items-center gap-2 pt-1">
             <button
               type="button"
               disabled={haggleUsed || stanceInfo.refused || busy || !buyerEntity}
               onClick={() => void handleHaggle()}
               className={cn(
-                'flex h-8 items-center justify-center gap-1.5 border text-[11px] font-semibold transition-colors',
+                'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[11.5px] font-semibold backdrop-blur-md transition-all',
                 !haggleUsed && !stanceInfo.refused
-                  ? 'border-accent/70 bg-accent/15 text-accent hover:bg-accent hover:text-on-accent cursor-pointer'
-                  : 'border-line/35 tone-well-50 text-faint opacity-55 cursor-not-allowed'
+                  ? 'bg-accent/20 text-accent ring-1 ring-accent/55 hover:bg-accent hover:text-on-accent cursor-pointer'
+                  : 'bg-bg/50 text-faint opacity-50 cursor-not-allowed'
               )}
             >
               <Handshake className="h-3.5 w-3.5" />
               <span>
                 {haggleUsed
-                  ? 'Already Haggled Today'
-                  : `Haggle (Persuasion ${persuasionBonus >= 0 ? `+${persuasionBonus}` : persuasionBonus} · DC ${haggleDc})`}
+                  ? 'Haggled Today'
+                  : `Haggle (${persuasionBonus >= 0 ? `+${persuasionBonus}` : persuasionBonus} vs DC ${haggleDc})`}
               </span>
             </button>
 
             {merchantToken && (
-              <div className="grid grid-cols-2 gap-1.5">
+              <>
                 <button
                   type="button"
                   onClick={() => {
                     onClose()
                     useDialogue.getState().openConversation(merchantToken.visitor.sheet, merchantToken.visitor.name)
                   }}
-                  className="flex h-8 items-center justify-center gap-1.5 border border-line/60 tone-well-75 text-[11px] font-semibold text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-bg/65 px-3.5 text-[11.5px] font-medium text-ink ring-1 ring-line/35 backdrop-blur-md transition-colors hover:ring-accent hover:text-accent cursor-pointer"
                 >
                   <MessageSquare className="h-3.5 w-3.5" />
-                  <span>Talk / Rumours</span>
+                  <span>Talk</span>
                 </button>
                 <button
                   type="button"
                   onClick={() => onInspect(merchantToken.visitor.sheet)}
-                  className="flex h-8 items-center justify-center gap-1.5 border border-line/60 tone-well-75 text-[11px] font-semibold text-dim hover:border-line-strong hover:text-ink transition-colors cursor-pointer"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-full bg-bg/55 px-3 text-[11px] font-medium text-dim backdrop-blur-md transition-colors hover:bg-bg/85 hover:text-ink cursor-pointer"
                 >
                   <Eye className="h-3.5 w-3.5" />
                   <span>Inspect</span>
                 </button>
-              </div>
+              </>
             )}
           </div>
-        </aside>
+        </div>
+      </aside>
 
-        {/* 2. CENTER: WARES LAID OUT ON THE COUNTER */}
-        <section className="flex h-full min-h-0 flex-col border border-line/55 tone-panel-80 p-3.5 shadow-xl backdrop-blur-[var(--panel-blur)]">
-          <div className="flex shrink-0 flex-col gap-2 border-b border-line/45 pb-2.5">
-            <div className="flex items-center justify-between gap-2">
-              <span className="font-label text-[10px] font-bold caps-8 text-accent">
-                WARES ON THE COUNTER ({stockItems.length})
+      {/* 3. RIGHT STAGE: ILLUSTRATED WARE GALLERY & VELVET COUNTER SHOWCASE */}
+      <main
+        className="relative z-10 flex min-w-0 flex-1 flex-col overflow-hidden"
+        style={{
+          background:
+            'linear-gradient(to right, transparent 0%, color-mix(in srgb, var(--color-bg) 56%, transparent) 10%, color-mix(in srgb, var(--color-bg) 84%, transparent) 100%)'
+        }}
+      >
+        {/* TOP NAVIGATION & PURSE STRIP */}
+        <header className="flex shrink-0 flex-wrap items-center justify-between gap-3 px-6 pt-4 pb-2.5 select-none">
+          <div className="flex items-center gap-1.5">
+            {([
+              { id: 'buy' as const, label: 'Counter', count: stockItems.length, icon: <Store className="h-3.5 w-3.5" /> },
+              { id: 'sell' as const, label: 'Your Satchel', count: bag?.items.length ?? 0, icon: <ShoppingBag className="h-3.5 w-3.5" /> },
+              { id: 'buyback' as const, label: 'Buyback', count: shopState?.buyback.length ?? 0, icon: <RotateCcw className="h-3.5 w-3.5" /> }
+            ]).map((t) => {
+              const active = tab === t.id
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  onClick={() => {
+                    setTab(t.id)
+                    setSelectedKey(null)
+                  }}
+                  className={cn(
+                    'inline-flex h-8 items-center gap-1.5 rounded-full px-3.5 text-[12px] font-semibold backdrop-blur-md transition-all cursor-pointer',
+                    active
+                      ? 'bg-accent text-on-accent shadow-lg'
+                      : 'bg-bg/55 text-dim hover:bg-bg/80 hover:text-ink'
+                  )}
+                >
+                  {t.icon}
+                  <span>{t.label}</span>
+                  <span className={cn('font-data text-[10.5px]', active ? 'opacity-90' : 'text-faint')}>{t.count}</span>
+                </button>
+              )
+            })}
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            {/* Party Purse Portraits when multiple companions */}
+            {partyTokens.length > 1 && (
+              <div className="flex items-center gap-1">
+                {partyTokens.map((p) => {
+                  const active = p.visitor.sheet === buyerToken?.visitor.sheet
+                  const name = showName(p.visitor.name)
+                  return (
+                    <button
+                      key={p.visitor.sheet}
+                      type="button"
+                      onClick={() => setBuyerSheet(p.visitor.sheet)}
+                      title={`Shop as ${name}`}
+                      className={cn(
+                        'h-7 w-7 overflow-hidden rounded-full bg-bg/70 transition-all cursor-pointer',
+                        active ? 'scale-105 ring-2 ring-accent' : 'ring-1 ring-line/40 opacity-70 hover:opacity-100'
+                      )}
+                    >
+                      {p.visitor.image ? (
+                        <AssetMedia id={p.visitor.image} className="h-full w-full object-cover object-top" />
+                      ) : (
+                        <span className="flex h-full w-full items-center justify-center text-[9.5px] font-bold text-ink">
+                          {name.slice(0, 2).toUpperCase()}
+                        </span>
+                      )}
+                    </button>
+                  )
+                })}
+              </div>
+            )}
+
+            {/* Gold Purse & Slim Weight Readout */}
+            <div className="flex items-center gap-3 rounded-full bg-bg/65 px-3.5 py-1.5 backdrop-blur-md">
+              <span className="inline-flex items-center gap-1.5 font-data text-[13px] font-extrabold text-accent">
+                <Coins className="h-3.5 w-3.5" />
+                <span>{bag?.gold ?? 0} GP</span>
               </span>
-              <span className="text-[10px] text-faint">Hover any piece for full stats &amp; comparison</span>
+              <span className="h-3.5 w-px bg-line/40" />
+              <span
+                title={`Carry Weight: ${Math.round(carriedWeight * 10) / 10} / ${maxCarry} lb`}
+                className={cn(
+                  'inline-flex items-center gap-1 font-data text-[11px] font-semibold',
+                  weightPct >= 95 ? 'text-alert' : 'text-dim'
+                )}
+              >
+                <Weight className="h-3 w-3 text-tint-cyan" />
+                <span>
+                  {Math.round(carriedWeight * 10) / 10}/{maxCarry}
+                </span>
+              </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-1.5">
+            {clockLabel && (
+              <span className="hidden xl:inline font-data text-[10.5px] text-faint">{clockLabel}</span>
+            )}
+
+            {canPaintShopBackdrop && (
+              <button
+                type="button"
+                onClick={handlePaintBackdrop}
+                title="Generate or pick a painted shop interior backdrop"
+                className="inline-flex h-8 items-center gap-1.5 rounded-full bg-bg/55 px-3 text-[11px] font-medium text-dim backdrop-blur-md transition-colors hover:bg-bg/85 hover:text-accent cursor-pointer"
+              >
+                <Sparkles className="h-3.5 w-3.5 text-accent" />
+                <span className="hidden sm:inline">Shop Art</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={onClose}
+              title="Leave shop (Esc)"
+              className="inline-flex h-8 items-center gap-1.5 rounded-full bg-bg/65 px-3.5 text-[11px] font-semibold text-ink/90 backdrop-blur-md transition-colors hover:bg-bg/95 hover:text-accent cursor-pointer"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" />
+              <span>Leave</span>
+            </button>
+          </div>
+        </header>
+
+        {/* QUIET FILTER BAR FOR COUNTER WARES */}
+        {tab === 'buy' && (
+          <div className="flex shrink-0 flex-wrap items-center gap-2 px-6 pb-3">
+            <div className="flex items-center gap-1">
               {(['all', 'gear', 'consumable', 'misc'] as const).map((cat) => (
                 <button
                   key={cat}
                   type="button"
                   onClick={() => setCategory(cat)}
                   className={cn(
-                    'border px-2.5 py-0.5 font-label text-[9.5px] font-bold caps-5 transition-colors cursor-pointer',
+                    'rounded-full px-3 py-1 text-[11px] font-medium transition-colors cursor-pointer',
                     category === cat
-                      ? 'border-accent bg-accent/15 text-accent'
-                      : 'border-line/45 tone-well-55 text-dim hover:text-ink'
+                      ? 'bg-accent/18 text-accent'
+                      : 'text-dim hover:bg-bg/45 hover:text-ink'
                   )}
                 >
-                  {cat === 'all' ? 'All' : cat === 'gear' ? 'Gear' : cat === 'consumable' ? 'Consumables' : 'Misc'}
+                  {cat === 'all' ? 'All' : cat === 'gear' ? 'Gear' : cat === 'consumable' ? 'Consumables' : 'Curios'}
                 </button>
               ))}
+            </div>
 
-              <div className="relative min-w-[120px] flex-1">
-                <Search className="pointer-events-none absolute left-2 top-1/2 h-3 w-3 -translate-y-1/2 text-faint" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search wares…"
-                  className="h-6 w-full border border-line/50 tone-well-80 pl-6 pr-2 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-                />
-              </div>
-
-              <BrowsePick
-                value={sortPrice}
-                options={SORT_OPTIONS}
-                placeholder="Sort"
-                searchable={false}
-                onChange={(v) => setSortPrice((v as 'none' | 'asc' | 'desc') || 'none')}
-                className="h-6 w-36 text-[10.5px]"
-                popoverClassName="w-48 p-1.5"
+            <div className="relative min-w-[140px] flex-1 max-w-[260px]">
+              <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-faint" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Search counter…"
+                className="h-7 w-full rounded-full bg-bg/50 pl-8 pr-3 text-[11.5px] text-ink placeholder:text-faint backdrop-blur-sm focus:bg-bg/75 focus:outline-none focus:ring-1 focus:ring-accent/55"
               />
             </div>
-          </div>
 
-          <div className="min-h-0 flex-1 overflow-y-auto pt-3 pr-1">
-            {loading ? (
-              <div className="py-12 text-center text-[12px] text-faint">Laying out wares…</div>
+            <BrowsePick
+              value={sortPrice}
+              options={SORT_OPTIONS}
+              placeholder="Sort"
+              searchable={false}
+              onChange={(v) => setSortPrice((v as 'none' | 'asc' | 'desc') || 'none')}
+              className="h-7 w-36 text-[11px]"
+              popoverClassName="w-48 p-1.5"
+            />
+          </div>
+        )}
+
+        {/* ILLUSTRATED PICTURE-FORWARD WARE GALLERY (NO SPREADSHEET ROWS!) */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 pb-4">
+          {tab === 'buy' ? (
+            loading ? (
+              <div className="py-16 text-center font-body text-[14px] italic text-dim">Laying wares across the counter…</div>
             ) : stanceInfo.refused ? (
-              <div className="py-12 text-center text-[12px] text-alert">
+              <div className="py-16 text-center font-body text-[14px] text-alert">
                 {merchantName} refuses to deal with your party while your factions are hostile.
               </div>
             ) : stockItems.length === 0 ? (
-              <div className="py-12 text-center text-[12px] text-faint">Nothing matching that on the counter.</div>
+              <div className="py-16 text-center font-body text-[14px] italic text-faint">
+                Nothing matching that on the counter right now.
+              </div>
             ) : (
-              <div className="grid grid-cols-1 gap-2 xl:grid-cols-2">
-                {stockItems.map(({ row, item, price, compare }) => {
-                  const meta = itemMeta(item, catalog)
+              <div
+                className="grid gap-3.5"
+                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))' }}
+              >
+                {stockItems.map((entry) => {
+                  const { row, item, meta, price, compare } = entry
                   const tip = itemTip(item, undefined, catalog)
                   const gold = bag?.gold ?? 0
-                  const canAfford1 = Boolean(bag && gold >= price)
-                  const canAfford5 = Boolean(bag && row.qty >= 5 && gold >= price * 5)
-                  const itemWeight = Number(item.params.weight || 0)
-                  const wouldEncumber = carriedWeight + itemWeight > maxCarry
-                  const shortBy = Math.max(0, price - gold)
+                  const canAfford = Boolean(bag && gold >= price)
+                  const key = `buy:${row.itemId}`
+                  const isSelected = focusedBuy?.row.itemId === row.itemId
 
                   return (
                     <div
-                      key={row.itemId}
+                      key={key}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedKey(key)}
+                      onDoubleClick={() => canAfford && void handleBuy(row.itemId, meta.label, 1)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setSelectedKey(key)
+                        }
+                      }}
                       onMouseEnter={(e) => {
                         showTip(e.currentTarget, tip.title, tip.body, 'top')
-                        setHoveredWare({ label: meta.label, price, affordable: canAfford1 })
+                        setHoveredWare({ label: meta.label, price, affordable: canAfford })
                       }}
                       onMouseLeave={() => {
                         hideTip('component')
                         setHoveredWare((cur) => (cur?.label === meta.label ? null : cur))
                       }}
                       className={cn(
-                        'group flex flex-col justify-between gap-2.5 border p-2.5 transition-all',
-                        canAfford1
-                          ? 'border-line/45 tone-well-60 hover:border-accent/70 hover:tone-well-80'
-                          : 'border-line/30 tone-well-40 opacity-80'
+                        'group/tile relative aspect-square overflow-hidden rounded-sm transition-all duration-200 cursor-pointer select-none',
+                        isSelected
+                          ? 'ring-2 ring-accent shadow-[0_12px_32px_color-mix(in_srgb,var(--color-accent)_28%,transparent)] scale-[1.02]'
+                          : 'ring-1 ring-line/30 hover:ring-accent/70 hover:scale-[1.02]',
+                        !canAfford && 'opacity-75'
                       )}
                     >
-                      <div className="flex items-start gap-2.5">
-                        <GameArtTile
-                          image={meta.image}
-                          label={meta.label}
-                          category="item"
-                          size="md"
-                          count={row.qty}
-                          className="shrink-0"
-                        />
-                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                          <div className="flex items-start justify-between gap-1.5">
-                            <span className="truncate text-[12.5px] font-bold text-ink">{meta.label}</span>
-                            <span className="shrink-0 font-data text-[12px] font-extrabold text-accent">
-                              {price} GP
-                            </span>
-                          </div>
-                          <p className="line-clamp-2 text-[10.5px] leading-snug text-dim">
-                            {meta.description || `Stock: ${row.qty}`}
-                          </p>
-                          <div className="mt-1 flex flex-wrap items-center gap-1 text-[9.5px]">
-                            {itemWeight > 0 && (
-                              <span className="inline-flex items-center gap-0.5 border border-line/40 tone-panel-60 px-1.5 py-px font-data text-faint">
-                                <Scale className="h-2.5 w-2.5" />
-                                {itemWeight} lb
-                              </span>
-                            )}
-                            {compare && (
-                              <span className="inline-flex items-center gap-1 border border-tint-cyan/40 bg-tint-cyan/10 px-1.5 py-px font-medium text-tint-cyan">
-                                <Shield className="h-2.5 w-2.5" />
-                                {compare.equippedName
-                                  ? `vs ${compare.equippedName}${compare.weightDelta ? ` (${compare.weightDelta > 0 ? `+${compare.weightDelta}` : compare.weightDelta} lb)` : ''}`
-                                  : `Fits ${compare.slotLabel}`}
-                              </span>
-                            )}
-                            {wouldEncumber && (
-                              <span className="border border-tint-amber/50 bg-tint-amber/10 px-1.5 py-px font-semibold text-tint-amber-ink">
-                                Heavy
-                              </span>
-                            )}
-                          </div>
-                        </div>
-                      </div>
+                      <GameArtTile
+                        image={meta.image}
+                        label={meta.label}
+                        category="item"
+                        size="fill"
+                        className="!border-0 !ring-0"
+                      />
 
-                      <div className="flex items-center justify-between gap-2 border-t border-line/30 pt-2">
-                        <span className="text-[10px] text-faint">
-                          {canAfford1 ? `In stock: ${row.qty}` : `Need ${shortBy} more GP`}
+                      {/* Quantity pip top-left */}
+                      {row.qty > 1 && (
+                        <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-bg/75 px-2 py-0.5 font-data text-[10px] font-bold text-ink backdrop-blur-sm">
+                          ×{row.qty}
                         </span>
-                        <div className="flex shrink-0 items-center gap-1">
-                          <button
-                            type="button"
-                            disabled={!canAfford1 || busy}
-                            onClick={() => void handleBuy(row.itemId, meta.label, 1)}
-                            className={cn(
-                              'h-7 border px-3 text-[11px] font-bold transition-colors',
-                              canAfford1
-                                ? 'border-accent/70 bg-accent/15 text-accent hover:bg-accent hover:text-on-accent cursor-pointer'
-                                : 'border-line/35 tone-panel-40 text-faint opacity-45 cursor-not-allowed'
-                            )}
-                          >
-                            Buy
-                          </button>
-                          {row.qty >= 5 && (
-                            <button
-                              type="button"
-                              disabled={!canAfford5 || busy}
-                              onClick={() => void handleBuy(row.itemId, meta.label, 5)}
-                              className={cn(
-                                'h-7 border px-2 font-data text-[10px] font-semibold',
-                                canAfford5
-                                  ? 'border-line/55 tone-panel-70 text-ink hover:border-accent hover:text-accent cursor-pointer'
-                                  : 'border-line/30 tone-panel-40 text-faint opacity-40 cursor-not-allowed'
-                              )}
-                            >
-                              ×5
-                            </button>
+                      )}
+
+                      {/* Subtle Gear badge */}
+                      {compare && (
+                        <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-tint-cyan/25 p-1 text-tint-cyan backdrop-blur-sm" style={row.qty > 1 ? { left: '3rem' } : undefined}>
+                          <Shield className="h-3 w-3" />
+                        </span>
+                      )}
+
+                      {/* 1-Click Paint / Pick Item Art button on hover */}
+                      <button
+                        type="button"
+                        onClick={(e) => handlePaintItem(e, row.itemId, meta.label, meta.description, meta.image)}
+                        title={`Generate or pick artwork for ${meta.label}`}
+                        className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-bg/75 text-dim opacity-0 backdrop-blur-md transition-all group-hover/tile:opacity-100 hover:bg-bg hover:text-accent cursor-pointer"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                      </button>
+
+                      {/* Clean floating caption over bottom artwork gradient */}
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/80 to-transparent px-2.5 pb-2 pt-8">
+                        <div className="truncate font-display text-[13.5px] font-semibold leading-tight text-ink drop-shadow">
+                          {meta.label}
+                        </div>
+                        <div className="mt-0.5 flex items-center justify-between gap-1">
+                          <span className={cn('font-data text-[12px] font-extrabold', canAfford ? 'text-accent' : 'text-alert/90')}>
+                            {price} GP
+                          </span>
+                          {!canAfford && (
+                            <span className="font-data text-[9.5px] text-dim">-{price - gold}</span>
                           )}
                         </div>
                       </div>
@@ -758,195 +933,316 @@ export function ShopView({
                   )
                 })}
               </div>
-            )}
-          </div>
-        </section>
-
-        {/* 3. RIGHT: PARTY SATCHEL, COIN PURSE & BUYBACK */}
-        <section className="flex h-full min-h-0 flex-col border border-line/55 tone-panel-80 p-3.5 shadow-xl backdrop-blur-[var(--panel-blur)]">
-          {/* COIN PURSE & BUYER HEADER */}
-          <div className="flex shrink-0 flex-col gap-2.5 border-b border-line/45 pb-3">
-            {partyTokens.length > 1 && (
-              <div className="flex flex-wrap items-center gap-1">
-                {partyTokens.map((p) => {
-                  const active = p.visitor.sheet === buyerToken?.visitor.sheet
-                  return (
-                    <button
-                      key={p.visitor.sheet}
-                      type="button"
-                      onClick={() => setBuyerSheet(p.visitor.sheet)}
-                      className={cn(
-                        'flex items-center gap-1.5 border px-2 py-1 text-[10.5px] transition-colors cursor-pointer',
-                        active
-                          ? 'border-accent bg-accent/15 font-semibold text-ink'
-                          : 'border-line/40 tone-well-50 text-dim hover:border-line hover:text-ink'
-                      )}
-                    >
-                      <SheetPortrait image={p.visitor.image ?? null} className="h-4 w-4 border border-line/40" />
-                      <span className="max-w-[96px] truncate">{showName(p.visitor.name)}</span>
-                    </button>
-                  )
-                })}
+            )
+          ) : tab === 'sell' ? (
+            !bag ? (
+              <div className="py-16 text-center font-body text-[14px] italic text-faint">
+                Active character has no satchel.
               </div>
-            )}
-
-            <div className="grid grid-cols-2 gap-2">
-              <div className="flex items-center justify-between border border-accent/40 bg-accent/10 px-2.5 py-1.5">
-                <span className="font-label text-[9px] font-bold caps-5 text-dim">PURSE</span>
-                <span className="flex items-center gap-1 font-data text-[13px] font-extrabold text-accent">
-                  <Coins className="h-3.5 w-3.5" />
-                  <span>{bag?.gold ?? 0} GP</span>
-                </span>
+            ) : bag.items.length === 0 ? (
+              <div className="py-16 text-center font-body text-[14px] italic text-faint">
+                Your satchel is empty.
               </div>
-              <div className="flex flex-col justify-center gap-1 border border-line/45 tone-well-60 px-2.5 py-1.5">
-                <div className="flex items-center justify-between text-[9.5px]">
-                  <span className="flex items-center gap-1 text-faint">
-                    <Weight className="h-3 w-3 text-tint-cyan" />
-                    Carry
-                  </span>
-                  <span className={cn('font-data font-bold', weightPct >= 95 ? 'text-alert' : 'text-ink')}>
-                    {Math.round(carriedWeight * 10) / 10}/{maxCarry}
-                  </span>
-                </div>
-                <div className="h-1 w-full overflow-hidden tone-panel-90">
-                  <div
-                    className={cn('h-full transition-all', weightPct >= 95 ? 'bg-alert' : weightPct >= 75 ? 'bg-accent' : 'bg-tint-cyan')}
-                    style={{ width: `${weightPct}%` }}
-                  />
-                </div>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => setRightTab('sell')}
-                className={cn(
-                  'flex flex-1 items-center justify-center gap-1.5 border py-1 font-label text-[10px] font-bold caps-5 transition-colors cursor-pointer',
-                  rightTab === 'sell'
-                    ? 'border-accent bg-accent/15 text-accent'
-                    : 'border-line/40 tone-well-50 text-dim hover:text-ink'
-                )}
+            ) : (
+              <div
+                className="grid gap-3.5"
+                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))' }}
               >
-                <ShoppingBag className="h-3 w-3" />
-                <span>Satchel ({bag?.items.length ?? 0})</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setRightTab('buyback')}
-                className={cn(
-                  'flex flex-1 items-center justify-center gap-1.5 border py-1 font-label text-[10px] font-bold caps-5 transition-colors cursor-pointer',
-                  rightTab === 'buyback'
-                    ? 'border-accent bg-accent/15 text-accent'
-                    : 'border-line/40 tone-well-50 text-dim hover:text-ink'
-                )}
-              >
-                <RotateCcw className="h-3 w-3" />
-                <span>Buyback ({shopState?.buyback.length ?? 0})</span>
-              </button>
-            </div>
-          </div>
-
-          <div className="min-h-0 flex-1 space-y-1.5 overflow-y-auto pt-2.5 pr-1">
-            {!bag ? (
-              <div className="py-10 text-center text-[12px] text-faint">
-                Active character has no Game satchel.
-              </div>
-            ) : rightTab === 'sell' ? (
-              bag.items.length === 0 ? (
-                <div className="py-10 text-center text-[12px] text-faint">Your satchel is empty.</div>
-              ) : (
-                bag.items.map((item) => {
+                {bag.items.map((item) => {
                   const meta = itemMeta(item, catalog)
                   const unitPrice = sellPrice(item, effectiveSellRate)
                   const tip = itemTip(item, undefined, catalog)
+                  const key = `sell:${item.uid}`
+                  const isSelected = focusedSell?.uid === item.uid
+
                   return (
                     <div
-                      key={item.uid}
+                      key={key}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setSelectedKey(key)}
+                      onDoubleClick={() => effectiveSellRate > 0 && void handleSell(item.uid, meta.label, 1)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault()
+                          setSelectedKey(key)
+                        }
+                      }}
                       onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'top')}
                       onMouseLeave={() => hideTip('component')}
-                      className="flex items-center gap-2.5 border border-line/40 tone-well-55 px-2.5 py-2 hover:border-line-strong transition-colors"
+                      className={cn(
+                        'group/tile relative aspect-square overflow-hidden rounded-sm transition-all duration-200 cursor-pointer select-none',
+                        isSelected
+                          ? 'ring-2 ring-accent shadow-[0_12px_32px_color-mix(in_srgb,var(--color-accent)_28%,transparent)] scale-[1.02]'
+                          : 'ring-1 ring-line/30 hover:ring-accent/70 hover:scale-[1.02]'
+                      )}
                     >
                       <GameArtTile
                         image={meta.image}
                         label={meta.label}
                         category="item"
-                        size="sm"
-                        count={item.count}
+                        size="fill"
+                        className="!border-0 !ring-0"
                       />
-                      <div className="flex min-w-0 flex-1 flex-col">
-                        <span className="truncate text-[12px] font-semibold text-ink">{meta.label}</span>
-                        <span className="truncate text-[10px] text-dim">
-                          {meta.description || `${Number(item.params.weight || 0)} lb · Qty ${item.count}`}
+
+                      {item.count > 1 && (
+                        <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-bg/75 px-2 py-0.5 font-data text-[10px] font-bold text-ink backdrop-blur-sm">
+                          ×{item.count}
                         </span>
-                      </div>
-                      <span className="w-14 text-right font-data text-[11.5px] font-bold text-accent">
-                        {unitPrice} GP
-                      </span>
+                      )}
+
                       <button
                         type="button"
-                        disabled={effectiveSellRate <= 0 || busy}
-                        onClick={() => void handleSell(item.uid, meta.label, 1)}
-                        className={cn(
-                          'h-7 border px-2.5 text-[11px] font-semibold transition-colors',
-                          effectiveSellRate > 0
-                            ? 'border-line/55 tone-panel-75 text-ink hover:border-accent hover:text-accent cursor-pointer'
-                            : 'border-line/30 tone-panel-40 text-faint opacity-45 cursor-not-allowed'
-                        )}
+                        onClick={(e) => handlePaintItem(e, item.id, meta.label, meta.description, meta.image)}
+                        title={`Generate or pick artwork for ${meta.label}`}
+                        className="absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full bg-bg/75 text-dim opacity-0 backdrop-blur-md transition-all group-hover/tile:opacity-100 hover:bg-bg hover:text-accent cursor-pointer"
                       >
-                        Sell
+                        <Sparkles className="h-3.5 w-3.5" />
                       </button>
+
+                      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/80 to-transparent px-2.5 pb-2 pt-8">
+                        <div className="truncate font-display text-[13.5px] font-semibold leading-tight text-ink drop-shadow">
+                          {meta.label}
+                        </div>
+                        <span className="font-data text-[12px] font-extrabold text-accent">
+                          +{unitPrice} GP
+                        </span>
+                      </div>
                     </div>
                   )
-                })
-              )
-            ) : (shopState?.buyback.length ?? 0) === 0 ? (
-              <div className="py-10 text-center text-[12px] text-faint">
-                Items you sell this visit stay on the counter for exact-price buyback.
+                })}
               </div>
-            ) : (
-              shopState!.buyback.map((entry) => {
+            )
+          ) : (shopState?.buyback.length ?? 0) === 0 ? (
+            <div className="py-16 text-center font-body text-[14px] italic text-faint">
+              Items you sell during this visit rest on the counter for exact-price buyback.
+            </div>
+          ) : (
+            <div
+              className="grid gap-3.5"
+              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(146px, 1fr))' }}
+            >
+              {shopState!.buyback.map((entry) => {
                 const tpl = catalog?.template(ITEM_TEMPLATES, entry.itemId)
                 const img = typeof tpl?.image === 'string' ? tpl.image : ''
-                const desc = typeof tpl?.description === 'string' ? tpl.description : ''
                 const previewItem = tpl ? asItem(tpl) : null
                 const tip = previewItem ? itemTip(previewItem, undefined, catalog) : null
-                const canAfford = bag.gold >= entry.price
+                const key = `bb:${entry.uid}`
+                const isSelected = focusedBuyback?.uid === entry.uid
+                const canAfford = Boolean(bag && bag.gold >= entry.price)
+
                 return (
                   <div
-                    key={entry.uid}
+                    key={key}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => setSelectedKey(key)}
+                    onDoubleClick={() => canAfford && void handleBuyback(entry.uid, entry.label)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || e.key === ' ') {
+                        e.preventDefault()
+                        setSelectedKey(key)
+                      }
+                    }}
                     onMouseEnter={(e) => tip && showTip(e.currentTarget, tip.title, tip.body, 'top')}
                     onMouseLeave={() => hideTip('component')}
-                    className="flex items-center gap-2.5 border border-line/40 tone-well-55 px-2.5 py-2 hover:border-line-strong transition-colors"
+                    className={cn(
+                      'relative aspect-square overflow-hidden rounded-sm transition-all duration-200 cursor-pointer select-none',
+                      isSelected
+                        ? 'ring-2 ring-accent shadow-xl scale-[1.02]'
+                        : 'ring-1 ring-line/30 hover:ring-accent/70 hover:scale-[1.02]',
+                      !canAfford && 'opacity-70'
+                    )}
                   >
-                    <GameArtTile image={img} label={entry.label} category="item" size="sm" count={entry.qty} />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate text-[12px] font-semibold text-ink">{entry.label}</span>
-                      <span className="truncate text-[10px] text-dim">{desc || `Sold ×${entry.qty}`}</span>
+                    <GameArtTile image={img} label={entry.label} category="item" size="fill" className="!border-0 !ring-0" />
+                    {entry.qty > 1 && (
+                      <span className="pointer-events-none absolute left-2 top-2 rounded-full bg-bg/75 px-2 py-0.5 font-data text-[10px] font-bold text-ink backdrop-blur-sm">
+                        ×{entry.qty}
+                      </span>
+                    )}
+                    <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/80 to-transparent px-2.5 pb-2 pt-8">
+                      <div className="truncate font-display text-[13.5px] font-semibold leading-tight text-ink drop-shadow">
+                        {entry.label}
+                      </div>
+                      <span className="font-data text-[12px] font-extrabold text-accent">{entry.price} GP</span>
                     </div>
-                    <span className="w-14 text-right font-data text-[11.5px] font-bold text-accent">
-                      {entry.price} GP
-                    </span>
-                    <button
-                      type="button"
-                      disabled={!canAfford || busy}
-                      onClick={() => void handleBuyback(entry.uid, entry.label)}
-                      className={cn(
-                        'h-7 border px-2.5 text-[11px] font-semibold transition-colors',
-                        canAfford
-                          ? 'border-accent/60 bg-accent/15 text-accent hover:bg-accent hover:text-on-accent cursor-pointer'
-                          : 'border-line/35 tone-panel-40 text-faint opacity-45 cursor-not-allowed'
-                      )}
-                    >
-                      Buy Back
-                    </button>
                   </div>
                 )
-              })
-            )}
-          </div>
-        </section>
-      </div>
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* BOTTOM COUNTER VELVET SHOWCASE STRIP (FOCUSED ITEM DETAIL + 1-CLICK TRADE) */}
+        <footer className="shrink-0 border-t border-line/25 bg-gradient-to-t from-bg/95 via-bg/80 to-bg/55 px-6 py-4 backdrop-blur-md">
+          {focusedBuy ? (
+            (() => {
+              const { row, item, meta, price, compare } = focusedBuy
+              const gold = bag?.gold ?? 0
+              const canAfford1 = Boolean(bag && gold >= price)
+              const canAfford5 = Boolean(bag && row.qty >= 5 && gold >= price * 5)
+              const itemWeight = Number(item.params.weight || 0)
+              const wouldEncumber = carriedWeight + itemWeight > maxCarry
+
+              return (
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={(e) => handlePaintItem(e, row.itemId, meta.label, meta.description, meta.image)}
+                    title="Click to generate or pick artwork for this item"
+                    className="group/art relative h-[74px] w-[74px] shrink-0 overflow-hidden rounded-sm shadow-xl ring-1 ring-accent/40 cursor-pointer"
+                  >
+                    <GameArtTile image={meta.image} label={meta.label} category="item" size="fill" className="!border-0 !ring-0" />
+                    <span className="absolute inset-0 flex items-center justify-center bg-bg/65 text-accent opacity-0 transition-opacity group-hover/art:opacity-100">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <h2 className="truncate font-display text-[20px] font-bold leading-tight text-ink">{meta.label}</h2>
+                      <span className="font-data text-[11px] text-faint">In stock ×{row.qty}</span>
+                      {itemWeight > 0 && (
+                        <span className="inline-flex items-center gap-1 font-data text-[11px] text-dim">
+                          <Scale className="h-3 w-3" />
+                          {itemWeight} lb
+                        </span>
+                      )}
+                      {compare && (
+                        <span className="inline-flex items-center gap-1 text-[11px] font-medium text-tint-cyan">
+                          <Shield className="h-3 w-3" />
+                          {compare.equippedName
+                            ? `vs ${compare.equippedName}${compare.weightDelta ? ` (${compare.weightDelta > 0 ? `+${compare.weightDelta}` : compare.weightDelta} lb)` : ''}`
+                            : `Fits ${compare.slotLabel}`}
+                        </span>
+                      )}
+                      {wouldEncumber && <span className="text-[11px] font-semibold text-tint-amber-ink">· Heavy</span>}
+                    </div>
+                    <p className="mt-1 line-clamp-2 font-body text-[13px] leading-snug text-dim">
+                      {meta.description || 'Laid out across the merchant counter.'}
+                    </p>
+                  </div>
+
+                  <div className="flex shrink-0 items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={!canAfford1 || busy || stanceInfo.refused}
+                      onClick={() => void handleBuy(row.itemId, meta.label, 1)}
+                      className={cn(
+                        'inline-flex h-10 items-center gap-2 rounded-full px-5 text-[12.5px] font-bold transition-all',
+                        canAfford1 && !stanceInfo.refused
+                          ? 'bg-accent text-on-accent shadow-lg hover:brightness-110 cursor-pointer'
+                          : 'bg-bg/50 text-faint opacity-50 cursor-not-allowed'
+                      )}
+                    >
+                      <span>{canAfford1 ? `Buy · ${price} GP` : `Need ${price - gold} GP`}</span>
+                    </button>
+                    {row.qty >= 5 && (
+                      <button
+                        type="button"
+                        disabled={!canAfford5 || busy || stanceInfo.refused}
+                        onClick={() => void handleBuy(row.itemId, meta.label, 5)}
+                        className={cn(
+                          'inline-flex h-10 items-center rounded-full px-3.5 font-data text-[11.5px] font-bold transition-all',
+                          canAfford5 && !stanceInfo.refused
+                            ? 'bg-bg/70 text-ink ring-1 ring-line/50 hover:ring-accent hover:text-accent cursor-pointer'
+                            : 'bg-bg/40 text-faint opacity-45 cursor-not-allowed'
+                        )}
+                      >
+                        ×5
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )
+            })()
+          ) : focusedSell ? (
+            (() => {
+              const meta = itemMeta(focusedSell, catalog)
+              const unitPrice = sellPrice(focusedSell, effectiveSellRate)
+              return (
+                <div className="flex flex-wrap items-center gap-4">
+                  <button
+                    type="button"
+                    onClick={(e) => handlePaintItem(e, focusedSell.id, meta.label, meta.description, meta.image)}
+                    title="Click to generate or pick artwork for this item"
+                    className="group/art relative h-[74px] w-[74px] shrink-0 overflow-hidden rounded-sm shadow-xl ring-1 ring-line/40 cursor-pointer"
+                  >
+                    <GameArtTile image={meta.image} label={meta.label} category="item" size="fill" className="!border-0 !ring-0" />
+                    <span className="absolute inset-0 flex items-center justify-center bg-bg/65 text-accent opacity-0 transition-opacity group-hover/art:opacity-100">
+                      <Sparkles className="h-4 w-4" />
+                    </span>
+                  </button>
+
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-baseline gap-2.5">
+                      <h2 className="truncate font-display text-[20px] font-bold leading-tight text-ink">{meta.label}</h2>
+                      <span className="font-data text-[11px] text-faint">Carried ×{focusedSell.count}</span>
+                      <span className="font-data text-[11px] text-dim">{Number(focusedSell.params.weight || 0)} lb</span>
+                    </div>
+                    <p className="mt-1 line-clamp-2 font-body text-[13px] leading-snug text-dim">
+                      {meta.description || 'Carried in your travel satchel.'}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={effectiveSellRate <= 0 || busy}
+                    onClick={() => void handleSell(focusedSell.uid, meta.label, 1)}
+                    className={cn(
+                      'inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-5 text-[12.5px] font-bold transition-all',
+                      effectiveSellRate > 0
+                        ? 'bg-accent text-on-accent shadow-lg hover:brightness-110 cursor-pointer'
+                        : 'bg-bg/50 text-faint opacity-50 cursor-not-allowed'
+                    )}
+                  >
+                    <span>Sell One · +{unitPrice} GP</span>
+                  </button>
+                </div>
+              )
+            })()
+          ) : focusedBuyback ? (
+            (() => {
+              const tpl = catalog?.template(ITEM_TEMPLATES, focusedBuyback.itemId)
+              const img = typeof tpl?.image === 'string' ? tpl.image : ''
+              const desc = typeof tpl?.description === 'string' ? tpl.description : ''
+              const canAfford = Boolean(bag && bag.gold >= focusedBuyback.price)
+              return (
+                <div className="flex flex-wrap items-center gap-4">
+                  <div className="h-[74px] w-[74px] shrink-0 overflow-hidden rounded-sm shadow-xl ring-1 ring-line/40">
+                    <GameArtTile image={img} label={focusedBuyback.label} category="item" size="fill" className="!border-0 !ring-0" />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <h2 className="truncate font-display text-[20px] font-bold leading-tight text-ink">
+                      {focusedBuyback.label}
+                    </h2>
+                    <p className="mt-1 line-clamp-2 font-body text-[13px] leading-snug text-dim">
+                      {desc || `Sold earlier this visit (×${focusedBuyback.qty}).`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={!canAfford || busy}
+                    onClick={() => void handleBuyback(focusedBuyback.uid, focusedBuyback.label)}
+                    className={cn(
+                      'inline-flex h-10 shrink-0 items-center gap-2 rounded-full px-5 text-[12.5px] font-bold transition-all',
+                      canAfford
+                        ? 'bg-accent text-on-accent shadow-lg hover:brightness-110 cursor-pointer'
+                        : 'bg-bg/50 text-faint opacity-50 cursor-not-allowed'
+                    )}
+                  >
+                    <span>Buy Back · {focusedBuyback.price} GP</span>
+                  </button>
+                </div>
+              )
+            })()
+          ) : (
+            <div className="py-3 text-center font-body text-[13px] italic text-faint">
+              Select any piece on the counter to examine it closely.
+            </div>
+          )}
+        </footer>
+      </main>
     </div>
   )
 }

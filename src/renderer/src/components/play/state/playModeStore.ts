@@ -10,15 +10,26 @@ export interface ShopModePayload {
   buyRate: number
   sellRate: number
   intro?: string
+  backdropImage?: string | null
   returnTo?: 'explore' | 'conversation'
 }
 
 export type PlayMode =
   | { kind: 'explore' }
+  | { kind: 'place'; placeKey: string }
+  | { kind: 'storyboard'; storyboardId: string }
   | { kind: 'battle'; battleId: string }
-  | { kind: 'conversation'; speakerSheet: string | null; speakerName: string | null; returnTo?: 'explore' | 'shop' }
+  | { kind: 'conversation'; speakerSheet: string | null; speakerName: string | null; returnTo?: 'explore' | 'shop' | 'place' }
   | { kind: 'shop'; shop: ShopModePayload }
   | { kind: 'meta'; eventId: string; sessionId: string | null }
+
+export interface LootModalPayload {
+  sourceKind: 'object' | 'npc'
+  mapId?: string
+  objectId?: string
+  npcSheet?: string
+  title?: string
+}
 
 export interface RestModalPayload {
   label: string
@@ -53,13 +64,16 @@ interface PlayModeStore {
   mode: PlayMode
   restModal: RestModalPayload | null
   lorePlate: LorePlatePayload | null
+  lootModal: LootModalPayload | null
   savePickerOpen: boolean
   eventsDrawerOpen: boolean
   eventBanner: EventBannerPayload | null
 
   setExplore: () => void
+  enterPlace: (placeKey: string) => void
+  enterStoryboard: (storyboardId: string) => void
   enterBattle: (battleId: string) => void
-  enterConversation: (speakerSheet: string | null, speakerName: string | null, returnTo?: 'explore' | 'shop') => void
+  enterConversation: (speakerSheet: string | null, speakerName: string | null, returnTo?: 'explore' | 'shop' | 'place') => void
   enterShop: (shop: ShopModePayload) => void
   enterMeta: (eventId: string, sessionId?: string | null) => void
 
@@ -67,6 +81,8 @@ interface PlayModeStore {
   closeRestModal: () => void
   openLorePlate: (payload: LorePlatePayload) => void
   closeLorePlate: () => void
+  openLootModal: (payload: LootModalPayload) => void
+  closeLootModal: () => void
   setSavePickerOpen: (open: boolean) => void
   setEventsDrawerOpen: (open: boolean) => void
   showEventBanner: (banner: EventBannerPayload | null) => void
@@ -76,16 +92,32 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
   mode: { kind: 'explore' },
   restModal: null,
   lorePlate: null,
+  lootModal: null,
   savePickerOpen: false,
   eventsDrawerOpen: false,
   eventBanner: null,
 
   setExplore: () => set({ mode: { kind: 'explore' } }),
+  enterPlace: (placeKey) =>
+    set({
+      mode: { kind: 'place', placeKey },
+      restModal: null,
+      lorePlate: null,
+      lootModal: null
+    }),
+  enterStoryboard: (storyboardId) =>
+    set({
+      mode: { kind: 'storyboard', storyboardId },
+      restModal: null,
+      lorePlate: null,
+      lootModal: null
+    }),
   enterBattle: (battleId) =>
     set({
       mode: { kind: 'battle', battleId },
       restModal: null,
       lorePlate: null,
+      lootModal: null,
       savePickerOpen: false
     }),
   enterConversation: (speakerSheet, speakerName, returnTo = 'explore') =>
@@ -96,7 +128,8 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
     set({
       mode: { kind: 'shop', shop },
       restModal: null,
-      lorePlate: null
+      lorePlate: null,
+      lootModal: null
     }),
   enterMeta: (eventId, sessionId = null) =>
     set({
@@ -109,6 +142,8 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
   closeRestModal: () => set({ restModal: null }),
   openLorePlate: (lorePlate) => set({ lorePlate }),
   closeLorePlate: () => set({ lorePlate: null }),
+  openLootModal: (lootModal) => set({ lootModal }),
+  closeLootModal: () => set({ lootModal: null }),
   setSavePickerOpen: (savePickerOpen) => set({ savePickerOpen }),
   setEventsDrawerOpen: (eventsDrawerOpen) => set({ eventsDrawerOpen }),
   showEventBanner: (eventBanner) => set({ eventBanner })
