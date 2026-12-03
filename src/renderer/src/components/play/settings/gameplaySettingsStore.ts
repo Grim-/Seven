@@ -22,6 +22,7 @@ export interface GameplaySettings {
   showCombatQueue: boolean
   
   // Rules & Agent
+  preferredDmAgentId: string | null
   autoPauseOnDialogue: boolean
   autoPauseOnCombat: boolean
   characterSheetGrounding: boolean
@@ -57,6 +58,7 @@ const DEFAULT_SETTINGS: GameplaySettings = {
   ambientOpacity: 35,
   bubbleWideDefault: false,
   showCombatQueue: true,
+  preferredDmAgentId: null,
   autoPauseOnDialogue: true,
   autoPauseOnCombat: true,
   characterSheetGrounding: true,

@@ -24,7 +24,11 @@ const rate = (v: number | null) => (v === null ? '—' : `${v.toFixed(1)} tok/s`
 const secs = (ms: number | null) => (ms === null ? '—' : `${(ms / 1000).toFixed(ms < 10_000 ? 1 : 0)}s`)
 const count = (v: number) => (v >= 1000 ? `${(v / 1000).toFixed(v % 1000 ? 1 : 0)}k` : String(v))
 
-export function SpeedView() {
+/**
+ * `embedded` is for the Hardware tab, which supplies its own heading: the ranking keeps its Clear stats
+ * action but drops the page header and padding so it sits inside a tab rather than owning the view.
+ */
+export function SpeedView({ embedded = false }: { embedded?: boolean } = {}) {
   const list = useModels((s) => s.list)
   const setFavourite = useModels((s) => s.setFavourite)
   const setView = useApp((s) => s.setView)
@@ -77,17 +81,26 @@ export function SpeedView() {
     { label: 'Last used', width: '7rem', right: true }
   ]
 
+  const clearButton = (
+    <Button variant="ghost" icon={<Trash2 />} disabled={!summary?.models.length} onClick={() => setClearing(true)}>
+      Clear stats
+    </Button>
+  )
+
   return (
-    <div className="flex h-full flex-col gap-3 p-5">
-      <ViewHeader
-        title="Model speed"
-        subtitle="Every model you've chatted with locally, ranked from Seven's speed stats. Each model, context size and GPU layer count is its own row."
-        actions={
-          <Button variant="ghost" icon={<Trash2 />} disabled={!summary?.models.length} onClick={() => setClearing(true)}>
-            Clear stats
-          </Button>
-        }
-      />
+    <div className={cn('flex h-full flex-col gap-3', embedded ? 'min-h-0' : 'p-5')}>
+      {embedded ? (
+        <div className="flex items-center justify-between gap-2">
+          <span className="text-[12px] text-dim">Every model you've chatted with locally. Each model, context size and GPU layer count is its own row.</span>
+          {clearButton}
+        </div>
+      ) : (
+        <ViewHeader
+          title="Model speed"
+          subtitle="Every model you've chatted with locally, ranked from Seven's speed stats. Each model, context size and GPU layer count is its own row."
+          actions={clearButton}
+        />
+      )}
       <Modal
         open={clearing}
         title="Clear all speed stats"

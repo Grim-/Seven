@@ -1,12 +1,11 @@
 import { noteFailure } from '../util/report'
-import { agentSheets, type ReasoningStyle, type Thought } from '@shared/types'
+import { agentSheets, type ReasoningStyle } from '@shared/types'
 import { characterMindFor } from '../library/sheets'
 import type { ModelHost } from '../model/host'
 import type { ModelRegistry } from '../model/registry'
 import type { AgentRegistry } from '../agents/registry'
 import type { SessionStore } from '../sessions/store'
 import { ToolError } from '../tools/types'
-import { minds } from './store'
 import { styles } from './styles'
 
 let deps: { host: ModelHost; models: ModelRegistry; agents: AgentRegistry; sessions: SessionStore } | null = null
@@ -22,8 +21,13 @@ export function styleNames(): string {
     .join(', ')
 }
 
-export function styleFor(agentId: string, sessionId: string | null, asked: string | null): ReasoningStyle | null {
-  if (!deps) return styles.list()[0] ?? null
+/** The style a character sheet thinks in, when the reasoning is being done as that character. */
+function sheetStyle(ref: string): string | null {
+  return characterMindFor([ref])?.reasoningStyle ?? null
+}
+
+export function styleFor(agentId: string, sessionId: string | null, sheetRef?: string | null): ReasoningStyle | null {
+  if (!deps) return null
   const agent = deps.agents.getOrDefault(agentId)
   let chosen: string | null = null
   try {
@@ -32,26 +36,25 @@ export function styleFor(agentId: string, sessionId: string | null, asked: strin
     noteFailure(err, 'memory', "Could not read the chat's reasoning style")
     chosen = null
   }
-  const sheetStyle = characterMindFor(agentSheets(agent))?.reasoningStyle ?? null
-  const ref = chosen ?? sheetStyle ?? agent.reasoningStyle ?? asked ?? null
-  const style = ref ? styles.find(ref) : (styles.list()[0] ?? null)
-  if (ref && !style)
+  const sheetStyleOfAgent = characterMindFor(agentSheets(agent))?.reasoningStyle ?? null
+  const ref = (sheetRef ? sheetStyle(sheetRef) : null) ?? chosen ?? sheetStyleOfAgent ?? agent.reasoningStyle ?? null
+  // Nothing set means no style, not the first one in the list: a style nobody picked is not this agent's way of thinking.
+  if (!ref) return null
+  const style = styles.find(ref)
+  if (!style)
     throw new ToolError(
       chosen
-        ? `The reasoning style "${ref}" picked for this chat no longer exists. Carry on without the reason tool, and ask the user to pick another style (${styleNames()}) for this chat.`
-        : ref === asked
-          ? `There is no reasoning style "${ref}". Call reason again with style ${styleNames() ? `set to one of: ${styleNames()}, or ` : ''}null for yours.`
-          : `Your reasoning style "${ref}" no longer exists. ${styleNames() ? `Call reason again with style set to one of: ${styleNames()}, and` : 'Carry on without the reason tool, and'} ask the user to pick a new style for you in Agents.`
+        ? `The reasoning style "${ref}" picked for this chat no longer exists. Think it through in your own words this time, and ask the user to pick another style for this chat${styleNames() ? ` (${styleNames()})` : ''}.`
+        : `The reasoning style "${ref}" no longer exists. Think it through in your own words this time, and ask the user to pick another style${styleNames() ? ` (${styleNames()})` : ''} in Agents.`
     )
   return style
 }
 
+/** How to think it through when no style is set anywhere. */
+export const PLAIN_THINKING = 'Think it through step by step, then decide.'
+
 export function styleBrief(style: ReasoningStyle | null): string {
   const voices = style?.voices.length ? `\nVoices in the room:\n${style.voices.map((v) => `- ${v.label}: ${v.line}`).join('\n')}` : ''
   const constraints = style?.constraints?.trim() ? `\nOutput & voice constraints (filter your conclusion and reply strictly through these):\n${style.constraints.trim()}` : ''
-  return `${style ? `Style: ${style.name}. ` : ''}${style?.instruction ?? 'Think it through step by step, then decide.'}${voices}${constraints}`
-}
-
-export function reason(input: { agentId: string; sessionId: string | null; question: string; reasoning: string; conclusion: string; style: ReasoningStyle | null }): Thought {
-  return minds.think(input.agentId, { sessionId: input.sessionId, kind: 'reason', style: input.style?.name ?? null, question: input.question, reasoning: input.reasoning, conclusion: input.conclusion })
+  return `${style ? `Style: ${style.name}. ` : ''}${style?.instruction ?? PLAIN_THINKING}${voices}${constraints}`
 }

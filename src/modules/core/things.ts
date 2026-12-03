@@ -1,8 +1,10 @@
 import type { WidgetSource } from '@shared/types'
+import { t } from '@shared/lang'
 import { mergeWidgetSources } from '../../engine/data/widgetSources'
 import { partSource } from '../../engine/library/partWidget'
 import { entryId, find as libraryFind, kindOf, kinds, linkPart, partMiss, type Kind, type KindContext } from '../../engine/library/kinds'
-import { ToolError, type ToolContext } from '../../engine/tools/types'
+import { type ToolContext } from '../../engine/tools/types'
+import { toolFail } from '../../engine/tools/reply'
 import { canShowPaths, registerShownFile } from '../../engine/tools/shown'
 import { pathExists, pathLike } from '../read/tools'
 
@@ -42,11 +44,16 @@ export function resolveEntries(things: string[], kctx: KindContext): { found: Fo
     found.push({ ...entry, part: miss ? null : part })
   }
   if (unknown.length) {
-    const near = unknown.map((u) => {
+    const closest: string[] = []
+    for (const u of unknown) {
       const hits = libraryFind(u.split(/\s+/)[0], null, 3, kctx).slice(0, 4)
-      return hits.length ? `${u} (close: ${hits.map((h) => `${h.kind} ${hitId(h, kctx)}`).join(', ')})` : u
+      for (const h of hits) closest.push(`@${h.kind}:${hitId(h, kctx)}`)
+    }
+    throw toolFail({
+      error: t('tool.core.show.not_found', { items: unknown.join(', ') }),
+      closest,
+      fix: t('tool.core.show.not_found_fix')
     })
-    throw new ToolError(`Not found: ${near.join('; ')}. find shows what exists.`)
   }
   return { found, notes }
 }

@@ -2,11 +2,16 @@ import { useEffect, useRef } from 'react'
 import { stackBleed, type Avatar } from '@shared/avatars'
 import { cn } from '../../lib/cn'
 import { useAnimated } from '../animated/useAnimated'
-import { avatarDrawer } from './drawers'
+import { avatarDrawer, avatarElement } from './drawers'
 import type { SignalSource } from './signals'
 import './register'
 
 export function AvatarCanvas({ avatar, source }: { avatar: Avatar; source: SignalSource }) {
+  const Element = avatarElement(avatar.renderer)
+  return Element ? <Element avatar={avatar} source={source} /> : <CanvasAvatar avatar={avatar} source={source} />
+}
+
+function CanvasAvatar({ avatar, source }: { avatar: Avatar; source: SignalSource }) {
   const latest = useRef(avatar)
   latest.current = avatar
   const Maker = avatarDrawer(avatar.renderer)

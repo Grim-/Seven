@@ -73,7 +73,14 @@ import type {
   ContextPrefs,
   CacheOverview,
   CachePhase,
+  BenchAxes,
+  BenchBest,
+  BenchRun,
+  BenchState,
+  MachineFacts,
+  CacheSaveJob,
   SessionCacheStatus,
+  HydrationView,
   AgentDraft,
   PanelItem,
   Backdrop,
@@ -224,6 +231,14 @@ export interface EngineRequests {
   'models.unload': Req<void, ModelHostState>
   'models.favourite': Req<{ id: string; on: boolean }, ModelEntry[]>
   'models.kind': Req<{ id: string; kind: ModelKind | null }, ModelEntry[]>
+  'machine.facts': Req<{ refresh?: boolean }, MachineFacts>
+  'bench.state': Req<void, BenchState>
+  'bench.start': Req<{ modelId: string; axes: BenchAxes }, BenchRun>
+  'bench.stop': Req<void, boolean>
+  'bench.list': Req<void, BenchRun[]>
+  'bench.best': Req<void, BenchBest[]>
+  'bench.remove': Req<{ id: string }, BenchRun[]>
+  'bench.clear': Req<void, BenchRun[]>
   'system.stats': Req<void, SystemStats>
   'credits.list': Req<void, ResolvedAttribution[]>
   'models.params': Req<void, ParamDef[]>
@@ -237,6 +252,7 @@ export interface EngineRequests {
   'models.imageConfig.reset': Req<{ id: string }, ImageModelConfig>
   'models.imageConfig.autoMatch': Req<{ id: string }, ImageModelConfig>
   'models.imageCompanions': Req<void, ImageCompanions>
+  'models.loraTriggers.set': Req<{ id: string; triggers: string[] }, string[]>
   'models.defaultImage.get': Req<void, string | null>
   'models.defaultImage.set': Req<{ id: string | null }, string | null>
   'image.status': Req<void, ImageHostState>
@@ -245,6 +261,7 @@ export interface EngineRequests {
   'image.generate': Req<ImageGenerateRequest, GeneratedImageResult>
   'image.edit': Req<ImageEditRequest, GeneratedImageResult>
   'image.cancel': Req<void, boolean>
+  'image.expandPrompt': Req<{ mode: 'prompt' | 'negative'; prompt: string; negativePrompt?: string; loras?: string[]; imageModel?: string }, string>
   'image.history.list': Req<void, ImageHistoryEntry[]>
   'image.history.remove': Req<{ id: string; deleteAsset?: boolean }, ImageHistoryEntry[]>
   'image.history.clear': Req<void, ImageHistoryEntry[]>
@@ -290,10 +307,12 @@ export interface EngineRequests {
   'sessions.warmCache': Req<{ id: string; save?: boolean }, { ok: boolean; cachedTokens: number; evaluatedTokens: number; saved: boolean; sizeBytes: number | null }>
   'sessions.restoreCache': Req<{ id: string }, { ok: boolean; match: string; tokens: number | null }>
   'sessions.cacheStatus': Req<{ id: string }, SessionCacheStatus>
+  'sessions.hydration': Req<{ id: string }, HydrationView>
   'cache.overview': Req<void, CacheOverview>
   'cache.delete': Req<{ sessionId: string }, boolean>
   'cache.clear': Req<void, { removed: number }>
   'cache.clearLive': Req<void, boolean>
+  'cache.cancelSave': Req<{ sessionId: string }, boolean>
   'sessions.context': Req<{ id: string }, { usage: ContextUsage | null; instructionsChanged: boolean }>
   'agents.contextUsage': Req<{ agentId: string }, ContextUsage | null>
   'sessions.prompt': Req<{ id: string | null; agentId: string }, PromptView>
@@ -514,6 +533,8 @@ export interface EngineRequests {
   'sessions.setMode': Req<{ id: string; mode: PermissionMode | null }, SessionMeta>
   'sessions.rewindPreview': Req<{ id: string; messageId: string }, RewindPreview>
   'sessions.rewind': Req<{ id: string; messageId: string }, { text: string; restored: string[] }>
+  'sessions.regenerate': Req<{ id: string; messageId: string }, { assistantMessageId: string }>
+  'sessions.pickVersion': Req<{ id: string; messageId: string; version: number }, void>
   'sessions.fork': Req<{ id: string; messageId: string }, { session: SessionMeta; text: string }>
   'sessions.setStyle': Req<{ id: string; style: string | null }, SessionMeta>
   'sessions.setThinking': Req<{ id: string; thinking: ThinkingLevel | null }, SessionMeta>
@@ -906,6 +927,9 @@ export const LONG_REQUESTS: ReadonlySet<EngineRequestName> = new Set<EngineReque
   'hub.fileInfo',
   'hub.repoFacts',
   'sessions.send',
+  'sessions.saveCache',
+  'sessions.warmCache',
+  'sessions.restoreCache',
   'commands.run',
   'dev.simulateTools',
   'tools.enable',
@@ -1026,8 +1050,10 @@ export interface Events {
   'message.element': { sessionId: string; messageId: string; element: ChatElement }
   'view.events': { sessionId: string; world: string | null; title: string; events: ViewEvent[] }
   'turn.phase': { sessionId: string; messageId: string; phase: TurnPhase }
-  'cache.state': { sessionId: string; state: CachePhase }
-  'cache.changed': { sessionId: string | null }
+  /** A chat's cache changed: `phase` is what it is doing now, or null when only the saved caches changed. */
+  'cache.state': { sessionId: string | null; phase: CachePhase | null; save: CacheSaveJob | null; restored?: number; restoreTotal?: number }
+  'bench.state': BenchState
+  'bench.log': { lines: string[] }
   'tool.draft': { sessionId: string; messageId: string; callIndex: number; name: string; chunk: string; done: boolean }
   'tool.output': { sessionId: string; messageId: string; partId: string; chunk: string }
   'ui.notify': { sessionId: string; title: string; message: string }

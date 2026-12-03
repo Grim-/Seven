@@ -7,6 +7,7 @@ import { resolveMtpLayers } from './facts/mtp'
 import { resolveImatrix } from './facts/imatrix'
 import { resolveChatTemplate } from './facts/chatTemplate'
 import { resolveSplit } from './facts/split'
+import { resolveRecurrent } from './facts/memory'
 
 type HeaderFacts = Omit<ModelInfo, 'sizeBytes'>
 
@@ -34,6 +35,7 @@ const RESOLVERS: { [K in keyof HeaderFacts]: (v: GgufView) => HeaderFacts[K] } =
     const attention = v.arch.attention
     return attention && typeof attention === 'object' ? count((attention as Record<string, unknown>).sliding_window) : null
   },
+  recurrent: resolveRecurrent,
   imatrix: resolveImatrix,
   split: resolveSplit
 }

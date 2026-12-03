@@ -35,6 +35,8 @@ export interface PlayHud {
   aim: PlayAim | null
   setAim: (aim: PlayAim | null) => void
   roundSeconds: number
+  tileWidth?: number
+  tileFeet?: number
   placeKey: string | null
   placeName: string | null
   placeCard: ReactNode

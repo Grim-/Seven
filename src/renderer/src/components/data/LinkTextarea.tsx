@@ -5,7 +5,7 @@ import { textareaClass } from '../ui/inputs'
 import { Pressable } from '../ui/Pressable'
 import { cn } from '../../lib/cn'
 import { useRolls } from './useRolls'
-import { FloatingHints, useReferenceHints } from '../chat/Commands'
+import { ActiveCommand, FloatingHints, useReferenceHints } from '../chat/Commands'
 import { withReferences } from '../chat/References'
 
 type Props = Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'value' | 'onChange'> & {
@@ -77,6 +77,7 @@ export const LinkTextarea = forwardRef<HTMLTextAreaElement | null, Props>(functi
         </Pressable>
       )}
       {!showChips && <FloatingHints anchor={area} hints={hints} selected={current} onSelect={setPick} onClose={() => setHiddenAt(`${caret}:${keys}`)} />}
+      <ActiveCommand text={value} setText={onValue} inline />
       <Textarea
         {...rest}
         ref={box}

@@ -1,7 +1,7 @@
 import { normalizeFrame, registerSettingType, type FrameEntry } from './spec'
 
 const MAX_FRAMES = 40
-const MAX_FRAME = 600
+const MAX_FRAME = 8000
 const MAX_MEDIA = 120
 
 function cleanEntry(raw: unknown): FrameEntry | null {
@@ -37,5 +37,13 @@ registerSettingType({
     const frames = value.map(cleanEntry).filter((f): f is FrameEntry => f !== null).slice(0, MAX_FRAMES)
     if (frames.length) return frames
     return Array.isArray(spec.default) && !spec.default.length ? [] : undefined
+  },
+  files: (value, swap) => {
+    if (!Array.isArray(value)) return value
+    return value.map((entry: unknown) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
+      const media = (entry as { media?: unknown }).media
+      return typeof media === 'string' && media ? { ...entry, media: swap(media) ?? '' } : entry
+    })
   }
 })

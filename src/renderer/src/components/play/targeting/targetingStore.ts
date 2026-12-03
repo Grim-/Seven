@@ -6,6 +6,8 @@ import type { Point } from '@shared/shapes'
 export type CombatAlliance = 'party' | 'ally' | 'hostile'
 
 export interface TargetingSession {
+  /** Whether this targeting session casts an ability or uses a consumable item. */
+  kind?: 'ability' | 'item'
   actorSheet: string
   abilityUid: string
   abilityId: string

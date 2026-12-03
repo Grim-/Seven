@@ -347,6 +347,89 @@ export class SecureFs {
     if (size <= PENDING_MAX) this.remember(target, { complete: true, bytes: fs.readFileSync(source) })
   }
 
+  /**
+   * `copyIn` without blocking: seals a file into the vault a chunk at a time with `fs/promises`, so a
+   * multi-gigabyte file is never held in memory whole and the process keeps answering while it is written.
+   * `onBytes` reports plain bytes done out of the source's size.
+   */
+  async copyInAsync(source: string, target: string, onBytes?: (done: number, total: number) => void): Promise<void> {
+    const size = (await fs.promises.stat(source)).size
+    const sealIt = this.shouldSeal(target)
+    await fs.promises.mkdir(path.dirname(target), { recursive: true })
+    const tmp = `${target}.${process.pid}.${Math.random().toString(36).slice(2, 7)}.tmp`
+    const inp = await fs.promises.open(source, 'r')
+    const out = await fs.promises.open(tmp, 'w')
+    try {
+      const sealed = sealIt ? chunkHeader(this.keys!, size) : null
+      if (sealed) await out.write(sealed.head)
+      const buf = Buffer.alloc(CHUNK)
+      let done = 0
+      for (let i = 0; done < size || i === 0; i++) {
+        const { bytesRead } = await inp.read(buf, 0, CHUNK, i * CHUNK)
+        const plain = buf.subarray(0, bytesRead)
+        await out.write(sealed ? sealChunk(sealed.key, sealed.base, i, plain) : plain)
+        done += bytesRead
+        onBytes?.(done, size)
+        if (bytesRead < CHUNK) break
+      }
+    } finally {
+      await inp.close()
+      await out.close()
+    }
+    await fs.promises.rename(tmp, target)
+    if (sealIt && size <= PENDING_MAX) this.remember(target, { complete: true, bytes: await fs.promises.readFile(source) })
+  }
+
+  /**
+   * The reverse: writes a vault file out as plain bytes a chunk at a time, for anything that must be handed
+   * to another program as a plain file. Never holds the whole file in memory, never blocks.
+   */
+  async copyOutAsync(source: string, target: string, onBytes?: (done: number, total: number) => void): Promise<void> {
+    await fs.promises.mkdir(path.dirname(target), { recursive: true })
+    const inp = await fs.promises.open(source, 'r')
+    let header: ChunkHeader | null = null
+    let whole = false
+    try {
+      const head = Buffer.alloc(CHUNK_HEADER)
+      const { bytesRead } = await inp.read(head, 0, CHUNK_HEADER, 0)
+      if (bytesRead === CHUNK_HEADER && head.subarray(0, 4).equals(CHUNK_MAGIC)) {
+        if (!this.keys?.privateKey) throw new VaultLocked()
+        header = chunkHeaderOf(this.keys, head)
+      } else if (bytesRead >= 4 && head.subarray(0, 4).equals(FILE_MAGIC)) {
+        whole = true
+      }
+      if (header) {
+        const h = header
+        const out = await fs.promises.open(target, 'w')
+        try {
+          const buf = Buffer.alloc(h.chunk + TAG)
+          let done = 0
+          for (let i = 0; i * h.chunk < h.size; i++) {
+            const got = await inp.read(buf, 0, buf.length, CHUNK_HEADER + i * (h.chunk + TAG))
+            const plain = openChunk(h, i, buf.subarray(0, got.bytesRead))
+            await out.write(plain)
+            done += plain.length
+            onBytes?.(done, h.size)
+          }
+        } finally {
+          await out.close()
+        }
+      }
+    } finally {
+      await inp.close()
+    }
+    if (header) return
+    if (whole) {
+      const plain = this.readBytes(source)
+      await fs.promises.writeFile(target, plain)
+      onBytes?.(plain.length, plain.length)
+      return
+    }
+    await fs.promises.copyFile(source, target)
+    const size = (await fs.promises.stat(target)).size
+    onBytes?.(size, size)
+  }
+
   encodeLine(value: unknown): string {
     const json = JSON.stringify(value)
     return this.keys ? LINE_PREFIX + seal(this.keys, Buffer.from(json, 'utf8')).toString('base64') : json

@@ -1,7 +1,17 @@
 import { ToolError, optBool, optStr, str, type ToolContext, type ToolDef } from '../../engine/tools/types'
 import { gateRemember, gateTool, shouldRunCustomGate } from '../../engine/permissions/gate'
 import { minds } from '../../engine/mind/store'
-import { reason as runReason, styleBrief, styleFor, styleNames } from '../../engine/mind/reason'
+import { PLAIN_THINKING, styleBrief, styleFor } from '../../engine/mind/reason'
+import { findSheet } from '../../engine/library/sheets'
+import { agentAccess } from '../../engine/agents/access'
+import { showName, stripRef, toId } from '@shared/ids'
+
+/** An agent by id or name, the way the user writes it: case and spaces do not matter. */
+function findAgent(ref: string): string | null {
+  const want = toId(ref)
+  const list = agentAccess.list()
+  return list.find((a) => toId(a.id) === want || toId(a.name) === want)?.id ?? null
+}
 
 function agentOf(ctx: ToolContext): string {
   if (!ctx.agentId) throw new ToolError('Only an agent has a mind')
@@ -163,28 +173,45 @@ const reason: ToolDef = {
   group: 'mind',
   needsWorkspace: false,
   reasoning: true,
-  maxRepeats: 3,
+  maxRepeats: 1,
   activity: () => 'reasoning',
-  description: 'Your scratch pad for working something out in a reasoning style. Call it with just the question to get the style to reason in; then call it again with your reasoning and conclusion, which are kept. Uses no extra memory. style picks a reasoning style; null uses yours.',
+  description: 'Think something through before you answer. One call: it gives you the way to think it through — the style, its voices and its constraints — and you follow that in this reply. Your answer is the conclusion.',
   params: {
     type: 'object',
     properties: {
-      question: { type: 'string', description: 'What to work out' },
-      reasoning: { type: ['string', 'null'], description: 'Your reasoning, written in the style' },
-      conclusion: { type: ['string', 'null'], description: 'What you conclude' },
-      style: { type: ['string', 'null'], description: 'A reasoning style name, or null for yours' }
+      question: { type: 'string', description: 'What to think through' },
+      as: { type: ['string', 'null'], description: 'Who thinks it: @sheet:<character> or @agent:<agent>. null is you' }
     }
   },
   async execute(params, ctx) {
     const question = str(params, 'question').trim()
-    if (!question) throw new ToolError(`Give a question. Styles: ${styleNames()}`)
-    const style = styleFor(agentOf(ctx), ctx.sessionId, optStr(params, 'style'))
-    const reasoning = optStr(params, 'reasoning')?.trim() ?? ''
-    const conclusion = optStr(params, 'conclusion')?.trim() ?? ''
-    if (!reasoning || !conclusion) return `${styleBrief(style)}\n\nReason about "${question}" this way, then call reason again with the same question, your reasoning and your conclusion.`
-    const thought = runReason({ agentId: agentOf(ctx), sessionId: ctx.sessionId, question, reasoning, conclusion, style })
-    const filter = style?.constraints?.trim() ? `\n\n[Filter next output through: ${style.constraints.trim()}]` : ''
-    return { text: `${conclusion}${filter}`, view: { kind: 'thought', title: 'Reasoning', data: thought } }
+    const as = optStr(params, 'as')
+    const asKind = as ? (/^@?agent:/i.test(as) ? 'agent' : 'sheet') : null
+    const ref = as ? stripRef(as) : null
+    const sheetId = ref && asKind === 'sheet' ? findSheet(ref) : null
+    const agentId = ref && asKind === 'agent' ? findAgent(ref) : null
+    if (ref && asKind === 'sheet' && !sheetId) throw new ToolError(`There is no character sheet "${ref}". Leave as null to think as yourself.`)
+    if (ref && asKind === 'agent' && !agentId)
+      throw new ToolError(`There is no agent "${ref}". Leave as null to think as yourself. Agents: ${agentAccess.list().map((a) => a.name).join(', ')}.`)
+    const style = styleFor(agentId ?? agentOf(ctx), ctx.sessionId, sheetId)
+    const asWho = sheetId ? `as ${showName(sheetId)}` : agentId && asKind === 'agent' ? `as ${showName(agentId)}` : null
+    return {
+      text: `${styleBrief(style)}\n\nThink "${question}" through this way${asWho ? ` ${asWho}` : ''} in this reply, then answer with what you conclude. Do not call reason again this turn.`,
+      view: {
+        kind: 'thought',
+        title: 'Reasoning',
+        data: {
+          kind: 'reason',
+          style: style?.name ?? null,
+          question,
+          instruction: style?.instruction ?? PLAIN_THINKING,
+          voices: style?.voices ?? [],
+          constraints: style?.constraints ?? null,
+          ...(sheetId ? { sheet: sheetId } : {}),
+          ...(asKind === 'agent' && agentId ? { agent: agentId } : {})
+        }
+      }
+    }
   }
 }
 

@@ -1,7 +1,7 @@
 import type { ToolParamDoc } from '@shared/types'
 import { noteFailure } from '../util/report'
 import type { JsonObjectSchema, JsonSchema } from './schema'
-import type { ToolDef } from './types'
+import { toolIntent, type ToolDef } from './types'
 
 type Schema = Record<string, unknown>
 
@@ -195,9 +195,9 @@ function paramLines(entries: [string, Schema][], indent: string, everyField = fa
   })
 }
 
-export function toolGuide(tool: Pick<ToolDef, 'name' | 'description' | 'params' | 'forAgent'>): string {
+export function toolGuide(tool: Pick<ToolDef, 'name' | 'intent' | 'description' | 'params' | 'forAgent'>): string {
   const params = resolveToolParams(tool)
-  return [`- ${toolSignature({ name: tool.name, params })}: ${tool.description}`, ...paramLines(properties({ name: tool.name, params }), '  ')].join('\n')
+  return [`- ${toolSignature({ name: tool.name, params })}: ${toolIntent(tool)}`, ...paramLines(properties({ name: tool.name, params }), '  ')].join('\n')
 }
 
 export function fieldGuide(name: string, summary: string, params: JsonObjectSchema): string {

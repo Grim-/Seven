@@ -1,15 +1,17 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Command, defaultFilter } from 'cmdk'
-import { Dumbbell, FilePlus, FolderPlus, Lock, LockOpen, MessageSquarePlus, Search as SearchIcon, Terminal, X } from 'lucide-react'
-import { hitDetail, type LibrarySection } from '@shared/types'
+import { Brain, Dumbbell, FilePlus, Filter, FolderPlus, Globe, Lock, LockOpen, MessageSquarePlus, Search as SearchIcon, Terminal, X } from 'lucide-react'
+import { hitDetail, type LibrarySection, type MemorySearchHit } from '@shared/types'
 import { engine } from '../../lib/ipc'
-import { KindIcon, openEntry } from '../../lib/library'
+import { KindIcon, openEntry, showInData } from '../../lib/library'
+import { useAgents } from '../../store/agents'
 import { noteKindFamilies } from '../../registries/kinds'
 import { cn } from '../../lib/cn'
 import { useApp } from '../../store/app'
 import { useVault } from '../../store/vault'
 import { useTools } from '../../store/tools'
 import { useCommands } from '../../store/commands'
+import { useActiveViewSearch, useViewSearchStore } from '../../store/viewSearch'
 import { askNewFolder, askNewPage } from '../data/PageView'
 import { openWorkout } from '../workout/Workout'
 import { fillComposer } from '../chat/Thread'
@@ -39,13 +41,15 @@ interface Action {
   run: () => void
 }
 
-function useResults(query: string): LibrarySection[] | null {
+function useResults(query: string): { sections: LibrarySection[] | null; memory: MemorySearchHit[] } {
   const [sections, setSections] = useState<LibrarySection[] | null>(null)
+  const [memory, setMemory] = useState<MemorySearchHit[]>([])
   const latest = useRef(0)
   useEffect(() => {
     const q = query.trim()
     if (!q) {
       setSections(null)
+      setMemory([])
       return
     }
     const n = ++latest.current
@@ -56,10 +60,15 @@ function useResults(query: string): LibrarySection[] | null {
           if (n === latest.current) setSections(s.filter((x) => x.entries.length))
         })
         .catch(noteFailure('search', 'Could not search', () => n === latest.current && setSections([])))
+      void engine('search.memory', { query: q })
+        .then((res) => {
+          if (n === latest.current) setMemory(res.memory.slice(0, 6))
+        })
+        .catch(noteFailure('search', 'Could not search semantic memory', () => n === latest.current && setMemory([])))
     }, 150)
     return () => clearTimeout(timer)
   }, [query])
-  return sections
+  return { sections, memory }
 }
 
 function useActions(open: boolean): Action[] {
@@ -131,16 +140,18 @@ const itemClass = 'flex cursor-pointer items-center gap-2 border-l-2 border-l-tr
 
 function useSearch(open: boolean) {
   const [query, setQuery] = useState('')
-  const sections = useResults(query)
+  const { sections, memory } = useResults(query)
   const actions = useActions(open)
   const shown = useMemo(() => matching(actions, query), [actions, query])
-  return { query, setQuery, sections, shown, searching: query.trim().length > 0 }
+  return { query, setQuery, sections, memory, shown, searching: query.trim().length > 0 }
 }
 
 type SearchState = ReturnType<typeof useSearch>
 
 function SearchList({ search, onDone, className }: { search: SearchState; onDone: (run: () => void) => void; className: string }) {
-  const { query, sections, shown, searching } = search
+  const { query, sections, memory, shown, searching } = search
+  const agents = useAgents((s) => s.list)
+  const agentName = (id: string) => agents.find((a) => a.id === id)?.name ?? id
   return (
     <Command.List className={className}>
       {GROUPS.map((group) => {
@@ -158,8 +169,39 @@ function SearchList({ search, onDone, className }: { search: SearchState; onDone
           </Command.Group>
         )
       })}
-      {searching && sections === null && <div className="px-2.5 py-2 font-ui text-[11px] text-dim">Searching…</div>}
-      {searching && sections !== null && !sections.length && !shown.length && <div className="px-2.5 py-2 text-[12.5px] text-dim">Nothing matches "{query.trim()}".</div>}
+      {searching && sections === null && !memory.length && <div className="px-2.5 py-2 font-ui text-[11px] text-dim">Searching…</div>}
+      {searching && sections !== null && !sections.length && !memory.length && !shown.length && <div className="px-2.5 py-2 text-[12.5px] text-dim">Nothing matches "{query.trim()}".</div>}
+      {memory.length > 0 && (
+        <Command.Group
+          key="__rag_memory"
+          className={cn('pb-1', groupClass)}
+          heading={
+            <>
+              <Brain className="h-3 w-3" />
+              Memory (RAG)
+              <span className="font-normal text-faint">{memory.length}</span>
+            </>
+          }
+        >
+          {memory.map((hit, idx) => (
+            <Command.Item
+              key={`mem:${hit.agentId}:${hit.ref}:${idx}`}
+              value={`mem:${hit.agentId}:${hit.ref}:${idx}`}
+              onSelect={() => onDone(() => showInData({ kind: 'memory', id: hit.agentId }))}
+              className={cn(itemClass, 'flex-col items-stretch gap-0.5')}
+            >
+              <div className="flex items-center gap-2">
+                <span className="truncate text-[12.5px] font-medium text-ink/95">{agentName(hit.agentId)}</span>
+                <span className="border border-line/50 px-1 py-px font-label text-[9px] caps-8 text-dim">{hit.source}</span>
+                {typeof hit.similarity === 'number' && hit.similarity > 0 && (
+                  <span className="ml-auto font-data text-[10px] text-accent">{Math.round(hit.similarity * 100)}%</span>
+                )}
+              </div>
+              <span className="truncate text-[11.5px] text-dim">{hit.snippet}</span>
+            </Command.Item>
+          ))}
+        </Command.Group>
+      )}
       {(sections ?? []).map((section) => (
         <Command.Group
           key={section.kind}
@@ -188,9 +230,16 @@ function DesktopSearch() {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const input = useRef<HTMLInputElement>(null)
-  const search = useSearch(open)
+  const viewTarget = useActiveViewSearch()
+  const scope = useViewSearchStore((s) => s.scope)
+  const setScope = useViewSearchStore((s) => s.setScope)
+  const toggleScope = useViewSearchStore((s) => s.toggleScope)
+  const inContext = Boolean(viewTarget && scope === 'context')
+  const search = useSearch(open && !inContext)
   const { query, setQuery } = search
   const searchShortcut = useKeybindLabel('app.search')
+
+  const displayQuery = inContext ? viewTarget!.query : query
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
@@ -228,50 +277,176 @@ function DesktopSearch() {
     run()
   }
 
-  const wide = open || query.length > 0
+  const handleChange = (v: string) => {
+    if (inContext && viewTarget) {
+      if (v.startsWith('/')) {
+        setScope('global')
+        setQuery(v)
+        setOpen(true)
+        return
+      }
+      viewTarget.setQuery(v)
+      setOpen(true)
+      return
+    }
+    setQuery(v)
+    setOpen(true)
+  }
+
+  const clearActive = () => {
+    if (inContext && viewTarget) viewTarget.setQuery('')
+    else setQuery('')
+  }
+
+  const wide = open || displayQuery.length > 0
 
   return (
     <Command ref={box} shouldFilter={false} loop vimBindings={false} label="Search and commands" className="relative flex min-w-0 shrink items-center px-2">
       <div className={open ? 'contents' : undefined}>
         <div
-          title={`Search everything or run an action (${searchShortcut})`}
+          title={
+            inContext && viewTarget
+              ? `Filtering ${viewTarget.label} (${searchShortcut}) · Press Tab for Global search`
+              : `Search everything or run an action (${searchShortcut})${viewTarget ? ` · Press Tab to filter ${viewTarget.label}` : ''}`
+          }
           onClick={() => input.current?.focus()}
           className={cn(
-            'flex h-7 max-w-full cursor-text items-center gap-2 border px-2 transition-[width,border-color,background-color] duration-200',
-            wide ? 'w-60 min-w-28' : 'w-24',
+            'flex h-7 max-w-full cursor-text items-center gap-1.5 border px-2 transition-[width,border-color,background-color] duration-200',
+            wide ? (viewTarget ? 'w-80 min-w-36' : 'w-64 min-w-28') : viewTarget ? 'w-44' : 'w-24',
             open ? 'border-accent/50 bg-accent/[0.04]' : 'border-line/40 hover:border-line'
           )}
         >
-          <SearchIcon className={cn('h-3.5 w-3.5 shrink-0', open ? 'text-accent' : 'text-dim')} />
+          {inContext ? (
+            <Filter className={cn('h-3.5 w-3.5 shrink-0', open || displayQuery ? 'text-accent' : 'text-dim')} />
+          ) : (
+            <SearchIcon className={cn('h-3.5 w-3.5 shrink-0', open ? 'text-accent' : 'text-dim')} />
+          )}
+          {viewTarget && (
+            <button
+              type="button"
+              tabIndex={-1}
+              title={inContext ? `Filtering ${viewTarget.label} — click or press Tab for Global search` : `Global search — click or press Tab to filter ${viewTarget.label}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                toggleScope()
+                input.current?.focus()
+                setOpen(true)
+              }}
+              className={cn(
+                'inline-flex shrink-0 items-center gap-1 border px-1.5 py-0.5 font-label text-[9px] font-bold caps-6 transition-colors cursor-pointer',
+                inContext
+                  ? 'border-accent/45 bg-accent/12 text-accent hover:border-accent'
+                  : 'border-line/55 tone-well-40 text-dim hover:border-line hover:text-ink'
+              )}
+            >
+              {inContext ? viewTarget.label : 'Global'}
+            </button>
+          )}
           <Command.Input
             ref={input}
-            value={query}
-            onValueChange={(v) => {
-              setQuery(v)
-              setOpen(true)
-            }}
+            value={displayQuery}
+            onValueChange={handleChange}
             onFocus={() => setOpen(true)}
             onKeyDown={(e) => {
+              if (e.key === 'Tab' && viewTarget) {
+                e.preventDefault()
+                e.stopPropagation()
+                toggleScope()
+                setOpen(true)
+                return
+              }
               if (e.key !== 'Escape') return
               e.preventDefault()
-              if (query) setQuery('')
+              if (displayQuery) clearActive()
               else {
                 setOpen(false)
                 input.current?.blur()
               }
             }}
-            placeholder={wide ? 'Search or type a command' : 'Search'}
+            placeholder={
+              inContext && viewTarget
+                ? wide
+                  ? (viewTarget.placeholder ?? `Filter ${viewTarget.label.toLowerCase()}…`)
+                  : 'Filter'
+                : wide
+                  ? 'Search or /command'
+                  : 'Search'
+            }
             spellCheck={false}
             className="min-w-0 flex-1 bg-transparent font-body text-[12.5px] text-ink outline-none placeholder:text-faint"
           />
-          {wide && !open && <span className="shrink-0 font-mono text-[9.5px] tracking-widest text-faint">CTRL K</span>}
+          {inContext && viewTarget && displayQuery && viewTarget.count !== undefined && (
+            <span className="shrink-0 font-data text-[10px] text-faint">
+              {viewTarget.total !== undefined ? `${viewTarget.count}/${viewTarget.total}` : viewTarget.count}
+            </span>
+          )}
+          {displayQuery && (
+            <button
+              type="button"
+              tabIndex={-1}
+              title="Clear"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation()
+                clearActive()
+              }}
+              className="shrink-0 text-faint hover:text-ink cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+            </button>
+          )}
+          {wide && !open && !displayQuery && <span className="shrink-0 font-mono text-[9.5px] tracking-widest text-faint">CTRL K</span>}
         </div>
-        {open && (
-          <SearchList
-            search={search}
-            onDone={done}
-            className="absolute bottom-full left-2 z-50 mb-2 max-h-[60vh] w-[34rem] overflow-y-auto border border-line tone-bg-95 p-1 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]"
-          />
+        {open && inContext && viewTarget && (
+          <div className="absolute bottom-full left-2 z-50 mb-2 flex w-[24rem] items-center justify-between gap-2 border border-line tone-bg-95 px-2.5 py-1.5 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]">
+            <span className="flex items-center gap-1.5 text-[11.5px] text-dim">
+              <Filter className="h-3 w-3 text-accent" />
+              <span>
+                Filtering <strong className="text-ink">{viewTarget.label}</strong>
+                {viewTarget.count !== undefined && viewTarget.total !== undefined ? ` (${viewTarget.count} of ${viewTarget.total})` : ''}
+              </span>
+            </span>
+            <button
+              type="button"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setScope('global')
+                if (viewTarget.query && !query) setQuery(viewTarget.query)
+                input.current?.focus()
+              }}
+              className="inline-flex shrink-0 items-center gap-1 border border-line/60 px-1.5 py-0.5 font-label text-[9.5px] caps-6 text-dim hover:border-accent hover:text-accent cursor-pointer"
+            >
+              <Globe className="h-2.5 w-2.5" />
+              Global (Tab)
+            </button>
+          </div>
+        )}
+        {open && !inContext && (
+          <div className="absolute bottom-full left-2 z-50 mb-2 flex max-h-[60vh] w-[34rem] flex-col overflow-hidden border border-line tone-bg-95 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]">
+            {viewTarget && (
+              <div className="flex shrink-0 items-center justify-between border-b border-line/45 px-2.5 py-1 text-[11px]">
+                <span className="flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-12 text-accent-soft">
+                  <Globe className="h-3 w-3" />
+                  Global search &amp; commands
+                </span>
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setScope('context')
+                    if (query && !viewTarget.query && !query.startsWith('/')) viewTarget.setQuery(query)
+                    input.current?.focus()
+                  }}
+                  className="inline-flex items-center gap-1 border border-line/60 px-1.5 py-0.5 font-label text-[9.5px] caps-6 text-dim hover:border-accent hover:text-accent cursor-pointer"
+                >
+                  <Filter className="h-2.5 w-2.5" />
+                  Filter {viewTarget.label} (Tab)
+                </button>
+              </div>
+            )}
+            <SearchList search={search} onDone={done} className="min-h-0 flex-1 overflow-y-auto p-1" />
+          </div>
         )}
       </div>
     </Command>
@@ -280,9 +455,15 @@ function DesktopSearch() {
 
 function SheetSearch() {
   const sheet = useSheet('search')
-  const search = useSearch(sheet.open)
+  const viewTarget = useActiveViewSearch()
+  const scope = useViewSearchStore((s) => s.scope)
+  const setScope = useViewSearchStore((s) => s.setScope)
+  const inContext = Boolean(viewTarget && scope === 'context')
+  const search = useSearch(sheet.open && !inContext)
   const { query, setQuery } = search
   const input = useRef<HTMLInputElement>(null)
+
+  const displayQuery = inContext ? viewTarget!.query : query
 
   useEffect(() => {
     if (sheet.open) input.current?.focus()
@@ -301,23 +482,61 @@ function SheetSearch() {
       </NavButton>
       <Sheet open={sheet.open} onClose={sheet.close} title="Search" bodyClassName="flex flex-col overflow-hidden">
         <Command shouldFilter={false} loop vimBindings={false} label="Search and commands" className="flex min-h-0 flex-1 flex-col">
+          {viewTarget && (
+            <div className="flex shrink-0 items-center gap-1.5 border-b border-line/45 px-3 py-2">
+              <button
+                type="button"
+                onClick={() => setScope('context')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 border px-2.5 py-1 font-label text-[10px] font-bold caps-8 cursor-pointer',
+                  inContext ? 'border-accent bg-accent/15 text-accent' : 'border-line/50 text-dim'
+                )}
+              >
+                <Filter className="h-3 w-3" />
+                Filter {viewTarget.label}
+              </button>
+              <button
+                type="button"
+                onClick={() => setScope('global')}
+                className={cn(
+                  'inline-flex items-center gap-1.5 border px-2.5 py-1 font-label text-[10px] font-bold caps-8 cursor-pointer',
+                  !inContext ? 'border-accent bg-accent/15 text-accent' : 'border-line/50 text-dim'
+                )}
+              >
+                <Globe className="h-3 w-3" />
+                Global
+              </button>
+            </div>
+          )}
           <div onClick={() => input.current?.focus()} className="flex h-12 shrink-0 cursor-text items-center gap-2.5 border-b border-line/50 px-3">
             <SearchIcon className="h-4 w-4 shrink-0 text-accent" />
             <Command.Input
               ref={input}
-              value={query}
-              onValueChange={setQuery}
-              placeholder="Search or type a command"
+              value={displayQuery}
+              onValueChange={(v) => (inContext && viewTarget ? viewTarget.setQuery(v) : setQuery(v))}
+              placeholder={inContext && viewTarget ? (viewTarget.placeholder ?? `Filter ${viewTarget.label.toLowerCase()}…`) : 'Search or type a command'}
               spellCheck={false}
               className="min-w-0 flex-1 bg-transparent font-body text-[15px] text-ink outline-none placeholder:text-faint"
             />
-            {query && (
-              <button type="button" aria-label="Clear" onClick={() => setQuery('')} className="flex h-10 w-10 shrink-0 items-center justify-center text-dim hover:text-ink">
+            {displayQuery && (
+              <button
+                type="button"
+                aria-label="Clear"
+                onClick={() => (inContext && viewTarget ? viewTarget.setQuery('') : setQuery(''))}
+                className="flex h-10 w-10 shrink-0 items-center justify-center text-dim hover:text-ink"
+              >
                 <X className="h-4 w-4" />
               </button>
             )}
           </div>
-          <SearchList search={search} onDone={done} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1" />
+          {inContext && viewTarget ? (
+            <div className="p-3 text-[12.5px] text-dim">
+              Filtering <strong className="text-ink">{viewTarget.label}</strong>
+              {viewTarget.count !== undefined && viewTarget.total !== undefined ? ` — showing ${viewTarget.count} of ${viewTarget.total}.` : '.'} Close this sheet to browse the filtered view.
+            </div>
+          ) : (
+            <SearchList search={search} onDone={done} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1" />
+          )}
         </Command>
       </Sheet>
     </>

@@ -26,6 +26,8 @@ registerAttribution({
 
 export const LLAMA_SERVER = 'llama-server'
 export const LLAMA_SERVER_PROGRAM = 'llama-server.exe'
+/** Shipped in the same release zip and unpacked beside llama-server by `unpackServer`. */
+export const LLAMA_BENCH_PROGRAM = 'llama-bench.exe'
 
 export interface ServerLimits {
   stallSeconds: number

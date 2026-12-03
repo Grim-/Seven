@@ -32,6 +32,7 @@ function emptyInfo(kind: ModelKind, name: string | null, architecture: string | 
     experts: null,
     mtpLayers: null,
     slidingWindow: null,
+    recurrent: null,
     quant: null,
     split: null,
     sizeBytes
@@ -92,6 +93,51 @@ function kindFromName(name: string): { kind: ModelKind; architecture: string | n
   if (lower.includes('wan')) return { kind: 'image', architecture: 'wan' }
   if (lower.includes('chroma')) return { kind: 'image', architecture: 'chroma' }
   return { kind: 'image', architecture: 'stable-diffusion' }
+}
+
+function extractLoraTriggers(meta: Record<string, unknown>): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  const add = (raw: string) => {
+    const clean = raw.replace(/\s+/g, ' ').trim()
+    if (!clean || clean.length > 80) return
+    const key = clean.toLowerCase()
+    if (seen.has(key)) return
+    seen.add(key)
+    out.push(clean)
+  }
+
+  for (const field of ['modelspec.trigger_phrase', 'trigger_phrase', 'trigger_words', 'ss_trigger_word']) {
+    const val = meta[field]
+    if (typeof val === 'string' && val.trim()) {
+      for (const part of val.split(/[,;\n]+/)) add(part)
+    } else if (Array.isArray(val)) {
+      for (const item of val) if (typeof item === 'string') add(item)
+    }
+  }
+
+  if (out.length < 8 && typeof meta.ss_tag_frequency === 'string' && meta.ss_tag_frequency.trim().startsWith('{')) {
+    try {
+      const parsed = JSON.parse(meta.ss_tag_frequency) as Record<string, unknown>
+      const counts = new Map<string, number>()
+      for (const bucket of Object.values(parsed)) {
+        if (!bucket || typeof bucket !== 'object' || Array.isArray(bucket)) continue
+        for (const [tag, count] of Object.entries(bucket as Record<string, unknown>)) {
+          const n = typeof count === 'number' && Number.isFinite(count) ? count : 0
+          if (n <= 0) continue
+          const clean = tag.replace(/\s+/g, ' ').trim()
+          if (!clean) continue
+          counts.set(clean, (counts.get(clean) ?? 0) + n)
+        }
+      }
+      const ranked = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10)
+      for (const [tag] of ranked) add(tag)
+    } catch (err) {
+      noteFailure(err, 'models', 'Could not parse LoRA ss_tag_frequency metadata')
+    }
+  }
+
+  return out.slice(0, 12)
 }
 
 function classifySafetensors(header: Record<string, unknown>, baseName: string, relHint: string, sizeBytes: number | null): ModelInfo {
@@ -193,7 +239,8 @@ function classifySafetensors(header: Record<string, unknown>, baseName: string, 
   return {
     ...emptyInfo(kind, name, architecture, sizeBytes),
     author,
-    license
+    license,
+    ...(kind === 'lora' ? { triggers: extractLoraTriggers(meta) } : {})
   }
 }
 

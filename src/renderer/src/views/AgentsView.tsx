@@ -1,4 +1,4 @@
-import { CORE_MODULES, currentToolName } from '@shared/toolnames'
+import { CORE_MODULES } from '@shared/toolnames'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FolderOpen, MessageSquarePlus, Plus, Shapes, Trash2, X } from 'lucide-react'
 import { KindAccess } from '../components/agents/KindAccess'
@@ -34,6 +34,7 @@ import { noteFailure } from '../store/problems'
 import { readStored, writeStored } from '../lib/stored'
 import { OwnerDeck } from '../components/cards/OwnerDeck'
 import { RelationshipsTable, type InheritedRelationships } from '../components/relationships/RelationshipsTable'
+import { ToolCategoryToggles } from '../components/tools/ToolCategoryToggles'
 
 const BLANK: AgentDraft = { name: 'New agent', description: '', modelId: null, systemPrompt: '', sampling: {}, workspace: null, modules: [...CORE_MODULES, 'ui'], permissionMode: 'ask' }
 
@@ -529,7 +530,7 @@ function AgentEditor({ draft, onChange, onSaved }: { draft: AgentDraft; onChange
             const what = ids.map((id) => (id === 'mind' ? 'memory and reasoning' : 'pages and the Library'))
             return ids.length ? <div className="border border-line/50 border-l-2 border-l-accent bg-accent/5 px-3 py-2 text-[12px] text-dim">Core is off for this agent: {names.join(' and ')}. It can't use {what.join(' or ')}, which is most of what Seven is for.</div> : null
           })()}
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(26rem,1fr))] gap-2">
+          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,26rem),1fr))] gap-2">
           {[...modules.filter((m) => !m.always && CORE_MODULES.includes(m.id)).sort((a, b) => CORE_MODULES.indexOf(a.id) - CORE_MODULES.indexOf(b.id)), ...modules.filter((m) => !m.always && !CORE_MODULES.includes(m.id))].map((group) => {
             const on = draft.modules.includes(group.id)
             const blocked = group.needsWorkspace && !draft.workspace
@@ -539,7 +540,7 @@ function AgentEditor({ draft, onChange, onSaved }: { draft: AgentDraft; onChange
                   checked={on}
                   onChange={(v) => change({ ...draft, modules: v ? [...draft.modules, group.id] : draft.modules.filter((g) => g !== group.id) })}
                 />
-                <div className="flex-1">
+                <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2 text-[13px] text-ink">
                     {group.name}
                     {CORE_MODULES.includes(group.id) && <span className="border border-accent/60 bg-accent/10 px-1 font-label text-[9.5px] caps text-accent">core</span>}
@@ -553,21 +554,11 @@ function AgentEditor({ draft, onChange, onSaved }: { draft: AgentDraft; onChange
                     {on && blocked && <span className="text-accent"> Needs a workspace to take effect.</span>}
                   </div>
                   {on && group.tools.length > 1 && (
-                    <div className="mt-1.5 flex flex-wrap gap-1">
-                      {group.tools.map((t) => {
-                        const off = (draft.offTools ?? []).some((n) => currentToolName(n) === t.name)
-                        return (
-                          <button
-                            key={t.name}
-                            title={`${t.description}\n\n${off ? 'Off for this agent. Click to turn on.' : 'Click to turn off for this agent.'}`}
-                            onClick={() => change({ ...draft, offTools: off ? (draft.offTools ?? []).filter((n) => currentToolName(n) !== t.name) : [...(draft.offTools ?? []), t.name] })}
-                            className={cn('border px-1.5 py-0.5 font-ui text-[10.5px]', off ? 'border-line/40 text-faint line-through' : 'border-secondary/40 text-secondary hover:border-secondary')}
-                          >
-                            {t.name}
-                          </button>
-                        )
-                      })}
-                    </div>
+                    <ToolCategoryToggles
+                      tools={group.tools}
+                      offTools={draft.offTools ?? []}
+                      onChangeOffTools={(offTools) => change({ ...draft, offTools })}
+                    />
                   )}
                 </div>
               </div>

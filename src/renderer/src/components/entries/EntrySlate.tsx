@@ -1,7 +1,7 @@
 import { useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type Ref } from 'react'
 import { createPortal } from 'react-dom'
 import { motion } from 'motion/react'
-import { AppWindow, ChevronDown, ChevronRight, ExternalLink, Layers, Maximize2, Minimize2, PanelRight, Sparkles, X } from 'lucide-react'
+import { ChevronDown, ChevronLeft, ChevronRight, Layers, Maximize2, Minimize2, MoreHorizontal, Sparkles, Ungroup, X } from 'lucide-react'
 import { showName } from '@shared/ids'
 import { on } from '../../lib/ipc'
 import { presentOf, setDefaultEntrySlate, type EntrySlateProps } from '../../registries/kinds'
@@ -11,8 +11,8 @@ import { Facts, InsideSlateContext } from './EntryCard'
 import { Markdown } from '../chat/Markdown'
 import { showInData } from '../../lib/library'
 import { showInPanel, slateSurfaceMenuItems } from '../data/showInPanel'
-import { openMenu } from '../ui'
-import { pinToChatTable } from '../chat/tabletopStore'
+import { openMenu, Popover } from '../ui'
+import { pinToChatTable, type SlateChromeMode } from '../chat/tabletopStore'
 import { useEscapeLayer } from '../../lib/escape'
 import { isTypingTarget, matchesKeybind, useKeybindLabel } from '../../store/keybinds'
 import { cn } from '../../lib/cn'
@@ -146,6 +146,12 @@ const RESIZE_HANDLES: {
   }
 ]
 
+export interface SlateStackTab {
+  id: string
+  title: string
+  active: boolean
+}
+
 export function SlateContainer({
   title,
   tag,
@@ -154,6 +160,11 @@ export function SlateContainer({
   entryKey,
   expanded = true,
   maximized: controlledMaximized,
+  chrome = 'slate',
+  flush = false,
+  stackHighlight = false,
+  stackTabs,
+  onSelectStackTab,
   width,
   height,
   fillCell = false,
@@ -173,6 +184,7 @@ export function SlateContainer({
   onShowInPanel,
   onOpenData,
   onOpenIn,
+  onMenuClick,
   onRemove,
   actions,
   children,
@@ -185,6 +197,11 @@ export function SlateContainer({
   entryKey?: string
   expanded?: boolean
   maximized?: boolean
+  chrome?: SlateChromeMode
+  flush?: boolean
+  stackHighlight?: boolean
+  stackTabs?: SlateStackTab[]
+  onSelectStackTab?: (id: string, shiftKey: boolean) => void
   width?: number
   height?: number
   fillCell?: boolean
@@ -204,6 +221,7 @@ export function SlateContainer({
   onShowInPanel?: () => void
   onOpenData?: () => void
   onOpenIn?: (e: React.MouseEvent) => void
+  onMenuClick?: (e: React.MouseEvent) => void
   onRemove?: () => void
   actions?: ReactNode
   children?: ReactNode
@@ -318,6 +336,7 @@ export function SlateContainer({
   })
 
   const showBody = expanded || maximized || fillCell
+  const isCollapsed = !showBody
   const hasFixedHeight = maximized || fillCell || (expanded && typeof height === 'number')
 
   const sizeStyle =
@@ -329,6 +348,45 @@ export function SlateContainer({
             ...(typeof height === 'number' ? { height } : {})
           }
         : { width: 288 }
+
+  const isGhost = chrome === 'ghost' && !maximized && !fillCell && showBody
+  const hasStack = Boolean(stackTabs && stackTabs.length > 1)
+  // Only single, unstacked full-bleed media slates in frameless mode overlay their hover header;
+  // all stacked slates and normal content slates keep the header in flow so content is never stuck behind the top bar.
+  const isOverlayHeader = isGhost && flush && !hasStack
+  const activeTabIdx = hasStack && stackTabs ? Math.max(0, stackTabs.findIndex((t) => t.active)) : 0
+  const activeTab = hasStack && stackTabs ? stackTabs[activeTabIdx] : null
+  const stepStack = (dir: -1 | 1) => {
+    if (!hasStack || !stackTabs || !onSelectStackTab) return
+    const next = stackTabs[(activeTabIdx + dir + stackTabs.length) % stackTabs.length]
+    if (next) onSelectStackTab(next.id, false)
+  }
+
+  const handleMoreMenu = (e: React.MouseEvent) => {
+    e.stopPropagation()
+    if (onMenuClick) {
+      onMenuClick(e)
+      return
+    }
+    if (onOpenIn) {
+      onOpenIn(e)
+      return
+    }
+    const items = [
+      ...(onPin ? [{ label: 'Put on tabletop', icon: <Layers />, onSelect: onPin }] : []),
+      ...(onShowInPanel ? [{ label: 'Show in chat panel', onSelect: onShowInPanel }] : []),
+      ...(onOpenData ? [{ label: 'Open in Data', onSelect: onOpenData }] : [])
+    ]
+    if (!items.length) return
+    const r = e.currentTarget.getBoundingClientRect()
+    openMenu(
+      { preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 },
+      typeof title === 'string' ? title : tag,
+      items
+    )
+  }
+
+  const hasMoreMenu = Boolean(onMenuClick || onOpenIn || onPin || onShowInPanel || onOpenData)
 
   const slateBody = (
     <motion.div
@@ -364,21 +422,96 @@ export function SlateContainer({
         className
       )}
     >
+      {/* Peeking physical card edges behind a stacked slate — click to leaf forward */}
+      {hasStack && stackTabs && !maximized && !fillCell && (
+        <>
+          {stackTabs.length > 2 && (
+            <button
+              type="button"
+              tabIndex={-1}
+              title={`Stacked slates (${stackTabs.length}) · Click to leaf through`}
+              onClick={(e) => {
+                e.stopPropagation()
+                stepStack(1)
+              }}
+              className={cn(
+                'pointer-events-auto absolute -top-[9px] inset-x-5 z-0 h-[4px] border-x border-t border-line/45 tone-panel-60 transition-[border-color,opacity] duration-200 hover:border-accent/70 cursor-pointer',
+                isCollapsed && !interacting && !justUpdated && !stackHighlight && 'opacity-50 group-hover/slate:opacity-100'
+              )}
+            />
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            title={`Stacked slates (${stackTabs.length}) · Click to leaf through · Shift+Click header to pop out`}
+            onClick={(e) => {
+              e.stopPropagation()
+              stepStack(1)
+            }}
+            className={cn(
+              'pointer-events-auto absolute -top-[5px] inset-x-2.5 z-0 h-[5px] border-x border-t border-line/70 border-l-accent/60 tone-panel-85 transition-[border-color,opacity] duration-200 hover:border-accent cursor-pointer',
+              isCollapsed && !interacting && !justUpdated && !stackHighlight && 'opacity-50 group-hover/slate:opacity-100'
+            )}
+          />
+        </>
+      )}
+
       <div
         className={cn(
-          'notch-sm relative flex min-h-0 flex-1 flex-col border border-l-2 border-l-accent tone-surface-78 backdrop-blur-[calc(var(--panel-blur)*1.5)]',
-          !interacting && 'transition-[border-color,box-shadow]',
-          justUpdated
-            ? 'border-accent shadow-[0_0_28px_color-mix(in_srgb,var(--color-accent)_calc(35%*var(--glow)),transparent)]'
-            : 'border-line shadow-[0_14px_38px_color-mix(in_srgb,var(--color-shade)_85%,transparent)] hover:border-line/90'
+          'relative z-10 flex min-h-0 flex-1 flex-col',
+          !interacting && 'transition-[border-color,box-shadow,background-color,opacity] duration-200',
+          isGhost
+            ? cn(
+                'border border-transparent bg-transparent hover:border-line/40',
+                (interacting || stackHighlight) && 'border-accent/80 tone-surface-40'
+              )
+            : isCollapsed
+              ? cn(
+                  'notch-sm border border-l-2 backdrop-blur-[calc(var(--panel-blur)*1.2)]',
+                  justUpdated
+                    ? 'border-accent border-l-accent tone-surface-78 opacity-100 shadow-[0_0_24px_color-mix(in_srgb,var(--color-accent)_calc(35%*var(--glow)),transparent)]'
+                    : interacting || stackHighlight
+                      ? 'border-line border-l-accent tone-surface-78 opacity-100 shadow-[0_12px_32px_color-mix(in_srgb,var(--color-shade)_80%,transparent)]'
+                      : 'border-line/45 border-l-accent/50 tone-surface-45 opacity-55 shadow-none group-hover/slate:border-line group-hover/slate:border-l-accent group-hover/slate:tone-surface-78 group-hover/slate:opacity-100 group-hover/slate:shadow-[0_10px_28px_color-mix(in_srgb,var(--color-shade)_75%,transparent)] focus-within:border-line focus-within:border-l-accent focus-within:tone-surface-78 focus-within:opacity-100'
+                )
+              : cn(
+                  'notch-sm border border-l-2 border-l-accent tone-surface-78 backdrop-blur-[calc(var(--panel-blur)*1.5)]',
+                  justUpdated
+                    ? 'border-accent shadow-[0_0_28px_color-mix(in_srgb,var(--color-accent)_calc(35%*var(--glow)),transparent)]'
+                    : 'border-line shadow-[0_14px_38px_color-mix(in_srgb,var(--color-shade)_85%,transparent)] hover:border-line/90'
+                ),
+          stackHighlight &&
+            'border-accent ring-1 ring-accent/70 shadow-[0_0_28px_color-mix(in_srgb,var(--color-accent)_calc(42%*var(--glow)),transparent)]'
         )}
       >
-        {/* Header: single smooth compact line; click anywhere on header to expand/collapse (or restore when maximized), drag to move */}
+        {/* Header: clean single title + compact leaf-through stack pager + hover reveal in ghost mode */}
         <div
-          onPointerDown={!maximized ? onHeaderPointerDown : undefined}
+          onPointerDown={
+            !maximized
+              ? (e) => {
+                  if (hasStack && e.shiftKey && activeTab && !(e.target as HTMLElement).closest('button, [role="button"]')) {
+                    e.stopPropagation()
+                    e.preventDefault()
+                    onSelectStackTab?.(activeTab.id, true)
+                    return
+                  }
+                  onHeaderPointerDown?.(e)
+                }
+              : undefined
+          }
           onPointerMove={!maximized ? onHeaderPointerMove : undefined}
           onPointerUp={!maximized ? onHeaderPointerUp : undefined}
           onPointerCancel={!maximized ? onHeaderPointerCancel : undefined}
+          onWheel={
+            hasStack && !maximized
+              ? (e) => {
+                  if (Math.abs(e.deltaY) < 4) return
+                  e.preventDefault()
+                  e.stopPropagation()
+                  stepStack(e.deltaY > 0 ? 1 : -1)
+                }
+              : undefined
+          }
           onClick={
             maximized
               ? toggleMaximize
@@ -386,116 +519,193 @@ export function SlateContainer({
                 ? onToggleExpand
                 : undefined
           }
+          title={hasStack ? 'Drag to move stack · Scroll header to leaf through · Shift+Click to pop out' : undefined}
           className={cn(
             '@container slate-drag-handle flex h-7 shrink-0 items-center gap-1.5 overflow-hidden px-2 whitespace-nowrap select-none @[160px]:px-2.5',
-            showBody && 'border-b border-line/40',
+            isOverlayHeader
+              ? cn(
+                  'absolute inset-x-0 top-0 z-30 border-b border-line/40 tone-panel-85 backdrop-blur-[var(--panel-blur)] transition-opacity duration-150',
+                  interacting || stackHighlight
+                    ? 'opacity-100'
+                    : 'opacity-0 pointer-events-none group-hover/slate:opacity-100 group-hover/slate:pointer-events-auto'
+                )
+              : isGhost
+                ? cn(
+                    'border-b transition-opacity duration-150',
+                    interacting || stackHighlight || hasStack
+                      ? 'border-line/40 tone-panel-80 opacity-100'
+                      : 'border-transparent opacity-0 group-hover/slate:border-line/40 group-hover/slate:tone-panel-80 group-hover/slate:opacity-100'
+                  )
+                : cn(showBody && 'border-b border-line/40'),
             (onToggleExpand || onHeaderPointerDown || fillCell || maximized) && 'cursor-pointer hover:bg-ink/[0.03]'
           )}
         >
-        {onToggleExpand && !maximized && !fillCell && (
-          <span className="hidden shrink-0 text-dim @[130px]:inline-flex">
-            {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-          </span>
-        )}
-        {thumb && !showBody && <div className="h-4 w-4 shrink-0 overflow-hidden border border-line/60">{thumb}</div>}
-        <span
-          title={typeof subtitle === 'string' ? subtitle : undefined}
-          className="min-w-0 flex-1 truncate text-[11.5px] font-semibold caps-6 text-ink"
-        >
-          {title}
-        </span>
-        {justUpdated && (
-          <span className="hidden shrink-0 items-center gap-1 border border-accent bg-accent/20 px-1.5 py-px font-label text-[8.5px] font-bold caps-14 leading-none text-accent animate-pulse @[180px]:flex">
-            <Sparkles className="h-2.5 w-2.5" />
-            UPDATED
-          </span>
-        )}
-        <span className="hidden shrink-0 border border-secondary/35 px-1 py-px font-label text-[9px] font-semibold caps-12 leading-none text-secondary @[220px]:inline-flex">
-          {tag}
-        </span>
-        <div
-          className="slate-actions ml-1 flex shrink-0 items-center gap-0.5"
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => e.stopPropagation()}
-        >
+          {onToggleExpand && !maximized && !fillCell && (
+            <span className="hidden shrink-0 text-dim @[130px]:inline-flex">
+              {expanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+            </span>
+          )}
+          {thumb && !showBody && <div className="h-4 w-4 shrink-0 overflow-hidden border border-line/60">{thumb}</div>}
           <span
-            className={cn(
-              'hidden items-center gap-0.5',
-              showBody ? '@[220px]:flex' : 'group-hover/slate:@[220px]:flex'
-            )}
+            title={typeof subtitle === 'string' ? subtitle : undefined}
+            className="min-w-0 flex-1 truncate text-[11.5px] font-semibold caps-6 text-ink"
           >
-            {actions}
-            {onPin && (
-              <button
-                type="button"
-                onClick={onPin}
-                title="Put on board"
-                className="p-0.5 text-dim transition-colors hover:text-accent cursor-pointer"
-              >
-                <Layers className="h-3 w-3" />
-              </button>
-            )}
-            {onShowInPanel && (
-              <button
-                type="button"
-                onClick={onShowInPanel}
-                title="Show in chat panel"
-                className="p-0.5 text-dim transition-colors hover:text-ink cursor-pointer"
-              >
-                <PanelRight className="h-3 w-3" />
-              </button>
-            )}
-            {onOpenData && (
-              <button
-                type="button"
-                onClick={onOpenData}
-                title="Open in Data"
-                className="p-0.5 text-dim transition-colors hover:text-ink cursor-pointer"
-              >
-                <ExternalLink className="h-3 w-3" />
-              </button>
-            )}
-            {onOpenIn && (
-              <button
-                type="button"
-                onClick={onOpenIn}
-                title="Open in another view…"
-                className="p-0.5 text-dim transition-colors hover:text-accent cursor-pointer"
-              >
-                <AppWindow className="h-3 w-3" />
-              </button>
-            )}
+            {title}
           </span>
-          <button
-            type="button"
-            onClick={toggleMaximize}
-            title={maximized ? `Restore slate (${focusKey} / Esc)` : `Maximize slate (${focusKey})`}
-            className={cn(
-              'p-0.5 transition-colors cursor-pointer',
-              maximized ? 'text-accent hover:text-ink' : 'text-dim hover:text-ink'
-            )}
+          {stackHighlight && (
+            <span className="shrink-0 border border-accent bg-accent/25 px-1.5 py-px font-label text-[8.5px] font-bold caps-14 leading-none text-accent">
+              DROP TO STACK
+            </span>
+          )}
+          {justUpdated && !stackHighlight && (
+            <span className="hidden shrink-0 items-center gap-1 border border-accent bg-accent/20 px-1.5 py-px font-label text-[8.5px] font-bold caps-14 leading-none text-accent animate-pulse @[180px]:flex">
+              <Sparkles className="h-2.5 w-2.5" />
+              UPDATED
+            </span>
+          )}
+          {!hasStack && !stackHighlight && (
+            <span className="hidden shrink-0 border border-secondary/35 px-1 py-px font-label text-[9px] font-semibold caps-12 leading-none text-secondary @[260px]:inline-flex">
+              {tag}
+            </span>
+          )}
+          {hasStack && stackTabs && !stackHighlight && (
+            <div
+              className="slate-actions flex shrink-0 items-center border border-accent/45 bg-accent/10"
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <button
+                type="button"
+                title="Previous slate in stack (or scroll header)"
+                onClick={() => stepStack(-1)}
+                className="flex h-[18px] w-4 items-center justify-center text-accent/80 hover:bg-accent/20 hover:text-ink cursor-pointer"
+              >
+                <ChevronLeft className="h-3 w-3" />
+              </button>
+              <Popover
+                align="end"
+                side="bottom"
+                className="w-64 p-1.5"
+                triggerClassName="flex h-[18px] items-center gap-1 border-x border-accent/30 px-1.5 font-data text-[10px] font-semibold text-accent hover:bg-accent/20 hover:text-ink cursor-pointer"
+                trigger={
+                  <>
+                    <Layers className="h-2.5 w-2.5" />
+                    <span>
+                      {activeTabIdx + 1}/{stackTabs.length}
+                    </span>
+                  </>
+                }
+              >
+                {(close) => (
+                  <div className="flex flex-col gap-0.5">
+                    <div className="flex items-center justify-between border-b border-line/40 px-2 py-1 font-label text-[9.5px] font-bold caps-12 text-accent-soft">
+                      <span>Stack ({stackTabs.length})</span>
+                      <span className="font-normal text-faint">Shift+Click to pop out</span>
+                    </div>
+                    {stackTabs.map((tab, i) => (
+                      <div
+                        key={tab.id}
+                        className={cn(
+                          'flex items-center gap-1 px-1 py-0.5 transition-colors',
+                          tab.active ? 'bg-accent/15' : 'hover:bg-ink/5'
+                        )}
+                      >
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            onSelectStackTab?.(tab.id, e.shiftKey)
+                            close()
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2 px-1 py-1 text-left cursor-pointer"
+                        >
+                          <span className="w-4 shrink-0 font-data text-[10px] text-faint">{i + 1}</span>
+                          <span
+                            className={cn(
+                              'min-w-0 flex-1 truncate text-[12px]',
+                              tab.active ? 'font-semibold text-accent' : 'text-ink/90'
+                            )}
+                          >
+                            {tab.title}
+                          </span>
+                        </button>
+                        <button
+                          type="button"
+                          title="Pop out of stack"
+                          onClick={() => {
+                            onSelectStackTab?.(tab.id, true)
+                            close()
+                          }}
+                          className="flex h-6 w-6 shrink-0 items-center justify-center text-faint hover:text-accent cursor-pointer"
+                        >
+                          <Ungroup className="h-3 w-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </Popover>
+              <button
+                type="button"
+                title="Next slate in stack (or scroll header)"
+                onClick={() => stepStack(1)}
+                className="flex h-[18px] w-4 items-center justify-center text-accent/80 hover:bg-accent/20 hover:text-ink cursor-pointer"
+              >
+                <ChevronRight className="h-3 w-3" />
+              </button>
+            </div>
+          )}
+          <div
+            className="slate-actions ml-1 flex shrink-0 items-center gap-0.5"
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
           >
-            {maximized ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-          </button>
-          {onRemove && (
+            {actions && (
+              <span className="hidden items-center gap-0.5 @[240px]:flex">
+                {actions}
+              </span>
+            )}
+            {hasMoreMenu && (
+              <button
+                type="button"
+                onClick={handleMoreMenu}
+                title="Slate options"
+                className="p-0.5 text-dim transition-colors hover:text-ink cursor-pointer"
+              >
+                <MoreHorizontal className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
-              onClick={onRemove}
-              title="Close / Remove"
-              className="p-0.5 text-dim transition-colors hover:text-alert cursor-pointer"
+              onClick={toggleMaximize}
+              title={maximized ? `Restore slate (${focusKey} / Esc)` : `Maximize slate (${focusKey})`}
+              className={cn(
+                'p-0.5 transition-colors cursor-pointer',
+                maximized ? 'text-accent hover:text-ink' : 'text-dim hover:text-ink'
+              )}
             >
-              <X className="h-3 w-3" />
+              {maximized ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
             </button>
-          )}
+            {onRemove && (
+              <button
+                type="button"
+                onClick={onRemove}
+                title="Close / Remove"
+                className="p-0.5 text-dim transition-colors hover:text-alert cursor-pointer"
+              >
+                <X className="h-3 w-3" />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
 
         {showBody && (
           <InsideSlateContext.Provider value={true}>
             <div
+              key={activeTab?.id ?? 'body'}
               data-slate-body
               className={cn(
-                'flex flex-col gap-2.5 overflow-y-auto px-3.5 py-3',
+                'flex flex-col',
+                flush ? 'relative overflow-hidden p-0' : 'gap-2.5 overflow-y-auto px-3.5 py-3',
                 hasFixedHeight ? 'min-h-0 flex-1' : 'max-h-[420px]',
                 interacting && 'pointer-events-none select-none'
               )}
@@ -517,7 +727,10 @@ export function SlateContainer({
             onPointerMove={onResizePointerMove}
             onPointerUp={onResizePointerUp}
             onPointerCancel={onResizePointerCancel}
-            className={h.box}
+            className={cn(
+              h.box,
+              isGhost && !interacting && 'opacity-0 transition-opacity duration-150 group-hover/slate:opacity-100'
+            )}
           >
             <span className={h.grip} />
           </div>

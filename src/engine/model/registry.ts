@@ -18,6 +18,7 @@ interface ModelsFile {
   models: ModelEntry[]
   configs: Record<string, ModelConfig>
   imageConfigs?: Record<string, Partial<ImageModelConfig>>
+  loraTriggers?: Record<string, string[]>
   defaultImageModel?: string | null
   favourites?: string[]
   lastUsed?: Record<string, number>
@@ -182,6 +183,7 @@ export class ModelRegistry extends EventEmitter {
       experts: null,
       mtpLayers: null,
       slidingWindow: null,
+    recurrent: null,
       quant: m.quant ?? null,
       split: null,
       sizeBytes: m.sizeBytes
@@ -212,7 +214,37 @@ export class ModelRegistry extends EventEmitter {
 
   private modelsOfKind(kind: ModelKind): ImageCompanionRef[] {
     const info = this.data.info ?? {}
-    return this.data.models.filter((m) => !m.remote && this.infoOf(m, info[m.id])?.kind === kind).map((m) => ({ id: m.id, name: m.name, path: m.path }))
+    return this.data.models
+      .filter((m) => !m.remote && this.infoOf(m, info[m.id])?.kind === kind)
+      .map((m) => {
+        const resolved = this.infoOf(m, info[m.id])
+        const triggers = kind === 'lora' ? (this.data.loraTriggers?.[m.id] ?? resolved?.triggers ?? []) : undefined
+        return { id: m.id, name: m.name, path: m.path, ...(triggers !== undefined ? { triggers } : {}) }
+      })
+  }
+
+  setLoraTriggers(id: string, triggers: string[]): string[] {
+    this.get(id)
+    const seen = new Set<string>()
+    const cleaned: string[] = []
+    for (const raw of triggers) {
+      const value = typeof raw === 'string' ? raw.replace(/\s+/g, ' ').trim() : ''
+      if (!value) continue
+      const key = value.toLowerCase()
+      if (seen.has(key)) continue
+      seen.add(key)
+      cleaned.push(value)
+    }
+    this.data.loraTriggers = { ...(this.data.loraTriggers ?? {}), [id]: cleaned }
+    const cached = this.data.info?.[id]
+    if (cached?.info) {
+      this.data.info = {
+        ...this.data.info,
+        [id]: { ...cached, info: { ...cached.info, triggers: cleaned } }
+      }
+    }
+    this.save()
+    return cleaned
   }
 
   projectors(): ImageCompanionRef[] {
@@ -285,7 +317,8 @@ export class ModelRegistry extends EventEmitter {
         for (const m of [...this.data.models]) {
           if (m.remote) continue
           const cached = this.data.info?.[m.id]
-          if (cached && cached.size === m.sizeBytes && cached.v === INFO_VERSION) continue
+          const needsLoraTriggers = cached?.info?.kind === 'lora' && cached.info.triggers === undefined
+          if (cached && cached.size === m.sizeBytes && cached.v === INFO_VERSION && !needsLoraTriggers) continue
           const info = await readInfo(m.path)
           this.data.info = { ...(this.data.info ?? {}), [m.id]: { size: m.sizeBytes, info, v: INFO_VERSION } }
           if (++count % 5 === 0) this.changed()

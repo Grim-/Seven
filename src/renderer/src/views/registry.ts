@@ -20,6 +20,7 @@ import { FilesView } from './FilesView'
 import { ImageView } from './ImageView'
 import { ComposerView } from '../components/composer/ComposerView'
 import { SpeedView } from './SpeedView'
+import { HardwareView } from './HardwareView'
 import { ServerView } from './ServerView'
 
 export interface MainViewMenuItem {
@@ -96,10 +97,12 @@ export const MAIN_VIEWS: MainView[] = [
       { label: 'Download models', icon: icon(Download), onSelect: () => openModelDownloads() },
       { label: 'Helper installers', icon: icon(Download), onSelect: () => openHelperInstaller() },
       { label: 'llama-server', icon: icon(Server), onSelect: () => openServerView('llama-server') },
-      { label: 'sd-server (Image server)', icon: icon(Server), onSelect: () => openServerView('sd-server') },
-      { label: 'Speed ranking', icon: icon(Gauge), view: 'speed' }
+      { label: 'sd-server (Image server)', icon: icon(Server), onSelect: () => openServerView('sd-server') }
     ]
   },
+  { id: 'hardware', label: 'Hardware', icon: icon(Gauge), Component: HardwareView, nav: 'tabs' },
+  // Still registered, so older links and anything calling setView('speed') keep working; the ranking's
+  // home is the Hardware tab.
   { id: 'speed', label: 'Model speed', icon: icon(Gauge), Component: SpeedView, nav: null },
   { id: 'server', label: 'Servers', icon: icon(Server), Component: ServerView, nav: null },
   { id: 'kinds', label: 'Kinds', icon: icon(Blocks), Component: KindsView, nav: null },

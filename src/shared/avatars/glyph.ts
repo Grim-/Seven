@@ -1,3 +1,4 @@
+import { BLINK_EVERY_SETTING, BLINK_FOR_SETTING, BREATHE_SETTING, FLICKER_SETTING, PULSE_SETTING } from './lookSettings'
 import { registerAvatarRenderer } from './registry'
 
 const SKULL = (eyes: string, mouth: string) => `  .---.  \n / ${eyes} \\ \n |( )  | \n \\ ${mouth} / \n  '-'    `
@@ -7,19 +8,19 @@ registerAvatarRenderer({
   label: 'Glyph',
   description: 'Text-art faces that change frame by frame, with glow, shake, bob and pulse.',
   settings: [
-    { name: 'frames', label: 'Frames', type: 'frames', group: 'look', default: ['( • _ • )'] },
+    { name: 'frames', label: 'Frames', type: 'frames', group: 'look', default: [] },
     { name: 'speed', label: 'Frame time (ms)', type: 'range', group: 'look', min: 40, max: 2000, step: 10, default: 400 },
     { name: 'color', label: 'Colour', type: 'color', group: 'look', themed: true, default: 'accent' },
     { name: 'glow', label: 'Glow', type: 'range', group: 'look', min: 0, max: 30, step: 1, default: 8 },
-    { name: 'blinks', label: 'Idle glances', type: 'frames', group: 'glances', default: ['( - _ - )'] },
-    { name: 'blinkEvery', label: 'Glance every (s)', type: 'range', group: 'glances', min: 0, max: 20, step: 0.5, default: 4 },
-    { name: 'blinkFor', label: 'Glance length (ms)', type: 'range', group: 'glances', min: 80, max: 3000, step: 20, default: 900 },
-    { name: 'breathe', label: 'Breathe', type: 'range', group: 'motion', min: 0, max: 0.08, step: 0.005, default: 0 },
+    { name: 'blinks', label: 'Idle glances', type: 'frames', group: 'glances', default: [] },
+    BLINK_EVERY_SETTING,
+    BLINK_FOR_SETTING,
+    BREATHE_SETTING,
     { name: 'bob', label: 'Bob', type: 'range', group: 'motion', min: 0, max: 8, step: 0.5, default: 0 },
     { name: 'droop', label: 'Droop', type: 'range', group: 'motion', min: 0, max: 8, step: 0.5, default: 0 },
     { name: 'shake', label: 'Shake', type: 'range', group: 'motion', min: 0, max: 8, step: 0.5, default: 0 },
-    { name: 'pulse', label: 'Pulse', type: 'range', group: 'motion', min: 0, max: 6, step: 0.1, default: 0 },
-    { name: 'flicker', label: 'Flicker', type: 'range', group: 'motion', min: 0, max: 1, step: 0.05, default: 0 }
+    PULSE_SETTING,
+    FLICKER_SETTING
   ],
   poseSettings: ['frames', 'speed', 'color', 'glow', 'breathe', 'bob', 'droop', 'shake', 'pulse', 'flicker'],
   stillAt: ['dot'],

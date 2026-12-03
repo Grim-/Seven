@@ -26,7 +26,7 @@ import type { BattleState } from '@shared/game/state/BattleStateMachine'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
-import { useTargeting } from '../targeting/targetingStore'
+import { isTargetValidForSide, useTargeting, type CombatAlliance } from '../targeting/targetingStore'
 
 export interface SlotTheme {
   Icon: LucideIcon
@@ -143,10 +143,87 @@ export function activeCombatManeuvers(
   }
 }
 
+function battleAllianceOf(c: { isPlayer?: boolean; isAlly?: boolean }): CombatAlliance {
+  if (c.isPlayer) return 'party'
+  if (c.isAlly) return 'ally'
+  return 'hostile'
+}
+
+/**
+ * Walks an ability's component tree to verify every referenced template (such as `ApplyBuff`)
+ * actually exists in the active catalog so broken abilities cannot fire and fail mid-cast.
+ */
+export function validateAbilityIntegrity(ability: Ability, catalog: Catalog | null): string | null {
+  if (!catalog) return null
+  const stack: Component[] = [...ability.comps]
+  while (stack.length > 0) {
+    const piece = stack.pop()!
+    if (piece instanceof ApplyBuff) {
+      const buffId = String(piece.params.buff ?? '').trim()
+      if (!buffId) return 'Buff reference is empty'
+      const def = catalog.template(ApplyBuff.PARAMS.buff.templateKind, buffId)
+      if (!def) return `Missing buff template "${buffId}"`
+    }
+    if (piece.comps?.length) stack.push(...piece.comps)
+  }
+  return null
+}
+
+/**
+ * Computes why an ability cannot currently be cast (turn economy, resource cost, broken template,
+ * or zero valid targets on the battlefield). Returns `null` when castable.
+ */
+export function abilityBlockReason(opts: {
+  battle: BattleState | null
+  sheet: string
+  entity: GameEntity | null
+  ability: Ability
+  catalog: Catalog | null
+  distance?: number
+}): string | null {
+  const cost = String(opts.ability.params.action || 'action')
+  if (!canSpendTurnCost(opts.battle, opts.sheet, cost)) {
+    return turnCostDeniedReason(opts.battle, opts.sheet, cost)
+  }
+
+  const integrity = validateAbilityIntegrity(opts.ability, opts.catalog ?? opts.entity?.catalog ?? null)
+  if (integrity) return integrity
+
+  if (opts.entity) {
+    const check = opts.ability.canUse({
+      user: opts.entity,
+      target: opts.entity,
+      at: null,
+      distance: opts.battle?.status === 'active' ? 0 : (opts.distance ?? 0)
+    })
+    if (check !== true) return String(check)
+  }
+
+  if (opts.battle?.status === 'active') {
+    const spec = opts.ability.targeting()
+    if (spec.mode !== 'self') {
+      const actor = opts.battle.queue.find((c) => c.sheet === opts.sheet || c.id === opts.sheet)
+      const actorSide: CombatAlliance = actor ? battleAllianceOf(actor) : 'party'
+      const hasValid = opts.battle.queue.some(
+        (c) => c.hp.cur > 0 && isTargetValidForSide(actorSide, battleAllianceOf(c), spec.side)
+      )
+      if (!hasValid) {
+        return spec.side === 'ally'
+          ? 'No valid allied targets'
+          : spec.side === 'enemy'
+            ? 'No valid hostile targets'
+            : 'No valid targets'
+      }
+    }
+  }
+
+  return null
+}
+
 /**
  * Shared ability execution path across ActionBarHud, TacticalActionDeck, BattleView, and SpellBookScreen:
- * enforces combat turn economy, opens unified BG3-style targeting for multi/cleave/group/untargeted abilities,
- * and runs world-authoritative IPC or offline sandbox use.
+ * enforces combat turn economy, pre-validates template integrity & targets, opens unified BG3-style targeting
+ * when needed, and runs world-authoritative IPC or offline sandbox use.
  */
 export function runAbilityUse(opts: {
   sheet: string
@@ -165,34 +242,30 @@ export function runAbilityUse(opts: {
 }): boolean {
   const label = abilityLabel(opts.ability)
   const cost = String(opts.ability.params.action || 'action')
-  if (!canSpendTurnCost(opts.battle, opts.sheet, cost)) {
-    toast.info('Turn Economy', turnCostDeniedReason(opts.battle, opts.sheet, cost))
+  const blocked = abilityBlockReason({
+    battle: opts.battle,
+    sheet: opts.sheet,
+    entity: opts.entity,
+    ability: opts.ability,
+    catalog: opts.entity?.catalog ?? null,
+    distance: opts.distance
+  })
+  if (blocked) {
+    toast.info(label, blocked)
     return false
-  }
-
-  if (opts.entity) {
-    const check = opts.ability.canUse({
-      user: opts.entity,
-      target: opts.entity,
-      at: opts.at ?? null,
-      distance: opts.battle?.status === 'active' ? 0 : (opts.distance ?? 0)
-    })
-    if (check !== true) {
-      toast.info(label, String(check))
-      return false
-    }
   }
 
   const spec = opts.ability.targeting()
   const hasExplicitTargets = Boolean(
     opts.targets?.length ||
       opts.target?.creature ||
-      (opts.target?.sheet && opts.target.sheet !== opts.sheet)
+      (opts.target?.sheet && (opts.target.sheet !== opts.sheet || spec.side === 'ally' || spec.side === 'any'))
   )
 
-  // Multi-pick, cleave, and group always go through the BG3-style targeting session unless explicit targets were already confirmed
-  if (spec.mode !== 'self' && !hasExplicitTargets && (spec.mode !== 'single' || opts.ability.reach() > 0)) {
+  // Non-self abilities with no explicit valid targets always enter Target Selection mode
+  if (spec.mode !== 'self' && !hasExplicitTargets) {
     useTargeting.getState().start({
+      kind: 'ability',
       actorSheet: opts.sheet,
       abilityUid: opts.ability.uid,
       abilityId: opts.ability.id,

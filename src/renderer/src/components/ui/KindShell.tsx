@@ -1,6 +1,8 @@
-import { useMemo, useState, type ComponentType, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { ArrowDownAZ, Clock, GalleryVertical, LayoutGrid, LayoutPanelTop, List, SquareStack } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
+import { useViewSearch } from '../../store/viewSearch'
 import { openMenu, type MenuItem } from './ContextMenu'
 import { pickWith, type Picking } from '../../lib/picking'
 import { dragEntries, droppedEntries, isEntryDrag } from '../../lib/entryDrag'
@@ -282,6 +284,24 @@ export function KindShell({
     }
   }
 
+  const shellLabel = useMemo(() => {
+    if (id.startsWith('pages.')) return 'Folder'
+    const tail = id.split('.').pop() ?? id
+    return tail.charAt(0).toUpperCase() + tail.slice(1)
+  }, [id])
+
+  useViewSearch({
+    id: `shell:${id}`,
+    label: shellLabel,
+    placeholder: typeOptions.length || tagOptions.length ? `Filter ${shellLabel.toLowerCase()}, type: or #tag…` : `Filter ${shellLabel.toLowerCase()}…`,
+    query,
+    setQuery,
+    count: shown.length,
+    total: items.length,
+    priority: 2,
+    enabled: filter
+  })
+
   const layout = layouts.includes(saved.layout) ? saved.layout : layouts[0]
   const View = LAYOUTS[layout].View
   const picked = picking.picked.filter((k) => shown.some((i) => i.key === k))
@@ -341,26 +361,36 @@ export function KindShell({
         }
       : {}
 
+  const shellRef = useRef<HTMLDivElement>(null)
   const selectAll = () => setPicking({ picked: shown.map((i) => i.key), anchor: shown[0]?.key ?? null })
   const clearSelection = () => setPicking({ picked: [], anchor: null })
 
-  const handleKeyDown = (e: React.KeyboardEvent) => {
+  useEffect(() => {
     if (!pickable) return
-    const target = e.target as HTMLElement | null
-    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
-      e.preventDefault()
-      selectAll()
-    } else if (e.key === 'Escape' && picked.length) {
-      e.preventDefault()
-      clearSelection()
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return
+      const el = shellRef.current
+      if (!el || el.offsetParent === null) return
+      if (document.querySelector('[role="dialog"]')) return
+      if (isTypingTarget(e)) return
+      const target = e.target as HTMLElement | null
+      if (target?.closest('aside')) return
+      if (matchesKeybind('files.selectAll', e)) {
+        e.preventDefault()
+        setPicking({ picked: shown.map((i) => i.key), anchor: shown[0]?.key ?? null })
+      } else if (e.key === 'Escape' && picked.length) {
+        e.preventDefault()
+        setPicking({ picked: [], anchor: null })
+      }
     }
-  }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [pickable, shown, picked.length])
 
   return (
     <div
+      ref={shellRef}
       tabIndex={pickable ? -1 : undefined}
-      onKeyDown={handleKeyDown}
       className="flex min-h-0 flex-1 flex-col border border-line/60 tone-panel-70 outline-none"
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-line/40 px-2.5 py-1.5">

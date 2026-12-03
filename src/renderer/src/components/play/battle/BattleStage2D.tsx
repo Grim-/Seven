@@ -1,9 +1,9 @@
-import { Bot, Crosshair, Shield, Skull, Sparkles, User } from 'lucide-react'
+import { Bot, Crosshair, MapPin, Shield, Skull, Sparkles, Sun, Sunset, Moon, Sunrise, User } from 'lucide-react'
 import { cn } from '../../../lib/cn'
 import { SheetPortrait } from '../../data/SheetPortrait'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { countTargetPicks } from '../targeting/targetingStore'
-import type { BattleStageRendererProps, StageCombatant, StageImpactCue } from './BattleStageTypes'
+import type { BattleDayPhase, BattleStageRendererProps, StageCombatant, StageImpactCue } from './BattleStageTypes'
 
 function impactText(cue: StageImpactCue): string {
   if (cue.kind === 'death') return cue.amount ? `-${cue.amount} KO` : 'KO'
@@ -18,6 +18,34 @@ function impactTone(kind: StageImpactCue['kind']): string {
   if (kind === 'heal') return 'border-ok bg-ok text-on-accent'
   if (kind === 'miss') return 'border-line tone-well-95 text-dim'
   return 'border-accent bg-accent text-on-accent'
+}
+
+function phaseWash(phase: BattleDayPhase): string {
+  if (phase === 'dawn') {
+    return 'bg-[radial-gradient(ellipse_90%_55%_at_50%_62%,color-mix(in_srgb,var(--color-accent)_22%,transparent)_0%,transparent_72%),linear-gradient(180deg,color-mix(in_srgb,var(--color-tint-cyan)_12%,transparent)_0%,transparent_48%,color-mix(in_srgb,var(--color-shade)_62%,transparent)_100%)]'
+  }
+  if (phase === 'dusk') {
+    return 'bg-[radial-gradient(ellipse_85%_52%_at_50%_60%,color-mix(in_srgb,var(--color-alert)_18%,transparent)_0%,color-mix(in_srgb,var(--color-accent)_12%,transparent)_40%,transparent_76%),linear-gradient(180deg,color-mix(in_srgb,var(--color-tint-purple)_14%,transparent)_0%,transparent_50%,color-mix(in_srgb,var(--color-shade)_68%,transparent)_100%)]'
+  }
+  if (phase === 'night') {
+    return 'bg-[radial-gradient(ellipse_80%_55%_at_50%_40%,color-mix(in_srgb,var(--color-tint-cyan)_14%,transparent)_0%,color-mix(in_srgb,var(--color-tint-purple)_10%,transparent)_45%,transparent_78%),linear-gradient(180deg,color-mix(in_srgb,var(--color-shade)_45%,transparent)_0%,transparent_45%,color-mix(in_srgb,var(--color-shade)_76%,transparent)_100%)]'
+  }
+  return 'bg-[radial-gradient(ellipse_85%_55%_at_50%_55%,color-mix(in_srgb,var(--color-accent)_14%,transparent)_0%,transparent_70%),linear-gradient(180deg,color-mix(in_srgb,var(--color-tint-cyan)_8%,transparent)_0%,transparent_50%,color-mix(in_srgb,var(--color-shade)_58%,transparent)_100%)]'
+}
+
+function PhaseIcon({ phase }: { phase: BattleDayPhase }) {
+  if (phase === 'dawn') return <Sunrise className="h-3 w-3 text-accent" />
+  if (phase === 'dusk') return <Sunset className="h-3 w-3 text-accent" />
+  if (phase === 'night') return <Moon className="h-3 w-3 text-tint-cyan" />
+  return <Sun className="h-3 w-3 text-accent" />
+}
+
+function targetingSidePrompt(side: 'enemy' | 'ally' | 'any' | null | undefined, mode: BattleStageRendererProps['targetingMode']): string {
+  const who = side === 'ally' ? 'party / ally' : side === 'enemy' ? 'hostile' : 'combatant'
+  if (mode === 'group') return `Affects all valid ${side === 'ally' ? 'allies' : side === 'enemy' ? 'hostiles' : 'combatants'} · click a highlighted unit or press Enter`
+  if (mode === 'cleave') return `Pick a primary ${who} (hits adjacent neighbours)`
+  if (mode === 'multi') return `Pick valid ${who} targets, then confirm`
+  return `Click a highlighted ${who} target`
 }
 
 function CombatantFigure({
@@ -56,25 +84,43 @@ function CombatantFigure({
   const lowHp = hpPct > 0 && hpPct <= 28
   const wasHit = cues.some((c) => c.kind === 'damage' || c.kind === 'death')
   const wasHealed = cues.some((c) => c.kind === 'heal')
-  const dimmedByTarget = targetingActive && !isValidTarget && !isPreview && pickCount === 0
+  const blockedByTarget = targetingActive && !isValidTarget && !isPreview && pickCount === 0
+  const validHighlight = targetingActive && isValidTarget && !unit.isDead
+  const canInteract = !unit.isDead && !blockedByTarget
 
   return (
     <div
       className={cn(
-        'relative flex transition-all duration-200',
-        isLunging && (isFriendly ? 'translate-x-5 scale-[1.03]' : '-translate-x-5 scale-[1.03]'),
-        wasHit && (isFriendly ? '-translate-x-2' : 'translate-x-2'),
-        dimmedByTarget && 'opacity-40'
+        'relative flex flex-col items-center transition-all duration-200',
+        isLunging && (isFriendly ? 'translate-x-7 scale-[1.04]' : '-translate-x-7 scale-[1.04]'),
+        wasHit && (isFriendly ? '-translate-x-2.5' : 'translate-x-2.5'),
+        blockedByTarget && 'opacity-30 saturate-50'
       )}
     >
+      {/* GROUNDED ARENA SHADOW */}
+      <div
+        className={cn(
+          'pointer-events-none absolute -bottom-2.5 left-1/2 h-4 w-[84%] -translate-x-1/2 rounded-full blur-md transition-opacity',
+          unit.isDead
+            ? 'bg-shade/40 opacity-30'
+            : unit.isActive
+              ? isFriendly
+                ? 'bg-tint-cyan/35 opacity-95'
+                : 'bg-alert/35 opacity-95'
+              : validHighlight
+                ? 'bg-accent/35 opacity-90'
+                : 'bg-shade/70 opacity-75'
+        )}
+      />
+
       {/* FLOATING IMPACT NUMBERS */}
       {cues.length > 0 && (
-        <div className="pointer-events-none absolute -top-6 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1">
+        <div className="pointer-events-none absolute -top-7 left-1/2 z-30 flex -translate-x-1/2 flex-col items-center gap-1">
           {cues.map((cue) => (
             <span
               key={cue.id}
               className={cn(
-                'whitespace-nowrap border px-2 py-0.5 font-ui text-[11px] font-extrabold tracking-wide shadow-lg animate-bounce',
+                'whitespace-nowrap border px-2.5 py-0.5 font-ui text-[11.5px] font-extrabold tracking-wide shadow-lg animate-bounce',
                 impactTone(cue.kind)
               )}
             >
@@ -86,68 +132,104 @@ function CombatantFigure({
 
       <div
         role="button"
-        tabIndex={unit.isDead ? -1 : 0}
-        onClick={onSelect}
+        tabIndex={canInteract ? 0 : -1}
+        aria-disabled={!canInteract}
+        onClick={(e) => {
+          e.stopPropagation()
+          if (!canInteract) return
+          onSelect()
+        }}
         onKeyDown={(e) => {
+          if (!canInteract) return
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault()
             onSelect()
           }
         }}
-        onMouseEnter={() => onHover(true)}
+        onMouseEnter={() => {
+          if (canInteract) onHover(true)
+        }}
         onMouseLeave={() => onHover(false)}
         className={cn(
-          'group relative flex w-[236px] flex-col gap-2 border p-2.5 text-left transition-all duration-150',
+          'group relative flex w-[268px] flex-col gap-2 border p-3 text-left transition-all duration-150 backdrop-blur-[var(--panel-blur)]',
           unit.isDead
             ? 'border-line/25 tone-panel-40 opacity-45 grayscale cursor-default'
-            : 'cursor-pointer',
+            : blockedByTarget
+              ? 'border-line/30 tone-panel-55 cursor-not-allowed'
+              : 'cursor-pointer',
           !unit.isDead &&
+            !blockedByTarget &&
             (pickCount > 0 || isPreview
-              ? 'border-accent bg-accent/15 shadow-[0_0_22px_color-mix(in_srgb,var(--color-accent)_calc(42%*var(--glow)),transparent)] scale-[1.02]'
-              : isLocked && !isFriendly
-                ? 'border-alert bg-alert/12 shadow-[0_0_20px_color-mix(in_srgb,var(--color-alert)_calc(38%*var(--glow)),transparent)]'
-                : unit.isActive
+              ? 'border-accent bg-accent/15 shadow-[0_0_28px_color-mix(in_srgb,var(--color-accent)_calc(48%*var(--glow)),transparent)] scale-[1.03]'
+              : validHighlight
+                ? 'border-accent/80 tone-panel-90 shadow-[0_0_20px_color-mix(in_srgb,var(--color-accent)_calc(30%*var(--glow)),transparent)] hover:border-accent hover:bg-accent/12 hover:scale-[1.02]'
+                : isLocked
                   ? isFriendly
                     ? 'border-tint-cyan bg-tint-cyan/12 shadow-[0_0_22px_color-mix(in_srgb,var(--color-tint-cyan)_calc(40%*var(--glow)),transparent)]'
-                    : 'border-alert bg-alert/15 shadow-[0_0_22px_color-mix(in_srgb,var(--color-alert)_calc(40%*var(--glow)),transparent)]'
-                  : targetingActive && isValidTarget
-                    ? 'border-accent/65 tone-panel-85 hover:border-accent hover:bg-accent/10'
-                    : 'border-line/60 tone-panel-85 hover:border-line-strong hover:tone-panel-95'),
+                    : 'border-alert bg-alert/12 shadow-[0_0_22px_color-mix(in_srgb,var(--color-alert)_calc(42%*var(--glow)),transparent)]'
+                  : unit.isActive
+                    ? isFriendly
+                      ? 'border-tint-cyan/90 tone-panel-95 shadow-[0_0_26px_color-mix(in_srgb,var(--color-tint-cyan)_calc(42%*var(--glow)),transparent)]'
+                      : 'border-alert/90 tone-panel-95 shadow-[0_0_26px_color-mix(in_srgb,var(--color-alert)_calc(42%*var(--glow)),transparent)]'
+                    : 'border-line/65 tone-panel-85 hover:border-line-strong hover:tone-panel-95'),
           wasHit && 'ring-2 ring-alert',
           wasHealed && 'ring-2 ring-ok'
         )}
       >
-        {/* TARGETING / PICK BADGES */}
+        {/* VALID TARGET CORNER RETICLE BRACKETS */}
+        {validHighlight && (
+          <>
+            <span className="pointer-events-none absolute -left-px -top-px h-2.5 w-2.5 border-l-2 border-t-2 border-accent" />
+            <span className="pointer-events-none absolute -right-px -top-px h-2.5 w-2.5 border-r-2 border-t-2 border-accent" />
+            <span className="pointer-events-none absolute -bottom-px -left-px h-2.5 w-2.5 border-b-2 border-l-2 border-accent" />
+            <span className="pointer-events-none absolute -bottom-px -right-px h-2.5 w-2.5 border-b-2 border-r-2 border-accent" />
+          </>
+        )}
+
+        {/* TARGETING / PICK / MANUAL SELECTION BADGES */}
         {!unit.isDead && pickCount > 0 && (
-          <div className="pointer-events-none absolute -right-2 -top-2 z-20 flex h-6 min-w-6 items-center justify-center border border-accent bg-accent px-1.5 font-ui text-[10.5px] font-extrabold text-on-accent shadow-md">
+          <div className="pointer-events-none absolute -right-2 -top-2.5 z-20 flex h-6 min-w-6 items-center justify-center border border-accent bg-accent px-1.5 font-ui text-[10.5px] font-extrabold text-on-accent shadow-md">
             {pickCount > 1 ? `×${pickCount}` : pickOrder}
           </div>
         )}
         {!unit.isDead && pickCount === 0 && isPreview && (
-          <div className="pointer-events-none absolute -right-2 -top-2 z-20 flex items-center gap-1 border border-accent bg-accent px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 text-on-accent shadow-md">
+          <div className="pointer-events-none absolute -right-2 -top-2.5 z-20 flex items-center gap-1 border border-accent bg-accent px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 text-on-accent shadow-md">
             <Crosshair className="h-2.5 w-2.5" />
-            <span>{targetingMode === 'cleave' ? 'CLEAVE' : targetingMode === 'group' ? 'ALL' : 'AIM'}</span>
+            <span>{targetingMode === 'cleave' ? 'CLEAVE' : targetingMode === 'group' ? 'ALL' : 'CAST'}</span>
           </div>
         )}
-        {!unit.isDead && !targetingActive && isLocked && !isFriendly && (
-          <div className="pointer-events-none absolute -right-2 -top-2 z-20 flex items-center gap-1 border border-alert bg-alert px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 text-on-accent shadow-md">
+        {!unit.isDead && pickCount === 0 && !isPreview && validHighlight && (
+          <div className="pointer-events-none absolute -right-2 -top-2.5 z-20 flex items-center gap-1 border border-accent/80 tone-panel-95 px-1.5 py-0.5 font-label text-[8.5px] font-bold caps-5 text-accent shadow-md">
+            <Crosshair className="h-2.5 w-2.5 animate-pulse" />
+            <span>VALID</span>
+          </div>
+        )}
+        {!unit.isDead && !targetingActive && isLocked && (
+          <div
+            className={cn(
+              'pointer-events-none absolute -right-2 -top-2.5 z-20 flex items-center gap-1 border px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 text-on-accent shadow-md',
+              isFriendly ? 'border-tint-cyan bg-tint-cyan' : 'border-alert bg-alert'
+            )}
+          >
             <Crosshair className="h-2.5 w-2.5" />
-            <span>TARGET</span>
+            <span>SELECTED</span>
           </div>
         )}
 
-        {/* HEADER ROW: PORTRAIT + NAME + AC / AUTO */}
-        <div className="flex items-center gap-2.5">
+        {/* HEADER ROW: PORTRAIT + NAME + AC */}
+        <div className="flex items-center gap-3">
           <div
             className={cn(
-              'relative h-14 w-14 shrink-0 overflow-hidden border',
+              'relative h-16 w-16 shrink-0 overflow-hidden border',
               unit.isDead
                 ? 'border-line/30'
                 : unit.isActive
                   ? isFriendly
-                    ? 'border-tint-cyan'
-                    : 'border-alert'
-                  : 'border-line-strong'
+                    ? 'border-tint-cyan shadow-[0_0_12px_color-mix(in_srgb,var(--color-tint-cyan)_35%,transparent)]'
+                    : 'border-alert shadow-[0_0_12px_color-mix(in_srgb,var(--color-alert)_35%,transparent)]'
+                  : validHighlight
+                    ? 'border-accent/80'
+                    : 'border-line-strong'
             )}
           >
             <SheetPortrait image={unit.image} className="h-full w-full" />
@@ -158,11 +240,11 @@ function CombatantFigure({
             )}
           </div>
 
-          <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex items-center justify-between gap-1">
+          <div className="flex min-w-0 flex-1 flex-col gap-1">
+            <div className="flex items-center justify-between gap-1.5">
               <span
                 className={cn(
-                  'truncate font-ui text-[13px] font-bold',
+                  'truncate font-ui text-[13.5px] font-bold tracking-tight',
                   unit.isDead ? 'text-faint line-through' : 'text-ink'
                 )}
               >
@@ -182,15 +264,15 @@ function CombatantFigure({
               </span>
             </div>
 
-            <div className="flex items-center gap-1.5 text-[9.5px] text-dim">
+            <div className="flex flex-wrap items-center gap-1.5 text-[9.5px] text-dim">
               {unit.isActive && !unit.isDead && (
                 <span
                   className={cn(
-                    'px-1 py-px font-label text-[8.5px] font-extrabold caps-5',
+                    'px-1.5 py-px font-label text-[8.5px] font-extrabold caps-5',
                     isFriendly ? 'bg-tint-cyan text-on-accent' : 'bg-alert text-on-accent'
                   )}
                 >
-                  ACTING
+                  {isFriendly ? 'ACTING' : 'ENEMY TURN'}
                 </span>
               )}
               {unit.side === 'ally' && (
@@ -198,11 +280,11 @@ function CombatantFigure({
                   ALLY AI
                 </span>
               )}
-              {unit.faction && <span className="truncate text-faint">{unit.faction}</span>}
+              {unit.faction && <span className="truncate max-w-[100px] text-faint">{unit.faction}</span>}
             </div>
 
-            {/* QUICK PARTY CONTROLS */}
-            <div className="mt-0.5 flex items-center gap-1">
+            {/* PARTY CONTROLS: MANUAL/AUTO-AI & SHEET INSPECT */}
+            <div className="flex items-center gap-1 pt-0.5">
               {unit.side === 'party' && !unit.isDead && (
                 <button
                   type="button"
@@ -210,12 +292,12 @@ function CombatantFigure({
                     e.stopPropagation()
                     onToggleAutoAi()
                   }}
-                  title={unit.isAutoAi ? 'Switch back to Manual control' : 'Let AI play this party member automatically'}
+                  title={unit.isAutoAi ? 'Click to switch back to Manual control' : 'Click to let AI control this party member'}
                   className={cn(
-                    'inline-flex items-center gap-1 border px-1.5 py-px text-[8.5px] font-bold transition-colors cursor-pointer',
+                    'inline-flex items-center gap-1 border px-1.5 py-px text-[9px] font-bold transition-colors cursor-pointer',
                     unit.isAutoAi
-                      ? 'border-accent bg-accent/20 text-accent'
-                      : 'border-line/50 tone-well-80 text-faint hover:border-line hover:text-ink'
+                      ? 'border-accent/70 bg-accent/15 text-accent hover:bg-accent/25'
+                      : 'border-line/50 tone-well-80 text-dim hover:border-line-strong hover:text-ink'
                   )}
                 >
                   {unit.isAutoAi ? <Bot className="h-2.5 w-2.5" /> : <User className="h-2.5 w-2.5" />}
@@ -229,8 +311,8 @@ function CombatantFigure({
                     e.stopPropagation()
                     onInspect()
                   }}
-                  title="Open character sheet"
-                  className="border border-line/40 tone-well-70 px-1.5 py-px text-[8.5px] text-faint hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                  title="Inspect character sheet"
+                  className="border border-line/40 tone-well-70 px-1.5 py-px text-[9px] font-semibold text-dim hover:border-accent/60 hover:text-ink transition-colors cursor-pointer"
                 >
                   SHEET
                 </button>
@@ -240,43 +322,37 @@ function CombatantFigure({
         </div>
 
         {/* HP BAR */}
-        <div className="flex flex-col gap-1">
+        <div className="flex flex-col gap-0.5">
           <div className="flex items-center justify-between text-[10px]">
-            <span className="font-label text-[9px] caps-5 text-faint">HP</span>
+            <span className="font-label text-[9px] font-bold caps-5 text-faint">HP</span>
             <span className={cn('font-data font-bold', lowHp ? 'text-alert' : 'text-ink')}>
-              {unit.hp.cur} / {unit.hp.max}
+              {Math.max(0, unit.hp.cur)} / {unit.hp.max}
             </span>
           </div>
-          <div className="h-2 w-full overflow-hidden border border-line/50 tone-well-90">
+          <div className="h-2 w-full overflow-hidden border border-line/40 tone-well-90">
             <div
               className={cn(
                 'h-full transition-all duration-300',
-                unit.isDead
-                  ? 'bg-faint/30'
-                  : lowHp
-                    ? 'bg-alert'
-                    : isFriendly
-                      ? 'bg-ok'
-                      : 'bg-alert/85'
+                unit.isDead ? 'bg-line/40' : lowHp ? 'bg-alert' : isFriendly ? 'bg-ok' : 'bg-alert/90'
               )}
               style={{ width: `${hpPct}%` }}
             />
           </div>
         </div>
 
-        {/* SECONDARY RESOURCES (MANA / STAMINA / CUSTOM) */}
+        {/* EXTRA RESOURCE POOLS (MANA / STAMINA / FOCUS / ETC.) */}
         {unit.resources.length > 0 && !unit.isDead && (
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap gap-2">
             {unit.resources.map((res) => {
               const pct = res.max > 0 ? Math.max(0, Math.min(100, (res.current / res.max) * 100)) : 0
-              const c = (res.colour ?? '').toLowerCase()
               const key = res.id.toLowerCase()
+              const c = (res.colour ?? '').toLowerCase()
               const barCls =
                 c === 'purple' || key.includes('mana')
                   ? 'bg-tint-purple'
-                  : c === 'ok' || key.includes('stamina')
+                  : c === 'ok' || c === 'green' || key.includes('stamina')
                     ? 'bg-ok'
-                    : c === 'alert'
+                    : c === 'alert' || c === 'red'
                       ? 'bg-alert'
                       : c === 'accent'
                         ? 'bg-accent'
@@ -288,8 +364,8 @@ function CombatantFigure({
                     ? 'text-ok'
                     : 'text-dim'
               return (
-                <div key={res.id} className="flex min-w-[78px] flex-1 flex-col gap-0.5">
-                  <div className="flex items-center justify-between text-[8.5px]">
+                <div key={res.id} className="flex min-w-[84px] flex-1 flex-col gap-0.5">
+                  <div className="flex items-center justify-between text-[9px]">
                     <span className={cn('truncate font-semibold', textCls)}>{res.label}</span>
                     <span className="font-data text-dim">
                       {res.current}/{res.max}
@@ -307,7 +383,7 @@ function CombatantFigure({
         {/* STATUS / BUFF CHIPS */}
         {unit.conditions.length > 0 && !unit.isDead && (
           <div className="flex flex-wrap gap-1">
-            {unit.conditions.slice(0, 4).map((cond) => (
+            {unit.conditions.slice(0, 5).map((cond) => (
               <span
                 key={cond}
                 className="border border-tint-purple/50 bg-tint-purple/15 px-1.5 py-px text-[8.5px] font-semibold text-tint-purple"
@@ -323,8 +399,9 @@ function CombatantFigure({
 }
 
 /**
- * 2D Formation Battle Stage (`BattleStageRenderer` implementation).
- * Pure group-vs-group formation (Party & Allies on left, Hostiles on right) over a contextual backdrop.
+ * 2D Diorama Battle Stage (`BattleStageRenderer` implementation).
+ * Grounds opposing formations inside a contextual place/map/time-of-day scene
+ * with clear valid-target highlighting, invalid-target lockout, and live battle beats.
  */
 export function BattleStage2D({
   battle,
@@ -336,61 +413,151 @@ export function BattleStage2D({
   validTargetIds,
   targetingActive,
   targetingMode,
+  targetingLabel = null,
+  targetingSide = null,
+  backdropImage = null,
+  placeName = null,
+  placeDescription = null,
+  dayPhase = 'day',
+  clockLabel = null,
+  latestBeat = null,
   activeCues,
   activeBanner,
   onSelectCombatant,
   onHoverCombatant,
+  onClearSelection,
   onToggleAutoAi,
   onInspectSheet
 }: BattleStageRendererProps) {
   const previewSet = new Set(previewIds)
   const lungingActorIds = new Set(activeCues.map((c) => c.actorId))
+  const resolvedBackdrop = backdropImage ?? battle.backdropImage ?? null
+  const resolvedPlace = placeName ?? battle.placeName ?? null
+  const activeCombatant = [...partySide, ...hostileSide].find((u) => u.isActive && !u.isDead) ?? null
 
   const cuesFor = (id: string) => activeCues.filter((c) => c.targetId === id)
 
   return (
-    <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg select-none">
-      {/* CONTEXTUAL PLACE / MAP BACKDROP */}
-      {battle.backdropImage ? (
+    <div
+      className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg select-none"
+      onClick={() => onClearSelection?.()}
+    >
+      {/* LAYER 1: CONTEXTUAL PLACE / MAP BACKDROP OR ILLUSTRATED HORIZON SCENE */}
+      {resolvedBackdrop ? (
         <div className="pointer-events-none absolute inset-0">
-          <AssetMedia id={battle.backdropImage} className="h-full w-full object-cover opacity-35 blur-[2px] scale-105" />
-          <div className="absolute inset-0 bg-gradient-to-b from-bg/80 via-bg/50 to-bg/95" />
+          <AssetMedia id={resolvedBackdrop} className="h-full w-full object-cover opacity-50 scale-[1.03]" />
+          <div className="absolute inset-0 bg-gradient-to-b from-bg/70 via-bg/35 to-bg/92" />
         </div>
       ) : (
-        <div className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-accent)_10%,transparent)_0%,transparent_65%)]" />
-      )}
-
-      {/* SUBTLE ARENA HORIZON LINE */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-[18%] h-px bg-gradient-to-r from-transparent via-line/60 to-transparent" />
-
-      {/* CENTER ACTION CALLOUT BANNER */}
-      {activeBanner && (
-        <div className="pointer-events-none absolute left-1/2 top-4 z-20 -translate-x-1/2">
-          <div className="flex items-center gap-2 border border-accent/60 tone-panel-95 px-4 py-1.5 shadow-xl backdrop-blur-[var(--panel-blur)]">
-            <Sparkles className="h-3.5 w-3.5 text-accent shrink-0" />
-            <span className="font-ui text-[12px] font-bold text-ink">{activeBanner.actorName}</span>
-            <span className="text-[11px] text-accent font-semibold">{activeBanner.abilityName}</span>
-            <span className="max-w-[340px] truncate text-[11px] text-dim">— {activeBanner.text}</span>
-          </div>
+        <div className="pointer-events-none absolute inset-0 overflow-hidden">
+          {/* Atmospheric distant ridge silhouette so combat never feels like a dead void */}
+          <svg
+            viewBox="0 0 1440 420"
+            preserveAspectRatio="none"
+            className="absolute inset-x-0 bottom-[26%] h-[42%] w-full opacity-30 text-panel"
+            aria-hidden="true"
+          >
+            <path
+              fill="currentColor"
+              d="M0,290 L130,220 L260,255 L420,165 L580,235 L740,150 L910,230 L1080,175 L1250,245 L1440,190 L1440,420 L0,420 Z"
+            />
+          </svg>
+          <svg
+            viewBox="0 0 1440 320"
+            preserveAspectRatio="none"
+            className="absolute inset-x-0 bottom-[22%] h-[30%] w-full opacity-50 text-well"
+            aria-hidden="true"
+          >
+            <path
+              fill="currentColor"
+              d="M0,220 L180,175 L350,210 L540,145 L730,205 L930,155 L1140,200 L1310,165 L1440,195 L1440,320 L0,320 Z"
+            />
+          </svg>
         </div>
       )}
 
+      {/* LAYER 2: TIME-OF-DAY LIGHTING & ATMOSPHERIC VIGNETTE */}
+      <div className={cn('pointer-events-none absolute inset-0 transition-all duration-500', phaseWash(dayPhase))} />
+
+      {/* LAYER 3: GROUNDED PERSPECTIVE ARENA FLOOR & FLANK SPOTLIGHTS */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 h-[44%]">
+        <div className="h-px w-full bg-gradient-to-r from-transparent via-line-strong/65 to-transparent" />
+        <div className="relative h-full w-full bg-gradient-to-b from-panel/45 via-bg/70 to-bg/95">
+          {/* Party flank subtle cyan aura on arena ground */}
+          <div className="absolute left-[14%] top-6 h-36 w-[30%] rounded-full bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-tint-cyan)_16%,transparent)_0%,transparent_72%)]" />
+          {/* Hostile flank subtle alert aura on arena ground */}
+          <div className="absolute right-[14%] top-6 h-36 w-[30%] rounded-full bg-[radial-gradient(ellipse_at_center,color-mix(in_srgb,var(--color-alert)_16%,transparent)_0%,transparent_72%)]" />
+        </div>
+      </div>
+
+      {/* TOP-CENTER SCENE PLAQUE / TARGETING CUE / ACTIVE ACTION CALLOUT */}
+      <div className="pointer-events-none relative z-20 flex flex-col items-center gap-1.5 px-4 pt-3.5">
+        {targetingActive ? (
+          <div className="flex flex-wrap items-center justify-center gap-2 border border-accent bg-panel/95 px-4 py-1.5 shadow-xl backdrop-blur-[var(--panel-blur)]">
+            <Crosshair className="h-3.5 w-3.5 shrink-0 text-accent animate-pulse" />
+            <span className="font-ui text-[12px] font-bold text-ink">{targetingLabel ?? 'Select Target'}</span>
+            <span className="text-[11px] text-dim">— {targetingSidePrompt(targetingSide, targetingMode)}</span>
+          </div>
+        ) : activeBanner ? (
+          <div className="flex max-w-[min(680px,92vw)] flex-wrap items-center justify-center gap-2 border border-accent/70 tone-panel-95 px-4 py-1.5 shadow-xl backdrop-blur-[var(--panel-blur)]">
+            <Sparkles className="h-3.5 w-3.5 shrink-0 text-accent" />
+            <span className="font-ui text-[12px] font-bold text-ink">{activeBanner.actorName}</span>
+            <span className="font-ui text-[11.5px] font-semibold text-accent">{activeBanner.abilityName}</span>
+            <span className="text-[11.5px] text-dim">— {activeBanner.text}</span>
+          </div>
+        ) : (
+          <div className="flex flex-col items-center gap-1">
+            <div className="flex flex-wrap items-center justify-center gap-2 border border-line/55 tone-panel-85 px-3.5 py-1 shadow-lg backdrop-blur-[var(--panel-blur)]">
+              {resolvedPlace && (
+                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink">
+                  <MapPin className="h-3 w-3 text-accent" />
+                  <span>{resolvedPlace}</span>
+                </span>
+              )}
+              {resolvedPlace && (clockLabel || activeCombatant) && <span className="text-line/70">·</span>}
+              {clockLabel && (
+                <span className="inline-flex items-center gap-1 text-[10.5px] text-dim">
+                  <PhaseIcon phase={dayPhase} />
+                  <span>{clockLabel}</span>
+                </span>
+              )}
+              {clockLabel && activeCombatant && <span className="text-line/70">·</span>}
+              {activeCombatant && (
+                <span
+                  className={cn(
+                    'text-[10.5px] font-semibold',
+                    activeCombatant.side === 'hostile' ? 'text-alert' : 'text-tint-cyan'
+                  )}
+                >
+                  {activeCombatant.name}&apos;s Turn
+                </span>
+              )}
+            </div>
+            {placeDescription && (
+              <p className="max-w-[540px] truncate text-center text-[10.5px] italic text-dim/85">
+                {placeDescription}
+              </p>
+            )}
+          </div>
+        )}
+      </div>
+
       {/* FORMATION GROUPS: LEFT (PARTY & ALLIES) VS RIGHT (HOSTILES) */}
-      <div className="relative z-10 flex min-h-0 flex-1 items-center justify-between gap-6 overflow-y-auto px-8 py-6">
-        {/* PARTY & ALLIES GROUP */}
+      <div className="relative z-10 flex min-h-0 flex-1 items-center justify-around gap-8 overflow-y-auto px-8 pb-24 pt-4">
+        {/* PARTY & ALLIES FLANK */}
         <section className="flex flex-col items-start gap-3">
-          <div className="flex items-center gap-2 px-1">
+          <div className="flex items-center gap-2 border-b border-tint-cyan/30 pb-1 px-1">
             <span className="h-2 w-2 bg-tint-cyan" />
             <span className="font-label text-[10px] font-bold caps-8 text-tint-cyan">
               PARTY & ALLIES ({partySide.filter((u) => !u.isDead).length}/{partySide.length})
             </span>
           </div>
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             {partySide.map((unit, idx) => {
               const pickCount = countTargetPicks(pickedIds, unit.id)
               const pickOrder = pickedIds.indexOf(unit.id) + 1
               return (
-                <div key={unit.id} style={{ marginLeft: idx % 2 === 1 ? 24 : 0 }}>
+                <div key={unit.id} style={{ marginLeft: idx % 2 === 1 ? 28 : 0 }}>
                   <CombatantFigure
                     unit={unit}
                     isLocked={lockedTargetId === unit.id}
@@ -413,29 +580,20 @@ export function BattleStage2D({
           </div>
         </section>
 
-        {/* CENTER VS DIVIDER */}
-        <div className="pointer-events-none hidden flex-col items-center gap-2 lg:flex">
-          <div className="h-14 w-px bg-gradient-to-b from-transparent via-line to-transparent" />
-          <span className="border border-line/60 tone-well-85 px-2.5 py-1 font-label text-[10px] font-extrabold caps-10 text-dim">
-            VS
-          </span>
-          <div className="h-14 w-px bg-gradient-to-b from-transparent via-line to-transparent" />
-        </div>
-
-        {/* HOSTILES GROUP */}
+        {/* HOSTILES FLANK */}
         <section className="flex flex-col items-end gap-3">
-          <div className="flex items-center gap-2 px-1">
+          <div className="flex items-center gap-2 border-b border-alert/30 pb-1 px-1">
             <span className="font-label text-[10px] font-bold caps-8 text-alert">
               HOSTILES ({hostileSide.filter((u) => !u.isDead).length}/{hostileSide.length})
             </span>
             <span className="h-2 w-2 bg-alert" />
           </div>
-          <div className="flex flex-col gap-3">
+          <div className="flex flex-col gap-4">
             {hostileSide.map((unit, idx) => {
               const pickCount = countTargetPicks(pickedIds, unit.id)
               const pickOrder = pickedIds.indexOf(unit.id) + 1
               return (
-                <div key={unit.id} style={{ marginRight: idx % 2 === 1 ? 24 : 0 }}>
+                <div key={unit.id} style={{ marginRight: idx % 2 === 1 ? 28 : 0 }}>
                   <CombatantFigure
                     unit={unit}
                     isLocked={lockedTargetId === unit.id}
@@ -458,6 +616,19 @@ export function BattleStage2D({
           </div>
         </section>
       </div>
+
+      {/* SUBTLE LATEST BATTLE BEAT TICKER (WHEN NOT IN TARGETING MODE) */}
+      {!targetingActive && !activeBanner && latestBeat && (
+        <div className="pointer-events-none absolute inset-x-6 bottom-[116px] z-15 flex justify-center">
+          <div className="flex max-w-[min(640px,88vw)] items-center gap-2 border border-line/40 tone-panel-75 px-3 py-1 text-[11px] text-dim shadow-md backdrop-blur-[var(--panel-blur)]">
+            <span className="shrink-0 font-semibold text-ink">{latestBeat.actorName}</span>
+            {latestBeat.abilityName && (
+              <span className="shrink-0 font-semibold text-accent">{latestBeat.abilityName}</span>
+            )}
+            <span className="truncate">{latestBeat.text}</span>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

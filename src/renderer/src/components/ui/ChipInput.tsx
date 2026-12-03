@@ -9,6 +9,7 @@ export function ChipInput({
   suggestions = [],
   placeholder = 'Add',
   prefix = '',
+  limit,
   normalize = (raw) => raw.trim()
 }: {
   value: string[]
@@ -16,13 +17,16 @@ export function ChipInput({
   suggestions?: string[]
   placeholder?: string
   prefix?: string
+  /** How many suggestions to show. Give the whole list's length where the values are a fixed set. */
+  limit?: number
   normalize?: (raw: string) => string
 }) {
   const [text, setText] = useState('')
   const [focus, setFocus] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const box = useRef<HTMLDivElement>(null)
   const q = normalize(text)
-  const { options, pick, current, move } = useSuggest(suggestions, q, value)
+  const { options, pick, current, move } = useSuggest(suggestions, q, value, limit)
   const add = (raw: string) => {
     const items = raw.split(/[,\n]/).map(normalize).filter(Boolean)
     const next = [...value, ...items.filter((t) => !value.includes(t))]
@@ -32,6 +36,7 @@ export function ChipInput({
   return (
     <div className="relative">
       <div
+        ref={box}
         onClick={() => input.current?.focus()}
         className={cn(
           'flex min-h-9 flex-wrap items-center gap-1.5 border tone-well-60 px-1.5 py-1',
@@ -82,15 +87,7 @@ export function ChipInput({
           className="h-6 min-w-[8ch] flex-1 bg-transparent px-1 text-[12.5px] text-ink outline-none placeholder:text-dim/60"
         />
       </div>
-      {focus && (
-        <SuggestList
-          options={options}
-          pick={pick}
-          onPick={add}
-          prefix={prefix}
-          className="right-0"
-        />
-      )}
+      {focus && <SuggestList options={options} pick={pick} onPick={add} prefix={prefix} anchor={box} onClose={() => setFocus(false)} />}
     </div>
   )
 }

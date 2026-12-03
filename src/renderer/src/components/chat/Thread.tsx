@@ -14,7 +14,7 @@ import {
   useAui,
   useAuiState
 } from '@assistant-ui/react'
-import { ArrowDown, ChevronRight, Copy, CornerDownLeft, Dices, FileIcon, GitFork, Paperclip, Pencil, RotateCcw, Shuffle, Square, Volume2, X } from 'lucide-react'
+import { ArrowDown, ChevronLeft, ChevronRight, Copy, CornerDownLeft, Dices, FileIcon, GitFork, Paperclip, Pencil, RefreshCw, RotateCcw, Shuffle, Square, Volume2, X } from 'lucide-react'
 import { agentSheets, type AgentProfile, type AssetMeta, type ChatMessage, type PictureArea, type RewindPreview } from '@shared/types'
 import { AgentAvatar } from '../agents/look'
 import { cn } from '../../lib/cn'
@@ -26,6 +26,7 @@ import { CharacterAvatar } from './CharacterAvatar'
 import { PlayerCharacterDock } from './PlayerCharacterDock'
 import { useEntryPreview } from '../entries/entryPreview'
 import { showName } from '@shared/ids'
+import { formatTokens } from '@shared/text'
 import { useSevenRuntime } from './runtime'
 import { ToolCard } from './ToolCard'
 import { AgentRef, useRoleplay } from './agentContext'
@@ -33,7 +34,7 @@ import { DraftPart } from './DraftPart'
 import { StatusLine } from './StatusLine'
 import { StageOverlay } from '../../registries/presentations'
 import { SummaryCard } from './ContextMeter'
-import { ActiveCommand, CommandOutputCard, ComposerHints, handleComposerCommandTab, useCommandBar, useComposerHints } from './Commands'
+import { ActiveCommand, CommandOutputCard, ComposerHints, handleComposerCommandTab, InlineCommandComposer, matchActiveCommand, useCommandBar, useComposerHints } from './Commands'
 import { useCommands } from '../../store/commands'
 import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
 import { ComposerReferences, UserTextPart, withReferences } from './References'
@@ -76,6 +77,7 @@ import { ChatComposer, ChatPad } from '../composer/ChatComposer'
 import { AreaAction } from '../pictures/areaAction'
 import { errorText, formatClock } from '../../lib/format'
 import { skinSurface } from '../skins/skinSurface'
+import {useShallow} from "zustand/react/shallow";
 
 const BIG_AVATAR: Record<string, number> = { small: 0, medium: 56, large: 96, xl: 144 }
 
@@ -383,6 +385,104 @@ function UserMessage({ messageId }: { messageId: string }) {
   )
 }
 
+function useReplyVersions(sessionId: string | null, messageId?: string) {
+  return useSessions(
+    useShallow((s) => {
+      if (!sessionId || !messageId) return null
+      const message = s.messages[sessionId]?.find((m) => m.id === messageId)
+      if (!message) return null
+      const count = message.versions?.length ?? 1
+      return { count, shown: message.shown ?? count - 1 }
+    })
+  )
+}
+
+/**
+ * What this reply cost: how much of the prompt the model already had, how much it had to read, and what the
+ * cache saved in time. The seconds come from this turn's own reading speed, so nothing here is estimated.
+ */
+function TurnStatsChip({ messageId }: { messageId: string }) {
+  const conv = useConversation()
+  const stats = useSessions(
+    useShallow((s) => {
+      if (!conv.sessionId) return null
+      return s.messages[conv.sessionId]?.find((m) => m.id === messageId)?.stats ?? null
+    })
+  )
+  if (!stats || stats.promptTokens <= 0) return null
+  const saved = stats.promptPerSecond ? Math.round((stats.reusedTokens / stats.promptPerSecond) * 10) / 10 : null
+  const from = stats.reuseFrom === 'ram' ? 'from RAM' : stats.reuseFrom === 'disk' ? 'restored' : null
+  const reusedPct = Math.round((stats.reusedTokens / stats.promptTokens) * 100)
+  return (
+    <span
+      className="font-label text-[10.5px] text-faint tabular-nums"
+      title={`${stats.reusedTokens.toLocaleString()} of ${stats.promptTokens.toLocaleString()} prompt tokens were already cached (${reusedPct}%) and ${stats.evaluatedTokens.toLocaleString()} were read${saved !== null ? `, which the cache saved about ${saved}s of at this turn's measured reading speed` : ''}${from ? `. The reused part came ${from === 'from RAM' ? "from llama-server's own RAM cache" : 'from this chat\'s restored cache file'}` : ''}.`}
+    >
+      reused {formatTokens(stats.reusedTokens)} · read {formatTokens(stats.evaluatedTokens)}
+      {saved !== null ? ` · ${saved}s` : ''}
+      {from ? ` · ${from}` : ''}
+    </span>
+  )
+}
+
+/** Flipping between a reply's versions, and writing the newest one again. */
+function ReplyVersions({ messageId, running }: { messageId: string; running: boolean }) {
+  const conv = useConversation()
+  const versions = useReplyVersions(conv.sessionId, messageId)
+  const isLast = useSessions((s) => {
+    if (!conv.sessionId) return false
+    const replies = (s.messages[conv.sessionId] ?? []).filter((m) => m.role === 'assistant')
+    return replies[replies.length - 1]?.id === messageId
+  })
+  const anyRunning = useSessions((s) => (conv.sessionId ? Boolean(s.running[conv.sessionId]) : false))
+  const busy = running || anyRunning || messageId.startsWith('__')
+  const count = versions?.count ?? 1
+  const shown = versions?.shown ?? 0
+  const pick = (next: number) => {
+    if (!conv.sessionId || next === shown || next < 0 || next >= count) return
+    void engine('sessions.pickVersion', { id: conv.sessionId, messageId, version: next }).catch(failed('Could not show that version'))
+  }
+  const again = () => {
+    if (!conv.sessionId) return
+    void engine('sessions.regenerate', { id: conv.sessionId, messageId }).catch(failed('Could not write that reply again'))
+  }
+  if (busy || (count < 2 && !isLast)) return null
+  return (
+    <div
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === 'ArrowLeft') {
+          e.preventDefault()
+          pick(shown - 1)
+        } else if (e.key === 'ArrowRight') {
+          e.preventDefault()
+          pick(shown + 1)
+        }
+      }}
+      className="flex items-center gap-1 font-label text-[10.5px] text-faint outline-none"
+    >
+      {count > 1 && (
+        <>
+          <button title="Previous version (←)" disabled={shown === 0} onClick={() => pick(shown - 1)} className="disabled:opacity-40 hover:text-accent">
+            <ChevronLeft className="h-3 w-3" />
+          </button>
+          <span className="tabular-nums">
+            {shown + 1}/{count}
+          </span>
+          <button title="Next version (→)" disabled={shown >= count - 1} onClick={() => pick(shown + 1)} className="disabled:opacity-40 hover:text-accent">
+            <ChevronRight className="h-3 w-3" />
+          </button>
+        </>
+      )}
+      {isLast && (
+        <button title="Write this reply again and keep this version" onClick={again} className="ml-1 flex items-center gap-1 hover:text-accent">
+          <RefreshCw className="h-3 w-3" /> Write again
+        </button>
+      )}
+    </div>
+  )
+}
+
 function AssistantMessage({
   messageId,
   statusType,
@@ -447,6 +547,15 @@ function AssistantMessage({
           { label: 'Copy as plain text', icon: <Copy />, disabled: !text, onSelect: () => void copyText(text.replace(/[*_`#>]/g, ''), 'Copied', 'The reply, as plain text') },
  { label: 'Edit reply…', icon: <Pencil />, disabled: !edit || statusType === 'running', onSelect: () => edit?.(messageId) },
  { label: 'Fork from here', icon: <GitFork />, disabled: !fork || statusType === 'running' || messageId.startsWith('__'), onSelect: () => fork?.(messageId) },
+ {
+ label: 'Write again',
+ icon: <RefreshCw />,
+ disabled: statusType === 'running' || messageId.startsWith('__') || !conv.sessionId || !liveSession,
+ onSelect: () => {
+ const id = conv.sessionId
+ if (id) void engine('sessions.regenerate', { id, messageId }).catch(failed('Could not write that reply again'))
+ }
+ },
  useSpeech.getState().speaking === messageId
  ? { label: 'Stop reading', icon: <Square />, onSelect: stopSpeaking }
  : { label: 'Read aloud', icon: <Volume2 />, disabled: !text, onSelect: () => void speak(text, agent?.voice ?? null, messageId) },
@@ -455,7 +564,7 @@ function AssistantMessage({
  ])
  }}
  >
- <motion.div className="flex" initial={entrance} animate={{ opacity: 1, y: 0 }} transition={ENTER}>
+ <motion.div className="group flex" initial={entrance} animate={{ opacity: 1, y: 0 }} transition={ENTER}>
  {!isRoleplayScene && speakerSheet && big > 0 ? (
  <div className="mr-3 shrink-0 pt-0.5">
  <CharacterAvatar sheetId={speakerSheet} size={big} openOnClick />
@@ -498,6 +607,12 @@ function AssistantMessage({
  <AlertBox className="mt-2">{error ?? 'Generation failed'}</AlertBox>
  )}
  {notice && <div className="mt-2 border border-accent/40 bg-accent/5 px-3 py-2 font-ui text-[12px] text-accent">{notice}</div>}
+ {messageId && (
+ <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+ <ReplyVersions messageId={messageId} running={statusType === 'running'} />
+ <TurnStatsChip messageId={messageId} />
+ </div>
+ )}
  </div>
  </div>
  </motion.div>
@@ -518,6 +633,7 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  const stopShortcut = useKeybindLabel('chat.stop')
  const composerInputRef = useRef<HTMLTextAreaElement>(null)
  const [editing, setEditing] = useState(true)
+ const [rawCmdMode, setRawCmdMode] = useState(false)
  const chips = !editing && referencesIn(current).length > 0
  const typed = useAuiState((s) => (s.composer.isEditing ? s.composer.text : ''))
  useEffect(() => {
@@ -540,6 +656,12 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  }, [keys])
  const hints = hidden === keys ? [] : all
  const pick = Math.min(selected, Math.max(0, hints.length - 1))
+ const activeCmd = !hints.length ? matchActiveCommand(current, commandList) : null
+ const activeCmdName = activeCmd?.info.name ?? null
+ useEffect(() => {
+ setRawCmdMode(false)
+ }, [activeCmdName])
+ const showInlineCmd = Boolean(activeCmd && activeCmd.vars.length > 0 && !rawCmdMode)
  const agent = useContext(AgentRef)
  const sessionWorldId = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene?.worldId ?? null) : null))
  const worldPlayer = useWorldPlayer(sessionWorldId)
@@ -560,7 +682,7 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  }, [owns, running, conv.sessionId])
  return (
  <ComposerPrimitive.Root {...skinSurface('chat-input')} className={cn('relative z-40 flex items-end gap-2', look.root)}>
- {hints.length ? <ComposerHints hints={hints} selected={pick} onSelect={setSelected} /> : <ActiveCommand />}
+ {hints.length ? <ComposerHints hints={hints} selected={pick} onSelect={setSelected} /> : <ActiveCommand text={current} setText={(next) => aui.composer.setText(next)} />}
  {tool === 'draw' && (
  <div {...skinSurface('chat-popover')} className="absolute inset-x-2 bottom-full z-30 mb-2">
  <DrawPanel
@@ -645,9 +767,36 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  hints[pick].apply()
  }
  }}
- className={cn('min-h-10 w-full flex-1 resize-none', look.field, chips && 'opacity-0')}
+ className={cn('min-h-10 w-full flex-1 resize-none', look.field, chips && !showInlineCmd && 'opacity-0', showInlineCmd && 'hidden')}
  />
- {chips && (
+ {showInlineCmd && (
+ <InlineCommandComposer
+ text={current}
+ setText={(next) => aui.composer.setText(next)}
+ onSend={() => aui.composer.send()}
+ onRawMode={() => {
+ setRawCmdMode(true)
+ requestAnimationFrame(() => {
+ const el = composerInputRef.current
+ if (!el) return
+ el.focus()
+ el.setSelectionRange(el.value.length, el.value.length)
+ })
+ }}
+ className={look.field}
+ />
+ )}
+ {rawCmdMode && activeCmd && activeCmd.vars.length > 0 && (
+ <button
+ type="button"
+ title="Switch back to editable command chips"
+ onClick={() => setRawCmdMode(false)}
+ className="absolute right-2 top-1/2 -translate-y-1/2 border border-line/60 tone-panel-80 px-1.5 py-0.5 font-label text-[9.5px] caps-8 text-accent hover:border-accent cursor-pointer"
+ >
+ Chips
+ </button>
+ )}
+ {chips && !showInlineCmd && (
  <Pressable onClick={() => composerInputRef.current?.focus()} className={cn('absolute inset-0 cursor-text overflow-y-auto whitespace-pre-wrap', look.field)}>
  {withReferences(current)}
  </Pressable>

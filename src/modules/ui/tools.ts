@@ -130,7 +130,7 @@ const suggest = presentationTool({
   type: 'suggest',
   group: 'ui',
   fixed: true,
-  description: 'These suggestions are offered to the user after you end your reply, as jumping off points to continue.',
+  description: 'Replies the user can send with one tap, offered as jumping off points once your reply ends.',
   fields: {
     replies: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: '2 to 4 short replies in the user\'s voice, a few words each' }
   },
@@ -141,7 +141,7 @@ const suggest = presentationTool({
 
   },
   title: () => 'Suggestions',
-  result: () => 'The user sees the replies as buttons. Once you end your reply.'
+  result: (f) => `The ${(Array.isArray(f.replies) ? f.replies : []).length} replies will be shown to the user as buttons when your reply ends. Don't call suggest again in this reply.`
 })
 
 export const UI_TOOLS: ToolDef[] = [choices, notify, gather, suggest]

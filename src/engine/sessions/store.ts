@@ -4,7 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import type { ChatHistoryItem } from '../chat/items'
-import { PERMISSION_MODES, type ChatMessage, type ContextSummary, type ContextUsage, type PermissionMode, type SessionMeta, type TodoItem, type TodoList } from '@shared/types'
+import { PERMISSION_MODES, type ChatMessage, type ContextSummary, type ContextUsage, type HydratedRef, type PermissionMode, type SessionMeta, type TodoItem, type TodoList } from '@shared/types'
 import { paths } from '../util/paths'
 import { copyPath, newId, readJson, removePath, writeJson } from '../util/fs'
 import { MemoryFiles, diskFiles, type SessionFiles } from './files'
@@ -20,6 +20,19 @@ type SessionEvent = { type: 'message'; message: ChatMessage }
 
 type TurnModel = { id: string; items: ChatHistoryItem[] }
 
+/**
+ * The key a reply's older version keeps its model-history slice under. Slices live beside the turn's own
+ * slice in `model.jsonl`, so `sliceOwner` tells the store which reply a slice belongs to.
+ */
+export function versionSliceKey(messageId: string, version: number): string {
+  return `${messageId}@${version}`
+}
+
+export function sliceOwner(key: string): string {
+  const at = key.lastIndexOf('@')
+  return at > 0 ? key.slice(0, at) : key
+}
+
 export interface FrozenInstructions {
   systemPrompt: string
   tools: string[]
@@ -29,6 +42,7 @@ export interface FrozenInstructions {
   setup?: string
   memory?: string
   acceptedMemory?: string
+  hydrated?: HydratedRef[]
 }
 
 export interface SessionContext {
@@ -140,7 +154,7 @@ export class SessionStore extends EventEmitter {
       updatedAt: now
     }
     const keep = new Set(messages.map((m) => m.id))
-    const models = this.files(id).readLines<TurnModel>('model.jsonl').filter((m) => keep.has(m.id))
+    const models = this.files(id).readLines<TurnModel>('model.jsonl').filter((m) => keep.has(sliceOwner(m.id)))
     this.open(meta)
     const to = this.files(meta.id)
     to.writeLines('events.jsonl', messages.map((message) => ({ type: 'message', message }) satisfies SessionEvent))
@@ -178,7 +192,7 @@ export class SessionStore extends EventEmitter {
   truncate(id: string, keep: Set<string>): void {
     const files = this.files(id)
     files.writeLines('events.jsonl', files.readLines<SessionEvent>('events.jsonl').filter((e) => e.type !== 'message' || keep.has(e.message.id)))
-    if (files.exists('model.jsonl')) files.writeLines('model.jsonl', files.readLines<TurnModel>('model.jsonl').filter((m) => keep.has(m.id)))
+    if (files.exists('model.jsonl')) files.writeLines('model.jsonl', files.readLines<TurnModel>('model.jsonl').filter((m) => keep.has(sliceOwner(m.id))))
   }
 
   saveTurnModel(id: string, messageId: string, items: ChatHistoryItem[]): void {

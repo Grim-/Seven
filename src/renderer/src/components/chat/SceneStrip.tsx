@@ -413,7 +413,11 @@ export function SceneStrip({ session }: { session: SessionMeta | null }) {
                 size="sm"
                 variant="badge"
                 icon={<RefreshCw />}
-                onClick={() => void rolloverGameplaySession(session.id, true).catch(failed('Could not roll over Gameplay Chat'))}
+                onClick={() =>
+                  void rolloverGameplaySession(session.id)
+                    .then((next) => conv.go(next.id))
+                    .catch(failed('Could not roll over Gameplay Chat'))
+                }
               >
                 New Session
               </Button>

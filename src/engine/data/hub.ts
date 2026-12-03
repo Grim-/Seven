@@ -43,6 +43,38 @@ export class DataHub {
     this.emit = emit
   }
 
+  /** Recursively delete a folder along with every subfolder, page, and file inside it. */
+  deleteFolder(ref: string, ctx: WriteContext = {}): boolean {
+    const rootId = this.pages.resolve(ref)
+    const allPages = this.pages.list()
+    const byParent = new Map<string, string[]>()
+    for (const p of allPages) {
+      if (!p.parent) continue
+      const list = byParent.get(p.parent)
+      if (list) list.push(p.id)
+      else byParent.set(p.parent, [p.id])
+    }
+    const postOrder: string[] = []
+    const visited = new Set<string>()
+    const walk = (id: string) => {
+      if (visited.has(id)) return
+      visited.add(id)
+      for (const childId of byParent.get(id) ?? []) walk(childId)
+      postOrder.push(id)
+    }
+    walk(rootId)
+
+    for (const asset of this.assets.list()) {
+      if (asset.parent && visited.has(asset.parent)) {
+        if (this.assets.exists(asset.id)) this.assets.delete(asset.id)
+      }
+    }
+    for (const pageId of postOrder) {
+      if (this.pages.metaFor(pageId)) this.pages.delete(pageId, ctx)
+    }
+    return true
+  }
+
   describe(abs: string): string | null {
     const p = this.pages.idFromPath(abs)
     if (p) return `Page: ${this.pages.metaFor(p)?.title ?? p}`

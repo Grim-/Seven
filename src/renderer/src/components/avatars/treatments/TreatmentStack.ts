@@ -22,12 +22,12 @@ interface Layer {
   drawer: BaseTreatment
 }
 
-function poseFor(entry: TreatmentEntry, s: AvatarSignals): string | null {
+export function poseFor(entry: TreatmentEntry, s: AvatarSignals): string | null {
   const mood = s.mood.strength > 0.5 && s.mood.name !== NEUTRAL_MOOD ? s.mood.name : null
   return [s.reaction?.kind, mood, s.activity].find((k): k is string => Boolean(k && entry.poses[k])) ?? null
 }
 
-function shownAt(entry: TreatmentEntry, size: AvatarSize): boolean {
+export function shownAt(entry: TreatmentEntry, size: AvatarSize): boolean {
   return sizeRank(size) >= sizeRank(asText(entry.settings.from))
 }
 

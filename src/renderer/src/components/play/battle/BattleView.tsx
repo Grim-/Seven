@@ -18,6 +18,8 @@ import {
 } from 'lucide-react'
 import {
   actionHasGroup,
+  Equipment,
+  Inventory,
   Item,
   recordStat,
   resourcesOf,
@@ -25,12 +27,11 @@ import {
 } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { combatParleyDialogueTree } from '@shared/game/dialogue'
-import { HARM } from '@shared/game/effectGroups'
+import { HARM, HELP } from '@shared/game/effectGroups'
 import type { GameSave } from '@shared/game/save'
 import type { BattleState, Combatant } from '@shared/game/state/BattleStateMachine'
 import type { MapToken } from '../../maps/TokenLayer'
 import { cn } from '../../../lib/cn'
-import { useFocusedConversation } from '../../../lib/conversation'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { useSessions } from '../../../store/sessions'
@@ -41,7 +42,7 @@ import { findGameplaySession } from '../gameplaySession'
 import { AgentNarrationStream, CanvasActionBar, PlayerChatOverlay } from '../hud'
 import { GameScreens } from '../screens'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
-import { runAbilityUse, runItemUse } from '../state/combatGate'
+import { abilityBlockReason, canSpendTurnCost, runAbilityUse, runItemUse, turnCostDeniedReason } from '../state/combatGate'
 import { useGameState } from '../state/gameStateStore'
 import { useWorldSaves } from '../useSaves'
 import {
@@ -53,7 +54,7 @@ import {
 import { TargetingConfirmBar } from '../targeting/TargetingConfirmBar'
 import { buffChips } from './buffChips'
 import { BattleStage2D } from './BattleStage2D'
-import type { BattleStageRendererProps, StageCombatant, StageImpactCue } from './BattleStageTypes'
+import type { BattleDayPhase, BattleStageRendererProps, StageCombatant, StageImpactCue } from './BattleStageTypes'
 import { SheetPortrait } from '../../data/SheetPortrait'
 import { itemName } from '../screens/itemTip'
 
@@ -70,6 +71,10 @@ export interface BattleViewProps {
   catalog: Catalog | null
   roundSeconds: number
   player: string | null
+  fallbackBackdropImage?: string | null
+  placeDescription?: string | null
+  dayPhase?: BattleDayPhase
+  clockLabel?: string | null
   onGoMap?: (mapId: string) => void
   /** Pluggable stage renderer (`BattleStage2D` by default; `BattleStage3D` later). */
   StageRenderer?: ComponentType<BattleStageRendererProps>
@@ -84,8 +89,8 @@ function sideOf(c: Combatant): CombatAlliance {
 /**
  * Dedicated full-viewport Turn-Based Battle View.
  * Completely replaces ExploreView while combat is active (zero exploration map underneath),
- * renders opposing formation groups over a contextual backdrop, and supports BG3-style
- * multi-target / cleave / group targeting, per-party Auto-AI, and collapsible Log/Narrator drawers.
+ * renders opposing formation groups over a contextual diorama stage, and supports explicit
+ * zero-surprise targeting, per-party Auto-AI, and collapsible Log/Narrator drawers.
  */
 export function BattleView({
   world,
@@ -97,6 +102,10 @@ export function BattleView({
   catalog,
   roundSeconds,
   player,
+  fallbackBackdropImage = null,
+  placeDescription = null,
+  dayPhase = 'day',
+  clockLabel = null,
   onGoMap,
   StageRenderer = BattleStage2D
 }: BattleViewProps) {
@@ -118,9 +127,8 @@ export function BattleView({
   const aiTurnDelayMs = useGameplaySettings((s) => s.settings.aiTurnDelayMs)
   const endTurnDisplay = useGameplaySettings((s) => s.settings.keybinds.endTurn?.display ?? 'Space')
   const sessions = useSessions((s) => s.list)
-  const focusedConv = useFocusedConversation()
   const gameplaySession = findGameplaySession(sessions, world, saveId)
-  const narrationSessionId = gameplaySession?.id ?? focusedConv?.sessionId ?? null
+  const narrationSessionId = gameplaySession?.id ?? null
 
   const targeting = useTargeting((s) => s.session)
   const pickTarget = useTargeting((s) => s.pickTarget)
@@ -193,17 +201,12 @@ export function BattleView({
   const isManualPartyTurn =
     battle.status === 'active' && Boolean(activeUnit && activeUnit.side === 'party' && !activeUnit.isAutoAi)
 
-  // Keep locked target pointed at a living hostile by default
+  // Never auto-select targets for the player — only clear selection if the chosen target dies or leaves
   useEffect(() => {
-    const livingHostiles = hostileSide.filter((u) => !u.isDead)
-    if (!livingHostiles.length) {
-      setLockedTargetId(null)
-      return
-    }
-    if (!lockedTargetId || !livingHostiles.some((u) => u.id === lockedTargetId)) {
-      setLockedTargetId(livingHostiles[0].id)
-    }
-  }, [hostileSide, lockedTargetId])
+    if (!lockedTargetId) return
+    const unit = byId.get(lockedTargetId)
+    if (!unit || unit.isDead) setLockedTargetId(null)
+  }, [byId, lockedTargetId])
 
   // Clear targeting when turn passes away from manual party control
   useEffect(() => {
@@ -326,12 +329,36 @@ export function BattleView({
     return { validTargetIds: valid, previewIds: [] as string[] }
   }, [targeting, activeUnit, partySide, hostileSide, byId])
 
+  const findActiveItem = useCallback(
+    (uidOrId: string): Item | null => {
+      if (!activeEntity) return null
+      const bag = activeEntity.comp(Inventory)?.items ?? []
+      const worn = activeEntity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
+      return [...bag, ...worn].find((i) => i.uid === uidOrId || i.id === uidOrId) ?? null
+    },
+    [activeEntity]
+  )
+
   const fireConfirmedTargets = useCallback(
     (targetIds: string[]) => {
       if (!targeting || !targetIds.length) return
+      if (targeting.kind === 'item') {
+        const targetUnit = byId.get(targetIds[0])
+        const item = findActiveItem(targeting.abilityUid)
+        if (!targetUnit || !item || !activeCombatant?.sheet) return
+        runItemUse({
+          sheet: activeCombatant.sheet,
+          item,
+          target: targetUnit.sheet ? { sheet: targetUnit.sheet } : { creature: targetUnit.id },
+          label: targeting.abilityLabel,
+          world,
+          battle
+        })
+        return
+      }
       void useAbilityTargets(targeting.abilityUid, targetIds, targeting.abilityLabel)
     },
-    [targeting, useAbilityTargets]
+    [targeting, byId, findActiveItem, activeCombatant?.sheet, world, battle, useAbilityTargets]
   )
 
   const handleSelectCombatant = useCallback(
@@ -341,7 +368,11 @@ export function BattleView({
 
       if (targeting) {
         if (!validTargetIds.has(id)) {
-          toast.info('Invalid Target', `${unit.name} cannot be targeted by ${targeting.abilityLabel}.`)
+          return
+        }
+        if (targeting.kind === 'item') {
+          fireConfirmedTargets([id])
+          cancelTargeting()
           return
         }
         if (targeting.spec.mode === 'multi') {
@@ -372,31 +403,40 @@ export function BattleView({
         return
       }
 
-      if (unit.side === 'hostile') {
-        setLockedTargetId(id)
-      }
+      // Manual target selection (clicking any living combatant selects/toggles them — never auto-selected)
+      setLockedTargetId((prev) => (prev === id ? null : id))
     },
-    [byId, targeting, validTargetIds, pickTarget, hostileSide, partySide, useAbilityTargets, cancelTargeting]
+    [byId, targeting, validTargetIds, fireConfirmedTargets, pickTarget, hostileSide, partySide, useAbilityTargets, cancelTargeting]
   )
 
   const triggerAbility = (ability: Ability) => {
-    if (!isManualPartyTurn || !activeCombatant?.sheet) return
-    const spec = ability.targeting()
-    const lockedUnit = lockedTargetId ? (byId.get(lockedTargetId) ?? null) : null
+    if (!isManualPartyTurn || !activeCombatant?.sheet || !activeUnit) return
+    const blocked = abilityBlockReason({
+      battle,
+      sheet: activeCombatant.sheet,
+      entity: activeEntity,
+      ability,
+      catalog
+    })
+    if (blocked) {
+      toast.info(String(ability.params.label || ability.id), blocked)
+      return
+    }
 
-    // Fast path: single-target enemy ability fires right away on the locked enemy target
-    if (
-      spec.mode === 'single' &&
-      spec.side === 'enemy' &&
-      lockedUnit &&
-      !lockedUnit.isDead &&
-      lockedUnit.side === 'hostile'
-    ) {
+    const spec = ability.targeting()
+    const selectedUnit = lockedTargetId ? (byId.get(lockedTargetId) ?? null) : null
+    const selectedIsValid = Boolean(
+      selectedUnit && !selectedUnit.isDead && isTargetValidForSide(activeUnit.side, selectedUnit.side, spec.side)
+    )
+
+    // Zero-extra-click cast: if the player manually selected a valid target for this single-target ability, fire immediately
+    if (spec.mode === 'single' && selectedIsValid && selectedUnit) {
+      cancelTargeting()
       runAbilityUse({
         sheet: activeCombatant.sheet,
         entity: activeEntity,
         ability,
-        target: lockedUnit.sheet ? { sheet: lockedUnit.sheet } : { creature: lockedUnit.id },
+        target: selectedUnit.sheet ? { sheet: selectedUnit.sheet } : { creature: selectedUnit.id },
         world,
         battle,
         distance: 0
@@ -404,7 +444,7 @@ export function BattleView({
       return
     }
 
-    // Self, multi-pick (BG3), cleave, group, or ally-targeted abilities go through runAbilityUse (which opens TargetingSession)
+    // Self abilities cast immediately; otherwise enter explicit Target Selection highlighting ONLY valid targets
     runAbilityUse({
       sheet: activeCombatant.sheet,
       entity: activeEntity,
@@ -416,27 +456,72 @@ export function BattleView({
   }
 
   const triggerItem = (item: Item) => {
-    if (!isManualPartyTurn || !activeCombatant?.sheet) return
+    if (!isManualPartyTurn || !activeCombatant?.sheet || !activeUnit) return
+    const cost = String(item.params.action || 'action')
+    if (!canSpendTurnCost(battle, activeCombatant.sheet, cost)) {
+      toast.info('Turn Economy', turnCostDeniedReason(battle, activeCombatant.sheet, cost))
+      return
+    }
     const harmful = actionHasGroup(item, HARM)
-    const lockedUnit = lockedTargetId ? (byId.get(lockedTargetId) ?? null) : null
-    const targetRef =
-      harmful && lockedUnit && !lockedUnit.isDead
-        ? lockedUnit.sheet
-          ? { sheet: lockedUnit.sheet }
-          : { creature: lockedUnit.id }
-        : { sheet: activeCombatant.sheet }
-    runItemUse({
-      sheet: activeCombatant.sheet,
-      item,
-      target: targetRef,
-      label: itemName(item),
-      world,
-      battle
+    const helpful = actionHasGroup(item, HELP)
+    const side: 'enemy' | 'ally' | 'any' = harmful ? 'enemy' : helpful ? 'ally' : 'any'
+    const label = itemName(item, catalog)
+
+    const selectedUnit = lockedTargetId ? (byId.get(lockedTargetId) ?? null) : null
+    const selectedIsValid = Boolean(
+      selectedUnit && !selectedUnit.isDead && isTargetValidForSide(activeUnit.side, selectedUnit.side, side)
+    )
+
+    if (selectedIsValid && selectedUnit) {
+      cancelTargeting()
+      runItemUse({
+        sheet: activeCombatant.sheet,
+        item,
+        target: selectedUnit.sheet ? { sheet: selectedUnit.sheet } : { creature: selectedUnit.id },
+        label,
+        world,
+        battle
+      })
+      return
+    }
+
+    // Helpful/self items with only 1 living party member apply cleanly to self without extra clicks
+    const livingAllies = partySide.filter((u) => !u.isDead)
+    if (!harmful && livingAllies.length <= 1) {
+      runItemUse({
+        sheet: activeCombatant.sheet,
+        item,
+        target: { sheet: activeCombatant.sheet },
+        label,
+        world,
+        battle
+      })
+      return
+    }
+
+    // Otherwise enter explicit target selection highlighting only valid targets for this item
+    const hasValid = [...partySide, ...hostileSide].some(
+      (u) => !u.isDead && isTargetValidForSide(activeUnit.side, u.side, side)
+    )
+    if (!hasValid) {
+      toast.info(label, side === 'enemy' ? 'No valid hostile targets' : 'No valid targets')
+      return
+    }
+    useTargeting.getState().start({
+      kind: 'item',
+      actorSheet: activeCombatant.sheet,
+      abilityUid: item.uid,
+      abilityId: item.id,
+      abilityLabel: label,
+      spec: { mode: 'single', side, count: 1, allowRepeat: false, areaRadius: 0 },
+      range: 0,
+      cost
     })
   }
 
   const openParley = () => {
-    const target = lockedTargetId ? byId.get(lockedTargetId) : hostileSide.find((u) => !u.isDead)
+    const locked = lockedTargetId ? byId.get(lockedTargetId) : null
+    const target = locked && locked.side === 'hostile' && !locked.isDead ? locked : hostileSide.find((u) => !u.isDead)
     if (!target) {
       toast.info('Parley', 'Select a living hostile combatant to parley.')
       return
@@ -444,7 +529,7 @@ export function BattleView({
     useDialogue.getState().startDialogue(combatParleyDialogueTree(target.id, target.name), target.name)
   }
 
-  // Hotkeys: Space ends manual turn, Tab cycles locked living hostile, Esc closes drawer
+  // Hotkeys: Tab cycles valid targets (while targeting) or living hostiles (idle); Esc clears selection/drawer; Space ends turn
   useEffect(() => {
     if (battle.status !== 'active') return
     const onKey = (e: KeyboardEvent) => {
@@ -452,6 +537,14 @@ export function BattleView({
       if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
 
       if (e.code === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+        if (targeting) {
+          const validList = [...validTargetIds]
+          if (!validList.length) return
+          e.preventDefault()
+          const idx = targeting.hoveredId ? validList.indexOf(targeting.hoveredId) : -1
+          setHovered(validList[(idx + 1) % validList.length])
+          return
+        }
         const living = hostileSide.filter((u) => !u.isDead)
         if (!living.length) return
         e.preventDefault()
@@ -460,10 +553,17 @@ export function BattleView({
         return
       }
 
-      if (e.key === 'Escape' && !targeting && drawer !== 'none') {
-        e.preventDefault()
-        setDrawer('none')
-        return
+      if (e.key === 'Escape' && !targeting) {
+        if (drawer !== 'none') {
+          e.preventDefault()
+          setDrawer('none')
+          return
+        }
+        if (lockedTargetId) {
+          e.preventDefault()
+          setLockedTargetId(null)
+          return
+        }
       }
 
       const endTurnCode = useGameplaySettings.getState().settings.keybinds.endTurn?.code ?? 'Space'
@@ -474,7 +574,7 @@ export function BattleView({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [battle.status, hostileSide, lockedTargetId, isManualPartyTurn, targeting, drawer, endTurn])
+  }, [battle.status, hostileSide, lockedTargetId, isManualPartyTurn, targeting, validTargetIds, setHovered, drawer, endTurn])
 
   return (
     <div
@@ -591,10 +691,30 @@ export function BattleView({
           validTargetIds={validTargetIds}
           targetingActive={Boolean(targeting)}
           targetingMode={targeting?.spec.mode ?? null}
+          targetingLabel={targeting?.abilityLabel ?? null}
+          targetingSide={targeting?.spec.side ?? null}
+          backdropImage={battle.backdropImage ?? fallbackBackdropImage}
+          placeName={battle.placeName ?? null}
+          placeDescription={placeDescription}
+          dayPhase={dayPhase}
+          clockLabel={clockLabel}
+          latestBeat={
+            battle.logs.length > 0
+              ? {
+                  actorName: battle.logs[battle.logs.length - 1].actorName,
+                  abilityName: battle.logs[battle.logs.length - 1].abilityName,
+                  text: battle.logs[battle.logs.length - 1].text
+                }
+              : null
+          }
           activeCues={activeCues}
           activeBanner={activeBanner}
           onSelectCombatant={handleSelectCombatant}
           onHoverCombatant={setHovered}
+          onClearSelection={() => {
+            if (targeting) cancelTargeting()
+            else if (lockedTargetId) setLockedTargetId(null)
+          }}
           onToggleAutoAi={toggleAutoAi}
           onInspectSheet={(sheetId) => setInspectSheet(sheetId)}
         />

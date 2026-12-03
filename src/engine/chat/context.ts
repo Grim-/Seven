@@ -9,7 +9,7 @@ import { detectShell } from '../tools/shell'
 import { modules } from '../modules/registry'
 import { linkedFolders } from '../folders/store'
 import { placesGuide } from '../present/guide'
-import { hydrateAllForAgent, kindsOwnedBy, libraryGuide } from '../library/kinds'
+import { hydrateAllForAgent, kindsOwnedBy, libraryGuide, type HydrationRecord } from '../library/kinds'
 import { bindingOrNull, worldGuide } from '../worlds/ops'
 import { userSection } from '../user/identity'
 import { styles } from '../mind/styles'
@@ -52,7 +52,7 @@ function reasoningDirective(agent: AgentProfile, tools: ToolDef[]): string {
 
   const lines: string[] = ['## Pre-output reasoning & voice filter']
   if (forced && hasReasonTool) {
-    lines.push('- Before outputting any visible dialogue, action, or reply, you MUST deliberate using the `reason` tool on what is about to happen, be said, or be done.')
+    lines.push('- Once per turn before outputting visible dialogue, action, or reply, deliberate using the `reason` tool on what is about to happen, be said, or be done — then write your reply without calling `reason` again.')
   } else if (hasReasonTool && (style || charMind)) {
     lines.push('- Before outputting visible dialogue or key actions, use the `reason` tool (or your internal thinking) to work through what is about to happen, be said, or be done.')
   } else {
@@ -523,11 +523,12 @@ export function buildHydratedInstructions(
   tools: ToolDef[],
   memoryText = '',
   scene?: SessionSceneBinding | null,
-  dm = false
+  dm = false,
+  record?: HydrationRecord
 ): string {
   const sections = buildInstructionSections(agent, tools, memoryText, scene, dm)
   const hydrated = (s: InstructionSection) => Boolean(s.authored || s.hydrate)
-  const texts = hydrateAllForAgent(sections.filter(hydrated).map((s) => ({ text: s.text, depth: s.depth ?? 0 })), { agentId: agent.id })
+  const texts = hydrateAllForAgent(sections.filter(hydrated).map((s) => ({ text: s.text, depth: s.depth ?? 0 })), { agentId: agent.id }, true, new Set(), { record })
   let next = 0
   return sections.map((s) => (hydrated(s) ? texts[next++] : s.text)).join('\n\n')
 }

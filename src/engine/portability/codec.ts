@@ -33,6 +33,8 @@ export interface DecodedPayload {
 
 export type LooseFile = (meta: PortableFileMeta) => Buffer | null
 
+export type OtherManifest = (manifest: unknown, archive: Map<string, Buffer>) => DecodedPayload | null
+
 export interface PeekHeader {
   version: 1 | 2 | 3
   protection: ProtectionMode
@@ -383,12 +385,16 @@ export function decodeJsonEnvelope(env: PortableJsonEnvelope, password?: string,
   return unpackBinaryStream(3, protection, savedAt, undefined, compressed)
 }
 
-export async function peekBundleArchive(source: string | Buffer, maxBytes: number): Promise<PeekHeader> {
+export async function peekBundleArchive(source: string | Buffer, maxBytes: number, other?: OtherManifest): Promise<PeekHeader> {
   const archive = await readZipArchive(source, maxBytes)
   const manifestRaw = archive.get('manifest.json')
   if (!manifestRaw) throw new Error('This archive is missing manifest.json.')
   const parsed = JSON.parse(manifestRaw.toString('utf8')) as PortableJsonEnvelope
-  if (!isPortableJsonEnvelope(parsed)) throw new Error('Unrecognized bundle manifest format.')
+  if (!isPortableJsonEnvelope(parsed)) {
+    const d = other?.(parsed, archive)
+    if (!d) throw new Error('Unrecognized bundle manifest format.')
+    return { version: d.version, protection: d.protection, savedAt: d.savedAt, about: d.about, locked: false, wrongVaultKey: false, body: d.body, fileData: d.fileData }
+  }
   const protection: ProtectionMode = parsed.protection ?? 'none'
   const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now()
   if (protection === 'none') {
@@ -416,12 +422,16 @@ export async function peekBundleArchive(source: string | Buffer, maxBytes: numbe
   return tryAutoDecrypt(3, protection, savedAt, undefined, sealed)
 }
 
-export async function decodeBundleArchive(source: string | Buffer, maxBytes: number, password?: string): Promise<DecodedPayload> {
+export async function decodeBundleArchive(source: string | Buffer, maxBytes: number, password?: string, other?: OtherManifest): Promise<DecodedPayload> {
   const archive = await readZipArchive(source, maxBytes)
   const manifestRaw = archive.get('manifest.json')
   if (!manifestRaw) throw new Error('This archive is missing manifest.json.')
   const parsed = JSON.parse(manifestRaw.toString('utf8')) as PortableJsonEnvelope
-  if (!isPortableJsonEnvelope(parsed)) throw new Error('Unrecognized bundle manifest format.')
+  if (!isPortableJsonEnvelope(parsed)) {
+    const d = other?.(parsed, archive)
+    if (!d) throw new Error('Unrecognized bundle manifest format.')
+    return d
+  }
   const protection: ProtectionMode = parsed.protection ?? 'none'
   const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now()
   if (protection === 'none') {

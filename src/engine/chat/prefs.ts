@@ -1,6 +1,6 @@
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import type { ContextPrefs } from '@shared/types'
+import { CACHE_SAVE_MODES, type CacheSaveMode, type ContextPrefs } from '@shared/types'
 import { dataRoot, paths } from '../util/paths'
 import { readJson, writeJson } from '../util/fs'
 
@@ -8,8 +8,10 @@ const FILE = path.join(dataRoot, 'context-prefs.json')
 
 const DEFAULTS: ContextPrefs = {
   memoryCap: 2000,
-  saveChatState: true,
-  autoSaveAfterTurn: false,
+  linksPerMessage: 8,
+  hydrateDepth: 4,
+  saveMode: 'leave',
+  restoreMinTokens: 1024,
   cacheDir: '',
   maxSavedCaches: 10,
   maxCacheSizeMb: 0
@@ -20,11 +22,16 @@ function clean(input: unknown): ContextPrefs {
   const cap = typeof value.memoryCap === 'number' && Number.isFinite(value.memoryCap) ? value.memoryCap : DEFAULTS.memoryCap
   const maxSaved = typeof value.maxSavedCaches === 'number' && Number.isFinite(value.maxSavedCaches) ? value.maxSavedCaches : DEFAULTS.maxSavedCaches
   const maxMb = typeof value.maxCacheSizeMb === 'number' && Number.isFinite(value.maxCacheSizeMb) ? value.maxCacheSizeMb : DEFAULTS.maxCacheSizeMb
+  const links = typeof value.linksPerMessage === 'number' && Number.isFinite(value.linksPerMessage) && value.linksPerMessage >= 0 ? value.linksPerMessage : DEFAULTS.linksPerMessage
+  const depth = typeof value.hydrateDepth === 'number' && Number.isFinite(value.hydrateDepth) && value.hydrateDepth >= 0 ? value.hydrateDepth : DEFAULTS.hydrateDepth
   const dir = typeof value.cacheDir === 'string' ? value.cacheDir.trim() : DEFAULTS.cacheDir
+  const minRestore = typeof value.restoreMinTokens === 'number' && Number.isFinite(value.restoreMinTokens) && value.restoreMinTokens >= 0 ? value.restoreMinTokens : DEFAULTS.restoreMinTokens
   return {
     memoryCap: Math.round(Math.min(16000, Math.max(200, cap))),
-    saveChatState: typeof value.saveChatState === 'boolean' ? value.saveChatState : DEFAULTS.saveChatState,
-    autoSaveAfterTurn: typeof value.autoSaveAfterTurn === 'boolean' ? value.autoSaveAfterTurn : DEFAULTS.autoSaveAfterTurn,
+    linksPerMessage: links,
+    hydrateDepth: depth,
+    saveMode: CACHE_SAVE_MODES.includes(value.saveMode as CacheSaveMode) ? (value.saveMode as CacheSaveMode) : DEFAULTS.saveMode,
+    restoreMinTokens: Math.round(minRestore),
     cacheDir: dir,
     maxSavedCaches: Math.round(Math.min(100, Math.max(1, maxSaved))),
     maxCacheSizeMb: Math.round(Math.min(1024 * 1024, Math.max(0, maxMb)))

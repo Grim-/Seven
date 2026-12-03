@@ -17,6 +17,8 @@ export interface CacheMeta {
   key: string
   history: string
   prefixHashes: string[]
+  /** Token position at the end of each history item, so a matching prefix knows how much it is worth. */
+  boundaries: number[]
   tokens: number | null
   savedAt: number
   encrypted: boolean
@@ -28,7 +30,6 @@ export interface CacheFileRecord {
   metaPath: string
   sizeBytes: number
   meta: CacheMeta | null
-  legacy: boolean
 }
 
 export function hashHistory(history: ChatHistoryItem[]): string {
@@ -45,6 +46,54 @@ export function prefixHashesOf(history: ChatHistoryItem[]): string[] {
     out.push(hashHistory(history.slice(0, i)))
   }
   return out
+}
+
+/**
+ * Token position at the end of each history item. The server reports the token count of the whole state and
+ * nothing finer, so the positions are shared out by each item's measured share of the text and anchored on
+ * that real total: the last boundary is exact, the ones between it are proportional.
+ */
+export function boundariesOf(history: ChatHistoryItem[], total: number | null, count: (text: string) => number): number[] {
+  const sizes = history.map((item) => count(JSON.stringify(item)))
+  const sum = sizes.reduce((a, b) => a + b, 0)
+  const out: number[] = []
+  let running = 0
+  for (let i = 0; i < sizes.length; i++) {
+    running += sizes[i]
+    out.push(total !== null && sum > 0 ? Math.round((running / sum) * total) : running)
+  }
+  return out
+}
+
+export interface CacheMatchDetail {
+  kind: SavedCacheMatch
+  /** Tokens of the saved state the model can keep for the chat as it stands. */
+  reusable: number
+  /** Tokens the saved state holds in all. */
+  total: number
+  /** The saved state runs past the chat as it stands, so the model must cut back to where they part. */
+  cut: boolean
+}
+
+/**
+ * How much of a saved cache is worth restoring. Restoring a multi-gigabyte state the model then throws away
+ * is slower than reading the prompt again, so the decision needs a token count, not just "it matches".
+ */
+export function matchDetail(meta: CacheMeta | null, stateKey: string | null, history: ChatHistoryItem[] | null): CacheMatchDetail {
+  const kind = matchSavedCache(meta, stateKey, history)
+  const total = meta?.tokens ?? 0
+  if (!meta || !history?.length || (kind !== 'exact' && kind !== 'prefix')) return { kind, reusable: 0, total, cut: false }
+  if (kind === 'exact') return { kind, reusable: total, total, cut: false }
+  const current = prefixHashesOf(history)
+  let shared = 0
+  for (let i = 0; i < Math.min(current.length, meta.prefixHashes.length); i++) {
+    if (current[i] !== meta.prefixHashes[i]) break
+    shared = i + 1
+  }
+  if (!shared) return { kind, reusable: 0, total, cut: false }
+  if (shared >= meta.prefixHashes.length) return { kind, reusable: total, total, cut: false }
+  const at = meta.boundaries[shared - 1]
+  return { kind, reusable: typeof at === 'number' && Number.isFinite(at) ? at : 0, total, cut: true }
 }
 
 export function matchSavedCache(
@@ -74,7 +123,7 @@ export function safeSessionKey(sessionId: string): string {
 }
 
 export class ContextCacheStore {
-  constructor(private legacyStateFile: (sessionId: string) => string | null, private sessionTitleOf: (sessionId: string) => string) {}
+  constructor(private sessionTitleOf: (sessionId: string) => string) {}
 
   storageDir(): string {
     return resolvedCacheDir(contextPrefs.get())
@@ -106,6 +155,7 @@ export class ContextCacheStore {
         key: raw.key,
         history: raw.history,
         prefixHashes: Array.isArray(raw.prefixHashes) ? raw.prefixHashes.filter((h): h is string => typeof h === 'string') : [],
+        boundaries: Array.isArray(raw.boundaries) ? raw.boundaries.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [],
         tokens: typeof raw.tokens === 'number' && Number.isFinite(raw.tokens) ? raw.tokens : null,
         savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : Date.now(),
         encrypted: typeof raw.encrypted === 'boolean' ? raw.encrypted : secure.enabled
@@ -116,7 +166,7 @@ export class ContextCacheStore {
     }
   }
 
-  private inspectFile(sessionId: string, binPath: string, legacy: boolean): CacheFileRecord | null {
+  private inspectFile(sessionId: string, binPath: string): CacheFileRecord | null {
     if (!fs.existsSync(binPath)) return null
     let sizeBytes = 0
     try {
@@ -127,15 +177,11 @@ export class ContextCacheStore {
     }
     const metaPath = this.metaPathFor(binPath)
     const meta = this.readMeta(metaPath, sessionId)
-    return { sessionId, binPath, metaPath, sizeBytes, meta, legacy }
+    return { sessionId, binPath, metaPath, sizeBytes, meta }
   }
 
   find(sessionId: string): CacheFileRecord | null {
-    const primary = this.inspectFile(sessionId, this.binPathFor(sessionId), false)
-    if (primary) return primary
-    const legacyPath = this.legacyStateFile(sessionId)
-    if (legacyPath) return this.inspectFile(sessionId, legacyPath, true)
-    return null
+    return this.inspectFile(sessionId, this.binPathFor(sessionId))
   }
 
   writeMeta(binPath: string, meta: CacheMeta): void {
@@ -151,19 +197,10 @@ export class ContextCacheStore {
       removePath(primaryMeta)
       removed = true
     }
-    const legacyBin = this.legacyStateFile(sessionId)
-    if (legacyBin) {
-      const legacyMeta = this.metaPathFor(legacyBin)
-      if (fs.existsSync(legacyBin) || fs.existsSync(legacyMeta)) {
-        removePath(legacyBin)
-        removePath(legacyMeta)
-        removed = true
-      }
-    }
     return removed
   }
 
-  listRecords(knownSessionIds: string[]): CacheFileRecord[] {
+  listRecords(): CacheFileRecord[] {
     const bySession = new Map<string, CacheFileRecord>()
     const dir = this.storageDir()
     if (fs.existsSync(dir)) {
@@ -172,7 +209,7 @@ export class ContextCacheStore {
           if (!entry.isFile() || !entry.name.endsWith('.bin')) continue
           const binPath = path.join(dir, entry.name)
           const stem = entry.name.slice(0, -4)
-          const rec = this.inspectFile(stem, binPath, false)
+          const rec = this.inspectFile(stem, binPath)
           if (rec) {
             const sid = rec.meta?.sessionId || stem
             bySession.set(sid, { ...rec, sessionId: sid })
@@ -181,13 +218,6 @@ export class ContextCacheStore {
       } catch (err) {
         noteFailure(err, 'cache', 'Could not scan the context cache folder')
       }
-    }
-    for (const sid of knownSessionIds) {
-      if (bySession.has(sid)) continue
-      const legacyBin = this.legacyStateFile(sid)
-      if (!legacyBin) continue
-      const rec = this.inspectFile(sid, legacyBin, true)
-      if (rec) bySession.set(sid, rec)
     }
     return [...bySession.values()].sort((a, b) => (b.meta?.savedAt ?? 0) - (a.meta?.savedAt ?? 0))
   }
@@ -206,14 +236,17 @@ export class ContextCacheStore {
       encrypted: rec.meta?.encrypted ?? false
     }
     if (stateKey !== undefined && history !== undefined) {
-      entry.match = matchSavedCache(rec.meta, stateKey, history)
+      const detail = matchDetail(rec.meta, stateKey, history)
+      entry.match = detail.kind
+      entry.reusableTokens = detail.reusable
+      entry.cut = detail.cut
     }
     return entry
   }
 
-  prune(knownSessionIds: string[]): number {
+  prune(): number {
     const prefs = contextPrefs.get()
-    const records = this.listRecords(knownSessionIds)
+    const records = this.listRecords()
     const maxCount = Math.max(1, prefs.maxSavedCaches)
     const maxBytes = prefs.maxCacheSizeMb > 0 ? prefs.maxCacheSizeMb * 1024 * 1024 : 0
     let removed = 0
@@ -233,8 +266,8 @@ export class ContextCacheStore {
     return removed
   }
 
-  clearAll(knownSessionIds: string[]): number {
-    const records = this.listRecords(knownSessionIds)
+  clearAll(): number {
+    const records = this.listRecords()
     let removed = 0
     for (const rec of records) {
       removePath(rec.binPath)

@@ -30,6 +30,7 @@ export function InlineEdit({
 }) {
   const [editing, setEditing] = useState(false)
   const open = useRef(false)
+  const box = useRef<HTMLSpanElement>(null)
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
   const { options, pick, current, move } = useSuggest(suggestions ?? [], editing ? draft : '')
@@ -59,7 +60,7 @@ export function InlineEdit({
     )
   if (edit) return <span className="relative flex min-w-0 max-w-full flex-1">{edit({ draft, setDraft, commit, cancel })}</span>
   return (
-    <span className="relative inline-flex min-w-0 max-w-full">
+    <span ref={box} className="relative inline-flex min-w-0 max-w-full">
       <input
         autoFocus
         value={draft}
@@ -76,7 +77,7 @@ export function InlineEdit({
         }}
         className={cn('min-w-0 max-w-full border-b border-accent bg-transparent outline-none placeholder:text-faint', className)}
       />
-      <SuggestList options={options} pick={pick} onPick={commit} className="min-w-[14rem]" />
+      <SuggestList options={options} pick={pick} onPick={commit} anchor={box} onClose={() => commit(draft)} className="min-w-[14rem]" />
     </span>
   )
 }

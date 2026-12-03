@@ -69,7 +69,7 @@ function StatusIcon({ part }: { part: ToolPart }) {
 }
 
 function ReasonCard({ part }: { part: ToolPart }) {
-  const t = (part.view?.data ?? {}) as { style?: string | null; question?: string; reasoning?: string; conclusion?: string }
+  const t = (part.view?.data ?? {}) as { style?: string | null; question?: string; reasoning?: string; conclusion?: string; instruction?: string | null; constraints?: string | null; voices?: { label: string; line: string }[] }
   const [open, setOpen] = useState<boolean | null>(null)
   const [draft, setDraft] = useState<string | null>(null)
   const [saving, setSaving] = useState(false)
@@ -79,7 +79,10 @@ function ReasonCard({ part }: { part: ToolPart }) {
   const busy = useSessions((s) => Boolean(sessionId && s.running[sessionId]))
   const where = sessionId && messageId ? { sessionId, messageId, busy } : null
   const expanded = open ?? !look.foldTools
-  const conclusion = part.result ?? t.conclusion ?? ''
+  const voices = Array.isArray(t.voices) ? t.voices : []
+  // One call hands the agent the way to think, so there is a structure to show and the reply is the conclusion.
+  const structure = voices.length > 0 || Boolean(t.instruction)
+  const conclusion = structure ? (t.conclusion ?? '') : (part.result ?? t.conclusion ?? '')
   const save = async () => {
     if (!where || draft === null) return
     setSaving(true)
@@ -111,8 +114,27 @@ function ReasonCard({ part }: { part: ToolPart }) {
             <div className="whitespace-pre-wrap text-accent-soft">{t.question}</div>
           </div>
         )}
+        {expanded && structure && (
+          <div className="flex flex-col gap-1.5">
+            {t.instruction && <div className="whitespace-pre-wrap text-ink/80">{t.instruction}</div>}
+            {voices.map((v) => (
+              <div key={v.label} className="flex gap-2 border-l-2 border-l-tint-purple/60 pl-2.5">
+                <span className="shrink-0 font-label text-[10.5px] caps-5 text-tint-purple">{v.label}</span>
+                <span className="min-w-0 flex-1 text-ink/80">{v.line}</span>
+              </div>
+            ))}
+            {t.constraints && (
+              <div className="flex flex-col gap-0.5">
+                <span className="font-label text-[10px] caps-14 text-faint">Filtered through</span>
+                <div className="whitespace-pre-wrap text-ink/80">{t.constraints}</div>
+              </div>
+            )}
+          </div>
+        )}
         {expanded && t.reasoning && <pre className="max-h-96 overflow-auto whitespace-pre-wrap break-words border-l-2 border-l-tint-purple/60 pl-2.5 font-ui text-[12px] leading-relaxed text-ink/80">{t.reasoning}</pre>}
-        {draft === null ? (
+        {structure && !conclusion ? (
+          <span className="font-ui text-[11.5px] text-faint">The reply that follows is the conclusion.</span>
+        ) : draft === null ? (
           <div className="flex items-start gap-2">
             <div className="min-w-0 flex-1 text-ink">
               <span className="font-label text-[10.5px] caps-14 text-accent">Conclusion </span>

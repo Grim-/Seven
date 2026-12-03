@@ -1,16 +1,91 @@
-import { useRef, useState } from 'react'
-import type { AssetMeta, WidgetSource } from '@shared/types'
+import { useMemo, useRef, useState } from 'react'
+import { MapPin } from 'lucide-react'
+import type { AssetMeta, PictureArea, WidgetSource } from '@shared/types'
 import { AssetCard, Gallery } from './AssetView'
 import { PageFrame, isPage } from './PageFrame'
 import { Field } from '../ui'
 import { useData } from '../../store/data'
 import { MissingWidget, type WidgetBodyProps, type WidgetEditorProps, type WidgetUi } from '../../registries/widgets'
 import { noteFailure } from '../../store/problems'
+import { ZoomableImageViewport } from '../pictures/ZoomableImageViewport'
+import { AreaChips, AreaLayer } from '../pictures/AreaLayer'
+import { AreaAction, namedAreas, useAreaAction } from '../pictures/areaAction'
+import { focusedConversation } from '../../lib/conversation'
+import { queueComposer } from '../../lib/composer'
+import { toast } from '../../store/toasts'
+import { cn } from '../../lib/cn'
 
 const idsOf = (source: WidgetSource): string[] => (Array.isArray(source.assetIds) ? source.assetIds.map(String) : [])
 
 function urlOf(a: AssetMeta): string {
   return `seven-asset://${a.id}/${encodeURIComponent(a.file)}`
+}
+
+function InteractiveImageSlate({ asset }: { asset: AssetMeta }) {
+  const inheritedAction = useAreaAction()
+  const areas = useMemo(() => namedAreas(asset.areas), [asset.areas])
+  const [showAreas, setShowAreas] = useState(true)
+
+  const areaHandler = useMemo(
+    () =>
+      inheritedAction ??
+      ((area: PictureArea) => {
+        const conv = focusedConversation()
+        if (conv) {
+          queueComposer(conv.key, `I look at the ${area.name}`)
+          toast.info(area.name, area.note || 'Added region to chat composer')
+        }
+      }),
+    [inheritedAction]
+  )
+
+  return (
+    <AreaAction.Provider value={areaHandler}>
+      <div className="group/imgslate relative min-h-[160px] flex-1 h-full w-full overflow-hidden">
+        <ZoomableImageViewport
+          imageKey={asset.id}
+          src={urlOf(asset)}
+          alt={asset.name}
+          wrapImage={(img, natural) => (
+            <div
+              className="relative"
+              style={natural ? { width: natural.w, height: natural.h } : undefined}
+            >
+              {img}
+              {showAreas && areas.length > 0 && <AreaLayer asset={asset} />}
+            </div>
+          )}
+          hudExtra={
+            areas.length > 0 ? (
+              <button
+                type="button"
+                title={showAreas ? 'Hide picture regions' : 'Show picture regions'}
+                onClick={() => setShowAreas((v) => !v)}
+                className={cn(
+                  'flex h-7 items-center gap-1 border px-2 font-label text-[9.5px] font-bold caps-5 shadow-panel backdrop-blur-[var(--panel-blur)] transition-colors cursor-pointer',
+                  showAreas
+                    ? 'border-accent/60 bg-accent/18 text-accent'
+                    : 'border-line/60 tone-well-85 text-dim hover:text-ink'
+                )}
+              >
+                <MapPin className="h-3 w-3" />
+                <span>{areas.length}</span>
+              </button>
+            ) : undefined
+          }
+          className="[&_[data-viewer-hud]]:opacity-0 [&_[data-viewer-hud]]:transition-opacity group-hover/imgslate:[&_[data-viewer-hud]]:opacity-100"
+        />
+        {showAreas && areas.length > 0 && (
+          <div
+            data-viewer-hud
+            className="pointer-events-auto absolute bottom-3 left-3 z-20 max-w-[65%] opacity-0 transition-opacity group-hover/imgslate:opacity-100"
+          >
+            <AreaChips asset={asset} />
+          </div>
+        )}
+      </div>
+    </AreaAction.Provider>
+  )
 }
 
 function Player({ assets }: { assets: AssetMeta[] }) {
@@ -59,15 +134,7 @@ function FileWidgetBody({ widget }: WidgetBodyProps) {
       return <iframe src={urlOf(assets[0])} title={assets[0].name} className="min-h-0 flex-1 h-full w-full border-0 bg-page" />
   }
   if (assets.length === 1 && assets[0].kind === 'image')
-    return (
-      <div className="flex min-h-0 flex-1 h-full w-full items-center justify-center overflow-hidden">
-        <img
-          src={`seven-asset://${assets[0].id}/${encodeURIComponent(assets[0].file)}`}
-          alt={assets[0].name}
-          className="max-h-full max-w-full h-full w-full object-contain"
-        />
-      </div>
-    )
+    return <InteractiveImageSlate asset={assets[0]} />
   return (
     <div className="flex flex-col gap-3">
       {assets.map((a) => (

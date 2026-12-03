@@ -4,17 +4,12 @@ import { create } from 'zustand'
 import { useAui, useAuiState } from '@assistant-ui/react'
 import { Terminal, X } from 'lucide-react'
 import { hitDetail, type CommandArg, type CommandInfo } from '@shared/types'
-import {
-  argLabel,
-  commandVariables,
-  formatCommandLine,
-  parseCommandArgs,
-  parsePromptSegments
-} from '@shared/commandArgs'
+import { argLabel, commandVariables, formatCommandLine, parseCommandArgs, parsePromptSegments } from '@shared/commandArgs'
 import { engine } from '../../lib/ipc'
 import { useCommands } from '../../store/commands'
-import { Markdown } from './Markdown'
 import { COMMAND_TONE, CommandLine } from './CommandLine'
+import { Markdown } from './Markdown'
+
 import { cn } from '../../lib/cn'
 import { skinSurface } from '../skins/skinSurface'
 import { toast } from '../../store/toasts'
@@ -33,7 +28,7 @@ export interface Hint {
   apply: () => void
 }
 
-function useComposerText(): [string, (text: string) => void] {
+export function useComposerText(): [string, (text: string) => void] {
   const text = useAuiState((s) => (s.composer.isEditing ? s.composer.text : ''))
   const aui = useAui()
   return [text, (next) => aui.composer.setText(next)]
@@ -52,17 +47,34 @@ function useCommandHints(text: string, setText: (t: string) => void): Hint[] {
   const q = text.slice(1).toLowerCase()
   return list
     .filter((c) => c.name.toLowerCase().startsWith(q))
-    .map((c) => ({ key: `/${c.name}`, label: `/${c.name}`, detail: c.summary, apply: () => setText(`/${c.name} `) }))
+    .map((c) => ({
+      key: `/${c.name}`,
+      label: `/${c.name}`,
+      detail: c.summary,
+      apply: () => {
+        setText(`/${c.name} `)
+        const vars = commandVariables(c.prompt, c.args)
+        useCommandBar.getState().setEditingIndex(vars.length > 0 ? 0 : null)
+      }
+    }))
 }
 
 function quote(id: string): string {
   return /[\s,;!?)]/.test(id) ? `"${id}"` : id
 }
 
-function useFieldHints(token: string | null, before: string, setText: (t: string) => void): Hint[] | null {
-  const hash = token ? token.indexOf('#') : -1
-  const base = token && hash > 0 && token.includes(':') ? token.slice(0, hash) : null
-  const query = token && hash > 0 ? token.slice(hash + 1).toLowerCase() : ''
+function unquote(ref: string): string {
+  return ref.startsWith('"') && ref.endsWith('"') && ref.length >= 2 ? ref.slice(1, -1) : ref
+}
+
+/** The parts of one entry, whatever its kind: every kind lists its own fields. */
+function useFieldHints(
+  base: string | null,
+  query: string,
+  before: string,
+  setText: (t: string) => void,
+  staticParts: { name: string; description: string }[] = []
+): Hint[] {
   const [fields, setFields] = useState<string[]>([])
   useEffect(() => {
     if (!base) return setFields([])
@@ -74,27 +86,92 @@ function useFieldHints(token: string | null, before: string, setText: (t: string
       live = false
     }
   }, [base])
-  if (!base) return null
-  return fields
-    .filter((f) => !query || toId(f).startsWith(query) || f.toLowerCase().startsWith(query))
-    .map((f) => ({ key: `${base}#${f}`, label: `#${toId(f)}`, detail: `put the text of ${f} here`, apply: () => setText(`${before}${base}#${toId(f)} `) }))
+  if (!base) return []
+  const seen = new Set<string>()
+  const out: Hint[] = []
+  const q = query.toLowerCase()
+  const add = (rawName: string, detail: string) => {
+    const id = toId(rawName)
+    if (!id || seen.has(id)) return
+    if (q && !id.startsWith(q) && !rawName.toLowerCase().startsWith(q) && !id.includes(q)) return
+    seen.add(id)
+    out.push({
+      key: `${base}#${id}`,
+      label: `#${id}`,
+      detail,
+      apply: () => setText(`${before}${base}#${id} `)
+    })
+  }
+  for (const p of staticParts) add(p.name, p.description)
+  for (const f of fields) add(f, `put the text of ${f} here`)
+  return out
+}
+
+interface ParsedReference {
+  before: string
+  token: string
+  partBase: string | null
+  partQuery: string
+  actionRef: { kind: string; ref: string; query: string } | null
+}
+
+/**
+ * Parse an active `@...` link token at the end of `text`.
+ * Handles both unquoted (`@sheet:mira`) and quoted (`@sheet:"Lady Mira"`) references, and tolerates
+ * stray whitespace between a completed link and `#part` or `:action` so picking a hint drops the space.
+ */
+function parseReferenceAtEnd(text: string): ParsedReference | null {
+  const partMatch = /(^|[\s("'])@([\w-]+:(?:"[^"]+"|[^\s"#]+))[ \t]*#([\w-]*)$/.exec(text)
+  if (partMatch) {
+    const before = text.slice(0, (partMatch.index ?? 0) + partMatch[1].length + 1)
+    return { before, token: `${partMatch[2]}#${partMatch[3]}`, partBase: partMatch[2], partQuery: partMatch[3].toLowerCase(), actionRef: null }
+  }
+  const actionMatch = /(^|[\s("'])@([\w-]+):("[^"]+"|[^\s"#:]+)[ \t]*:([\w-]*)$/.exec(text)
+  if (actionMatch) {
+    const before = text.slice(0, (actionMatch.index ?? 0) + actionMatch[1].length + 1)
+    return {
+      before,
+      token: `${actionMatch[2]}:${actionMatch[3]}:${actionMatch[4]}`,
+      partBase: null,
+      partQuery: '',
+      actionRef: { kind: actionMatch[2], ref: actionMatch[3], query: actionMatch[4].toLowerCase() }
+    }
+  }
+  const quotedOpen = /(^|[\s("'])@([\w-]+:"[^"]*)$/.exec(text)
+  if (quotedOpen) {
+    const before = text.slice(0, (quotedOpen.index ?? 0) + quotedOpen[1].length + 1)
+    return { before, token: quotedOpen[2], partBase: null, partQuery: '', actionRef: null }
+  }
+  const plain = /(^|[\s("'])@([^\s"]*)$/.exec(text)
+  if (!plain) return null
+  const before = text.slice(0, (plain.index ?? 0) + plain[1].length + 1)
+  return { before, token: plain[2], partBase: null, partQuery: '', actionRef: null }
 }
 
 export function useReferenceHints(text: string, setText: (t: string) => void): Hint[] {
-  const m = /(^|\s|")@([^\s"]*)$/.exec(text)
-  const token = m ? m[2] : null
-  const fieldHints = useFieldHints(token, token === null ? text : text.slice(0, text.length - token.length), setText)
+  const parsed = parseReferenceAtEnd(text)
+  const token = parsed?.token ?? null
+  const typedPart = Boolean(parsed?.partBase)
   const colon = token ? token.indexOf(':') : -1
-  const kind = token && colon > 0 ? token.slice(0, colon) : null
-  const query = token && colon > 0 ? token.slice(colon + 1) : ''
-  const actionColon = !query.startsWith('"') ? query.indexOf(':') : -1
-  const actionBase = actionColon > 0 ? query.slice(0, actionColon) : null
-  const actionQuery = actionColon > 0 ? query.slice(actionColon + 1).toLowerCase() : ''
-  const slash = query.lastIndexOf('/')
-  const parent = slash > 0 && actionColon < 0 ? query.slice(0, slash) : null
+  const kind = parsed?.actionRef ? parsed.actionRef.kind : token && colon > 0 ? token.slice(0, colon) : null
+  const rawQuery = token && colon > 0 ? token.slice(colon + 1) : ''
+  const query = rawQuery.startsWith('"') ? rawQuery.slice(1) : rawQuery
+  const actionRef = parsed?.actionRef ?? null
+  const slash = !rawQuery.startsWith('"') && !actionRef ? query.lastIndexOf('/') : -1
+  const parent = slash > 0 ? query.slice(0, slash) : null
   const tail = slash > 0 ? query.slice(slash + 1).toLowerCase() : ''
   const kinds = useKindInfos(token !== null)
-  const hits = useLibraryFind(query, kind, 30, Boolean(kind) && parent === null && actionColon <= 0) ?? []
+  const info = kinds.find((k) => k.kind === kind || k.short === kind?.toLowerCase())
+  const hits = useLibraryFind(query, kind, 30, Boolean(kind) && !typedPart && parent === null && !actionRef) ?? []
+  const before = parsed?.before ?? text
+  // The entry being written: its parts are offered with it, so they are found without knowing the # syntax.
+  const qId = toId(unquote(query))
+  const named =
+    !typedPart && !actionRef && kind && query
+      ? (hits.find((h) => toId(h.id) === qId || toId(h.title) === qId) ?? (hits.length === 1 ? hits[0] : null))
+      : null
+  const fieldBase = parsed?.partBase ?? (named ? `${kind}:${quote(named.id)}` : null)
+  const fieldHints = useFieldHints(fieldBase, parsed?.partQuery ?? '', before, setText, typedPart ? (info?.parts ?? []) : [])
   const [inside, setInside] = useState<{ segment: string; kind: string; title: string; path?: string }[]>([])
 
   useEffect(() => {
@@ -109,8 +186,7 @@ export function useReferenceHints(text: string, setText: (t: string) => void): H
   }, [kind, parent])
 
   if (token === null) return []
-  if (fieldHints) return fieldHints
-  const before = text.slice(0, text.length - token.length)
+  if (typedPart) return fieldHints
   if (!kind) {
     const q = token.toLowerCase()
     return kinds
@@ -133,7 +209,6 @@ export function useReferenceHints(text: string, setText: (t: string) => void): H
         return { key: `${kind}:${ref}`, label: c.title, detail: `${label(c.kind)} · ${ref}`, apply: () => descend(ref) }
       }))
   }
-  const info = kinds.find((k) => k.kind === kind || k.short === kind?.toLowerCase())
   const actions = info?.linkActions ?? (info?.rollable ? [{ name: 'roll', label: 'roll', detail: 'put a random value from it here', mode: 'insert' as const }] : [])
   const runAction = (refId: string, actionName: string, mode: 'insert' | 'placeholder') => {
     if (mode === 'placeholder') {
@@ -144,14 +219,14 @@ export function useReferenceHints(text: string, setText: (t: string) => void): H
       .then((r) => (r.rolled[0]?.error ? toast.error('Could not run', r.rolled[0].error) : setText(`${before.slice(0, -1)}${r.text} `)))
       .catch(failed('Could not run'))
   }
-  if (actionBase !== null) {
+  if (actionRef) {
     return actions
-      .filter((a) => !actionQuery || a.name.toLowerCase().startsWith(actionQuery) || a.label.toLowerCase().replace(/^:/, '').startsWith(actionQuery))
+      .filter((a) => !actionRef.query || a.name.toLowerCase().startsWith(actionRef.query) || a.label.toLowerCase().replace(/^:/, '').startsWith(actionRef.query))
       .map((a) => ({
-        key: `${kind}/${actionBase}:${a.name}`,
+        key: `${kind}/${actionRef.ref}:${a.name}`,
         label: a.label.startsWith(':') ? a.label : `:${a.name}`,
         detail: a.detail,
-        apply: () => runAction(actionBase, a.name, a.mode)
+        apply: () => runAction(actionRef.ref, a.name, a.mode)
       }))
   }
   return hits.flatMap((h) => {
@@ -163,8 +238,15 @@ export function useReferenceHints(text: string, setText: (t: string) => void): H
       apply: () => runAction(refId, a.name, a.mode)
     }))
     const link: Hint = { key: `${h.kind}/${h.id}`, label: h.title, detail: hitDetail(h), apply: () => descend(refId) }
-    const parts: Hint[] = (info?.parts ?? []).map((p) => ({ key: `${h.kind}/${h.id}#${p.name}`, label: `${h.title} · #${p.name}`, detail: p.description, apply: () => setText(`${before}${kind}:${refId}#${p.name} `) }))
-    return [...actionHints, link, ...parts]
+    const partNames = new Set((info?.parts ?? []).map((p) => toId(p.name)))
+    const parts: Hint[] = (info?.parts ?? []).map((p) => ({
+      key: `${h.kind}/${h.id}#${toId(p.name)}`,
+      label: `${h.title} · #${toId(p.name)}`,
+      detail: p.description,
+      apply: () => setText(`${before}${kind}:${refId}#${toId(p.name)} `)
+    }))
+    const extraFields = named && h.id === named.id ? fieldHints.filter((fh) => !partNames.has(fh.label.slice(1))) : []
+    return [...actionHints, link, ...parts, ...extraFields]
   })
 }
 
@@ -183,7 +265,7 @@ export const useCommandBar = create<CommandBarState>((set) => ({
   setFocusComposer: (focusComposer) => set({ focusComposer })
 }))
 
-function matchActiveCommand(
+export function matchActiveCommand(
   text: string,
   list: CommandInfo[]
 ): { info: CommandInfo; rawArgs: string; vars: CommandArg[] } | null {
@@ -192,7 +274,7 @@ function matchActiveCommand(
   const name = m[1].toLowerCase()
   const info = list.find((c) => c.name.toLowerCase() === name)
   if (!info) return null
-  const vars = info.prompt ? commandVariables(info.prompt, info.args) : []
+  const vars = commandVariables(info.prompt, info.args)
   return { info, rawArgs: m[2], vars }
 }
 
@@ -232,7 +314,7 @@ export function handleComposerCommandTab(
   return true
 }
 
-function CommandPieceToken({
+export function CommandPieceToken({
   def,
   value,
   active,
@@ -240,7 +322,9 @@ function CommandPieceToken({
   onStartEdit,
   onChange,
   onStepTab,
-  onDone
+  onDone,
+  onSend,
+  onBackspaceEmpty
 }: {
   def: CommandArg
   value: string
@@ -250,6 +334,8 @@ function CommandPieceToken({
   onChange: (next: string) => void
   onStepTab: (dir: -1 | 1) => void
   onDone: () => void
+  onSend?: () => void
+  onBackspaceEmpty?: () => void
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const label = argLabel(def)
@@ -258,18 +344,25 @@ function CommandPieceToken({
 
   useEffect(() => {
     if (!editing) return
-    const frame = requestAnimationFrame(() => {
-      inputRef.current?.focus()
-      inputRef.current?.select()
+    if (!value && def.default) onChange(def.default)
+    let inner = 0
+    const outer = requestAnimationFrame(() => {
+      inner = requestAnimationFrame(() => {
+        inputRef.current?.focus()
+        inputRef.current?.select()
+      })
     })
-    return () => cancelAnimationFrame(frame)
+    return () => {
+      cancelAnimationFrame(outer)
+      if (inner) cancelAnimationFrame(inner)
+    }
   }, [editing])
 
   if (editing) {
     return (
       <label
         data-cmd-piece
-        className="mx-0.5 inline-grid h-[26px] max-w-[32rem] min-w-[7rem] items-center border border-[var(--tone)] bg-[color-mix(in_srgb,var(--tone)_18%,var(--color-surface))] px-2 align-middle shadow-[0_0_12px_color-mix(in_srgb,var(--tone)_28%,transparent)]"
+        className="mx-0.5 inline-grid h-[26px] max-w-[32rem] min-w-[6.5rem] items-center border border-[var(--tone)] bg-[color-mix(in_srgb,var(--tone)_18%,var(--color-surface))] px-2 align-middle shadow-[0_0_12px_color-mix(in_srgb,var(--tone)_28%,transparent)]"
       >
         <span className="invisible col-start-1 row-start-1 whitespace-pre px-0.5 font-mono text-[13px] font-semibold">
           {value || placeholder}
@@ -289,10 +382,19 @@ function CommandPieceToken({
               e.preventDefault()
               e.stopPropagation()
               onStepTab(e.shiftKey ? -1 : 1)
-            } else if (e.key === 'Enter' || e.key === 'Escape') {
+            } else if (e.key === 'Enter' && !e.shiftKey) {
+              e.preventDefault()
+              e.stopPropagation()
+              if (onSend) onSend()
+              else onDone()
+            } else if (e.key === 'Escape') {
               e.preventDefault()
               e.stopPropagation()
               onDone()
+            } else if (e.key === 'Backspace' && !value && onBackspaceEmpty) {
+              e.preventDefault()
+              e.stopPropagation()
+              onBackspaceEmpty()
             }
           }}
           className="col-start-1 row-start-1 w-full min-w-0 bg-transparent font-ui text-[13px] font-semibold text-ink outline-none placeholder:font-normal placeholder:text-dim/70"
@@ -309,7 +411,7 @@ function CommandPieceToken({
       onMouseDown={(e) => e.preventDefault()}
       onClick={onStartEdit}
       className={cn(
-        'mx-0.5 inline-flex h-[26px] max-w-full cursor-pointer items-center gap-1.5 border px-2 align-middle font-ui text-[13px] transition-colors',
+        'mx-0.5 inline-flex h-[26px] max-w-full cursor-pointer items-center gap-1.5 border px-2 align-middle font-ui text-[12.5px] transition-colors',
         active
           ? 'border-[var(--tone)] bg-[color-mix(in_srgb,var(--tone)_18%,transparent)] font-semibold text-ink shadow-[0_0_10px_color-mix(in_srgb,var(--tone)_22%,transparent)]'
           : filled
@@ -317,13 +419,152 @@ function CommandPieceToken({
             : 'border-dashed border-line text-dim hover:border-dim hover:text-ink'
       )}
     >
-      <span className="truncate">{filled ? value : def.default ? `${label}: ${def.default}` : label}</span>
+      <span className="text-[10px] font-label caps-5 text-faint">{label}</span>
+      {(filled || def.default) && (
+        <span className={cn('truncate', filled ? 'text-ink' : 'text-dim/90')}>
+          {filled ? value : def.default}
+        </span>
+      )}
     </button>
   )
 }
 
-export function ActiveCommand() {
-  const [text, setText] = useComposerText()
+/**
+ * Inline editable slash-command chip composer rendered directly inside the chat input box once a command
+ * with arguments is active. Clicking any chip inserts its default (highlighted and ready to overwrite or delete);
+ * Tab / Shift+Tab cycle across chips; Enter sends immediately.
+ */
+export function InlineCommandComposer({
+  text,
+  setText,
+  onSend,
+  onRawMode,
+  className
+}: {
+  text: string
+  setText: (next: string) => void
+  onSend: () => void
+  onRawMode: () => void
+  className?: string
+}) {
+  const list = useCommands((s) => s.list)
+  const editingIndex = useCommandBar((s) => s.editingIndex)
+  const setEditingIndex = useCommandBar((s) => s.setEditingIndex)
+
+  const matched = matchActiveCommand(text, list)
+  if (!matched || matched.vars.length === 0) return null
+
+  const { info, rawArgs, vars } = matched
+  const { values, activeIndex } = parseCommandArgs(rawArgs, vars)
+  const currentSlot = editingIndex !== null ? editingIndex : activeIndex
+
+  const updateSlot = (slotIdx: number, nextVal: string) => {
+    const nextValues = { ...values, [vars[slotIdx].name]: nextVal }
+    setText(formatCommandLine(info.name, vars, nextValues))
+  }
+
+  const startEdit = (slotIdx: number) => {
+    const def = vars[slotIdx]
+    const cur = values[def.name] ?? ''
+    if (!cur && def.default) updateSlot(slotIdx, def.default)
+    setEditingIndex(slotIdx)
+  }
+
+  const stepSlot = (fromIdx: number, dir: -1 | 1) => {
+    const nextIdx = (fromIdx + dir + vars.length) % vars.length
+    startEdit(nextIdx)
+  }
+
+  const allEmpty = vars.every((v) => !(values[v.name] ?? '').trim())
+
+  return (
+    <div
+      style={COMMAND_TONE}
+      onKeyDown={(e) => {
+        if ((e.target as HTMLElement).tagName === 'INPUT') return
+        if (e.key === 'Tab') {
+          e.preventDefault()
+          e.stopPropagation()
+          stepSlot(currentSlot, e.shiftKey ? -1 : 1)
+        } else if (e.key === 'Enter' && !e.shiftKey) {
+          e.preventDefault()
+          e.stopPropagation()
+          onSend()
+        } else if (e.key === 'Escape') {
+          e.preventDefault()
+          e.stopPropagation()
+          setEditingIndex(null)
+          onRawMode()
+        }
+      }}
+      className={cn('flex min-h-10 w-full flex-wrap items-center gap-1.5 py-1.5', className)}
+    >
+      <span
+        title={info.summary || `/${info.name}`}
+        className="inline-flex h-[26px] shrink-0 items-center gap-1 border border-[var(--tone)] bg-[color-mix(in_srgb,var(--tone)_18%,transparent)] px-2 font-mono text-[12px] font-bold text-ink"
+      >
+        /{info.name}
+        <button
+          type="button"
+          title="Clear command"
+          onClick={() => {
+            setEditingIndex(null)
+            setText('')
+          }}
+          className="ml-0.5 text-dim hover:text-alert cursor-pointer"
+        >
+          <X className="h-3 w-3" />
+        </button>
+      </span>
+      <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1">
+        {vars.map((def, idx) => {
+          const val = values[def.name] ?? ''
+          return (
+            <CommandPieceToken
+              key={def.name}
+              def={def}
+              value={val}
+              active={idx === currentSlot}
+              editing={editingIndex === idx}
+              onStartEdit={() => startEdit(idx)}
+              onChange={(nextVal) => updateSlot(idx, nextVal)}
+              onStepTab={(dir) => stepSlot(idx, dir)}
+              onDone={() => setEditingIndex(null)}
+              onSend={onSend}
+              onBackspaceEmpty={
+                idx === 0 && allEmpty
+                  ? () => {
+                      setEditingIndex(null)
+                      setText(`/${info.name}`)
+                    }
+                  : idx > 0
+                    ? () => startEdit(idx - 1)
+                    : undefined
+              }
+            />
+          )
+        })}
+      </div>
+      <button
+        type="button"
+        title="Edit raw command text"
+        onClick={() => {
+          setEditingIndex(null)
+          onRawMode()
+        }}
+        className="shrink-0 px-1.5 py-0.5 font-label text-[9.5px] caps-8 text-faint hover:text-ink cursor-pointer"
+      >
+        Raw
+      </button>
+    </div>
+  )
+}
+
+/**
+ * The command being written, with a chip per piece. `inline` puts it in the input field it belongs to
+ * (chat composer, link-aware fields); without it the usage card floats over the chat while browsing.
+ */
+export function ActiveCommand({ text, setText, inline = false }: { text: string; setText: (next: string) => void; inline?: boolean }) {
   const list = useCommands((s) => s.list)
   const editingIndex = useCommandBar((s) => s.editingIndex)
   const setEditingIndex = useCommandBar((s) => s.setEditingIndex)
@@ -339,6 +580,7 @@ export function ActiveCommand() {
   const { info, rawArgs, vars } = matched
 
   if (!info.prompt || vars.length === 0) {
+    if (inline) return null
     return (
       <div {...skinSurface('chat-popover')} className="absolute bottom-full left-0 right-0 z-50 mb-px flex items-start gap-3 border border-accent/70 tone-panel-95 px-3 py-2">
         <span className="shrink-0 border border-accent bg-accent/15 px-1.5 py-0.5 font-mono text-[12px] font-bold text-ink">/{info.name}</span>
@@ -348,6 +590,7 @@ export function ActiveCommand() {
       </div>
     )
   }
+  if (!inline) return null
 
   const { values, activeIndex } = parseCommandArgs(rawArgs, vars)
   const currentSlot = editingIndex !== null ? editingIndex : activeIndex
@@ -360,10 +603,7 @@ export function ActiveCommand() {
     setText(formatCommandLine(info.name, vars, nextValues))
   }
 
-  const stepSlot = (fromIdx: number, dir: -1 | 1) => {
-    const nextIdx = (fromIdx + dir + vars.length) % vars.length
-    setEditingIndex(nextIdx)
-  }
+  const stepSlot = (fromIdx: number, dir: -1 | 1) => setEditingIndex((fromIdx + dir + vars.length) % vars.length)
 
   const finishPieceEdit = () => {
     setEditingIndex(null)
@@ -371,11 +611,7 @@ export function ActiveCommand() {
   }
 
   return (
-    <div
-      style={COMMAND_TONE}
-      {...skinSurface('chat-popover')}
-      className="absolute bottom-full left-0 right-0 z-50 mb-px flex flex-col gap-2 border border-accent/70 tone-panel-95 px-3 py-2.5 shadow-[0_-10px_28px_color-mix(in_srgb,var(--color-shade)_70%,transparent)]"
-    >
+    <div style={COMMAND_TONE} className="flex shrink-0 flex-col gap-2 border-t border-line/60 tone-panel-40 px-3 py-2">
       <div className="flex flex-wrap items-center gap-2">
         <span className="shrink-0 border border-accent bg-accent/15 px-1.5 py-0.5 font-mono text-[12px] font-bold text-ink">
           /{info.name}
@@ -389,6 +625,7 @@ export function ActiveCommand() {
                 key={v.name}
                 type="button"
                 data-cmd-piece
+                title={v.hint || argLabel(v)}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => setEditingIndex(idx)}
                 className={cn(
@@ -407,10 +644,10 @@ export function ActiveCommand() {
           })}
         </div>
         <span className="shrink-0 font-label text-[10px] caps-10 text-faint">
-          Tab next · Click piece · Enter send
+          Tab next · Shift+Tab back · Enter send
         </span>
       </div>
-      <CommandLine>
+      <CommandLine compact>
         {segments.map((seg, i) => {
           if (seg.type === 'text') {
             return (

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
-import { BookOpen, File, FilePlus, FileText, Folder, FolderPlus, Upload } from 'lucide-react'
+import { BookOpen, File, FilePlus, FileText, Folder, FolderInput, FolderPlus, Hash, Trash2, Upload, X } from 'lucide-react'
 import { FOLDER_TYPE, showName } from '@shared/ids'
 import { pageKindOf, type AssetMeta, type PageMeta } from '@shared/types'
 import { KindShell, TileIcon, openMenu, type ShellItem } from '../ui'
@@ -10,7 +10,7 @@ import { AssetMedia } from '../pictures/AssetMedia'
 import { KindIcon } from '../../lib/library'
 import { askNewFolder, folderNewItems, newPageMenu, renamePage, usePageTypes } from './PageView'
 import { rowMenu } from '../../views/data/entryMenu'
-import { bulkItems, moveEntries } from './bulkMenu'
+import { askMoveUnder, bulkItems, confirmBulkDelete, moveEntries, tagItems } from './bulkMenu'
 import { presentOf } from '../../registries/kinds'
 import { FolderPath } from './FolderPath'
 import { chooseFiles } from '../../lib/importFiles'
@@ -182,6 +182,38 @@ export function PageExplorer({ folder, header, onOpen, onOpenFile = onOpen, onMe
         items={items}
         header={navHeader}
         pickable
+        selectionBar={(picked, { selectAll, clear }) => (
+          <div className="flex items-center gap-1.5 font-ui text-[11px]">
+            <span className="border border-accent/50 bg-accent/10 px-2 py-0.5 text-accent">{picked.length} selected</span>
+            <button type="button" onClick={selectAll} className="border border-line/60 px-2 py-0.5 text-dim hover:text-ink cursor-pointer">
+              All ({items.length})
+            </button>
+            <button
+              type="button"
+              onClick={(e) => openMenu(e, `${picked.length} items`, tagItems(picked))}
+              className="inline-flex items-center gap-1 border border-line/60 px-2 py-0.5 text-dim hover:border-accent/60 hover:text-accent cursor-pointer"
+            >
+              <Hash className="h-3 w-3" /> Tags
+            </button>
+            <button
+              type="button"
+              onClick={() => askMoveUnder(picked, clear)}
+              className="inline-flex items-center gap-1 border border-line/60 px-2 py-0.5 text-dim hover:border-accent/60 hover:text-accent cursor-pointer"
+            >
+              <FolderInput className="h-3 w-3" /> Move
+            </button>
+            <button
+              type="button"
+              onClick={() => confirmBulkDelete(picked, clear)}
+              className="inline-flex items-center gap-1 border border-line/60 px-2 py-0.5 text-dim hover:border-alert/60 hover:text-alert cursor-pointer"
+            >
+              <Trash2 className="h-3 w-3" /> Delete
+            </button>
+            <button type="button" onClick={clear} title="Clear selection (Esc)" className="p-0.5 text-faint hover:text-ink cursor-pointer">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        )}
         onOpen={(item) => {
           if (!filesById.has(item.key)) return onOpen(item.key)
           onOpenFile(item.key)

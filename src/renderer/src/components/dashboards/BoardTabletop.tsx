@@ -5,7 +5,9 @@ import ReactGridLayout, { useContainerWidth, type Layout } from 'react-grid-layo
 import {
   AppWindow,
   ArrowRightLeft,
+  Columns2,
   Eye,
+  Ghost,
   Layers,
   Maximize2,
   MessageSquareQuote,
@@ -14,6 +16,7 @@ import {
   Plus,
   Settings2,
   Trash2,
+  Ungroup,
   X
 } from 'lucide-react'
 import type { CollectionViewKind, Dashboard, Widget } from '@shared/types'
@@ -38,9 +41,10 @@ import { askText, DropOverlay, openMenu } from '../ui'
 import { ViewSwitcher } from '../data/CollectionView'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { useEntryPreview } from '../entries/entryPreview'
-import { SlateContainer, type SlateResizeEdge } from '../entries/EntrySlate'
+import { SlateContainer, type SlateResizeEdge, type SlateStackTab } from '../entries/EntrySlate'
 import { showInPanel, showWidgetInPanel, slateSurfaceMenuItems } from '../data/showInPanel'
 import {
+  patchWidgetTokenPoses,
   updateWidgetTokenPose,
   useBoardSurfaces,
   usePendingBoardPlacement,
@@ -48,6 +52,7 @@ import {
   useTabletopInsets,
   useWidgetTokenPoses,
   type BoardLayoutMode,
+  type SlateSnapZone,
   type SurfaceTopSlot,
   type WidgetTokenPose
 } from '../chat/tabletopStore'
@@ -150,6 +155,76 @@ function resolvePose(
   return clampPose(nextX, nextY, pose.w, pose.h, bounds, pose.expanded, bottomInset)
 }
 
+interface SnapGeometry {
+  x: number
+  y: number
+  w: number
+  h: number
+  label: string
+}
+
+function computeSnapRect(zone: SlateSnapZone, usable: { w: number; h: number }): SnapGeometry {
+  const fullW = Math.max(MIN_SLATE_W, usable.w - SAFE_PAD * 2)
+  const fullH = Math.max(MIN_SLATE_H, usable.h - SAFE_PAD * 2)
+  const halfW = Math.max(MIN_SLATE_W, Math.floor((usable.w - SAFE_PAD * 3) / 2))
+  const rightX = SAFE_PAD * 2 + halfW
+  const rightW = Math.max(MIN_SLATE_W, usable.w - rightX - SAFE_PAD)
+  const halfH = Math.max(MIN_SLATE_H, Math.floor((usable.h - SAFE_PAD * 3) / 2))
+  const bottomY = SAFE_PAD * 2 + halfH
+  const bottomH = Math.max(MIN_SLATE_H, usable.h - bottomY - SAFE_PAD)
+
+  const table: Record<SlateSnapZone, SnapGeometry> = {
+    left: { x: SAFE_PAD, y: SAFE_PAD, w: halfW, h: fullH, label: 'LEFT HALF' },
+    right: { x: rightX, y: SAFE_PAD, w: rightW, h: fullH, label: 'RIGHT HALF' },
+    'top-left': { x: SAFE_PAD, y: SAFE_PAD, w: halfW, h: halfH, label: 'TOP-LEFT' },
+    'bottom-left': { x: SAFE_PAD, y: bottomY, w: halfW, h: bottomH, label: 'BOTTOM-LEFT' },
+    'top-right': { x: rightX, y: SAFE_PAD, w: rightW, h: halfH, label: 'TOP-RIGHT' },
+    'bottom-right': { x: rightX, y: bottomY, w: rightW, h: bottomH, label: 'BOTTOM-RIGHT' },
+    full: { x: SAFE_PAD, y: SAFE_PAD, w: fullW, h: fullH, label: 'FULL SURFACE' }
+  }
+  return table[zone]
+}
+
+const SNAP_ZONES_MENU: { zone: SlateSnapZone; label: string }[] = [
+  { zone: 'left', label: 'Left half' },
+  { zone: 'right', label: 'Right half' },
+  { zone: 'top-left', label: 'Top-left quarter' },
+  { zone: 'bottom-left', label: 'Bottom-left quarter' },
+  { zone: 'top-right', label: 'Top-right quarter' },
+  { zone: 'bottom-right', label: 'Bottom-right quarter' },
+  { zone: 'full', label: 'Full surface' }
+]
+
+function detectSnapZone(localX: number, localY: number, usable: { w: number; h: number }): SlateSnapZone | null {
+  const edge = 28
+  const corner = Math.min(136, Math.max(64, usable.h * 0.24))
+  if (localX <= edge) {
+    if (localY <= corner) return 'top-left'
+    if (localY >= usable.h - corner) return 'bottom-left'
+    return 'left'
+  }
+  if (localX >= usable.w - edge) {
+    if (localY <= corner) return 'top-right'
+    if (localY >= usable.h - corner) return 'bottom-right'
+    return 'right'
+  }
+  if (localY <= 18 && localX > edge && localX < usable.w - edge) {
+    return 'full'
+  }
+  return null
+}
+
+function isFlushMediaWidget(widget: Widget): boolean {
+  if (widget.source.kind === 'file') {
+    const ids = Array.isArray(widget.source.assetIds) ? widget.source.assetIds : []
+    return ids.length === 1 && widget.view !== 'gallery'
+  }
+  if (widget.source.kind === 'tool') {
+    return widget.source.tool === 'speaking_head' || widget.source.tool === 'media_embed'
+  }
+  return false
+}
+
 const PRESET_GRID_LINES = {
   backgroundImage:
     'linear-gradient(to right, color-mix(in srgb, var(--color-ink) 6%, transparent) 1px, transparent 1px), linear-gradient(to bottom, color-mix(in srgb, var(--color-ink) 5%, transparent) 1px, transparent 1px)',
@@ -227,6 +302,13 @@ function WidgetSlate({
   compact = false,
   active = false,
   maximized,
+  stackMemberIds,
+  stackTabs,
+  stackHighlight = false,
+  onSelectStackTab,
+  onPopOutStack,
+  onDragProbe,
+  onDragEnd,
   onFocusSlate,
   onToggleMaximize,
   onSettings
@@ -242,6 +324,13 @@ function WidgetSlate({
   compact?: boolean
   active?: boolean
   maximized: boolean
+  stackMemberIds: string[]
+  stackTabs?: SlateStackTab[]
+  stackHighlight?: boolean
+  onSelectStackTab?: (id: string, shiftKey: boolean) => void
+  onPopOutStack?: (id: string) => void
+  onDragProbe?: (clientX: number, clientY: number, draggingIds: string[]) => { snap: SlateSnapZone | null; stackTargetId: string | null }
+  onDragEnd?: (clientX: number, clientY: number, draggingIds: string[], moved: boolean) => { snap: SlateSnapZone | null; stackTargetId: string | null }
   onFocusSlate?: () => void
   onToggleMaximize: () => void
   onSettings: () => void
@@ -311,6 +400,24 @@ function WidgetSlate({
     if (d?.moved && wrapRef.current) {
       wrapRef.current.style.left = `${d.curX}px`
       wrapRef.current.style.top = `${d.curY}px`
+      return
+    }
+    // Keep imperatively-mutated DOM geometry synced with React state after snap, stack switch, collapse, or maximize.
+    if (!inGrid && wrapRef.current) {
+      wrapRef.current.style.left = `${currentX}px`
+      wrapRef.current.style.top = `${currentY}px`
+    }
+    if (!inGrid && slateRef.current) {
+      if (maximized) {
+        slateRef.current.style.width = ''
+        slateRef.current.style.height = ''
+      } else if (pose.expanded) {
+        slateRef.current.style.width = `${currentW}px`
+        slateRef.current.style.height = `${currentH}px`
+      } else {
+        slateRef.current.style.width = `${SLATE_COLLAPSED_W}px`
+        slateRef.current.style.height = ''
+      }
     }
   }
 
@@ -394,22 +501,45 @@ function WidgetSlate({
       maximized
     })
 
+  const patchGroup = (patch: Partial<WidgetTokenPose>) => {
+    if (stackMemberIds.length > 1) {
+      const batch: Record<string, Partial<WidgetTokenPose>> = {}
+      for (const id of stackMemberIds) batch[id] = patch
+      patchWidgetTokenPoses(dashboard.id, batch, dashboard.widgets, safeCanvas)
+    } else {
+      updateWidgetTokenPose(dashboard.id, widget.id, patch, index, widget, safeCanvas)
+    }
+  }
+
+  const snapToZone = (zone: SlateSnapZone) => {
+    if (inGrid || !safeCanvas) return
+    const rect = computeSnapRect(zone, safeCanvas)
+    const restoreSize = pose.snapped ? pose.restoreSize : { w: currentW, h: currentH }
+    patchGroup({
+      x: rect.x,
+      y: rect.y,
+      w: rect.w,
+      h: rect.h,
+      expanded: true,
+      snapped: zone,
+      restoreSize
+    })
+  }
+
+  const toggleChrome = () => {
+    if (inGrid) return
+    patchGroup({ chrome: pose.chrome === 'ghost' ? 'slate' : 'ghost' })
+  }
+
   const toggleExpand = () => {
     if (inGrid) return
-    updateWidgetTokenPose(
-      dashboard.id,
-      widget.id,
-      { expanded: !pose.expanded },
-      index,
-      widget,
-      safeCanvas
-    )
+    patchGroup({ expanded: !pose.expanded })
   }
 
   const onHeaderPointerDown = (e: React.PointerEvent) => {
     if (inGrid) return
     if (e.button !== 0) return
-    if ((e.target as HTMLElement | null)?.closest('button, a, input, textarea')) return
+    if ((e.target as HTMLElement | null)?.closest('button, [role="button"], a, input, textarea')) return
     e.stopPropagation()
     e.currentTarget.setPointerCapture(e.pointerId)
     dragRef.current = {
@@ -441,6 +571,7 @@ function WidgetSlate({
         d.curY = next.y
         scheduleGeometry()
       }
+      onDragProbe?.(e.clientX, e.clientY, stackMemberIds)
     }
   }
 
@@ -451,6 +582,7 @@ function WidgetSlate({
     flushRaf()
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
     setInteracting(false)
+    const outcome = onDragEnd?.(e.clientX, e.clientY, stackMemberIds, d.moved && !canceled) ?? { snap: null, stackTargetId: null }
     if (canceled) {
       if (wrapRef.current) {
         wrapRef.current.style.left = `${currentX}px`
@@ -459,11 +591,23 @@ function WidgetSlate({
       return
     }
     if (d.moved) {
-      if (wrapRef.current) {
-        wrapRef.current.style.left = `${d.curX}px`
-        wrapRef.current.style.top = `${d.curY}px`
+      if (outcome.stackTargetId || outcome.snap) {
+        return
       }
-      updateWidgetTokenPose(dashboard.id, widget.id, { x: d.curX, y: d.curY }, index, widget, safeCanvas)
+      if (pose.snapped && pose.restoreSize) {
+        const restored = clampPose(d.curX, d.curY, pose.restoreSize.w, pose.restoreSize.h, bounds, true, bottomInset)
+        if (wrapRef.current) {
+          wrapRef.current.style.left = `${restored.x}px`
+          wrapRef.current.style.top = `${restored.y}px`
+        }
+        patchGroup({ x: restored.x, y: restored.y, w: restored.w, h: restored.h, snapped: null, restoreSize: null })
+      } else {
+        if (wrapRef.current) {
+          wrapRef.current.style.left = `${d.curX}px`
+          wrapRef.current.style.top = `${d.curY}px`
+        }
+        patchGroup({ x: d.curX, y: d.curY, snapped: null })
+      }
     } else {
       toggleExpand()
     }
@@ -551,41 +695,96 @@ function WidgetSlate({
       slateRef.current.style.width = `${r.curW}px`
       slateRef.current.style.height = `${r.curH}px`
     }
-    updateWidgetTokenPose(
-      dashboard.id,
-      widget.id,
-      {
-        ...(EDGE_AXES[r.edge].left ? { x: r.curX } : {}),
-        w: r.curW,
-        h: r.curH
-      },
-      index,
-      widget,
-      safeCanvas
-    )
+    if (EDGE_AXES[r.edge].left && stackMemberIds.length > 1) {
+      const batch: Record<string, Partial<WidgetTokenPose>> = {}
+      for (const id of stackMemberIds) {
+        batch[id] =
+          id === widget.id
+            ? { x: r.curX, w: r.curW, h: r.curH, snapped: null, restoreSize: null }
+            : { x: r.curX, snapped: null }
+      }
+      patchWidgetTokenPoses(dashboard.id, batch, dashboard.widgets, safeCanvas)
+    } else {
+      updateWidgetTokenPose(
+        dashboard.id,
+        widget.id,
+        {
+          ...(EDGE_AXES[r.edge].left ? { x: r.curX } : {}),
+          w: r.curW,
+          h: r.curH,
+          snapped: null,
+          restoreSize: null
+        },
+        index,
+        widget,
+        safeCanvas
+      )
+    }
   }
 
   const onResizePointerUp = (e: React.PointerEvent) => finishResize(e, false)
   const onResizePointerCancel = (e: React.PointerEvent) => finishResize(e, true)
 
   const moveToSurface = (surfaceId: string) => {
-    updateWidgetTokenPose(dashboard.id, widget.id, { surfaceId }, index, widget, safeCanvas)
+    patchGroup({ surfaceId })
     const target = slots.find((s) => s.id === surfaceId)
     if (target) toast.info('Moved slate', `${showName(widget.title)} → ${target.index}: ${target.label}`)
   }
 
-  const handleContextMenu = (e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest('input, textarea, iframe')) return
-    e.stopPropagation()
+  const openSlateMenu = (event: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }) => {
     const otherSlots = slots.filter((s) => s.id !== pose.surfaceId)
-    openMenu(e, widget.title, [
+    const isGhost = pose.chrome === 'ghost'
+    openMenu(event, widget.title, [
       ...(!inGrid
         ? [
+            {
+              label: isGhost ? 'Show full slate chrome' : 'Frameless (minimal chrome)',
+              icon: <Ghost />,
+              onSelect: toggleChrome
+            },
             {
               label: pose.expanded ? 'Collapse slate' : 'Expand slate',
               icon: pose.expanded ? <Minimize2 /> : <Maximize2 />,
               onSelect: toggleExpand
-            }
+            },
+            ...(safeCanvas
+              ? [
+                  {
+                    label: 'Snap to…',
+                    icon: <Columns2 />,
+                    children: [
+                      ...SNAP_ZONES_MENU.map((z) => ({
+                        label: `${z.label}${pose.snapped === z.zone ? '  ✓' : ''}`,
+                        onSelect: () => snapToZone(z.zone)
+                      })),
+                      ...(pose.snapped && pose.restoreSize
+                        ? [
+                            { label: '', separator: true },
+                            {
+                              label: 'Restore floating size',
+                              onSelect: () =>
+                                patchGroup({
+                                  w: pose.restoreSize!.w,
+                                  h: pose.restoreSize!.h,
+                                  snapped: null,
+                                  restoreSize: null
+                                })
+                            }
+                          ]
+                        : [])
+                    ]
+                  }
+                ]
+              : []),
+            ...(stackMemberIds.length > 1 && onPopOutStack
+              ? [
+                  {
+                    label: 'Pop out of stack (Shift+Click header)',
+                    icon: <Ungroup />,
+                    onSelect: () => onPopOutStack(widget.id)
+                  }
+                ]
+              : [])
           ]
         : []),
       {
@@ -659,6 +858,12 @@ function WidgetSlate({
     ])
   }
 
+  const handleContextMenu = (e: React.MouseEvent) => {
+    if ((e.target as HTMLElement).closest('input, textarea, iframe')) return
+    e.stopPropagation()
+    openSlateMenu(e)
+  }
+
   const thumb =
     !pose.expanded && !inGrid && preview && !('missing' in preview) && preview.image ? (
       <AssetMedia id={preview.image} className="h-full w-full object-cover" />
@@ -673,6 +878,11 @@ function WidgetSlate({
       entryKey={entryKind && entryId ? `${entryKind}/${entryId}` : undefined}
       expanded={inGrid ? true : pose.expanded}
       maximized={maximized}
+      chrome={inGrid ? 'slate' : (pose.chrome ?? 'slate')}
+      flush={isFlushMediaWidget(widget)}
+      stackHighlight={stackHighlight}
+      stackTabs={inGrid ? undefined : stackTabs}
+      onSelectStackTab={inGrid ? undefined : onSelectStackTab}
       width={!inGrid && pose.expanded ? currentW : undefined}
       height={!inGrid && pose.expanded ? currentH : undefined}
       fillCell={inGrid}
@@ -690,37 +900,23 @@ function WidgetSlate({
       onResizePointerCancel={inGrid ? undefined : onResizePointerCancel}
       onShowInPanel={showInOutputs}
       onOpenData={IN_APP && entry ? openInData : undefined}
-      onOpenIn={(e) => {
+      onMenuClick={(e) => {
         e.stopPropagation()
         const r = e.currentTarget.getBoundingClientRect()
-        openMenu(
-          { preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 },
-          showName(widget.title),
-          surfaceOptions()
-        )
+        openSlateMenu({ preventDefault() {}, stopPropagation() {}, clientX: r.left, clientY: r.bottom + 4 })
       }}
       onRemove={remove}
       actions={
-        <>
-          {switchViews.length > 0 && !compact && (
-            <ViewSwitcher
-              compact
-              value={widget.view as CollectionViewKind}
-              onChange={(view) => updateWidget({ view })}
-            />
-          )}
-          <button
-            type="button"
-            onClick={onSettings}
-            title="Settings"
-            className="p-1 text-dim transition-colors hover:text-ink cursor-pointer"
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-          </button>
-        </>
+        switchViews.length > 0 && !compact ? (
+          <ViewSwitcher
+            compact
+            value={widget.view as CollectionViewKind}
+            onChange={(view) => updateWidget({ view })}
+          />
+        ) : undefined
       }
     >
-      <WidgetBody dashboard={dashboard} widget={widget} compact={compact} />
+      <WidgetBody key={widget.id} dashboard={dashboard} widget={widget} compact={compact} />
     </SlateContainer>
   )
 
@@ -741,7 +937,7 @@ function WidgetSlate({
       onContextMenu={handleContextMenu}
       className={cn(
         'pointer-events-auto absolute',
-        pose.expanded ? (active ? 'z-[55]' : 'z-[50]') : 'z-[45]'
+        interacting ? 'z-[70]' : pose.expanded ? (active ? 'z-[55]' : 'z-[50]') : 'z-[45]'
       )}
     >
       {slateNode}
@@ -1012,6 +1208,12 @@ export function BoardTabletop({
   const [configuring, setConfiguring] = useState<Widget | null>(null)
   const [maximizedWidgetId, setMaximizedWidgetId] = useState<string | null>(null)
   const [activeWidgetId, setActiveWidgetId] = useState<string | null>(null)
+  const [activeStackTabs, setActiveStackTabs] = useState<Record<string, string>>({})
+  const [dragFeedback, setDragFeedback] = useState<{
+    snap: SlateSnapZone | null
+    stackTargetId: string | null
+    draggingIds: string[]
+  } | null>(null)
   const surfaceRef = useRef<HTMLDivElement>(null)
   const [bounds, setBounds] = useState<{ w: number; h: number } | null>(null)
   const bottomInset = useTabletopInsets((s) => s.bottom)
@@ -1099,6 +1301,196 @@ export function BoardTabletop({
   }
 
   const safeCanvas = usableCanvas(bounds, bottomInset)
+
+  const tabletopUnits = useMemo(() => {
+    const byStack = new Map<string, typeof visibleWidgets>()
+    const singles: typeof visibleWidgets = []
+    for (const item of visibleWidgets) {
+      const sid = item.pose.stackId
+      if (sid) {
+        const list = byStack.get(sid)
+        if (list) list.push(item)
+        else byStack.set(sid, [item])
+      } else {
+        singles.push(item)
+      }
+    }
+    const units: {
+      key: string
+      stackId: string | null
+      active: (typeof visibleWidgets)[number]
+      members: typeof visibleWidgets
+      tabs?: SlateStackTab[]
+    }[] = []
+    for (const item of singles) {
+      units.push({ key: item.widget.id, stackId: null, active: item, members: [item] })
+    }
+    for (const [sid, rawMembers] of byStack.entries()) {
+      const members = rawMembers.slice().sort((a, b) => (a.pose.stackOrder ?? a.index) - (b.pose.stackOrder ?? b.index))
+      const chosenId = activeStackTabs[sid]
+      const activeItem = members.find((m) => m.widget.id === chosenId) ?? members[0]
+      units.push({
+        key: `stack:${sid}`,
+        stackId: members.length > 1 ? sid : null,
+        active: activeItem,
+        members,
+        tabs:
+          members.length > 1
+            ? members.map((m) => ({
+                id: m.widget.id,
+                title: showName(m.widget.title),
+                active: m.widget.id === activeItem.widget.id
+              }))
+            : undefined
+      })
+    }
+    return units
+  }, [visibleWidgets, activeStackTabs])
+
+  const popOutOfStack = (widgetId: string) => {
+    const unit = tabletopUnits.find((u) => u.members.some((m) => m.widget.id === widgetId))
+    if (!unit || unit.members.length <= 1) return
+    const poppedMember = unit.members.find((m) => m.widget.id === widgetId) ?? unit.active
+    const remaining = unit.members.filter((m) => m.widget.id !== widgetId)
+    const origin = resolvePose(unit.active.pose, bounds, bottomInset)
+    const poppedPose = clampPose(
+      origin.x + 32,
+      origin.y + 32,
+      poppedMember.pose.w,
+      poppedMember.pose.h,
+      bounds,
+      true,
+      bottomInset
+    )
+    const batch: Record<string, Partial<WidgetTokenPose>> = {
+      [widgetId]: {
+        stackId: null,
+        stackOrder: 0,
+        x: poppedPose.x,
+        y: poppedPose.y,
+        w: poppedPose.w,
+        h: poppedPose.h,
+        expanded: true,
+        snapped: null,
+        restoreSize: null
+      }
+    }
+    if (remaining.length === 1) {
+      batch[remaining[0].widget.id] = { stackId: null, stackOrder: 0 }
+    }
+    patchWidgetTokenPoses(dashboard.id, batch, dashboard.widgets, safeCanvas)
+    setActiveWidgetId(widgetId)
+    if (unit.stackId && remaining.length > 1) {
+      setActiveStackTabs((prev) => ({ ...prev, [unit.stackId!]: remaining[0].widget.id }))
+    }
+  }
+
+  const computeDragTarget = (
+    clientX: number,
+    clientY: number,
+    draggingIds: string[]
+  ): { snap: SlateSnapZone | null; stackTargetId: string | null } => {
+    const rect = surfaceRef.current?.getBoundingClientRect()
+    if (!rect || !safeCanvas) return { snap: null, stackTargetId: null }
+    const localX = clientX - rect.left
+    const localY = clientY - rect.top
+    const dragSet = new Set(draggingIds)
+
+    // First check if pointer is hovering another slate's top header docking zone
+    const candidates = tabletopUnits
+      .filter((u) => !u.members.some((m) => dragSet.has(m.widget.id)))
+      .sort((a, b) => {
+        const aTop = a.active.widget.id === activeWidgetId ? 1 : 0
+        const bTop = b.active.widget.id === activeWidgetId ? 1 : 0
+        return bTop - aTop
+      })
+
+    for (const u of candidates) {
+      const p = resolvePose(u.active.pose, bounds, bottomInset)
+      const boxW = u.active.pose.expanded ? p.w : SLATE_COLLAPSED_W
+      if (localX >= p.x - 8 && localX <= p.x + boxW + 8 && localY >= p.y - 12 && localY <= p.y + 44) {
+        return { snap: null, stackTargetId: u.active.widget.id }
+      }
+    }
+
+    const snap = detectSnapZone(localX, localY, safeCanvas)
+    return { snap, stackTargetId: null }
+  }
+
+  const handleDragProbe = (clientX: number, clientY: number, draggingIds: string[]) => {
+    const next = computeDragTarget(clientX, clientY, draggingIds)
+    setDragFeedback((prev) => {
+      if (!next.snap && !next.stackTargetId) return prev ? null : prev
+      if (prev && prev.snap === next.snap && prev.stackTargetId === next.stackTargetId) return prev
+      return { ...next, draggingIds }
+    })
+    return next
+  }
+
+  const handleDragEnd = (clientX: number, clientY: number, draggingIds: string[], moved: boolean) => {
+    setDragFeedback(null)
+    if (!moved || !safeCanvas) return { snap: null, stackTargetId: null }
+    const target = computeDragTarget(clientX, clientY, draggingIds)
+
+    if (target.stackTargetId) {
+      const targetUnit = tabletopUnits.find((u) => u.active.widget.id === target.stackTargetId)
+      if (targetUnit) {
+        const stackId = targetUnit.stackId ?? `stk_${Date.now().toString(36)}_${targetUnit.active.widget.id.slice(-4)}`
+        const anchorPose = resolvePose(targetUnit.active.pose, bounds, bottomInset)
+        const batch: Record<string, Partial<WidgetTokenPose>> = {}
+        targetUnit.members.forEach((m, idx) => {
+          batch[m.widget.id] = {
+            stackId,
+            stackOrder: idx,
+            x: anchorPose.x,
+            y: anchorPose.y,
+            expanded: true
+          }
+        })
+        draggingIds.forEach((id, offset) => {
+          batch[id] = {
+            stackId,
+            stackOrder: targetUnit.members.length + offset,
+            x: anchorPose.x,
+            y: anchorPose.y,
+            expanded: true
+          }
+        })
+        patchWidgetTokenPoses(dashboard.id, batch, dashboard.widgets, safeCanvas)
+        setActiveStackTabs((prev) => ({ ...prev, [stackId]: draggingIds[0] }))
+        setActiveWidgetId(draggingIds[0])
+        return target
+      }
+    }
+
+    if (target.snap) {
+      const snapRect = computeSnapRect(target.snap, safeCanvas)
+      const batch: Record<string, Partial<WidgetTokenPose>> = {}
+      for (const id of draggingIds) {
+        const prevPose = poses[id]
+        const restoreSize = prevPose?.snapped
+          ? prevPose.restoreSize
+          : prevPose
+            ? { w: prevPose.w, h: prevPose.h }
+            : null
+        batch[id] = {
+          x: snapRect.x,
+          y: snapRect.y,
+          w: snapRect.w,
+          h: snapRect.h,
+          expanded: true,
+          snapped: target.snap,
+          restoreSize
+        }
+      }
+      patchWidgetTokenPoses(dashboard.id, batch, dashboard.widgets, safeCanvas)
+      return target
+    }
+
+    return { snap: null, stackTargetId: null }
+  }
+
+  const snapPreviewRect = dragFeedback?.snap && safeCanvas ? computeSnapRect(dragFeedback.snap, safeCanvas) : null
 
   const toDropCoords = (clientX: number, clientY: number) => {
     const rect = surfaceRef.current?.getBoundingClientRect()
@@ -1196,6 +1588,7 @@ export function BoardTabletop({
                       slots={surfaces.slots}
                       inGrid
                       compact={compact}
+                      stackMemberIds={[widget.id]}
                       active={activeWidgetId === widget.id}
                       onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
                       maximized={maximizedWidgetId === widget.id}
@@ -1210,26 +1603,73 @@ export function BoardTabletop({
             )}
           </div>
         ) : (
-          visibleWidgets.map(({ widget, index, pose }) => (
-            <WidgetSlate
-              key={widget.id}
-              dashboard={dashboard}
-              widget={widget}
-              index={index}
-              pose={pose}
-              bounds={bounds}
-              bottomInset={bottomInset}
-              slots={surfaces.slots}
-              compact={compact}
-              active={activeWidgetId === widget.id}
-              onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
-              maximized={maximizedWidgetId === widget.id}
-              onToggleMaximize={() =>
-                setMaximizedWidgetId((cur) => (cur === widget.id ? null : widget.id))
-              }
-              onSettings={() => setConfiguring(widget)}
-            />
-          ))
+          <>
+            <AnimatePresence>
+              {snapPreviewRect && (
+                <motion.div
+                  key={dragFeedback?.snap}
+                  initial={{ opacity: 0, scale: 0.985 }}
+                  animate={{ opacity: 1, scale: 1 }}
+                  exit={{ opacity: 0, scale: 0.985 }}
+                  transition={{ duration: 0.12, ease: [0.16, 1, 0.3, 1] }}
+                  style={{
+                    left: snapPreviewRect.x,
+                    top: snapPreviewRect.y,
+                    width: snapPreviewRect.w,
+                    height: snapPreviewRect.h
+                  }}
+                  className="pointer-events-none absolute z-[65] flex items-center justify-center border-2 border-accent bg-accent/12 shadow-[0_0_32px_color-mix(in_srgb,var(--color-accent)_calc(32%*var(--glow)),transparent)] backdrop-blur-[2px]"
+                >
+                  <span className="border border-accent/70 tone-panel-90 px-3 py-1 font-label text-[10.5px] font-bold caps-16 text-accent">
+                    SNAP · {snapPreviewRect.label}
+                  </span>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            {tabletopUnits.map((unit) => {
+              const { widget, index, pose } = unit.active
+              const memberIds = unit.members.map((m) => m.widget.id)
+              const isTargetHighlight =
+                dragFeedback?.stackTargetId === widget.id ||
+                Boolean(dragFeedback?.stackTargetId && dragFeedback.draggingIds.includes(widget.id))
+              return (
+                <WidgetSlate
+                  key={unit.key}
+                  dashboard={dashboard}
+                  widget={widget}
+                  index={index}
+                  pose={pose}
+                  bounds={bounds}
+                  bottomInset={bottomInset}
+                  slots={surfaces.slots}
+                  compact={compact}
+                  stackMemberIds={memberIds}
+                  stackTabs={unit.tabs}
+                  stackHighlight={isTargetHighlight}
+                  onSelectStackTab={(tabId, shiftKey) => {
+                    if (shiftKey) {
+                      popOutOfStack(tabId)
+                      return
+                    }
+                    if (unit.stackId) {
+                      setActiveStackTabs((prev) => ({ ...prev, [unit.stackId!]: tabId }))
+                      setActiveWidgetId(tabId)
+                    }
+                  }}
+                  onPopOutStack={popOutOfStack}
+                  onDragProbe={handleDragProbe}
+                  onDragEnd={handleDragEnd}
+                  active={memberIds.includes(activeWidgetId ?? '')}
+                  onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
+                  maximized={maximizedWidgetId === widget.id}
+                  onToggleMaximize={() =>
+                    setMaximizedWidgetId((cur) => (cur === widget.id ? null : widget.id))
+                  }
+                  onSettings={() => setConfiguring(widget)}
+                />
+              )
+            })}
+          </>
         )}
       </div>
 

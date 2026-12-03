@@ -3,7 +3,7 @@ import { isReactionPose } from '@shared/moods'
 import { frameMedia, frameText } from '@shared/settingSpec'
 import { BaseAvatar } from '../BaseAvatar'
 import { registerAvatarDrawer } from '../drawers'
-import { moodRgb } from '../moodColor'
+import { avatarMotion } from '../avatarMotion'
 import type { AvatarSignals } from '../signals'
 
 const OVERSCAN = 1.06
@@ -39,27 +39,15 @@ class PictureAvatar extends BaseAvatar {
     const h = this.height
     ctx.clearRect(0, 0, w, h)
     const t = time / 1000
-    const m = this.num('motion', key) * (Math.min(w, h) < 40 ? 0.4 : 1)
-    const unit = Math.min(w, h) / 64
-    const energy = s.mood.energy * s.mood.strength
-    const warmth = s.mood.warmth * s.mood.strength
-    const shake = Math.max(0, energy - 0.5) * 4 * m * unit
-    const bob = Math.max(0, warmth) * 2 * m * unit * Math.abs(Math.sin(t * 3))
-    const droop = Math.max(0, -energy) * 3 * m * unit
-    const lean = this.num('lean', null) * unit
-    const ox = (s.gaze?.x ?? 0) * lean + (shake ? (Math.random() * 2 - 1) * shake : 0)
-    const oy = (s.gaze?.y ?? 0) * lean - bob + droop + (shake ? (Math.random() * 2 - 1) * shake : 0)
-    const scale = OVERSCAN * (1 + 0.015 * m * Math.sin(t * 2)) * (1 + 0.04 * m * s.rate * Math.abs(Math.sin(t * 14)))
+    const { ox, oy, scale, grey, tint, rgb } = avatarMotion(s, time, w, h, { motion: this.num('motion', key), lean: this.num('lean', null), tint: this.num('tint', key) })
 
-    ctx.filter = `grayscale(${Math.max(0, -energy) * 0.6})`
-    this.media.paint(ctx, w, h, time, { scale, ox, oy })
+    ctx.filter = `grayscale(${grey})`
+    this.media.paint(ctx, w, h, time, { scale: OVERSCAN * scale, ox, oy })
     ctx.filter = 'none'
 
-    const amount = this.num('tint', key) * Math.min(1, Math.hypot(energy, warmth))
-    if (amount > 0.01) {
-      const rgb = moodRgb(energy, warmth)
+    if (tint > 0.01) {
       ctx.globalCompositeOperation = 'color'
-      ctx.fillStyle = `rgba(${rgb.join(',')},${amount})`
+      ctx.fillStyle = `rgba(${rgb.join(',')},${tint})`
       ctx.fillRect(0, 0, w, h)
       ctx.globalCompositeOperation = 'source-over'
     }

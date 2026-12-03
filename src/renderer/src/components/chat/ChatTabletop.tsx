@@ -24,7 +24,7 @@ import { openSevenLink } from '../../lib/links'
 import { failed } from '../../lib/notify'
 import { useDashboards } from '../../store/dashboards'
 import { useSessions } from '../../store/sessions'
-import { askText, Button, openMenu, Popover, Select } from '../ui'
+import { askText, BrowsePick, Button, openMenu, Popover } from '../ui'
 import { AddPicker } from '../dashboards/AddPicker'
 import { BoardTabletop } from '../dashboards/BoardTabletop'
 import { BackdropPicker } from '../backdrop/Backdrop'
@@ -134,14 +134,22 @@ export function UserBoardBar() {
       <ChatViewModeButton />
       {dashboard && mode.layoutMode !== 'creator' && (
         <div className="flex items-center">
-          <Select
+          <BrowsePick
             value={activeSlot.id}
             options={surfaces.slots.map((s) => ({
               value: s.id,
-              label: `${s.index}: ${s.label}`
+              label: `${s.index}: ${s.label}`,
+              group: 'Surfaces'
             }))}
-            onChange={setActiveSurface}
-            className="h-6 w-32 font-ui text-[10px]"
+            placeholder="Surface…"
+            clearable={false}
+            searchable={surfaces.slots.length > 5}
+            onChange={(next) => {
+              if (next) setActiveSurface(next)
+            }}
+            className="h-6 w-36 font-ui text-[10.5px]"
+            triggerClassName="min-h-6 px-2 text-[10.5px]"
+            popoverClassName="w-60 p-2"
           />
           <button
             type="button"
@@ -162,11 +170,17 @@ export function UserBoardBar() {
       {decksToggle}
 
       {mode.layoutMode === 'creator' && sheets.length > 0 && (
-        <Select
-          value={mode.creatorSheetId ?? sheets[0]?.id ?? ''}
-          options={sheets.map((s) => ({ value: s.id, label: showName(s.title) }))}
-          onChange={(creatorSheetId) => setMode({ creatorSheetId })}
-          className="h-6 w-36 font-ui text-[10px]"
+        <BrowsePick
+          value={mode.creatorSheetId ?? sheets[0]?.id ?? null}
+          options={sheets.map((s) => ({ value: s.id, label: showName(s.title), group: 'Characters' }))}
+          placeholder="Character…"
+          clearable={false}
+          onChange={(creatorSheetId) => {
+            if (creatorSheetId) setMode({ creatorSheetId })
+          }}
+          className="h-6 w-40 font-ui text-[10.5px]"
+          triggerClassName="min-h-6 px-2 text-[10.5px]"
+          popoverClassName="w-64 p-2"
         />
       )}
 
@@ -215,11 +229,17 @@ export function UserBoardBar() {
           <span className="text-[9.5px] font-bold caps-16 text-accent-soft">Active Board</span>
           <div className="flex items-center gap-1">
             {boards.length > 0 ? (
-              <Select
-                value={dashboard?.id ?? ''}
-                options={boards.map((b) => ({ value: b.id, label: `${b.name} (${b.widgets.length})` }))}
-                onChange={selectDashboard}
+              <BrowsePick
+                value={dashboard?.id ?? null}
+                options={boards.map((b) => ({ value: b.id, label: b.name, note: `${b.widgets.length} widgets`, group: 'Boards' }))}
+                placeholder="Choose board…"
+                clearable={false}
+                searchable={boards.length > 5}
+                onChange={(next) => {
+                  if (next) selectDashboard(next)
+                }}
                 className="h-7 flex-1 text-[11px]"
+                popoverClassName="w-64 p-2"
               />
             ) : (
               <span className="flex-1 text-dim">No boards yet</span>
@@ -359,11 +379,17 @@ function CharacterCreatorLeftPanel({
       actions={
         <div className="flex items-center gap-1 pr-1">
           {sheets.length > 0 && (
-            <Select
-              value={activeSheet?.id ?? ''}
-              options={sheets.map((s) => ({ value: s.id, label: showName(s.title) }))}
-              onChange={(creatorSheetId) => setMode({ creatorSheetId })}
-              className="h-5 w-36 font-ui text-[10px]"
+            <BrowsePick
+              value={activeSheet?.id ?? null}
+              options={sheets.map((s) => ({ value: s.id, label: showName(s.title), group: 'Characters' }))}
+              placeholder="Character…"
+              clearable={false}
+              onChange={(creatorSheetId) => {
+                if (creatorSheetId) setMode({ creatorSheetId })
+              }}
+              className="h-5 w-40 font-ui text-[10px]"
+              triggerClassName="min-h-5 px-1.5 text-[10px]"
+              popoverClassName="w-64 p-2"
             />
           )}
           <button

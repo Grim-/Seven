@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Flame, FolderOpen, HardDriveDownload, HardDriveUpload, Layers, Lock, LockOpen, RefreshCw, Square, Trash2 } from 'lucide-react'
-import { DEFAULT_CONTEXT, type CachePhase, type ChatMessage, type ContextSettings, type ContextUsage, type ModelFacts, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
-import { Button, Modal, StatusBadge, Tooltip, type Tone } from '../ui'
+import { Flame, FolderOpen, HardDriveDownload, HardDriveUpload, Layers, Lock, LockOpen, RefreshCw, Square, Trash2, X } from 'lucide-react'
+import { DEFAULT_CONTEXT, type CacheModelClass, type CachePhase, type CacheSaveJob, type CacheSaveMode, type CacheSavePhase, type ChatMessage, type ContextSettings, type ContextUsage, type ModelFacts, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
+import { Button, Modal, SegmentBar, Segmented, StatusBadge, Tooltip, meterTone, type Tone } from '../ui'
 import { draftOf, useSessions } from '../../store/sessions'
 import { useAgentIdOf, useConversation } from '../../lib/conversation'
 import { useModels } from '../../store/models'
@@ -22,6 +22,19 @@ const CACHE_LABEL = new Map<CachePhase, string>([
   ['restoring', 'Restoring cache…']
 ])
 
+const MODEL_CLASS = new Map<CacheModelClass, string>([
+  ['trimmable', 'ordinary attention, so its cache can be cut back to any point for nothing.'],
+  ['sliding-window', 'a sliding window, so its cache cannot be cut back freely — only context checkpoints make an earlier point cheap again.'],
+  ['recurrent', 'a recurrent state, so its cache cannot be cut back freely — only context checkpoints make an earlier point cheap again.'],
+  ['unknown', 'not a local llama-server model, so Seven holds no cache for it.']
+])
+
+const REUSE_FROM = new Map<'live' | 'ram' | 'disk', string>([
+  ['live', 'from the slot it was already in'],
+  ['ram', "from llama-server's own RAM cache"],
+  ['disk', 'from the cache file restored for this chat']
+])
+
 const MATCH_META = new Map<SavedCacheMatch, { label: string; tone: Tone }>([
   ['exact', { label: 'Exact match', tone: 'ok' }],
   ['prefix', { label: 'Prefix match', tone: 'ok' }],
@@ -30,16 +43,82 @@ const MATCH_META = new Map<SavedCacheMatch, { label: string; tone: Tone }>([
   ['none', { label: 'None', tone: 'idle' }]
 ])
 
-function useCacheState(sessionId: string | null): CachePhase {
-  const [state, setState] = useState<CachePhase>('idle')
+const SAVE_LABEL = new Map<CacheSavePhase, string>([
+  ['waiting', 'Save queued'],
+  ['server-writing', 'Writing the model slot'],
+  ['storing', 'Storing the file'],
+  ['done', 'Saved'],
+  ['failed', 'Save failed']
+])
+
+const SAVE_WHY = new Map<CacheSaveJob['reason'], string>([
+  ['manual', 'you asked for it'],
+  ['leave', 'you left the chat'],
+  ['reply', 'the reply finished'],
+  ['unload', 'the model is unloading']
+])
+
+interface CacheLive {
+  phase: CachePhase
+  save: CacheSaveJob | null
+  restored: number | null
+  restoreTotal: number | null
+}
+
+const NO_CACHE_LIVE: CacheLive = { phase: 'idle', save: null, restored: null, restoreTotal: null }
+
+/** What this chat's cache is doing, from the one event that carries the phase, the queued save and progress. */
+function useCacheState(sessionId: string | null): CacheLive {
+  const [state, setState] = useState<CacheLive>(NO_CACHE_LIVE)
   useEffect(() => {
-    setState('idle')
+    setState(NO_CACHE_LIVE)
     if (!sessionId) return
     return on('cache.state', (e) => {
-      if (e.sessionId === sessionId) setState(e.state)
+      if (e.sessionId !== sessionId) return
+      setState((prev) => ({
+        phase: e.phase ?? prev.phase,
+        save: e.save,
+        restored: e.restored ?? (e.phase === 'restoring' ? prev.restored : null),
+        restoreTotal: e.restoreTotal ?? (e.phase === 'restoring' ? prev.restoreTotal : null)
+      }))
     })
   }, [sessionId])
   return state
+}
+
+/** A queued or running save: what it is doing, how far through the file it is, and Cancel. */
+function SaveJobRow({ job, sessionId }: { job: CacheSaveJob; sessionId: string }) {
+  const label = SAVE_LABEL.get(job.phase) ?? job.phase
+  const why = SAVE_WHY.get(job.reason)
+  const total = job.bytesExpected
+  const done = total !== null && total > 0 ? Math.min(1, job.bytesWritten / total) : null
+  const stoppable = job.phase === 'waiting' || job.phase === 'server-writing' || job.phase === 'storing'
+  return (
+    <div className="flex flex-col gap-1.5 border border-line/35 tone-panel-40 px-2.5 py-2 text-[11px]">
+      <div className="flex items-center justify-between gap-2">
+        <span className="text-ink">
+          {label}
+          {why ? <span className="text-dim"> — {why}</span> : null}
+          {job.cancelled ? <span className="text-dim"> — cancelled, its file will be thrown away</span> : null}
+        </span>
+        {stoppable && !job.cancelled && (
+          <Button size="sm" variant="ghost" icon={<X />} onClick={() => void engine('cache.cancelSave', { sessionId }).catch(failed('Could not cancel the save'))}>
+            Cancel
+          </Button>
+        )}
+      </div>
+      {job.phase === 'server-writing' && <div className="text-dim">The model is writing its slot. A reply can only start once this part is over, and llama-server cannot report how far through it is.</div>}
+      {done !== null && job.phase === 'storing' && (
+        <>
+          <SegmentBar value={done} tone={meterTone(done)} />
+          <div className="text-dim">
+            {formatBytes(job.bytesWritten)} of {formatBytes(total ?? 0)} — this part runs beside the next reply.
+          </div>
+        </>
+      )}
+      {job.error && <div className="text-alert">{job.error}</div>}
+    </div>
+  )
 }
 
 function k(n: number): string {
@@ -78,18 +157,18 @@ function Bar({ usage, height = 'h-1.5' }: { usage: ContextUsage; height?: string
 
 function StatTile({ label, value, sub, badge }: { label: string; value: string; sub?: string; badge?: { label: string; tone: Tone } }) {
   return (
-    <div className="flex flex-col gap-0.5 border border-line/40 tone-well-35 px-2.5 py-2">
+    <div className="flex min-w-0 flex-col gap-0.5 border border-line/40 tone-well-35 px-2.5 py-2">
       <div className="flex items-center justify-between gap-1">
-        <span className="font-label text-[9.5px] caps-10 text-faint">{label}</span>
+        <span className="truncate whitespace-nowrap font-label text-[9.5px] caps-8 text-faint">{label}</span>
         {badge && <StatusBadge tone={badge.tone}>{badge.label}</StatusBadge>}
       </div>
-      <div className="font-data text-[13.5px] font-semibold text-ink">{value}</div>
+      <div className="truncate font-data text-[13.5px] font-semibold text-ink">{value}</div>
       {sub && <div className="truncate font-ui text-[10.5px] text-dim" title={sub}>{sub}</div>}
     </div>
   )
 }
 
-function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: string | null; usage: ContextUsage | null; cacheState: CachePhase; onClose: () => void }) {
+function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTotal, onClose }: { sessionId: string | null; usage: ContextUsage | null; cacheState: CachePhase; saveJob: CacheSaveJob | null; restored: number | null; restoreTotal: number | null; onClose: () => void }) {
   const messages = useSessions((s) => (sessionId ? (s.messages[sessionId] ?? EMPTY) : EMPTY))
   const ctx = useContextSettings()
   const summaries = useSessions((s) => (sessionId ? (s.summaries[sessionId]?.length ?? 0) : 0))
@@ -118,7 +197,9 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
 
   useEffect(() => {
     refreshStatus()
-    const offCache = on('cache.changed', refreshStatus)
+    const offCache = on('cache.state', (e) => {
+      if (e.phase === null && (e.sessionId === null || e.sessionId === sessionId)) refreshStatus()
+    })
     const offFinish = on('turn.finish', (e) => {
       if (e.sessionId === sessionId) refreshStatus()
     })
@@ -166,10 +247,16 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
       ? formatBytes(status.saved.sizeBytes)
       : 'Not saved'
 
+  const reusable = status?.saved?.reusableTokens ?? null
+  const restoreWorth =
+    status?.saved && reusable !== null && status.saved.tokens
+      ? `Restores ${k(reusable)} of ${k(status.saved.tokens)} tokens${status.saved.cut ? ', cutting the rest' : ''}`
+      : null
+
   const diskSub = !status
     ? undefined
     : status.saved
-      ? `${status.saved.tokens !== null ? `${k(status.saved.tokens)} tok · ` : ''}${formatRelative(status.saved.savedAt)}`
+      ? `${status.saved.tokens !== null ? `${k(status.saved.tokens)} tok · ` : ''}${formatRelative(status.saved.savedAt)}${restoreWorth ? ` · ${restoreWorth.toLowerCase()}` : ''}`
       : status.autoSave
         ? 'Auto-saves when switching chats'
         : 'Manual save only'
@@ -189,8 +276,8 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
   const frozenSub = !status
     ? undefined
     : status.frozen.frozen
-      ? status.frozen.estimatedTokensSaved > 0
-        ? `Saved ~${k(status.frozen.estimatedTokensSaved)} tok across ${status.stats.cacheHits} hit${status.stats.cacheHits === 1 ? '' : 's'}`
+      ? status.stats.secondsSaved
+        ? `Saved ${status.stats.secondsSaved}s of reading so far`
         : `~${k(status.frozen.systemTokens)} sys + ~${k(status.frozen.toolTokens)} tools`
       : 'Freezes on first message'
 
@@ -258,7 +345,9 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
               {status.frozen.frozen ? (
                 <span>
                   <strong className="text-ink">Prompt freezing:</strong> ~{status.frozen.systemTokens.toLocaleString()} instruction tokens + ~{status.frozen.toolTokens.toLocaleString()} tool tokens ({status.frozen.toolCount} tool{status.frozen.toolCount === 1 ? '' : 's'}) were locked {status.frozen.builtAt ? formatRelative(status.frozen.builtAt) : 'at chat start'} so every reply reuses that prefix instead of re-reading ~{status.frozen.totalFrozenTokens.toLocaleString()} tokens.
-                  {status.frozen.estimatedTokensSaved > 0 ? ` Saved ~${status.frozen.estimatedTokensSaved.toLocaleString()} tokens so far.` : ''}
+                  {status.stats.secondsSaved && status.stats.readTokensPerSecond
+                    ? ` Reusing ${status.stats.totalReusedTokens.toLocaleString()} tokens across this chat has saved ${status.stats.secondsSaved}s, at the ${status.stats.readTokensPerSecond.toLocaleString()} tokens a second this chat's own turns measured.`
+                    : ''}
                   {status.frozen.drifted ? ' Instructions or tools changed since freezing — use Refresh in the top banner to re-freeze.' : ''}
                 </span>
               ) : (
@@ -267,6 +356,52 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
                 </span>
               )}
             </div>
+
+            {!status.isRemote && (
+              <div className="flex flex-col gap-1.5 border border-line/35 tone-panel-40 px-2.5 py-2 text-[11px] text-dim">
+                <span>
+                  <strong className="text-ink">This model:</strong> {MODEL_CLASS.get(status.modelClass)}
+                  {status.branchCost !== null
+                    ? status.modelClass === 'trimmable'
+                      ? ` Rewinding or writing a reply again reads about ${k(status.branchCost)} tokens.`
+                      : ` Rewinding or writing a reply again can cost up to ${k(status.branchCost)} tokens of reading.`
+                    : ''}
+                </span>
+                {status.live.cacheRamMb > 0 && (
+                  <span>
+                    <strong className="text-ink">RAM tier:</strong> llama-server keeps up to {status.live.cacheRamMb.toLocaleString()} MB of prompt cache in RAM. Nothing can list what is in it, so coming back to a chat sends one turn to find out before its file is read back.
+                  </span>
+                )}
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-ink">Save this chat's cache</span>
+                  <Segmented
+                    value={status.saveMode}
+                    options={[
+                      { value: 'manual', label: 'Manual' },
+                      { value: 'leave', label: 'On leaving' },
+                      { value: 'reply', label: 'Each reply' }
+                    ]}
+                    onChange={(v) => void engine('contextPrefs.set', { saveMode: v as CacheSaveMode }).then(refreshStatus).catch(failed('Could not change the save mode'))}
+                  />
+                </div>
+              </div>
+            )}
+
+            {(saveJob ?? status.save) && <SaveJobRow job={(saveJob ?? status.save) as CacheSaveJob} sessionId={sessionId as string} />}
+
+            {cacheState === 'restoring' && (
+              <div className="flex flex-col gap-1.5 border border-line/35 tone-panel-40 px-2.5 py-2 text-[11px]">
+                <span className="text-ink">Reading the saved cache back into the model</span>
+                {restoreTotal !== null && restoreTotal > 0 && (
+                  <>
+                    <SegmentBar value={Math.min(1, (restored ?? 0) / restoreTotal)} />
+                    <div className="text-dim">
+                      {formatBytes(restored ?? 0)} of {formatBytes(restoreTotal)}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             <div className="flex flex-wrap items-center gap-2">
               {!status.isRemote && (
@@ -338,7 +473,7 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
                           .finally(() => setActionBusy(null))
                       }}
                     >
-                      {actionBusy === 'restore' || cacheState === 'restoring' ? 'Restoring…' : 'Restore to VRAM'}
+                      {actionBusy === 'restore' || cacheState === 'restoring' ? 'Restoring…' : restoreWorth ?? 'Restore to VRAM'}
                     </Button>
                   )}
                   {status.saved && (
@@ -459,6 +594,7 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
                   <th className="pr-2">Prompt</th>
                   <th className="pr-2">Reused</th>
                   <th className="pr-2">Read</th>
+                  <th className="pr-2">Saved</th>
                   <th className="pr-2">First token</th>
                   <th className="pr-2">Out</th>
                   <th>Speed</th>
@@ -472,10 +608,14 @@ function Inspector({ sessionId, usage, cacheState, onClose }: { sessionId: strin
                     <tr key={m.id} className="border-t border-line/20 text-ink/90">
                       <td className="py-1 pr-2 text-faint">{i + 1}</td>
                       <td className="pr-2">{k(st.promptTokens)}</td>
-                      <td className={cn('pr-2', reusedPct >= 75 ? 'text-ok' : reusedPct >= 30 ? 'text-accent' : 'text-alert')} title={`${st.reusedTokens.toLocaleString()} tokens reused from cache`}>
+                      <td className={cn('pr-2', reusedPct >= 75 ? 'text-ok' : reusedPct >= 30 ? 'text-accent' : 'text-alert')} title={`${st.reusedTokens.toLocaleString()} tokens reused${st.reuseFrom ? ` ${REUSE_FROM.get(st.reuseFrom) ?? ''}` : ' from cache'}`}>
                         {reusedPct}% ({k(st.reusedTokens)})
+                        {st.reuseFrom && st.reuseFrom !== 'live' ? <span className="text-faint"> {st.reuseFrom === 'ram' ? '· RAM' : '· restored'}</span> : null}
                       </td>
                       <td className="pr-2">{k(st.evaluatedTokens)}</td>
+                      <td className="pr-2 text-dim" title="Reused tokens divided by this turn's own reading speed">
+                        {st.promptPerSecond ? `${Math.round((st.reusedTokens / st.promptPerSecond) * 10) / 10}s` : '—'}
+                      </td>
                       <td className="pr-2">{seconds(st.ttftMs)}</td>
                       <td className="pr-2">{k(st.outputTokens)}</td>
                       <td>{st.tokensPerSecond !== null ? `${st.tokensPerSecond} t/s` : '—'}</td>
@@ -498,8 +638,10 @@ export function ContextMeter({ compact = false }: { compact?: boolean }) {
   const loaded = useModels((s) => s.host.status === 'ready')
   const [open, setOpen] = useState(false)
   const ctx = useContextSettings()
-  const cacheState = useCacheState(activeId)
-  const cacheLabel = CACHE_LABEL.get(cacheState)
+  const { phase: cacheState, save: saveJob, restored, restoreTotal } = useCacheState(activeId)
+  // Only the part that holds the model's slot delays a reply, so that is the only save worth flagging here.
+  const holdingSlot = saveJob && (saveJob.phase === 'waiting' || saveJob.phase === 'server-writing') ? saveJob : null
+  const cacheLabel = holdingSlot ? 'saving' : CACHE_LABEL.get(cacheState)
   const fraction = usage ? usage.used / usage.size : 0
   const body = usage
     ? `${usage.used.toLocaleString()} of ${usage.size.toLocaleString()} tokens. Frozen prompt + tools ${k(usage.fixed)}, history ${k(usage.history)}, last turn ${k(usage.turn)}. Click to inspect & manage cache.`
@@ -508,7 +650,11 @@ export function ContextMeter({ compact = false }: { compact?: boolean }) {
       : 'No model loaded, so nothing to measure yet.'
   return (
     <>
-      <Tooltip title="Context & cache" side="bottom" body={cacheLabel ? `${cacheLabel} ${body}` : body}>
+      <Tooltip
+        title="Context & cache"
+        side="bottom"
+        body={holdingSlot ? `Saving ${holdingSlot.sessionTitle || 'this chat'}'s cache… then reading. ${body}` : cacheLabel ? `${cacheLabel} ${body}` : body}
+      >
         <button onClick={() => setOpen(true)} className={cn('flex flex-col items-stretch gap-1', compact ? 'w-20' : 'w-28', !loaded && 'opacity-60')}>
           <span className={cn('flex justify-between font-label text-[10px] caps-5 ', cacheLabel ? 'text-accent' : usage ? tone(fraction, ctx) : 'text-dim')}>
             <span className="inline-flex items-center gap-1">
@@ -520,7 +666,7 @@ export function ContextMeter({ compact = false }: { compact?: boolean }) {
           {usage ? <Bar usage={usage} /> : <div className="h-1.5 w-full bg-ink/[0.06]" />}
         </button>
       </Tooltip>
-      {open && <Inspector sessionId={activeId} usage={usage} cacheState={cacheState} onClose={() => setOpen(false)} />}
+      {open && <Inspector sessionId={activeId} usage={usage} cacheState={cacheState} saveJob={saveJob} restored={restored} restoreTotal={restoreTotal} onClose={() => setOpen(false)} />}
     </>
   )
 }

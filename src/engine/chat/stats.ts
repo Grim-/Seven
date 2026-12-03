@@ -92,12 +92,16 @@ export class TurnMeter {
 }
 
 export function usageOf(total: number, fixed: number, before: number, size: number, live = false): ContextUsage {
+  const safeTotal = Math.max(0, total)
+  const safeFixed = Math.min(safeTotal, Math.max(0, fixed))
+  const safeHistory = Math.min(Math.max(0, safeTotal - safeFixed), Math.max(0, before - safeFixed))
+  const safeTurn = Math.max(0, safeTotal - safeFixed - safeHistory)
   return {
-    used: total,
+    used: safeTotal,
     size,
-    fixed,
-    history: Math.max(0, before - fixed),
-    turn: Math.max(0, total - before),
+    fixed: safeFixed,
+    history: safeHistory,
+    turn: safeTurn,
     live,
     at: Date.now()
   }

@@ -20,6 +20,7 @@ import { data } from '../data/hub'
 import { secure } from '../util/secure'
 import { writeUserFile } from '../util/fs'
 import { USER, kindNamed, type Kind } from '../library/kinds'
+import { decodeKindBundle } from './kindBundle'
 import { resolveIncludes } from '../library/includes'
 import { assetsIn, freeName, swapAssets } from '../library/packing'
 import { fileArrived, freshFiles } from '../data/filing'
@@ -476,7 +477,7 @@ async function peekOneSource(
 
     if (looksLikeZip(bytes, ext)) {
       const header: PeekHeader = password
-        ? await decodeBundleArchive(bytes, maxBytes, password).then((d) => ({
+        ? await decodeBundleArchive(bytes, maxBytes, password, decodeKindBundle).then((d) => ({
             version: d.version,
             protection: d.protection,
             savedAt: d.savedAt,
@@ -486,7 +487,7 @@ async function peekOneSource(
             body: d.body,
             fileData: d.fileData
           }))
-        : await peekBundleArchive(bytes, maxBytes)
+        : await peekBundleArchive(bytes, maxBytes, decodeKindBundle)
       const items = header.body ? buildPeekItems(header.body.entries) : []
       return {
         source,
@@ -653,7 +654,7 @@ export async function portabilityImport(req: PortableImportRequest): Promise<Por
   if (isPng(bytes)) {
     decoded = decodeCardPng(bytes, req.password)
   } else if (looksLikeZip(bytes, ext)) {
-    decoded = await decodeBundleArchive(bytes, maxBytes, req.password)
+    decoded = await decodeBundleArchive(bytes, maxBytes, req.password, decodeKindBundle)
   } else {
     const rawText = text ?? bytes.toString('utf8')
     const parsed = JSON.parse(rawText) as unknown

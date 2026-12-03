@@ -3,7 +3,9 @@ import { Lock } from 'lucide-react'
 import type { ChatSearchHit, MemorySearchHit } from '@shared/types'
 import { engine } from '../../lib/ipc'
 import { errorText, formatRelative } from '../../lib/format'
+import { isGameplayScene } from '@shared/almanac'
 import { useAgents } from '../../store/agents'
+import { useSessions } from '../../store/sessions'
 import { useVault } from '../../store/vault'
 import { AgentAvatar } from '../agents/look'
 import { showInData } from '../../lib/library'
@@ -24,6 +26,7 @@ const SOURCE: Record<string, string> = { journal: 'Journal', memory: 'Memory', r
 
 export function SearchResults({ query, onOpenChat }: { query: string; onOpenChat: (id: string) => void }) {
   const agents = useAgents((s) => s.list)
+  const sessions = useSessions((s) => s.list)
   const askUnlock = useVault((s) => s.ask)
   const [chats, setChats] = useState<{ chats: ChatSearchHit[]; locked: boolean } | null>(null)
   const [memory, setMemory] = useState<{ memory: MemorySearchHit[]; locked: boolean } | null>(null)
@@ -54,7 +57,12 @@ export function SearchResults({ query, onOpenChat }: { query: string; onOpenChat
 
   if (error) return <div className="p-2 font-ui text-[11px] text-alert">{error}</div>
   if (!chats) return <div className="p-2 font-label text-[11px] caps-14 text-faint">Searching…</div>
-  const results = { chats: chats.chats, memory: memory?.memory ?? [], locked: chats.locked || !!memory?.locked }
+  const gameplayIds = new Set(sessions.filter((s) => isGameplayScene(s.scene)).map((s) => s.id))
+  const results = {
+    chats: chats.chats.filter((hit) => !gameplayIds.has(hit.sessionId)),
+    memory: memory?.memory ?? [],
+    locked: chats.locked || !!memory?.locked
+  }
   const busy = memory === null
   const none = !results.chats.length && !results.memory.length
   return (

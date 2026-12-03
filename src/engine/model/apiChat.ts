@@ -29,7 +29,7 @@ export interface ApiSampling {
   temperature?: number
   topP?: number
   maxTokens?: number
-  effort?: 'low' | 'medium' | 'high'
+  effort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
   budgets?: { thoughtTokens: number }
 }
 
@@ -61,6 +61,7 @@ interface Round {
   input: number
   output: number
   cached: number
+  cacheReported: boolean
   evaluated: number | null
   timings?: ServerTimings
 }
@@ -176,7 +177,7 @@ function openaiMessages(items: ChatHistoryItem[], known: Set<string>, vision: bo
     let thought = ''
     let calls: { id: string; call: ChatModelFunctionCall }[] = []
     const flush = () => {
-      if (!text && !calls.length && !(thinking && thought)) return
+      if (!text && !calls.length) return
       out.push({
         role: 'assistant',
         content: text || null,
@@ -289,7 +290,7 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
   const client = new OpenAI({ apiKey: target.key || 'none', ...(target.spec.baseUrl ? { baseURL: target.spec.baseUrl } : {}) })
   const fns = o.functions ?? {}
   const tools = Object.entries(fns).map(([name, f]) => ({ type: 'function' as const, function: { name, description: f.description ?? '', parameters: schemaOf(f.params) } }))
-  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
+  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, cacheReported: false, evaluated: null }
   const splitter = new ThinkSplitter()
   const emit = (kind: 'text' | 'thought', text: string) => {
     if (!text) return
@@ -302,7 +303,6 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
     }
   }
   const toolChoice = resolveOpenAiToolChoice(o.toolChoice, fns)
-  const localCache = target.local ? { cache_prompt: !target.noCachePrompt, id_slot: 0 } : {}
   const stream = await client.chat.completions.create(
     {
       model: target.spec.model,
@@ -315,7 +315,6 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
       ...(o.topP !== undefined ? { top_p: o.topP } : {}),
       ...(o.maxTokens ? { max_tokens: o.maxTokens } : {}),
       ...(o.effort && !target.local ? { reasoning_effort: o.effort } : {}),
-      ...localCache,
       ...(o.extra ?? {})
     },
     { signal: o.signal }
@@ -340,16 +339,20 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
           predictedTokens,
           predictedMs
         }
-        if (cacheTokens !== null) round.cached = cacheTokens
+        if (cacheTokens !== null) {
+          round.cached = cacheTokens
+          round.cacheReported = true
+        }
         if (promptTokens !== null) round.evaluated = promptTokens
       }
       if (chunk.usage) {
         round.input = chunk.usage.prompt_tokens ?? round.input
         round.output = chunk.usage.completion_tokens ?? round.output
         const cachedDetails = num((chunk.usage as { prompt_tokens_details?: { cached_tokens?: unknown } }).prompt_tokens_details?.cached_tokens)
-        if (cachedDetails !== null && round.evaluated === null) {
+        if (cachedDetails !== null && !round.cacheReported) {
           round.cached = cachedDetails
-          round.evaluated = Math.max(0, round.input - cachedDetails)
+          round.cacheReported = true
+          if (round.evaluated === null) round.evaluated = Math.max(0, round.input - cachedDetails)
         }
       }
       const delta = chunk.choices[0]?.delta as (OpenAI.Chat.ChatCompletionChunk.Choice.Delta & { reasoning_content?: string | null; reasoning?: string | null }) | undefined
@@ -385,7 +388,7 @@ async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: Pr
   const fns = o.functions ?? {}
   const tools = Object.entries(fns).map(([name, f]) => ({ name, description: f.description ?? '', input_schema: schemaOf(f.params) as Anthropic.Messages.Tool.InputSchema }))
   const { system, messages } = anthropicMessages(items, new Set(Object.keys(fns)))
-  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
+  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, cacheReported: false, evaluated: null }
   const byBlock = new Map<number, number>()
   const thinking = o.effort && o.budgets?.thoughtTokens ? Math.max(1024, o.budgets.thoughtTokens) : 0
   const toolChoice = resolveAnthropicToolChoice(o.toolChoice, fns)
@@ -412,6 +415,7 @@ async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: Pr
         round.input = fresh + cacheRead + cacheWrite
         if (cacheRead > 0 || cacheWrite > 0) {
           round.cached = cacheRead
+          round.cacheReported = true
           round.evaluated = fresh + cacheWrite
         }
       } else if (ev.type === 'message_delta') round.output = ev.usage?.output_tokens ?? round.output
@@ -442,16 +446,20 @@ async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: Pr
   return round
 }
 
-const GOOGLE_BUDGET = new Map<'low' | 'medium' | 'high', number>([
+const GOOGLE_BUDGET = new Map<NonNullable<ApiSampling['effort']>, number>([
+  ['minimal', 512],
   ['low', 1024],
   ['medium', 8192],
-  ['high', 24576]
+  ['high', 24576],
+  ['xhigh', 32768]
 ])
 
-const GOOGLE_LEVEL = new Map<'low' | 'medium' | 'high', string>([
+const GOOGLE_LEVEL = new Map<NonNullable<ApiSampling['effort']>, string>([
+  ['minimal', 'MINIMAL'],
   ['low', 'LOW'],
   ['medium', 'MEDIUM'],
-  ['high', 'HIGH']
+  ['high', 'HIGH'],
+  ['xhigh', 'HIGH']
 ])
 
 interface GoogleContent {
@@ -562,7 +570,7 @@ async function googleRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
   })
   if (!res.ok) throw await readHttpError(res)
 
-  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
+  const round: Round = { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, cacheReported: false, evaluated: null }
   const reader = res.body?.getReader()
   if (!reader) return round
   const decoder = new TextDecoder()
@@ -588,6 +596,7 @@ async function googleRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
       if (typeof dataChunk.usageMetadata.promptTokenCount === 'number') round.input = dataChunk.usageMetadata.promptTokenCount
       if (typeof dataChunk.usageMetadata.cachedContentTokenCount === 'number') {
         round.cached = dataChunk.usageMetadata.cachedContentTokenCount
+        round.cacheReported = true
         round.evaluated = Math.max(0, round.input - round.cached)
       }
       const cand = dataChunk.usageMetadata.candidatesTokenCount ?? 0
@@ -831,10 +840,9 @@ export class ApiChat {
       model: target.spec.model,
       messages,
       stream: false,
-      n_predict: 0,
-      max_tokens: 0,
+      n_predict: 1,
+      max_tokens: 1,
       cache_prompt: true,
-      id_slot: 0,
       ...(tools.length ? { tools } : {}),
       ...(o.extra ?? {})
     }
@@ -850,9 +858,12 @@ export class ApiChat {
     if (!res.ok) throw friendly(await readHttpError(res), target)
     const json = (await res.json().catch(() => null)) as { timings?: Record<string, unknown>; usage?: { prompt_tokens?: number } } | null
     const t = json?.timings
-    const cachedTokens = num(t?.cache_n) ?? 0
-    const evaluatedTokens = num(t?.prompt_n) ?? Math.max(0, (json?.usage?.prompt_tokens ?? 0) - cachedTokens)
-    const total = cachedTokens + evaluatedTokens
+    const rawCache = num(t?.cache_n)
+    const rawPrompt = num(t?.prompt_n)
+    const usagePrompt = num(json?.usage?.prompt_tokens) ?? 0
+    const evaluatedTokens = rawPrompt ?? Math.max(0, usagePrompt - (rawCache ?? 0))
+    const total = Math.max(usagePrompt, (rawCache ?? 0) + evaluatedTokens)
+    const cachedTokens = rawCache !== null ? rawCache : Math.max(0, total - evaluatedTokens)
     if (total > 0) this.used = total
     if (t) {
       const timings: ServerTimings = {
@@ -877,14 +888,17 @@ export class ApiChat {
     try {
       const handler = ROUND_HANDLERS.get(target.spec.api) ?? openaiRound
       const r = await handler(target, this.items, o)
-      const hasExact = r.evaluated !== null || r.cached > 0
-      const totalPrompt = r.evaluated !== null ? r.cached + r.evaluated : r.input || estimate(this.items)
-      const cached = hasExact ? Math.min(totalPrompt, Math.max(0, r.cached)) : 0
+      const fallbackPrompt = estimate(this.items) + (o.functions ? estimate(o.functions) : 0)
+      const serverPrompt = Math.max(r.input, r.cached + (r.evaluated ?? 0))
+      const totalPrompt = serverPrompt > 0 ? serverPrompt : fallbackPrompt
+      const derivedCached = !r.cacheReported && r.evaluated !== null && totalPrompt > r.evaluated ? totalPrompt - r.evaluated : r.cached
+      const hasExact = r.cacheReported || r.evaluated !== null || derivedCached > 0
+      const cached = hasExact ? Math.min(totalPrompt, Math.max(0, derivedCached)) : 0
       const evaluated = r.evaluated !== null ? r.evaluated : Math.max(0, totalPrompt - cached)
       const output = r.output || estimate(r.text + r.thought + r.calls.map((c) => c.args).join(''))
       this.usage.input += totalPrompt
       this.usage.output += output
-      this.used = totalPrompt + output
+      this.used = serverPrompt > 0 ? totalPrompt + output : Math.max(this.used, totalPrompt + output)
       const m = this.turnMetrics
       if (m.rounds === 0) {
         m.firstPrompt = totalPrompt
@@ -905,7 +919,7 @@ export class ApiChat {
       }
       return r
     } catch (err) {
-      if (o.signal?.aborted) return { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, evaluated: null }
+      if (o.signal?.aborted) return { text: '', thought: '', calls: [], input: 0, output: 0, cached: 0, cacheReported: false, evaluated: null }
       throw friendly(err, target)
     }
   }
@@ -919,12 +933,19 @@ export class ApiChat {
     this.capped = false
     this.timings = null
     this.turnMetrics = emptyTurnMetrics()
+    let forceNoTools = false
     for (let i = 0; !o.signal?.aborted; i++) {
       if (o.maxRounds && i >= o.maxRounds) {
         this.capped = true
         break
       }
-      const roundOpts = i === 0 ? o : (o.toolChoice && o.toolChoice !== 'auto' ? { ...o, toolChoice: 'auto' as const } : o)
+      const roundOpts = forceNoTools
+        ? { ...o, toolChoice: 'none' as const }
+        : i === 0
+          ? o
+          : o.toolChoice && o.toolChoice !== 'auto'
+            ? { ...o, toolChoice: 'auto' as const }
+            : o
       const r = await this.round(roundOpts)
       if (r.thought) reply.response.push({ type: 'segment', segmentType: 'thought', text: r.thought, ended: true } satisfies ChatModelSegment)
       if (r.text) {
@@ -933,6 +954,7 @@ export class ApiChat {
       }
       if (!r.calls.length || o.signal?.aborted) break
       r.calls.forEach((c, index) => o.onFunctionCallParamsChunk?.({ callIndex: index, functionName: c.name, paramsChunk: '', done: true }))
+      let allBlocked = true
       for (const call of r.calls) {
         let params: unknown = {}
         let result: unknown
@@ -953,6 +975,7 @@ export class ApiChat {
             }
           }
         }
+        if (typeof result !== 'string' || !result.startsWith('Blocked:')) allBlocked = false
         reply.response.push({
           type: 'functionCall',
           name: call.name,
@@ -963,6 +986,7 @@ export class ApiChat {
         } satisfies ChatModelFunctionCall)
         if (o.signal?.aborted) break
       }
+      if (allBlocked) forceNoTools = true
       const shown = o.takeImages?.() ?? []
       if (shown.length) {
         this.items.push(imageItem(shown))

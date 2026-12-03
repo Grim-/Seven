@@ -69,15 +69,15 @@ export function ModelCacheGlance() {
     refresh()
     if (!sessionId) return
     const offState = on('cache.state', (e) => {
-      if (e.sessionId === sessionId) setCacheState(e.state)
+      if (e.sessionId !== null && e.sessionId !== sessionId) return
+      if (e.phase !== null) setCacheState(e.phase)
+      else refresh()
     })
-    const offChanged = on('cache.changed', refresh)
     const offFinish = on('turn.finish', (e) => {
       if (e.sessionId === sessionId) refresh()
     })
     return () => {
       offState()
-      offChanged()
       offFinish()
     }
   }, [sessionId, refresh])
@@ -135,9 +135,7 @@ export function ModelCacheGlance() {
               {status.stats.turnsMeasured > 0 ? `${status.stats.cacheHits}/${status.stats.turnsMeasured} hits` : `~${fmtTok(status.frozen.totalFrozenTokens)} frozen`}
             </div>
             <div className="truncate text-dim">
-              {status.frozen.estimatedTokensSaved > 0
-                ? `Saved ~${fmtTok(status.frozen.estimatedTokensSaved)} tok`
-                : `~${fmtTok(status.frozen.totalFrozenTokens)} tok prefix`}
+              {status.stats.secondsSaved ? `Saved ${status.stats.secondsSaved}s reading` : `~${fmtTok(status.frozen.totalFrozenTokens)} tok prefix`}
             </div>
           </div>
         </div>

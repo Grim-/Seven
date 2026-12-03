@@ -1,3 +1,5 @@
+import { useEffect, useState } from 'react'
+import { Users } from 'lucide-react'
 import { Classes, Progression, recordHealth, recordStat } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
@@ -6,13 +8,15 @@ import { buffChips } from '../battle/buffChips'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { useGameState } from '../state/gameStateStore'
 import { findGameplaySession } from '../gameplaySession'
-import { useFocusedConversation } from '../../../lib/conversation'
 import { useSessions } from '../../../store/sessions'
+import { isTypingTarget } from '../../../store/keybinds'
+import { HudButton } from '../../../game/ui'
 import {
   AgentNarrationStream,
   CanvasActionBar,
   MovablePartyHud,
   MovableTargetHud,
+  PartyHub,
   PlayerChatOverlay,
   SpeechBubbleOverlay,
   type PartyPlateEntry,
@@ -96,10 +100,10 @@ function engage(target: MapToken, hud: PlayHud): void {
 }
 
 function ExploreScreen({ hud }: { hud: PlayHud }) {
+  const [partyOpen, setPartyOpen] = useState(false)
   const sessions = useSessions((s) => s.list)
-  const focusedConv = useFocusedConversation()
   const gameplaySession = findGameplaySession(sessions, hud.world, hud.saveId)
-  const narrationSessionId = gameplaySession?.id ?? focusedConv?.sessionId ?? null
+  const narrationSessionId = gameplaySession?.id ?? null
   const conversationOpen = useDialogue((s) => s.conversationOpen || Boolean(s.activeNode))
   const target = hud.target && hud.target.visitor.sheet !== hud.player ? hud.target : null
   const playerToken = hud.player ? (hud.tokens.find((t) => t.visitor.sheet === hud.player) ?? null) : null
@@ -108,6 +112,20 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
   const sheet = hud.screenSheet ?? hud.player
   const party = partyEntriesOf(hud)
   const targetUnit = target ? targetOf(target, hud) : null
+
+  // Hotkey `G` toggles Party Hub when not typing
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+      if (isTypingTarget(e)) return
+      if (e.code === 'KeyG') {
+        e.preventDefault()
+        setPartyOpen((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [])
 
   return (
     <>
@@ -145,9 +163,9 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         onEngage={target ? () => exploreScene.act(target, hud) : undefined}
       />
 
-      {/* OUT-OF-THE-WAY BOTTOM-LEFT CORNER CHARACTER / INVENTORY / SPELLBOOK DOCK */}
+      {/* OUT-OF-THE-WAY BOTTOM-LEFT CORNER CHARACTER / INVENTORY / SPELLBOOK / PARTY DOCK */}
       {!conversationOpen && (
-        <div className="pointer-events-auto absolute bottom-12 left-3 z-25">
+        <div className="pointer-events-auto absolute bottom-12 left-3 z-25 flex items-center gap-1">
           {hud.catalog && hud.tokens.some((t) => t.visitor.game) ? (
             <GameMenu open={hud.screen} onOpen={hud.setScreen} />
           ) : sheet ? (
@@ -164,8 +182,36 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
               <span>Sheet</span>
             </button>
           ) : null}
+
+          <HudButton
+            icon={<Users className="h-3.5 w-3.5" />}
+            label={`Party (${party.length})`}
+            keyHint="G"
+            active={partyOpen}
+            onClick={() => setPartyOpen((v) => !v)}
+          />
         </div>
       )}
+
+      <PartyHub
+        open={partyOpen && !conversationOpen}
+        world={hud.world}
+        saveId={hud.saveId}
+        mapId={hud.mapId}
+        placeKey={hud.placeKey}
+        player={hud.player}
+        partyIds={hud.partyIds}
+        tokens={hud.tokens}
+        catalog={hud.catalog}
+        roundSeconds={hud.roundSeconds}
+        tileWidth={hud.tileWidth}
+        tileFeet={hud.tileFeet}
+        onInspect={(inspectedSheet) => {
+          hud.setScreenSheet(inspectedSheet)
+          hud.setScreen('character')
+        }}
+        onClose={() => setPartyOpen(false)}
+      />
 
       {!conversationOpen && (
         <AgentNarrationStream
@@ -183,13 +229,18 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         <PlayerChatOverlay
           worldId={hud.world}
           saveId={hud.saveId}
+          mapId={hud.mapId}
           playerSheet={hud.player}
           playerName={playerName}
           playerImage={playerImage}
+          partyIds={hud.partyIds}
           targetSheet={target?.visitor.sheet ?? null}
           targetName={target?.visitor.name ?? null}
           targetImage={target?.visitor.image ?? null}
           tokens={hud.tokens}
+          catalog={hud.catalog}
+          tileWidth={hud.tileWidth}
+          tileFeet={hud.tileFeet}
           placeKey={hud.placeKey}
           placeName={hud.placeName}
           onInspect={(inspectedSheet) => {

@@ -1,6 +1,7 @@
 import './avatars/glyph'
 import './avatars/lattice'
 import './avatars/picture'
+import './avatars/svg'
 import './avatars/treatments'
 import { pictureAvatar } from './avatars/picture'
 import type { Avatar } from './avatars/registry'
@@ -9,6 +10,7 @@ import type { AvatarRef } from './types'
 export * from './avatars/registry'
 export * from './avatars/treatments'
 export { PICTURE_RENDERER, pictureAvatar } from './avatars/picture'
+export { SVG_RENDERER } from './avatars/svg'
 
 export function avatarOfRef(ref: AvatarRef | null | undefined, list: Avatar[]): Avatar | null {
   const file = fileOfRef(ref)

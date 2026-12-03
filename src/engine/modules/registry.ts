@@ -12,7 +12,7 @@ import type { ModuleCustomizationPatch, ModuleInfo, ModuleSource, ModuleState, P
 import { toolApiDoc } from '../tools/signature'
 import { data } from '../data/hub'
 import type { SinglePage } from '../data/pages'
-import type { ToolDef } from '../tools/types'
+import { toolIntent, type ToolDef } from '../tools/types'
 import { dataRoot } from '../util/paths'
 import { readJson, writeJson } from '../util/fs'
 import { secure, vaultEvents } from '../util/secure'
@@ -207,9 +207,11 @@ export class ModuleRegistry extends EventEmitter {
       const base = this.defaultPermissions.get(t) ?? t.permission ?? m.toolPermissions[t.name] ?? m.permission
       this.defaultPermissions.set(t, base)
       t.permission = modOverrides[t.name] ?? base
-      const baseDesc = this.defaultDescriptions.get(t) ?? t.description
+      const baseDesc = this.defaultDescriptions.get(t) ?? toolIntent(t)
       this.defaultDescriptions.set(t, baseDesc)
-      t.description = modCustom?.toolDescriptions?.[t.name] ?? baseDesc
+      const resolved = modCustom?.toolDescriptions?.[t.name] ?? baseDesc
+      t.intent = resolved
+      t.description = resolved
       return t
     })
   }
@@ -457,10 +459,13 @@ export class ModuleRegistry extends EventEmitter {
     if (typeof tool.execute !== 'function') throw new Error(`Tool "${tool.name}" has no execute function. Add one, e.g. async execute(args, ctx) { return 'done' }.`)
     const m = entry.manifest
     const params = entry.source === 'builtin' && !entry.builtin?.js ? (tool.params as JsonObjectSchema) : toGrammarSchema(tool.params)
+    const text = typeof tool.intent === 'string' ? tool.intent : typeof tool.description === 'string' ? tool.description : ''
     return {
       name: tool.name,
       group: m.id,
-      description: typeof tool.description === 'string' ? tool.description : '',
+      ...(typeof tool.category === 'string' && tool.category.trim() ? { category: tool.category.trim() } : {}),
+      intent: text,
+      description: text,
       params,
       needsWorkspace: tool.needsWorkspace === true,
       ...(typeof tool.maxRepeats === 'number' ? { maxRepeats: tool.maxRepeats } : {}),
@@ -807,7 +812,7 @@ export class ModuleRegistry extends EventEmitter {
         const descs = { ...(next.toolDescriptions ?? {}) }
         for (const [toolName, val] of Object.entries(patch.toolDescriptions)) {
           const tool = entry.tools.find((t) => t.name === toolName)
-          const base = tool ? (this.defaultDescriptions.get(tool) ?? tool.description) : undefined
+          const base = tool ? (this.defaultDescriptions.get(tool) ?? toolIntent(tool)) : undefined
           if (val === null || (base !== undefined && val === base)) delete descs[toolName]
           else descs[toolName] = val
         }
@@ -1063,8 +1068,9 @@ export class ModuleRegistry extends EventEmitter {
             const api = toolApiDoc(t)
             return {
               name: t.name,
-              description: t.description,
-              defaultDescription: this.defaultDescriptions.get(t) ?? t.description,
+              ...(t.category ? { category: t.category } : {}),
+              description: toolIntent(t),
+              defaultDescription: this.defaultDescriptions.get(t) ?? toolIntent(t),
               signature: api.signature,
               params: api.params,
               schema: api.schema,

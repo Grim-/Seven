@@ -7,6 +7,13 @@ export interface EntryRef {
   id: string
 }
 
+export type BundleFile = (path: string) => string | null
+
+export interface BundleRead {
+  title: string
+  value: unknown
+}
+
 export interface Unpack {
   replace: string | null
   parent: string | null

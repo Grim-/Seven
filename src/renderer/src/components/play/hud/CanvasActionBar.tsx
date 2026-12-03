@@ -39,6 +39,7 @@ import { abilityMeta, itemMeta } from '../screens/gameMeta'
 import { abilityTip, itemName, itemTip } from '../screens/itemTip'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
 import {
+  abilityBlockReason,
   canSpendTurnCost,
   runAbilityUse,
   runItemUse
@@ -530,23 +531,49 @@ export function CanvasActionBar({
     const item = slot.kind === 'item' ? items.find((i) => i.uid === slot.uid || i.id === slot.id) : null
     const missing = !ability && !item
     const cost = ability ? String(ability.params.action || 'action') : item ? String(item.params.action || 'action') : 'action'
-    const affordable = !disabled && !missing && canSpendTurnCost(battle, sheet, cost)
-    const isAiming = Boolean(ability && targeting?.abilityUid === ability.uid)
+    const blockReason = missing
+      ? 'Not currently available on this character.'
+      : disabled
+        ? (disabledHint ?? 'Cannot act right now.')
+        : ability
+          ? abilityBlockReason({ battle, sheet, entity, ability, catalog })
+          : !canSpendTurnCost(battle, sheet, cost)
+            ? `${cost === 'bonus' ? 'Bonus action' : 'Action'} already used this turn`
+            : null
+    const affordable = !blockReason
+    const isAiming = Boolean(
+      (ability && targeting?.kind !== 'item' && targeting?.abilityUid === ability.uid) ||
+        (item && targeting?.kind === 'item' && targeting?.abilityUid === item.uid)
+    )
     const aMeta = ability ? abilityMeta(ability, catalog) : null
     const iMeta = item ? itemMeta(item, catalog) : null
     const artImage = aMeta?.image ?? iMeta?.image ?? ''
     const modeTag = ability ? targetModeTag(ability) : null
     const labelText = aMeta?.label ?? iMeta?.label ?? slot.label
-    const tip = ability
+    const baseTip = ability
       ? abilityTip(ability, catalog)
       : item
         ? itemTip(item, undefined, catalog)
         : { title: slot.label, body: <span className="text-[11px] text-faint">Not currently available on this character.</span> }
+    const tip = blockReason
+      ? {
+          title: baseTip.title,
+          body: (
+            <div className="flex flex-col gap-1.5">
+              <div className="border border-alert/50 bg-alert/10 px-2 py-1 text-[10.5px] font-semibold text-alert">
+                {blockReason}
+              </div>
+              {baseTip.body}
+            </div>
+          )
+        }
+      : baseTip
 
     return (
       <button
         key={`${section}-${localIdx}`}
         type="button"
+        aria-disabled={!affordable}
         style={{ width: slotPx, height: slotPx }}
         draggable={!config.slotsLocked}
         onDragStart={(e) => handleDragStart(e, slotIndex, slot)}
@@ -557,13 +584,13 @@ export function CanvasActionBar({
         onMouseLeave={() => hideTip('component')}
         onClick={() => {
           hideTip('component')
+          if (!affordable) return
           fireSlot(slot)
         }}
         onContextMenu={(e) => {
           hideTip('component')
           handleSlotMenu(e, slotIndex, section, slot)
         }}
-        disabled={!affordable}
         className={cn(
           'relative flex shrink-0 items-center justify-center overflow-hidden border p-0 transition-colors',
           isOver && 'ring-2 ring-accent',
@@ -572,7 +599,7 @@ export function CanvasActionBar({
             ? 'border-accent bg-accent/25 ring-1 ring-accent cursor-pointer'
             : affordable
               ? 'border-line/60 tone-well-80 hover:border-accent cursor-pointer'
-              : 'border-line/30 tone-well-40 opacity-45 cursor-not-allowed'
+              : 'border-line/30 tone-well-40 opacity-40 grayscale-[35%] cursor-not-allowed'
         )}
       >
         <GameArtTile

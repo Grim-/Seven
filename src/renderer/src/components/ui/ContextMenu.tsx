@@ -51,7 +51,7 @@ interface PromptSpec {
 
 interface ConfirmSpec {
   title: string
-  message: string
+  message: ReactNode
   confirmLabel: string
   onConfirm: () => void | Promise<void>
 }
@@ -105,7 +105,7 @@ export function askText(title: string, label: string, value: string, onSubmit: P
   useMenu.setState({ prompt: { title, label, value, onSubmit, ...options } })
 }
 
-export function askConfirm(title: string, message: string, confirmLabel: string, onConfirm: ConfirmSpec['onConfirm']): void {
+export function askConfirm(title: string, message: ReactNode, confirmLabel: string, onConfirm: ConfirmSpec['onConfirm']): void {
   useMenu.setState({ confirm: { title, message, confirmLabel, onConfirm } })
 }
 
@@ -113,7 +113,7 @@ export function askPick(title: string, options: BrowseOption[], onPick: PickSpec
   useMenu.setState({ pick: { title, options, placeholder, onPick } })
 }
 
-export function confirmDelete(title: string, message: string, work: () => Promise<unknown>, after?: () => void, verb = 'Delete'): void {
+export function confirmDelete(title: string, message: ReactNode, work: () => Promise<unknown>, after?: () => void, verb = 'Delete'): void {
   askConfirm(title, message, verb, async () => {
     try {
       await work()
@@ -417,7 +417,11 @@ function ConfirmDialog() {
         </>
       }
     >
-      <p className="text-[13px] text-ink/90">{confirm.message}</p>
+      {typeof confirm.message === 'string' ? (
+        <p className="whitespace-pre-line text-[13px] text-ink/90">{confirm.message}</p>
+      ) : (
+        <div className="text-[13px] text-ink/90">{confirm.message}</div>
+      )}
     </Modal>
   )
 }

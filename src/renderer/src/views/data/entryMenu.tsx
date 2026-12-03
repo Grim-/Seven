@@ -18,6 +18,7 @@ import { showInData } from '../../lib/library'
 import { referenceInChat, startChatWith, startDmChatWith } from '../../lib/conversation'
 import { useAgents } from '../../store/agents'
 import { boardMenu } from '../../components/data/boardMenu'
+import { dedupeDeleteIds, folderDeleteWarning } from '../../components/data/bulkMenu'
 import { favouriteItem } from '../../lib/favourites'
 import { useDataHistory } from '../../store/dataHistory'
 
@@ -90,7 +91,12 @@ export function entryMenuAt(e: React.MouseEvent, kind: string, id: string, title
 
 export function deleteEntry(section: LibrarySection, id: string, title: string, after?: () => void): void {
   const entry = entryRef(section.kind, id)
-  confirmDelete(`Delete ${showName(title)}?`, `This removes it from ${section.plural} for good.`, () => engine('library.remove', { entry }), () => {
+  const intro =
+    section.kind === 'folder'
+      ? `This deletes the folder "${showName(title)}" and everything inside it. This can't be undone.`
+      : `This removes it from ${section.plural} for good.`
+  const message = section.kind === 'folder' ? folderDeleteWarning([id], intro) : intro
+  confirmDelete(`Delete ${showName(title)}?`, message, () => engine('library.remove', { entry }), () => {
     after?.()
     useDataHistory.getState().forgetEntry(section.kind, id)
   })
@@ -102,14 +108,16 @@ export function deleteEntries(section: LibrarySection, ids: string[], after?: ()
     const hit = section.entries.find((e) => e.id === ids[0])
     return deleteEntry(section, ids[0], hit?.title ?? ids[0], after)
   }
+  const roots = section.kind === 'folder' || section.kind === 'page' ? dedupeDeleteIds(ids) : ids
+  const message = folderDeleteWarning(roots, `This removes ${roots.length} selected items from ${section.plural} for good.`)
   askConfirm(
-    `Delete ${ids.length} ${section.plural.toLowerCase()}?`,
-    `This removes ${ids.length} selected items from ${section.plural} for good.`,
-    `Delete ${ids.length}`,
+    `Delete ${roots.length} ${section.plural.toLowerCase()}?`,
+    message,
+    `Delete ${roots.length}`,
     async () => {
       let removed = 0
       let failCount = 0
-      for (const id of ids) {
+      for (const id of roots) {
         try {
           await engine('library.remove', { entry: entryRef(section.kind, id) })
           useDataHistory.getState().forgetEntry(section.kind, id)

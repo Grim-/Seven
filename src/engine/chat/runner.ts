@@ -1,9 +1,9 @@
-import { noteFailure, reportError } from '../util/report'
+import { noteFailure, report, reportError } from '../util/report'
 import { notFound } from '@shared/errors'
 import { EventEmitter } from 'node:events'
 import type { ChatHistoryItem } from './items'
 import path from 'node:path'
-import { agentSheets, type AgentDraft, type AgentProfile, type CacheOverview, type CachePhase, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type ToolPart } from '@shared/types'
+import { agentSheets, type AgentDraft, type CacheModelClass, type CacheSaveJob, type CacheSaveReason, type MessageVersion, type HydratedRef, type HydratedRow, type HydrationView, type AgentProfile, type CacheOverview, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type ToolPart } from '@shared/types'
 import type { Events } from '@shared/protocol'
 import type { ChatElement } from '@shared/chatElements'
 import type { ModelHost } from '../model/host'
@@ -14,24 +14,25 @@ import { chatWorld } from '../worlds/chatWorld'
 import { isGameplayScene } from '@shared/almanac'
 import { TurnMeter, usageOf } from './stats'
 import { NEXT_TURN, activeSummary, rebuildHistory, summaryBlock, type FitResult } from './history'
-import { TOOLS_OFF, applyTrim, handoffRequest, planSummary, planTrim, summaryRequest } from './compact'
+import { TOOLS_OFF, applyTrim, handoffRequest, planSummary, planTrim, summaryRequest, turnsInView } from './compact'
 import { data } from '../data/hub'
 import { contextPrefs } from './prefs'
-import { ContextCacheStore, hashHistory, matchSavedCache, prefixHashesOf } from './cacheStore'
+import { boundariesOf, hashHistory, matchDetail, matchSavedCache, prefixHashesOf } from './cacheStore'
+import { ContextCache } from './cache/service'
 import { ChatBusy } from './busy'
 import { ApiChat } from '../model/apiChat'
 import type { ModelRegistry } from '../model/registry'
 import type { AgentRegistry } from '../agents/registry'
-import type { SessionStore } from '../sessions/store'
+import { versionSliceKey, type SessionStore } from '../sessions/store'
 import type { UiRequests } from '../ui/requests'
-import { ToolError, type ToolDef } from '../tools/types'
+import { ToolError, toolIntent, type ToolDef } from '../tools/types'
 import type { PermissionStore } from '../permissions/rules'
 import type { CheckpointStore } from '../checkpoints/store'
 import { newGrants, type SessionGrants } from '../permissions/gate'
 import { detectShell } from '../tools/shell'
 import { promptOptions, serverSampling, thinkingLevel, withThinking } from '../model/params'
 import { findTool, toolsFor } from '../tools/registry'
-import { USER, claimLink, hydrateForAgent, referenceText, resolveEntry, rollText } from '../library/kinds'
+import { HydrationRecord, USER, hydrateReferences, hydratedKey, readRefs, resolveEntry, rollText, type ContextMemory } from '../library/kinds'
 import { referencePattern } from '@shared/text'
 
 const ACTIVITY_KEYS = ['command', 'path', 'pattern', 'query', 'url', 'title', 'collection', 'name', 'board']
@@ -151,32 +152,34 @@ function linkImages(prompt: string): string[] {
   return out
 }
 
+/** The message's own fields as a version record: what a reply looks like right now. */
+function versionOf(message: ChatMessage): MessageVersion {
+  return {
+    parts: copy(message).parts,
+    createdAt: message.createdAt,
+    status: message.status,
+    ...(message.error ? { error: message.error } : {}),
+    ...(message.stats ? { stats: message.stats } : {}),
+    ...(message.elements?.length ? { elements: message.elements } : {}),
+    ...(message.versions?.[message.shown ?? 0]?.slice ? { slice: message.versions[message.shown ?? 0].slice } : {})
+  }
+}
+
+function messageText(message: ChatMessage): string {
+  return message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
+}
+
 function userImages(message: ChatMessage): string[] {
   const text = message.parts.map((p) => (p.type === 'text' ? p.text : '')).join('')
   const attached = (message.attachments ?? []).filter((id) => data.assets.metaFor(id)?.kind === 'image')
   return [...new Set([...attached, ...linkImages(text)])]
 }
 
-function referenceBlock(prompt: string, agentId: string): string {
-  const seen = new Set<string>()
-  const parts: string[] = []
-  for (const m of prompt.matchAll(referencePattern())) {
-    const ref = m[3].replace(/^"|"$/g, '')
-    const action = m[4]?.toLowerCase() ?? null
-    const part = m[5]?.toLowerCase() ?? null
-    if (part === 'random' || action) continue
-    if (parts.length >= 8 || !claimLink(seen, m[2], ref, part)) continue
-    const tag = `@${m[2]}:${ref}${part ? `#${part}` : ''}`
-    let found: ReturnType<typeof referenceText> = null
-    let problem = 'Not found.'
-    try {
-      found = referenceText(m[2], ref, part, { agentId })
-    } catch (err) {
-      problem = err instanceof Error ? err.message : String(err)
-    }
-    parts.push(found ? `### ${tag} (${found.label}: ${found.title})\n${hydrateForAgent(found.text, { agentId }, false, seen)}` : `### ${tag}\n(${problem})`)
-  }
-  return parts.length ? `\n\n[The user referenced these:]\n${parts.join('\n\n')}` : ''
+function referenceBlock(prompt: string, agentId: string, sessionId: string, hold: { memory: ContextMemory | null; record: HydrationRecord }): string {
+  const limit = contextPrefs.get().linksPerMessage
+  const { text, skipped } = hydrateReferences(prompt, { agentId }, limit, hold)
+  if (skipped.length) report('warning', 'chat', `Only ${limit} linked entries are filled in per message; these were left as links: ${skipped.join(', ')}`, { sessionId })
+  return text
 }
 
 export class ChatRunner extends EventEmitter {
@@ -185,10 +188,7 @@ export class ChatRunner extends EventEmitter {
   private compacting: { sessionId: string; controller: AbortController } | null = null
   private preparing = false
   private recallCooldown = new Map<string, Map<string, number>>()
-  private liveSlotSessionId: string | null = null
-  private liveSlotTokens: number | null = null
-  private cachePhases = new Map<string, CachePhase>()
-  private cacheStore: ContextCacheStore
+  private cache: ContextCache
 
   get busy(): boolean {
     return this.preparing || this.turn !== null || this.compacting !== null
@@ -207,26 +207,31 @@ export class ChatRunner extends EventEmitter {
     private emitEvent: Emit
   ) {
     super()
-    this.cacheStore = new ContextCacheStore(
-      (sid) => this.sessions.stateFile(sid),
-      (sid) => this.sessions.list().find((s) => s.id === sid)?.title ?? ''
+    this.cache = new ContextCache(
+      emitEvent,
+      (sid) => this.sessions.list().find((s) => s.id === sid)?.title ?? '',
+      (job, update) => this.runSave(job, update)
     )
     host.onBeforeUnload(async (modelId: string, opts?: { suspend?: boolean }) => {
       if (opts?.suspend) return
       const a = this.active
-      if (!a || a.chat.disposed || this.models.isRemote(a.modelId) || a.modelId !== modelId) return
-      if (!contextPrefs.get().saveChatState || this.liveSlotSessionId !== a.sessionId) return
-      await this.saveState(a, false)
+      if (a && !a.chat.disposed && !this.models.isRemote(a.modelId) && a.modelId === modelId && contextPrefs.get().saveMode !== 'manual' && this.cache.liveSessionId === a.sessionId) {
+        this.queueSave(a, 'unload')
+      }
+      // Nothing may be left half-written when the model goes, so this one wait is on purpose.
+      await this.cache.saves.finishAll()
     })
     host.on('unloading', (_id: string, opts?: { suspend?: boolean }) => {
-      this.liveSlotSessionId = null
-      this.liveSlotTokens = null
+      for (const job of this.cache.saves.dropOtherModels(null)) {
+        this.saveTargets.delete(job.sessionId)
+      }
+      this.cache.clearLive()
       if (!opts?.suspend) this.closeActive()
-      this.emitEvent('cache.changed', { sessionId: null })
+      this.cache.changed(null)
     })
     contextPrefs.on('changed', () => {
-      this.cacheStore.prune(this.sessions.list().map((s) => s.id))
-      this.emitEvent('cache.changed', { sessionId: null })
+      this.cache.store.prune()
+      this.cache.changed(null)
     })
     minds.on('pinned', (sessionId: string) => this.remembered(sessionId))
   }
@@ -309,6 +314,41 @@ export class ChatRunner extends EventEmitter {
     return part
   }
 
+  /**
+   * What the model still has in front of it: the entries filled in by the opening instructions, by the user's
+   * turns still in view, and by tool results that have not been trimmed to a stub. Built from the same messages
+   * `rebuildHistory` sends, so a copy only counts while the model can still read it.
+   */
+  private contextMemory(sessionId: string, agent: AgentProfile): ContextMemory | null {
+    const cooldown = mindAuto(agent).cooldown
+    if (cooldown <= 0) return null
+    const messages = this.sessions.messages(sessionId)
+    const turns = turnsInView(messages, activeSummary(this.sessions.loadContext(sessionId).summaries, messages))
+    const sentAt = new Map<string, { turn: number; hash: string }>()
+    const keep = (turn: number, refs: unknown): void => {
+      // Only a full copy is something the model holds; a brief or a bare link is not the entry.
+      for (const ref of readRefs(refs)) if (ref.how === 'full') sentAt.set(hydratedKey(ref.entry, ref.part), { turn, hash: ref.hash })
+    }
+    keep(0, this.sessions.loadContext(sessionId).instructions?.hydrated)
+    turns.forEach((group, index) => {
+      const turn = index + 1
+      keep(turn, group.user.hydrated)
+      for (const reply of group.replies) {
+        for (const part of reply.parts) {
+          if (part.type === 'tool' && !part.trimmed) keep(turn, part.hydrated)
+        }
+      }
+    })
+    const now = turns.length + 1
+    return {
+      cooldown,
+      sentAgo: (entry, part, hash) => {
+        const seen = sentAt.get(hydratedKey(entry, part))
+        return seen && seen.hash === hash ? now - seen.turn : null
+      }
+    }
+  }
+
   private rebuildFor(sessionId: string, systemPrompt: string): ChatHistoryItem[] {
     const messages = this.sessions.messages(sessionId)
     return rebuildHistory({
@@ -361,20 +401,18 @@ export class ChatRunner extends EventEmitter {
     this.turn?.controller.abort()
     this.closeActive()
     this.grants.clear()
-    this.liveSlotSessionId = null
-    this.liveSlotTokens = null
+    this.cache.clearLive()
     if (this.host.loadedId) void this.host.clearContext().catch((err: unknown) => noteFailure(err, 'chat', "Could not clear the model's context"))
-    this.emitEvent('cache.changed', { sessionId: null })
+    this.cache.changed(null)
   }
 
   forget(sessionId: string, deleteSavedCache = false): void {
     if (this.active?.sessionId === sessionId) this.closeActive()
-    if (this.liveSlotSessionId === sessionId) {
-      this.liveSlotSessionId = null
-      this.liveSlotTokens = null
+    if (this.cache.liveSessionId === sessionId) {
+      this.cache.clearLive()
     }
-    if (deleteSavedCache && this.cacheStore.remove(sessionId)) {
-      this.emitEvent('cache.changed', { sessionId })
+    if (deleteSavedCache && this.cache.store.remove(sessionId)) {
+      this.cache.changed(sessionId)
     }
   }
 
@@ -395,51 +433,129 @@ export class ChatRunner extends EventEmitter {
     return loaded
   }
 
+  /**
+   * What a queued save must write, taken the moment it was queued. By the time the job runs the chat may no
+   * longer be the active one (that is the point of queueing), so the history it describes cannot be read off
+   * `this.active` later.
+   */
+  private saveTargets = new Map<string, { modelId: string; history: ChatHistoryItem[]; tokens: number | null }>()
+
+  /**
+   * The RAM tier. Nothing can be asked about llama-server's own prompt cache, so a chat whose state is on
+   * disk is first given one turn to come back from RAM instead. `ramSkipped` is that turn; if its reuse was
+   * poor the chat goes in `ramMissed` and the file is restored next time.
+   */
+  private ramSkipped = new Set<string>()
+  private ramMissed = new Set<string>()
+
+  /** Where this chat's next turn is expected to reuse from, for that turn's stats. */
+  private reuseFrom = new Map<string, 'live' | 'ram' | 'disk'>()
+
   private stateKey(modelId: string): string {
     return `${modelId}\u0000${this.host.stateKey() ?? ''}`
   }
 
-  private cachePhase(sessionId: string, state: CachePhase): void {
-    if (state === 'idle') this.cachePhases.delete(sessionId)
-    else this.cachePhases.set(sessionId, state)
-    this.emitEvent('cache.state', { sessionId, state })
+  /** Records what was written, so a saved cache can be matched against the chat again later. */
+  private recordSave(sessionId: string, target: { modelId: string; history: ChatHistoryItem[]; tokens: number | null }, file: string, tokens: number | null): number | null {
+    const modelName = this.models.has(target.modelId) ? this.models.get(target.modelId).name : target.modelId
+    const sessionTitle = this.sessions.list().find((s) => s.id === sessionId)?.title ?? 'Chat'
+    const recorded = tokens ?? target.tokens ?? null
+    this.cache.store.writeMeta(file, {
+      version: 2,
+      sessionId,
+      sessionTitle,
+      modelId: target.modelId,
+      modelName,
+      key: this.stateKey(target.modelId),
+      history: hashHistory(target.history),
+      prefixHashes: prefixHashesOf(target.history),
+      boundaries: boundariesOf(target.history, recorded, (text) => this.count(text)),
+      tokens: recorded,
+      savedAt: Date.now(),
+      encrypted: secure.enabled
+    })
+    if (this.cache.isLive(sessionId)) this.cache.setTokens(recorded)
+    // Pruning runs after the write, never before it, so a save is never making room by deleting itself.
+    this.cache.store.prune()
+    this.cache.changed(sessionId)
+    return recorded
   }
 
+  /** Can this chat's state be written at all right now? */
+  private canSave(active: ActiveChat): boolean {
+    if (active.chat.disposed || this.models.isRemote(active.modelId) || this.host.loadedId !== active.modelId) return false
+    return !this.sessions.isIncognito(active.sessionId)
+  }
+
+  /** Queues this chat's state to be written, taking down what to write while the chat is still the live one. */
+  private queueSave(active: ActiveChat, reason: CacheSaveReason): CacheSaveJob | null {
+    if (!this.canSave(active) || this.cache.liveSessionId !== active.sessionId) return null
+    this.saveTargets.set(active.sessionId, { modelId: active.modelId, history: active.chat.getChatHistory(), tokens: this.cache.liveTokens ?? (active.chat.used || null) })
+    return this.cache.queueSave(active.sessionId, active.modelId, reason)
+  }
+
+  /**
+   * Leaving a chat. The save is queued and only the part that holds the model's slot is waited for, so the
+   * next chat starts reading as soon as the slot is free instead of after the whole file is on disk.
+   */
+  private async leaveChat(active: ActiveChat): Promise<void> {
+    if (contextPrefs.get().saveMode === 'manual') return
+    if (!this.queueSave(active, 'leave')) return
+    await this.cache.saves.slotFreeFor(active.sessionId)
+  }
+
+  /** Writes one queued save. Only `server-writing` holds the slot; storing the file runs beside the next reply. */
+  private async runSave(job: CacheSaveJob, update: (patch: Partial<CacheSaveJob>) => void): Promise<void> {
+    const target = this.saveTargets.get(job.sessionId)
+    this.saveTargets.delete(job.sessionId)
+    if (!target) throw new Error('What to save was no longer known by the time this save started.')
+    if (this.host.loadedId !== job.modelId) throw new Error('The loaded model changed, so this state no longer belongs to it.')
+    if (this.cache.liveSessionId !== job.sessionId) throw new Error('The model holds another chat now, so there was nothing of this chat left to save.')
+    const file = this.cache.store.binPathFor(job.sessionId)
+    this.cache.setPhase(job.sessionId, 'saving')
+    try {
+      const saved = await this.host.saveState(
+        file,
+        (stage) => update({ phase: stage }),
+        (done, total) => update({ bytesWritten: done, bytesExpected: total })
+      )
+      if (!saved) throw new Error('The model had no state to save.')
+      // llama-server cannot stop a save, so a cancelled one runs and its file is thrown away instead.
+      if (job.cancelled) {
+        this.cache.store.remove(job.sessionId)
+        this.cache.changed(job.sessionId)
+        return
+      }
+      this.recordSave(job.sessionId, target, file, saved.tokens)
+    } finally {
+      this.cache.setPhase(job.sessionId, 'idle')
+    }
+  }
+
+  /** Drops a save this chat has queued. One already writing finishes and its file is discarded. */
+  cancelSave(sessionId: string): boolean {
+    const dropped = this.cache.saves.cancel(sessionId)
+    if (dropped && !this.cache.saves.jobFor(sessionId)) this.saveTargets.delete(sessionId)
+    return dropped
+  }
+
+  /** Writes this chat's state now and waits for it. For Save now, and for warming a cache. */
   private async saveState(active: ActiveChat, force = false): Promise<{ ok: boolean; tokens: number | null; sizeBytes: number; filePath: string | null }> {
     const empty = { ok: false, tokens: null, sizeBytes: 0, filePath: null }
-    if ((!force && !contextPrefs.get().saveChatState) || active.chat.disposed || this.models.isRemote(active.modelId) || this.host.loadedId !== active.modelId) return empty
-    if (this.sessions.isIncognito(active.sessionId)) return empty
-    const file = this.cacheStore.binPathFor(active.sessionId)
-    this.cachePhase(active.sessionId, 'saving')
+    if ((!force && contextPrefs.get().saveMode === 'manual') || !this.canSave(active)) return empty
+    const file = this.cache.store.binPathFor(active.sessionId)
+    this.cache.setPhase(active.sessionId, 'saving')
     try {
+      await this.cache.saves.slotFree()
       const saved = await this.host.saveState(file)
       if (!saved) return empty
-      const history = active.chat.getChatHistory()
-      const modelName = this.models.has(active.modelId) ? this.models.get(active.modelId).name : active.modelId
-      const sessionTitle = this.sessions.list().find((s) => s.id === active.sessionId)?.title ?? 'Chat'
-      const tokens = saved.tokens ?? this.liveSlotTokens ?? (active.chat.used || null)
-      this.cacheStore.writeMeta(file, {
-        version: 2,
-        sessionId: active.sessionId,
-        sessionTitle,
-        modelId: active.modelId,
-        modelName,
-        key: this.stateKey(active.modelId),
-        history: hashHistory(history),
-        prefixHashes: prefixHashesOf(history),
-        tokens,
-        savedAt: Date.now(),
-        encrypted: secure.enabled
-      })
-      if (tokens !== null) this.liveSlotTokens = tokens
-      this.cacheStore.prune(this.sessions.list().map((s) => s.id))
-      this.emitEvent('cache.changed', { sessionId: active.sessionId })
+      const tokens = this.recordSave(active.sessionId, { modelId: active.modelId, history: active.chat.getChatHistory(), tokens: this.cache.liveTokens ?? (active.chat.used || null) }, file, saved.tokens)
       return { ok: true, tokens, sizeBytes: saved.sizeBytes, filePath: file }
     } catch (err) {
       this.emitEvent('engine.problem', { severity: 'error', area: 'chat', sessionId: active.sessionId, message: `Could not save the chat's model state: ${err instanceof Error ? err.message : String(err)}` })
       return empty
     } finally {
-      this.cachePhase(active.sessionId, 'idle')
+      this.cache.setPhase(active.sessionId, 'idle')
     }
   }
 
@@ -448,11 +564,11 @@ export class ChatRunner extends EventEmitter {
     if (this.sessions.isIncognito(sessionId)) {
       throw new Error('Incognito chats cannot save caches to disk.')
     }
-    if (this.active && this.active.sessionId === sessionId && !this.active.chat.disposed && this.liveSlotSessionId === sessionId && !this.models.isRemote(this.active.modelId)) {
+    if (this.active && this.active.sessionId === sessionId && !this.active.chat.disposed && this.cache.liveSessionId === sessionId && !this.models.isRemote(this.active.modelId)) {
       return this.saveState(this.active, true)
     }
     const warmed = await this.warmCache(sessionId, true)
-    const rec = this.cacheStore.find(sessionId)
+    const rec = this.cache.store.find(sessionId)
     return {
       ok: warmed.saved,
       tokens: rec?.meta?.tokens ?? (warmed.cachedTokens + warmed.evaluatedTokens || null),
@@ -477,11 +593,11 @@ export class ChatRunner extends EventEmitter {
       const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
       const modelId = await this.ensureModel(agent, sessionId)
       const chat = await this.ensureChat(sessionId, modelId, systemPrompt)
-      this.cachePhase(sessionId, 'warming')
+      this.cache.setPhase(sessionId, 'warming')
       const config = this.configFor(modelId, agent, sessionId)
       const sampling = promptOptions(config, agent.sampling)
       const functions = tools.length
-        ? Object.fromEntries(tools.map((t) => [t.name, { description: t.description, params: t.params, handler: () => '' }]))
+        ? Object.fromEntries(tools.map((t) => [t.name, { description: toolIntent(t), params: t.params, handler: () => '' }]))
         : undefined
       const result = await chat.warm({
         ...(functions ? { functions } : {}),
@@ -489,20 +605,19 @@ export class ChatRunner extends EventEmitter {
       })
       cachedTokens = result.cachedTokens
       evaluatedTokens = result.evaluatedTokens
-      this.liveSlotSessionId = sessionId
       const total = cachedTokens + evaluatedTokens
-      if (total > 0) this.liveSlotTokens = total
-      this.cachePhase(sessionId, 'idle')
+      this.cache.setLive(sessionId, total > 0 ? total : null)
+      this.cache.setPhase(sessionId, 'idle')
       if (save && !this.sessions.isIncognito(sessionId) && this.active?.sessionId === sessionId) {
         const res = await this.saveState(this.active, true)
         saved = res.ok
         sizeBytes = res.ok ? res.sizeBytes : null
       }
-      this.emitEvent('cache.changed', { sessionId })
+      this.cache.changed(sessionId)
       return { ok: true, cachedTokens, evaluatedTokens, saved, sizeBytes }
     } finally {
       this.preparing = false
-      this.cachePhase(sessionId, 'idle')
+      this.cache.setPhase(sessionId, 'idle')
     }
   }
 
@@ -513,7 +628,7 @@ export class ChatRunner extends EventEmitter {
     if (this.remoteModel(agent)) {
       throw new Error('Remote models do not use local disk KV caches.')
     }
-    const rec = this.cacheStore.find(sessionId)
+    const rec = this.cache.store.find(sessionId)
     if (!rec || !rec.meta) return { ok: false, match: 'none', tokens: null }
     this.preparing = true
     try {
@@ -549,33 +664,70 @@ export class ChatRunner extends EventEmitter {
     history: ChatHistoryItem[] | null,
     force = false
   ): Promise<{ restored: boolean; match: string; tokens: number | null }> {
-    if (!force && this.liveSlotSessionId === sessionId) {
-      return { restored: false, match: 'live', tokens: this.liveSlotTokens }
+    if (!force && this.cache.liveSessionId === sessionId) {
+      this.reuseFrom.set(sessionId, 'live')
+      return { restored: false, match: 'live', tokens: this.cache.liveTokens }
     }
     if (this.sessions.isIncognito(sessionId)) return { restored: false, match: 'none', tokens: null }
-    const rec = this.cacheStore.find(sessionId)
+    const rec = this.cache.store.find(sessionId)
     if (!rec || !rec.meta) return { restored: false, match: 'none', tokens: null }
-    const match = matchSavedCache(rec.meta, this.stateKey(modelId), history)
-    if (match !== 'exact' && match !== 'prefix') {
-      return { restored: false, match, tokens: null }
+    const detail = matchDetail(rec.meta, this.stateKey(modelId), history)
+    const match = detail.kind
+    if (match !== 'exact' && match !== 'prefix') return { restored: false, match, tokens: null }
+    if (!force) {
+      // A model that cannot drop the tail of its cache can only carry on from a context checkpoint, and
+      // llama-server does not say where in a saved state its checkpoints sit, so a cut counts for nothing
+      // rather than being guessed at.
+      const reusable = detail.cut && (this.host.facts()?.needsCheckpoints ?? false) ? 0 : detail.reusable
+      if (reusable < contextPrefs.get().restoreMinTokens) return { restored: false, match: 'too-little', tokens: null }
+      // llama-server's own prompt cache may still hold this chat, and no endpoint lists what is in it. The
+      // only way to find out is to send: if that turn re-read the prompt, the file is restored next time.
+      if (this.host.cacheSettings().cacheRamMb > 0 && !this.ramMissed.has(sessionId)) {
+        this.ramSkipped.add(sessionId)
+        this.reuseFrom.set(sessionId, 'ram')
+        return { restored: false, match: 'ram', tokens: null }
+      }
     }
-    this.cachePhase(sessionId, 'restoring')
+    this.cache.setPhase(sessionId, 'restoring')
     try {
-      const res = await this.host.loadState(rec.binPath)
+      const res = await this.host.loadState(rec.binPath, (done, total) => this.emitEvent('cache.state', { sessionId, phase: 'restoring', save: null, restored: done, restoreTotal: total }))
       const tokens = res?.tokens ?? rec.meta.tokens ?? null
-      this.liveSlotSessionId = sessionId
-      this.liveSlotTokens = tokens
-      this.emitEvent('cache.changed', { sessionId })
+      this.reuseFrom.set(sessionId, 'disk')
+      this.cache.setLive(sessionId, tokens)
+      this.cache.changed(sessionId)
       return { restored: true, match, tokens }
     } catch (err) {
       noteFailure(err, 'chat', 'Could not restore the saved KV cache; clearing slot to recover')
-      this.liveSlotSessionId = null
-      this.liveSlotTokens = null
+      this.cache.clearLive()
       await this.host.clearContext().catch((clearErr: unknown) => noteFailure(clearErr, 'chat', "Could not clear the model's context"))
       return { restored: false, match: 'error', tokens: null }
     } finally {
-      this.cachePhase(sessionId, 'idle')
+      this.cache.setPhase(sessionId, 'idle')
     }
+  }
+
+  /** What this chat's prompt filled in: each entry sent in full, each one briefed inside another, and each left as a link. */
+  hydrationView(sessionId: string): HydrationView {
+    const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+    const messages = this.sessions.messages(sessionId)
+    const live = new Set(turnsInView(messages, activeSummary(this.sessions.loadContext(sessionId).summaries, messages)).map((t) => t.user.id))
+    const rows: HydratedRow[] = []
+    const add = (turn: number, where: HydratedRow['where'], inContext: boolean, refs: unknown): void => {
+      for (const ref of readRefs(refs)) rows.push({ ...ref, turn, where, inContext })
+    }
+    add(0, 'instructions', true, this.sessions.loadContext(sessionId).instructions?.hydrated)
+    let turn = 0
+    for (const m of messages) {
+      if (m.role === 'user') {
+        turn += 1
+        add(turn, 'message', live.has(m.id), m.hydrated)
+        continue
+      }
+      for (const part of m.parts) {
+        if (part.type === 'tool') add(turn, 'tool', !part.trimmed, part.hydrated)
+      }
+    }
+    return { cooldown: mindAuto(agent).cooldown, rows }
   }
 
   async cacheStatus(sessionId: string): Promise<SessionCacheStatus> {
@@ -591,7 +743,7 @@ export class ChatRunner extends EventEmitter {
     const tools = frozenData ? frozenData.tools.flatMap((name) => findTool(name) ?? []) : this.allowedFor(sessionId, agent)
     const systemPrompt = frozenData ? frozenData.systemPrompt : this.promptFor(sessionId, agent, tools, this.memoryFor(agent))
     const systemTokens = estimateTokens(systemPrompt)
-    const functions = tools.length ? Object.fromEntries(tools.map((t) => [t.name, { description: t.description, params: t.params }])) : {}
+    const functions = tools.length ? Object.fromEntries(tools.map((t) => [t.name, { description: toolIntent(t), params: t.params }])) : {}
     const toolTokens = tools.length ? estimateTokens(JSON.stringify(functions)) : 0
     const totalFrozenTokens = systemTokens + toolTokens
 
@@ -604,6 +756,8 @@ export class ChatRunner extends EventEmitter {
     let lastReusedTokens: number | null = null
     let lastPromptTokens: number | null = null
     let lastEvaluatedTokens: number | null = null
+    let readSpeeds = 0
+    let readSpeedSum = 0
     for (const m of messages) {
       if (m.role !== 'assistant' || !m.stats) continue
       const st = m.stats
@@ -612,10 +766,17 @@ export class ChatRunner extends EventEmitter {
       totalReusedTokens += st.reusedTokens
       totalEvaluatedTokens += st.evaluatedTokens
       if (st.reusedTokens > 0) cacheHits += 1
+      if (st.promptPerSecond !== undefined && st.promptPerSecond !== null && st.promptPerSecond > 0) {
+        readSpeedSum += st.promptPerSecond
+        readSpeeds += 1
+      }
       lastReusedTokens = st.reusedTokens
       lastPromptTokens = st.promptTokens
       lastEvaluatedTokens = st.evaluatedTokens
     }
+    // What the cache is worth in time, measured on this chat's own reading speed rather than estimated from
+    // the frozen prompt's size, which only ever gave a token count nobody could check.
+    const readTokensPerSecond = readSpeeds > 0 ? Math.round(readSpeedSum / readSpeeds) : null
     const stats: SessionCacheStats = {
       turnsMeasured,
       cacheHits,
@@ -625,7 +786,9 @@ export class ChatRunner extends EventEmitter {
       hitRate: totalPromptTokens > 0 ? Math.round((totalReusedTokens / totalPromptTokens) * 100) : null,
       lastReusedTokens,
       lastPromptTokens,
-      lastEvaluatedTokens
+      lastEvaluatedTokens,
+      readTokensPerSecond,
+      secondsSaved: readTokensPerSecond ? Math.round((totalReusedTokens / readTokensPerSecond) * 10) / 10 : null
     }
 
     const frozen: FrozenPromptInfo = {
@@ -635,31 +798,38 @@ export class ChatRunner extends EventEmitter {
       toolTokens,
       totalFrozenTokens,
       toolCount: tools.length,
-      drifted: frozenData ? this.instructionsChanged(sessionId) : false,
-      estimatedTokensSaved: frozenData && cacheHits > 0 ? Math.min(totalReusedTokens, totalFrozenTokens * cacheHits) : 0
+      drifted: frozenData ? this.instructionsChanged(sessionId) : false
     }
 
     const rawHistory = this.sessions.loadHistory(sessionId) ?? (messages.length ? this.rebuildFor(sessionId, systemPrompt) : null)
     const fullHistory = rawHistory?.length ? withSystemPrompt(rawHistory, systemPrompt) : (systemPrompt ? [{ type: 'system' as const, text: systemPrompt }] : null)
     const stateKey = !isRemote && loadedId ? this.stateKey(loadedId) : null
-    const rec = this.cacheStore.find(sessionId)
-    const saved = rec ? this.cacheStore.toEntry(rec, stateKey, fullHistory) : null
+    const rec = this.cache.store.find(sessionId)
+    const saved = rec ? this.cache.store.toEntry(rec, stateKey, fullHistory) : null
 
-    const cachedTokens = slot?.cacheTokens ?? (this.liveSlotSessionId === sessionId ? this.liveSlotTokens : null)
+    const cachedTokens =
+      (slot?.cacheTokens && slot.cacheTokens > 0 ? slot.cacheTokens : null) ?? this.cache.tokensFor(sessionId)
+
+    // What a branch at the newest turn costs. Ordinary attention drops the tail for free; a sliding window
+    // or a recurrent state cannot, so the model reads from the newest checkpoint it kept, and Seven is not
+    // told where those are — so the honest answer is the whole prompt.
+    const facts = isRemote ? null : this.host.facts()
+    const modelClass: CacheModelClass = isRemote || !facts ? 'unknown' : facts.swaSize !== null ? 'sliding-window' : facts.needsCheckpoints ? 'recurrent' : 'trimmable'
+    const branchCost = modelClass === 'trimmable' ? (lastPromptTokens !== null && lastReusedTokens !== null ? Math.max(0, lastPromptTokens - lastReusedTokens) : null) : modelClass === 'unknown' ? null : (cachedTokens ?? lastPromptTokens)
     return {
       sessionId,
-      phase: this.cachePhases.get(sessionId) ?? 'idle',
-      storageDir: this.cacheStore.storageDir(),
-      defaultDir: this.cacheStore.defaultDir(),
+      phase: this.cache.phase(sessionId),
+      storageDir: this.cache.store.storageDir(),
+      defaultDir: this.cache.store.defaultDir(),
       isRemote,
       encrypted: secure.enabled,
-      autoSave: contextPrefs.get().saveChatState,
+      autoSave: contextPrefs.get().saveMode !== 'manual',
       live: {
         loaded: Boolean(!isRemote && loadedId),
         modelId: loadedId,
         modelName: loadedName,
-        activeSessionId: this.liveSlotSessionId,
-        isThisSession: Boolean(!isRemote && loadedId && this.liveSlotSessionId === sessionId),
+        activeSessionId: this.cache.liveSessionId,
+        isThisSession: Boolean(!isRemote && loadedId && this.cache.liveSessionId === sessionId),
         cachedTokens,
         contextSize: slot?.nCtx ?? this.host.contextSize,
         promptCacheEnabled: settings.promptCacheEnabled,
@@ -668,17 +838,21 @@ export class ChatRunner extends EventEmitter {
       },
       saved,
       frozen,
-      stats
+      stats,
+      saveMode: contextPrefs.get().saveMode,
+      save: this.cache.saves.jobFor(sessionId),
+      modelClass,
+      branchCost
     }
   }
 
   cacheOverview(): CacheOverview {
-    const records = this.cacheStore.listRecords(this.sessions.list().map((s) => s.id))
-    const entries = records.map((r) => this.cacheStore.toEntry(r))
+    const records = this.cache.store.listRecords()
+    const entries = records.map((r) => this.cache.store.toEntry(r))
     const totalSizeBytes = entries.reduce((sum, e) => sum + e.sizeBytes, 0)
     return {
-      storageDir: this.cacheStore.storageDir(),
-      defaultDir: this.cacheStore.defaultDir(),
+      storageDir: this.cache.store.storageDir(),
+      defaultDir: this.cache.store.defaultDir(),
       totalSizeBytes,
       count: entries.length,
       prefs: contextPrefs.get(),
@@ -688,14 +862,14 @@ export class ChatRunner extends EventEmitter {
   }
 
   deleteCache(sessionId: string): boolean {
-    const ok = this.cacheStore.remove(sessionId)
-    if (ok) this.emitEvent('cache.changed', { sessionId })
+    const ok = this.cache.store.remove(sessionId)
+    if (ok) this.cache.changed(sessionId)
     return ok
   }
 
   clearAllCaches(): { removed: number } {
-    const removed = this.cacheStore.clearAll(this.sessions.list().map((s) => s.id))
-    if (removed > 0) this.emitEvent('cache.changed', { sessionId: null })
+    const removed = this.cache.store.clearAll()
+    if (removed > 0) this.cache.changed(null)
     return { removed }
   }
 
@@ -703,9 +877,8 @@ export class ChatRunner extends EventEmitter {
     if (this.busy) throw new ChatBusy('Wait for the active reply or summary to finish before clearing the live KV cache.')
     if (!this.host.loadedId) return false
     await this.host.clearContext()
-    this.liveSlotSessionId = null
-    this.liveSlotTokens = null
-    this.emitEvent('cache.changed', { sessionId: null })
+    this.cache.clearLive()
+    this.cache.changed(null)
     return true
   }
 
@@ -725,7 +898,7 @@ export class ChatRunner extends EventEmitter {
   private async ensureChat(sessionId: string, modelId: string, systemPrompt: string): Promise<ApiChat> {
     const a = this.active
     if (a && a.sessionId === sessionId && a.modelId === modelId && a.systemPrompt === systemPrompt && !a.chat.disposed) return a.chat
-    if (a && a.sessionId !== sessionId && this.liveSlotSessionId === a.sessionId) await this.saveState(a)
+    if (a && a.sessionId !== sessionId && this.cache.liveSessionId === a.sessionId) await this.leaveChat(a)
     this.closeActive()
     const remoteModel = this.models.isRemote(modelId)
     const chat = new ApiChat(remoteModel ? this.models.remoteTarget(modelId) : () => this.host.serverTarget(), systemPrompt)
@@ -825,7 +998,7 @@ export class ChatRunner extends EventEmitter {
   private measure(systemPrompt: string, tools: ToolDef[], history: ChatHistoryItem[], agent: AgentProfile | null = null): ContextUsage | null {
     const size = agent ? this.sizeFor(agent) : this.host.contextSize
     if (!size) return null
-    const functions = tools.length ? Object.fromEntries(tools.map((t) => [t.name, { description: t.description, params: t.params }])) : {}
+    const functions = tools.length ? Object.fromEntries(tools.map((t) => [t.name, { description: toolIntent(t), params: t.params }])) : {}
     const fixed = estimateTokens(systemPrompt + JSON.stringify(functions))
     const total = fixed + (history.length ? estimateTokens(JSON.stringify(history.filter((h) => h.type !== 'system'))) : 0)
     return usageOf(total, fixed, total, size)
@@ -873,7 +1046,7 @@ export class ChatRunner extends EventEmitter {
 
     const toolSections: PromptSection[] = [...byGroup.entries()].map(([group, list]) => {
       const modName = moduleNames.get(group) ?? group
-      const functions = Object.fromEntries(list.map((t) => [t.name, { description: t.description, params: t.params }]))
+      const functions = Object.fromEntries(list.map((t) => [t.name, { description: toolIntent(t), params: t.params }]))
       const json = JSON.stringify(functions, null, 2)
       const names = list.map((t) => t.name).join(', ')
       return {
@@ -890,7 +1063,7 @@ export class ChatRunner extends EventEmitter {
     const sections = [...instructionSections, ...toolSections]
     const systemPrompt = frozen ? frozen.systemPrompt : instructionSections.map((s) => s.text).join('\n\n')
     const fresh = sessionId && !frozen ? 'This chat has not sent its first message yet, so these are the instructions it will start with. ' : ''
-    const functions = Object.fromEntries(tools.map((t) => [t.name, { description: t.description, params: t.params }]))
+    const functions = Object.fromEntries(tools.map((t) => [t.name, { description: toolIntent(t), params: t.params }]))
     const text = `${systemPrompt}${tools.length ? `\n\n----- Tools (${tools.length}) -----\n${JSON.stringify(functions, null, 2)}` : ''}`
     const wireTokens = estimateTokens(systemPrompt) + toolSections.reduce((sum, s) => sum + s.tokens, 0)
     return {
@@ -912,7 +1085,7 @@ export class ChatRunner extends EventEmitter {
     const agent = { ...draft, id: draft.id ?? 'draft' } as AgentProfile
     const tools = toolsFor(agent)
     const systemPrompt = buildInstructions(agent, tools, this.memoryFor(agent))
-    const defText = (list: ToolDef[]) => list.map((t) => JSON.stringify({ name: t.name, description: t.description, params: t.params })).join('\n')
+    const defText = (list: ToolDef[]) => list.map((t) => JSON.stringify({ name: t.name, description: toolIntent(t), params: t.params })).join('\n')
     const perModule: Record<string, number> = {}
     for (const group of new Set(modules.tools().map((t) => t.group))) perModule[group] = this.count(defText(modules.tools().filter((t) => t.group === group)))
     const sys = estimateTokens(systemPrompt)
@@ -935,9 +1108,10 @@ export class ChatRunner extends EventEmitter {
     const memoryText = this.memoryFor(agent)
     const template = this.promptFor(sessionId, agent, tools, memoryText)
     const setup = this.setupFor(sessionId, agent, tools, memoryText)
-    const systemPrompt = this.promptFor(sessionId, agent, tools, memoryText, buildHydratedInstructions)
+    const record = new HydrationRecord()
+    const systemPrompt = this.promptFor(sessionId, agent, tools, memoryText, (a, t, m, scene, dm) => buildHydratedInstructions(a, t, m, scene, dm, record))
     this.sessions.saveContext(sessionId, {
-      instructions: { systemPrompt, template, setup, tools: tools.map((t) => t.name), workspace: agent.workspace, builtAt: Date.now(), memory: memoryText },
+      instructions: { systemPrompt, template, setup, tools: tools.map((t) => t.name), workspace: agent.workspace, builtAt: Date.now(), memory: memoryText, hydrated: record.list() },
       usage: null
     })
     return { systemPrompt, tools }
@@ -986,7 +1160,7 @@ export class ChatRunner extends EventEmitter {
     this.emitEvent('session.rewritten', { sessionId })
   }
 
-  private begin(sessionId: string, prompt: string, agent: AgentProfile, controller: AbortController, historyIndex?: number, attachments: string[] = [], elements: ChatElement[] = [], modelText?: string): Turn {
+  private begin(sessionId: string, prompt: string, agent: AgentProfile, controller: AbortController, historyIndex?: number, attachments: string[] = [], elements: ChatElement[] = [], modelText?: string, hydrated: HydratedRef[] = []): Turn {
     const meta = this.sessions.get(sessionId)
     const now = Date.now()
     const userMessage: ChatMessage = {
@@ -998,7 +1172,8 @@ export class ChatRunner extends EventEmitter {
       ...(historyIndex !== undefined ? { historyIndex } : {}),
       ...(attachments.length ? { attachments } : {}),
       ...(elements.length ? { elements } : {}),
-      ...(modelText !== undefined && modelText !== prompt ? { modelText } : {})
+      ...(modelText !== undefined && modelText !== prompt ? { modelText } : {}),
+      ...(hydrated.length ? { hydrated } : {})
     }
     const message: ChatMessage = { id: newId('m'), role: 'assistant', parts: [], createdAt: now + 1, status: 'running' }
     const turn: Turn = { sessionId, prompt, modelPrompt: prompt, agent, controller, message, userMessageId: userMessage.id, blocks: 0, stopReason: null, lastCall: null, historyIndex }
@@ -1122,6 +1297,10 @@ export class ChatRunner extends EventEmitter {
     try {
       if (history) this.sessions.saveHistory(sessionId, history)
       if (history && turn.historyIndex !== undefined) this.sessions.saveTurnModel(sessionId, message.id, history.slice(turn.historyIndex))
+      if (message.versions?.length) {
+        const at = message.shown ?? message.versions.length - 1
+        if (message.versions[at]) message.versions[at] = versionOf(message)
+      }
       this.sessions.appendMessage(sessionId, message)
       this.sessions.update(sessionId, {})
       timeline.record({ kind: 'chat', entry: sessionId, action: 'talked', by: turn.agent.id, chat: sessionId })
@@ -1176,7 +1355,10 @@ export class ChatRunner extends EventEmitter {
     this.assertIdle(sessionId)
     const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
     const prompt = rollText(rawPrompt, { agentId: agent.id }).text
-    const resolvedModelText = modelText !== undefined ? rollText(modelText, { agentId: agent.id }).text : undefined
+    const rolledModelText = modelText !== undefined ? rollText(modelText, { agentId: agent.id }).text : undefined
+    // Text for the model that comes out blank would reach the agent as a turn with nothing in it, so the
+    // user's own words are sent instead.
+    const resolvedModelText = rolledModelText?.trim() ? rolledModelText : undefined
     const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
     const ctx = this.sessions.loadContext(sessionId)
     const pending = ctx.summaries.find((s) => s.upTo === NEXT_TURN) ?? null
@@ -1201,7 +1383,8 @@ export class ChatRunner extends EventEmitter {
       this.lastSceneSig.set(sessionId, delta.sig)
       sceneDeltaBlock = delta.block
     }
-    const stated = withState(resolvedModelText ?? prompt) + sceneDeltaBlock + referenceBlock(resolvedModelText ?? prompt, agent.id) + fileBlock + todoBlock + boardBlock + (probe ? probeState(probe.pageId, this.sessions.messages(sessionId)) : '')
+    const hold = { memory: this.contextMemory(sessionId, agent), record: new HydrationRecord() }
+    const stated = withState(resolvedModelText ?? prompt) + sceneDeltaBlock + referenceBlock(resolvedModelText ?? prompt, agent.id, sessionId, hold) + fileBlock + todoBlock + boardBlock + (probe ? probeState(probe.pageId, this.sessions.messages(sessionId)) : '')
     let modelPrompt = pending ? `${summaryBlock(pending)}\n\n${stated}` : stated
 
     const placeholder: Turn = {
@@ -1253,20 +1436,10 @@ export class ChatRunner extends EventEmitter {
       const messages = this.sessions.messages(sessionId)
       checkIn = probe ? null : checkInText(messages, tools, agent.remindEvery ?? DEFAULT_REMIND_EVERY, activeSummary(ctx.summaries, messages))
       if (checkIn) {
-        if (!addCheckIn(chat, checkIn)) checkIn = null
-        else {
-          // Keep the preceding assistant turn's saved model.jsonl slice in sync so rebuilds preserve the KV prefix.
-          const prevAssistant = [...messages].reverse().find((m) => m.role === 'assistant')
-          if (prevAssistant) {
-            const slices = this.sessions.turnModels(sessionId)
-            const prevSlice = slices.get(prevAssistant.id)
-            const updatedHistory = chat.getChatHistory()
-            const lastItem = updatedHistory[updatedHistory.length - 1]
-            if (prevSlice && prevSlice.length && lastItem?.type === 'model') {
-              this.sessions.saveTurnModel(sessionId, prevAssistant.id, [...prevSlice.slice(0, -1), lastItem])
-            }
-          }
-        }
+        // It goes in this turn, never into the reply the model has already read: changing that would make it
+        // read the whole chat again.
+        modelPrompt += `\n\n[Seven checks in]\n${checkIn}`
+        placeholder.modelPrompt = modelPrompt
       }
       checkFits(chat.contextSize, systemPrompt, modelPrompt, tools)
     } catch (err) {
@@ -1277,7 +1450,7 @@ export class ChatRunner extends EventEmitter {
     }
     this.turn = null
 
-    const turn = this.begin(sessionId, prompt, agent, placeholder.controller, chat.getChatHistory().length, files.map((f) => f.id), elements, modelPrompt)
+    const turn = this.begin(sessionId, prompt, agent, placeholder.controller, chat.getChatHistory().length, files.map((f) => f.id), elements, modelPrompt, hold.record.list())
     if (pending) this.sessions.saveContext(sessionId, { summaries: ctx.summaries.map((s) => (s.id === pending.id ? { ...s, upTo: turn.userMessageId } : s)) })
     turn.modelPrompt = modelPrompt
     turn.systemPrompt = systemPrompt
@@ -1323,7 +1496,7 @@ export class ChatRunner extends EventEmitter {
     const fixed = estimateTokens((turn.systemPrompt ?? '') + JSON.stringify(definitions))
     turn.usageBase = { fixed, before: chat.used || fixed + estimateTokens(JSON.stringify(chat.getChatHistory().filter((h) => h.type !== 'system'))), size: chat.contextSize }
     this.phase(turn, 'reading')
-    if (local) this.cachePhase(sessionId, 'building')
+    if (local) this.cache.setPhase(sessionId, 'building')
     let chosenToolChoice: ToolChoiceMode | null = null
     try {
       chosenToolChoice = this.sessions.get(sessionId).toolChoice ?? null
@@ -1338,9 +1511,15 @@ export class ChatRunner extends EventEmitter {
     const clearBuilding = () => {
       if (cacheCleared || !local) return
       cacheCleared = true
-      this.cachePhase(sessionId, 'idle')
+      this.cache.setPhase(sessionId, 'idle')
     }
     try {
+      if (local) {
+        // A save this chat had queued would write a state this turn is about to replace, so it is dropped;
+        // and nothing can be prompted while the slot is still being written.
+        this.cancelSave(sessionId)
+        await this.cache.saves.slotFree()
+      }
       await chat.prompt(turn.modelPrompt, {
         ...sampling,
         toolChoice: effectiveToolChoice,
@@ -1384,8 +1563,7 @@ export class ChatRunner extends EventEmitter {
     }
     const history = this.active?.chat === chat && !chat.disposed ? chat.getChatHistory() : null
     if (local && !chat.disposed) {
-      this.liveSlotSessionId = sessionId
-      if (chat.used > 0) this.liveSlotTokens = chat.used
+      this.cache.setLive(sessionId, chat.used > 0 ? chat.used : null)
     }
     if (!chat.disposed) {
       try {
@@ -1396,6 +1574,17 @@ export class ChatRunner extends EventEmitter {
           if (timings.genTps !== null) st.tokensPerSecond = Math.round(timings.genTps * 10) / 10
           if (timings.promptTps !== null) st.promptPerSecond = Math.round(timings.promptTps * 10) / 10
           if (timings.drafted) st.predictions = { used: timings.accepted ?? 0, checked: timings.drafted }
+        }
+        if (local) {
+          const from = this.reuseFrom.get(sessionId)
+          this.reuseFrom.delete(sessionId)
+          if (from) st.reuseFrom = from
+          // The turn that was given to the RAM cache instead of a disk restore: if it read most of the
+          // prompt again, the cache did not have it, so next time the file is restored.
+          if (this.ramSkipped.delete(sessionId)) {
+            if (st.promptTokens > 0 && st.reusedTokens < st.promptTokens / 2) this.ramMissed.add(sessionId)
+            else this.ramMissed.delete(sessionId)
+          }
         }
         if (local)
           try {
@@ -1430,10 +1619,25 @@ export class ChatRunner extends EventEmitter {
     this.finish(turn, history)
     this.maintain(sessionId)
     if (local) {
-      this.emitEvent('cache.changed', { sessionId })
-      if (message.status === 'complete' && contextPrefs.get().autoSaveAfterTurn && this.active?.sessionId === sessionId && !this.active.chat.disposed) {
-        void this.saveState(this.active, false)
+      this.cache.changed(sessionId)
+      if (message.status === 'complete' && contextPrefs.get().saveMode === 'reply' && this.active?.sessionId === sessionId && !this.active.chat.disposed) {
+        this.queueSave(this.active, 'reply')
       }
+    }
+  }
+
+  /** Work out what the chat now uses and tell the window, changing nothing in the history. */
+  private refreshUsage(sessionId: string): void {
+    try {
+      const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+      if (!this.remoteModel(agent) && !this.host.isLoaded) return
+      const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+      const usage = this.measure(systemPrompt, tools, this.sessions.loadHistory(sessionId) ?? [], agent)
+      if (!usage) return
+      this.sessions.saveContext(sessionId, { usage })
+      this.emitEvent('context.usage', { sessionId, usage })
+    } catch (err) {
+      noteFailure(err, 'chat', "Could not work out the chat's context use")
     }
   }
 
@@ -1503,7 +1707,7 @@ export class ChatRunner extends EventEmitter {
             tools.map((t) => [
               t.name,
               {
-                description: t.description,
+                description: toolIntent(t),
                 params: t.params,
                 handler: () => {
                   calls += 1
@@ -1694,7 +1898,6 @@ export class ChatRunner extends EventEmitter {
       .map((s) => (s.upTo === plan.target.id ? { ...s, upTo: NEXT_TURN } : s))
     const pending = summaries.findIndex((s) => s.upTo === NEXT_TURN)
     const nextSummaries = pending > -1 ? summaries.slice(0, pending + 1) : summaries
-    const summariesChanged = prevSummaries.length !== nextSummaries.length || prevSummaries.some((s, i) => s.upTo !== nextSummaries[i]?.upTo)
     this.sessions.saveContext(sessionId, { usage: null, summaries: nextSummaries })
     this.lastSceneSig.delete(sessionId)
 
@@ -1702,8 +1905,10 @@ export class ChatRunner extends EventEmitter {
     const { systemPrompt } = this.instructionsFor(sessionId, agent)
     const activeForSession = this.active?.sessionId === sessionId && !this.active.chat.disposed ? this.active : null
     if (kept.size) {
+      // Cut the live history at the turn being rewound to. Rebuilding would re-render every earlier turn, and
+      // anything that differs by a byte makes the model read the chat again from there.
       let nextHistory: ChatHistoryItem[] | null = null
-      if (activeForSession && !summariesChanged && typeof plan.target.historyIndex === 'number') {
+      if (activeForSession && typeof plan.target.historyIndex === 'number') {
         const live = activeForSession.chat.getChatHistory()
         const idx = plan.target.historyIndex
         if (idx > 0 && idx <= live.length && (idx === live.length || live[idx]?.type === 'user')) {
@@ -1712,7 +1917,8 @@ export class ChatRunner extends EventEmitter {
       }
       const history = nextHistory ?? this.rebuildFor(sessionId, systemPrompt)
       this.applyHistory(sessionId, history)
-      this.maintain(sessionId, true)
+      // Trimming belongs to the next send, when the turn has to fit; it is not done to a chat just rewound.
+      this.refreshUsage(sessionId)
     } else {
       this.sessions.clearHistory(sessionId)
       if (activeForSession) {
@@ -1721,8 +1927,202 @@ export class ChatRunner extends EventEmitter {
     }
     this.sessions.update(sessionId, {})
     this.emitEvent('session.rewritten', { sessionId })
-    this.emitEvent('cache.changed', { sessionId })
+    this.cache.changed(sessionId)
     return { text: plan.text, restored: [...new Set(restored.map((f) => this.relative(sessionId, f)))] }
+  }
+
+  /** The reply, the message of yours it answers, and whether it is the newest reply in the chat. */
+  private versionPlan(sessionId: string, messageId: string) {
+    if (this.turn?.sessionId === sessionId) throw new ChatBusy('A reply is still being written in this chat. Stop it first, then try again.')
+    if (this.compacting?.sessionId === sessionId) throw new ChatBusy('This chat is being summarised. Wait for the summary to finish, then try again.')
+    const messages = this.sessions.messages(sessionId)
+    const index = messages.findIndex((m) => m.id === messageId)
+    const reply = messages[index]
+    if (!reply || reply.role !== 'assistant') throw new Error('Pick a reply, not a message you sent.')
+    let userIndex = -1
+    for (let i = index - 1; i >= 0; i--)
+      if (messages[i].role === 'user') {
+        userIndex = i
+        break
+      }
+    if (userIndex === -1) throw new Error('That reply has no message of yours before it, so it cannot be written again.')
+    const replies = messages.filter((m) => m.role === 'assistant')
+    return { messages, index, reply, user: messages[userIndex], userIndex, isLast: replies[replies.length - 1]?.id === reply.id }
+  }
+
+  /** Every version of a reply. A reply written only once has one: what it says now. */
+  private versionsOf(reply: ChatMessage): MessageVersion[] {
+    return reply.versions?.length ? reply.versions.map((v) => ({ ...v })) : [versionOf(reply)]
+  }
+
+  /** The turn's slice holds [your message, the reply]; this keeps it for the version being replaced. */
+  private keepSlice(sessionId: string, reply: ChatMessage, versions: MessageVersion[], at: number): ChatHistoryItem[] | null {
+    const slice = this.sessions.turnModels(sessionId).get(reply.id) ?? null
+    if (slice && versions[at] && !versions[at].slice) {
+      const key = versionSliceKey(reply.id, at)
+      this.sessions.saveTurnModel(sessionId, key, slice)
+      versions[at] = { ...versions[at], slice: key }
+    }
+    return slice
+  }
+
+  /** The history up to the start of that turn: what the model has already read and can reuse. */
+  private historyBefore(sessionId: string, plan: { messages: ChatMessage[]; user: ChatMessage; userIndex: number }, systemPrompt: string): ChatHistoryItem[] {
+    const active = this.active?.sessionId === sessionId && !this.active.chat.disposed ? this.active : null
+    const at = plan.user.historyIndex
+    if (active && typeof at === 'number') {
+      const live = active.chat.getChatHistory()
+      if (at > 0 && at <= live.length && (at === live.length || live[at]?.type === 'user')) return live.slice(0, at)
+    }
+    const earlier = plan.messages.slice(0, plan.userIndex)
+    if (!earlier.length) return systemPrompt ? [{ type: 'system', text: systemPrompt }] : []
+    return rebuildHistory({
+      systemPrompt,
+      messages: earlier,
+      slices: this.sessions.turnModels(sessionId),
+      summary: activeSummary(this.sessions.loadContext(sessionId).summaries, earlier),
+      fit: this.fitFor(sessionId),
+      imagesOf: userImages
+    })
+  }
+
+  /**
+   * Writes the newest reply again. Your message is not built or hydrated a second time: the text the model
+   * read for that turn is replayed exactly, so the prompt up to the end of your message is unchanged and
+   * the model reads only the new reply. The version being replaced is kept.
+   */
+  async regenerate(sessionId: string, messageId: string): Promise<{ assistantMessageId: string }> {
+    const plan = this.versionPlan(sessionId, messageId)
+    if (!plan.isLast) throw new Error('Only the newest reply can be written again. Rewind to your message above it, then send it again.')
+    this.assertIdle(sessionId)
+    const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+    const prompt = messageText(plan.user)
+    const modelPrompt = plan.user.modelText ?? prompt
+    if (!modelPrompt.trim()) throw new Error('That message had nothing in it for the model to answer, so there is nothing to write again.')
+    const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+
+    const versions = this.versionsOf(plan.reply)
+    const shownAt = plan.reply.shown ?? versions.length - 1
+    this.keepSlice(sessionId, plan.reply, versions, shownAt)
+
+    const restored = this.checkpoints.restore(sessionId, [plan.user.id])
+    data.refresh(restored)
+
+    const controller = new AbortController()
+    const placeholder: Turn = {
+      sessionId,
+      prompt,
+      modelPrompt,
+      agent,
+      controller,
+      message: { id: '', role: 'assistant', parts: [], createdAt: 0, status: 'running' },
+      userMessageId: plan.user.id,
+      blocks: 0,
+      stopReason: null,
+      lastCall: null
+    }
+    this.turn = placeholder
+    let chat: ApiChat
+    let modelId: string
+    this.preparing = true
+    try {
+      modelId = await this.ensureModel(agent, sessionId)
+      chat = await this.ensureChat(sessionId, modelId, systemPrompt)
+      checkFits(chat.contextSize, systemPrompt, modelPrompt, tools)
+    } catch (err) {
+      this.turn = null
+      throw err
+    } finally {
+      this.preparing = false
+    }
+    this.turn = null
+
+    const history = this.historyBefore(sessionId, plan, systemPrompt)
+    this.applyHistory(sessionId, history)
+    this.cache.cut(sessionId)
+
+    const now = Date.now()
+    versions.push({ parts: [], createdAt: now, status: 'running' })
+    const message: ChatMessage = {
+      id: plan.reply.id,
+      role: 'assistant',
+      parts: [],
+      createdAt: now,
+      status: 'running',
+      versions,
+      shown: versions.length - 1
+    }
+    const user: ChatMessage = { ...plan.user, historyIndex: history.length }
+    this.sessions.appendMessage(sessionId, user)
+    this.sessions.appendMessage(sessionId, message)
+
+    const turn: Turn = {
+      sessionId,
+      prompt,
+      modelPrompt,
+      agent,
+      controller,
+      message,
+      userMessageId: user.id,
+      blocks: 0,
+      stopReason: null,
+      lastCall: null,
+      historyIndex: history.length,
+      systemPrompt,
+      images: [...new Set([...(user.attachments ?? []).filter((id) => data.assets.metaFor(id)?.kind === 'image'), ...linkImages(prompt)])]
+    }
+    this.turn = turn
+    this.emitEvent('turn.start', { sessionId, userMessage: copy(user), assistantMessage: copy(message) })
+    void this.generate(turn, modelId, chat, tools)
+    return { assistantMessageId: message.id }
+  }
+
+  /**
+   * Shows another version of a reply. The chat, and the model from the next turn on, see that version;
+   * what the replaced version's tools did to files stays done, so the reply says which version they came from.
+   */
+  pickVersion(sessionId: string, messageId: string, version: number): void {
+    const plan = this.versionPlan(sessionId, messageId)
+    const versions = this.versionsOf(plan.reply)
+    const target = versions[version]
+    if (!target) throw new Error(`That reply has ${versions.length} version${versions.length === 1 ? '' : 's'}, so there is no version ${version + 1}.`)
+    const shownAt = plan.reply.shown ?? versions.length - 1
+    if (version === shownAt) return
+    if (versions[shownAt]) versions[shownAt] = versionOf(plan.reply)
+    this.keepSlice(sessionId, plan.reply, versions, shownAt)
+
+    const message: ChatMessage = {
+      id: plan.reply.id,
+      role: 'assistant',
+      parts: target.parts,
+      createdAt: target.createdAt,
+      status: target.status,
+      versions,
+      shown: version,
+      ...(plan.reply.notice ? { notice: plan.reply.notice } : {}),
+      ...(plan.reply.hydrated?.length ? { hydrated: plan.reply.hydrated } : {}),
+      ...(target.error ? { error: target.error } : {}),
+      ...(target.stats ? { stats: target.stats } : {}),
+      ...(target.elements?.length ? { elements: target.elements } : {})
+    }
+    this.sessions.appendMessage(sessionId, message)
+
+    const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+    const { systemPrompt } = this.instructionsFor(sessionId, agent)
+    const slice = target.slice ? (this.sessions.turnModels(sessionId).get(target.slice) ?? null) : null
+    if (slice) this.sessions.saveTurnModel(sessionId, plan.reply.id, slice)
+    if (plan.isLast && slice) {
+      const before = this.historyBefore(sessionId, plan, systemPrompt)
+      const user: ChatMessage = { ...plan.user, historyIndex: before.length }
+      this.sessions.appendMessage(sessionId, user)
+      this.applyHistory(sessionId, [...before, ...slice])
+    } else {
+      this.applyHistory(sessionId, this.rebuildFor(sessionId, systemPrompt))
+    }
+    this.sessions.update(sessionId, {})
+    this.refreshUsage(sessionId)
+    this.emitEvent('session.rewritten', { sessionId })
+    this.cache.cut(sessionId)
   }
 
   fork(sessionId: string, messageId: string): { session: SessionMeta; text: string } {
@@ -1764,10 +2164,3 @@ export class ChatRunner extends EventEmitter {
   }
 }
 
-function addCheckIn(chat: ApiChat, text: string): boolean {
-  const history = chat.getChatHistory()
-  const last = history[history.length - 1]
-  if (last?.type !== 'model') return false
-  chat.setChatHistory([...history.slice(0, -1), { ...last, response: [...last.response, { type: 'functionCall', name: CHECK_IN, description: 'Seven checks in every few turns.', params: {}, result: text, startsNewChunk: true }] }])
-  return true
-}

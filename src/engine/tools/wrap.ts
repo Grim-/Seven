@@ -11,18 +11,18 @@ import type { ToolDef, ToolOutput, UiAccess } from './types'
 import type { UiRequests } from '../ui/requests'
 import { UiCancelled } from '../ui/requests'
 import { gateTool, type PermissionContext } from '../permissions/gate'
-import { ToolBlocked, ToolError } from './types'
+import { ToolBlocked, toolIntent } from './types'
+import { formatBlock, formatFail, isGrammarReply, toolBlock, toolFail } from './reply'
 import { newId } from '../util/fs'
 import { fitToBudget, type OutputBudget } from './budget'
 import { toId } from '@shared/ids'
+import { t } from '@shared/lang'
 import { asActor } from '../timeline/actor'
 
 const MAX_MODEL_CHARS = 16000
 const MAX_DISPLAY_CHARS = 20000
 const DEFAULT_MAX_REPEATS = 2
 const STUCK_AFTER = 3
-const CARRY_ON = 'Let it carry on'
-const STOP_TRYING = 'Stop trying'
 
 export interface Struggles {
   count(tool: string): number
@@ -73,7 +73,7 @@ function clip(text: string, max: number): string {
   if (text.length <= max) return text
   const head = text.slice(0, Math.floor(max * 0.7))
   const tail = text.slice(-Math.floor(max * 0.2))
-  return `${head}\n… ${text.length - head.length - tail.length} characters omitted …\n${tail}`
+  return `${head}\n${t('tool.output.omitted', { count: text.length - head.length - tail.length })}\n${tail}`
 }
 
 function normalize(out: string | ToolOutput): ToolOutput {
@@ -113,21 +113,29 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
     if (!struggles) return null
     const tries = struggles.count(tool.name)
     if (tries < STUCK_AFTER) return null
-    const who = hooks.agentName ?? 'The agent'
+    const who = hooks.agentName ?? t('tool.steer.default_agent')
+    const carryOn = t('tool.steer.carry_on')
+    const stopTrying = t('tool.steer.stop_trying')
     const answer = (await ask('question', {
-      question: `${who} has tried ${tool.name} ${tries} times in a row without getting what it needs (its calls are above). What should it do? Type guidance, or pick one.`,
-      options: [CARRY_ON, STOP_TRYING],
+      question: t('tool.steer.question', { who, tool: tool.name, tries }),
+      options: [carryOn, stopTrying],
       multiSelect: false,
       allowOther: true
     } satisfies QuestionProps)) as QuestionAnswer
     const said = answer.other?.trim()
     if (said) {
       struggles.reset(tool.name)
-      return `This ${tool.name} call was not run. You were stuck, so Seven asked the user for guidance. The user says: "${said}". Follow that now instead of repeating what you tried.`
+      return formatBlock(
+        t('tool.steer.guidance', { tool: tool.name, guidance: said }),
+        t('tool.steer.guidance_fix')
+      )
     }
-    if (answer.choices.includes(STOP_TRYING)) {
+    if (answer.choices.includes(stopTrying)) {
       struggles.stop(tool.name)
-      return `This ${tool.name} call was not run. The user told you to stop trying ${tool.name}. Don't call it again this turn; reply to the user with what you have, or ask them what they want.`
+      return formatBlock(
+        t('tool.steer.stopped', { tool: tool.name }),
+        t('tool.steer.stopped_fix', { tool: tool.name })
+      )
     }
     struggles.reset(tool.name)
     return null
@@ -135,18 +143,33 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
 
   try {
     if (hooks.struggles?.stopped(tool.name)) {
-      throw new ToolBlocked(`The user told you to stop using ${tool.name} for now. Reply to the user with what you have, or ask them what they want.`, `${tool.name} was stopped by the user`)
+      throw toolBlock(
+        t('tool.blocked.stopped', { tool: tool.name }),
+        t('tool.blocked.stopped_fix', { tool: tool.name }),
+        t('tool.blocked.stopped_reason', { tool: tool.name })
+      )
     }
-    const _count = hooks.repeats?.(`${tool.name}:${stable(args)}`) ?? 1
-    const _limit = tool.maxRepeats ?? DEFAULT_MAX_REPEATS
-    void _count
-    void _limit
-    // if (count > limit) {
-    //   throw new ToolBlocked(
-    //     `You already made this exact ${tool.name} call ${limit === 1 ? 'just before this' : `${count - 1} times in a row`} and got its result. Do not repeat it. Use the result you have, do something different, or reply to the user.`,
-    //     `repeated the same ${tool.name} call`
-    //   )
-    // }
+    const count = hooks.repeats?.(`${tool.name}:${stable(args)}`) ?? 1
+    const limit = tool.maxRepeats ?? DEFAULT_MAX_REPEATS
+    if (count > limit) {
+      throw toolBlock(
+        limit === 1
+          ? t('tool.blocked.repeated_once', { tool: tool.name })
+          : t('tool.blocked.repeated_many', { tool: tool.name, count: count - 1 }),
+        t('tool.blocked.repeated_fix'),
+        t('tool.blocked.repeated_reason', { tool: tool.name })
+      )
+    }
+    if (tool.reasoning) {
+      const toolCount = hooks.repeats?.(`__reasoning__:${tool.name}`) ?? 1
+      if (toolCount > limit) {
+        throw toolBlock(
+          t('tool.blocked.reasoning_limit', { tool: tool.name, count: toolCount - 1 }),
+          t('tool.blocked.reasoning_limit_fix', { tool: tool.name }),
+          t('tool.blocked.reasoning_limit_reason', { tool: tool.name })
+        )
+      }
+    }
 
     const toolPermissions = { ...permissions, toolPermission: tool.permission ?? 'custom' }
     if (tool.permission === 'ask' || tool.permission === 'always')
@@ -168,7 +191,10 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
         react: (state, reaction, seconds) => hooks.react?.(state, reaction, seconds),
         addElement: hooks.addElement,
         viewEvents: hooks.viewEvents,
-        panel: panel.access(hooks.sessionId, tool.group, modules.panelTab(tool.group))
+        panel: panel.access(hooks.sessionId, tool.group, modules.panelTab(tool.group)),
+        noteHydrated: (refs) => {
+          if (refs.length) part.hydrated = [...(part.hydrated ?? []), ...refs]
+        }
       }))
     const stoppable = (work: Promise<string | ToolOutput>): Promise<string | ToolOutput> => {
       if (hooks.signal.aborted) return Promise.reject(new UiCancelled())
@@ -187,9 +213,9 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
       } catch (err) {
         if (!isVaultLocked(err)) throw err
         if (!secure.unlocked) {
-          const answer = await ask('unlock', { reason: `${tool.name} needs data from the vault.` } satisfies UnlockProps)
+          const answer = await ask('unlock', { reason: t('tool.vault.unlock_reason', { tool: tool.name }) } satisfies UnlockProps)
           if (answer !== true || !secure.unlocked)
-            throw new ToolError('The vault is locked and the user did not unlock it. Carry on without that data, or tell the user what you needed.')
+            throw toolFail({ error: t('tool.error.vault_locked'), fix: t('tool.error.vault_locked_fix') })
         }
         raw = await stoppable(run())
       }
@@ -203,7 +229,7 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
         modelText = fitted.text
         if (fitted.saved) part.cut = true
       } catch (err) {
-        noteFailure(err, 'tools', 'Could not fit tool output into the context budget')
+        noteFailure(err, 'tools', t('tool.error.budget_fit'))
         modelText = clip(out.text, MAX_MODEL_CHARS)
       }
     }
@@ -222,15 +248,18 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
     const blocked = err instanceof ToolBlocked
     const message = err instanceof Error ? err.message : String(err)
     part.status = cancelled ? 'cancelled' : blocked ? 'blocked' : 'error'
-    part.error = cancelled ? 'Cancelled' : message
+    part.error = cancelled ? t('tool.status.cancelled') : message
     part.durationMs = Date.now() - part.startedAt
     hooks.updatePart(part)
     if (!cancelled) hooks.struggles?.note(tool.name, true)
     if (blocked && !cancelled) hooks.permissions.blocked((err as ToolBlocked).reason)
-    if (cancelled) return 'The user cancelled this.'
+    if (cancelled) return formatBlock(t('tool.error.cancelled'), t('tool.error.cancelled_fix'))
     const guide = blocked ? undefined : modules.list().find((m) => m.id === tool.group && m.state === 'on' && m.tools.length > 0)
-    const help = guide ? ` (How these tools work: read_kind(page, ${toId(`Seven: ${guide.name}`)}).)` : ''
-    return blocked ? `Blocked: ${message}` : `Error: ${message}${help}`
+    const help = guide ? `\n${t('tool.grammar.help', { guideId: toId(`Seven: ${guide.name}`) })}` : ''
+    if (isGrammarReply(message)) return blocked ? message : `${message}${help}`
+    return blocked
+      ? formatBlock(message, t('tool.blocked.repeated_fix'))
+      : `${formatFail({ error: message, fix: guide ? t('tool.grammar.help', { guideId: toId(`Seven: ${guide.name}`) }) : t('tool.blocked.repeated_fix') })}`
   }
 }
 
@@ -246,7 +275,7 @@ export function buildFunctions(tools: ToolDef[], hooks: WrapHooks): ToolFunction
   const functions: ToolFunctions = {}
   for (const tool of tools) {
     functions[tool.name] = {
-      description: tool.description,
+      description: toolIntent(tool),
       params: tool.params,
       handler: (params) => runTool(tool, (params ?? {}) as Record<string, unknown>, hooks)
     }

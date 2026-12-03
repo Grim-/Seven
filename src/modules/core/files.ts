@@ -1,12 +1,14 @@
 import fs from 'node:fs'
 import { secure } from '../../engine/util/secure'
-import { writeUserFile } from '../../engine/util/fs'
+import { writeUserFile, newId } from '../../engine/util/fs'
 import { displayPath, isToolsFolder, resolveForWrite } from '../../engine/tools/workspace'
 import { gateWrite } from '../../engine/permissions/gate'
 import { ToolError, optStr, str, type ToolDef } from '../../engine/tools/types'
+import { toolFail, toolOk } from '../../engine/tools/reply'
 import type { AssetMeta, PictureArea } from '@shared/types'
+import { linkFor } from '@shared/text'
+import { t } from '@shared/lang'
 import { resolveFile } from '../../engine/library/files'
-import { newId } from '../../engine/util/fs'
 import { data } from '../../engine/data/hub'
 import { documentKind, documentText, unreadableFormat } from '../../engine/util/documents'
 
@@ -39,36 +41,66 @@ const fileExport: ToolDef = {
   name: 'file_export',
   group: 'read',
   needsWorkspace: true,
-  description: "Copy one of Seven's files (for example one the user attached) into the workspace as a normal, unencrypted file, so commands can open it. Seven's own copy stays in the vault.",
+  intent: 'Copy a library or attached file out of Seven into the workspace as a regular unencrypted file so workspace commands can access it.',
   params: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'The file id, e.g. "a_abc123"' },
-      path: { type: ['string', 'null'], description: 'Where to put it, relative to the workspace. null for the file name in the workspace root.' }
-    }
+      id: { type: 'string', description: 'Library file id or name' },
+      path: { type: ['string', 'null'], description: 'Destination path relative to workspace; null writes to workspace root using the file name' }
+    },
+    required: ['id']
   },
   async execute(params, ctx) {
-    const id = str(params, 'id').trim()
-    const meta = data.assets.metaFor(id)
-    if (!meta) throw new ToolError(`There is no file "${id}". Use the id from the attached files list.`)
+    const raw = str(params, 'id').trim()
+    let meta: AssetMeta
+    try {
+      meta = data.assets.metaFor(raw) ?? resolveFile(raw, null, 'a file')
+    } catch {
+      throw toolFail({
+        error: t('tool.error.not_found', { what: 'file', query: raw }),
+        fix: t('tool.core.file.missing_fix')
+      })
+    }
     const target = resolveForWrite(ctx, optStr(params, 'path') ?? meta.name)
     const rel = displayPath(ctx, target)
-    if (fs.existsSync(target)) throw new ToolError(`${rel} already exists in the workspace; give another path`)
+    if (fs.existsSync(target)) {
+      throw toolFail({
+        error: t('tool.error.already_exists', { what: 'workspace file', id: rel }),
+        fix: t('tool.core.file.exists_fix')
+      })
+    }
     await gateWrite(ctx.permissions, { action: 'write', relPath: rel, patch: `Copy of ${meta.name} (${meta.size.toLocaleString()} bytes), unencrypted`, toolsFolder: isToolsFolder(target) })
     ctx.checkpoints.save(target, null)
     writeUserFile(target, data.assets.readBytes(meta))
-    return `Copied ${meta.name} to ${rel}`
+    return toolOk({
+      ok: t('tool.core.file.exported', { name: meta.name, id: meta.id, path: rel })
+    })
   }
 }
 
 function areasOf(value: unknown): PictureArea[] {
-  if (!Array.isArray(value)) throw new ToolError('areas must be a list, e.g. [{"name": "door", "note": "", "x": 0.1, "y": 0.2, "w": 0.3, "h": 0.4}], or null to keep them.')
+  if (!Array.isArray(value)) {
+    throw toolFail({
+      error: t('tool.error.invalid_type', { param: 'areas', expected: t('tool.core.file.areas_type') }),
+      fix: t('tool.core.file.areas_fix')
+    })
+  }
   return value.map((a, i) => {
     const area = (a ?? {}) as Record<string, unknown>
     const name = typeof area.name === 'string' ? area.name.trim() : ''
-    if (!name) throw new ToolError(`Area ${i + 1} has no name. Give each area a name.`)
+    if (!name) {
+      throw toolFail({
+        error: t('tool.core.file.area_name', { index: i + 1 }),
+        fix: t('tool.core.file.areas_fix')
+      })
+    }
     const n = (key: string) => (typeof area[key] === 'number' ? (area[key] as number) : Number.NaN)
-    if ([n('x'), n('y'), n('w'), n('h')].some((v) => !Number.isFinite(v))) throw new ToolError(`Area "${name}" needs x, y, w and h as numbers from 0 to 1 (fractions of the picture's width and height).`)
+    if ([n('x'), n('y'), n('w'), n('h')].some((v) => !Number.isFinite(v))) {
+      throw toolFail({
+        error: t('tool.core.file.area_coords', { name }),
+        fix: t('tool.core.file.areas_fix')
+      })
+    }
     return { id: newId('area'), name, note: typeof area.note === 'string' ? area.note : '', x: n('x'), y: n('y'), w: n('w'), h: n('h') }
   })
 }
@@ -76,37 +108,69 @@ function areasOf(value: unknown): PictureArea[] {
 const updateFile: ToolDef = {
   name: 'update_file',
   group: 'core',
+  category: 'Display & Media',
   needsWorkspace: false,
   permission: 'ask',
-  description: "Set a library file's description, and for pictures its named areas. Agents that can't see pictures read these instead.",
+  intent: 'Annotate a library file with a text description and (for images) labeled regions so non-vision agents and searches understand its contents.',
   params: {
     type: 'object',
     properties: {
-      id: { type: 'string', description: 'The file id or name' },
-      description: { type: ['string', 'null'], description: 'What the file is or shows. null keeps the current one' },
+      id: { type: 'string', description: 'Library file id, name, or @file:<id> link' },
+      description: { type: ['string', 'null'], description: 'Text description of the file; null keeps current' },
       areas: {
         type: ['array', 'null'],
-        description: 'Pictures only: named parts of the picture. Positions are fractions of the width and height, 0 to 1, from the top left. [] removes them; null keeps the current ones',
+        description: 'Images only: labeled regions as fractions of width/height (0..1 from top-left); [] clears, null keeps current',
         items: {
           type: 'object',
           properties: {
-            name: { type: 'string' },
-            note: { type: 'string' },
-            x: { type: 'number' },
-            y: { type: 'number' },
-            w: { type: 'number' },
-            h: { type: 'number' }
-          }
+            name: { type: 'string', description: 'Region label' },
+            note: { type: 'string', description: 'Region notes' },
+            x: { type: 'number', description: 'Left edge (0..1)' },
+            y: { type: 'number', description: 'Top edge (0..1)' },
+            w: { type: 'number', description: 'Width (0..1)' },
+            h: { type: 'number', description: 'Height (0..1)' }
+          },
+          required: ['name', 'x', 'y', 'w', 'h']
         }
       }
-    }
+    },
+    required: ['id']
   },
   async execute(params) {
-    const meta = resolveFile(str(params, 'id'), null, 'a file')
+    if (params.description === undefined && params.areas === undefined) {
+      throw toolFail({
+        error: t('tool.error.missing_any'),
+        fix: t('tool.core.file.no_change_fix')
+      })
+    }
+    if (params.description === null && params.areas === null) {
+      throw toolFail({
+        error: t('tool.error.missing_any'),
+        fix: t('tool.core.file.no_change_fix')
+      })
+    }
+    const raw = str(params, 'id')
+    let meta: AssetMeta
+    try {
+      meta = resolveFile(raw, null, 'a file')
+    } catch {
+      throw toolFail({
+        error: t('tool.error.not_found', { what: 'file', query: raw }),
+        fix: t('tool.core.file.missing_fix')
+      })
+    }
     const description = typeof params.description === 'string' ? params.description : (meta.description ?? '')
     const areas = params.areas === null || params.areas === undefined ? (meta.areas ?? []) : areasOf(params.areas)
     const next = data.assets.describe(meta.id, description, areas)
-    return `Updated ${next.name}: ${next.description ? `description ${next.description.length} characters` : 'no description'}, ${next.areas?.length ?? 0} areas.`
+    return toolOk({
+      ok: t('tool.core.file.updated', {
+        name: next.name,
+        id: next.id,
+        link: linkFor('file', next.name),
+        desc: next.description ? `${next.description.length} char description` : 'no description',
+        areas: next.areas?.length ?? 0
+      })
+    })
   }
 }
 

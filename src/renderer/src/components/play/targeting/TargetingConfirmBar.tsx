@@ -29,7 +29,9 @@ export function TargetingConfirmBar({ nameOf, previewIds, onConfirm, className }
       ? [...(previewIds ?? [])]
       : session?.spec.mode === 'cleave'
         ? [...(previewIds ?? [])]
-        : (session?.selectedIds ?? [])
+        : session?.spec.mode === 'single' && previewIds?.length
+          ? [...previewIds]
+          : (session?.selectedIds ?? [])
 
   const canConfirm =
     Boolean(session) &&
@@ -37,7 +39,9 @@ export function TargetingConfirmBar({ nameOf, previewIds, onConfirm, className }
       ? session!.selectedIds.length > 0
       : session!.spec.mode === 'group'
         ? effectiveIds.length > 0
-        : false)
+        : session!.spec.mode === 'single' || session!.spec.mode === 'cleave'
+          ? effectiveIds.length > 0
+          : false)
 
   useEffect(() => {
     if (!session) return

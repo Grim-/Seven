@@ -1,10 +1,10 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Copy, Play, Plus, Save, Sliders, User } from 'lucide-react'
+import { Compass, Copy, Play, Plus, Save, Sliders, User } from 'lucide-react'
 import { WorldPlay } from '../components/worlds/WorldPlay'
 import { AdventureIntro } from '../components/play/AdventureIntro'
 import { useLive } from '../lib/useLive'
 import { engine } from '../lib/ipc'
-import { askText, Button, EmptyState, Modal, StatusBadge, Select } from '../components/ui'
+import { askText, BrowsePick, Button, EmptyState, Modal, type BrowseOption } from '../components/ui'
 import { useDialogue } from '../components/play/dialogue/dialogueStore'
 import { useWorldSaves } from '../components/play/useSaves'
 import { useWorldPlayer } from '../components/play/useWorldPlayer'
@@ -12,14 +12,8 @@ import { SheetSelect } from '../components/data/sheet/SheetSelect'
 import { EntryPicker } from '../components/library/EntryPicker'
 import { bringHere } from '../components/play/bringHere'
 import { cn } from '../lib/cn'
-import { useOpenChat } from '../components/chat/useOpenChat'
 import { useKindEntries } from '../views/data/useKindEntries'
 import { cleanDnd } from '@shared/dnd'
-import { PromptPeek } from '../components/chat/PromptPeek'
-import { ContextMeter } from '../components/chat/ContextMeter'
-import { DraftAgentSelect } from '../components/chat/DraftAgentSelect'
-import { ChatSettings } from '../components/chat/ChatSettings'
-import { BackdropButton } from '../components/backdrop/Backdrop'
 import { GameplayGmControl } from '../components/play/hud/GameplayGmControl'
 import { GameplaySettingsModal } from '../components/play/settings/GameplaySettingsModal'
 import { toast } from '../store/toasts'
@@ -38,12 +32,20 @@ function formatTimeAgo(timestamp: number): string {
 }
 
 export function PlayView() {
-  const chat = useOpenChat()
-  const { conv, active, agent, agentId } = chat
-
   const worlds = useLive(() => engine('worlds.list'), 'worlds.changed') ?? []
   const [selectedWorld, setSelectedWorld] = useState<string | null>(null)
   const activeWorldId = selectedWorld ?? worlds[0]?.id ?? null
+  const activeWorld = worlds.find((w) => w.id === activeWorldId) ?? worlds[0] ?? null
+  const worldOptions = useMemo<BrowseOption[]>(
+    () =>
+      worlds.map((w) => ({
+        value: w.id,
+        label: w.name,
+        group: 'Worlds',
+        leading: <Compass className="h-3.5 w-3.5 text-accent" />
+      })),
+    [worlds]
+  )
 
   const worldSaves = useWorldSaves(activeWorldId ?? '')
   const [confirmedSaveId, setConfirmedSaveId] = useState<string | null>(null)
@@ -135,104 +137,85 @@ export function PlayView() {
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-bg font-ui select-none">
-      {/* DIEGETIC TOP APP NAV BAR - SINGLE UNIFIED BAR */}
-      <header className="flex h-9 shrink-0 items-center justify-between border-b border-line tone-surface-60 px-3 text-[11px] z-40">
-        {/* LEFT: PLAY BADGE, WORLD SELECTOR, INTENTIONAL SAVE PILL */}
-        <div className="flex items-center gap-2.5">
-          <span className="border border-secondary-ink/40 bg-secondary-ink/15 px-1.5 py-0.5 text-[9.5px] font-bold caps-5 text-secondary-ink">
-            PLAY
-          </span>
-          <span className="text-line">|</span>
-          {worlds.length > 1 ? (
-            <Select
-              value={activeWorldId ?? ''}
-              options={worlds.map((w) => ({ value: w.id, label: `World: ${w.name}` }))}
-              onChange={(val) => {
-                setSelectedWorld(val)
-                setConfirmedSaveId(null)
-              }}
-              className="h-6 text-[11px] w-48"
-            />
-          ) : (
-            <span className="text-dim">
-              World: <strong className="text-ink">{worlds[0]?.name}</strong>
-            </span>
-          )}
-
-          {/* INTENTIONAL SAVE BUTTON */}
-          {confirmedSaveId && currentSave && (
-            <Button
-              size="sm"
-              variant="badge"
-              icon={<Save className="h-3 w-3" />}
-              onClick={() => setShowSaveModal(true)}
-              className="h-6 px-2 text-[10.5px]"
-              title="Click to manage saves or save game"
-            >
-              SAVE: {currentSave.name}
-            </Button>
-          )}
-
-          {/* ACTIVE PLAYER SELECTOR BUTTON */}
-          <Button
-            size="sm"
-            variant={worldPlayer ? 'secondary' : 'primary'}
-            icon={<User className="h-3 w-3 text-accent" />}
-            onClick={() => setShowPlayerModal(true)}
-            className={cn(
-              'h-6 px-2 text-[10.5px]',
-              !worldPlayer && 'border-alert bg-alert/20 text-alert animate-pulse'
+      {/* SLIM ADVENTURE HEADER (ZERO CHAT VIEW CHROME) */}
+      <header className="flex h-9 shrink-0 items-center justify-between border-b border-line/70 tone-surface-75 px-3 text-[11px] z-40">
+        {/* LEFT: WORLD, SAVE & ACTIVE CHARACTER */}
+        <div className="flex min-w-0 items-center gap-2">
+          <div className="flex items-center gap-1.5 min-w-0">
+            <Compass className="h-3.5 w-3.5 shrink-0 text-accent" />
+            {worlds.length > 1 ? (
+              <BrowsePick
+                value={activeWorldId ?? ''}
+                options={worldOptions}
+                placeholder="Choose world"
+                searchable={worlds.length > 6}
+                onChange={(val) => {
+                  if (!val) return
+                  setSelectedWorld(val)
+                  setConfirmedSaveId(null)
+                }}
+                className="h-6 min-w-[140px] max-w-[200px] border-line/60 tone-well-70 text-[11px]"
+                popoverClassName="w-60 p-1.5"
+              />
+            ) : (
+              <span className="truncate font-semibold text-ink">{activeWorld?.name}</span>
             )}
-            title="Click to select or change active player character"
-          >
-            {currentPlayerTitle ? `PLAYER: ${currentPlayerTitle}` : '[ ! CHOOSE PLAYER ]'}
-          </Button>
+          </div>
 
-          {/* GAMEPLAY SETTINGS & KEYBINDS BUTTON */}
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Sliders className="h-3 w-3 text-secondary-ink" />}
-            onClick={() => setShowSettingsModal(true)}
-            className="h-6 px-2 text-[10.5px]"
-            title="Gameplay settings and keybinds"
-          >
-            SETTINGS
-          </Button>
+          {confirmedSaveId && currentSave && (
+            <>
+              <span className="text-line/70">/</span>
+              <button
+                type="button"
+                onClick={() => setShowSaveModal(true)}
+                title="Manage saves or save progress"
+                className="inline-flex h-6 items-center gap-1.5 border border-line/50 tone-well-60 px-2 text-[10.5px] text-dim hover:border-accent/70 hover:text-ink transition-colors cursor-pointer"
+              >
+                <Save className="h-3 w-3 text-accent/80" />
+                <span className="max-w-[120px] truncate font-medium text-ink">{currentSave.name}</span>
+              </button>
+            </>
+          )}
 
-          {/* GAME MASTER & MODEL SETUP POPOVER */}
+          <button
+            type="button"
+            onClick={() => setShowPlayerModal(true)}
+            title="Switch active player character"
+            className={cn(
+              'inline-flex h-6 items-center gap-1.5 border px-2 text-[10.5px] transition-colors cursor-pointer',
+              worldPlayer
+                ? 'border-line/50 tone-well-60 text-dim hover:border-accent/70 hover:text-ink'
+                : 'border-alert bg-alert/15 font-semibold text-alert animate-pulse'
+            )}
+          >
+            <User className={cn('h-3 w-3 shrink-0', worldPlayer ? 'text-tint-cyan' : 'text-alert')} />
+            <span className="max-w-[140px] truncate text-ink">
+              {currentPlayerTitle ?? 'Choose Character'}
+            </span>
+          </button>
+        </div>
+
+        {/* RIGHT: AUTO-BOUND PLAY DM & GAMEPLAY SETTINGS */}
+        <div className="flex shrink-0 items-center gap-1.5">
           {activeWorldId && (
             <GameplayGmControl
               worldId={activeWorldId}
-              worldName={worlds.find((w) => w.id === activeWorldId)?.name ?? null}
-              saveId={currentSave?.id ?? null}
+              worldName={activeWorld?.name ?? null}
+              saveId={confirmedSaveId ? (currentSave?.id ?? null) : null}
+              saveName={confirmedSaveId ? (currentSave?.name ?? null) : null}
               playerSheet={effectivePlayerId}
               playerName={currentPlayerTitle ?? 'Player'}
+              autoEnsure={Boolean(confirmedSaveId)}
             />
           )}
-        </div>
-
-        {/* RIGHT: AGENT, MODEL, CTX METER, CONTROLS */}
-        <div className="flex items-center gap-2">
-          <PromptPeek />
-          <ContextMeter />
-          {active ? (
-            <ChatSettings
-              agent={agent ?? null}
-              side="bottom"
-              align="end"
-              trigger={
-                <StatusBadge tone="idle" className="cursor-pointer text-secondary font-ui text-[11px] hover:border-accent hover:text-accent" title={`${agent?.name ?? 'Agent'} settings · Click or right-click`}>
-                  {agent?.name ?? 'Agent'}
-                </StatusBadge>
-              }
-            />
-          ) : (
-            <div className="w-36">
-              <DraftAgentSelect conv={conv} agentId={agentId} />
-            </div>
-          )}
-          <BackdropButton sessionId={conv.sessionId} />
+          <button
+            type="button"
+            onClick={() => setShowSettingsModal(true)}
+            title="Play View settings & keybinds"
+            className="inline-flex h-6 w-6 items-center justify-center border border-line/50 tone-well-60 text-dim hover:border-accent/70 hover:text-ink transition-colors cursor-pointer"
+          >
+            <Sliders className="h-3.5 w-3.5" />
+          </button>
         </div>
       </header>
 

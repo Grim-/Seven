@@ -75,7 +75,7 @@ export function toolUsage(tool: ToolDef): string {
     const d = (v as { description?: string }).description
     return `- \`${k}\` ${paramType(v)}${d ? ` — ${d}` : ''}`
   })
-  return `\`/${tool.name} ${Object.keys(props).map((k) => `${k}=…`).join(' ')}\`\n\n${tool.description}\n\n${lines.join('\n') || 'No options.'}\n\nValues with spaces go in quotes; lists and objects as JSON, e.g. \`names=["a", "b"]\`.`
+  return `\`/${tool.name} ${Object.keys(props).map((k) => `${k}=…`).join(' ')}\`\n\n${tool.intent ?? tool.description ?? ''}\n\n${lines.join('\n') || 'No options.'}\n\nValues with spaces go in quotes; lists and objects as JSON, e.g. \`names=["a", "b"]\`.`
 }
 
 export function parseArgs(input: string, command: string): Record<string, unknown> {

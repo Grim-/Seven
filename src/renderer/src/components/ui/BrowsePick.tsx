@@ -1,4 +1,4 @@
-import { useMemo, useState, type KeyboardEvent } from 'react'
+import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { ChevronDown, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { Popover } from './Popover'
@@ -8,6 +8,7 @@ export interface BrowseOption {
   label: string
   group: string
   note?: string
+  leading?: ReactNode
 }
 
 export function BrowseList({
@@ -17,6 +18,7 @@ export function BrowseList({
   onClear,
   clearLabel = 'None',
   allowCustom = false,
+  searchable = true,
   placeholder = 'Filter'
 }: {
   options: BrowseOption[]
@@ -25,6 +27,7 @@ export function BrowseList({
   onClear?: () => void
   clearLabel?: string
   allowCustom?: boolean
+  searchable?: boolean
   placeholder?: string
 }) {
   const [query, setQuery] = useState('')
@@ -61,17 +64,19 @@ export function BrowseList({
   }
   return (
     <div className="flex min-h-0 flex-col gap-2">
-      <input
-        autoFocus
-        value={query}
-        placeholder={placeholder}
-        onChange={(e) => {
-          setQuery(e.target.value)
-          setAt(0)
-        }}
-        onKeyDown={keys}
-        className="h-8 border border-line/60 tone-well-40 px-2.5 text-[13px] text-ink outline-none placeholder:text-faint focus:border-accent/70"
-      />
+      {searchable && (
+        <input
+          autoFocus
+          value={query}
+          placeholder={placeholder}
+          onChange={(e) => {
+            setQuery(e.target.value)
+            setAt(0)
+          }}
+          onKeyDown={keys}
+          className="h-8 border border-line/60 tone-well-40 px-2.5 text-[13px] text-ink outline-none placeholder:text-faint focus:border-accent/70"
+        />
+      )}
       <div className="max-h-[60vh] min-h-0 overflow-y-auto">
         {showClear && onClear && (
           <button
@@ -105,18 +110,21 @@ export function BrowseList({
                     type="button"
                     onClick={() => selectOption(o)}
                     className={cn(
-                      'flex flex-col px-2.5 py-1.5 text-left hover:bg-secondary-ink/[0.08]',
+                      'flex items-center gap-2 px-2.5 py-1.5 text-left hover:bg-secondary-ink/[0.08] cursor-pointer',
                       ordered[at]?.value === o.value && 'bg-accent/15',
                       selected && 'border-l-2 border-l-secondary-ink'
                     )}
                   >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-[13px] text-ink">{o.label}</span>
-                      {selected && onClear && (
-                        <span className="shrink-0 font-label text-[10px] caps-12 text-secondary-ink">Unselect</span>
-                      )}
+                    {o.leading && <span className="shrink-0">{o.leading}</span>}
+                    <div className="flex min-w-0 flex-1 flex-col">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="truncate text-[13px] text-ink">{o.label}</span>
+                        {selected && onClear && (
+                          <span className="shrink-0 font-label text-[10px] caps-12 text-secondary-ink">Unselect</span>
+                        )}
+                      </div>
+                      {o.note && <span className="truncate text-[11.5px] text-dim">{o.note}</span>}
                     </div>
-                    {o.note && <span className="truncate text-[11.5px] text-dim">{o.note}</span>}
                   </button>
                 )
               })}
@@ -135,8 +143,12 @@ export function BrowsePick({
   onChange,
   allowCustom = false,
   clearable = true,
+  searchable = true,
   showGroup = false,
-  className
+  align = 'start',
+  className,
+  triggerClassName,
+  popoverClassName
 }: {
   value: string | null
   options: BrowseOption[]
@@ -144,8 +156,12 @@ export function BrowsePick({
   onChange: (value: string | null) => void
   allowCustom?: boolean
   clearable?: boolean
+  searchable?: boolean
   showGroup?: boolean
+  align?: 'start' | 'end'
   className?: string
+  triggerClassName?: string
+  popoverClassName?: string
 }) {
   const chosen = options.find((o) => o.value === value)
   const displayLabel = chosen?.label ?? (allowCustom && value ? value : placeholder)
@@ -153,12 +169,16 @@ export function BrowsePick({
   return (
     <div className={cn('flex min-w-0 items-stretch', className)}>
       <Popover
-        align="start"
-        className="w-[min(30rem,92vw)] p-3"
+        align={align}
+        className={cn('w-[min(30rem,92vw)] p-3', popoverClassName)}
         rootClassName="min-w-0 flex-1"
-        triggerClassName="flex h-full min-h-8 w-full min-w-0 items-center gap-2 border border-line/60 tone-well-40 px-2.5 text-left text-[13px] hover:border-accent/70"
+        triggerClassName={cn(
+          'flex h-full min-h-7 w-full min-w-0 items-center gap-2 border border-line/60 tone-well-40 px-2 text-left text-[12.5px] hover:border-accent/70 cursor-pointer',
+          triggerClassName
+        )}
         trigger={
           <>
+            {chosen?.leading && <span className="shrink-0">{chosen.leading}</span>}
             <span title={displayLabel} className={cn('min-w-0 flex-1 truncate', hasValue ? 'text-ink' : 'text-faint')}>{displayLabel}</span>
             {showGroup && chosen ? (
               <span className="shrink-0 font-label text-[10px] caps-12 text-dim">{chosen.group}</span>
@@ -174,6 +194,7 @@ export function BrowsePick({
             options={options}
             value={value}
             allowCustom={allowCustom}
+            searchable={searchable}
             placeholder={allowCustom ? 'Filter or type custom…' : 'Filter'}
             clearLabel={placeholder}
             onClear={
@@ -192,7 +213,7 @@ export function BrowsePick({
         )}
       </Popover>
       {hasValue && clearable && (
-        <button type="button" title="Clear" onClick={() => onChange(null)} className="ml-1 shrink-0 px-1 text-faint hover:text-ink">
+        <button type="button" title="Clear" onClick={() => onChange(null)} className="ml-1 shrink-0 px-1 text-faint hover:text-ink cursor-pointer">
           <X className="h-3.5 w-3.5" />
         </button>
       )}

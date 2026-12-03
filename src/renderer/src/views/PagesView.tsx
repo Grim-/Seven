@@ -3,7 +3,7 @@ import { FOLDER_TYPE, showName } from '@shared/ids'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { create } from 'zustand'
 import MiniSearch from 'minisearch'
-import { ArrowUpToLine, BookOpen, ChevronDown, ChevronRight, Download, File, Folder, FolderInput, FolderOpen, FolderPlus, Hash, History, Plus, Star, Upload, X } from 'lucide-react'
+import { ArrowUpToLine, BookOpen, ChevronDown, ChevronRight, Download, File, Folder, FolderInput, FolderOpen, FolderPlus, Hash, History, Plus, Star, Trash2, Upload, X } from 'lucide-react'
 import { pageKindOf, type LibrarySection, type PageMeta } from '@shared/types'
 import { AddressPane, Button, DropOverlay, EmptyState, ListPane, ListToggle, MainPane, PaneHeader, ReadingPane, Split, TokenFilterInput, VirtualList, openMenu, parseTokenFilter, type MenuItem } from '../components/ui'
 import { openPortableImportFromFiles } from '../components/portability/portabilityStore'
@@ -27,12 +27,14 @@ import { entryMenuAt, exportMenuAt, kindMenuAt } from './data/entryMenu'
 import { CopyLinkButton } from '../components/data/CopyLinkButton'
 import { pickWith } from '../lib/picking'
 import { dragEntries, droppedEntries, isEntryDrag } from '../lib/entryDrag'
-import { askMoveUnder, bulkItems, moveEntries, tagItems } from '../components/data/bulkMenu'
+import { askMoveUnder, bulkItems, confirmBulkDelete, moveEntries, tagItems } from '../components/data/bulkMenu'
+import { isTypingTarget, matchesKeybind } from '../store/keybinds'
 import { showInData } from '../lib/library'
 import { transitionView } from '../lib/viewTransition'
 import { useListPrefs } from '../lib/listPrefs'
 import { useCompactLayout } from '../lib/form'
 import { noteFailure } from '../store/problems'
+import { useViewSearch } from '../store/viewSearch'
 
 const ROOT = ''
 const INDEX_ID = 'all:wiki-index'
@@ -209,6 +211,14 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
   const icons = useKindIcons()
   const types = usePageTypes()
   const [filter, setFilter] = useState('')
+  useViewSearch({
+    id: 'pages-sidebar',
+    label: 'Files',
+    placeholder: 'Filter files, type:image, or #tag…',
+    query: filter,
+    setQuery: setFilter,
+    priority: 1
+  })
   const [typeFilters, setTypeFilters] = useState<string[]>([])
   const [tagFilters, setTagFilters] = useState<string[]>([])
   const [dragging, setDragging] = useState<string[]>([])
@@ -383,6 +393,7 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
   const bulkTags = (e: React.MouseEvent) => openMenu(e, `${pickedPages.length} pages`, tagItems(picked))
   const bulkMove = () => askMoveUnder(picked)
   const bulkTop = () => void moveEntries(pickedPages.filter((p) => p.parent).map((p) => p.id), null)
+  const bulkDelete = () => confirmBulkDelete(picked, () => setPicked([]))
 
   const menu = (e: React.MouseEvent, p: PageMeta) => {
     if (pickedSet.has(p.id) && picked.length > 1) {
@@ -608,16 +619,19 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
           {picked.length > 0 && (
             <div className="mt-1.5 flex items-center gap-1 border border-secondary/40 bg-secondary/[0.06] px-1.5 py-1">
               <span className="flex-1 font-ui text-[10.5px] text-secondary">{picked.length} picked</span>
-              <button title="Tags" onClick={bulkTags} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent">
+              <button title="Tags" onClick={bulkTags} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent cursor-pointer">
                 <Hash className="h-3.5 w-3.5" />
               </button>
-              <button title="Move under a page" onClick={bulkMove} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent">
+              <button title="Move under a page" onClick={bulkMove} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent cursor-pointer">
                 <FolderInput className="h-3.5 w-3.5" />
               </button>
-              <button title="Move to top level" onClick={bulkTop} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent">
+              <button title="Move to top level" onClick={bulkTop} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent cursor-pointer">
                 <ArrowUpToLine className="h-3.5 w-3.5" />
               </button>
-              <button title="Clear selection" onClick={() => setPicked([])} className="flex h-6 w-6 items-center justify-center text-dim hover:text-ink">
+              <button title="Delete selected" onClick={bulkDelete} className="flex h-6 w-6 items-center justify-center text-dim hover:text-alert cursor-pointer">
+                <Trash2 className="h-3.5 w-3.5" />
+              </button>
+              <button title="Clear selection" onClick={() => setPicked([])} className="flex h-6 w-6 items-center justify-center text-dim hover:text-ink cursor-pointer">
                 <X className="h-3.5 w-3.5" />
               </button>
             </div>
@@ -625,7 +639,19 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
         </div>
         <div
           ref={scroller}
-          className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1.5"
+          tabIndex={-1}
+          onKeyDown={(e) => {
+            if (isTypingTarget(e)) return
+            if (matchesKeybind('files.selectAll', e)) {
+              e.preventDefault()
+              const visibleIds = visible ? order.filter((id) => visible.keep.has(id)) : order
+              setPicked(visibleIds, visibleIds[0] ?? null)
+            } else if (e.key === 'Escape' && picked.length) {
+              e.preventDefault()
+              setPicked([])
+            }
+          }}
+          className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1.5 outline-none"
           onContextMenu={(e) => openMenu(e, 'Pages', folderNewItems(types, made(null)))}
           onDragOver={(e) => {
             if (!isEntryDrag(e)) return

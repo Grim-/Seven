@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { FOLDER_TYPE } from '@shared/ids'
 import { Input, SuggestList, useSuggest } from '../ui'
 import { pagePath, useData } from '../../store/data'
@@ -7,9 +7,10 @@ export function FolderInput({ value, onChange, placeholder = 'pictures/imports' 
   const pages = useData((s) => s.pages)
   const folders = useMemo(() => pages.filter((p) => p.type === FOLDER_TYPE).map((p) => pagePath(pages, p.id)).sort(), [pages])
   const [focus, setFocus] = useState(false)
+  const box = useRef<HTMLDivElement>(null)
   const { options, pick, current, move } = useSuggest(folders, value, [value.trim()])
   return (
-    <div className="relative">
+    <div ref={box} className="relative">
       <Input
         value={value}
         placeholder={placeholder}
@@ -25,7 +26,7 @@ export function FolderInput({ value, onChange, placeholder = 'pictures/imports' 
         }}
         className="font-ui text-[12px]"
       />
-      {focus && <SuggestList options={options} pick={pick} onPick={onChange} className="right-0" />}
+      {focus && <SuggestList options={options} pick={pick} onPick={onChange} anchor={box} onClose={() => setFocus(false)} />}
     </div>
   )
 }

@@ -264,7 +264,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     set((s) => ({
       messages: {
         ...s.messages,
-        [sessionId]: [...(s.messages[sessionId] ?? []).filter((m) => m.id !== PENDING_ID), user, assistant]
+        // A reply written again keeps its own id, so the pair replaces itself instead of appearing twice.
+        [sessionId]: [...(s.messages[sessionId] ?? []).filter((m) => m.id !== PENDING_ID && m.id !== user.id && m.id !== assistant.id), user, assistant]
       },
       running: { ...s.running, [sessionId]: true },
       stopping: { ...s.stopping, [sessionId]: false }

@@ -5,6 +5,8 @@ import { DraftAgentSelect } from '../../components/chat/DraftAgentSelect'
 import { RecentChats } from '../../components/chat/RecentChats'
 import { ChatSettings } from '../../components/chat/ChatSettings'
 import { ContextMeter, InstructionsBanner } from '../../components/chat/ContextMeter'
+import { ThinkingChip } from '../../components/chat/ThinkingPicker'
+import { LinksInPromptButton } from '../../components/chat/LinksInPrompt'
 import { ChatViewModeButton } from '../../components/chat/ChatViewModeButton'
 import { threadProps, useOpenChat } from '../../components/chat/useOpenChat'
 import { LookBackground, lookVars } from '../../components/agents/look'
@@ -40,6 +42,8 @@ export function CinemaChat({ onLeave }: { onLeave: () => void }) {
             {!active && <DraftAgentSelect conv={conv} agentId={agentId} className="h-7 w-44 text-[12px]" />}
             <div className="flex items-center gap-2">
               <ChatViewModeButton />
+              <ThinkingChip />
+              <LinksInPromptButton />
               <ContextMeter />
             </div>
           </div>

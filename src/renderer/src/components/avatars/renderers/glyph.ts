@@ -1,4 +1,5 @@
 import { frameMedia, frameText, type FrameEntry } from '@shared/settingSpec'
+import { breatheScale, pulseAlpha } from '../avatarMotion'
 import { BaseAvatar } from '../BaseAvatar'
 import { registerAvatarDrawer } from '../drawers'
 import type { AvatarSignals } from '../signals'
@@ -10,11 +11,7 @@ function padded(frames: string[]): string[][] {
   const lines = frames.map((f) => f.split('\n'))
   const width = Math.max(1, ...lines.flat().map((l) => [...l].length))
   return lines.map((frame) =>
-    frame.map((l) => {
-      const gap = width - [...l].length
-      const left = Math.floor(gap / 2)
-      return ' '.repeat(left) + l + ' '.repeat(gap - left)
-    })
+    frame.map((l) => l + ' '.repeat(width - [...l].length))
   )
 }
 
@@ -121,9 +118,8 @@ class GlyphAvatar extends BaseAvatar {
     const flicker = this.num('flicker', key)
     const dx = shake ? (Math.random() * 2 - 1) * shake : 0
     const dy = (shake ? (Math.random() * 2 - 1) * shake : 0) - bob * Math.abs(Math.sin(t * 3)) + droop * (0.6 + 0.4 * Math.sin(t * 0.8))
-    const scale = 1 + breathe * Math.sin(t * 2)
-    let alpha = pulse ? 0.2 + ((Math.sin(time * 0.005 * pulse) + 1) / 2) * 0.8 : 1
-    if (flicker && Math.random() < flicker) alpha *= 0.25
+    const scale = breatheScale(time, breathe)
+    const alpha = pulseAlpha(time, pulse, flicker)
 
     const color = this.color('color', key)
     ctx.save()

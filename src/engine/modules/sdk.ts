@@ -14,7 +14,9 @@ export const API_VERSION = 1
 
 export interface ModuleTool {
   name: string
-  description: string
+  category?: string
+  intent?: string
+  description?: string
   params: JsonObjectSchema | Record<string, unknown>
   execute(args: Record<string, unknown>, ctx: ToolContext): Promise<string | ToolOutput> | string | ToolOutput
   permission?: ToolPermission

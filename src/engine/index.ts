@@ -29,7 +29,7 @@ import { memoryServer } from './mind/embedder'
 import { notFound } from '@shared/errors'
 import { AgentRegistry } from './agents/registry'
 import { agentPreset, agentPresets } from './agents/presets'
-import { SessionStore } from './sessions/store'
+import { SessionStore, sliceOwner } from './sessions/store'
 import { ChatRunner } from './chat/runner'
 import { UiRequests } from './ui/requests'
 import { DEFAULT_RULES, PermissionStore } from './permissions/rules'
@@ -86,14 +86,14 @@ import { linkedFolders } from './folders/store'
 import { reminders } from './reminders/store'
 import { exportToFolder } from './library/folderExport'
 import { syncModuleKinds } from './library/moduleKinds'
-import { apiProbe, apiTest, listRemoteModels } from './model/apiChat'
+import { ApiChat, apiProbe, apiTest, listRemoteModels } from './model/apiChat'
 import { timeline } from './timeline/store'
 import { routines } from './routines/store'
 import { observeData } from './timeline/record'
 import { WEB_LOG } from './weblog'
 import { readLines } from './util/fs'
 import type { WebLogEntry } from '@shared/types'
-import type { Backdrop, ChatBackdrops, PanelItem, TodoList, Toolset } from '@shared/types'
+import type { Backdrop, ChatBackdrops, PanelItem, StatsSummary, TodoList, Toolset } from '@shared/types'
 import { panel } from './panel/store'
 import { boardView } from './present/places'
 import { backdrops } from './backdrops'
@@ -196,6 +196,10 @@ import './cards/drawerWidget'
 import './present/widget'
 import './library/partWidget'
 import { ifMissing, noteFailure, report, reportError, setProblemSink } from './util/report'
+import { forgetMachineFacts, machineFacts } from './machineFacts'
+import { BenchRunner } from './bench/run'
+import { clearRuns, listRuns, removeRun } from './bench/store'
+import { benchBest } from './bench/best'
 
 let lastCpu: { idle: number; total: number } | null = null
 
@@ -273,7 +277,27 @@ const packsChanged = (): void => {
 }
 installEvents.onHelper(LLAMA_SERVER, packsChanged)
 installEvents.on('progress', (progress) => emit('install.progress', progress))
+/** What the speed stats are read against: the model loaded right now, if any. */
+function statsHost(): StatsSummary['host'] {
+  const id = host.loadedId
+  const entry = id ? models.list().find((x) => x.id === id) : undefined
+  return {
+    modelId: id,
+    modelName: entry?.name ?? id,
+    contextSize: id ? host.contextSize : null,
+    gpuLayers: id ? host.gpuLayers : null,
+    totalLayers: entry?.info?.layers ?? null
+  }
+}
+
+const bench = new BenchRunner(
+  emit,
+  () => (host.loadedId ? (models.list().find((m) => m.id === host.loadedId) ?? null) : null),
+  (id) => models.list().find((m) => m.id === id) ?? null
+)
+
 onActivated(LLAMA_SERVER, async () => {
+  forgetMachineFacts()
   await host.restartOnActive()
   await minds.embedder.restartOnActive()
 })
@@ -620,6 +644,14 @@ const handlers: Handlers = {
   'models.unload': () => host.unload(),
   'models.favourite': ({ id, on }) => models.setFavourite(id, on),
   'models.kind': ({ id, kind }) => models.setKind(id, kind),
+  'machine.facts': ({ refresh }) => machineFacts(Boolean(refresh)),
+  'bench.state': () => bench.state(),
+  'bench.start': ({ modelId, axes }) => bench.start(modelId, axes),
+  'bench.stop': () => bench.stop(),
+  'bench.list': () => listRuns(),
+  'bench.best': () => benchBest(summarize(statsHost()).models, PARAMS),
+  'bench.remove': ({ id }) => (removeRun(id), listRuns()),
+  'bench.clear': () => (clearRuns(), listRuns()),
   'system.stats': async () => {
     const vram = await host.vram()
     return {
@@ -661,6 +693,7 @@ const handlers: Handlers = {
   'models.imageConfig.reset': ({ id }) => models.resetImageConfig(id),
   'models.imageConfig.autoMatch': ({ id }) => models.autoMatchImageCompanions(id),
   'models.imageCompanions': () => models.imageCompanions(),
+  'models.loraTriggers.set': ({ id, triggers }) => models.setLoraTriggers(id, triggers),
   'models.defaultImage.get': () => models.getDefaultImageModel(),
   'models.defaultImage.set': ({ id }) => models.setDefaultImageModel(id),
   'image.status': () => imageHost.getState(),
@@ -669,11 +702,54 @@ const handlers: Handlers = {
   'image.generate': (req) => imageHost.generate(req),
   'image.edit': (req) => imageHost.edit(req),
   'image.cancel': () => imageHost.cancel(),
+  'image.expandPrompt': async ({ mode, prompt, negativePrompt, loras, imageModel }) => {
+    const cleanPrompt = prompt.trim()
+    if (mode === 'prompt' && !cleanPrompt) throw new Error('Enter a short prompt idea first before expanding.')
+    const loadedId = host.getState().modelId
+    const remoteChat = models
+      .list()
+      .filter((m) => m.remote && m.remote.category !== 'image' && m.remote.hasKey)
+      .sort((a, b) => Number(Boolean(b.favourite)) - Number(Boolean(a.favourite)) || (b.lastUsedAt ?? 0) - (a.lastUsedAt ?? 0))[0]
+    let target: (() => ReturnType<typeof host.serverTarget>) | ReturnType<typeof models.remoteTarget>
+    if (loadedId && host.getState().status === 'ready') {
+      target = () => host.serverTarget()
+    } else if (remoteChat) {
+      target = models.remoteTarget(remoteChat.id)
+    } else {
+      throw new Error('Load a chat model (or connect a remote chat model) in Models to expand image prompts.')
+    }
+    const system =
+      mode === 'prompt'
+        ? [
+            'You expand short image-generation ideas into vivid, clear, high-signal image prompts.',
+            'Output ONLY the final prompt text — no quotes, no preamble, no markdown, no explanation.',
+            'Preserve every @kind:id link token and any LoRA trigger keywords verbatim.',
+            'Describe subject, composition, lighting, atmosphere, materials, and style concisely in 1–3 sentences or comma-separated descriptors.'
+          ].join(' ')
+        : [
+            'You write concise, effective negative prompts for image generation.',
+            'Output ONLY a comma-separated negative prompt — no quotes, no preamble, no labels, no explanation.',
+            'Focus on artifacts, anatomy defects, unwanted text/watermarks, and style mismatches relevant to the positive prompt.'
+          ].join(' ')
+    const lines = [
+      cleanPrompt ? `Positive prompt: ${cleanPrompt}` : 'Positive prompt: (general high-quality image)',
+      negativePrompt?.trim() ? `Current negative prompt: ${negativePrompt.trim()}` : '',
+      loras?.length ? `Active LoRA trigger keywords to keep: ${loras.join(', ')}` : '',
+      imageModel ? `Target image model: ${imageModel}` : '',
+      mode === 'prompt' ? 'Expand the positive prompt.' : 'Write or refine the negative prompt.'
+    ].filter(Boolean)
+    const chat = new ApiChat(target, system)
+    const raw = await chat.prompt(lines.join('\n'), { maxTokens: 320, temperature: 0.7, maxRounds: 1 })
+    return raw
+      .replace(/^```[\w-]*\s*|\s*```$/g, '')
+      .replace(/^["']|["']$/g, '')
+      .trim()
+  },
   'image.history.list': () => imageHistory.list(),
   'image.history.remove': ({ id, deleteAsset }) => {
     const target = deleteAsset ? imageHistory.list().find((e) => e.id === id) : undefined
     const next = imageHistory.remove(id)
-    if (deleteAsset && target?.assetId) data.assets.delete(target.assetId)
+    if (deleteAsset && target?.assetId && data.assets.metaFor(target.assetId)) data.assets.delete(target.assetId)
     return next
   },
   'image.history.clear': () => imageHistory.clear(),
@@ -1045,8 +1121,7 @@ const handlers: Handlers = {
       const models = sessions.turnModels(prev.id)
       for (const msg of carry) {
         sessions.appendMessage(updated.id, msg)
-        const items = models.get(msg.id)
-        if (items) sessions.saveTurnModel(updated.id, msg.id, items)
+        for (const [key, items] of models) if (sliceOwner(key) === msg.id) sessions.saveTurnModel(updated.id, key, items)
       }
     }
 
@@ -1137,23 +1212,7 @@ const handlers: Handlers = {
     await host.unload()
     return host.load(models.get(id), models.getConfig(id))
   },
-  'stats.summary': () => {
-    const id = host.loadedId
-    let modelName: string | null = null
-    let totalLayers: number | null = null
-    if (id) {
-      const m = models.list().find((x) => x.id === id)
-      modelName = m?.name ?? null
-      totalLayers = m?.info?.layers ?? null
-    }
-    return summarize({
-      modelId: id,
-      modelName,
-      contextSize: id ? host.contextSize : null,
-      gpuLayers: id ? host.gpuLayers : null,
-      totalLayers
-    })
-  },
+  'stats.summary': () => summarize(statsHost()),
   'backdrop.get': ({ sessionId }) => backdrops.get(sessionId),
   'themes.list': () => themes.list(),
   'themes.save': (input) => themes.save(input),
@@ -1215,10 +1274,12 @@ const handlers: Handlers = {
   'sessions.warmCache': ({ id, save }) => runner.warmCache(id, save === true),
   'sessions.restoreCache': ({ id }) => runner.restoreCache(id),
   'sessions.cacheStatus': ({ id }) => runner.cacheStatus(id),
+  'sessions.hydration': ({ id }) => runner.hydrationView(id),
   'cache.overview': () => runner.cacheOverview(),
   'cache.delete': ({ sessionId }) => runner.deleteCache(sessionId),
   'cache.clear': () => runner.clearAllCaches(),
   'cache.clearLive': () => runner.clearLiveCache(),
+  'cache.cancelSave': ({ sessionId }) => runner.cancelSave(sessionId),
   'sessions.context': ({ id }) => ({ usage: runner.usageFor(id), instructionsChanged: runner.instructionsChanged(id) }),
   'agents.contextUsage': ({ agentId }) => runner.draftUsage(agentId),
   'sessions.prompt': ({ id, agentId }) => runner.promptView(id, agentId),
@@ -1241,6 +1302,8 @@ const handlers: Handlers = {
   'sessions.editReply': ({ id, messageId, edits }) => runner.editReply(id, messageId, edits),
   'sessions.rewindPreview': ({ id, messageId }) => runner.rewindPreview(id, messageId),
   'sessions.rewind': ({ id, messageId }) => runner.rewind(id, messageId),
+  'sessions.regenerate': ({ id, messageId }) => runner.regenerate(id, messageId),
+  'sessions.pickVersion': ({ id, messageId, version }) => runner.pickVersion(id, messageId, version),
   'sessions.fork': ({ id, messageId }) => runner.fork(id, messageId),
   'permissions.get': () => permissions.get(),
   'permissions.set': (rules) => permissions.set(rules),
@@ -1453,7 +1516,7 @@ const handlers: Handlers = {
   'tts.piperVoices': ({ folder }) => piperVoices(folder),
   'tts.piper': ({ exe, folder, voice, text, rate }) => piperSpeak(exe, folder, voice, text, rate),
   'data.pages.fields': ({ id, changes }) => data.pages.editFields(id, changes),
-  'data.pages.delete': ({ id }) => data.pages.delete(id),
+  'data.pages.delete': ({ id }) => (data.pages.metaFor(id)?.type === 'folder' ? data.deleteFolder(id) : data.pages.delete(id)),
   'data.pages.move': ({ id, parent }) => data.pages.move(id, parent),
   'data.pages.search': ({ query }) => data.pages.search(query),
   'data.pages.backlinks': ({ id }) => data.pages.backlinks(id),

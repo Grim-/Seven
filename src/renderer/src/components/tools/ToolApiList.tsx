@@ -7,6 +7,7 @@ import { errorText } from '../../lib/format'
 import { engine } from '../../lib/ipc'
 import { toast } from '../../store/toasts'
 import { useTools } from '../../store/tools'
+import { groupToolsByCategory, hasToolCategories } from './toolCategories'
 
 const PERMISSION_LABEL: Record<ToolPermission, string> = {
   none: 'never asks',
@@ -378,6 +379,26 @@ export function ToolApiList({ module }: { module: ModuleInfo }) {
         <span className="text-[12.5px] text-dim">
           {module.state === 'on' ? 'This module exposes no tool calls.' : 'Tool call signatures load once the module is switched on.'}
         </span>
+      ) : hasToolCategories(module.tools) ? (
+        <div className="flex flex-col gap-3">
+          {groupToolsByCategory(module.tools).map((g) => (
+            <div key={g.category ?? '__other__'} className="flex flex-col gap-2">
+              <div className="flex items-center gap-2 border-b border-line/35 pb-1">
+                <span className="font-label text-[10px] font-semibold caps-14 text-dim">{g.category ?? 'Other'}</span>
+                <span className="border border-line/40 px-1 font-ui text-[9.5px] text-faint">{g.tools.length}</span>
+              </div>
+              {g.tools.map((t) => (
+                <ToolCard
+                  key={t.name}
+                  module={module}
+                  tool={t}
+                  open={isExpanded(t.name)}
+                  onToggle={() => setExpanded((prev) => ({ ...prev, [t.name]: !isExpanded(t.name) }))}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
       ) : (
         <div className="flex flex-col gap-2">
           {module.tools.map((t) => (

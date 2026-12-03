@@ -20,6 +20,8 @@ export {
 
 export { ENTRY_WIDGET } from './defs/runtime'
 
+export { HydrationRecord, hydratedHash, hydratedKey, readRefs, type ContextMemory } from './hydrated'
+
 export {
   entryLine,
   folderListing,
@@ -57,6 +59,8 @@ export {
   inlineLinks,
   hydrateForAgent,
   hydrateAllForAgent,
+  hydrateReferences,
+  type HydrateHold,
   linkedBlock,
   rollEntry,
   drawEntry,

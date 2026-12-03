@@ -1,8 +1,9 @@
 import { avatarRendererInfo, avatarSizeOf, type Avatar, type AvatarRendererInfo } from '@shared/avatars'
-import { NEUTRAL_MOOD, isMood, isReactionPose, moodDef, nearestMood } from '@shared/moods'
+import { isMood, isReactionPose } from '@shared/moods'
 import type { FrameEntry, SettingValue, SettingValues } from '@shared/settingSpec'
 import { Animated } from '../animated/Animated'
 import { MediaLayer } from './mediaLayer'
+import { avatarPoseKey } from './poseKey'
 import { asFlag, asNumber, asText, posedValue, themedColor } from './posedValues'
 import { TreatmentStack } from './treatments/TreatmentStack'
 import type { AvatarSignals, SignalSource } from './signals'
@@ -121,14 +122,7 @@ export abstract class BaseAvatar extends Animated<SettingValues> {
   protected abstract draw(dt: number, time: number, signals: AvatarSignals): void
 
   protected poseKey(s: AvatarSignals): string | null {
-    if (this.activeReaction && this.activeReaction.key in this.avatar.poses) return this.activeReaction.key
-    if (s.reaction && s.reaction.kind in this.avatar.poses) return s.reaction.kind
-    if (s.mood.strength > 0.5 && s.mood.name !== NEUTRAL_MOOD) {
-      const def = moodDef(s.mood.name)
-      const key = def ? nearestMood(def.energy, def.warmth, [NEUTRAL_MOOD, ...this.moodKeys]) : null
-      if (key && key !== NEUTRAL_MOOD) return key
-    }
-    return s.activity in this.avatar.poses ? s.activity : null
+    return avatarPoseKey(this.avatar, this.moodKeys, s, this.activeReaction?.key ?? null)
   }
 
   protected hasOwn(name: string, key: string | null): boolean {

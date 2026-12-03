@@ -83,7 +83,17 @@ export const useImageHost = create<ImageStoreState>((set) => ({
     set({ history: await engine('image.history.list') })
   },
   removeHistory: async (id, deleteAsset) => {
-    set({ history: await engine('image.history.remove', { id, deleteAsset }) })
+    const prev = useImageHost.getState()
+    const target = prev.history.find((h) => h.id === id)
+    const next = await engine('image.history.remove', { id, deleteAsset })
+    const removedAssetId = target?.assetId ?? null
+    const nextAssetId =
+      removedAssetId && prev.selectedAssetId === removedAssetId
+        ? (next.find((h) => h.assetId !== removedAssetId)?.assetId ?? null)
+        : prev.selectedAssetId
+    const nextLastResult =
+      removedAssetId && prev.lastResult?.asset.id === removedAssetId ? null : prev.lastResult
+    set({ history: next, selectedAssetId: nextAssetId, lastResult: nextLastResult })
   },
   clearHistory: async () => {
     set({ history: await engine('image.history.clear'), lastResult: null, selectedAssetId: null })

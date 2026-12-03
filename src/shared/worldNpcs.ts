@@ -6,6 +6,7 @@ import {
   type DialogueChoice,
   type NpcQuestScript
 } from './game/dialogue'
+import { cleanNpcRoles, type NpcRoles } from './game/npcRoles'
 import type { EntityRecord } from './game/core/GameEntity'
 import { toId } from './ids'
 import type { CreatureDisposition } from './maps'
@@ -127,6 +128,8 @@ export interface WorldNpc {
   lootTableId?: string | null
   dialogueOptions?: DialogueChoice[]
   script?: NpcQuestScript | null
+  roles?: NpcRoles
+  dead?: boolean
   updatedAt: number
 }
 
@@ -148,6 +151,8 @@ export interface SaveNpcState {
   lootTableId?: string | null
   dialogueOptions?: DialogueChoice[]
   script?: NpcQuestScript | null
+  roles?: NpcRoles
+  dead?: boolean
   updatedAt?: number
 }
 
@@ -169,6 +174,8 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
   const lootTableId = typeof d.lootTableId === 'string' && d.lootTableId.trim() ? d.lootTableId.trim() : null
   const dialogueOptions = cleanDialogueChoices(d.dialogueOptions)
   const script = cleanNpcQuestScript(d.script)
+  const roles = cleanNpcRoles(d.roles)
+  const dead = d.dead === true
   const image = typeof d.image === 'string' && d.image.trim() ? d.image.trim() : null
   return {
     id,
@@ -190,6 +197,8 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
     ...(lootTableId ? { lootTableId } : {}),
     ...(dialogueOptions.length ? { dialogueOptions } : {}),
     ...(script ? { script } : {}),
+    ...(roles ? { roles } : {}),
+    ...(dead ? { dead: true } : {}),
     updatedAt: num(d.updatedAt, 0)
   }
 }
@@ -217,6 +226,8 @@ export function cleanSaveNpcState(raw: unknown): SaveNpcState | null {
   if ('lootTableId' in d) out.lootTableId = typeof d.lootTableId === 'string' && d.lootTableId.trim() ? d.lootTableId.trim() : null
   if ('dialogueOptions' in d) out.dialogueOptions = cleanDialogueChoices(d.dialogueOptions)
   if ('script' in d) out.script = cleanNpcQuestScript(d.script)
+  if ('roles' in d) out.roles = cleanNpcRoles(d.roles)
+  if (typeof d.dead === 'boolean') out.dead = d.dead
   if (typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt)) out.updatedAt = d.updatedAt
   return out
 }
@@ -269,6 +280,8 @@ export function mergeNpcState(
     ...(state.lootTableId !== undefined ? { lootTableId: state.lootTableId } : {}),
     ...(state.dialogueOptions !== undefined ? { dialogueOptions: state.dialogueOptions } : {}),
     ...(state.script !== undefined ? { script: state.script } : {}),
+    ...(state.roles !== undefined ? { roles: state.roles } : {}),
+    ...(state.dead !== undefined ? { dead: state.dead } : {}),
     updatedAt: Math.max(base.updatedAt, state.updatedAt ?? 0)
   }
 }

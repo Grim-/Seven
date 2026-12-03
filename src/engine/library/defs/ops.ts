@@ -9,6 +9,8 @@ import { setWidgetKinds } from '../../data/widgetSources'
 import { timeline } from '../../timeline/store'
 import { ToolError } from '../../tools/types'
 import { noteFailure } from '../../util/report'
+import { contextPrefs } from '../../chat/prefs'
+import { alreadyHeld, type ContextMemory, type HydrationRecord } from '../hydrated'
 import { fieldText, resolveIncludes } from '../includes'
 import { ownedKinds, type OwnedKind } from '../kindRegistry'
 import { moduleOnForAgent } from '../../modules/isOn'
@@ -529,7 +531,6 @@ export function previewEntry(entry: string, ctx: KindContext = USER): EntryPrevi
 }
 
 /** Replace each link that stands alone on its line with the text it links to, so prompts can include pages and other entries. */
-const INLINE_DEPTH = 4
 
 export function linkedBlock(link: string, title: string, body: string): string {
   return `[${link} · ${title}]\n${body}\n[end ${link}]`
@@ -549,6 +550,33 @@ export function claimLink(seen: Set<string>, kind: string, ref: string, part: st
   return true
 }
 
+/** True when every line that carries content is a single link, so the text is an index rather than writing of its own. */
+export function isOnlyLinks(text: string): boolean {
+  const alone = new RegExp(`^${referencePattern().source}$`, 'i')
+  let links = 0
+  for (const raw of text.split('\n')) {
+    const plain = raw.trim()
+    if (/^#{1,6}\s/.test(plain)) continue
+    const line = plain
+      .replace(/^[-*+]\s+/, '')
+      .replace(/^\d+[.)]\s+/, '')
+      .replace(/^>\s*/, '')
+      .trim()
+    if (!line || /^([-*=_])\1{2,}$/.test(line)) continue
+    const head = line.split(/\s+[-\u2013\u2014:|]\s+/)[0].trim()
+    if (!alone.test(head)) return false
+    links++
+  }
+  return links > 0
+}
+
+/** A page whose body is only links stands for what it lists, so its links are filled in like top-level ones. */
+function isLinkList(kind: string, ref: string, ctx: KindContext): boolean {
+  const k = kindFor(kind, USER)
+  const id = k?.resolve(ref, USER)
+  return Boolean(k && id && k.linkList?.(id, ctx))
+}
+
 function linksToHydrate(text: string, mentions: boolean): { kind: string; ref: string; part: string | null }[] {
   const alone = new RegExp(`^${referencePattern().source}$`, 'i')
   return text.split('\n').flatMap((line): { kind: string; ref: string; part: string | null }[] => {
@@ -563,8 +591,16 @@ function topEntries(texts: string[], mentions: boolean): Set<string> {
   return new Set(texts.flatMap((t) => linksToHydrate(t, mentions).map((l) => linkEntry(l.kind, l.ref))))
 }
 
-export function inlineLinks(text: string, depth = 0, seen: Set<string> = new Set(), mentions = true, ctx: KindContext = USER, top: Set<string> = new Set()): string {
-  if (depth >= INLINE_DEPTH) return text
+export interface HydrateHold {
+  /** What the model already holds, so an entry is not filled in twice (null fills in every time). */
+  memory?: ContextMemory | null
+  /** Where to record each entry filled in full. */
+  record?: HydrationRecord | null
+}
+
+export function inlineLinks(text: string, depth = 0, seen: Set<string> = new Set(), mentions = true, ctx: KindContext = USER, top: Set<string> = new Set(), lists = 0, hold: HydrateHold = {}): string {
+  const limit = contextPrefs.get().hydrateDepth
+  if (depth >= limit || lists > limit) return text
   const blockFor = (kind: string, rawRef: string, part: string | null): string | null => {
     const ref = rawRef.replace(/^"|"$/g, '')
     if (depth > 0 && top.has(linkEntry(kind, ref))) return null
@@ -574,7 +610,18 @@ export function inlineLinks(text: string, depth = 0, seen: Set<string> = new Set
       if (!found) return null
       const link = `@${kind.toLowerCase()}:${rawRef}${part ? `#${part}` : ''}`
       const body = withoutTitle(found.text, found.title)
-      return linkedBlock(link, found.title, depth === 0 ? inlineLinks(body, depth + 1, seen, mentions, ctx, top) : body)
+      const entry = linkEntry(kind, ref)
+      if (depth === 0) {
+        if (alreadyHeld(hold.memory, entry, part, found.text)) {
+          hold.record?.note(entry, part, found.text, 'link', found.title)
+          return null
+        }
+        hold.record?.note(entry, part, found.text, 'full', found.title)
+      } else {
+        hold.record?.note(entry, part, found.text, 'brief', found.title)
+      }
+      const list = !part && depth === 0 && isLinkList(kind, ref, ctx)
+      return linkedBlock(link, found.title, depth === 0 ? inlineLinks(body, list ? 0 : depth + 1, seen, mentions, ctx, top, list ? lists + 1 : lists, hold) : body)
     } catch (err) {
       noteFailure(err, 'library', 'Could not include a linked entry')
       return null
@@ -596,13 +643,47 @@ export function inlineLinks(text: string, depth = 0, seen: Set<string> = new Set
   return after.length ? `${lines.join('\n')}\n\n${after.join('\n\n')}` : lines.join('\n')
 }
 
-export function hydrateForAgent(text: string, ctx: KindContext = USER, mentions = true, seen: Set<string> = new Set()): string {
-  return hydrateAllForAgent([{ text, depth: 0 }], ctx, mentions, seen)[0]
+export function hydrateForAgent(text: string, ctx: KindContext = USER, mentions = true, seen: Set<string> = new Set(), hold: HydrateHold = {}): string {
+  return hydrateAllForAgent([{ text, depth: 0 }], ctx, mentions, seen, hold)[0]
 }
 
-export function hydrateAllForAgent(texts: { text: string; depth: number }[], ctx: KindContext = USER, mentions = true, seen: Set<string> = new Set()): string[] {
+export function hydrateAllForAgent(texts: { text: string; depth: number }[], ctx: KindContext = USER, mentions = true, seen: Set<string> = new Set(), hold: HydrateHold = {}): string[] {
   const top = topEntries(texts.filter((t) => t.depth === 0).map((t) => t.text), mentions)
-  return texts.map((t) => rollText(resolveIncludes(inlineLinks(t.text, t.depth, seen, mentions, ctx, top), ctx, true), ctx, 0, true).text)
+  return texts.map((t) => rollText(resolveIncludes(inlineLinks(t.text, t.depth, seen, mentions, ctx, top, 0, hold), ctx, true), ctx, 0, true).text)
+}
+
+export function hydrateReferences(prompt: string, ctx: KindContext, limit: number, hold: HydrateHold = {}): { text: string; skipped: string[] } {
+  const seen = new Set<string>()
+  const parts: string[] = []
+  const skipped: string[] = []
+  for (const m of prompt.matchAll(referencePattern())) {
+    const ref = m[3].replace(/^"|"$/g, '')
+    const part = m[5]?.toLowerCase() ?? null
+    if (part === 'random' || m[4]) continue
+    const tag = `@${m[2]}:${ref}${part ? `#${part}` : ''}`
+    if (!claimLink(seen, m[2], ref, part)) continue
+    if (parts.length >= limit) {
+      skipped.push(tag)
+      continue
+    }
+    let found: ReturnType<typeof referenceText> = null
+    let problem = 'Not found.'
+    try {
+      found = referenceText(m[2], ref, part, ctx, 'full')
+    } catch (err) {
+      problem = err instanceof Error ? err.message : String(err)
+    }
+    if (found) {
+      const entry = linkEntry(m[2], ref)
+      if (alreadyHeld(hold.memory, entry, part, found.text)) {
+        hold.record?.note(entry, part, found.text, 'link', found.title)
+        continue
+      }
+      hold.record?.note(entry, part, found.text, 'full', found.title)
+    }
+    parts.push(found ? `### ${tag} (${found.label}: ${found.title})\n${hydrateAllForAgent([{ text: found.text, depth: 1 }], ctx, false, seen, hold)[0]}` : `### ${tag}\n(${problem})`)
+  }
+  return { text: parts.length ? `\n\n[The user referenced these:]\n${parts.join('\n\n')}` : '', skipped }
 }
 
 export function rollText(text: string, ctx: KindContext = USER, depth = 0, cite = false): { text: string; rolled: { token: string; value: string; error?: string }[] } {

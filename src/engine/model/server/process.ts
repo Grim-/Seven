@@ -73,6 +73,9 @@ export class LlamaServer {
     }
   }
 
+  /** Memory one context checkpoint takes, as the server last reported it. */
+  checkpointMiB: number | null = null
+
   private keep(raw: string): void {
     const line = raw.replace(/\x1b\[[0-9;]*m/g, '')
     if (!line.trim()) return
@@ -81,6 +84,9 @@ export class LlamaServer {
     if (offload) this.offload = { gpu: Number(offload[1]), total: Number(offload[2]) }
     const device = line.match(/using device (\S+) \(([^)]+)\)/i)
     if (device && !this.device) this.device = `${device[1]} (${device[2]})`
+    // llama-server reports each context checkpoint it keeps and what it costs.
+    const checkpoint = line.match(/context checkpoint[^(]*\(.*?,\s*([\d.]+)\s*MiB\)/i)
+    if (checkpoint) this.checkpointMiB = Number(checkpoint[1])
     this.tail.push(line)
     if (this.tail.length > this.limits.logLines) this.tail.shift()
   }
@@ -119,11 +125,11 @@ export class LlamaServer {
     const nextToken = Array.isArray(s.next_token) ? (s.next_token[0] as Record<string, unknown> | undefined) : undefined
     const nextDecoded = typeof nextToken?.n_decoded === 'number' ? nextToken.n_decoded : null
     let cacheTokens: number | null = null
-    if (typeof s.n_cache === 'number' && Number.isFinite(s.n_cache)) cacheTokens = s.n_cache
-    else if (typeof s.n_cache_tokens === 'number' && Number.isFinite(s.n_cache_tokens)) cacheTokens = s.n_cache_tokens
-    else if (Array.isArray(s.cache_tokens)) cacheTokens = s.cache_tokens.length
-    else if (nPast !== null) cacheTokens = nPast
-    else if (nextDecoded !== null) cacheTokens = nextDecoded
+    if (typeof s.n_cache === 'number' && Number.isFinite(s.n_cache) && s.n_cache > 0) cacheTokens = s.n_cache
+    else if (typeof s.n_cache_tokens === 'number' && Number.isFinite(s.n_cache_tokens) && s.n_cache_tokens > 0) cacheTokens = s.n_cache_tokens
+    else if (Array.isArray(s.cache_tokens) && s.cache_tokens.length > 0) cacheTokens = s.cache_tokens.length
+    else if (nPast !== null && nPast > 0) cacheTokens = nPast
+    else if (nextDecoded !== null && nextDecoded > 0) cacheTokens = nextDecoded
     return {
       isProcessing: s.is_processing === true,
       nCtx,

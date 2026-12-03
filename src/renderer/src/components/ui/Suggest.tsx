@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState, type KeyboardEvent } from 'react'
+import { useEffect, useMemo, useState, type KeyboardEvent, type RefObject } from 'react'
 import { cn } from '../../lib/cn'
+import { FloatLayer } from './FloatLayer'
 
 export function useSuggest(suggestions: string[], query: string, exclude: string[] = [], limit = 8) {
   const [pick, setPick] = useState(0)
@@ -20,10 +21,30 @@ export function useSuggest(suggestions: string[], query: string, exclude: string
   return { options, pick, current: options[pick] as string | undefined, move }
 }
 
-export function SuggestList({ options, pick, onPick, prefix = '', className }: { options: string[]; pick: number; onPick: (option: string) => void; prefix?: string; className?: string }) {
+/**
+ * The suggestions under a field. It goes through `FloatLayer`, like every other menu in Seven, so a panel
+ * with `overflow-hidden` cannot clip it and the list is placed against the edges of the window.
+ */
+export function SuggestList({
+  options,
+  pick,
+  onPick,
+  prefix = '',
+  anchor,
+  onClose,
+  className
+}: {
+  options: string[]
+  pick: number
+  onPick: (option: string) => void
+  prefix?: string
+  anchor: RefObject<HTMLElement | null>
+  onClose: () => void
+  className?: string
+}) {
   if (!options.length) return null
   return (
-    <div className={cn('absolute left-0 top-full z-30 mt-0.5 border border-line tone-panel-95 py-0.5 shadow-lg', className)}>
+    <FloatLayer anchor={anchor} onClose={onClose} side="bottom" align="start" className={cn('min-w-[9rem] py-0.5', className)}>
       {options.map((o, i) => (
         <button
           key={o}
@@ -37,6 +58,6 @@ export function SuggestList({ options, pick, onPick, prefix = '', className }: {
           {o}
         </button>
       ))}
-    </div>
+    </FloatLayer>
   )
 }

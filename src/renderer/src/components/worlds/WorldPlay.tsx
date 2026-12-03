@@ -426,6 +426,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     aim,
     setAim: aimAbility,
     roundSeconds,
+    tileWidth: map.tile.w,
+    tileFeet,
     placeKey: shown ?? at,
     placeName: (shown ?? at) ? placeName(data.places, (shown ?? at)!) : null,
     placeCard: shown ? <PlayCard world={world} placeKey={shown} data={data} player={player} onClose={() => pickPlace(null)} /> : null,
@@ -535,6 +537,28 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
 
   // MODE SWITCH: Dedicated full-viewport Battle View (completely separate from Explore map)
   if (battle) {
+    const placeRec = battle.placeKey ? data.places[battle.placeKey] : (at ? data.places[at] : null)
+    const placeDescRaw = placeRec?.Now ?? placeRec?.Description ?? placeRec?.description ?? placeRec?.Summary
+    const placeDescription = typeof placeDescRaw === 'string' && placeDescRaw.trim() ? placeDescRaw.trim() : null
+    const cal = time?.calendar ?? null
+    const hour = cal?.hour ?? 12
+    const dayPhase = hour >= 5 && hour < 8 ? 'dawn' : hour >= 8 && hour < 17 ? 'day' : hour >= 17 && hour < 21 ? 'dusk' : 'night'
+    const clockLabel = cal
+      ? `Day ${cal.day} · ${String(cal.hour).padStart(2, '0')}:${String(cal.minute).padStart(2, '0')}`
+      : null
+    const findLayerImg = (layers: typeof map.layers): string | null => {
+      for (const l of layers) {
+        if (!l.visible) continue
+        if (l.kind === 'image' && l.image) return l.image
+        if (l.kind === 'group') {
+          const nested = findLayerImg(l.layers)
+          if (nested) return nested
+        }
+      }
+      return null
+    }
+    const fallbackBackdropImage = findLayerImg(shownMap.layers)
+
     return (
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border border-line/40 tone-panel-40">
         <BattleView
@@ -548,6 +572,10 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           catalog={catalog}
           roundSeconds={roundSeconds}
           player={player}
+          fallbackBackdropImage={fallbackBackdropImage}
+          placeDescription={placeDescription}
+          dayPhase={dayPhase}
+          clockLabel={clockLabel}
           onGoMap={onGo}
         />
       </div>

@@ -137,6 +137,7 @@ export interface ImageCompanionRef {
   id: string
   name: string
   path: string
+  triggers?: string[]
 }
 
 export interface ImageCompanions {
@@ -266,9 +267,13 @@ export interface ModelInfo {
   experts: { count: number; used: number | null } | null
   mtpLayers: number | null
   slidingWindow: number | null
+  /** True when the model keeps a recurrent state, so its cache cannot be cut back freely. */
+  recurrent: boolean | null
   quant: string | null
   split: { part: number; parts: number } | null
   sizeBytes: number | null
+  /** Extracted LoRA trigger keywords cached from safetensors metadata. */
+  triggers?: string[]
 }
 
 export interface HubModel {
@@ -432,7 +437,7 @@ export interface ServerStatus {
 
 export type ParamGroup = 'load' | 'sampling'
 export type ParamSection = 'memory' | 'context' | 'speed' | 'thinking' | 'sampling' | 'repetition' | 'vision' | 'files' | 'advanced'
-export const THINKING_LEVELS = ['off', 'low', 'medium', 'high', 'max'] as const
+export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'] as const
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number]
 export type ParamTarget = 'load' | 'context' | 'prompt'
 export type ParamType = 'int' | 'float' | 'bool' | 'select' | 'text' | 'file' | 'files'
@@ -522,6 +527,136 @@ export interface PackListing {
 export interface ServerBuild {
   version: string
   label: string
+  flags: string[] | null
+}
+
+/**
+ * What stays the same about the machine and the active llama-server install, as against the live readings in
+ * `system.stats`. A value Seven cannot read is null and says so in the view; nothing here is estimated.
+ */
+export interface MachineFacts {
+  cpu: { model: string | null; cores: number; speedMhz: number | null; arch: string; platform: string }
+  ramTotal: number
+  /** Null when nvidia-smi is absent, which means no NVIDIA driver rather than no GPU. */
+  gpus: { name: string; memoryBytes: number | null }[] | null
+  /** The driver's CUDA version as [major, minor]. */
+  cuda: [number, number] | null
+  computeCaps: number[]
+  vulkan: boolean
+  build: ServerBuild | null
+  /** The active build's own `--list-devices` output, verbatim. */
+  devices: string | null
+  /** The path to llama-bench in the active install, or null when that build has none. */
+  benchProgram: string | null
+  readAt: number
+}
+
+/**
+ * What a benchmark compares. Every axis takes several values and goes to llama-bench as a list on its own
+ * flag, so one process produces a row per combination: a single value is a sweep of one and needs no
+ * separate path. `repetitions` is llama-bench's -r and is one number, not an axis.
+ */
+export interface BenchAxes {
+  gpuLayers?: number[]
+  flashAttn?: string[]
+  cacheTypeK?: string[]
+  cacheTypeV?: string[]
+  batch?: number[]
+  ubatch?: number[]
+  threads?: number[]
+  prompt?: number[]
+  gen?: number[]
+  depth?: number[]
+  /** llama-bench's -fitt: fit the model to each device's memory with this margin in MiB. 0 still fits. */
+  fitTarget?: number[]
+  /** llama-bench's -fitc: the smallest context fitting must leave room for. */
+  fitMinCtx?: number[]
+  repetitions?: number
+}
+
+export type BenchPhase = 'running' | 'done' | 'stopped' | 'failed'
+
+/** One test llama-bench ran. `raw` is its own record kept whole, so a field Seven does not read is not lost. */
+export interface BenchResult {
+  raw: Record<string, unknown>
+  test: string | null
+  tokensPerSecond: number | null
+  stddev: number | null
+  gpuLayers: number | null
+  flashAttn: string | null
+  threads: number | null
+  batch: number | null
+  ubatch: number | null
+  cacheTypeK: string | null
+  cacheTypeV: string | null
+  depth: number | null
+}
+
+export interface BenchRun {
+  id: string
+  modelId: string
+  modelName: string
+  modelFile: string
+  axes: BenchAxes
+  args: string[]
+  buildVersion: string | null
+  buildLabel: string | null
+  /** When the machine facts this run was measured under were read, so a later driver change shows up. */
+  machineReadAt: number | null
+  /** The machine this was measured on, as GPUs, driver and memory. A run from another machine is stale. */
+  machineKey: string | null
+  startedAt: number
+  finishedAt: number | null
+  phase: BenchPhase
+  error: string | null
+  results: BenchResult[]
+}
+
+/** One benchmark result picked out as the best of its kind, with the settings that produced it. */
+export interface BenchPick {
+  runId: string
+  at: number
+  test: string | null
+  tokensPerSecond: number | null
+  stddev: number | null
+  /** avg minus the standard deviation: what the run can be relied on for, and what picks the winner. */
+  reliable: number | null
+  repetitions: number | null
+  gpuLayers: number | null
+  flashAttn: string | null
+  cacheTypeK: string | null
+  cacheTypeV: string | null
+  batch: number | null
+  ubatch: number | null
+  threads: number | null
+  depth: number | null
+  /** The model settings these map to, by flag, ready to offer. Empty when none of them can be applied. */
+  settings: { key: string; label: string; value: string | number }[]
+}
+
+/** What the benchmark runs and the real replies each say about one model, side by side. */
+export interface BenchBest {
+  modelId: string
+  modelName: string
+  runs: number
+  stale: number
+  writing: BenchPick | null
+  reading: BenchPick | null
+  chat: { genPerSecond: number | null; promptPerSecond: number | null; turns: number; gpuLayers: number | null; contextSize: number } | null
+  /** Said plainly when the bench and the chats disagree, or when the best settings were never chatted with. */
+  note: string | null
+}
+
+export interface BenchState {
+  available: boolean
+  /** The llama-bench Seven found, and the install folder it looked in. */
+  program: string | null
+  folder: string | null
+  running: BenchRun | null
+  log: string[]
+  /** The loaded model's name when a run cannot start because it holds the machine's memory. */
+  blockedBy: string | null
+  /** Flags the installed llama-bench has, from its own --help. Null when it has not been asked yet. */
   flags: string[] | null
 }
 
@@ -668,6 +803,7 @@ export interface ModuleCustomizationPatch {
 
 export interface ModuleToolInfo {
   name: string
+  category?: string
   description: string
   defaultDescription?: string
   signature: string
@@ -836,16 +972,46 @@ export interface AgentReaction {
   seconds: number
 }
 
+/** When a chat's cache is written to disk. */
+export const CACHE_SAVE_MODES = ['manual', 'leave', 'reply'] as const
+export type CacheSaveMode = (typeof CACHE_SAVE_MODES)[number]
+
 export interface ContextPrefs {
   memoryCap: number
-  saveChatState: boolean
-  autoSaveAfterTurn: boolean
+  linksPerMessage: number
+  hydrateDepth: number
+  saveMode: CacheSaveMode
+  restoreMinTokens: number
   cacheDir: string
   maxSavedCaches: number
   maxCacheSizeMb: number
 }
 
 export type CachePhase = 'building' | 'saving' | 'restoring' | 'warming' | 'idle'
+
+export const CACHE_SAVE_PHASES = ['waiting', 'server-writing', 'storing', 'done', 'failed'] as const
+export type CacheSavePhase = (typeof CACHE_SAVE_PHASES)[number]
+
+/** Why a save was queued: by hand, because the chat was left, after a reply, or because the model is unloading. */
+export type CacheSaveReason = 'manual' | 'leave' | 'reply' | 'unload'
+
+/**
+ * One queued save of a chat's cache to disk. `server-writing` is the part that holds the model's slot, so a
+ * turn can only start once it is over; `storing` runs beside the next reply. Bytes are the plain state's
+ * size, which is known before the copy starts, so the progress is measured rather than estimated.
+ */
+export interface CacheSaveJob {
+  sessionId: string
+  sessionTitle: string
+  modelId: string
+  reason: CacheSaveReason
+  phase: CacheSavePhase
+  queuedAt: number
+  bytesWritten: number
+  bytesExpected: number | null
+  error?: string
+  cancelled?: boolean
+}
 
 export type SavedCacheMatch = 'exact' | 'prefix' | 'stale' | 'model-mismatch' | 'none'
 
@@ -860,6 +1026,10 @@ export interface SavedCacheEntry {
   modelName: string
   encrypted: boolean
   match?: SavedCacheMatch
+  /** Tokens of this saved state the model could keep for the chat as it stands now. */
+  reusableTokens?: number
+  /** True when the saved state runs past the chat as it stands, so the model would have to cut back to the match. */
+  cut?: boolean
 }
 
 export interface FrozenPromptInfo {
@@ -870,7 +1040,6 @@ export interface FrozenPromptInfo {
   totalFrozenTokens: number
   toolCount: number
   drifted: boolean
-  estimatedTokensSaved: number
 }
 
 export interface SessionCacheStats {
@@ -883,7 +1052,14 @@ export interface SessionCacheStats {
   lastReusedTokens: number | null
   lastPromptTokens: number | null
   lastEvaluatedTokens: number | null
+  /** Seconds the reused tokens saved, from the reading speed this chat's own turns measured. */
+  secondsSaved: number | null
+  /** Tokens read per second, averaged over this chat's measured turns. */
+  readTokensPerSecond: number | null
 }
+
+/** What a model can do with its cache, which decides what rewinding or a new version costs. */
+export type CacheModelClass = 'trimmable' | 'sliding-window' | 'recurrent' | 'unknown'
 
 export interface LiveSlotCacheInfo {
   loaded: boolean
@@ -910,6 +1086,11 @@ export interface SessionCacheStatus {
   saved: SavedCacheEntry | null
   frozen: FrozenPromptInfo
   stats: SessionCacheStats
+  saveMode: CacheSaveMode
+  save: CacheSaveJob | null
+  modelClass: CacheModelClass
+  /** Tokens a branch at the newest turn would make the model read again, or null when it costs nothing. */
+  branchCost: number | null
 }
 
 export interface CacheOverview {
@@ -935,6 +1116,8 @@ export interface TurnStats {
   reusedTokens: number
   evaluatedTokens: number
   cacheExact?: boolean
+  /** Where the reused part came from: the slot it was already in, llama-server's own RAM cache, or a restored file. */
+  reuseFrom?: 'live' | 'ram' | 'disk'
   ttftMs: number | null
   inputTokens: number
   outputTokens: number
@@ -1474,6 +1657,28 @@ export interface UiRequestState {
 
 export type ToolStatus = 'running' | 'done' | 'error' | 'cancelled' | 'blocked'
 
+export type HydratedHow = 'full' | 'brief' | 'link'
+
+export interface HydratedRef {
+  entry: string
+  part: string | null
+  hash: string
+  how: HydratedHow
+  title?: string
+}
+
+export interface HydratedRow extends HydratedRef {
+  /** 0 is the opening instructions; 1 is the first of your turns. */
+  turn: number
+  where: 'instructions' | 'message' | 'tool'
+  inContext: boolean
+}
+
+export interface HydrationView {
+  cooldown: number
+  rows: HydratedRow[]
+}
+
 export interface ToolPart {
   type: 'tool'
   id: string
@@ -1490,6 +1695,7 @@ export interface ToolPart {
   trimmed?: number
   edited?: boolean
   images?: string[]
+  hydrated?: HydratedRef[]
 }
 
 export type TextPart = { type: 'text'; text: string }
@@ -1497,6 +1703,21 @@ export type ThoughtPart = { type: 'thought'; text: string }
 export type ChatPart = TextPart | ThoughtPart | ToolPart
 
 export type MessageStatus = 'running' | 'complete' | 'aborted' | 'error'
+
+/**
+ * One writing of a reply. A reply that has been written again keeps every version, and the message's own
+ * fields are the version being shown, so nothing that reads a message needs to know about versions.
+ * `slice` names the model-history slice kept for that version, so flipping back reuses what the model read.
+ */
+export interface MessageVersion {
+  parts: ChatPart[]
+  createdAt: number
+  status: MessageStatus
+  error?: string
+  stats?: TurnStats
+  elements?: ChatElement[]
+  slice?: string
+}
 
 export interface ChatMessage {
   id: string
@@ -1512,6 +1733,9 @@ export interface ChatMessage {
   elements?: ChatElement[]
   edited?: boolean
   modelText?: string
+  hydrated?: HydratedRef[]
+  versions?: MessageVersion[]
+  shown?: number
 }
 
 export interface SessionSnapshot {

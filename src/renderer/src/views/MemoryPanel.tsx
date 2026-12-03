@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { FolderOpen, FolderSearch, Lock, LockOpen, RotateCcw, Trash2 } from 'lucide-react'
 import type { CacheOverview, ContextPrefs } from '@shared/types'
-import { Button, NumberField, PathRow, SettingCard, SettingRow, StatusBadge, Toggle } from '../components/ui'
+import { Button, NumberField, PathRow, Segmented, SettingCard, SettingRow, StatusBadge } from '../components/ui'
 import { EmbeddingSetting } from '../components/mind/EmbeddingSetting'
 import { engine, main, on } from '../lib/ipc'
 import { formatBytes, formatRelative } from '../lib/format'
@@ -37,7 +37,7 @@ export function MemoryPanel({ className }: { className?: string }) {
 
   useEffect(() => {
     refreshOverview()
-    return on('cache.changed', refreshOverview)
+    return on('cache.state', refreshOverview)
   }, [refreshOverview])
 
   const pickCacheFolder = async () => {
@@ -106,23 +106,29 @@ export function MemoryPanel({ className }: { className?: string }) {
         }
       >
         <SettingRow
-          label="Auto-save cache when switching chats or unloading"
-          hint="Saves the active chat's KV cache to disk before switching to another chat or unloading the model, and restores matching caches automatically."
+          label="When to save a chat's cache to disk"
+          hint="Manual: only when you ask. Leaving the chat: before switching chat or unloading the model. After each reply: a fresh copy every reply, more disk writes. A saved cache that still matches is restored when you come back."
         >
-          <Toggle
-            checked={prefs?.saveChatState ?? true}
-            onChange={(v) => update({ saveChatState: v })}
-            label={prefs?.saveChatState ? 'On' : 'Off'}
+          <Segmented
+            value={prefs?.saveMode ?? 'leave'}
+            options={[
+              { value: 'manual', label: 'Manual' },
+              { value: 'leave', label: 'Leaving the chat' },
+              { value: 'reply', label: 'After each reply' }
+            ]}
+            onChange={(v) => update({ saveMode: v })}
           />
         </SettingRow>
         <SettingRow
-          label="Auto-save cache after every reply"
-          hint="Writes an updated disk checkpoint after each finished reply. Safer against restarts, uses more disk writes."
+          label="Least worth restoring (tokens)"
+          hint="Coming back to a chat only reads its saved cache back when at least this many tokens of it still match. Restoring a large file the model then discards is slower than reading the prompt again. 0 restores whenever anything matches."
         >
-          <Toggle
-            checked={prefs?.autoSaveAfterTurn ?? false}
-            onChange={(v) => update({ autoSaveAfterTurn: v })}
-            label={prefs?.autoSaveAfterTurn ? 'On' : 'Off'}
+          <NumberField
+            value={prefs?.restoreMinTokens}
+            min={0}
+            step={128}
+            onChange={(v) => v !== undefined && update({ restoreMinTokens: v })}
+            className="w-28"
           />
         </SettingRow>
         <SettingRow
@@ -235,6 +241,12 @@ export function MemoryPanel({ className }: { className?: string }) {
       >
         <SettingRow label="Pinned memories limit (tokens)" hint="Above this, the oldest pinned memories are left out of the prompt.">
           <NumberField value={prefs?.memoryCap} min={200} max={16000} step={100} onChange={(v) => v !== undefined && update({ memoryCap: v })} className="w-32" />
+        </SettingRow>
+        <SettingRow label="Linked entries per message" hint="Links in a message past this many are left as links.">
+          <NumberField value={prefs?.linksPerMessage} min={0} step={1} onChange={(v) => v !== undefined && update({ linksPerMessage: v })} className="w-32" />
+        </SettingRow>
+        <SettingRow label="Linked page levels" hint="How many levels of pages that are only links are followed.">
+          <NumberField value={prefs?.hydrateDepth} min={0} step={1} onChange={(v) => v !== undefined && update({ hydrateDepth: v })} className="w-32" />
         </SettingRow>
         <EmbeddingSetting />
       </SettingCard>

@@ -29,6 +29,7 @@ import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { cn } from '../../lib/cn'
 import { FactionSelect } from '../factions/FactionSelect'
+import { NpcRolesEditor } from '../play/NpcRolesEditor'
 
 interface Props {
   visitor: PlaceVisitor
@@ -51,6 +52,7 @@ interface Props {
 
 export function WorldCharacterInspector({
   visitor,
+  world,
   places,
   regions = {},
   isPlayer,
@@ -235,6 +237,17 @@ export function WorldCharacterInspector({
           </div>
           <FactionSelect value={visitor.faction ?? null} onChange={onSetFaction} className="h-7 text-[11px]" />
         </div>
+
+        {/* COMPOSABLE MORTAL NPC ROLES */}
+        {!isPlayer && (
+          <NpcRolesEditor
+            world={world}
+            sheet={visitor.sheet}
+            game={visitor.game}
+            catalog={catalog}
+            isCreature={'source' in visitor && (visitor as { source?: string }).source === 'creature'}
+          />
+        )}
 
         {/* CURRENT SPATIAL LOCATION & QUICK TELEPORT */}
         <div className="flex flex-col gap-2 border border-line/40 tone-sidebar-20 p-2.5">

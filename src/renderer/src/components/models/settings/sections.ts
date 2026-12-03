@@ -18,4 +18,4 @@ export const MODEL_SECTIONS: ModelSection[] = [
   { id: 'advanced', label: 'Advanced', group: 'Replies' }
 ]
 
-export const REMOTE_KEYS = new Set(['contextSize', 'temperature', 'topP', 'maxTokens', 'thinking', 'thinkingLow', 'thinkingMedium', 'thinkingHigh'])
+export const REMOTE_KEYS = new Set(['contextSize', 'temperature', 'topP', 'maxTokens', 'thinking', 'thinkingMinimal', 'thinkingLow', 'thinkingMedium', 'thinkingHigh', 'thinkingXhigh'])

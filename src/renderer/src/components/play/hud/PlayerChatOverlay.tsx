@@ -1,7 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { CornerDownLeft, Eye, MessageCircle, ScrollText, Square, Store, Swords, X } from 'lucide-react'
+import {
+  BedDouble,
+  BookOpen,
+  CornerDownLeft,
+  Eye,
+  MapPin,
+  MessageCircle,
+  ScrollText,
+  Skull,
+  Square,
+  Store,
+  Swords,
+  Users,
+  X
+} from 'lucide-react'
 import type { ChatMessage } from '@shared/types'
 import type { DialogueChoice } from '@shared/game/dialogue'
+import { GameEntity, type Catalog } from '@shared/game/core'
+import { allEntityTags } from '@shared/game/components'
+import { effectiveNpcRoles, isNpcAlive, roleBadgesOf } from '@shared/game/npcRoles'
+import { pointsDistanceFeet } from '@shared/game/nav'
 import { showName } from '@shared/ids'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import type { MapToken } from '../../maps/TokenLayer'
@@ -12,7 +30,6 @@ import { sendParleyToChat } from '../parleyBridge'
 import { findGameplaySession } from '../gameplaySession'
 import { usePlayMode } from '../state/playModeStore'
 import { useCurrentSave } from '../useSaves'
-import { useFocusedConversation } from '../../../lib/conversation'
 import { useSessions } from '../../../store/sessions'
 import { useAgents } from '../../../store/agents'
 import { useEscapeLayer } from '../../../lib/escape'
@@ -22,6 +39,9 @@ import { noteFailure } from '../../../store/problems'
 import { Button } from '../../ui/Button'
 import { cn } from '../../../lib/cn'
 
+export const PARTY_CIRCLE_SPEAKER = '__party__'
+const EARSHOT_RADIUS_FT = 35
+
 function messageTextOf(m: ChatMessage): string {
   return m.parts
     .filter((p): p is { type: 'text'; text: string } => p.type === 'text')
@@ -30,16 +50,28 @@ function messageTextOf(m: ChatMessage): string {
     .trim()
 }
 
+function isCreatureLike(tok: MapToken): boolean {
+  if (tok.visitor.source === 'creature') return true
+  if (tok.visitor.sheet.startsWith('spawner:')) return true
+  if (tok.visitor.token.startsWith('creature:')) return true
+  return false
+}
+
 export interface PlayerChatOverlayProps {
   worldId?: string | null
   saveId?: string | null
+  mapId?: string | null
   playerSheet?: string | null
   playerName?: string
   playerImage?: string | null
+  partyIds?: string[]
   targetSheet?: string | null
   targetName?: string | null
   targetImage?: string | null
   tokens?: MapToken[]
+  catalog?: Catalog | null
+  tileWidth?: number
+  tileFeet?: number
   placeKey?: string | null
   placeName?: string | null
   inline?: boolean
@@ -52,13 +84,18 @@ export interface PlayerChatOverlayProps {
 export function PlayerChatOverlay({
   worldId = null,
   saveId = null,
+  mapId = null,
   playerSheet,
   playerName = 'Player',
   playerImage = null,
+  partyIds = [],
   targetSheet,
   targetName,
   targetImage = null,
   tokens = [],
+  catalog = null,
+  tileWidth = 64,
+  tileFeet = 5,
   placeKey = null,
   placeName = null,
   inline = false,
@@ -73,9 +110,8 @@ export function PlayerChatOverlay({
 
   const agents = useAgents((s) => s.list)
   const sessions = useSessions((s) => s.list)
-  const focusedConv = useFocusedConversation()
   const gameplaySession = findGameplaySession(sessions, worldId, saveId)
-  const sessionId = gameplaySession?.id ?? focusedConv?.sessionId ?? null
+  const sessionId = gameplaySession?.id ?? null
   const sessionMessages = useSessions((s) => (sessionId ? s.messages[sessionId] : undefined))
   const sessionRunning = useSessions((s) => (sessionId ? Boolean(s.running[sessionId]) : false))
   const activeSession = sessionId ? (sessions.find((s) => s.id === sessionId) ?? null) : null
@@ -96,6 +132,7 @@ export function PlayerChatOverlay({
   const say = useDialogue((s) => s.say)
   const addPlayerChat = useDialogue((s) => s.addPlayerChat)
   const enterShop = usePlayMode((s) => s.enterShop)
+  const openRestModal = usePlayMode((s) => s.openRestModal)
 
   const currentSave = useCurrentSave(worldId ?? '')
   const [npcData, setNpcData] = useState<WorldNpc | null>(null)
@@ -103,10 +140,13 @@ export function PlayerChatOverlay({
   const isOpen = inline || conversationOpen || Boolean(activeNode)
 
   const resolvedSpeakerSheet = speakerSheet ?? targetSheet ?? null
-  const resolvedSpeakerName = activeNode?.speakerName ?? speakerName ?? targetName ?? null
+  const isPartyCircle = resolvedSpeakerSheet === PARTY_CIRCLE_SPEAKER
+  const resolvedSpeakerName = isPartyCircle
+    ? 'Party Circle'
+    : (activeNode?.speakerName ?? speakerName ?? targetName ?? null)
 
   useEffect(() => {
-    if (!worldId || !resolvedSpeakerSheet) {
+    if (!worldId || !resolvedSpeakerSheet || isPartyCircle) {
       setNpcData(null)
       return
     }
@@ -126,7 +166,7 @@ export function PlayerChatOverlay({
     return () => {
       alive = false
     }
-  }, [worldId, resolvedSpeakerSheet])
+  }, [worldId, resolvedSpeakerSheet, isPartyCircle])
 
   useEffect(() => {
     if (!sessionId) return
@@ -152,25 +192,71 @@ export function PlayerChatOverlay({
     void engine('sessions.abort', { id: sessionId }).catch(failed('Could not stop generation'))
   }
 
-  const speakerToken = resolvedSpeakerSheet
-    ? tokens.find((t) => t.visitor.sheet === resolvedSpeakerSheet || t.visitor.token === resolvedSpeakerSheet)
-    : undefined
+  const playerToken = playerSheet ? tokens.find((t) => t.visitor.sheet === playerSheet) : undefined
+  const canSpeakWithAnimals = useMemo(() => {
+    if (!playerToken?.visitor.game || !catalog) return false
+    const ent = GameEntity.fromRecord(playerToken.visitor.game, catalog)
+    const tags = allEntityTags(ent)
+    return tags.some((t) => {
+      const low = t.toLowerCase()
+      return low === 'speak_with_animals' || low === 'beast_speech' || low === 'animal_speech'
+    })
+  }, [playerToken?.visitor.game, catalog])
+
+  const speakerToken =
+    resolvedSpeakerSheet && !isPartyCircle
+      ? tokens.find((t) => t.visitor.sheet === resolvedSpeakerSheet || t.visitor.token === resolvedSpeakerSheet)
+      : undefined
   const speakerPortrait = speakerToken?.visitor.image ?? (resolvedSpeakerSheet === targetSheet ? targetImage : null)
   const speakerFaction = speakerToken?.visitor.faction ?? npcData?.faction ?? null
-  const isQuestNpc = Boolean(npcData?.script?.isQuestNpc)
+  const speakerIsCreature = speakerToken ? isCreatureLike(speakerToken) : false
+  const speakerAlive = isPartyCircle ? true : isNpcAlive(npcData, speakerToken?.visitor.game, catalog)
+  const speakerRoles = useMemo(
+    () => (isPartyCircle ? null : effectiveNpcRoles(npcData, speakerIsCreature)),
+    [isPartyCircle, npcData, speakerIsCreature]
+  )
+  const roleBadges = useMemo(
+    () => (isPartyCircle ? [] : roleBadgesOf(npcData, speakerAlive, speakerIsCreature)),
+    [isPartyCircle, npcData, speakerAlive, speakerIsCreature]
+  )
 
-  const nearbyParticipants = useMemo(
+  const partySet = useMemo(() => new Set(partyIds), [partyIds])
+
+  // Traveling companions in your party (always reachable beside you)
+  const partyCompanions = useMemo(
     () =>
       tokens.filter(
         (t) =>
           Boolean(t.visitor.sheet) &&
           t.visitor.sheet !== playerSheet &&
-          t.visitor.source !== 'creature'
+          partySet.has(t.visitor.sheet)
       ),
-    [tokens, playerSheet]
+    [tokens, playerSheet, partySet]
   )
 
+  // Spatially grounded earshot list: ONLY characters physically close to the player (excludes non-sentient creatures)
+  const withinEarshot = useMemo(() => {
+    const out: { token: MapToken; feet: number; alive: boolean }[] = []
+    for (const tok of tokens) {
+      if (!tok.visitor.sheet || tok.visitor.sheet === playerSheet) continue
+      if (partySet.has(tok.visitor.sheet)) continue
+      if (isCreatureLike(tok) && !canSpeakWithAnimals) continue
+      const feet = playerToken
+        ? Math.round(pointsDistanceFeet(playerToken.at, tok.at, Math.max(1, tileWidth), Math.max(1, tileFeet)))
+        : 0
+      const isCurrentSpeaker = tok.visitor.sheet === resolvedSpeakerSheet
+      if (playerToken && feet > EARSHOT_RADIUS_FT && !isCurrentSpeaker) continue
+      out.push({
+        token: tok,
+        feet,
+        alive: isNpcAlive(null, tok.visitor.game, catalog)
+      })
+    }
+    return out.sort((a, b) => a.feet - b.feet)
+  }, [tokens, playerSheet, partySet, canSpeakWithAnimals, playerToken, tileWidth, tileFeet, resolvedSpeakerSheet, catalog])
+
   const npcCustomChoices = useMemo(() => {
+    if (!speakerAlive) return []
     const raw = npcData?.dialogueOptions ?? []
     const flags = currentSave?.flags ?? {}
     return raw.filter((c) => {
@@ -178,9 +264,10 @@ export function PlayerChatOverlay({
       if (c.condition?.flagForbidden && flags[c.condition.flagForbidden]) return false
       return true
     })
-  }, [npcData?.dialogueOptions, currentSave?.flags])
+  }, [speakerAlive, npcData?.dialogueOptions, currentSave?.flags])
 
   const visibleChoices: DialogueChoice[] = useMemo(() => {
+    if (!speakerAlive) return []
     const seen = new Set<string>()
     const out: DialogueChoice[] = []
     for (const c of [...(activeNode?.choices ?? []), ...npcCustomChoices, ...dynamicChoices]) {
@@ -189,15 +276,14 @@ export function PlayerChatOverlay({
       out.push(c)
     }
     return out
-  }, [activeNode?.choices, npcCustomChoices, dynamicChoices])
+  }, [speakerAlive, activeNode?.choices, npcCustomChoices, dynamicChoices])
 
-  const playerToken = playerSheet ? tokens.find((t) => t.visitor.sheet === playerSheet) : undefined
   const resolvedPlayerPortrait = playerImage ?? playerToken?.visitor.image ?? null
   const displayPlayerName = showName(playerName)
   const displaySpeakerName = resolvedSpeakerName ? showName(resolvedSpeakerName) : null
 
-  const handleSend = () => {
-    const trimmed = text.trim()
+  const dispatchMessage = (said: string, overrideTarget?: { sheet: string | null; name: string }) => {
+    const trimmed = said.trim()
     if (!trimmed) return
 
     clearDynamicChoices()
@@ -207,22 +293,61 @@ export function PlayerChatOverlay({
       addPlayerChat(displayPlayerName, trimmed, 'pc')
     }
 
+    if (isPartyCircle && !overrideTarget) {
+      const companionNames = partyCompanions.map((c) => showName(c.visitor.name)).join(', ')
+      sendParleyToChat({
+        npcSheet: null,
+        npcName: companionNames ? `Party (${companionNames})` : 'Party',
+        worldId,
+        saveId,
+        playerSheet: playerSheet ?? null,
+        playerName: displayPlayerName,
+        placeKey,
+        said: companionNames
+          ? `[Party Circle with ${companionNames}] ${trimmed}`
+          : trimmed,
+        flags: currentSave?.flags
+      })
+      onSendFreeform?.('party', trimmed)
+      return
+    }
+
+    const targetSheetToUse = overrideTarget ? overrideTarget.sheet : (speakerAlive ? resolvedSpeakerSheet : null)
+    const targetNameToUse = overrideTarget
+      ? overrideTarget.name
+      : speakerAlive
+        ? (displaySpeakerName ?? 'Narrator')
+        : 'Narrator'
+
     sendParleyToChat({
-      npcSheet: resolvedSpeakerSheet,
-      npcName: displaySpeakerName ?? 'Narrator',
+      npcSheet: targetSheetToUse,
+      npcName: targetNameToUse,
       worldId,
       saveId,
       playerSheet: playerSheet ?? null,
       playerName: displayPlayerName,
       placeKey,
-      said: trimmed,
-      script: npcData?.script ?? null,
+      said: !speakerAlive && displaySpeakerName ? `[Looking at fallen ${displaySpeakerName}] ${trimmed}` : trimmed,
+      script: speakerAlive ? (npcData?.script ?? null) : null,
       flags: currentSave?.flags
     })
 
-    onSendFreeform?.(displaySpeakerName ?? 'dm', trimmed)
+    onSendFreeform?.(targetNameToUse, trimmed)
+  }
+
+  const handleSend = () => {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    dispatchMessage(trimmed)
     setText('')
   }
+
+  const merchantRole = speakerRoles?.merchant
+  const canTrade = Boolean(merchantRole?.enabled && (merchantRole.tableId || merchantRole.staticStock?.length || npcData?.lootTableId))
+  const innkeeperRole = speakerRoles?.innkeeper
+  const canHostInn = Boolean(innkeeperRole?.enabled)
+  const questRole = speakerRoles?.questGiver
+  const trainerRole = speakerRoles?.trainer
 
   // IDLE BOTTOM-LEFT LAUNCHER (never overlaps bottom-center Action Bar)
   if (!isOpen) {
@@ -256,104 +381,278 @@ export function PlayerChatOverlay({
         className
       )}
     >
-      {/* LEFT PORTRAIT RAIL (shown in full in-Play Conversation Window) */}
+      {/* LEFT SCENE & SPEAKER RAIL (shown in full in-Play Conversation Window) */}
       {!inline && (
-        <div className="hidden sm:flex w-[224px] shrink-0 flex-col justify-between border-r border-line/60 tone-well-95 p-3.5 select-none">
-          {/* Active Speaker / Scene Anchor */}
-          <div className="flex flex-col items-center gap-2.5">
-            <div className="relative flex h-[196px] w-full items-center justify-center overflow-hidden border-2 border-accent/75 tone-panel-80 shadow-[0_0_24px_color-mix(in_srgb,var(--color-accent)_calc(18%*var(--glow)),transparent)]">
-              {speakerPortrait ? (
-                <SheetPortrait image={speakerPortrait} className="h-full w-full object-cover" />
-              ) : (
-                <div className="flex flex-col items-center gap-1.5 px-2 text-center">
-                  <div className="flex h-14 w-14 items-center justify-center border border-accent/50 tone-well-70 font-body text-[18px] font-bold text-accent">
-                    {(displaySpeakerName ?? placeName ?? 'GM').slice(0, 2).toUpperCase()}
+        <div className="hidden sm:flex w-[256px] shrink-0 flex-col justify-between border-r border-line/60 tone-well-95 p-3.5 select-none overflow-hidden">
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-0.5">
+            {/* Active Speaker / Party Circle Anchor */}
+            <div className="flex flex-col items-center gap-2">
+              <div
+                className={cn(
+                  'relative flex h-[188px] w-full items-center justify-center overflow-hidden border-2 tone-panel-80',
+                  !speakerAlive
+                    ? 'border-alert/60 grayscale'
+                    : isPartyCircle
+                      ? 'border-tint-cyan/70 shadow-[0_0_24px_color-mix(in_srgb,var(--color-tint-cyan)_calc(18%*var(--glow)),transparent)]'
+                      : 'border-accent/75 shadow-[0_0_24px_color-mix(in_srgb,var(--color-accent)_calc(18%*var(--glow)),transparent)]'
+                )}
+              >
+                {isPartyCircle ? (
+                  <div className="flex flex-wrap items-center justify-center gap-2 p-3">
+                    {partyCompanions.length > 0 ? (
+                      partyCompanions.slice(0, 4).map((c) => (
+                        <div key={c.visitor.sheet} className="flex flex-col items-center gap-1">
+                          <SheetPortrait
+                            image={c.visitor.image ?? null}
+                            className="h-14 w-14 border border-tint-cyan/70"
+                          />
+                          <span className="max-w-[70px] truncate text-[9.5px] font-semibold text-ink">
+                            {showName(c.visitor.name)}
+                          </span>
+                        </div>
+                      ))
+                    ) : (
+                      <div className="flex flex-col items-center gap-1.5 text-center text-dim">
+                        <Users className="h-8 w-8 text-tint-cyan/70" />
+                        <span className="text-[10.5px]">Solo for now</span>
+                      </div>
+                    )}
                   </div>
-                  <span className="font-label text-[9px] caps-8 text-dim">
-                    {displaySpeakerName ? 'Speaking' : 'Scene'}
-                  </span>
+                ) : speakerPortrait ? (
+                  <SheetPortrait image={speakerPortrait} className="h-full w-full object-cover" />
+                ) : (
+                  <div className="flex flex-col items-center gap-1.5 px-2 text-center">
+                    <div className="flex h-14 w-14 items-center justify-center border border-accent/50 tone-well-70 font-body text-[18px] font-bold text-accent">
+                      {(displaySpeakerName ?? placeName ?? 'DM').slice(0, 2).toUpperCase()}
+                    </div>
+                    <span className="font-label text-[9px] caps-8 text-dim">
+                      {displaySpeakerName ? 'Speaking' : 'Scene'}
+                    </span>
+                  </div>
+                )}
+
+                {!speakerAlive && (
+                  <div className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1.5 bg-scrim/85 py-1.5 text-[10px] font-extrabold caps-8 text-alert">
+                    <Skull className="h-3.5 w-3.5" />
+                    <span>FALLEN</span>
+                  </div>
+                )}
+              </div>
+
+              <div className="w-full text-center">
+                <div className="truncate text-[13px] font-bold text-ink">
+                  {displaySpeakerName ?? placeName ?? 'World Scene'}
+                </div>
+                <div className="truncate text-[10px] text-faint">
+                  {isPartyCircle
+                    ? `${partyCompanions.length} companion${partyCompanions.length === 1 ? '' : 's'} gathered`
+                    : (speakerFaction ?? (displaySpeakerName ? (speakerAlive ? 'In Conversation' : 'Fallen · Silent') : (activeAgent?.name ?? 'Play DM')))}
+                </div>
+
+                {roleBadges.length > 0 && (
+                  <div className="mt-1.5 flex flex-wrap items-center justify-center gap-1">
+                    {roleBadges.map((b) => (
+                      <span
+                        key={b.kind}
+                        className={cn(
+                          'border px-1.5 py-px font-label text-[8.5px] font-bold caps-5',
+                          b.suspended
+                            ? 'border-line/40 tone-well-60 text-faint line-through'
+                            : 'border-accent/55 bg-accent/12 text-accent'
+                        )}
+                      >
+                        {b.label}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {!speakerAlive && displaySpeakerName && (
+                <div className="w-full border border-alert/45 bg-alert/10 px-2.5 py-1.5 text-center text-[10px] leading-snug text-alert">
+                  {displaySpeakerName} has fallen. Their services are closed until resurrected.
+                </div>
+              )}
+
+              {/* LIVE COMPOSABLE ROLE ACTIONS */}
+              {resolvedSpeakerSheet && !isPartyCircle && (
+                <div className="mt-0.5 flex w-full flex-col gap-1.5 text-[10.5px] font-semibold">
+                  {canTrade && (
+                    <button
+                      type="button"
+                      disabled={!speakerAlive}
+                      onClick={() => {
+                        if (!speakerAlive) return
+                        handleClose()
+                        enterShop({
+                          shopKey: `npc:${npcData?.id ?? resolvedSpeakerSheet}`,
+                          merchantSheet: resolvedSpeakerSheet,
+                          title: merchantRole?.shopTitle || `${displaySpeakerName ?? npcData?.title ?? 'Merchant'}'s Wares`,
+                          tableId: merchantRole?.tableId || npcData?.lootTableId || '',
+                          staticStock: merchantRole?.staticStock,
+                          buyRate: merchantRole?.buyRate ?? 1,
+                          sellRate: merchantRole?.sellRate ?? 0.5,
+                          intro: merchantRole?.intro,
+                          returnTo: 'conversation'
+                        })
+                      }}
+                      className={cn(
+                        'flex items-center justify-center gap-1.5 border py-1.5 transition-colors',
+                        speakerAlive
+                          ? 'border-accent/70 bg-accent/15 text-accent hover:bg-accent hover:text-on-accent cursor-pointer'
+                          : 'border-line/35 tone-well-50 text-faint opacity-55 cursor-not-allowed'
+                      )}
+                    >
+                      <Store className="h-3.5 w-3.5" />
+                      <span>{speakerAlive ? 'Browse Wares' : 'Shop Closed (Fallen)'}</span>
+                    </button>
+                  )}
+
+                  {canHostInn && (
+                    <button
+                      type="button"
+                      disabled={!speakerAlive}
+                      onClick={() => {
+                        if (!speakerAlive) return
+                        handleClose()
+                        openRestModal({
+                          label: innkeeperRole?.innName || `${displaySpeakerName ?? 'Inn'} · Lodging`,
+                          allowShort: true,
+                          allowLong: true,
+                          costGold: innkeeperRole?.costGold ?? 5,
+                          setsRespawn: innkeeperRole?.setsRespawn ?? true,
+                          wellRestedBuff: innkeeperRole?.wellRestedBuff ?? '',
+                          safe: true,
+                          map: mapId ?? undefined,
+                          placeKey
+                        })
+                      }}
+                      className={cn(
+                        'flex items-center justify-center gap-1.5 border py-1.5 transition-colors',
+                        speakerAlive
+                          ? 'border-tint-cyan/60 bg-tint-cyan/12 text-tint-cyan hover:bg-tint-cyan hover:text-on-accent cursor-pointer'
+                          : 'border-line/35 tone-well-50 text-faint opacity-55 cursor-not-allowed'
+                      )}
+                    >
+                      <BedDouble className="h-3.5 w-3.5" />
+                      <span>
+                        {speakerAlive
+                          ? `Take a Room${innkeeperRole?.costGold ? ` (${innkeeperRole.costGold} GP)` : ''}`
+                          : 'Inn Closed (Fallen)'}
+                      </span>
+                    </button>
+                  )}
+
+                  {questRole?.enabled && speakerAlive && (
+                    <button
+                      type="button"
+                      onClick={() => dispatchMessage('Do you have any work, contracts, or pressing matters I could help with?')}
+                      className="flex items-center justify-center gap-1.5 border border-line/60 tone-panel-70 py-1.5 text-ink hover:border-accent hover:text-accent transition-colors cursor-pointer"
+                    >
+                      <ScrollText className="h-3.5 w-3.5 text-accent" />
+                      <span>Ask About Work</span>
+                    </button>
+                  )}
+
+                  {trainerRole?.enabled && speakerAlive && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        dispatchMessage(
+                          `Could you train me${trainerRole.specialty ? ` in ${trainerRole.specialty}` : ''}? What would it take?`
+                        )
+                      }
+                      className="flex items-center justify-center gap-1.5 border border-tint-purple/55 bg-tint-purple/10 py-1.5 text-tint-purple hover:bg-tint-purple/20 transition-colors cursor-pointer"
+                    >
+                      <BookOpen className="h-3.5 w-3.5" />
+                      <span>Train{trainerRole.specialty ? ` · ${trainerRole.specialty}` : ''}</span>
+                    </button>
+                  )}
+
+                  <div className="grid grid-cols-2 gap-1 pt-0.5">
+                    {onInspect && (
+                      <button
+                        type="button"
+                        onClick={() => onInspect(resolvedSpeakerSheet)}
+                        className="flex items-center justify-center gap-1 border border-line/60 tone-panel-60 py-1 text-dim hover:border-accent hover:text-ink transition-colors cursor-pointer"
+                      >
+                        <Eye className="h-3 w-3" />
+                        <span>Inspect</span>
+                      </button>
+                    )}
+                    {onEngage && speakerAlive && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          handleClose()
+                          onEngage()
+                        }}
+                        className={cn(
+                          'flex items-center justify-center gap-1 border border-alert/60 bg-alert/12 py-1 text-alert hover:bg-alert hover:text-on-accent transition-colors cursor-pointer',
+                          !onInspect && 'col-span-2'
+                        )}
+                      >
+                        <Swords className="h-3 w-3" />
+                        <span>Engage</span>
+                      </button>
+                    )}
+                  </div>
                 </div>
               )}
             </div>
 
-            <div className="w-full text-center">
-              <div className="flex items-center justify-center gap-1.5">
-                <span className="truncate text-[12px] font-bold text-ink">
-                  {displaySpeakerName ?? placeName ?? 'World Scene'}
-                </span>
-                {isQuestNpc && (
-                  <span
-                    title="Quest NPC with active DM plot script"
-                    className="inline-flex shrink-0 items-center gap-0.5 border border-accent/60 bg-accent/15 px-1 py-px font-label text-[8px] font-bold caps text-accent"
-                  >
-                    <ScrollText className="h-2.5 w-2.5" />
-                    <span>Quest</span>
-                  </span>
-                )}
-              </div>
-              <div className="truncate text-[9.5px] text-faint">
-                {speakerFaction ?? (displaySpeakerName ? 'In Conversation' : (activeAgent?.name ?? 'Narrator'))}
-              </div>
-            </div>
-
-            {resolvedSpeakerSheet && (
-              <div className="mt-1 grid w-full grid-cols-2 gap-1 text-[10px] font-semibold">
-                {onInspect && (
+            {/* TRAVELING PARTY (COMPANIONS WITH YOU) */}
+            {partyCompanions.length > 0 && (
+              <div className="flex flex-col gap-1 border-t border-line/40 pt-2">
+                <div className="flex items-center justify-between">
+                  <span className="font-label text-[8.5px] font-bold caps-8 text-tint-cyan">YOUR PARTY</span>
                   <button
                     type="button"
-                    onClick={() => onInspect(resolvedSpeakerSheet)}
-                    className="flex items-center justify-center gap-1 border border-line/60 tone-panel-60 py-1 text-dim hover:border-accent hover:text-ink transition-colors cursor-pointer"
-                  >
-                    <Eye className="h-3 w-3" />
-                    <span>Inspect</span>
-                  </button>
-                )}
-                {npcData?.lootTableId && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose()
-                      enterShop({
-                        shopKey: `npc:${npcData.id}`,
-                        merchantSheet: resolvedSpeakerSheet,
-                        title: `${displaySpeakerName ?? npcData.title}'s Wares`,
-                        tableId: npcData.lootTableId!,
-                        buyRate: 1,
-                        sellRate: 0.5,
-                        returnTo: 'conversation'
-                      })
-                    }}
-                    className="flex items-center justify-center gap-1 border border-accent/60 bg-accent/15 py-1 text-accent hover:bg-accent hover:text-on-accent transition-colors cursor-pointer"
-                  >
-                    <Store className="h-3 w-3" />
-                    <span>Trade</span>
-                  </button>
-                )}
-                {onEngage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      handleClose()
-                      onEngage()
-                    }}
+                    onClick={() => setSpeaker(PARTY_CIRCLE_SPEAKER, 'Party Circle')}
                     className={cn(
-                      'flex items-center justify-center gap-1 border border-alert/60 bg-alert/15 py-1 text-alert hover:bg-alert hover:text-ink transition-colors cursor-pointer',
-                      npcData?.lootTableId && onInspect && 'col-span-2'
+                      'text-[9px] font-bold transition-colors cursor-pointer',
+                      isPartyCircle ? 'text-tint-cyan' : 'text-dim hover:text-tint-cyan'
                     )}
                   >
-                    <Swords className="h-3 w-3" />
-                    <span>Engage</span>
+                    All Together
                   </button>
-                )}
+                </div>
+                <div className="flex flex-col gap-1">
+                  {partyCompanions.map((tok) => {
+                    const active = tok.visitor.sheet === resolvedSpeakerSheet
+                    return (
+                      <button
+                        key={tok.visitor.sheet}
+                        type="button"
+                        onClick={() => setSpeaker(tok.visitor.sheet, tok.visitor.name)}
+                        className={cn(
+                          'flex items-center gap-1.5 border px-1.5 py-1 text-left text-[10.5px] transition-colors cursor-pointer',
+                          active
+                            ? 'border-tint-cyan/75 bg-tint-cyan/15 font-semibold text-ink'
+                            : 'border-line/35 tone-panel-60 text-dim hover:border-line hover:text-ink'
+                        )}
+                      >
+                        <SheetPortrait image={tok.visitor.image ?? null} className="h-4 w-4 shrink-0 border border-line/40" />
+                        <span className="min-w-0 flex-1 truncate">{showName(tok.visitor.name)}</span>
+                        <span className="font-data text-[8.5px] text-tint-cyan/80">PARTY</span>
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             )}
 
-            {/* Multi-NPC Scene Participant Switcher */}
-            {nearbyParticipants.length > 1 && (
-              <div className="mt-2 flex w-full flex-col gap-1 border-t border-line/40 pt-2">
-                <span className="font-label text-[8.5px] font-bold caps-8 text-faint">NEARBY</span>
-                <div className="flex max-h-32 flex-col gap-1 overflow-y-auto">
-                  {nearbyParticipants.map((tok) => {
+            {/* PROXIMITY-FILTERED EARSHOT LIST */}
+            <div className="flex flex-col gap-1 border-t border-line/40 pt-2">
+              <div className="flex items-center justify-between">
+                <span className="font-label text-[8.5px] font-bold caps-8 text-faint">
+                  WITHIN EARSHOT ({withinEarshot.length})
+                </span>
+                <span className="font-data text-[8.5px] text-faint/80">≤{EARSHOT_RADIUS_FT}ft</span>
+              </div>
+              {withinEarshot.length > 0 ? (
+                <div className="flex max-h-36 flex-col gap-1 overflow-y-auto">
+                  {withinEarshot.map(({ token: tok, feet, alive }) => {
                     const active = tok.visitor.sheet === resolvedSpeakerSheet
                     return (
                       <button
@@ -364,21 +663,34 @@ export function PlayerChatOverlay({
                           'flex items-center gap-1.5 border px-1.5 py-1 text-left text-[10.5px] transition-colors cursor-pointer',
                           active
                             ? 'border-accent/70 bg-accent/15 font-semibold text-ink'
-                            : 'border-line/35 tone-panel-60 text-dim hover:border-line hover:text-ink'
+                            : 'border-line/35 tone-panel-60 text-dim hover:border-line hover:text-ink',
+                          !alive && 'opacity-65'
                         )}
                       >
-                        <SheetPortrait image={tok.visitor.image ?? null} className="h-4 w-4 shrink-0 border border-line/40" />
-                        <span className="truncate">{showName(tok.visitor.name)}</span>
+                        <SheetPortrait
+                          image={tok.visitor.image ?? null}
+                          className={cn('h-4 w-4 shrink-0 border border-line/40', !alive && 'grayscale')}
+                        />
+                        <span className={cn('min-w-0 flex-1 truncate', !alive && 'line-through')}>
+                          {showName(tok.visitor.name)}
+                        </span>
+                        <span className="font-data text-[8.5px] text-faint">
+                          {alive ? `${feet}ft` : 'KO'}
+                        </span>
                       </button>
                     )
                   })}
                 </div>
-              </div>
-            )}
+              ) : (
+                <p className="text-[10px] leading-snug text-faint">
+                  No one else is within earshot. Move closer to speak with others, or use a Sending Stone.
+                </p>
+              )}
+            </div>
           </div>
 
           {/* Player Portrait Anchor */}
-          <div className="flex items-center gap-2 border-t border-line/40 pt-2.5">
+          <div className="mt-2 flex shrink-0 items-center gap-2 border-t border-line/40 pt-2.5">
             <div className="h-9 w-9 shrink-0 overflow-hidden border border-line-strong tone-panel-70">
               {resolvedPlayerPortrait ? (
                 <SheetPortrait image={resolvedPlayerPortrait} className="h-full w-full object-cover" />
@@ -396,18 +708,24 @@ export function PlayerChatOverlay({
         </div>
       )}
 
-      {/* RIGHT MAIN CONVERSATION COLUMN (Full-height scrollable LLM prose + choices + RP composer) */}
+      {/* RIGHT MAIN CONVERSATION COLUMN */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Header */}
+        {/* Scene Header */}
         <div className="flex shrink-0 items-center justify-between border-b border-line/50 tone-surface-80 px-4 py-2 select-none">
           <div className="flex min-w-0 items-center gap-2">
             <span className="truncate font-label text-[10.5px] font-bold caps-8 text-accent">
               {displaySpeakerName
-                ? `Conversation · ${displaySpeakerName}`
+                ? `${displaySpeakerName}`
                 : placeName
-                  ? `Conversation · ${placeName}`
-                  : 'Conversation'}
+                  ? `${placeName}`
+                  : 'World Scene'}
             </span>
+            {placeName && displaySpeakerName && (
+              <span className="hidden items-center gap-1 text-[10px] text-faint md:inline-flex">
+                <MapPin className="h-3 w-3 text-accent/70" />
+                <span>{placeName}</span>
+              </span>
+            )}
             {sessionRunning && (
               <span className="text-[9.5px] font-semibold text-tint-cyan animate-pulse">Writing…</span>
             )}
@@ -426,7 +744,7 @@ export function PlayerChatOverlay({
           )}
         </div>
 
-        {/* SCROLLABLE PROSE & DIALOGUE CHRONICLE */}
+        {/* SCROLLABLE PROSE & DIALOGUE */}
         <div
           ref={scrollRef}
           className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-6 py-4 font-body text-[13.5px] leading-[1.68] text-ink select-text"
@@ -447,7 +765,7 @@ export function PlayerChatOverlay({
                 >
                   <div className="flex items-center justify-between gap-2 font-ui text-[10px] font-bold caps-8">
                     <span className={isAssistant ? 'text-accent' : 'text-tint-cyan'}>
-                      {isAssistant ? (displaySpeakerName ?? activeAgent?.name ?? 'Narrator') : displayPlayerName}
+                      {isAssistant ? (displaySpeakerName ?? activeAgent?.name ?? 'Play DM') : displayPlayerName}
                     </span>
                     <span className="font-normal text-faint">
                       {new Date(m.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -494,17 +812,27 @@ export function PlayerChatOverlay({
               </div>
               <p className="text-ink">&ldquo;{activeNode.prompt}&rdquo;</p>
             </div>
+          ) : speakerRoles?.talkable?.greeting && speakerAlive ? (
+            <div className="flex flex-col gap-1 border-l-2 border-accent/70 pl-4">
+              <div className="font-ui text-[10px] font-bold caps-8 text-accent">
+                {displaySpeakerName ?? 'Speaker'}
+              </div>
+              <p className="text-ink">&ldquo;{speakerRoles.talkable.greeting}&rdquo;</p>
+            </div>
           ) : (
             <div className="text-[12.5px] text-faint">
               {sessionRunning
                 ? 'Setting the scene…'
-                : displaySpeakerName
-                  ? `Begin speaking with ${displaySpeakerName} below.`
-                  : 'Speak or describe what you do below to continue the scene.'}
+                : !speakerAlive && displaySpeakerName
+                  ? `${displaySpeakerName} lies silent. Describe what you do (such as searching them or attempting a resurrection ritual).`
+                  : isPartyCircle
+                    ? 'Gather your companions and share your plan for tomorrow.'
+                    : displaySpeakerName
+                      ? `Begin speaking with ${displaySpeakerName} below.`
+                      : 'Speak or describe what you do below to continue the scene.'}
             </div>
           )}
 
-          {/* Show current dialogue tree prompt if a tree is active with non-empty prompt and session messages are also shown */}
           {hasSessionMessages && activeNode && activeNode.prompt.trim() && (
             <div className="flex flex-col gap-1 border-l-2 border-accent/70 bg-accent/[0.04] py-2 pl-4 pr-3">
               <div className="font-ui text-[10px] font-bold caps-8 text-accent">
@@ -515,7 +843,7 @@ export function PlayerChatOverlay({
           )}
         </div>
 
-        {/* OPTIONAL COLLAPSIBLE QUICK RESPONSES / DM OFFERED CHOICES (COMPLETELY HIDDEN WHEN EMPTY) */}
+        {/* OPTIONAL COLLAPSIBLE CHOICES (HIDDEN WHEN EMPTY) */}
         {visibleChoices.length > 0 && (
           <div className="shrink-0 border-t border-line/40 tone-surface-70 px-4 py-2">
             <div className="mb-1.5 flex items-center justify-between font-ui text-[9.5px] text-faint select-none">
@@ -566,9 +894,13 @@ export function PlayerChatOverlay({
               }
             }}
             placeholder={
-              displaySpeakerName
-                ? `Speak to ${displaySpeakerName} or describe your action… (Enter to send, Shift+Enter for newline)`
-                : 'Speak or describe what you do… (Enter to send, Shift+Enter for newline)'
+              !speakerAlive && displaySpeakerName
+                ? `Describe what you do near fallen ${displaySpeakerName}…`
+                : isPartyCircle
+                  ? 'Speak to your gathered party… (Enter to send, Shift+Enter for newline)'
+                  : displaySpeakerName
+                    ? `Speak to ${displaySpeakerName} or describe your action… (Enter to send, Shift+Enter for newline)`
+                    : 'Speak or describe what you do… (Enter to send, Shift+Enter for newline)'
             }
             className="min-h-[44px] max-h-[112px] flex-1 resize-none border border-line/70 tone-panel-70 px-3 py-1.5 font-body text-[13px] leading-snug text-ink placeholder:text-faint focus:border-accent outline-none"
           />

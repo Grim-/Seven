@@ -1,12 +1,13 @@
 import type { PanelAccess } from '../panel/store'
 import type { JsonObjectSchema } from './schema'
-import type { AvatarState, ConfirmProps, FormProps, GatherProps, QuestionProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
+import type { AvatarState, ConfirmProps, FormProps, GatherProps, HydratedRef, QuestionProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
 import type { PermissionContext } from '../permissions/gate'
 import type { PickDecisionProps } from '@shared/pickDecision'
 import type { RolledDecisionProps } from '@shared/rolledDecision'
 import type { OpposedProps } from '@shared/opposedCheck'
 import type { ChatElement } from '@shared/chatElements'
 import type { ViewEvent } from '@shared/effects'
+import { t } from '@shared/lang'
 
 export interface UiAccess {
   ask(kind: 'question', props: QuestionProps): Promise<unknown>
@@ -39,6 +40,8 @@ export interface ToolContext {
   addElement?: (element: ChatElement) => void
   viewEvents?: (events: ViewEvent[], title: string, world: string | null) => void
   panel: PanelAccess
+  /** Report the entries a tool filled in, so the chat knows what the model now holds. */
+  noteHydrated?: (refs: HydratedRef[]) => void
 }
 
 export interface ToolScope {
@@ -56,7 +59,9 @@ export interface ToolOutput {
 export interface ToolDef {
   name: string
   group: string
-  description: string
+  category?: string
+  intent?: string
+  description?: string
   params: JsonObjectSchema
   needsWorkspace: boolean
   needsCharacter?: boolean
@@ -72,6 +77,10 @@ export interface ToolDef {
   execute(params: Record<string, unknown>, ctx: ToolContext): Promise<string | ToolOutput>
 }
 
+export function toolIntent(tool: Pick<ToolDef, 'intent' | 'description'>): string {
+  return tool.intent ?? tool.description ?? ''
+}
+
 export class ToolError extends Error {}
 
 export class ToolBlocked extends ToolError {
@@ -85,7 +94,11 @@ export class ToolBlocked extends ToolError {
 
 export function str(params: Record<string, unknown>, key: string): string {
   const value = params[key]
-  if (typeof value !== 'string' || !value.trim()) throw new ToolError(`${key} is missing or empty. Set ${key} to some text.`)
+  if (typeof value !== 'string' || !value.trim()) {
+    throw new ToolError(
+      `${t('tool.grammar.error', { value: t('tool.error.missing_param', { param: key }) })}\n${t('tool.grammar.fix', { value: t('tool.error.missing_param_fix', { param: key }) })}`
+    )
+  }
   return value
 }
 

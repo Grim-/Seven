@@ -1,9 +1,9 @@
-import { avatarRendererInfo, avatarTreatmentInfo, type Avatar, type TreatmentEntry } from '@shared/avatars'
-import type { SettingValues } from '@shared/settingSpec'
+import { avatarRendererInfo, avatarRenderers, avatarTreatmentInfo, type Avatar, type TreatmentEntry } from '@shared/avatars'
+import { settingFiles, type SettingValues } from '@shared/settingSpec'
 import { MOODS, ACTIVITIES } from '@shared/moods'
 import type { Kind } from '../library/kinds'
 import { registerKind } from '../library/kindRegistry'
-import { storePacking } from '../library/packing'
+import { storePacking, type BundleFile, type BundleRead } from '../library/packing'
 import { avatars } from './store'
 
 const POSE_LABELS = new Map<string, string>([...MOODS.map((m) => [m.name, m.label] as const), ...ACTIVITIES.map((a) => [a.name, a.label] as const)])
@@ -40,6 +40,24 @@ function avatarText(a: Avatar): string {
     .join('\n')
 }
 
+function readAvatarBundle(manifest: Record<string, unknown>, file: BundleFile): BundleRead {
+  const info = avatarRendererInfo(typeof manifest.renderer === 'string' ? manifest.renderer : null)
+  if (!info) throw new Error(`This avatar bundle needs "renderer" set to one of: ${avatarRenderers().map((r) => r.id).join(', ')}`)
+  const missing = new Set<string>()
+  const swap = (ref: string) => {
+    const id = file(ref)
+    if (!id) missing.add(ref)
+    return id
+  }
+  const settings = settingFiles(info.settings, manifest.settings, swap)
+  const rawPoses = manifest.poses && typeof manifest.poses === 'object' && !Array.isArray(manifest.poses) ? (manifest.poses as Record<string, unknown>) : {}
+  const poses = Object.fromEntries(Object.entries(rawPoses).map(([pose, values]) => [pose, settingFiles(info.settings, values, swap)]))
+  if (missing.size) throw new Error(`These files are named in the avatar bundle but aren't in it: ${[...missing].join(', ')}`)
+  const name = typeof manifest.name === 'string' && manifest.name.trim() ? manifest.name.trim() : 'Avatar'
+  const description = typeof manifest.description === 'string' ? manifest.description : ''
+  return { title: name, value: { name, description, renderer: info.id, settings, poses, treatments: manifest.treatments } }
+}
+
 export const avatarKind: Kind = {
   ...storePacking({ find: (id) => avatars.find(id), names: () => avatars.list().map((a) => a.name), save: (x) => avatars.save(x), everywhere: (a) => Boolean(a.builtin), drop: ['builtin'] }),
   group: 'Tools',
@@ -49,6 +67,7 @@ export const avatarKind: Kind = {
   label: 'Avatar',
   plural: 'Avatars',
   exportable: true,
+  readBundle: readAvatarBundle,
   export(id) {
     const { id: _id, builtin: _b, createdBy: _c, ...rest } = avatars.get(id)
     return { title: avatars.get(id).name, markdown: avatarText(avatars.get(id)), json: rest }

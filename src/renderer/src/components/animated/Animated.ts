@@ -8,9 +8,9 @@ export interface AnimatedColors {
   surface: string
 }
 
-const FRAME_MS = 1000 / 30
+export const FRAME_MS = 1000 / 30
 
-const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
+export const reducedMotion = (): boolean => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches
 
 export abstract class Animated<S> implements Ticking {
   canvas: HTMLCanvasElement | null = null

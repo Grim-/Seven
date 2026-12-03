@@ -27,6 +27,7 @@ import { filesIn, folderListing, readPage, readPageView, withTags, workoutPageKi
 import { registerKind, registerKindSource, type OwnedKind } from '../kindRegistry'
 import { registerModuleKind } from '../moduleKinds'
 import { ENTRY_WIDGET, kindRt } from './runtime'
+import { isOnlyLinks } from './ops'
 import { has, rollLinkActions, withJson, type Kind, type KindField } from './types'
 
 export const pageKind: Kind = {
@@ -116,7 +117,8 @@ export const pageKind: Kind = {
   card(id, ctx) {
     return this.export!(id, ctx).markdown
   },
-  full: (id, options, ctx) => (id.startsWith(GENERATED) ? readGenerated(id, ctx) : readPage(id, options, ctx).text)
+  full: (id, options, ctx) => (id.startsWith(GENERATED) ? readGenerated(id, ctx) : readPage(id, options, ctx).text),
+  linkList: (id, ctx) => isOnlyLinks(id.startsWith(GENERATED) ? readGenerated(id, ctx) : readPage(id, {}, ctx).text)
 }
 
 const folderLine = (id: string | null, tree: PageTree) => `${tree.under(id).length + filesIn(id, tree).length} inside`
@@ -157,7 +159,7 @@ export const folderKind: Kind = {
     return this.full(id, {}, ctx)
   },
   full: (id, _options, ctx) => folderListing(id === ROOT_FOLDER ? '' : id, ctx),
-  remove: (id) => void data.pages.delete(id),
+  remove: (id) => void data.deleteFolder(id),
   rename: (id, name) => void data.pages.write({ ref: id, title: name })
 }
 

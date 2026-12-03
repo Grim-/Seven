@@ -1,18 +1,19 @@
 import type { ModelConfig, ParamDef } from './types'
 import { fileList, fileListFlag, fileListFromFlag, fileListText } from './modelParams'
 
-function split(text: string): string[] {
+export function splitCliArgs(text: string): string[] {
   const out: string[] = []
   for (const m of text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)) out.push(m[1] ?? m[2] ?? m[3])
   return out
 }
 
 const BOOL_WORD = /^(on|off|true|false|1|0|auto|yes|no)$/i
+export const EXTRA_ARGS_KEY = 'extraArgs'
 
 export function parseModelArgs(text: string, params: ParamDef[]): { values: ModelConfig; unknown: string[] } {
   const byFlag = new Map<string, ParamDef>()
   for (const p of params) for (const f of p.flag ?? []) byFlag.set(f, p)
-  const tokens = split(text)
+  const tokens = splitCliArgs(text)
   const values: ModelConfig = {}
   const unknown: string[] = []
   for (let i = 0; i < tokens.length; i++) {
@@ -76,7 +77,7 @@ export function parseModelArgs(text: string, params: ParamDef[]): { values: Mode
 }
 
 export function modelArgsText(config: ModelConfig, params: ParamDef[]): string {
-  return params
+  const knownArgs = params
     .filter((p) => p.flag?.length && config[p.key] !== undefined && config[p.key] !== p.default)
     .map((p) => {
       const flag = p.flag!.find((f) => f.startsWith('--')) ?? p.flag![0]
@@ -87,12 +88,23 @@ export function modelArgsText(config: ModelConfig, params: ParamDef[]): string {
       if (p.type === 'text' || p.type === 'file') return `${flag} ${quoted(String(v))}`
       return `${flag} ${p.type === 'select' ? String(v).toLowerCase() : String(v)}`
     })
+
+  const extraArgs = config[EXTRA_ARGS_KEY]
+
+  return [...knownArgs, typeof extraArgs === 'string' ? extraArgs : '']
+    .filter(Boolean)
     .join(' ')
 }
 
 export function applyModelArgs(config: ModelConfig, text: string, params: ParamDef[]): { config: ModelConfig; unknown: string[] } {
   const { values, unknown } = parseModelArgs(text, params)
   const next = { ...config }
-  for (const p of params) if (p.flag?.length) next[p.key] = values[p.key] ?? p.default
+
+  for (const p of params) {
+    if (p.flag?.length) next[p.key] = values[p.key] ?? p.default
+  }
+
+  next[EXTRA_ARGS_KEY] = unknown.join(' ')
+
   return { config: next, unknown }
 }

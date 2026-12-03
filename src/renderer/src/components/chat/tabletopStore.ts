@@ -25,6 +25,9 @@ export interface TabletopModeState {
   creatorSheetId?: string | null
 }
 
+export type SlateChromeMode = 'slate' | 'ghost'
+export type SlateSnapZone = 'left' | 'right' | 'top-left' | 'bottom-left' | 'top-right' | 'bottom-right' | 'full'
+
 export interface WidgetTokenPose {
   x: number
   y: number
@@ -32,6 +35,11 @@ export interface WidgetTokenPose {
   h: number
   expanded: boolean
   surfaceId: string
+  chrome?: SlateChromeMode
+  stackId?: string | null
+  stackOrder?: number
+  snapped?: SlateSnapZone | null
+  restoreSize?: { w: number; h: number } | null
   rx?: number
   ry?: number
   refW?: number
@@ -378,6 +386,14 @@ export function useWidgetTokenPoses(dashboard: Dashboard | null): Record<string,
       h: typeof cur?.h === 'number' && cur.h >= MIN_SLATE_H ? cur.h : fallback.h,
       expanded: Boolean(cur?.expanded),
       surfaceId: typeof cur?.surfaceId === 'string' && cur.surfaceId ? cur.surfaceId : '0',
+      chrome: cur?.chrome === 'ghost' ? 'ghost' : 'slate',
+      stackId: typeof cur?.stackId === 'string' && cur.stackId ? cur.stackId : null,
+      stackOrder: typeof cur?.stackOrder === 'number' && Number.isFinite(cur.stackOrder) ? cur.stackOrder : i,
+      snapped: cur?.snapped ?? null,
+      restoreSize:
+        cur?.restoreSize && typeof cur.restoreSize.w === 'number' && typeof cur.restoreSize.h === 'number'
+          ? cur.restoreSize
+          : null,
       rx: typeof cur?.rx === 'number' && Number.isFinite(cur.rx) ? clamp01(cur.rx) : (cur ? undefined : fallback.rx),
       ry: typeof cur?.ry === 'number' && Number.isFinite(cur.ry) ? clamp01(cur.ry) : undefined,
       refW: typeof cur?.refW === 'number' && cur.refW > 0 ? cur.refW : undefined,
@@ -432,6 +448,12 @@ export function updateWidgetTokenPose(
     refH = Math.round(canvas.h)
   }
 
+  const chrome = patch.chrome ?? (cur?.chrome === 'ghost' ? 'ghost' : 'slate')
+  const stackId = patch.stackId !== undefined ? patch.stackId : (typeof cur?.stackId === 'string' && cur.stackId ? cur.stackId : null)
+  const stackOrder = patch.stackOrder !== undefined ? patch.stackOrder : (typeof cur?.stackOrder === 'number' ? cur.stackOrder : index)
+  const snapped = patch.snapped !== undefined ? patch.snapped : (cur?.snapped ?? null)
+  const restoreSize = patch.restoreSize !== undefined ? patch.restoreSize : (cur?.restoreSize ?? null)
+
   const next: WidgetTokenPose = {
     x,
     y,
@@ -439,12 +461,78 @@ export function updateWidgetTokenPose(
     h,
     expanded,
     surfaceId,
+    ...(chrome === 'ghost' ? { chrome } : {}),
+    ...(stackId ? { stackId, stackOrder } : {}),
+    ...(snapped ? { snapped } : {}),
+    ...(restoreSize ? { restoreSize } : {}),
     ...(rx !== undefined ? { rx } : {}),
     ...(ry !== undefined ? { ry } : {}),
     ...(refW !== undefined ? { refW } : {}),
     ...(refH !== undefined ? { refH } : {})
   }
   usePlaces.getState().save(key, { ...saved, [widgetId]: next })
+}
+
+/** Atomically patch multiple widget token poses (used when moving/snapping/stacking a group of slates). */
+export function patchWidgetTokenPoses(
+  dashboardId: string,
+  patches: Record<string, Partial<WidgetTokenPose>>,
+  widgets: readonly Widget[],
+  canvas?: { w: number; h: number } | null
+): void {
+  const key = boardTokensKey(dashboardId)
+  const raw = usePlaces.getState().places[key]
+  const saved = raw && typeof raw === 'object' && !Array.isArray(raw) ? { ...(raw as Record<string, Partial<WidgetTokenPose>>) } : {}
+  for (const [widgetId, patch] of Object.entries(patches)) {
+    const idx = Math.max(0, widgets.findIndex((w) => w.id === widgetId))
+    const widget = widgets[idx]
+    const cur = saved[widgetId]
+    const fallback = defaultTokenPose(idx, widget)
+    const x = Math.max(SAFE_PAD, Math.round(patch.x ?? (typeof cur?.x === 'number' ? cur.x : fallback.x)))
+    const y = Math.max(SAFE_PAD, Math.round(patch.y ?? (typeof cur?.y === 'number' ? cur.y : fallback.y)))
+    const w = Math.max(MIN_SLATE_W, Math.round(patch.w ?? (typeof cur?.w === 'number' ? cur.w : fallback.w)))
+    const h = Math.max(MIN_SLATE_H, Math.round(patch.h ?? (typeof cur?.h === 'number' ? cur.h : fallback.h)))
+    const expanded = patch.expanded ?? Boolean(cur?.expanded)
+    const surfaceId = patch.surfaceId ?? (typeof cur?.surfaceId === 'string' && cur.surfaceId ? cur.surfaceId : fallback.surfaceId)
+    const chrome = patch.chrome ?? (cur?.chrome === 'ghost' ? 'ghost' : 'slate')
+    const stackId = patch.stackId !== undefined ? patch.stackId : (typeof cur?.stackId === 'string' && cur.stackId ? cur.stackId : null)
+    const stackOrder = patch.stackOrder !== undefined ? patch.stackOrder : (typeof cur?.stackOrder === 'number' ? cur.stackOrder : idx)
+    const snapped = patch.snapped !== undefined ? patch.snapped : (cur?.snapped ?? null)
+    const restoreSize = patch.restoreSize !== undefined ? patch.restoreSize : (cur?.restoreSize ?? null)
+
+    const moved = patch.x !== undefined || patch.y !== undefined
+    let rx = patch.x !== undefined ? undefined : (typeof cur?.rx === 'number' ? clamp01(cur.rx) : undefined)
+    let ry = patch.y !== undefined ? undefined : (typeof cur?.ry === 'number' ? clamp01(cur.ry) : undefined)
+    let refW = patch.x !== undefined ? undefined : (typeof cur?.refW === 'number' && cur.refW > 0 ? cur.refW : undefined)
+    let refH = patch.y !== undefined ? undefined : (typeof cur?.refH === 'number' && cur.refH > 0 ? cur.refH : undefined)
+    if (moved && canvas && canvas.w > 0 && canvas.h > 0) {
+      const boxW = expanded ? Math.min(w, Math.max(MIN_SLATE_W, canvas.w - SAFE_PAD * 2)) : Math.min(SLATE_COLLAPSED_W, Math.max(MIN_SLATE_W, canvas.w - SAFE_PAD * 2))
+      const availW = Math.max(1, canvas.w - SAFE_PAD * 2 - boxW)
+      const availH = Math.max(1, canvas.h - SAFE_PAD * 2 - SLATE_HEADER_H)
+      rx = clamp01((x - SAFE_PAD) / availW)
+      ry = clamp01((y - SAFE_PAD) / availH)
+      refW = Math.round(canvas.w)
+      refH = Math.round(canvas.h)
+    }
+
+    saved[widgetId] = {
+      x,
+      y,
+      w,
+      h,
+      expanded,
+      surfaceId,
+      ...(chrome === 'ghost' ? { chrome } : {}),
+      ...(stackId ? { stackId, stackOrder } : {}),
+      ...(snapped ? { snapped } : {}),
+      ...(restoreSize ? { restoreSize } : {}),
+      ...(rx !== undefined ? { rx } : {}),
+      ...(ry !== undefined ? { ry } : {}),
+      ...(refW !== undefined ? { refW } : {}),
+      ...(refH !== undefined ? { refH } : {})
+    }
+  }
+  usePlaces.getState().save(key, saved)
 }
 
 export async function ensureActiveDashboard(sessionId?: string | null): Promise<Dashboard> {

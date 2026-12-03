@@ -1,5 +1,5 @@
 import { customCommands, expand } from './custom'
-import { commandVariables } from '@shared/commandArgs'
+import { commandVariables, parseCommandArgs } from '@shared/commandArgs'
 import { USER, rollText } from '../library/kinds'
 import type { ChatRunner } from '../chat/runner'
 import type { SessionStore } from '../sessions/store'
@@ -225,7 +225,15 @@ export function setupCommands({ runner, sessions, agents }: Deps): void {
           const kindCtx = ctx.agentId ? { agentId: ctx.agentId } : USER
           const rolledArgs = args ? rollText(args, kindCtx).text : ''
           const line = rolledArgs ? `/${c.name} ${rolledArgs}` : `/${c.name}`
-          await runner.send(ctx.sessionId as string, line, [], expand(c, rolledArgs))
+          const filled = expand(c, rolledArgs)
+          // A prompt that is only pieces fills in to nothing when they are left blank, and the agent would
+          // be sent a turn with no words in it.
+          if (!filled.trim()) {
+            const blank = parseCommandArgs(rolledArgs, vars).values
+            const missing = vars.filter((v) => !(blank[v.name] ?? '').trim()).map((v) => `{${v.name}}`)
+            throw new Error(`/${c.name} filled in to nothing, so there was nothing to send.${missing.length ? ` Fill in ${missing.join(', ')}.` : ' Give its prompt some words of its own.'}`)
+          }
+          await runner.send(ctx.sessionId as string, line, [], filled)
           return { text: null, openSession: null }
         }
       }
@@ -240,7 +248,7 @@ export function setupCommands({ runner, sessions, agents }: Deps): void {
         const hasOptions = Object.keys((tool.params as { properties?: object }).properties ?? {}).length > 0
         return {
           name: tool.name,
-          summary: firstSentence(tool.description),
+          summary: firstSentence(tool.intent ?? tool.description ?? ''),
           usage,
           needsChat: true,
           run: async (args, ctx) => {

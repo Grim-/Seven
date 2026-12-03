@@ -1,10 +1,10 @@
-import type { ToolDef } from '../tools/types'
+import { toolIntent, type ToolDef } from '../tools/types'
 import { estimateTokens } from '../tools/budget'
 
 const REPLY_ROOM = 1024
 
 export function checkFits(contextSize: number, systemPrompt: string, prompt: string, tools: ToolDef[]): void {
-  const functions = tools.length ? JSON.stringify(tools.map((t) => ({ name: t.name, description: t.description, params: t.params }))) : ''
+  const functions = tools.length ? JSON.stringify(tools.map((t) => ({ name: t.name, description: toolIntent(t), params: t.params }))) : ''
   const needed = estimateTokens(systemPrompt + prompt + functions)
   const usable = contextSize - Math.max(1, Math.floor(contextSize / 10)) - REPLY_ROOM
   if (needed <= usable) return

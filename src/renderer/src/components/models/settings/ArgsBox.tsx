@@ -18,7 +18,7 @@ export function ArgsBox({ config, params, onChange }: { config: ModelConfig; par
     onChange(result.config)
   }
   return (
-    <SettingRow wide label="llama.cpp options" hint="This model's settings as llama.cpp command-line flags, e.g. -ngl 99 -c 16384 -fa on --temp 0.6. Paste a line from a model card and press Enter: the flags Seven can use fill in its settings, flags it can't are listed underneath. Removing a flag puts that setting back to its default.">
+    <SettingRow wide label="llama.cpp options" hint="All non-default flags as a single llama-server command line, e.g. -ngl 99 -c 16384 -fa on -ctk q8_0 --spec-type draft-mtp. Paste flags from any model card or PR and press Enter: recognised flags update the fields above, and any unrecognised/experimental flags are kept verbatim in Extra flags.">
       <div className="flex w-full flex-col gap-1">
         <Input
           value={text}
@@ -26,11 +26,15 @@ export function ArgsBox({ config, params, onChange }: { config: ModelConfig; par
           onChange={(e) => setText(e.target.value)}
           onBlur={apply}
           onKeyDown={(e) => e.key === 'Enter' && (e.currentTarget as HTMLInputElement).blur()}
-          placeholder="-ngl 99 -c 16384 -fa on --temp 0.6"
+          placeholder="-ngl 99 -c 16384 -fa on -ctk q8_0 --spec-type draft-mtp"
           spellCheck={false}
-          className="h-8 font-ui text-[12px]"
+          className="h-8 font-mono text-[12px]"
         />
-        {unknown.length > 0 && <span className="font-ui text-[11px] text-alert">Not supported here: {unknown.join('  ')}</span>}
+        {unknown.length > 0 && (
+          <span className="font-ui text-[11px] text-accent">
+            Saved verbatim in Extra flags (passed straight to llama-server): {unknown.join('  ')}
+          </span>
+        )}
       </div>
     </SettingRow>
   )

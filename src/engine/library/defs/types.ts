@@ -15,7 +15,7 @@ import type { KindWidget } from '../../data/widgetSources'
 import type { EntryCtx } from '../../exporting/entry'
 import type { ExportSection } from '../../exporting/registry'
 import type { Exported } from '../exporters'
-import type { EntryRef, Unpack } from '../packing'
+import type { BundleFile, BundleRead, EntryRef, Unpack } from '../packing'
 import { agentAccess } from '../../agents/access'
 import { ToolError } from '../../tools/types'
 
@@ -113,6 +113,8 @@ export interface Kind {
   card(id: string, ctx: KindContext): string
   full(id: string, options: ReadOptions, ctx: KindContext): string
   brief?(id: string, ctx: KindContext): { title: string; text: string }
+  /** True when the entry's body is only links, so hydration fills in what it lists instead of the list itself. */
+  linkList?(id: string, ctx: KindContext): boolean
   handTo?: KindHandTo
   fields?(id: string, ctx: KindContext): KindField[]
   title(id: string): string
@@ -145,6 +147,7 @@ export interface Kind {
   pack?(id: string, options?: Record<string, unknown>): unknown
   uses?(id: string, options?: Record<string, unknown>): EntryRef[]
   unpack?(value: unknown, how: Unpack): string
+  readBundle?(manifest: Record<string, unknown>, file: BundleFile): BundleRead
   placesOwnFiles?: boolean
   children?(id: string, ctx: KindContext, trail: TrailStep[]): KindChildInput[]
   relations?: KindRelations

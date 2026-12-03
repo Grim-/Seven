@@ -37,6 +37,8 @@ export interface StageImpactCue {
   label?: string
 }
 
+export type BattleDayPhase = 'dawn' | 'day' | 'dusk' | 'night'
+
 /**
  * Renderer-agnostic contract for Battle Stages.
  * `BattleStage2D` implements this today; a future Three.js `BattleStage3D`
@@ -55,11 +57,21 @@ export interface BattleStageRendererProps {
   validTargetIds: ReadonlySet<string>
   targetingActive: boolean
   targetingMode: 'single' | 'self' | 'multi' | 'cleave' | 'group' | null
+  targetingLabel?: string | null
+  targetingSide?: 'enemy' | 'ally' | 'any' | null
+  /** Resolved scene backdrop image (place art -> map art -> atmospheric fallback). */
+  backdropImage?: string | null
+  placeName?: string | null
+  placeDescription?: string | null
+  dayPhase?: BattleDayPhase
+  clockLabel?: string | null
+  latestBeat?: { actorName: string; abilityName?: string; text: string } | null
   /** Active hit/heal/miss cues for lunge, shake, and floating combat numbers. */
   activeCues: readonly StageImpactCue[]
   activeBanner: { actorName: string; abilityName: string; text: string } | null
   onSelectCombatant: (id: string) => void
   onHoverCombatant: (id: string | null) => void
+  onClearSelection?: () => void
   onToggleAutoAi: (id: string) => void
   onInspectSheet: (sheetId: string) => void
 }

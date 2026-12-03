@@ -1,5 +1,7 @@
 import { DND_COINS, DND_CONDITIONS, DND_SKILLS, DND_STATS, blankDnd, cleanDnd, type DndStat, type Proficiency } from '@shared/dnd'
 import { toId } from '@shared/ids'
+import { linkFor } from '@shared/text'
+import { t } from '@shared/lang'
 import {
   STORY_ENTRY_KINDS,
   STORY_THREAD_KINDS,
@@ -21,7 +23,8 @@ import { bindingOrNull } from '../../engine/worlds/ops'
 import { sessionAccess } from '../../engine/sessions/access'
 import { sessionWorld } from '../../engine/worlds/chatWorld'
 import { knowledgeRef, splitKnowledgeRef } from '@shared/worldKnowledge'
-import { ToolError, optBool, optInt, optStr, str, type ToolContext, type ToolDef } from '../../engine/tools/types'
+import { optBool, optInt, optStr, str, type ToolContext, type ToolDef } from '../../engine/tools/types'
+import { closestIds, matchById, toolEmpty, toolFail, toolOk } from '../../engine/tools/reply'
 import { categoryMeta, searchRelationships, type RelationshipEntry } from '@shared/relationships'
 import { applyRelationshipUpsert, extractRelationshipPatch, formatRelationshipChange, setRelationshipSchema } from '../../engine/relationships'
 
@@ -32,7 +35,12 @@ function activeWorldOf(ctx?: ToolContext): string | null {
 
 function sheetOf(raw: string, ctx?: ToolContext) {
   const id = findSheet(raw, activeWorldOf(ctx))
-  if (!id) throw new ToolError(`No character or world NPC "${raw}". find with kind sheet or world lists them.`)
+  if (!id) {
+    throw toolFail({
+      error: t('tool.core.sheet.missing', { raw }),
+      fix: t('tool.core.sheet.missing_fix')
+    })
+  }
   return getSheet(id)
 }
 
@@ -42,28 +50,30 @@ const TEXT = (what: string) => ({ type: ['string', 'null'], description: what })
 const updateStats: ToolDef = {
   name: 'update_stats',
   group: 'core',
+  category: 'Characters & D&D',
   needsWorkspace: false,
-  description: "Change a character's D&D stats. Give only what changes; null keeps the rest.",
+  intent: 'Patch a character sheet\'s core D&D attributes, hit points, armor class, speed, class, level, race, background, or alignment.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC, e.g. Valerius or @world:elysium/npc/marta' },
-      race: TEXT('e.g. Air genasi'),
-      class: TEXT('e.g. Rogue'),
-      level: INT('1 to 20'),
-      hp: INT('Hit points now'),
-      max_hp: INT('Most hit points'),
-      ac: INT('Armour class'),
-      speed: INT('In feet, e.g. 30'),
-      str: INT('Strength score'),
-      dex: INT('Dexterity score'),
-      con: INT('Constitution score'),
-      int: INT('Intelligence score'),
-      wis: INT('Wisdom score'),
-      cha: INT('Charisma score'),
-      background: TEXT('e.g. Urchin'),
-      alignment: TEXT('e.g. Chaotic good')
-    }
+      sheet: { type: 'string', description: 'Character sheet name, id, or @world:<world>/npc/<id> link' },
+      race: TEXT('Race or ancestry; null keeps current'),
+      class: TEXT('Class name; null keeps current'),
+      level: INT('Character level (1-20); null keeps current'),
+      hp: INT('Current hit points; null keeps current'),
+      max_hp: INT('Maximum hit points; null keeps current'),
+      ac: INT('Armor class; null keeps current'),
+      speed: INT('Movement speed in feet; null keeps current'),
+      str: INT('Strength score; null keeps current'),
+      dex: INT('Dexterity score; null keeps current'),
+      con: INT('Constitution score; null keeps current'),
+      int: INT('Intelligence score; null keeps current'),
+      wis: INT('Wisdom score; null keeps current'),
+      cha: INT('Charisma score; null keeps current'),
+      background: TEXT('Character background; null keeps current'),
+      alignment: TEXT('Character alignment; null keeps current')
+    },
+    required: ['sheet']
   },
   async execute(params, ctx) {
     const s = sheetOf(str(params, 'sheet'), ctx)
@@ -83,7 +93,16 @@ const updateStats: ToolDef = {
       stats: Object.fromEntries(Object.entries(current.stats).map(([k, v]) => [k, pick(k, v)]))
     })
     setDnd(s.id, next)
-    return `Updated sheet ${s.title}: HP ${next.hp.cur}/${next.hp.max}, AC ${next.ac}, level ${next.level}.`
+    return toolOk({
+      ok: t('tool.core.stats.ok', {
+        title: s.title,
+        link: linkFor('sheet', s.id),
+        hp: next.hp.cur,
+        maxHp: next.hp.max,
+        ac: next.ac,
+        level: next.level
+      })
+    })
   }
 }
 
@@ -108,7 +127,7 @@ function mergeTags(existing?: string[], added?: string[]): string[] | undefined 
 }
 
 function formatTags(tags: string[], comma = false): string {
-  const clean = tags.map((t) => `#${t.replace(/^#/, '').trim()}`).filter((t) => t.length > 1)
+  const clean = tags.map((x) => `#${x.replace(/^#/, '').trim()}`).filter((x) => x.length > 1)
   return clean.join(comma ? ', ' : ' ')
 }
 
@@ -147,9 +166,9 @@ function formatKnowledgeHit(hit: StoryRecallHit): string {
 function formatRelationHit(sheetTitle: string, r: RelationshipEntry): string {
   const lines = [
     `[Relation: ${categoryMeta(r.category).label}]`,
-    `${sheetTitle} -> ${r.target} (relation type : ${r.role || r.stance})`
+    `${sheetTitle} -> ${r.target} (${r.role || r.stance})`
   ]
-  if (r.ref) lines.push(`relevant link ${r.ref}`)
+  if (r.ref) lines.push(`link: ${r.ref}`)
   if (r.notes) lines.push(`notes: ${r.notes}`)
   return lines.join('\n')
 }
@@ -157,30 +176,40 @@ function formatRelationHit(sheetTitle: string, r: RelationshipEntry): string {
 const characterSearchKnowledge: ToolDef = {
   name: 'character_search_knowledge',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
   lookup: true,
-  description: "Search a character sheet's own knowledge: memories, world knowledge, events, and backstory (NOT Agent Mind, and NOT relations — use character_recall_relation for relations). Pass keywords as an array or string, or pass id to read one entry in full.",
+  intent: 'Search a character\'s personal memories, witnessed events, backstory, and learned world knowledge by keywords, or fetch one entry in full by id. Does not search relationships (use character_recall_relation) or Agent Mind.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC name or link' },
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
       keywords: {
         oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }, { type: 'null' }],
-        description: "Trigger words/topics to search for, e.g. ['magic', 'world']"
+        description: 'Keywords or topic string to search; null lists recent/pinned entries'
       },
-      id: TEXT('Optional entry id (mem_…, s…, or world/entry) to read in full')
+      id: TEXT('Entry id to read in full; null runs keyword search')
     },
     required: ['sheet']
   },
   async execute(params, ctx) {
-    const s = sheetIn(sheetOf(str(params, 'sheet'), ctx).id, campaignOf(ctx.sessionId))
+    const sheetRef = str(params, 'sheet')
+    const s = sheetIn(sheetOf(sheetRef, ctx).id, campaignOf(ctx.sessionId))
     const memories = s.mind?.memories ?? []
     const known = knownBy(s, worldsOfSheet(s.id))
     const id = optStr(params, 'id')?.trim()
     if (id) {
       const hit = storyHitById(s.story, id, memories, [], known)
-      if (!hit) return `No memory, event, backstory, or world knowledge with id "${id}" found on ${s.title}.`
-      return `${s.title} recalls\n\n${formatKnowledgeHit(hit)}`
+      if (!hit) {
+        throw toolFail({
+          error: t('tool.core.knowledge.id_missing', { id, title: s.title }),
+          fix: t('tool.core.knowledge.id_fix', { sheet: s.id })
+        })
+      }
+      return toolOk({
+        ok: t('tool.core.knowledge.ok', { title: s.title, count: 1 }),
+        body: formatKnowledgeHit(hit)
+      })
     }
 
     const rawKw = params.keywords
@@ -189,25 +218,39 @@ const characterSearchKnowledge: ToolDef = {
       .filter((h) => h.kind !== 'relationship')
       .slice(0, 12)
     if (!hits.length) {
-      return `${s.title} recalls nothing matching${query ? ` "${query}"` : ''}.`
+      const recent = query
+        ? searchStoryItems(s.story, '', { includePinned: true, memories, known })
+            .filter((h) => h.kind !== 'relationship')
+            .slice(0, 5)
+            .map((h) => `${h.id}: ${h.summary}`)
+        : []
+      return toolEmpty({
+        empty: t('tool.core.knowledge.empty', { title: s.title, query: query ? `"${query}"` : '(any)' }),
+        nearest: recent,
+        fix: t('tool.core.knowledge.empty_fix', { sheet: s.id })
+      })
     }
-    return `${s.title} recalls\n\n${hits.map(formatKnowledgeHit).join('\n\n')}`
+    return toolOk({
+      ok: t('tool.core.knowledge.ok', { title: s.title, count: hits.length }),
+      body: hits.map(formatKnowledgeHit).join('\n\n')
+    })
   }
 }
 
 const characterRecallRelation: ToolDef = {
   name: 'character_recall_relation',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
   lookup: true,
-  description: "Recall a character's relationships across ALL categories (person, place, thing, faction, concept, event) by keywords, names, @ links, or relation ids.",
+  intent: 'Look up a character\'s recorded relationships (people, places, things, factions, concepts, or events) by keywords, links, or relation ids.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC name or link' },
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
       keywords_or_ids: {
         oneOf: [{ type: 'array', items: { type: 'string' } }, { type: 'string' }, { type: 'null' }],
-        description: "Keywords, names, @sheet:/@world:/@place:/@faction: links, or relation ids (rel_…)"
+        description: 'Keywords, names, @kind:<id> links, or relation ids; null lists top relationships'
       }
     },
     required: ['sheet']
@@ -215,7 +258,12 @@ const characterRecallRelation: ToolDef = {
   async execute(params, ctx) {
     const s = sheetIn(sheetOf(str(params, 'sheet'), ctx).id, campaignOf(ctx.sessionId))
     const relationships = s.relationships ?? []
-    if (!relationships.length) return `${s.title} has no recorded relationships.`
+    if (!relationships.length) {
+      return toolEmpty({
+        empty: t('tool.core.relation.none', { title: s.title }),
+        fix: t('tool.core.relation.none_fix')
+      })
+    }
     const raw = params.keywords_or_ids
     const terms = Array.isArray(raw) ? strList(raw) : typeof raw === 'string' && raw.trim() ? [raw.trim()] : []
     let matched: RelationshipEntry[]
@@ -224,7 +272,7 @@ const characterRecallRelation: ToolDef = {
     } else {
       const byId = new Map<string, RelationshipEntry>()
       for (const term of terms) {
-        const direct = relationships.find((r) => r.id === term || r.ref?.toLowerCase() === term.toLowerCase())
+        const direct = relationships.find((r) => toId(r.id) === toId(term) || (r.ref && toId(r.ref) === toId(term)))
         if (direct) byId.set(direct.id, direct)
       }
       const query = terms.join(' ')
@@ -233,32 +281,45 @@ const characterRecallRelation: ToolDef = {
       }
       matched = [...byId.values()].slice(0, 12)
     }
-    if (!matched.length) return `${s.title} knows of no matching relations.`
-    return `${s.title} knows of..\n\n${matched.map((r) => formatRelationHit(s.title, r)).join('\n\n')}`
+    if (!matched.length) {
+      const sample = [...relationships]
+        .sort((a, b) => Number(Boolean(b.pinned)) - Number(Boolean(a.pinned)) || b.updatedAt - a.updatedAt)
+        .slice(0, 6)
+        .map((r) => `${r.id}: ${r.target} (${categoryMeta(r.category).label}${r.role ? `, ${r.role}` : ''})`)
+      return toolEmpty({
+        empty: t('tool.core.relation.empty', { title: s.title, query: `"${terms.join(' ')}"` }),
+        nearest: sample,
+        fix: t('tool.core.relation.empty_fix', { sheet: s.id })
+      })
+    }
+    return toolOk({
+      ok: t('tool.core.relation.ok', { title: s.title, count: matched.length }),
+      body: matched.map((r) => formatRelationHit(s.title, r)).join('\n\n')
+    })
   }
 }
 
 const characterLearnMemory: ToolDef = {
   name: 'character_learn_memory',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
-  description: 'Save a new personal memory for a character sheet (memories are additive; agents never forget or delete).',
+  intent: 'Record a new additive personal memory on a character sheet.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC' },
-      summary: { type: 'string', description: 'Concise 1-sentence memory' },
-      tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Topic/trigger keywords' },
-      where: TEXT('Where it happened (@place:... or location)'),
-      who: { type: ['array', 'null'], items: { type: 'string' }, description: 'People/characters involved' },
-      detail: TEXT('Optional fuller recollection')
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
+      summary: { type: 'string', description: 'One-sentence summary of the memory' },
+      tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Topic/trigger keywords; null leaves untagged' },
+      where: TEXT('Location or @place:<id> link; null omits'),
+      who: { type: ['array', 'null'], items: { type: 'string' }, description: 'Involved character names or links; null omits' },
+      detail: TEXT('Optional fuller recollection; null omits')
     },
     required: ['sheet', 'summary']
   },
   async execute(params, ctx) {
     const s = sheetOf(str(params, 'sheet'), ctx)
     const summary = str(params, 'summary').trim()
-    if (!summary) throw new ToolError('Give summary for the character memory.')
     const campaign = campaignOf(ctx.sessionId)
     const entry = newMemory({
       category: 'memory',
@@ -270,26 +331,29 @@ const characterLearnMemory: ToolDef = {
       pinned: false
     })
     editHold(s.id, campaign, (h) => ({ ...h, memories: [...h.memories, entry] }))
-    return `${s.title} learned memory (${entry.id}): "${entry.summary}".`
+    return toolOk({
+      ok: t('tool.core.memory.ok', { id: entry.id, title: s.title, link: linkFor('sheet', s.id), summary: entry.summary })
+    })
   }
 }
 
 const characterLearnEvent: ToolDef = {
   name: 'character_learn_event',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
-  description: 'Record a witnessed or experienced event on a character sheet (events are additive; agents never delete).',
+  intent: 'Append a witnessed or experienced event to a character\'s chronicle.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC' },
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
       title: { type: 'string', description: 'Short event title' },
-      context: { type: 'string', description: 'What happened' },
-      outcome: TEXT('Consequence or outcome of the event'),
-      where: TEXT('Where it happened (@place:... or location)'),
-      who: { type: ['array', 'null'], items: { type: 'string' }, description: 'People/characters involved' },
-      tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Topic/trigger keywords' },
-      kind: { type: ['string', 'null'], enum: [...STORY_ENTRY_KINDS, null], description: "Entry kind: 'scene' (default), 'interaction', 'milestone', or 'downtime'" }
+      context: { type: 'string', description: 'Summary of what happened' },
+      outcome: TEXT('Consequence or result; null omits'),
+      where: TEXT('Location or @place:<id> link; null omits'),
+      who: { type: ['array', 'null'], items: { type: 'string' }, description: 'Involved participants; null omits' },
+      tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Topic/trigger keywords; null omits' },
+      kind: { type: ['string', 'null'], enum: [...STORY_ENTRY_KINDS, null], description: `Event kind (${STORY_ENTRY_KINDS.join(' | ')}); null defaults to "scene"` }
     },
     required: ['sheet', 'title', 'context']
   },
@@ -297,10 +361,22 @@ const characterLearnEvent: ToolDef = {
     const s = sheetOf(str(params, 'sheet'), ctx)
     const title = str(params, 'title').trim()
     const context = str(params, 'context').trim()
-    if (!context) throw new ToolError('Give context for the event.')
-    const campaign = campaignOf(ctx.sessionId)
     const rawKind = optStr(params, 'kind')?.trim()
-    const kind: StoryEntryKind = rawKind && (STORY_ENTRY_KINDS as readonly string[]).includes(rawKind) ? (rawKind as StoryEntryKind) : 'scene'
+    let kind: StoryEntryKind = 'scene'
+    if (rawKind) {
+      const matchedKind = matchById(rawKind, STORY_ENTRY_KINDS, (k) => [k])
+      if (!matchedKind) {
+        throw toolFail({
+          error: t('tool.error.invalid_option', { param: 'kind', value: rawKind }),
+          closest: closestIds(rawKind, STORY_ENTRY_KINDS),
+          valid: STORY_ENTRY_KINDS,
+          onNull: t('tool.core.event.kind_default'),
+          fix: t('tool.core.event.kind_fix')
+        })
+      }
+      kind = matchedKind
+    }
+    const campaign = campaignOf(ctx.sessionId)
     const outcome = optStr(params, 'outcome')?.trim()
     const where = optStr(params, 'where')?.trim()
     const who = strList(params.who)
@@ -317,28 +393,30 @@ const characterLearnEvent: ToolDef = {
       ...(tags.length ? { tags } : {})
     })
     editHold(s.id, campaign, (h) => ({ ...h, sessions: [...h.sessions, entry] }))
-    return `${s.title} recorded event ${entry.id}: "${title}".`
+    return toolOk({
+      ok: t('tool.core.event.ok', { id: entry.id, title: s.title, link: linkFor('sheet', s.id), eventTitle: title })
+    })
   }
 }
 
 const characterLearnBackstory: ToolDef = {
   name: 'character_learn_backstory',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
-  description: 'Add a piece of backstory knowledge to a character sheet (additive; agents never delete).',
+  intent: 'Append an additive backstory fact or personal history entry to a character sheet.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC' },
-      text: { type: 'string', description: 'The backstory fact or recollection' },
-      tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Topic/trigger keywords' }
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
+      text: { type: 'string', description: 'Backstory fact or recollection' },
+      tags: { type: ['array', 'null'], items: { type: 'string' }, description: 'Topic/trigger keywords; null omits' }
     },
     required: ['sheet', 'text']
   },
   async execute(params, ctx) {
     const s = sheetOf(str(params, 'sheet'), ctx)
     const text = str(params, 'text').trim()
-    if (!text) throw new ToolError('Give text for the backstory entry.')
     const entry = newMemory({
       category: 'backstory',
       summary: text,
@@ -346,21 +424,24 @@ const characterLearnBackstory: ToolDef = {
       pinned: false
     })
     editHold(s.id, campaignOf(ctx.sessionId), (h) => ({ ...h, memories: [...h.memories, entry] }))
-    return `${s.title} added backstory (${entry.id}).`
+    return toolOk({
+      ok: t('tool.core.backstory.ok', { id: entry.id, title: s.title, link: linkFor('sheet', s.id), summary: entry.summary })
+    })
   }
 }
 
 const characterLearnWorldKnowledge: ToolDef = {
   name: 'character_learn_world_knowledge',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
-  description: 'Mark an existing piece of local world knowledge (@knowledge:world/entry or name in active world) as learned by a character.',
+  intent: 'Grant an existing local world knowledge entry to a character so they know it going forward.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC' },
-      knowledge: { type: 'string', description: 'The knowledge: @knowledge:world/entry or its name in this world' },
-      source: TEXT('Who or what they learned it from, if any')
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
+      knowledge: { type: 'string', description: 'Knowledge link (@knowledge:<world>/<entry>) or entry id/name in the active world' },
+      source: TEXT('How or from whom they learned it; null omits')
     },
     required: ['sheet', 'knowledge']
   },
@@ -369,39 +450,62 @@ const characterLearnWorldKnowledge: ToolDef = {
     const raw = str(params, 'knowledge')
     const parts = splitKnowledgeRef(raw)
     const world = parts?.world ?? activeWorldOf(ctx)
-    if (!world) throw new ToolError('Pass knowledge as @knowledge:world/entry; this chat is not in a world.')
-    const entry = knowledge.find(world, parts?.id ?? raw)
-    if (!entry) throw new ToolError(`No knowledge ${raw} in ${world}.`)
-    if (entry.scope === 'global') return `${entry.name} is global: everyone in ${world} already knows it.`
+    if (!world) {
+      throw toolFail({
+        error: t('tool.core.world_knowledge.no_world'),
+        fix: t('tool.core.world_knowledge.no_world_fix')
+      })
+    }
+    const query = parts?.id ?? raw
+    const entry = knowledge.find(world, query)
+    if (!entry) {
+      const all = knowledge.list(world).map((k) => k.id)
+      throw toolFail({
+        error: t('tool.core.world_knowledge.missing', { raw, world }),
+        closest: closestIds(query, all),
+        valid: all,
+        fix: t('tool.core.world_knowledge.missing_fix', { world })
+      })
+    }
+    if (entry.scope === 'global') {
+      return toolOk({
+        ok: t('tool.core.world_knowledge.global', { name: entry.name, world })
+      })
+    }
     const ref = knowledgeRef(world, entry.id)
     const campaign = campaignOf(ctx.sessionId)
     if (!grantKnowledge(s.id, campaign, ref, { source: optStr(params, 'source'), where: sessionAccess.get(ctx.sessionId)?.scene?.where ?? '' })) {
-      return `${s.title} already knows ${entry.name}.`
+      return toolOk({
+        ok: t('tool.core.world_knowledge.already', { title: s.title, name: entry.name })
+      })
     }
-    return `${s.title} learned @world:${world}/knowledge/${entry.id}${campaign ? ' in this campaign' : ''}.`
+    return toolOk({
+      ok: t('tool.core.world_knowledge.ok', { title: s.title, world, id: entry.id, campaign: campaign ? ' (in this campaign)' : '' })
+    })
   }
 }
 
 const characterSetState: ToolDef = {
   name: 'character_set_state',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
-  description: "Update a character's present state ('Where am I right now and who I am': where, doing, goal, mood) and open threads.",
+  intent: 'Update a character\'s live situational state (location, current action, immediate goal, mood) and open narrative threads.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC' },
-      where: TEXT('Where they are now, e.g. @place:lantern-market or Rooftops above the Lantern Market'),
-      doing: TEXT('What they are doing right this moment / immediate active scene'),
-      goal: TEXT('Their current immediate focus or objective'),
-      mood: TEXT('Current situational posture, condition, or stakes'),
-      add_thread: TEXT('Optional new open thread/arc title to track or update'),
-      thread_kind: { type: ['string', 'null'], enum: [...STORY_THREAD_KINDS, null], description: "Thread type: 'arc', 'goal', 'mystery', 'bond', or 'threat'" },
-      thread_status: { type: ['string', 'null'], enum: [...STORY_THREAD_STATUSES, null], description: "Thread status: 'active', 'waiting', 'resolved', or 'dropped'" },
-      thread_detail: TEXT('Optional context notes or next beat for add_thread'),
-      thread_who: { type: ['array', 'null'], items: { type: 'string' }, description: 'People/factions involved in the thread' },
-      thread_where: TEXT('Where the thread takes place'),
-      resolve_thread: TEXT('Optional text matching an existing thread to mark resolved')
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
+      where: TEXT('Current location text or @place:<id> link; null keeps current'),
+      doing: TEXT('Immediate active action; null keeps current'),
+      goal: TEXT('Immediate objective; null keeps current'),
+      mood: TEXT('Current situational posture or condition; null keeps current'),
+      add_thread: TEXT('Open thread title to create or update in place; null skips'),
+      thread_kind: { type: ['string', 'null'], enum: [...STORY_THREAD_KINDS, null], description: `Thread category (${STORY_THREAD_KINDS.join(' | ')}); null keeps current` },
+      thread_status: { type: ['string', 'null'], enum: [...STORY_THREAD_STATUSES, null], description: `Thread status (${STORY_THREAD_STATUSES.join(' | ')}); null keeps current` },
+      thread_detail: TEXT('Context notes or next beat for add_thread; null keeps current'),
+      thread_who: { type: ['array', 'null'], items: { type: 'string' }, description: 'Participants involved in add_thread; null keeps current' },
+      thread_where: TEXT('Location for add_thread; null keeps current'),
+      resolve_thread: TEXT('Substring matching an open thread title to mark resolved; null skips')
     },
     required: ['sheet']
   },
@@ -412,29 +516,71 @@ const characterSetState: ToolDef = {
     const goal = optStr(params, 'goal')
     const mood = optStr(params, 'mood')
     const addThread = optStr(params, 'add_thread')?.trim()
-    const resolveThread = optStr(params, 'resolve_thread')?.trim().toLowerCase()
+    const resolveThread = optStr(params, 'resolve_thread')?.trim()
     if (where === null && doing === null && goal === null && mood === null && !addThread && !resolveThread) {
-      throw new ToolError('Provide a present field (where, doing, goal, mood), add_thread, or resolve_thread.')
+      throw toolFail({
+        error: t('tool.error.missing_any'),
+        fix: t('tool.core.state.empty_fix')
+      })
     }
+    const rawKind = optStr(params, 'thread_kind')?.trim()
+    let kind: StoryThreadKind | undefined
+    if (rawKind) {
+      const matched = matchById(rawKind, STORY_THREAD_KINDS, (k) => [k])
+      if (!matched) {
+        throw toolFail({
+          error: t('tool.error.invalid_option', { param: 'thread_kind', value: rawKind }),
+          closest: closestIds(rawKind, STORY_THREAD_KINDS),
+          valid: STORY_THREAD_KINDS,
+          onNull: t('tool.core.state.thread_kind_default'),
+          fix: t('tool.core.state.thread_kind_fix')
+        })
+      }
+      kind = matched
+    }
+    const rawStatus = optStr(params, 'thread_status')?.trim()
+    let status: StoryThreadStatus | undefined
+    if (rawStatus) {
+      const matched = matchById(rawStatus, STORY_THREAD_STATUSES, (k) => [k])
+      if (!matched) {
+        throw toolFail({
+          error: t('tool.error.invalid_option', { param: 'thread_status', value: rawStatus }),
+          closest: closestIds(rawStatus, STORY_THREAD_STATUSES),
+          valid: STORY_THREAD_STATUSES,
+          onNull: t('tool.core.state.thread_status_default'),
+          fix: t('tool.core.state.thread_status_fix')
+        })
+      }
+      status = matched
+    }
+
     const campaign = campaignOf(ctx.sessionId)
     const target = holdIn(s.id, campaign)
     let threads = target.threads
     if (resolveThread) {
-      threads = threads.map((t) => (t.text.toLowerCase().includes(resolveThread) ? { ...t, done: true, status: 'resolved' as StoryThreadStatus } : t))
+      const needle = resolveThread.toLowerCase()
+      const open = threads.filter((x) => !x.done)
+      const matchedAny = open.some((x) => x.text.toLowerCase().includes(needle))
+      if (!matchedAny) {
+        const openTitles = open.map((x) => x.text)
+        throw toolFail({
+          error: t('tool.core.state.resolve_missing', { title: s.title, query: resolveThread }),
+          closest: closestIds(resolveThread, openTitles),
+          valid: openTitles,
+          fix: t('tool.core.state.resolve_missing_fix', { id: s.id })
+        })
+      }
+      threads = threads.map((x) => (x.text.toLowerCase().includes(needle) ? { ...x, done: true, status: 'resolved' as StoryThreadStatus } : x))
     }
     if (addThread) {
-      const rawKind = optStr(params, 'thread_kind')?.trim()
-      const kind: StoryThreadKind | undefined = rawKind && (STORY_THREAD_KINDS as readonly string[]).includes(rawKind) ? (rawKind as StoryThreadKind) : undefined
-      const rawStatus = optStr(params, 'thread_status')?.trim()
-      const status: StoryThreadStatus | undefined = rawStatus && (STORY_THREAD_STATUSES as readonly string[]).includes(rawStatus) ? (rawStatus as StoryThreadStatus) : undefined
       const detail = optStr(params, 'thread_detail')?.trim()
       const threadWho = strList(params.thread_who)
       const threadWhere = optStr(params, 'thread_where')?.trim()
-      const existing = threads.findIndex((t) => t.text.toLowerCase() === addThread.toLowerCase())
+      const existing = threads.findIndex((x) => x.text.toLowerCase() === addThread.toLowerCase())
       if (existing >= 0) {
         const cur = threads[existing]
         const nextStatus = status ?? cur.status ?? (cur.done ? 'resolved' : 'active')
-        threads = threads.map((t, i) =>
+        threads = threads.map((x, i) =>
           i === existing
             ? {
                 ...cur,
@@ -445,7 +591,7 @@ const characterSetState: ToolDef = {
                 ...(threadWho.length ? { who: mergeTags(cur.who, threadWho) } : {}),
                 ...(threadWhere ? { where: threadWhere } : {})
               }
-            : t
+            : x
         )
       } else {
         threads = [
@@ -470,17 +616,26 @@ const characterSetState: ToolDef = {
     }
     setStory(s.id, nextStory)
     if (threads !== target.threads) saveHold(s.id, campaign, { ...target, threads })
-    return `${s.title} present state updated (where: ${nextStory.where || 'not set'}${nextStory.doing ? `, doing: ${nextStory.doing}` : ''}, open threads: ${threads.filter((t) => !t.done).length}).`
+    return toolOk({
+      ok: t('tool.core.state.ok', {
+        title: s.title,
+        link: linkFor('sheet', s.id),
+        where: nextStory.where || 'unset',
+        doing: nextStory.doing ? `, doing=${nextStory.doing}` : '',
+        threads: threads.filter((x) => !x.done).length
+      })
+    })
   }
 }
 
 const characterSetRelation: ToolDef = {
   name: 'character_set_relation',
   group: 'core',
+  category: 'Character Memory & State',
   needsWorkspace: false,
   activity: (params) => `updating character relationship${typeof params.target === 'string' && params.target.trim() ? `: ${params.target.trim()}` : ''}`,
-  description: 'Add or update a structured relationship on a character sheet (person, place, thing, faction, concept, or event). Updates an existing match for target or id in place; null keeps existing fields.',
-  params: setRelationshipSchema({ sheet: { type: 'string', description: 'The character or world NPC, e.g. Valerius or @world:elysium/npc/marta' } }),
+  intent: 'Create or update a structured relationship entry on a character sheet (person, place, thing, faction, concept, or event). Patches matching target or id in place.',
+  params: setRelationshipSchema({ sheet: { type: 'string', description: 'Character sheet name, id, or @world:<world>/npc/<id> link' } }),
   async execute(params, ctx) {
     const s = sheetOf(str(params, 'sheet'), ctx)
     const campaign = campaignOf(ctx.sessionId)
@@ -490,11 +645,11 @@ const characterSetRelation: ToolDef = {
       const tried = applyRelationshipUpsert(at.hold.relationships, patch)
       if (tried.created) continue
       saveHold(s.id, at.campaign, { ...at.hold, relationships: tried.list })
-      return formatRelationshipChange('Updated', `${s.title}'s`, tried.entry)
+      return toolOk({ ok: formatRelationshipChange('Updated', `${s.title}'s`, tried.entry) })
     }
     const { list, entry } = applyRelationshipUpsert(held[0].hold.relationships, patch)
     saveHold(s.id, held[0].campaign, { ...held[0].hold, relationships: list })
-    return formatRelationshipChange('Added', `${s.title}'s`, entry)
+    return toolOk({ ok: formatRelationshipChange('Added', `${s.title}'s`, entry) })
   }
 }
 
@@ -504,43 +659,68 @@ const NAMES = (what: string) => ({ oneOf: [{ type: 'null' }, { type: 'array', it
 const updateProficiencies: ToolDef = {
   name: 'update_proficiencies',
   group: 'core',
+  category: 'Characters & D&D',
   needsWorkspace: false,
   activity: () => 'updating proficiencies',
-  description: "Change a character's D&D skill and save proficiencies, and what armour, weapons, tools and languages they know. Give only what changes; null keeps the rest.",
+  intent: 'Patch a character sheet\'s D&D skill proficiencies, saving throw proficiencies, and armor, weapon, tool, or language proficiencies.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC, e.g. Valerius' },
-      proficient: NAMES(`Skills they become proficient in, e.g. ["Stealth", "Acrobatics"]. Skills: ${DND_SKILLS.map((s) => s.name).join(', ')}`),
-      expert: NAMES('Skills they get expertise in (double proficiency)'),
-      untrained: NAMES('Skills they lose proficiency in'),
-      saves: NAMES('Every saving throw they are proficient in, e.g. ["dex", "int"]; replaces the list'),
-      armor: { type: ['string', 'null'], description: 'e.g. Light armour' },
-      weapons: { type: ['string', 'null'], description: 'e.g. Simple weapons, rapiers' },
-      tools: { type: ['string', 'null'], description: "e.g. Thieves' tools" },
-      languages: { type: ['string', 'null'], description: 'e.g. Common, Primordial' }
-    }
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
+      proficient: NAMES(`Skills to mark proficient (${DND_SKILLS.map((s) => s.name).join(', ')}); null skips`),
+      expert: NAMES('Skills to mark with expertise (double proficiency); null skips'),
+      untrained: NAMES('Skills to remove proficiency from; null skips'),
+      saves: NAMES(`Full replacement list of proficient saving throws (${DND_STATS.join(', ')}); null keeps current`),
+      armor: { type: ['string', 'null'], description: 'Armor proficiencies text; null keeps current' },
+      weapons: { type: ['string', 'null'], description: 'Weapon proficiencies text; null keeps current' },
+      tools: { type: ['string', 'null'], description: 'Tool proficiencies text; null keeps current' },
+      languages: { type: ['string', 'null'], description: 'Known languages text; null keeps current' }
+    },
+    required: ['sheet']
   },
   async execute(params, ctx) {
     const s = sheetOf(str(params, 'sheet'), ctx)
     const current = s.dnd ?? blankDnd()
-    const list = (key: string) => (Array.isArray(params[key]) ? (params[key] as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [])
+    const listOf = (key: string) => (Array.isArray(params[key]) ? (params[key] as unknown[]).filter((x): x is string => typeof x === 'string' && x.trim() !== '') : [])
+    const skillNames = DND_SKILLS.map((k) => k.name)
     const skillId = (name: string) => {
-      const found = DND_SKILLS.find((k) => k.id === toId(name) || toId(k.name) === toId(name))
-      if (!found) throw new ToolError(`No skill "${name}". Skills: ${DND_SKILLS.map((k) => k.name).join(', ')}.`)
+      const found = matchById(name, DND_SKILLS, (k) => [k.id, k.name])
+      if (!found) {
+        throw toolFail({
+          error: t('tool.error.not_found', { what: 'skill', query: name }),
+          closest: closestIds(name, skillNames),
+          valid: skillNames,
+          fix: t('tool.core.prof.skill_fix')
+        })
+      }
       return found.id
     }
     const skills = { ...current.skills }
-    for (const [key, level] of [['untrained', 'none'], ['proficient', 'proficient'], ['expert', 'expert']] as const) for (const name of list(key)) skills[skillId(name)] = LEVELS[level]
-    const saveList = list('saves').map((x) => x.toLowerCase().slice(0, 3))
+    for (const [key, level] of [['untrained', 'none'], ['proficient', 'proficient'], ['expert', 'expert']] as const) {
+      for (const name of listOf(key)) skills[skillId(name)] = LEVELS[level]
+    }
+    const saveList = listOf('saves').map((x) => toId(x).slice(0, 3))
     const bad = saveList.filter((x) => !(DND_STATS as readonly string[]).includes(x))
-    if (bad.length) throw new ToolError(`saves are stat names: ${DND_STATS.join(', ')}. Not: ${bad.join(', ')}.`)
+    if (bad.length) {
+      throw toolFail({
+        error: t('tool.core.prof.saves_invalid', { bad: bad.join(', ') }),
+        valid: DND_STATS,
+        fix: t('tool.core.prof.saves_fix')
+      })
+    }
     const saves = Array.isArray(params.saves) ? (Object.fromEntries(DND_STATS.map((k) => [k, saveList.includes(k)])) as typeof current.saves) : current.saves
     const text = (key: keyof typeof current.proficiencies) => (typeof params[key] === 'string' ? (params[key] as string).trim() : current.proficiencies[key])
     const next = cleanDnd({ ...current, skills, saves, proficiencies: { armor: text('armor'), weapons: text('weapons'), tools: text('tools'), languages: text('languages') } })
     setDnd(s.id, next)
     const named = DND_SKILLS.filter((k) => next.skills[k.id]).map((k) => `${k.name}${next.skills[k.id] === 2 ? ' (expert)' : ''}`)
-    return `Updated ${s.title}: skills ${named.join(', ') || 'none'}; saves ${DND_STATS.filter((k) => next.saves[k]).join(', ') || 'none'}.`
+    return toolOk({
+      ok: t('tool.core.prof.ok', {
+        title: s.title,
+        link: linkFor('sheet', s.id),
+        skills: named.join(', ') || 'none',
+        saves: DND_STATS.filter((k) => next.saves[k]).join(', ') || 'none'
+      })
+    })
   }
 }
 
@@ -550,13 +730,13 @@ function upsertNamed<T extends { name: string }>(
   build: (raw: Record<string, unknown>, prev?: T) => T | null,
   removeRaw: unknown
 ): T[] {
-  const drops = new Set(strList(removeRaw).map((n) => n.toLowerCase()))
-  let next = current.filter((item) => !drops.has(item.name.toLowerCase()))
+  const drops = new Set(strList(removeRaw).map((n) => toId(n)))
+  let next = current.filter((item) => !drops.has(toId(item.name)))
   if (!Array.isArray(incoming)) return next
   for (const item of incoming) {
     if (!item || typeof item !== 'object' || Array.isArray(item)) continue
     const rec = item as Record<string, unknown>
-    const idx = typeof rec.name === 'string' ? next.findIndex((x) => x.name.toLowerCase() === rec.name!.toString().trim().toLowerCase()) : -1
+    const idx = typeof rec.name === 'string' ? next.findIndex((x) => toId(x.name) === toId(String(rec.name))) : -1
     const built = build(rec, idx >= 0 ? next[idx] : undefined)
     if (!built) continue
     next = idx >= 0 ? [...next.slice(0, idx), built, ...next.slice(idx + 1)] : [...next, built]
@@ -567,22 +747,23 @@ function upsertNamed<T extends { name: string }>(
 const updateDnd: ToolDef = {
   name: 'update_dnd',
   group: 'core',
+  category: 'Characters & D&D',
   needsWorkspace: false,
   activity: () => 'updating D&D sheet details',
-  description: "Update a character's D&D spells, spell slots, features, attacks, equipment, coins, conditions, exhaustion, inspiration, temp HP, hit dice, or death saves. Pass only fields that change; null keeps existing values.",
+  intent: 'Patch a character sheet\'s D&D combat and spellcasting details: spells, spell slots, features, attacks, equipment, coins, conditions, exhaustion, inspiration, temp HP, hit dice, or death saves.',
   params: {
     type: 'object',
     properties: {
-      sheet: { type: 'string', description: 'The character or world NPC, e.g. Valerius' },
-      temp_hp: INT('Temporary hit points'),
-      inspiration: { type: ['boolean', 'null'], description: 'Heroic inspiration' },
-      exhaustion: INT('Exhaustion level 0 to 6'),
-      add_conditions: NAMES(`Conditions to add, e.g. ["Poisoned"]. Common: ${DND_CONDITIONS.join(', ')}`),
-      remove_conditions: NAMES('Conditions to remove'),
-      hit_dice: { oneOf: [{ type: 'null' }, { type: 'object', properties: { total: TEXT('e.g. 5d8'), used: INT('Hit dice spent') } }] },
-      death_saves: { oneOf: [{ type: 'null' }, { type: 'object', properties: { ok: INT('Successes 0-3'), fail: INT('Failures 0-3') } }] },
-      coins: { oneOf: [{ type: 'null' }, { type: 'object', properties: { cp: INT('Copper'), sp: INT('Silver'), ep: INT('Electrum'), gp: INT('Gold'), pp: INT('Platinum') } }] },
-      spell_ability: { type: ['string', 'null'], enum: [...DND_STATS, null], description: 'Spellcasting ability stat' },
+      sheet: { type: 'string', description: 'Character sheet name, id, or link' },
+      temp_hp: INT('Temporary hit points; null keeps current'),
+      inspiration: { type: ['boolean', 'null'], description: 'Heroic inspiration flag; null keeps current' },
+      exhaustion: INT('Exhaustion level (0-6); null keeps current'),
+      add_conditions: NAMES(`Conditions to add (standard: ${DND_CONDITIONS.join(', ')}); null skips`),
+      remove_conditions: NAMES('Conditions to remove; null skips'),
+      hit_dice: { oneOf: [{ type: 'null' }, { type: 'object', properties: { total: TEXT('Dice expression (<count>d<sides>)'), used: INT('Hit dice spent') } }], description: 'Hit dice patch; null keeps current' },
+      death_saves: { oneOf: [{ type: 'null' }, { type: 'object', properties: { ok: INT('Successes (0-3)'), fail: INT('Failures (0-3)') } }], description: 'Death save counts; null keeps current' },
+      coins: { oneOf: [{ type: 'null' }, { type: 'object', properties: { cp: INT('Copper'), sp: INT('Silver'), ep: INT('Electrum'), gp: INT('Gold'), pp: INT('Platinum') } }], description: 'Coin pouch counts; null keeps current' },
+      spell_ability: { type: ['string', 'null'], enum: [...DND_STATS, '', null], description: `Spellcasting ability (${DND_STATS.join(' | ')}); "" clears; null keeps current` },
       slots: {
         oneOf: [
           { type: 'null' },
@@ -590,30 +771,35 @@ const updateDnd: ToolDef = {
             type: 'array',
             items: {
               type: 'object',
-              properties: { level: { type: 'integer', description: 'Spell level 1 to 9' }, max: INT('Max slots'), used: INT('Used slots') },
+              properties: { level: { type: 'integer', description: 'Spell level (1-9)' }, max: INT('Max slots'), used: INT('Used slots') },
               required: ['level']
             }
           }
         ],
-        description: 'Patch spell slot counts by spell level (1-9)'
+        description: 'Spell slot patches by level (1-9); null keeps current'
       },
       add_attacks: {
-        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, bonus: TEXT('Attack bonus, e.g. +5'), damage: TEXT('e.g. 1d8+3 slashing'), notes: TEXT('Notes') }, required: ['name'] } }]
+        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, bonus: TEXT('Attack bonus string'), damage: TEXT('Damage dice and type'), notes: TEXT('Notes') }, required: ['name'] } }],
+        description: 'Attacks to add or update by name; null skips'
       },
-      remove_attacks: NAMES('Attack names to remove'),
+      remove_attacks: NAMES('Attack names to remove; null skips'),
       add_equipment: {
-        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: INT('Quantity'), equipped: { type: ['boolean', 'null'] }, note: TEXT('Notes') }, required: ['name'] } }]
+        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, qty: INT('Quantity'), equipped: { type: ['boolean', 'null'] }, note: TEXT('Notes') }, required: ['name'] } }],
+        description: 'Equipment items to add or update by name; null skips'
       },
-      remove_equipment: NAMES('Equipment item names to remove'),
+      remove_equipment: NAMES('Equipment item names to remove; null skips'),
       add_features: {
-        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: TEXT('Feature description') }, required: ['name'] } }]
+        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, text: TEXT('Feature description') }, required: ['name'] } }],
+        description: 'Features to add or update by name; null skips'
       },
-      remove_features: NAMES('Feature names to remove'),
+      remove_features: NAMES('Feature names to remove; null skips'),
       add_spells: {
-        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, level: INT('0 for cantrip, 1-9 for leveled'), prepared: { type: ['boolean', 'null'] }, note: TEXT('Notes') }, required: ['name'] } }]
+        oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object', properties: { name: { type: 'string' }, level: INT('0 for cantrip, 1-9 for leveled'), prepared: { type: ['boolean', 'null'] }, note: TEXT('Notes') }, required: ['name'] } }],
+        description: 'Spells to add or update by name; null skips'
       },
-      remove_spells: NAMES('Spell names to remove')
-    }
+      remove_spells: NAMES('Spell names to remove; null skips')
+    },
+    required: ['sheet']
   },
   async execute(params, ctx) {
     const s = sheetOf(str(params, 'sheet'), ctx)
@@ -623,8 +809,8 @@ const updateDnd: ToolDef = {
     const exhaustion = optInt(params, 'exhaustion')
 
     const addCond = strList(params.add_conditions)
-    const remCond = new Set(strList(params.remove_conditions).map((c) => c.toLowerCase()))
-    const conditions = strList([...cur.conditions, ...addCond]).filter((c) => !remCond.has(c.toLowerCase()))
+    const remCond = new Set(strList(params.remove_conditions).map((c) => toId(c)))
+    const conditions = strList([...cur.conditions, ...addCond]).filter((c) => !remCond.has(toId(c)))
 
     const hd = params.hit_dice && typeof params.hit_dice === 'object' ? (params.hit_dice as Record<string, unknown>) : null
     const ds = params.death_saves && typeof params.death_saves === 'object' ? (params.death_saves as Record<string, unknown>) : null
@@ -641,25 +827,38 @@ const updateDnd: ToolDef = {
       for (const item of params.slots) {
         if (!item || typeof item !== 'object') continue
         const sl = item as Record<string, unknown>
-        const lvl = typeof sl.level === 'number' ? Math.round(sl.level) : 0
-        if (lvl < 1 || lvl > 9) continue
+        const lvl = typeof sl.level === 'number' && Number.isFinite(sl.level) ? Math.round(sl.level) : Number.NaN
+        if (!Number.isFinite(lvl) || lvl < 1 || lvl > 9) {
+          throw toolFail({
+            error: t('tool.core.dnd.slot_level_invalid', { level: String(sl.level) }),
+            valid: ['1', '2', '3', '4', '5', '6', '7', '8', '9'],
+            fix: t('tool.core.dnd.slot_level_fix')
+          })
+        }
         const target = slots[lvl - 1]
         if (typeof sl.max === 'number' && Number.isFinite(sl.max)) target.max = Math.max(0, Math.round(sl.max))
         if (typeof sl.used === 'number' && Number.isFinite(sl.used)) target.used = Math.max(0, Math.round(sl.used))
       }
     }
 
-    const rawSpellAbility = optStr(params, 'spell_ability')
-    const spellAbilityPatch =
-      rawSpellAbility === null
-        ? cur.spellAbility
-        : rawSpellAbility === ''
-          ? null
-          : (DND_STATS as readonly string[]).includes(rawSpellAbility)
-            ? (rawSpellAbility as DndStat)
-            : (() => {
-                throw new ToolError(`spell_ability must be one of ${DND_STATS.join(', ')}.`)
-              })()
+    let spellAbilityPatch: DndStat | null = cur.spellAbility
+    if (typeof params.spell_ability === 'string') {
+      const trimmed = params.spell_ability.trim()
+      if (!trimmed) spellAbilityPatch = null
+      else {
+        const matched = matchById(trimmed, DND_STATS, (k) => [k])
+        if (!matched) {
+          throw toolFail({
+            error: t('tool.error.invalid_option', { param: 'spell_ability', value: trimmed }),
+            closest: closestIds(trimmed, DND_STATS),
+            valid: DND_STATS,
+            onNull: t('tool.core.dnd.spell_ability_default'),
+            fix: t('tool.core.dnd.spell_ability_fix')
+          })
+        }
+        spellAbilityPatch = matched
+      }
+    }
 
     const attacks = upsertNamed(
       cur.attacks,
@@ -746,7 +945,17 @@ const updateDnd: ToolDef = {
       spells
     })
     setDnd(s.id, next)
-    return `Updated D&D sheet for ${s.title}: ${next.attacks.length} attacks, ${next.features.length} features, ${next.spells.length} spells, ${next.equipment.length} items, ${next.coins.gp} gp.`
+    return toolOk({
+      ok: t('tool.core.dnd.ok', {
+        title: s.title,
+        link: linkFor('sheet', s.id),
+        attacks: next.attacks.length,
+        features: next.features.length,
+        spells: next.spells.length,
+        equipment: next.equipment.length,
+        gp: next.coins.gp
+      })
+    })
   }
 }
 
@@ -762,4 +971,4 @@ export const CHARACTER_TOOLS: ToolDef[] = [
   characterLearnWorldKnowledge,
   characterSetState,
   characterSetRelation
-].map((t) => ({ ...t, needsCharacter: true }))
+].map((tool) => ({ ...tool, needsCharacter: true }))

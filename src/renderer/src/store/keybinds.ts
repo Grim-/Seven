@@ -77,6 +77,7 @@ export const KEYBIND_DEFS: KeybindDef[] = [
 
   // Files and viewer
   { id: 'files.parentFolder', group: 'files', label: 'Parent folder', hint: 'Go up one folder in the file explorer.', defaultSpec: { code: 'ArrowUp', alt: true, display: 'Alt+Up' } },
+  { id: 'files.selectAll', group: 'files', label: 'Select all in folder', hint: 'Select every item in the open folder or file list.', defaultSpec: { code: 'KeyA', ctrl: true, display: 'Ctrl+A' } },
   { id: 'viewer.prev', group: 'files', label: 'Previous picture', hint: 'Step back in the fullscreen picture viewer.', defaultSpec: { code: 'ArrowLeft', display: 'Left' } },
   { id: 'viewer.next', group: 'files', label: 'Next picture', hint: 'Step forward in the fullscreen picture viewer.', defaultSpec: { code: 'ArrowRight', display: 'Right' } },
   { id: 'viewer.playPause', group: 'files', label: 'Play / pause slideshow', hint: 'Pause or resume timed slideshows in the picture viewer.', defaultSpec: { code: 'Space', display: 'Space' } },

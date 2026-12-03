@@ -85,6 +85,11 @@ export function textLines(text: string): string[] {
     .filter(Boolean)
 }
 
+/** A token count short enough to sit in a chip: 940, 1.2k, 12k. */
+export function formatTokens(n: number): string {
+  return n >= 10000 ? `${Math.round(n / 1000)}k` : n >= 1000 ? `${(n / 1000).toFixed(1)}k` : String(n)
+}
+
 export function signed(n: number): string {
   return n >= 0 ? `+${n}` : String(n)
 }

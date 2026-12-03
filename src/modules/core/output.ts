@@ -1,5 +1,7 @@
 import fs from 'node:fs'
-import { ToolError, type ToolContext } from '../../engine/tools/types'
+import { t } from '@shared/lang'
+import { type ToolContext, type ToolError } from '../../engine/tools/types'
+import { closestIds, toolFail } from '../../engine/tools/reply'
 import { outputFile } from '../../engine/tools/budget'
 import { readText } from '../../engine/util/fs'
 
@@ -21,7 +23,12 @@ export function isSavedId(ref: string): boolean {
 
 function missing(id: string, dir: string | undefined): ToolError {
   const ids = savedIds(dir)
-  return new ToolError(`No result ${id} in this chat.${ids.length ? ` Results here: ${ids.slice(-10).map((r) => `result ${r}`).join(', ')}.` : ''}`)
+  return toolFail({
+    error: t('tool.core.result.not_found', { id }),
+    closest: closestIds(id, ids),
+    valid: ids.slice(-10),
+    fix: ids.length ? t('tool.core.result.fix_valid') : t('tool.core.result.fix_none')
+  })
 }
 
 export function savedText(id: string, ctx: ToolContext): string {

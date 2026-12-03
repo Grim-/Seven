@@ -49,10 +49,13 @@ export function specShown(spec: SettingSpec, values: SettingValues): boolean {
   return count >= spec.onlyWith.atLeast
 }
 
+export type FileSwap = (ref: string) => string | null
+
 export interface SettingType {
   type: string
   clean(spec: SettingSpec, value: unknown): SettingValue | undefined
   schema(spec: SettingSpec): Record<string, unknown>
+  files?(value: unknown, swap: FileSwap): unknown
 }
 
 const types = new Map<string, SettingType>()
@@ -63,6 +66,17 @@ export function registerSettingType(t: SettingType): void {
 
 export function cleanSettingValue(spec: SettingSpec, value: unknown): SettingValue | undefined {
   return types.get(spec.type)?.clean(spec, value)
+}
+
+export function settingFiles(specs: SettingSpec[], values: unknown, swap: FileSwap): unknown {
+  if (!values || typeof values !== 'object' || Array.isArray(values)) return values
+  return Object.fromEntries(
+    Object.entries(values as Record<string, unknown>).map(([name, raw]) => {
+      const spec = specs.find((s) => s.name === name)
+      const files = spec ? types.get(spec.type)?.files : undefined
+      return [name, files ? files(raw, swap) : raw]
+    })
+  )
 }
 
 export function settingsSchema(specs: SettingSpec[]): Record<string, Record<string, unknown>> {

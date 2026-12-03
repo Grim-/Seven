@@ -3,6 +3,7 @@ import type { SettingValue } from '@shared/settingSpec'
 import { asFlag, asNumber, asText, posedValue, themedColor } from '../posedValues'
 import type { AvatarSignals } from '../signals'
 import { Buffers } from './paint'
+import { treatmentDrive, treatmentPulse } from './treatmentMath'
 
 export interface TreatmentFrame {
   ctx: CanvasRenderingContext2D
@@ -65,13 +66,11 @@ export abstract class BaseTreatment {
   }
 
   protected drive(s: AvatarSignals): number {
-    const excited = Math.max(0, s.mood.energy * s.mood.strength) + (s.reaction ? 1 : 0)
-    return 1 + this.num('reacts') * excited
+    return treatmentDrive(this.num('reacts'), s)
   }
 
   protected pulse(f: TreatmentFrame, speed: number, depth: number): number {
-    const wave = f.still || !speed ? 0.5 : 0.5 - 0.5 * Math.cos((f.time / 1000) * speed * Math.PI * 2)
-    return 1 - depth * wave
+    return treatmentPulse(f.time, f.still, speed, depth)
   }
 
   protected whole(f: TreatmentFrame, alpha = 1): void {

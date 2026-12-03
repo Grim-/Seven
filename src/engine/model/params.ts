@@ -3,19 +3,19 @@ import os from 'node:os'
 import path from 'node:path'
 import { THINKING_LEVELS, type ModelConfig, type ModelTraitSet, type ParamDef, type ParamValue, type SamplingOverrides, type ServerBuild, type ThinkingLevel } from '@shared/types'
 import { fileList, fileListFlag, paramBlock } from '@shared/modelParams'
+import { EXTRA_ARGS_KEY, splitCliArgs } from '@shared/modelArgs'
 
 const KV_TYPES = ['F16', 'F32', 'BF16', 'Q8_0', 'Q5_1', 'Q5_0', 'Q4_1', 'Q4_0', 'IQ4_NL']
 const NGRAM_TYPES = ['none', 'ngram-simple', 'ngram-map-k', 'ngram-map-k4v', 'ngram-mod', 'ngram-cache']
-const DRAFT_TYPES = ['none', 'draft-simple', 'draft-eagle3', 'draft-dflash', 'draft-dspark']
+const DRAFT_TYPES = ['none', 'draft-simple', 'draft-mtp', 'draft-eagle3', 'draft-dflash', 'draft-dspark']
 const GGUF = { name: 'GGUF', extensions: ['gguf'] }
 
 const MOE = { trait: 'moe', reason: 'This model has no experts (it is not MoE).' } as const
 const DENSE = { trait: 'dense', reason: 'This model is MoE; use Expert layers on CPU instead.' } as const
-const MTP = { trait: 'mtp', reason: 'This model has no MTP heads.' } as const
 const SWA = { trait: 'swa', reason: 'This model has no sliding-window attention.' } as const
-const VISION = { trait: 'vision', reason: 'No vision adapter is set for this model. Pick one at the top of Vision.' } as const
+const VISION = { trait: 'vision', reason: 'No vision adapter is set for this model. Pick one above.' } as const
 
-const DRAFTING = { any: [{ key: 'mtp', values: [true] }, { key: 'draftType', values: DRAFT_TYPES.slice(1) }], reason: 'Only with MTP on or a draft model type set.' }
+const DRAFTING = { any: [{ key: 'mtp', values: ['auto', 'on'] }, { key: 'draftType', values: DRAFT_TYPES.slice(1) }], reason: 'Only with MTP or a draft model type set.' }
 const ngram = (type: string) => ({ any: [{ key: 'ngram', values: [type] }], reason: `Only with Ngram speed-up set to ${type}.` })
 
 export const PARAMS: ParamDef[] = [
@@ -23,7 +23,7 @@ export const PARAMS: ParamDef[] = [
   { key: 'fit', label: 'Fit to memory', group: 'load', section: 'memory', target: 'load', type: 'select', default: 'on', options: ['on', 'off'], flag: ['-fit', '--fit'], emit: 'value', hint: 'On: llama-server changes the settings you left unset (GPU layers, context) so the model fits in device memory.' },
   { key: 'fitTarget', label: 'Fit: free memory to leave (MiB)', group: 'load', section: 'memory', more: true, target: 'load', type: 'text', default: '', flag: ['-fitt', '--fit-target'], emit: 'value', when: { any: [{ key: 'fit', values: ['on'] }], reason: 'Only with Fit to memory on.' }, hint: 'MiB to keep free on each device, comma-separated per device (one value is used for all). Empty uses 1024.' },
   { key: 'fitCtx', label: 'Fit: smallest context', group: 'load', section: 'memory', more: true, target: 'load', type: 'int', default: 4096, min: 0, max: 262144, step: 512, flag: ['-fitc', '--fit-ctx'], emit: 'value', when: { any: [{ key: 'fit', values: ['on'] }], reason: 'Only with Fit to memory on.' }, hint: 'Fit never lowers the context below this.' },
-  { key: 'loadMode', label: 'Load mode', group: 'load', section: 'memory', more: true, target: 'load', type: 'select', default: 'auto', options: ['auto', 'mmap', 'mlock', 'mmap+mlock', 'none', 'dio'], flag: ['-lm', '--load-mode'], emit: 'value', hint: 'auto: memory-map the file unless a device can\'t. mmap: read the file on demand. mlock: keep the whole model in RAM so it is never swapped out. mmap+mlock: both. none: plain loading. dio: DirectIO where available.' },
+  { key: 'loadMode', label: 'Load mode', group: 'load', section: 'memory', target: 'load', type: 'select', default: 'auto', options: ['auto', 'mmap', 'mlock', 'mmap+mlock', 'none', 'dio'], flag: ['-lm', '--load-mode'], emit: 'value', hint: 'auto: memory-map the file unless a device can\'t. mmap: read the file on demand. mlock: keep the whole model in RAM so it is never swapped out. mmap+mlock: both. none: plain loading (often faster on Windows with partial offload). dio: DirectIO where available.' },
   { key: 'lazyMode', label: 'Lazy tensors', group: 'load', section: 'memory', more: true, target: 'load', type: 'select', default: 'auto', options: ['auto', 'on', 'off'], flag: ['-lzm', '--lazy-mode'], emit: 'value', hint: 'Reads rows of some big tensors (like per-layer embeddings) from disk when needed instead of keeping them in memory. auto: only for tensors over 4 GiB. Needs memory-mapping.' },
   { key: 'kvOffload', label: 'Context on GPU', group: 'load', section: 'memory', target: 'load', type: 'bool', default: true, flag: ['-kvo', '--kv-offload'], emit: 'off', hint: 'Off keeps the context (KV cache) in RAM, freeing VRAM for layers. Slower.' },
   { key: 'cpuMoeLayers', label: 'Expert layers on CPU', group: 'load', section: 'memory', target: 'load', type: 'int', default: 0, min: 0, max: 999, step: 1, flag: ['-ncmoe', '--n-cpu-moe'], emit: 'value', needs: MOE, when: { any: [{ key: 'cpuMoeAll', values: [false] }], reason: 'All experts on CPU is on.' }, hint: 'Keeps the experts of this many layers in RAM, freeing VRAM for the rest of the model and the context. 0 keeps none on the CPU on purpose.' },
@@ -65,10 +65,11 @@ export const PARAMS: ParamDef[] = [
   { key: 'threadsBatch', label: 'CPU threads for prompts', group: 'load', section: 'speed', more: true, target: 'context', type: 'int', default: 0, min: 0, max: 256, step: 1, flag: ['-tb', '--threads-batch'], emit: 'value', skip: [0], hint: 'Threads used while reading the prompt. 0 uses CPU threads.' },
   { key: 'priority', label: 'Process priority', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 0, min: -1, max: 3, step: 1, flag: ['--prio'], emit: 'value', hint: '-1 low, 0 normal, 1 medium, 2 high, 3 realtime.' },
   { key: 'poll', label: 'Polling', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 50, min: 0, max: 100, step: 5, flag: ['--poll'], emit: 'value', hint: 'How hard idle threads spin waiting for work. 0 sleeps; higher reacts faster and uses more CPU.' },
-  { key: 'mtp', label: 'Multi-token prediction (MTP)', group: 'load', section: 'speed', target: 'load', type: 'bool', default: true, needs: MTP, hint: "The model drafts several tokens at once and checks them in one step, which is faster. What gets written doesn't change." },
-  { key: 'draftModel', label: 'Draft model file', group: 'load', section: 'files', target: 'load', type: 'file', default: '', files: GGUF, flag: ['-md', '--model-draft', '--spec-draft-model'], hint: 'A small model from the same family that guesses ahead for this one. Used with Draft model type.' },
-  { key: 'draftType', label: 'Draft model type', group: 'load', section: 'speed', target: 'load', type: 'select', default: 'none', options: DRAFT_TYPES, when: { any: [{ key: 'draftModel' }], reason: 'Pick a draft model file first.' }, hint: 'How the draft model is used. draft-simple is a normal small model; eagle3, dflash and dspark need draft files made for them.' },
+  { key: 'mtp', label: 'Multi-token prediction (MTP)', group: 'load', section: 'speed', target: 'load', type: 'select', default: 'auto', options: ['auto', 'on', 'off'], boolMap: ['off', 'auto'], hint: 'Auto enables --spec-type draft-mtp when MTP heads are detected in the GGUF. On forces --spec-type draft-mtp even if GGUF headers omit MTP metadata. Off disables built-in MTP.' },
+  { key: 'draftModel', label: 'Draft model file', group: 'load', section: 'files', target: 'load', type: 'file', default: '', files: GGUF, flag: ['-md', '--model-draft', '--spec-draft-model'], hint: 'A small model or separate MTP file from the same family that guesses ahead for this one. Used with Draft model type.' },
+  { key: 'draftType', label: 'Draft model type', group: 'load', section: 'speed', target: 'load', type: 'select', default: 'none', options: DRAFT_TYPES, when: { any: [{ key: 'draftModel' }], reason: 'Pick a draft model file first.' }, hint: 'How the draft model is used. draft-simple is a normal small model; draft-mtp is for separate MTP draft files; eagle3, dflash and dspark need draft files made for them.' },
   { key: 'ngram', label: 'Ngram speed-up', group: 'load', section: 'speed', target: 'load', type: 'select', default: 'none', options: NGRAM_TYPES, hint: 'Guesses ahead by matching text already in the chat, no extra file. Helps most when replies repeat earlier text (code edits, quoting).' },
+  { key: EXTRA_ARGS_KEY, label: 'Extra llama-server flags', group: 'load', section: 'speed', target: 'load', type: 'text', default: '', hint: 'Raw CLI flags passed straight to llama-server verbatim (never stripped or blocked, even for brand-new or experimental PR flags), e.g. --spec-type draft-mtp --no-warmup.' },
   { key: 'mtpDraft', label: 'Draft: most tokens', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 3, min: 1, max: 64, step: 1, flag: ['--spec-draft-n-max'], emit: 'value', when: DRAFTING, hint: 'How many tokens MTP or the draft model guesses ahead each step. More helps when guesses are usually right and costs more when they are wrong.' },
   { key: 'draftMin', label: 'Draft: fewest tokens', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 0, min: 0, max: 64, step: 1, flag: ['--spec-draft-n-min'], emit: 'value', when: DRAFTING, hint: 'Smallest draft worth checking.' },
   { key: 'draftPMin', label: 'Draft: lowest probability', group: 'load', section: 'speed', more: true, target: 'load', type: 'float', default: 0, min: 0, max: 1, step: 0.01, flag: ['--spec-draft-p-min', '--draft-p-min'], emit: 'value', when: DRAFTING, hint: 'Stops a draft at a guess less likely than this.' },
@@ -91,23 +92,26 @@ export const PARAMS: ParamDef[] = [
   { key: 'ngramMap4M', label: 'ngram-map-k4v: draft length', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 48, min: 1, max: 1024, step: 1, flag: ['--spec-ngram-map-k4v-size-m'], emit: 'value', when: ngram('ngram-map-k4v') },
   { key: 'ngramMap4Hits', label: 'ngram-map-k4v: fewest hits', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 1, min: 1, max: 100, step: 1, flag: ['--spec-ngram-map-k4v-min-hits'], emit: 'value', when: ngram('ngram-map-k4v') },
   { key: 'expertsUsed', label: 'Active experts per token', group: 'load', section: 'speed', more: true, target: 'load', type: 'int', default: 0, min: 0, max: 512, step: 1, needs: MOE, hint: "How many experts work on each token. 0 uses the model's own number. Fewer is faster and can be less smart." },
-  { key: 'imageMinTokens', label: 'Fewest tokens per image', group: 'load', section: 'vision', more: true, target: 'load', type: 'int', default: 0, min: 0, max: 16384, step: 16, flag: ['--image-min-tokens'], emit: 'value', skip: [0], needs: VISION, hint: 'Only for vision models with dynamic resolution. 0 uses the model value.' },
-  { key: 'imageMaxTokens', label: 'Most tokens per image', group: 'load', section: 'vision', target: 'load', type: 'int', default: 0, min: 0, max: 16384, step: 16, flag: ['--image-max-tokens'], emit: 'value', skip: [0], needs: VISION, hint: 'Only for vision models with dynamic resolution. Lower uses less context per picture. 0 uses the model value.' },
-  { key: 'imageBatch', label: 'Image tokens per batch', group: 'load', section: 'vision', more: true, target: 'load', type: 'int', default: 1024, min: 16, max: 16384, step: 16, flag: ['--mtmd-batch-max-tokens'], emit: 'value', needs: VISION, hint: 'Most image tokens encoded at once.' },
-  { key: 'projectorOnGpu', label: 'Vision adapter on GPU', group: 'load', section: 'vision', target: 'load', type: 'bool', default: true, flag: ['--mmproj-offload'], emit: 'off', needs: VISION, hint: 'Off keeps the vision adapter in RAM, freeing VRAM. Pictures are read slower.' },
+  { key: 'visionEnabled', label: 'Use vision adapter', group: 'load', section: 'vision', target: 'load', type: 'bool', default: true, needs: VISION, hint: 'Turn off to unload the vision adapter and save VRAM while keeping the selected mmproj file remembered.' },
+  { key: 'imageMinTokens', label: 'Fewest tokens per image', group: 'load', section: 'vision', more: true, target: 'load', type: 'int', default: 0, min: 0, max: 16384, step: 16, flag: ['--image-min-tokens'], emit: 'value', skip: [0], needs: VISION, when: { any: [{ key: 'visionEnabled', values: [true] }], reason: 'Vision adapter is toggled off.' }, hint: 'Only for vision models with dynamic resolution. 0 uses the model value.' },
+  { key: 'imageMaxTokens', label: 'Most tokens per image', group: 'load', section: 'vision', target: 'load', type: 'int', default: 0, min: 0, max: 16384, step: 16, flag: ['--image-max-tokens'], emit: 'value', skip: [0], needs: VISION, when: { any: [{ key: 'visionEnabled', values: [true] }], reason: 'Vision adapter is toggled off.' }, hint: 'Only for vision models with dynamic resolution. Lower uses less context per picture. 0 uses the model value.' },
+  { key: 'imageBatch', label: 'Image tokens per batch', group: 'load', section: 'vision', more: true, target: 'load', type: 'int', default: 1024, min: 16, max: 16384, step: 16, flag: ['--mtmd-batch-max-tokens'], emit: 'value', needs: VISION, when: { any: [{ key: 'visionEnabled', values: [true] }], reason: 'Vision adapter is toggled off.' }, hint: 'Most image tokens encoded at once.' },
+  { key: 'projectorOnGpu', label: 'Vision adapter on GPU', group: 'load', section: 'vision', target: 'load', type: 'bool', default: true, flag: ['--mmproj-offload'], emit: 'off', needs: VISION, when: { any: [{ key: 'visionEnabled', values: [true] }], reason: 'Vision adapter is toggled off.' }, hint: 'Off keeps the vision adapter in RAM, freeing VRAM. Pictures are read slower.' },
   { key: 'projectorDevice', label: 'Vision adapter device', group: 'load', section: 'vision', more: true, target: 'load', type: 'text', default: '', flag: ['-mmdev', '--mmproj-device'], emit: 'value', needs: VISION, when: { any: [{ key: 'projectorOnGpu', values: [true] }], reason: 'Only with Vision adapter on GPU.' }, hint: 'Which device runs the vision adapter, e.g. CUDA1. Empty follows Devices.' },
-  { key: 'videoFps', label: 'Video frames per second', group: 'load', section: 'vision', more: true, target: 'load', type: 'float', default: 4, min: 0.1, max: 60, step: 0.1, flag: ['--video-fps'], emit: 'value', needs: VISION, hint: 'Frames taken from a video. Seven does not send video yet.' },
+  { key: 'videoFps', label: 'Video frames per second', group: 'load', section: 'vision', more: true, target: 'load', type: 'float', default: 4, min: 0.1, max: 60, step: 0.1, flag: ['--video-fps'], emit: 'value', needs: VISION, when: { any: [{ key: 'visionEnabled', values: [true] }], reason: 'Vision adapter is toggled off.' }, hint: 'Frames taken from a video. Seven does not send video yet.' },
   { key: 'loras', label: 'LoRA adapters', group: 'load', section: 'files', target: 'load', type: 'files', default: '', files: GGUF, flag: ['--lora-scaled', '--lora'], hint: 'Small add-on files that change how the model writes, each with a strength (1 is full).' },
   { key: 'controlVectors', label: 'Control vectors', group: 'load', section: 'files', target: 'load', type: 'files', default: '', files: GGUF, flag: ['--control-vector-scaled', '--control-vector'], hint: 'Files that push the model toward a style or mood, each with a strength.' },
   { key: 'controlFrom', label: 'Control vectors: first layer', group: 'load', section: 'files', more: true, target: 'load', type: 'int', default: 0, min: 0, max: 999, step: 1, when: { any: [{ key: 'controlVectors' }], reason: 'Add a control vector first.' }, hint: 'With Control vectors: last layer, the layers they apply to. Both 0 applies them to every layer.' },
   { key: 'controlTo', label: 'Control vectors: last layer', group: 'load', section: 'files', more: true, target: 'load', type: 'int', default: 0, min: 0, max: 999, step: 1, when: { any: [{ key: 'controlVectors' }], reason: 'Add a control vector first.' } },
   { key: 'reasoningPreserve', label: 'Keep thinking in history', group: 'load', section: 'thinking', target: 'load', type: 'bool', default: true, flag: ['--reasoning-preserve'], emit: 'both', hint: 'The model sees its own earlier thinking on later turns, for templates that support it. Uses more context.' },
   { key: 'reasoningEffort', label: 'Reasoning effort', group: 'load', section: 'thinking', target: 'load', type: 'select', default: 'default', options: ['default', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max'], flag: ['--reasoning-effort'], emit: 'value', hint: "The effort level given to the chat template, for models whose template has one. default keeps the template's own." },
-  { key: 'budgetMessage', label: 'When thinking runs out', group: 'load', section: 'thinking', target: 'load', type: 'text', default: '', flag: ['--reasoning-budget-message'], emit: 'value', hint: 'Text put in just before thinking is ended at the Low, Medium or High limit, e.g. "Time is up, answer now." Empty puts nothing.' },
-  { key: 'thinking', label: 'Thinking', group: 'sampling', section: 'thinking', target: 'prompt', type: 'select', default: 'max', options: [...THINKING_LEVELS], boolMap: ['off', 'max'], hint: 'How much the model thinks before it replies. Off tells the model not to think; Low, Medium and High cap thinking tokens per request without reloading the model; Max leaves it unrestricted.' },
-  { key: 'thinkingLow', label: 'Low: most thinking tokens', group: 'sampling', section: 'thinking', target: 'prompt', type: 'int', default: 1024, min: 0, max: 131072, step: 256, hint: 'How long the model may think at Low, in tokens. 0 means no limit. Remote Anthropic models use it as their thinking budget (at least 1024).' },
-  { key: 'thinkingMedium', label: 'Medium: most thinking tokens', group: 'sampling', section: 'thinking', target: 'prompt', type: 'int', default: 4096, min: 0, max: 131072, step: 256, hint: 'How long the model may think at Medium, in tokens. 0 means no limit.' },
-  { key: 'thinkingHigh', label: 'High: most thinking tokens', group: 'sampling', section: 'thinking', target: 'prompt', type: 'int', default: 16384, min: 0, max: 131072, step: 256, hint: 'How long the model may think at High, in tokens. 0 means no limit.' },
+  { key: 'budgetMessage', label: 'When thinking runs out', group: 'load', section: 'thinking', more: true, target: 'load', type: 'text', default: '', flag: ['--reasoning-budget-message'], emit: 'value', hint: 'Text put in just before thinking is ended at the token limit, e.g. "Time is up, answer now." Empty puts nothing.' },
+  { key: 'thinking', label: 'Thinking', group: 'sampling', section: 'thinking', target: 'prompt', type: 'select', default: 'max', options: [...THINKING_LEVELS], boolMap: ['off', 'max'], hint: 'How much the model thinks before it replies. Off disables thinking; Minimal through XHigh set effort & token caps per request without reloading; Max leaves it unrestricted.' },
+  { key: 'thinkingMinimal', label: 'Minimal: most thinking tokens', group: 'sampling', section: 'thinking', more: true, target: 'prompt', type: 'int', default: 512, min: 0, max: 131072, step: 128, hint: 'How long the model may think at Minimal, in tokens. 0 means no limit.' },
+  { key: 'thinkingLow', label: 'Low: most thinking tokens', group: 'sampling', section: 'thinking', more: true, target: 'prompt', type: 'int', default: 1024, min: 0, max: 131072, step: 256, hint: 'How long the model may think at Low, in tokens. 0 means no limit. Remote Anthropic models use it as their thinking budget (at least 1024).' },
+  { key: 'thinkingMedium', label: 'Medium: most thinking tokens', group: 'sampling', section: 'thinking', more: true, target: 'prompt', type: 'int', default: 4096, min: 0, max: 131072, step: 256, hint: 'How long the model may think at Medium, in tokens. 0 means no limit.' },
+  { key: 'thinkingHigh', label: 'High: most thinking tokens', group: 'sampling', section: 'thinking', more: true, target: 'prompt', type: 'int', default: 16384, min: 0, max: 131072, step: 256, hint: 'How long the model may think at High, in tokens. 0 means no limit.' },
+  { key: 'thinkingXhigh', label: 'XHigh: most thinking tokens', group: 'sampling', section: 'thinking', more: true, target: 'prompt', type: 'int', default: 32768, min: 0, max: 131072, step: 512, hint: 'How long the model may think at XHigh, in tokens. 0 means no limit.' },
   { key: 'temperature', label: 'Temperature', group: 'sampling', section: 'sampling', target: 'prompt', type: 'float', default: 0.7, min: 0, max: 2, step: 0.05, flag: ['--temp', '--temperature'] },
   { key: 'topP', label: 'Top P', group: 'sampling', section: 'sampling', target: 'prompt', type: 'float', default: 0.9, min: 0, max: 1, step: 0.01, flag: ['--top-p'] },
   { key: 'topK', label: 'Top K', group: 'sampling', section: 'sampling', target: 'prompt', type: 'int', default: 40, min: 0, max: 200, step: 1, flag: ['--top-k'] },
@@ -163,6 +167,9 @@ export function coerce(def: ParamDef, value: unknown): ParamValue {
 
 export function normalize(partial: Record<string, unknown>): ModelConfig {
   const out = defaults()
+  if (typeof partial._extraArgs === 'string' && partial._extraArgs.trim() && partial[EXTRA_ARGS_KEY] === undefined) {
+    partial = { ...partial, [EXTRA_ARGS_KEY]: partial._extraArgs }
+  }
   for (const [key, value] of Object.entries(partial)) {
     const def = byKey.get(key)
     if (def) out[key] = coerce(def, value)
@@ -181,7 +188,7 @@ export interface PromptSampling {
   seed?: number
   maxTokens?: number
   budgets?: { thoughtTokens: number }
-  effort?: 'low' | 'medium' | 'high'
+  effort?: 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
 }
 
 function merge(config: ModelConfig, overrides: SamplingOverrides): ModelConfig {
@@ -202,12 +209,22 @@ export function withThinking(config: ModelConfig, level: ThinkingLevel | null | 
   return level ? { ...config, thinking: level } : config
 }
 
-const BUDGET: Record<'low' | 'medium' | 'high', string> = { low: 'thinkingLow', medium: 'thinkingMedium', high: 'thinkingHigh' }
+type BudgetedEffort = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh'
+const BUDGET: Record<BudgetedEffort, string> = {
+  minimal: 'thinkingMinimal',
+  low: 'thinkingLow',
+  medium: 'thinkingMedium',
+  high: 'thinkingHigh',
+  xhigh: 'thinkingXhigh'
+}
+
+function isBudgetedEffort(level: ThinkingLevel): level is BudgetedEffort {
+  return level in BUDGET
+}
 
 function thinkingOptions(config: ModelConfig): Pick<PromptSampling, 'budgets' | 'effort'> {
   const level = thinkingLevel(config)
-  if (level === 'off') return {}
-  if (level === 'max') return {}
+  if (!isBudgetedEffort(level)) return {}
   const cap = Number(config[BUDGET[level]]) || 0
   return { effort: level, ...(cap > 0 ? { budgets: { thoughtTokens: cap } } : {}) }
 }
@@ -270,8 +287,10 @@ export function serverArgs(config: ModelConfig, model: ServerModel): string[] {
   if (experts > 0 && model.architecture && active('expertsUsed')) args.push('--override-kv', `${model.architecture}.expert_used_count=int:${experts}`)
   const draft = String(config.draftModel ?? '').trim()
   const draftType = active('draftType') ? String(config.draftType ?? 'none') : 'none'
+  const mtpMode = String(config.mtp ?? 'auto')
+  const useBuiltinMtp = mtpMode === 'on' || (mtpMode !== 'off' && Boolean(model.mtpLayers))
   const spec = [
-    ...(config.mtp !== false && model.mtpLayers && active('mtp') ? ['draft-mtp'] : []),
+    ...(useBuiltinMtp && draftType !== 'draft-mtp' ? ['draft-mtp'] : []),
     ...(draft && draftType !== 'none' ? [draftType] : []),
     ...(String(config.ngram ?? 'none') !== 'none' ? [String(config.ngram)] : [])
   ]
@@ -288,21 +307,16 @@ export function serverArgs(config: ModelConfig, model: ServerModel): string[] {
   }
   for (const breaker of String(config.dryBreakers ?? '').split(/\s+/).filter(Boolean)) args.push('--dry-sequence-breaker', breaker)
   for (const bias of String(config.logitBias ?? '').split(/\s+/).filter(Boolean)) args.push('-l', bias)
-  if (model.mmproj) args.push('--mmproj', model.mmproj)
+  if (model.mmproj && config.visionEnabled !== false) args.push('--mmproj', model.mmproj)
   if (model.template) args.push('--chat-template-file', templateFile(model.template))
   const level = thinkingLevel(config)
-  const cap = level === 'low' || level === 'medium' || level === 'high' ? Number(config[BUDGET[level]]) || 0 : 0
+  const cap = isBudgetedEffort(level) ? Number(config[BUDGET[level]]) || 0 : 0
   if (cap > 0) args.push('--reasoning-budget', String(cap))
+  const extraTokens = splitCliArgs(String(config[EXTRA_ARGS_KEY] ?? ''))
+  if (extraTokens.length) args.push(...extraTokens)
   return args
 }
-export function serverSampling(s: PromptSampling, level: ThinkingLevel, config?: ModelConfig): Record<string, unknown> {
-  let reasoningBudget: number | undefined
-  if (level === 'off') reasoningBudget = 0
-  else if (level === 'max') reasoningBudget = -1
-  else {
-    const cap = s.budgets?.thoughtTokens ?? (config ? Number(config[BUDGET[level]]) || 0 : 0)
-    if (cap > 0) reasoningBudget = cap
-  }
+export function serverSampling(s: PromptSampling, level: ThinkingLevel, _config?: ModelConfig): Record<string, unknown> {
   return {
     top_k: s.topK,
     min_p: s.minP,
@@ -313,7 +327,9 @@ export function serverSampling(s: PromptSampling, level: ThinkingLevel, config?:
     ...(s.dryRepeatPenalty ? { dry_multiplier: s.dryRepeatPenalty.strength, dry_base: s.dryRepeatPenalty.base, dry_allowed_length: s.dryRepeatPenalty.allowedLength } : {}),
     ...(s.xtc ? { xtc_probability: s.xtc.probability, xtc_threshold: s.xtc.threshold } : {}),
     ...(s.seed !== undefined ? { seed: s.seed } : {}),
-    ...(reasoningBudget !== undefined ? { reasoning_budget: reasoningBudget } : {}),
-    chat_template_kwargs: { enable_thinking: level !== 'off' }
+    chat_template_kwargs: {
+      enable_thinking: level !== 'off',
+      ...(s.effort ? { reasoning_effort: s.effort } : {})
+    }
   }
 }

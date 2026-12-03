@@ -4,7 +4,9 @@ import { MainPane, Panel, Popover } from '../../components/ui'
 import { Thread } from '../../components/chat/Thread'
 import { AgentSide } from '../../components/chat/AgentSide'
 import { ContextMeter, InstructionsBanner } from '../../components/chat/ContextMeter'
+import { LinksInPromptButton } from '../../components/chat/LinksInPrompt'
 import { PromptPeek } from '../../components/chat/PromptPeek'
+import { ThinkingChip } from '../../components/chat/ThinkingPicker'
 import { SceneBadgeButton, SceneStrip } from '../../components/chat/SceneStrip'
 import { MetaSceneStage } from '../../components/worldEvents/RoundTable'
 import { ChatSettings } from '../../components/chat/ChatSettings'
@@ -42,6 +44,8 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
       {(active ? active.incognito : agent?.incognito) && <IncognitoMark />}
       <SceneBadgeButton session={active ?? null} />
       <PromptPeek />
+      <ThinkingChip />
+      <LinksInPromptButton />
       {!active && (
         <div className="w-48">
           <DraftAgentSelect conv={conv} agentId={agentId} />

@@ -6,6 +6,7 @@ import { KindIcon, onLibraryChange, openEntry } from '../../lib/library'
 import { ThemeGlance } from '../themes/ThemeControl'
 import { BackgroundControlGlance, DiceGlance, WorldClockGlance } from './RoleplayGlances'
 import { CharacterStateGlance, ImageHistoryGlance, ModelCacheGlance, WorldEventsGlance } from './MindAndCacheGlances'
+import { MediaEmbedGlance, SpeakingHeadGlance } from './TabletopFunGlances'
 import { WorkoutState, lastDone, openWorkout, useWorkout } from '../workout/Workout'
 import { useTools } from '../../store/tools'
 import { modelName, useModels } from '../../store/models'
@@ -172,6 +173,8 @@ registerGlanceView('world_events', { View: WorldEventsGlance })
 registerGlanceView('model_cache', { View: ModelCacheGlance })
 registerGlanceView('image_history', { View: ImageHistoryGlance })
 registerGlanceView('character_state', { View: CharacterStateGlance })
+registerGlanceView('speaking_head', { View: SpeakingHeadGlance })
+registerGlanceView('media_embed', { View: MediaEmbedGlance })
 
 function glanceChoices(info: WidgetProviderInfo, modules: { id: string; state: string }[]): WidgetChoice[] {
   return (info.choices ?? []).filter((c) => !c.module || modules.some((m) => m.id === c.module && m.state === 'on'))
@@ -179,7 +182,7 @@ function glanceChoices(info: WidgetProviderInfo, modules: { id: string; state: s
 
 function GlanceWidgetBody({ widget }: WidgetBodyProps) {
   const glance = glanceView(String(widget.source.tool))
-  return glance ? <glance.View /> : <MissingWidget what="tool" />
+  return glance ? <glance.View widget={widget} /> : <MissingWidget what="tool" />
 }
 
 function GlanceWidgetEditor({ source, info, onChange }: WidgetEditorProps) {

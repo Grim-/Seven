@@ -4,7 +4,8 @@ import path from 'node:path'
 import { execFile } from 'node:child_process'
 import type { ChatServerStatus, ModelConfig, ModelEntry, ModelFacts, ModelHostState } from '@shared/types'
 import { unsupportedFlags } from '@shared/modelParams'
-import { readBytes, removePath, writeBytes, writeUserFile } from '../util/fs'
+import { EXTRA_ARGS_KEY, splitCliArgs } from '@shared/modelArgs'
+import { removePath, writeUserFile } from '../util/fs'
 import { secure } from '../util/secure'
 import { noteFailure } from '../util/report'
 import { serverArgs, templateFile, type ServerModel } from './params'
@@ -96,28 +97,23 @@ export class ModelHost extends EventEmitter {
     return (await this.served?.server.slotStatus().catch(() => null)) ?? null
   }
 
-  async saveState(file: string): Promise<{ tokens: number | null; sizeBytes: number } | null> {
+  /**
+   * Saves the slot to `file`. The server writes the whole slot in one task and cannot be stopped or write
+   * part of it, so the only way to keep the slot free is to know when its part is over: `onStage` reports
+   * 'server-writing' while the slot is busy and 'storing' once only the file copy is left, and the copy is
+   * streamed a chunk at a time so a multi-gigabyte state never sits in memory and never blocks the engine.
+   */
+  async saveState(file: string, onStage?: (stage: 'server-writing' | 'storing') => void, onBytes?: (done: number, total: number) => void): Promise<{ tokens: number | null; sizeBytes: number } | null> {
     if (!this.served) return null
     const { server } = this.served
     const name = `state-${Date.now().toString(36)}.bin`
     const temp = path.join(server.slotDir, name)
     try {
+      onStage?.('server-writing')
       const res = await server.slot('save', name)
-      fs.mkdirSync(path.dirname(file), { recursive: true })
-      if (secure.enabled) {
-        writeBytes(file, fs.readFileSync(temp))
-      } else {
-        try {
-          fs.renameSync(temp, file)
-        } catch (err) {
-          if ((err as NodeJS.ErrnoException)?.code === 'EXDEV') {
-            fs.copyFileSync(temp, file)
-          } else {
-            throw err
-          }
-        }
-        secure.forget(file)
-      }
+      onStage?.('storing')
+      await secure.copyInAsync(temp, file, onBytes)
+      if (!secure.shouldSeal(file)) secure.forget(file)
       const sizeBytes = fs.existsSync(file) ? fs.statSync(file).size : (res.nWritten ?? 0)
       return { tokens: res.nSaved, sizeBytes }
     } finally {
@@ -125,18 +121,13 @@ export class ModelHost extends EventEmitter {
     }
   }
 
-  async loadState(file: string): Promise<{ tokens: number | null } | null> {
+  async loadState(file: string, onBytes?: (done: number, total: number) => void): Promise<{ tokens: number | null } | null> {
     if (!this.served) return null
     const { server } = this.served
     const name = `state-${Date.now().toString(36)}.bin`
     const temp = path.join(server.slotDir, name)
     try {
-      fs.mkdirSync(path.dirname(temp), { recursive: true })
-      if (secure.enabled) {
-        writeUserFile(temp, readBytes(file))
-      } else {
-        fs.copyFileSync(file, temp)
-      }
+      await secure.copyOutAsync(file, temp, onBytes)
       const res = await server.slot('restore', name)
       return { tokens: res.nRestored }
     } finally {
@@ -178,14 +169,20 @@ export class ModelHost extends EventEmitter {
   facts(): ModelFacts | null {
     if (!this.served) return null
     const { server } = this.served
+    const swa = this.served.entry.info?.slidingWindow ?? null
+    // --swa-full makes the server keep the whole window, so a sliding window stops limiting what can be cut.
+    const swaFull = server.args.includes('--swa-full')
+    const swaSize = !swaFull && typeof swa === 'number' && swa > 0 && swa < server.contextSize ? swa : null
     return {
       server: { tag: serverBuild()?.label ?? null, mtp: server.args.some((a) => a.split(',').includes('draft-mtp')), vision: server.args.includes('--mmproj'), device: server.device, offload: server.offload, last: server.timings },
       wrapper: 'llama-server',
       contextSize: server.contextSize,
       trainContextSize: server.trainContextSize ?? 0,
-      swaSize: null,
-      needsCheckpoints: false,
-      checkpointMemory: 0
+      swaSize,
+      // A sliding window or a recurrent state means the cache cannot be cut back freely, so branching off an
+      // earlier turn is only cheap where a context checkpoint was kept at that point.
+      needsCheckpoints: swaSize !== null || this.served.entry.info?.recurrent === true,
+      checkpointMemory: server.checkpointMiB ?? 0
     }
   }
 
@@ -222,7 +219,10 @@ export class ModelHost extends EventEmitter {
       if (!exe || !version) throw new Error('llama-server is not set up yet. Install or pick a version in Models > llama-server, then load the model again.')
       const model = this.serverModel(entry)
       const args = serverArgs(config, model)
-      const missing = model.build?.flags ? unsupportedFlags(args, model.build.flags) : []
+      const userExtraFlags = new Set(splitCliArgs(String(config[EXTRA_ARGS_KEY] ?? '')).filter((a) => /^--?[a-zA-Z]/.test(a)))
+      const missing = model.build?.flags
+        ? unsupportedFlags(args, model.build.flags).filter((f) => !userExtraFlags.has(f))
+        : []
       if (missing.length) throw new Error(`llama-server ${model.build!.label} has no ${missing.join(', ')}. Make another version active in Models > llama-server, or change the model's settings.`)
       if (model.template) writeUserFile(templateFile(model.template), model.template)
       let server: LlamaServer | null = null

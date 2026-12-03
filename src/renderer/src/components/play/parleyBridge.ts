@@ -1,14 +1,12 @@
 import { formatQuestScriptForPrompt, type NpcQuestScript } from '@shared/game/dialogue'
-import { conversationOf, focusedConversation } from '../../lib/conversation'
-import { chatCanAnswer, sendOrQueue } from '../../lib/sendOrQueue'
+import { chatCanAnswer } from '../../lib/sendOrQueue'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useAgents } from '../../store/agents'
-import { draftOf, useSessions } from '../../store/sessions'
+import { useSessions } from '../../store/sessions'
 import { toast } from '../../store/toasts'
-import { setTabletopMode } from '../chat/tabletopStore'
 import { effectLogElement } from './EffectLogElement'
-import { findGameplaySession } from './gameplaySession'
+import { ensurePlayDmSession, findGameplaySession } from './gameplaySession'
 import type { PlayOutcome } from './playStore'
 
 export interface ParleyHandoff {
@@ -27,24 +25,19 @@ export interface ParleyHandoff {
   flags?: Record<string, string | number | boolean>
 }
 
+/**
+ * Dispatches in-world dialogue or narration exclusively to the active save's isolated Play DM session.
+ * Never falls back to or opens the general Chat View.
+ */
 export function sendParleyToChat(handoff: ParleyHandoff): void {
-  const sessions = useSessions.getState()
-  const gameplaySession = handoff.worldId ? findGameplaySession(sessions.list, handoff.worldId, handoff.saveId) : null
-
-  const conv = focusedConversation() ?? conversationOf('chat')
-  const targetSessionId = gameplaySession?.id ?? conv.sessionId
-  const activeAgentId = targetSessionId
-    ? (sessions.list.find((s) => s.id === targetSessionId)?.agentId ?? draftOf(sessions, conv.key).agentId)
-    : draftOf(sessions, conv.key).agentId
-  const agent = useAgents.getState().list.find((a) => a.id === activeAgentId) ?? null
-  const canSend = agent ? chatCanAnswer(agent) : false
+  const worldId = handoff.worldId?.trim() || null
+  if (!worldId) {
+    toast.info('No Active World', 'Load a world save to speak with characters in Play View.')
+    return
+  }
 
   const npcRef = handoff.npcSheet ? `${handoff.npcName} (@sheet:${handoff.npcSheet})` : handoff.npcName
-  const whereRef = handoff.placeKey
-    ? handoff.worldId
-      ? ` in @world:${handoff.worldId}/place/${handoff.placeKey}`
-      : ` in @place:${handoff.placeKey}`
-    : ''
+  const whereRef = handoff.placeKey ? ` in @world:${worldId}/place/${handoff.placeKey}` : ''
   const playerRef = handoff.playerSheet
     ? ` The user plays ${handoff.playerName ?? handoff.playerSheet} (@sheet:${handoff.playerSheet}).`
     : handoff.playerName
@@ -75,16 +68,29 @@ export function sendParleyToChat(handoff: ParleyHandoff): void {
     lines
   })
 
-  if (gameplaySession) {
+  const dispatch = async () => {
+    const sessions = useSessions.getState()
+    const session =
+      findGameplaySession(sessions.list, worldId, handoff.saveId) ??
+      (await ensurePlayDmSession({
+        worldId,
+        saveId: handoff.saveId ?? null,
+        placeKey: handoff.placeKey ?? null,
+        playerSheet: handoff.playerSheet ?? null
+      }))
+
+    const agent = useAgents.getState().list.find((a) => a.id === session.agentId) ?? null
+    const canSend = agent ? chatCanAnswer(agent) : false
     if (!canSend) {
-      toast.info('Agent Not Ready', `${agent?.name ?? 'The bound agent'} has no active model configured.`)
+      toast.info(
+        'No Model Loaded',
+        `${agent?.name ?? 'Play DM'} needs a loaded model. Load one from the status bar or Play DM menu.`
+      )
       return
     }
-    void engine('sessions.send', { id: gameplaySession.id, text: prompt, elements: [element] }).catch(
-      failed('Could not send message to Gameplay Chat')
-    )
-  } else {
-    sendOrQueue(conv, prompt, canSend, [element])
+
+    await engine('sessions.send', { id: session.id, text: prompt, elements: [element] })
   }
-  setTabletopMode({ peekTable: false })
+
+  void dispatch().catch(failed('Could not reach Play DM'))
 }
