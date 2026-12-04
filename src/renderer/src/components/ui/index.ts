@@ -1,7 +1,7 @@
 export { Button } from './Button'
 export { Field } from './Field'
 export { FieldGrid } from './FieldGrid'
-export { Input, Textarea, Select, Toggle, NumberField, Slider, SearchBox } from './inputs'
+export { Input, Textarea, DraftInput, DraftTextarea, Select, Toggle, NumberField, Slider, SearchBox } from './inputs'
 export { CollapsibleSearch } from './CollapsibleSearch'
 export { BrowseList, BrowsePick, type BrowseOption } from './BrowsePick'
 export { Panel } from './Panel'

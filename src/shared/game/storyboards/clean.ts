@@ -2,7 +2,10 @@ import { toId } from '../../ids'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import { cleanWorldMutations } from '../mutations'
 import { STORY_NODE_BY_KIND, STORY_NODE_CATALOG } from './catalog'
+import { STORYBOARD_HANDOFF_TARGETS, STORYBOARD_SEND_MODES } from './handoff'
 import type {
+  StageCameraMove,
+  StoryBeat,
   StoryCompareOp,
   StoryDialogueLine,
   StoryEdge,
@@ -22,6 +25,10 @@ import type {
 const VALID_KINDS = new Set<string>(STORY_NODE_CATALOG.map((c) => c.kind))
 const VALID_TRIGGERS: readonly StoryboardTriggerMode[] = ['manual', 'new_save', 'enter_place', 'enter_region', 'on_flag']
 const VALID_OPS = new Set<string>(['is_set', 'is_unset', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains'])
+const VALID_TARGETS = new Set<string>(STORYBOARD_HANDOFF_TARGETS.map((t) => t.value))
+const VALID_SEND_MODES = new Set<string>(STORYBOARD_SEND_MODES.map((m) => m.value))
+
+const VALID_CAMERA_MOVES = new Set<string>(['none', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'drift_up'])
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
@@ -42,9 +49,11 @@ function cleanChoice(raw: unknown, idx: number): StoryScrollChoice | null {
   const requireComponent = str(v.requireComponent).trim()
   const mutations = cleanWorldMutations(v.mutations)
   const outcomeText = str(v.outcomeText).trim()
+  const image = str(v.image).trim()
   return {
     id,
     label,
+    ...(image ? { image } : {}),
     ...(checkId ? { checkId } : {}),
     ...(dc ? { dc } : {}),
     ...(requireFlag ? { requireFlag } : {}),
@@ -107,8 +116,16 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ? d.attachRefs.map((x) => String(x).trim()).filter(Boolean)
     : undefined
 
-  const beats = Array.isArray(d.beats)
-    ? d.beats.map((x) => String(x))
+  const beats: StoryBeat[] | undefined = Array.isArray(d.beats)
+    ? d.beats.map((raw, bi) => {
+        if (typeof raw !== 'object' || raw === null) return { id: `beat_${bi + 1}`, text: String(raw ?? '') }
+        const b = raw as Record<string, unknown>
+        return {
+          id: str(b.id).trim() || `beat_${bi + 1}`,
+          text: str(b.text),
+          ...(str(b.image).trim() ? { image: str(b.image).trim() } : {})
+        }
+      })
     : undefined
 
   const lines: StoryDialogueLine[] | undefined = Array.isArray(d.lines)
@@ -183,6 +200,12 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.expected === 'string' ? { expected: d.expected } : {}),
     ...(d.logicOp === 'and' || d.logicOp === 'or' || d.logicOp === 'not' ? { logicOp: d.logicOp } : {}),
     ...(rules ? { rules } : {}),
+    ...(d.condition &&
+    typeof d.condition === 'object' &&
+    !Array.isArray(d.condition) &&
+    typeof (d.condition as Record<string, unknown>).type === 'string'
+      ? { condition: d.condition as StoryNodeData['condition'] }
+      : {}),
     ...(str(d.checkId) ? { checkId: str(d.checkId) } : {}),
     ...(typeof d.dc === 'number' ? { dc: Math.max(1, Math.round(d.dc)) } : {}),
     ...(typeof d.critBranches === 'boolean' ? { critBranches: d.critBranches } : {}),
@@ -201,11 +224,24 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.text === 'string' ? { text: d.text } : {}),
     ...(beats ? { beats } : {}),
     ...(typeof d.image === 'string' && d.image.trim() ? { image: d.image.trim() } : {}),
+    ...(str(d.frameImage) ? { frameImage: str(d.frameImage) } : {}),
+    ...(str(d.overlayImage) ? { overlayImage: str(d.overlayImage) } : {}),
+    ...(str(d.layout) ? { layout: str(d.layout) } : {}),
+    ...(str(d.enterFx) ? { enterFx: str(d.enterFx) } : {}),
+    ...(typeof d.enterMs === 'number' ? { enterMs: Math.max(0, Math.min(8000, Math.round(d.enterMs))) } : {}),
+    ...(str(d.exitFx) ? { exitFx: str(d.exitFx) } : {}),
+    ...(typeof d.exitMs === 'number' ? { exitMs: Math.max(0, Math.min(8000, Math.round(d.exitMs))) } : {}),
+    ...(typeof d.letterbox === 'boolean' ? { letterbox: d.letterbox } : {}),
+    ...(VALID_CAMERA_MOVES.has(str(d.cameraMove)) ? { cameraMove: str(d.cameraMove) as StageCameraMove } : {}),
+    ...(typeof d.autoAdvanceMs === 'number' ? { autoAdvanceMs: Math.max(0, Math.round(d.autoAdvanceMs)) } : {}),
+    ...(typeof d.typewriter === 'boolean' ? { typewriter: d.typewriter } : {}),
+    ...(typeof d.typeSpeedMs === 'number' ? { typeSpeedMs: Math.max(4, Math.min(200, Math.round(d.typeSpeedMs))) } : {}),
     ...(str(d.moodPreset) ? { moodPreset: str(d.moodPreset) as ZoneMoodPreset } : {}),
     ...(str(d.ambientTrack) ? { ambientTrack: str(d.ambientTrack) } : {}),
     ...(typeof d.subtitle === 'string' ? { subtitle: d.subtitle } : {}),
     ...(choices ? { choices } : {}),
     ...(typeof d.allowDmImprov === 'boolean' ? { allowDmImprov: d.allowDmImprov } : {}),
+    ...(str(d.speakerSheet).trim() ? { speakerSheet: str(d.speakerSheet).trim() } : {}),
     ...(typeof d.speakerName === 'string' ? { speakerName: d.speakerName } : {}),
     ...(typeof d.speakerImage === 'string' && d.speakerImage.trim() ? { speakerImage: d.speakerImage.trim() } : {}),
     ...(d.standeeSide === 'left' || d.standeeSide === 'center' || d.standeeSide === 'right' ? { standeeSide: d.standeeSide } : {}),
@@ -274,6 +310,13 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.directorNote === 'string' ? { directorNote: d.directorNote } : {}),
     ...(typeof d.openingPrompt === 'string' ? { openingPrompt: d.openingPrompt } : {}),
     ...(typeof d.includeChronicle === 'boolean' ? { includeChronicle: d.includeChronicle } : {}),
+    ...(VALID_TARGETS.has(str(d.targetView))
+      ? { targetView: str(d.targetView) as StoryNodeData['targetView'] }
+      : {}),
+    ...(str(d.targetWorldId) ? { targetWorldId: str(d.targetWorldId) } : {}),
+    ...(VALID_SEND_MODES.has(str(d.handoffSendMode))
+      ? { handoffSendMode: str(d.handoffSendMode) as StoryNodeData['handoffSendMode'] }
+      : {}),
     ...(typeof d.newSession === 'boolean' ? { newSession: d.newSession } : {})
   }
 

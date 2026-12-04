@@ -59,7 +59,7 @@ registerNodePreview({ kind: 'title_card', supportsArt: true, Component: TitleCar
 function NarrationPreview({ node, isInspector, artButton }: NodePreviewProps) {
   const d = node.data
   const beats = resolveNarrationBeats(d)
-  const first = beats[0]?.trim()
+  const first = beats[0]?.text.trim()
   return (
     <div className="group/vis relative flex h-full w-full flex-col justify-end overflow-hidden bg-bg p-2">
       <StageBackdrop backdropImage={d.image} darken={d.image ? 'medium' : 'deep'} />

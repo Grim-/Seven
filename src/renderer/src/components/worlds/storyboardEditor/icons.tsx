@@ -37,7 +37,8 @@ import {
   Variable,
   Wand2
 } from 'lucide-react'
-import type { StoryNodeCategory, StoryNodeKind } from '@shared/game/storyboards'
+import { conditionLeafMetas } from '@shared/game/rules/conditions'
+import type { ConditionNodeKind, StoryNodeCategory, StoryNodeKind } from '@shared/game/storyboards'
 
 export const CATEGORY_GROUP_LABEL: Record<StoryNodeCategory, string> = {
   composite: 'Composites',
@@ -46,7 +47,29 @@ export const CATEGORY_GROUP_LABEL: Record<StoryNodeCategory, string> = {
   leaf: 'Leafs'
 }
 
+const SHARED_CONDITION_ICON_KEYS: Record<string, ReactNode> = {
+  level: <Award className="h-3.5 w-3.5" />,
+  class: <Crown className="h-3.5 w-3.5" />,
+  tag: <Type className="h-3.5 w-3.5" />,
+  trait: <Sparkles className="h-3.5 w-3.5" />,
+  healthPct: <Activity className="h-3.5 w-3.5" />,
+  stat: <Activity className="h-3.5 w-3.5" />,
+  hasBuff: <Wand2 className="h-3.5 w-3.5" />,
+  hasItem: <Boxes className="h-3.5 w-3.5" />,
+  storyFlag: <Variable className="h-3.5 w-3.5" />,
+  is: <HelpCircle className="h-3.5 w-3.5" />,
+  chance: <Percent className="h-3.5 w-3.5" />
+}
+
+const SHARED_CONDITION_ICONS = Object.fromEntries(
+  conditionLeafMetas().map((meta) => [
+    `cond_${meta.kind}`,
+    SHARED_CONDITION_ICON_KEYS[meta.kind] ?? <Shield className="h-3.5 w-3.5" />
+  ])
+) as Record<ConditionNodeKind, ReactNode>
+
 export const NODE_ICONS: Record<StoryNodeKind, ReactNode> = {
+  ...SHARED_CONDITION_ICONS,
   // Composites
   sequence: <ListOrdered className="h-3.5 w-3.5" />,
   selector: <GitFork className="h-3.5 w-3.5" />,

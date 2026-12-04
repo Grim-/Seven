@@ -1,7 +1,7 @@
 import { BrowsePick, SliderNumber } from '../../../../ui'
-import { LinkTextarea } from '../../../../data/LinkTextarea'
+import { LinkInlineEdit } from '../../../../data/LinkInlineEdit'
 import { registerNodeInspector } from '../../registry'
-import { Field, INP } from '../../shared'
+import { Field } from '../../shared'
 
 registerNodeInspector('card_draw', function CardDrawEditor({ node, opts, onPatchData }) {
   const d = node.data
@@ -53,12 +53,10 @@ registerNodeInspector('card_draw', function CardDrawEditor({ node, opts, onPatch
         </Field>
       </div>
       <Field label="Caption" hint="optional">
-        <LinkTextarea
-          rows={1}
+        <LinkInlineEdit
           value={d.caption ?? ''}
-          onValue={(caption) => onPatchData({ caption })}
+          onSave={(caption) => onPatchData({ caption })}
           placeholder="Card reveal caption…"
-          className={INP}
         />
       </Field>
     </div>

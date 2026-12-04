@@ -5,6 +5,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'curtain',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Curtain',
     badge: 'CURTAIN',
@@ -15,6 +16,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'title_card',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Title Card',
     badge: 'ACT',
@@ -25,16 +27,18 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'narration',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Narration',
     badge: 'STORY',
     description: 'Illustrated multi-beat narration pages over a shared backdrop (supports {{var}}).',
     tone: 'accent',
-    defaultData: () => ({ text: '', beats: [''], moodPreset: 'none' })
+    defaultData: () => ({ text: '', beats: [{ id: 'beat_1', text: '' }], moodPreset: 'none' })
   },
   {
     kind: 'scene_line',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Visual Novel Scene',
     badge: 'VN',
@@ -45,6 +49,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'story_scroll',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Story Scroll',
     badge: 'SCROLL',
@@ -60,6 +65,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'player_input',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Question / Input',
     badge: 'ASK',
@@ -77,6 +83,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'character_setup',
     category: 'leaf',
+    stage: true,
     contexts: CHAT_WORLD_CTX,
     label: 'Character Setup',
     badge: 'HERO',
@@ -91,6 +98,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'card_draw',
     category: 'leaf',
+    stage: true,
     contexts: STORY_CTX,
     label: 'Card / Repo Draw',
     badge: 'DRAW',

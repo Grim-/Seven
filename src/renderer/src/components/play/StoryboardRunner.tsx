@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'reac
 import type { StoryboardPresentation } from '@shared/game/storyboards'
 import { WeatherCanvasLayer } from './hud/WeatherCanvasLayer'
 import { getStoryNode } from './storyboard/registry'
+import { StageFxHost } from './storyboard/StageFx'
 import { StoryboardEngine } from './storyboard/StoryboardEngine'
 import type { HostState, StoryboardRunnerProps } from './storyboard/types'
 
@@ -59,27 +60,34 @@ export function StoryboardRunner({
   const mergedFlags = useMemo(() => ({ ...(save?.flags ?? {}), ...snap.localFlags }), [save?.flags, snap.localFlags])
 
   if (!snap.board || !snap.currentNode) return null
-  const StageComponent = getStoryNode(snap.currentNode.kind)?.Stage
-  if (!StageComponent) return null
+  if (!getStoryNode(snap.currentNode.kind)?.Stage) return null
 
   const effectiveMode: StoryboardPresentation = expandedToStage ? 'stage' : (mode ?? snap.board.presentation ?? 'stage')
-  const effectiveWeather = snap.currentNode.data.weather ?? snap.activeWeather
-  const weatherLayer = effectiveWeather ? <WeatherCanvasLayer weatherId={effectiveWeather} /> : null
-
   const stageContent = (
-    <StageComponent
-      key={`${snap.board.id}:${snap.currentNode.id}:${snap.stepTick}`}
-      node={snap.currentNode}
-      engine={vm}
-      world={world}
-      isStandalone={!world.trim()}
-      playerSheet={playerSheet}
-      playerGame={playerGame}
-      catalog={catalog}
-      dayPhase={dayPhase}
-      mergedFlags={mergedFlags}
-      activeMoodScope={snap.activeMoodScope}
-    />
+    <StageFxHost node={snap.currentNode} tick={snap.stepTick}>
+      {(shown, shownKey) => {
+        const Stage = getStoryNode(shown.kind)?.Stage
+        const weather = shown.data.weather ?? snap.activeWeather
+        return Stage ? (
+          <>
+            <Stage
+              key={shownKey}
+              node={shown}
+              engine={vm}
+              world={world}
+              isStandalone={!world.trim()}
+              playerSheet={playerSheet}
+              playerGame={playerGame}
+              catalog={catalog}
+              dayPhase={dayPhase}
+              mergedFlags={mergedFlags}
+              activeMoodScope={snap.activeMoodScope}
+            />
+            {weather && <WeatherCanvasLayer weatherId={weather} />}
+          </>
+        ) : null
+      }}
+    </StageFxHost>
   )
 
   if (effectiveMode === 'inline') {
@@ -106,7 +114,6 @@ export function StoryboardRunner({
         </div>
         <div className="relative flex min-h-0 flex-1 overflow-y-auto">
           {stageContent}
-          {weatherLayer}
         </div>
       </div>
     )
@@ -124,7 +131,6 @@ export function StoryboardRunner({
         </button>
         <div className="relative flex min-h-0 flex-1">
           {stageContent}
-          {weatherLayer}
         </div>
       </div>
     )
@@ -133,7 +139,6 @@ export function StoryboardRunner({
   return (
     <div className="relative h-full w-full overflow-hidden">
       {stageContent}
-      {weatherLayer}
     </div>
   )
 }

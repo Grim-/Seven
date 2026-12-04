@@ -1,5 +1,6 @@
 import { ArrowUpRight, Plus } from 'lucide-react'
 import {
+  handoffTarget,
   resolveVarOps,
   STORY_NODE_BY_KIND,
   type Storyboard,
@@ -139,14 +140,7 @@ export function NodeCardBody({
     return <div className="font-data text-[11px] text-accent">{d.percent ?? 50}% chance to trigger</div>
   }
   if (n.kind === 'chat_handoff') {
-    const destLabels: Record<string, string> = {
-      current: 'Current Chat',
-      chat_default: 'Default Chat',
-      chat_tabletop: 'Tabletop Chat',
-      chat_cinema: 'Cinema Chat',
-      play_view: 'Play View'
-    }
-    const dest = destLabels[d.targetView ?? 'current'] ?? 'Current Chat'
+    const dest = handoffTarget(d.targetView).label
     const targetAgent = agents.find((a) => a.id === d.agentId)?.name
     return (
       <div className="flex flex-col gap-0.5 text-[10.5px] leading-snug text-ok">

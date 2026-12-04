@@ -55,6 +55,7 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'delay',
     category: 'decorator',
+    stage: true,
     contexts: ALL_CTX,
     label: 'Delay / Hold',
     badge: 'WAIT',

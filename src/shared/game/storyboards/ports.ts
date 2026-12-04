@@ -1,3 +1,4 @@
+import { STORY_NODE_BY_KIND } from './catalog'
 import type { StoryNode, StoryPortSpec, Storyboard } from './types'
 
 /**
@@ -90,16 +91,7 @@ export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
   }
 
   // Conditions
-  if (
-    node.kind === 'branch' ||
-    node.kind === 'compound_check' ||
-    node.kind === 'has_component' ||
-    node.kind === 'stat_check' ||
-    node.kind === 'location_check' ||
-    node.kind === 'time_weather_check' ||
-    node.kind === 'faction_check' ||
-    node.kind === 'actor_status_check'
-  ) {
+  if (STORY_NODE_BY_KIND[node.kind]?.category === 'condition') {
     return [
       { id: 'true', label: 'True', tone: 'ok' },
       { id: 'false', label: 'False', tone: 'alert' }

@@ -11,7 +11,7 @@ import {
 } from '@shared/game/storyboards'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { openArtMenu } from '../play/stageVisuals'
-import { BrowsePick } from '../ui'
+import { BrowsePick, DraftInput, DraftTextarea } from '../ui'
 
 /**
  * Inspector UI for a parent `Sub-Graph` (`sub_storyboard`) node.
@@ -156,10 +156,10 @@ export function SubGraphCallInspector({
 
     if (spec.kind === 'textarea') {
       return (
-        <textarea
-          rows={2}
+        <DraftTextarea
           value={String(shownVal)}
-          onChange={(e) => setNodeOverride(child.id, spec.key, e.target.value)}
+          onValue={(next) => setNodeOverride(child.id, spec.key, next)}
+          rows={2}
           placeholder={defaultVal !== '' ? `Default: ${String(defaultVal).slice(0, 70)}` : 'Override value (supports {{var}})…'}
           className="w-full resize-y border border-line/55 tone-panel-85 p-1.5 font-serif text-[11.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
         />
@@ -167,17 +167,17 @@ export function SubGraphCallInspector({
     }
 
     return (
-      <input
-        type={spec.kind === 'number' ? 'text' : 'text'}
+      <DraftInput
         value={String(shownVal)}
-        onChange={(e) => {
-          const v = e.target.value
+        onValue={(next) => {
+          const v = next
           if (spec.kind === 'number' && v.trim() !== '' && Number.isFinite(Number(v))) {
             setNodeOverride(child.id, spec.key, Number(v))
           } else {
             setNodeOverride(child.id, spec.key, v)
           }
         }}
+        type={spec.kind === 'number' ? 'text' : 'text'}
         placeholder={defaultVal !== '' ? `Default: ${String(defaultVal)}` : 'Override (or {{parent_var}})…'}
         className={`h-7 w-full border border-line/55 tone-panel-85 px-2 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none ${spec.kind === 'number' ? 'font-data' : ''}`}
       />
@@ -258,9 +258,9 @@ export function SubGraphCallInspector({
                       <span>{(cur ? cur === 'true' : param.defaultValue === 'true') ? 'true' : 'false'}</span>
                     </label>
                   ) : (
-                    <input
+                    <DraftInput
                       value={cur}
-                      onChange={(e) => setInputVal(param.key, e.target.value)}
+                      onValue={(next) => setInputVal(param.key, next)}
                       placeholder={param.defaultValue ? `Default: ${param.defaultValue}` : 'Value or {{parent_var}}…'}
                       className={`h-7 w-full border border-line/55 tone-panel-85 px-2 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none ${param.kind === 'number' ? 'font-data' : ''}`}
                     />
@@ -272,9 +272,9 @@ export function SubGraphCallInspector({
             {extraInputKeys.map((k) => (
               <div key={k} className="flex items-center gap-1 border border-line/40 tone-well-60 p-1.5">
                 <span className="shrink-0 font-data text-[10px] text-tint-cyan">{`{{${k}}}`}</span>
-                <input
+                <DraftInput
                   value={subInputs[k] ?? ''}
-                  onChange={(e) => setInputVal(k, e.target.value)}
+                  onValue={(next) => setInputVal(k, next)}
                   className="h-7 flex-1 border border-line/55 tone-panel-85 px-2 text-[11px] text-ink"
                 />
                 <button type="button" onClick={() => setInputVal(k, '')} className="text-dim hover:text-alert cursor-pointer">
@@ -285,9 +285,9 @@ export function SubGraphCallInspector({
 
             {/* Quick ad-hoc input var adder */}
             <div className="flex items-center gap-1">
-              <input
+              <DraftInput
                 value={newVarKey}
-                onChange={(e) => setNewVarKey(e.target.value)}
+                onValue={(next) => setNewVarKey(next)}
                 placeholder="Pass extra {{var}} key…"
                 className="h-7 flex-1 border border-line/45 tone-well-70 px-2 font-data text-[10.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
               />

@@ -1,7 +1,19 @@
-import type { StoryNodeCatalogEntry } from '../types'
+import { conditionLeafMetas, defaultCondition } from '../../rules/conditions'
+import type { ConditionNodeKind, StoryNodeCatalogEntry } from '../types'
 import { ALL_CTX, WORLD_META_CTX } from './contexts'
 
-export const CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
+const SHARED_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = conditionLeafMetas().map((meta) => ({
+  kind: `cond_${meta.kind}` as ConditionNodeKind,
+  category: 'condition',
+  contexts: ALL_CTX,
+  label: meta.label,
+  badge: meta.kind.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase(),
+  description: meta.description,
+  tone: 'alert',
+  defaultData: () => ({ condition: defaultCondition(meta.kind) })
+}))
+
+const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'branch',
     category: 'condition',
@@ -28,6 +40,7 @@ export const CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'skill_check',
     category: 'condition',
+    stage: true,
     contexts: ALL_CTX,
     label: 'Dice / Skill Check',
     badge: 'ROLL',
@@ -95,4 +108,9 @@ export const CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
     tone: 'alert',
     defaultData: () => ({ actorRef: '', actorStatus: 'alive' })
   },
+]
+
+export const CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
+  ...SHARED_CONDITION_NODES,
+  ...STORYBOARD_CONDITION_NODES
 ]

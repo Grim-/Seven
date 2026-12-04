@@ -3,6 +3,8 @@ import type { StoryboardRunResult } from '@shared/game/storyboards'
 
 export interface PlayHandoffRequest {
   worldId: string
+  /** The board was already running in this world, so its save stays selected as-is. */
+  keepSave?: boolean
   placeKey?: string
   atmosphere?: StoryboardRunResult['atmosphere']
   openingPrompt?: string

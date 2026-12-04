@@ -52,7 +52,7 @@ export function AtmosphereButton() {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const conv = useFocusedConversation()
-  const sessionId = conv.sessionId
+  const sessionId = conv?.sessionId ?? 'no id';
   const resolved = useResolvedChatAtmosphere(sessionId)
 
   const [scope, setScope] = useState<AtmosphereScope>(sessionId ? 'chat' : 'chats')
@@ -93,6 +93,7 @@ export function AtmosphereButton() {
   const clearScope = () => apply({ weather: 'clear', moodPreset: 'none' })
 
   const activeWeatherDef = resolveWeatherDef(resolved.weather)
+
   const isActive = Boolean(resolved.weather || resolved.moodPreset)
   const triggerIcon = resolved.weather
     ? (WEATHER_ICONS[resolved.weather] ?? <CloudRain className="h-3.5 w-3.5" />)
@@ -102,7 +103,7 @@ export function AtmosphereButton() {
 
   const tooltipParts = [
     'Atmosphere',
-    activeWeatherDef && activeWeatherDef.id !== 'clear' ? activeWeatherDef.name : null,
+    activeWeatherDef && activeWeatherDef.id !== 'clear' ? activeWeatherDef.label : null,
     resolved.moodPreset ? MOOD_LABELS[resolved.moodPreset as ZoneMoodPreset] ?? resolved.moodPreset : null
   ].filter(Boolean)
 
@@ -180,7 +181,7 @@ export function AtmosphereButton() {
                     )}
                   >
                     <span className="shrink-0 opacity-85">{WEATHER_ICONS[w.id] ?? <CloudRain className="h-3.5 w-3.5" />}</span>
-                    <span className="truncate">{w.name}</span>
+                    <span className="truncate">{w.label}</span>
                   </button>
                 )
               })}

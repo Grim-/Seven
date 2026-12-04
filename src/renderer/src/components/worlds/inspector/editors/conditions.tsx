@@ -1,6 +1,8 @@
 import { Plus, Trash2 } from 'lucide-react'
-import type { StoryCompareOp, StoryNodeData } from '@shared/game/storyboards'
-import { BrowsePick, SliderNumber } from '../../../ui'
+import { conditionLeafMetas, defaultCondition, type ConditionKindMeta } from '@shared/game/rules/conditions'
+import type { StoryCompareOp, StoryNode, StoryNodeData } from '@shared/game/storyboards'
+import { ConditionsListEditor, ConditionsSummary } from '../../../game/params/ConditionsParam'
+import { BrowsePick, DraftInput, SliderNumber } from '../../../ui'
 import { registerNodeInspector } from '../registry'
 import {
   ACTOR_STATUS_OPTIONS,
@@ -11,8 +13,32 @@ import {
   LOGIC_OP_OPTIONS,
   NUM_OP_OPTIONS,
   STANCE_FILTER_OPTIONS,
-  WEATHER_OPTIONS
+  WEATHER_OPTIONS,
+  type NodeInspectorProps
 } from '../shared'
+
+function SharedConditionEditor({ meta, node, onPatchData }: { meta: ConditionKindMeta } & NodeInspectorProps) {
+  const condition = node.data.condition ?? defaultCondition(meta.kind)
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Field label={meta.label} hint={meta.description}>
+        <ConditionsListEditor
+          single
+          lockType
+          value={[condition]}
+          onChange={(next) => onPatchData({ condition: { ...(next[0] ?? condition), type: meta.kind } })}
+        />
+      </Field>
+      <ConditionsSummary value={[condition]} />
+    </div>
+  )
+}
+
+for (const meta of conditionLeafMetas()) {
+  registerNodeInspector(`cond_${meta.kind}` as StoryNode['kind'], (props) => (
+    <SharedConditionEditor meta={meta} {...props} />
+  ))
+}
 
 registerNodeInspector('branch', function BranchEditor({ node, opts, onPatchData }) {
   const d = node.data
@@ -40,7 +66,10 @@ registerNodeInspector('branch', function BranchEditor({ node, opts, onPatchData 
         </Field>
         {needsValue && (
           <Field label="Expected Value">
-            <input value={d.expected ?? ''} onChange={(e) => onPatchData({ expected: e.target.value })} placeholder="Value" className={INP} />
+            <DraftInput
+              value={d.expected ?? ''}
+              onValue={(next) => onPatchData({ expected: next })} placeholder="Value" className={INP}
+            />
           </Field>
         )}
       </div>
@@ -97,9 +126,9 @@ registerNodeInspector('compound_check', function CompoundCheckEditor({ node, opt
               onChange={(v) => v && onPatchData({ rules: rules.map((x, i) => (i === idx ? { ...x, op: v as StoryCompareOp } : x)) })}
             />
             {r.op !== 'is_set' && r.op !== 'is_unset' ? (
-              <input
+              <DraftInput
                 value={r.expected}
-                onChange={(e) => onPatchData({ rules: rules.map((x, i) => (i === idx ? { ...x, expected: e.target.value } : x)) })}
+                onValue={(next) => onPatchData({ rules: rules.map((x, i) => (i === idx ? { ...x, expected: next } : x)) })}
                 placeholder="Expected"
                 className={INP}
               />

@@ -120,7 +120,7 @@ export function ArtField({
 }: {
   node: StoryNode
   boardTitle: string
-  fieldKey: 'image' | 'speakerImage'
+  fieldKey: 'image' | 'speakerImage' | 'frameImage' | 'overlayImage'
   label: string
   onPatchData: (patch: Partial<StoryNodeData>) => void
 }) {

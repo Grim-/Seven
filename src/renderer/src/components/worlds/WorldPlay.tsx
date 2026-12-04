@@ -516,18 +516,26 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     'storyboards.changed',
     [world]
   ) ?? []
+  // A once-only board is remembered the moment it starts, so a board that hands back into Play View
+  // cannot re-trigger itself while its completion is still being written to the save.
+  const autoStarted = useRef<{ saveId: string | null; ids: Set<string> }>({ saveId: null, ids: new Set() })
   useEffect(() => {
     if (!save || playMode.kind !== 'explore' || battle || !storyboardsList.length) return
+    if (autoStarted.current.saveId !== save.id) autoStarted.current = { saveId: save.id, ids: new Set() }
+    const started = autoStarted.current.ids
     const done = new Set(save.completedStoryboards ?? [])
     const match = storyboardsList.find((sb) => {
-      if (sb.trigger.once !== false && done.has(sb.id)) return false
+      if (sb.trigger.once !== false && (done.has(sb.id) || started.has(sb.id))) return false
       if (sb.trigger.on === 'new_save') return true
       if (sb.trigger.on === 'enter_place' && sb.trigger.refId && sb.trigger.refId === activePlaceKey) return true
       if (sb.trigger.on === 'enter_region' && sb.trigger.refId && sb.trigger.refId === zoneStack.regionKey) return true
       if (sb.trigger.on === 'on_flag' && sb.trigger.refId && Boolean(save.flags?.[sb.trigger.refId])) return true
       return false
     })
-    if (match) enterStoryboard(match.id)
+    if (match) {
+      started.add(match.id)
+      enterStoryboard(match.id)
+    }
   }, [save?.id, save?.completedStoryboards?.length, save?.flags, playMode.kind, battle, storyboardsList, activePlaceKey, zoneStack.regionKey, enterStoryboard])
 
   const activePlaceRec = activePlaceKey ? data.places[activePlaceKey] : null

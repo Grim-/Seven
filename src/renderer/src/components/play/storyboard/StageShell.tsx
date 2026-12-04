@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import type { StoryNode } from '@shared/game/storyboards'
+import { AssetMedia } from '../../pictures/AssetMedia'
 import { MoodGlow } from '../../shell/MoodGlow'
 import { zoneMoodLight } from '../hud/RegionBanner'
 import { StageBackdrop, type StageDayPhase } from '../stageVisuals'
@@ -37,11 +38,30 @@ export function StageShell({
         ambientImage={ambientImage}
         dayPhase={dayPhase}
         darken={darken}
+        cameraMove={node.data.cameraMove}
       />
       {scopedMood && (
         <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
           <MoodGlow light={scopedMood} />
         </div>
+      )}
+      {node.data.overlayImage && (
+        <AssetMedia
+          id={node.data.overlayImage}
+          className="pointer-events-none absolute inset-0 z-[2] h-full w-full object-cover"
+        />
+      )}
+      {node.data.frameImage && (
+        <AssetMedia
+          id={node.data.frameImage}
+          className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-fill"
+        />
+      )}
+      {node.data.letterbox && (
+        <>
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-[4] h-[9%] bg-black" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] h-[9%] bg-black" />
+        </>
       )}
       {children}
     </div>

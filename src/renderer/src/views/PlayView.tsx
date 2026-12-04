@@ -97,11 +97,13 @@ export function PlayView() {
     if (!worldSaves) return
     const handoff = pendingHandoff
     usePlayHandoff.getState().clear()
-    const pickSaveId = handoff.worldId === targetId || !handoff.worldId
-      ? (worldSaves.current && worldSaves.saves.some((s) => s.id === worldSaves.current)
-          ? worldSaves.current
-          : sortedSaves[0]?.id ?? null)
-      : null
+    const pickSaveId = handoff.keepSave
+      ? null
+      : handoff.worldId === targetId || !handoff.worldId
+        ? (worldSaves.current && worldSaves.saves.some((s) => s.id === worldSaves.current)
+            ? worldSaves.current
+            : sortedSaves[0]?.id ?? null)
+        : null
 
     void (async () => {
       if (pickSaveId) {

@@ -3,30 +3,13 @@ import { Plus, X } from 'lucide-react'
 import { ABILITY_TEMPLATES, BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES } from '@shared/game/defs'
 import { SIGNAL_PAYLOAD_FIELDS, type ConditionDef } from '@shared/game/core'
 import type { ParamSpec } from '@shared/game/core/params'
-import { CONDITION_KINDS, explainOne } from '@shared/game/rules/conditions'
+import { CONDITION_KINDS, defaultCondition, explainOne } from '@shared/game/rules/conditions'
 import { Button, Popover } from '../../ui'
 import { BrowseList, type BrowseOption } from '../../ui/BrowsePick'
 import { EffectTokenButton } from '../effects/EffectTokenButton'
 import { useGameDefs } from '../useGameDefs'
 import { useKnownGameTags } from '../useGameSuggestions'
 import { registerParamEditor, type ParamEditorProps } from './registry'
-
-const DEFAULTS: Record<string, ConditionDef> = {
-  level: { type: 'level', min: 1 },
-  class: { type: 'class', id: '', minLevel: 1, activeOnly: true },
-  tag: { type: 'tag', tag: '' },
-  trait: { type: 'trait', id: '', activeOnly: true },
-  healthPct: { type: 'healthPct', max: 50 },
-  stat: { type: 'stat', stat: '', min: 10 },
-  hasBuff: { type: 'hasBuff', id: '', tag: '' },
-  hasItem: { type: 'hasItem', id: '', tag: '', equipped: false },
-  storyFlag: { type: 'storyFlag', key: '', value: '' },
-  is: { type: 'is', field: '', value: '' },
-  chance: { type: 'chance', percent: 50 },
-  all: { type: 'all', conditions: [] },
-  any: { type: 'any', conditions: [] },
-  not: { type: 'not', condition: { type: 'level', min: 1 } }
-}
 
 const KIND_SPEC: ParamSpec = {
   kind: 'choice',
@@ -91,7 +74,7 @@ const toOptions = (list: { id: string; name: string; notes?: string }[] | null |
 
 type SentenceBuilder = (cond: ConditionDef, patch: (next: ConditionDef) => void) => ReactNode
 
-function ConditionSentence({ cond, onChange }: { cond: ConditionDef; onChange: (next: ConditionDef) => void }) {
+export function ConditionSentence({ cond, onChange }: { cond: ConditionDef; onChange: (next: ConditionDef) => void }) {
   const classes = useGameDefs(CLASS_TEMPLATES).list
   const buffs = useGameDefs(BUFF_TEMPLATES).list
   const abilities = useGameDefs(ABILITY_TEMPLATES).list
@@ -357,11 +340,14 @@ function ConditionSentence({ cond, onChange }: { cond: ConditionDef; onChange: (
 export function ConditionsListEditor({
   value,
   onChange,
-  single = false
+  single = false,
+  lockType = false
 }: {
   value: ConditionDef[]
   onChange: (next: ConditionDef[]) => void
   single?: boolean
+  /** Keeps the condition's type fixed (the caller owns it, e.g. a condition node's own kind). */
+  lockType?: boolean
 }) {
   const list = Array.isArray(value) ? value : []
   return (
@@ -372,15 +358,14 @@ export function ConditionsListEditor({
           <div key={i} className="flex flex-col gap-1.5">
             <div className="notch-sm group flex items-start gap-2 border border-l-[3px] border-card-hover border-l-accent/80 bg-[linear-gradient(90deg,color-mix(in_srgb,var(--color-accent)_7%,var(--color-card)),var(--color-card)_60%)] px-2.5 py-1.5 text-[14px] leading-[28px] text-ink/90 hover:border-ink/15">
               <div className="flex min-w-0 flex-1 flex-wrap items-center gap-x-1 gap-y-1">
-                <EffectTokenButton
-                  name="type"
-                  spec={KIND_SPEC}
-                  value={cond.type}
-                  onChange={(kind) => {
-                    const k = String(kind)
-                    onChange(list.map((c, j) => (j === i ? { ...(DEFAULTS[k] ?? { type: k }) } : c)))
-                  }}
-                />
+                {!lockType && (
+                  <EffectTokenButton
+                    name="type"
+                    spec={KIND_SPEC}
+                    value={cond.type}
+                    onChange={(kind) => onChange(list.map((c, j) => (j === i ? defaultCondition(String(kind)) : c)))}
+                  />
+                )}
                 <ConditionSentence cond={cond} onChange={(next) => onChange(list.map((c, j) => (j === i ? next : c)))} />
               </div>
               {(!single || list.length > 1) && (
@@ -401,7 +386,7 @@ export function ConditionsListEditor({
                     value={cond.condition ? [cond.condition as ConditionDef] : []}
                     single
                     onChange={(next) =>
-                      onChange(list.map((c, j) => (j === i ? { ...c, condition: next[0] ?? { type: 'level', min: 1 } } : c)))
+                      onChange(list.map((c, j) => (j === i ? { ...c, condition: next[0] ?? defaultCondition('level') } : c)))
                     }
                   />
                 ) : (
@@ -416,7 +401,7 @@ export function ConditionsListEditor({
         )
       })}
       {(!single || list.length === 0) && (
-        <Button size="sm" variant="ghost" icon={<Plus />} className="self-start" onClick={() => onChange([...list, { ...DEFAULTS.level }])} title="Add condition">
+        <Button size="sm" variant="ghost" icon={<Plus />} className="self-start" onClick={() => onChange([...list, defaultCondition('level')])} title="Add condition">
           Add condition
         </Button>
       )}

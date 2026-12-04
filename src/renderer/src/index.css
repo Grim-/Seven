@@ -526,3 +526,69 @@ html[data-mode='overlay'] .boot-splash {
     transform: rotate(360deg);
   }
 }
+
+.stage-cam {
+  will-change: transform;
+}
+.stage-cam-zoom_in {
+  animation: stage-cam-zoom-in 26s ease-out both;
+}
+.stage-cam-zoom_out {
+  animation: stage-cam-zoom-out 26s ease-out both;
+}
+.stage-cam-pan_left {
+  animation: stage-cam-pan-left 34s linear both;
+}
+.stage-cam-pan_right {
+  animation: stage-cam-pan-right 34s linear both;
+}
+.stage-cam-drift_up {
+  animation: stage-cam-drift-up 34s linear both;
+}
+
+@keyframes stage-cam-zoom-in {
+  from {
+    transform: scale(1.03);
+  }
+  to {
+    transform: scale(1.22);
+  }
+}
+@keyframes stage-cam-zoom-out {
+  from {
+    transform: scale(1.22);
+  }
+  to {
+    transform: scale(1.03);
+  }
+}
+@keyframes stage-cam-pan-left {
+  from {
+    transform: scale(1.16) translateX(3.5%);
+  }
+  to {
+    transform: scale(1.16) translateX(-3.5%);
+  }
+}
+@keyframes stage-cam-pan-right {
+  from {
+    transform: scale(1.16) translateX(-3.5%);
+  }
+  to {
+    transform: scale(1.16) translateX(3.5%);
+  }
+}
+@keyframes stage-cam-drift-up {
+  from {
+    transform: scale(1.16) translateY(3.5%);
+  }
+  to {
+    transform: scale(1.16) translateY(-3.5%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage-cam {
+    animation: none;
+  }
+}

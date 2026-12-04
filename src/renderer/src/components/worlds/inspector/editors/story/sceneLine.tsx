@@ -6,8 +6,8 @@ import { useData } from '../../../../../store/data'
 import { CharacterAvatar } from '../../../../chat/CharacterAvatar'
 import { AssetMedia } from '../../../../pictures/AssetMedia'
 import { openArtMenu } from '../../../../play/stageVisuals'
-import { BrowsePick, type BrowseOption } from '../../../../ui'
-import { LinkTextarea } from '../../../../data/LinkTextarea'
+import { BrowsePick, DraftInput, type BrowseOption } from '../../../../ui'
+import { MarkdownEditor } from '../../../../data/MarkdownEditor'
 import { registerNodeInspector } from '../../registry'
 import { ArtField, Field, INP, MOOD_OPTIONS, TXT } from '../../shared'
 
@@ -170,9 +170,9 @@ registerNodeInspector('scene_line', function SceneLineEditor({ node, boardTitle,
                   <Images className="h-3 w-3 text-faint" />
                 )}
               </button>
-              <input
+              <DraftInput
                 value={line.speakerName ?? ''}
-                onChange={(e) => updateLine(idx, { speakerName: e.target.value })}
+                onValue={(next) => updateLine(idx, { speakerName: next })}
                 placeholder={line.speakerSheet ? 'Name override (optional)' : idx > 0 ? 'Same speaker' : 'Speaker'}
                 className={`${INP} min-w-0 flex-1`}
               />
@@ -202,8 +202,8 @@ registerNodeInspector('scene_line', function SceneLineEditor({ node, boardTitle,
                 </button>
               )}
             </div>
-            <LinkTextarea
-              rows={2}
+            <MarkdownEditor
+              compact
               value={line.text}
               onValue={(text) => updateLine(idx, { text })}
               placeholder="Spoken line… (supports {{var}})"

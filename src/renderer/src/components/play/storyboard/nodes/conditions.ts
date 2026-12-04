@@ -1,11 +1,38 @@
-﻿import { evaluateStoryCompare, interpolateStoryVars, type StoryNode } from '@shared/game/storyboards'
+import { GameEntity, test as testCondition } from '@shared/game/core'
+import { conditionLeafMetas, makeConditionContext } from '@shared/game/rules/conditions'
+import { evaluateStoryCompare, interpolateStoryVars, type StoryNode } from '@shared/game/storyboards'
 import { engine } from '../../../../lib/ipc'
 import { noteFailure } from '../../../../store/problems'
 import { registerStoryNode } from '../registry'
-import { actorHasComponentOrItem, readActorStat, type StepControl } from '../types'
+import { actorHasComponentOrItem, readActorStat, type ExecutionContext, type StepControl } from '../types'
 
 const advanceBool = (step: StepControl, matched: boolean): void =>
   step.advance(matched ? 'true' : 'false', matched ? 'pass' : 'fail')
+
+function sharedConditionPasses(node: StoryNode, ctx: ExecutionContext): boolean {
+  const def = node.data.condition
+  if (!def) return false
+  const { playerGame, catalog } = ctx.host
+  if (!playerGame || !catalog) return false
+  const flags = ctx.getMergedFlags()
+  return testCondition(
+    def,
+    makeConditionContext(GameEntity.fromRecord(playerGame, catalog), {
+      flags,
+      payload: flags,
+      seed: `${ctx.board.id}:${node.id}`
+    })
+  )
+}
+
+for (const meta of conditionLeafMetas()) {
+  registerStoryNode({
+    kind: `cond_${meta.kind}` as StoryNode['kind'],
+    execute(node, ctx, step) {
+      advanceBool(step, sharedConditionPasses(node, ctx))
+    }
+  })
+}
 
 const LOGIC_EVALUATORS = new Map<
   string,

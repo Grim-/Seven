@@ -26,7 +26,6 @@ export type CanvasMachineModifiers = {
   ctrlOrMeta?: boolean
   shift?: boolean
   alt?: boolean
-  space?: boolean
 }
 
 export type CanvasMachineEvent =
@@ -267,8 +266,8 @@ function handlePointerDown(
     }
   }
 
-  // --- MIDDLE BUTTON (button === 1) OR SPACE+LEFT: Pan ---
-  if (ev.button === 1 || (ev.button === 0 && mods.space)) {
+  // --- MIDDLE BUTTON (button === 1): Pan ---
+  if (ev.button === 1) {
     const returnTo = asReturnState(fsm)
     const effects: CanvasMachineEffect[] =
       fsm.kind === 'menu_open' ? [{ type: 'close_menu', menuId: fsm.menuId }] : []

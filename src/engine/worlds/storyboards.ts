@@ -1,6 +1,7 @@
 import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
+import { toId } from '@shared/ids'
 import { GameEntity } from '@shared/game/core'
 import { contest, rollCheck } from '@shared/game/rules'
 import {
@@ -90,7 +91,6 @@ class StoryboardStore extends EventEmitter {
     const standalone = this.isStandalone(worldId)
     const normalizedWorld = standalone ? '' : worldId
     if (!standalone && !worlds.exists(worldId)) throw new WorldError(`There is no world "${worldId}".`)
-    const existing = new Set(this.list(normalizedWorld).map((b) => b.id))
     const basePrefix =
       starterKind === 'decision'
         ? 'decision'
@@ -101,11 +101,7 @@ class StoryboardStore extends EventEmitter {
             : standalone
               ? 'chat_prelude'
               : 'opening_awakening'
-    let id = basePrefix
-    let n = 2
-    while (existing.has(id)) {
-      id = `${basePrefix}_${n++}`
-    }
+    const id = this.freeId(normalizedWorld, basePrefix)
     let starter: Storyboard
     if (starterKind === 'decision') starter = starterDecisionStoryboard(id, title?.trim() || 'Quick Decision')
     else if (starterKind === 'action') starter = starterActionStoryboard(id, title?.trim() || 'Action Check')
@@ -113,6 +109,17 @@ class StoryboardStore extends EventEmitter {
     else starter = standalone ? starterChatStoryboard(id) : starterOpeningStoryboard(normalizedWorld, id)
     if (title?.trim()) starter.title = title.trim()
     return this.save(normalizedWorld, starter)
+  }
+
+  /** An id no board in this world is using yet, suffixing `_2`, `_3`… until it is free. */
+  freeId(worldId: string, base: string, taken: Iterable<string> = []): string {
+    const existing = new Set(this.list(worldId).map((b) => b.id))
+    for (const id of taken) existing.add(id)
+    const prefix = toId(base) || 'storyboard'
+    if (!existing.has(prefix)) return prefix
+    let n = 2
+    while (existing.has(`${prefix}_${n}`)) n++
+    return `${prefix}_${n}`
   }
 
   remove(worldId: string, id: string): boolean {

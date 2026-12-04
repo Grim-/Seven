@@ -4,7 +4,7 @@ import type {
   StoryboardInputParam,
   StoryboardTriggerMode
 } from '@shared/game/storyboards'
-import { BrowsePick, ChipInput } from '../../ui'
+import { BrowsePick, ChipInput, DraftInput, DraftTextarea } from '../../ui'
 
 const TRIGGER_OPTIONS: { value: StoryboardTriggerMode; label: string; group: string }[] = [
   { value: 'manual', label: 'Manual / DM Tool', group: 'Triggers' },
@@ -33,9 +33,9 @@ export function BoardSettingsTab({
       <div className={isStandalone ? 'grid grid-cols-[1fr_auto] items-end gap-1.5' : 'flex flex-col gap-1'}>
         <label className="flex flex-col gap-0.5">
           <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Title</span>
-          <input
+          <DraftInput
             value={activeBoard.title}
-            onChange={(e) => persistBoard({ ...activeBoard, title: e.target.value })}
+            onValue={(next) => persistBoard({ ...activeBoard, title: next })}
             placeholder="Storyboard title"
             className="h-7 border border-line/55 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
           />
@@ -63,10 +63,10 @@ export function BoardSettingsTab({
 
       <label className="flex flex-col gap-0.5">
         <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Description</span>
-        <textarea
-          rows={2}
+        <DraftTextarea
           value={activeBoard.description}
-          onChange={(e) => persistBoard({ ...activeBoard, description: e.target.value })}
+          onValue={(next) => persistBoard({ ...activeBoard, description: next })}
+          rows={2}
           placeholder="When should players or agents run this storyboard…"
           className="resize-y border border-line/50 tone-well-70 px-2 py-1.5 text-[11px] leading-snug text-ink placeholder:text-faint focus:border-accent focus:outline-none"
         />
@@ -103,9 +103,9 @@ export function BoardSettingsTab({
               <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
                 {activeBoard.trigger.on === 'on_flag' ? 'Flag Key' : 'Target Key'}
               </span>
-              <input
+              <DraftInput
                 value={activeBoard.trigger.refId ?? ''}
-                onChange={(e) => persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, refId: e.target.value } })}
+                onValue={(next) => persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, refId: next } })}
                 placeholder={activeBoard.trigger.on === 'on_flag' ? 'flag_key' : 'place_key'}
                 className="h-7 border border-line/55 tone-well-70 px-2 text-[11px] text-ink focus:border-accent focus:outline-none"
               />
@@ -173,15 +173,15 @@ export function BoardSettingsTab({
                 return (
                   <div key={pIdx} className="flex flex-col gap-1 border-l-2 border-l-tint-cyan/50 tone-well-50 p-1.5">
                     <div className="flex items-center gap-1">
-                      <input
+                      <DraftInput
                         value={param.key}
-                        onChange={(e) => updateParam({ key: e.target.value })}
+                        onValue={(next) => updateParam({ key: next })}
                         placeholder="var_key"
                         className="h-6 w-24 border border-line/45 tone-panel-80 px-1.5 font-data text-[10.5px] text-tint-cyan"
                       />
-                      <input
+                      <DraftInput
                         value={param.label}
-                        onChange={(e) => updateParam({ label: e.target.value })}
+                        onValue={(next) => updateParam({ label: next })}
                         placeholder="Display label"
                         className="h-6 min-w-0 flex-1 border border-line/45 tone-panel-80 px-1.5 text-[10.5px] text-ink"
                       />
@@ -208,9 +208,9 @@ export function BoardSettingsTab({
                           {k}
                         </button>
                       ))}
-                      <input
+                      <DraftInput
                         value={param.defaultValue ?? ''}
-                        onChange={(e) => updateParam({ defaultValue: e.target.value })}
+                        onValue={(next) => updateParam({ defaultValue: next })}
                         placeholder="Default"
                         className="h-6 min-w-0 flex-1 border border-line/45 tone-panel-80 px-1.5 text-[10.5px] text-dim"
                       />

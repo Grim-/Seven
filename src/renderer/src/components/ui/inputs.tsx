@@ -1,4 +1,5 @@
 import { forwardRef, useEffect, useRef, useState, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
+import { useDraft } from './autosave'
 import { Search } from 'lucide-react'
 import { cn } from '../../lib/cn'
 
@@ -24,6 +25,66 @@ export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function 
 ) {
   return <textarea ref={ref} className={textareaClass(mono, className)} {...rest} />
 })
+
+export interface DraftFieldProps {
+  value: string | number | null | undefined
+  onValue: (next: string) => void | Promise<void>
+  delay?: number
+}
+
+/**
+ * A text input that keeps what you type locally and hands it up once typing settles (and on blur),
+ * so a store that re-renders on every save cannot eat keystrokes.
+ */
+type DraftInputProps = Omit<DraftFieldProps, 'value'> & {
+  value: string | number | null | undefined
+} & Omit<InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>
+
+export function DraftInput({
+                             value,
+                             onValue,
+                             delay,
+                             onBlur,
+                             ...rest
+                           }: DraftInputProps) {
+  const normalizedValue = value != null ? String(value) : ''
+  const { draft, change, flush } = useDraft(normalizedValue, async (next) => onValue(next), { delay })
+
+  return (
+    <Input
+      {...rest}
+      value={draft}
+      onChange={(e) => change(e.target.value)}
+      onBlur={(e) => {
+        void flush()
+        onBlur?.(e)
+      }}
+    />
+  )
+}
+
+/** {@link DraftInput} for multi-line plain text. */
+export function DraftTextarea({
+  value,
+  onValue,
+  delay,
+  onBlur,
+  ...rest
+}: DraftFieldProps & Omit<TextareaProps, 'value' | 'onChange'>) {
+  const normalized = value != null ? String(value) : ''
+  const { draft, change, flush } = useDraft(normalized, async (next) => onValue(next), { delay })
+  return (
+    <Textarea
+      {...rest}
+      value={draft}
+      onChange={(e) => change(e.target.value)}
+      onBlur={(e) => {
+        void flush()
+        onBlur?.(e)
+      }}
+    />
+  )
+}
 
 export interface SelectOption {
   value: string

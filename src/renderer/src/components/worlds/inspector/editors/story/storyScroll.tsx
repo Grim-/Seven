@@ -1,9 +1,12 @@
-import { Plus, Trash2 } from 'lucide-react'
+import { ImagePlus, Plus, Trash2 } from 'lucide-react'
 import type { ZoneMoodPreset } from '@shared/game/components'
 import type { StoryScrollChoice } from '@shared/game/storyboards'
-import { BrowsePick } from '../../../../ui'
-import { LinkTextarea } from '../../../../data/LinkTextarea'
+import { BrowsePick, DraftInput } from '../../../../ui'
+import { LinkInlineEdit } from '../../../../data/LinkInlineEdit'
+import { MarkdownEditor } from '../../../../data/MarkdownEditor'
 import { registerNodeInspector } from '../../registry'
+import { AssetMedia } from '../../../../pictures/AssetMedia'
+import { openArtMenu } from '../../../../play/stageVisuals'
 import { ArtField, Field, INP, MOOD_OPTIONS, TXT } from '../../shared'
 
 registerNodeInspector('story_scroll', function StoryScrollEditor({ node, boardTitle, opts, onPatchData }) {
@@ -15,6 +18,14 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, boardTi
 
   return (
     <div className="flex flex-col gap-2">
+      <label className="flex items-center gap-2 text-[11px] text-dim cursor-pointer">
+        <input
+          type="checkbox"
+          checked={d.allowDmImprov !== false}
+          onChange={(e) => onPatchData({ allowDmImprov: e.target.checked })}
+        />
+        Let the player write their own option
+      </label>
       <div className="grid grid-cols-[1fr_112px] items-center gap-2">
         <ArtField node={node} boardTitle={boardTitle} fieldKey="image" label="Illustration" onPatchData={onPatchData} />
         <Field label="Mood">
@@ -27,18 +38,17 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, boardTi
           />
         </Field>
       </div>
+      <ArtField node={node} boardTitle={boardTitle} fieldKey="frameImage" label="Frame" onPatchData={onPatchData} />
       <Field label="Eyebrow">
-        <LinkTextarea
-          rows={1}
+        <LinkInlineEdit
           value={d.subtitle ?? ''}
-          onValue={(subtitle) => onPatchData({ subtitle })}
+          onSave={(subtitle) => onPatchData({ subtitle })}
           placeholder="Prologue / Scene header"
-          className={INP}
         />
       </Field>
       <Field label="Scene Prose" hint="supports {{var}}">
-        <LinkTextarea
-          rows={3}
+        <MarkdownEditor
+          compact
           value={d.text ?? ''}
           onValue={(text) => onPatchData({ text })}
           placeholder="Describe the situation and stakes…"
@@ -64,9 +74,28 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, boardTi
         {choices.map((ch, idx) => (
           <div key={ch.id} className="flex flex-col gap-1.5 border-l-2 border-l-accent/50 tone-well-50 p-1.5">
             <div className="flex items-center gap-1">
-              <input
+              <button
+                type="button"
+                title="Art for this option"
+                onClick={(e) =>
+                  openArtMenu(e, {
+                    title: `Option — ${ch.label}`,
+                    prompt: ch.label || node.title,
+                    currentImage: ch.image || null,
+                    onPicked: (assetId) => patchChoice(idx, { image: assetId || undefined })
+                  })
+                }
+                className="flex h-7 w-7 shrink-0 items-center justify-center overflow-hidden border border-line/55 tone-panel-70 hover:border-accent cursor-pointer"
+              >
+                {ch.image ? (
+                  <AssetMedia id={ch.image} className="h-full w-full object-cover" />
+                ) : (
+                  <ImagePlus className="h-3 w-3 text-faint" />
+                )}
+              </button>
+              <DraftInput
                 value={ch.label}
-                onChange={(e) => patchChoice(idx, { label: e.target.value })}
+                onValue={(next) => patchChoice(idx, { label: next })}
                 placeholder="Choice button text"
                 className={`${INP} flex-1 font-semibold`}
               />
@@ -86,15 +115,15 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, boardTi
                 placeholder="Optional skill check…"
                 onChange={(v) => patchChoice(idx, { checkId: v || undefined })}
               />
-              <input
+              <DraftInput
+                value={ch.dc  ?? ''}
+                onValue={(next) => {
+                  const n = Number(next)
+                  patchChoice(idx, { dc: Number.isFinite(n) && n > 0 ? n : undefined })
+                }}
                 type="number"
                 min={1}
                 max={40}
-                value={ch.dc ?? ''}
-                onChange={(e) => {
-                  const n = Number(e.target.value)
-                  patchChoice(idx, { dc: Number.isFinite(n) && n > 0 ? n : undefined })
-                }}
                 placeholder="DC"
                 className={`${INP} text-right font-data`}
               />
@@ -115,12 +144,10 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, boardTi
                 onChange={(v) => patchChoice(idx, { requireComponent: v || undefined })}
               />
             </div>
-            <LinkTextarea
-              rows={1}
+            <LinkInlineEdit
               value={ch.outcomeText ?? ''}
-              onValue={(outcomeText) => patchChoice(idx, { outcomeText: outcomeText || undefined })}
+              onSave={(outcomeText) => patchChoice(idx, { outcomeText: outcomeText || undefined })}
               placeholder="Inline outcome text (if unwired)…"
-              className={`${INP} text-dim`}
             />
           </div>
         ))}

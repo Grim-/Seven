@@ -27,7 +27,7 @@ export function extractStoryboardVars(board: Storyboard): { reads: string[]; wri
     scanTemplate(d.openingPrompt)
     scanTemplate(d.directorNote)
     scanTemplate(d.boardMessage)
-    for (const b of d.beats ?? []) scanTemplate(b)
+    for (const b of d.beats ?? []) scanTemplate(b.text)
     for (const l of d.lines ?? []) {
       scanTemplate(l.speakerName)
       scanTemplate(l.text)
@@ -124,7 +124,7 @@ export function describeStoryboardForAgent(board: Storyboard): string {
       detail = `${script.length} dialogue line(s): ${script.slice(0, 2).map((l) => `${l.speakerName || 'Speaker'}: "${l.text.slice(0, 60)}"`).join(' / ')}`
     } else if (n.kind === 'narration') {
       const beats = resolveNarrationBeats(d)
-      detail = `${beats.length} beat(s): "${(beats[0] || '').slice(0, 100)}"`
+      detail = `${beats.length} beat(s): "${(beats[0]?.text ?? '').slice(0, 100)}"`
     } else if (n.kind === 'story_scroll') {
       const ch = (d.choices ?? []).map((c) => `${c.label}${c.checkId ? ` (${c.checkId} DC ${c.dc ?? 12})` : ''}`).join(' | ')
       detail = `"${(d.text || '').slice(0, 90)}" · Choices: ${ch || 'Continue'}`

@@ -1,9 +1,17 @@
 import { Plus, Trash2 } from 'lucide-react'
 import type { ZoneMoodPreset } from '@shared/game/components'
-import type { StoryVarOp, StoryVarOpKind } from '@shared/game/storyboards'
+import {
+  handoffTarget,
+  STORYBOARD_HANDOFF_TARGETS,
+  STORYBOARD_SEND_MODES,
+  type StoryNodeData,
+  type StoryVarOp,
+  type StoryVarOpKind
+} from '@shared/game/storyboards'
 import { useAgents } from '../../../../store/agents'
-import { BrowsePick, ChipInput } from '../../../ui'
-import { LinkTextarea } from '../../../data/LinkTextarea'
+import { BrowsePick, ChipInput, DraftInput } from '../../../ui'
+import { LinkInlineEdit } from '../../../data/LinkInlineEdit'
+import { MarkdownEditor } from '../../../data/MarkdownEditor'
 import { registerNodeInspector } from '../registry'
 import { Field, INP, MOOD_OPTIONS, TXT, VAR_OP_OPTIONS, WEATHER_OPTIONS } from '../shared'
 
@@ -66,9 +74,9 @@ registerNodeInspector('set_var', function SetVarEditor({ node, opts, onPatchData
               onChange={(v) => v && updateOp(idx, { varOp: v as StoryVarOpKind })}
             />
             {row.varOp !== 'toggle' && row.varOp !== 'clear' ? (
-              <input
+              <DraftInput
                 value={row.varValue}
-                onChange={(e) => updateOp(idx, { varValue: e.target.value })}
+                onValue={(next) => updateOp(idx, { varValue: next })}
                 placeholder="Value / delta"
                 className={INP}
               />
@@ -141,8 +149,8 @@ registerNodeInspector('atmosphere', function AtmosphereEditor({ node, opts, onPa
 registerNodeInspector('chronicle_note', function ChronicleNoteEditor({ node, onPatchData }) {
   return (
     <Field label="Chronicle Entry" hint="supports {{var}}">
-      <LinkTextarea
-        rows={3}
+      <MarkdownEditor
+        compact
         value={node.data.text ?? ''}
         onValue={(text) => onPatchData({ text })}
         placeholder="Silent log line appended to Chronicle…"
@@ -174,8 +182,8 @@ registerNodeInspector('chat_context', function ChatContextEditor({ node, onPatch
         />
       </Field>
       <Field label="Director Guidance">
-        <LinkTextarea
-          rows={2}
+        <MarkdownEditor
+          compact
           value={d.directorNote ?? ''}
           onValue={(directorNote) => onPatchData({ directorNote })}
           placeholder="Tone / scene guidance for agent…"
@@ -209,12 +217,10 @@ registerNodeInspector('card_swap', function CardSwapEditor({ node, onPatchData }
         </Field>
       </div>
       <Field label="Chronicle Note" hint="optional">
-        <LinkTextarea
-          rows={1}
+        <LinkInlineEdit
           value={d.caption ?? ''}
-          onValue={(caption) => onPatchData({ caption })}
+          onSave={(caption) => onPatchData({ caption })}
           placeholder="Summary note…"
-          className={INP}
         />
       </Field>
     </div>
@@ -224,8 +230,41 @@ registerNodeInspector('card_swap', function CardSwapEditor({ node, onPatchData }
 registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, onPatchData }) {
   const agents = useAgents((s) => s.list)
   const d = node.data
+  const target = handoffTarget(d.targetView)
   return (
     <div className="flex flex-col gap-2">
+      <Field label="Send To" hint={target.description}>
+        <BrowsePick
+          value={target.value}
+          options={STORYBOARD_HANDOFF_TARGETS.map((t) => ({ value: t.value, label: t.label, group: 'Destination', note: t.description }))}
+          placeholder="Destination"
+          clearable={false}
+          onChange={(v) => v && onPatchData({ targetView: v as StoryNodeData['targetView'] })}
+        />
+      </Field>
+      {target.needsWorld && (
+        <Field label="World" hint="blank uses the running world">
+          <DraftInput
+            value={d.targetWorldId ?? ''}
+            onValue={(next) => onPatchData({ targetWorldId: next || undefined })}
+            placeholder="world id"
+            className={`${INP} font-data`}
+          />
+        </Field>
+      )}
+      <Field label="Directive">
+        <BrowsePick
+          value={d.handoffSendMode ?? 'send'}
+          options={STORYBOARD_SEND_MODES.map((m) => ({ value: m.value, label: m.label, group: 'On arrival' }))}
+          placeholder="Send mode"
+          clearable={false}
+          onChange={(v) => v && onPatchData({ handoffSendMode: v as StoryNodeData['handoffSendMode'] })}
+        />
+      </Field>
+      <label className="flex items-center gap-2 text-[11px] text-dim cursor-pointer">
+        <input type="checkbox" checked={d.newSession !== false} onChange={(e) => onPatchData({ newSession: e.target.checked })} />
+        Start a new session rather than reusing one
+      </label>
       <Field label="Agent Hint" hint="for new chats">
         <BrowsePick
           value={d.agentId ?? ''}
@@ -236,8 +275,8 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, onPatch
         />
       </Field>
       <Field label="Return Directive" hint="supports {{var}}">
-        <LinkTextarea
-          rows={3}
+        <MarkdownEditor
+          compact
           value={d.openingPrompt ?? ''}
           onValue={(openingPrompt) => onPatchData({ openingPrompt })}
           placeholder="Outcome & instructions handed back to the caller…"

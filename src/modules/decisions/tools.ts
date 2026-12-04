@@ -1,5 +1,6 @@
 import type { JsonObjectSchema, JsonSchema } from '../../engine/tools/schema'
 import { ANY_CHECK, LIVE_CHECKS, type CheckSchema } from '../../engine/tools/checkSchema'
+import { toId } from '@shared/ids'
 import { linkFor } from '@shared/text'
 import { pickMadeText, type PickAnswer, type PickOption } from '@shared/pickDecision'
 import { DICE, rolledMadeText, type RolledAnswer } from '@shared/rolledDecision'
@@ -7,11 +8,15 @@ import { opposedText, type OpposedAnswer, type OpposedSide } from '@shared/oppos
 import { optionRollFrom } from '@shared/storyRolls'
 import { isLater, laterDecisionText } from '@shared/uiLater'
 import { cleanAction } from '@shared/actions'
-import type { DecisionMode, RollerChoice, StoredDecision } from '@shared/storedDecision'
+import { convertActionToStoryboard, convertDecisionToStoryboard } from '@shared/game/storyboardConverters'
+import type { Storyboard } from '@shared/game/storyboards'
+import { NO_ROLL } from '@shared/storyRolls'
+import { cleanStoredAction } from '@shared/storedAction'
+import { cleanStoredDecision, type DecisionMode, type RollerChoice, type StoredDecision } from '@shared/storedDecision'
 import { ToolError, type ToolContext, type ToolDef } from '../../engine/tools/types'
 import { agentAccess } from '../../engine/agents/access'
 import { findSheet, getSheet } from '../../engine/library/sheets'
-import { decisions, storyActions } from './store'
+import { storyboards } from '../../engine/worlds/storyboards'
 
 type Json = Record<string, unknown>
 
@@ -47,13 +52,48 @@ function pickOptions(raw: unknown): PickOption[] {
     .filter((o): o is PickOption => o !== null)
 }
 
+function findBoard(ref: string): Storyboard | null {
+  const want = toId(ref.trim().replace(/^@?storyboard:/i, '').replace(/^"|"$/g, ''))
+  const all = storyboards.list('')
+  return all.find((b) => b.id === want) ?? all.find((b) => toId(b.title) === want) ?? null
+}
+
+/** Reads the options back out of a converted decision storyboard (`story_scroll` picks, `random_branch` rolls). */
+function storedFromBoard(board: Storyboard, mode: DecisionMode): StoredDecision {
+  const entry = board.nodes.find((n) => n.id === board.entryNodeId) ?? board.nodes[0]
+  const wanted = mode === 'roll' ? 'random_branch' : 'story_scroll'
+  if (!entry || entry.kind !== wanted) {
+    throw new ToolError(
+      `${board.title} does not open with a ${mode === 'roll' ? 'die roll' : 'set of choices'}; run it with the storyboard launcher instead.`
+    )
+  }
+  const options: PickOption[] =
+    mode === 'roll'
+      ? (entry.data.options ?? []).map((o) => ({ text: o.label, roll: NO_ROLL, action: null }))
+      : (entry.data.choices ?? []).map((c) => ({
+          text: c.label,
+          roll: c.checkId && (c.dc ?? 0) > 0 ? { type: 'check' as const, against: c.checkId, dc: c.dc as number } : NO_ROLL,
+          action: null
+        }))
+  return {
+    id: board.id,
+    name: board.title,
+    mode,
+    roller: 'agent',
+    prompt: entry.data.text ?? board.description ?? '',
+    die: options.length || DICE[0],
+    count: options.length || DICE[0],
+    options,
+    tags: board.tags ?? []
+  }
+}
+
 function stored(raw: unknown, mode: DecisionMode): StoredDecision | null {
   const ref = str(raw)
   if (!ref) return null
-  const d = decisions.find(ref)
-  if (!d) throw new ToolError(`No story_decision "${ref}". find with kind story_decision lists them.`)
-  if (d.mode !== mode) throw new ToolError(`${d.name} is ${mode === 'roll' ? 'picked by the user; use decide' : 'rolled on a die; use roll_decision'}.`)
-  return d
+  const board = findBoard(ref)
+  if (!board) throw new ToolError(`No storyboard "${ref}". find with kind storyboard lists them.`)
+  return storedFromBoard(board, mode)
 }
 
 function sheetOf(raw: unknown, ctx: ToolContext): string | null {
@@ -209,16 +249,19 @@ const createDecisions: ToolDef = {
   ...base,
   name: 'create_decisions',
   activity: () => 'creating decisions',
-  description: 'Create stored decisions, all in one call. options only if they never change; otherwise a prompt to write them from.',
+  description: 'Create reusable decisions as inline storyboards, all in one call. options only if they never change; otherwise a prompt to write them from.',
   params: createDecisionsParams(ANY_CHECK),
   forAgent: () => ({ params: createDecisionsParams(LIVE_CHECKS) }),
   execute: async (params) => {
     const list = Array.isArray(params.decisions) ? (params.decisions as Json[]) : []
     if (!list.length) throw new ToolError('Give decisions as a list.')
     const lines = list.map((raw) => {
-      const existing = typeof raw.name === 'string' ? decisions.find(raw.name) : null
-      const saved = decisions.save({ ...(existing ?? {}), ...raw, options: pickOptions(raw.options) }, existing?.id ?? null)
-      return `${existing ? 'Changed' : 'Created'} ${linkFor('story_decision', saved.id)}`
+      const decision = cleanStoredDecision({ ...raw, options: pickOptions(raw.options) })
+      if (!decision) throw new ToolError('Give every decision a name.')
+      const board = convertDecisionToStoryboard(decision)
+      const existed = Boolean(storyboards.get('', board.id))
+      const saved = storyboards.save('', board, existed ? board.id : null)
+      return `${existed ? 'Changed' : 'Created'} @storyboard:${saved.id}`
     })
     return lines.join('\n')
   }
@@ -259,7 +302,7 @@ const createStoryActions: ToolDef = {
   ...base,
   name: 'create_story_actions',
   activity: () => 'creating story actions',
-  description: 'Create stored actions, all in one call. needs any: one check is tried; all: every check must pass.',
+  description: 'Create reusable actions as inline storyboards, all in one call. needs any: one check is tried; all: every check must pass.',
   params: storyActionsParams(ANY_CHECK),
   forAgent: () => ({ params: storyActionsParams(LIVE_CHECKS) }),
   execute: async (params) => {
@@ -268,9 +311,12 @@ const createStoryActions: ToolDef = {
     return list
       .map((raw) => {
         const checks = (Array.isArray(raw.checks) ? (raw.checks as Json[]) : []).map((c) => ({ ...c, base: typeof c.dc === 'number' ? c.dc - 1 : null, difficulty: null }))
-        const existing = typeof raw.name === 'string' ? storyActions.find(raw.name) : null
-        const saved = storyActions.save({ ...(existing ?? {}), name: raw.name, tags: raw.tags, action: cleanAction({ ...raw, checks }) }, existing?.id ?? null)
-        return `${existing ? 'Changed' : 'Created'} ${linkFor('story_action', saved.id)}`
+        const action = cleanStoredAction({ name: raw.name, tags: raw.tags, action: cleanAction({ ...raw, checks }) })
+        if (!action) throw new ToolError('Give every action a name.')
+        const board = convertActionToStoryboard(action)
+        const existed = Boolean(storyboards.get('', board.id))
+        const saved = storyboards.save('', board, existed ? board.id : null)
+        return `${existed ? 'Changed' : 'Created'} @storyboard:${saved.id}`
       })
       .join('\n')
   }

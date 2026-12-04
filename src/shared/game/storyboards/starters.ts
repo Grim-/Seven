@@ -226,7 +226,7 @@ export function starterBlankStoryboard(worldId: string, id = 'blank_graph', titl
         title: 'Opening Beat',
         x: 120,
         y: 140,
-        data: { text: '', beats: [''] }
+        data: { text: '', beats: [{ id: 'beat_1', text: '' }] }
       }
     ],
     edges: [],

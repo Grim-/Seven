@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Bell, HelpCircle, KeyRound, ListChecks, ShieldAlert, Trash2 } from 'lucide-react'
 import type { PendingRequest, UiRequestKind } from '@shared/types'
-import type { TimelineRow } from '@shared/timeline'
 import { engine, on } from '../../lib/ipc'
-import { KindIcon, onLibraryChange, openChat, openEntry } from '../../lib/library'
+import { openChat } from '../../lib/library'
 import { formatRelative } from '../../lib/format'
 import { useSessions } from '../../store/sessions'
 import { useHasForm } from '../../lib/form'
@@ -30,19 +29,6 @@ function usePending(): PendingRequest[] {
   return list
 }
 
-function useRecent(open: boolean): TimelineRow[] | null {
-  const [rows, setRows] = useState<TimelineRow[] | null>(null)
-  useEffect(() => {
-    if (!open) return
-    const load = () =>
-      void engine('timeline.recent', { limit: 30 })
-        .then(setRows)
-        .catch((err: unknown) => (setRows([]), noteFailure('notifications', 'Could not load recent activity')(err)))
-    load()
-    return onLibraryChange(load)
-  }, [open])
-  return rows
-}
 
 function Heading({ children, count, aside, onContextMenu }: { children: React.ReactNode; count?: number; aside?: React.ReactNode; onContextMenu?: (e: React.MouseEvent) => void }) {
   return (
@@ -71,8 +57,7 @@ function ProblemsSection({ onGo }: { onGo: (fn: () => void) => void }) {
   )
 }
 
-function NotificationList({ open, pending, onGo }: { open: boolean; pending: PendingRequest[]; onGo: (fn: () => void) => void }) {
-  const recent = useRecent(open)
+function NotificationList({pending, onGo }: { pending: PendingRequest[]; onGo: (fn: () => void) => void }) {
   const sessions = useSessions((s) => s.list)
   const chatTitle = (id: string) => sessions.find((s) => s.id === id)?.title ?? 'a chat'
   return (
@@ -94,22 +79,7 @@ function NotificationList({ open, pending, onGo }: { open: boolean; pending: Pen
           </button>
         ))
       )}
-      <Heading>Recent</Heading>
-      {recent === null ? (
-        <div className="px-3 font-ui text-[11px] text-dim">Loading…</div>
-      ) : !recent.length ? (
-        <div className="px-3 text-[12px] text-faint">Nothing yet.</div>
-      ) : (
-        recent.map((r) => (
-          <button key={`${r.kind}/${r.id}/${r.at}`} onClick={() => onGo(() => openEntry(r.kind, r.id))} className="flex w-full items-center gap-2.5 px-3 py-1 text-left hover:bg-ink/[0.04] touch:py-2.5 phone:flex-wrap phone:gap-x-2.5 phone:gap-y-0.5">
-            <KindIcon name={r.icon} className="h-3.5 w-3.5 shrink-0 text-dim" />
-            <span className="min-w-0 flex-1 truncate text-[12.5px] text-ink/85 phone:text-[14px]">{r.title}</span>
-            <span className="shrink-0 text-[11px] text-faint phone:w-full phone:pl-6 phone:text-[12px]">
-              {r.what} · {formatRelative(r.at)}
-            </span>
-          </button>
-        ))
-      )}
+
     </>
   )
 }
@@ -162,7 +132,7 @@ function DesktopNotifications() {
       {open && (
         <div className="absolute right-0 bottom-full z-50 mb-2 flex max-h-[70vh] w-96 flex-col border border-line tone-bg-95 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]">
           <div className="min-h-0 flex-1 overflow-y-auto pb-1.5">
-            <NotificationList open={open} pending={pending} onGo={go} />
+            <NotificationList pending={pending} onGo={go} />
           </div>
         </div>
       )}
@@ -181,7 +151,7 @@ function SheetNotifications() {
     <div className="relative flex items-stretch">
       <BellButton open={sheet.open} count={pending.length} onClick={sheet.toggle} />
       <Sheet open={sheet.open} onClose={sheet.close} title="Notifications" bodyClassName="overflow-y-auto pb-2">
-        <NotificationList open={sheet.open} pending={pending} onGo={go} />
+        <NotificationList pending={pending} onGo={go} />
       </Sheet>
     </div>
   )

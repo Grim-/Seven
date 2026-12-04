@@ -60,27 +60,33 @@ export const EXPOSABLE_NODE_FIELDS: Partial<Record<StoryNodeKind, readonly Expos
   // Story Leafs
   curtain: [
     { key: 'caption', label: 'Caption', kind: 'text' },
-    { key: 'durationMs', label: 'Duration (ms)', kind: 'number' }
+    { key: 'durationMs', label: 'Duration (ms)', kind: 'number' },
+    { key: 'image', label: 'Held Still', kind: 'art' }
   ],
   title_card: [
     { key: 'subtitle', label: 'Subtitle', kind: 'text' },
-    { key: 'image', label: 'Backdrop', kind: 'art' }
+    { key: 'image', label: 'Backdrop', kind: 'art' },
+    { key: 'frameImage', label: 'Frame Art', kind: 'art' },
+    { key: 'overlayImage', label: 'Foreground Overlay', kind: 'art' }
   ],
   narration: [
     { key: 'text', label: 'Prose / Beat 1', kind: 'textarea' },
-    { key: 'image', label: 'Backdrop', kind: 'art' }
+    { key: 'image', label: 'Backdrop', kind: 'art' },
+    { key: 'frameImage', label: 'Frame Art', kind: 'art' }
   ],
   scene_line: [
     { key: 'speakerName', label: 'Speaker Name', kind: 'text' },
     { key: 'speakerSheet', label: 'Character Sheet', kind: 'sheet' },
     { key: 'speakerImage', label: 'Standee Portrait', kind: 'art' },
     { key: 'image', label: 'Scene Backdrop', kind: 'art' },
+    { key: 'frameImage', label: 'Frame Art', kind: 'art' },
     { key: 'text', label: 'Opening Line', kind: 'textarea' },
   ],
   story_scroll: [
     { key: 'subtitle', label: 'Eyebrow Subtitle', kind: 'text' },
     { key: 'text', label: 'Scroll Prose', kind: 'textarea' },
-    { key: 'image', label: 'Illustration', kind: 'art' }
+    { key: 'image', label: 'Illustration', kind: 'art' },
+    { key: 'frameImage', label: 'Frame Art', kind: 'art' }
   ],
   player_input: [
     { key: 'varName', label: 'Target Variable', kind: 'text' },

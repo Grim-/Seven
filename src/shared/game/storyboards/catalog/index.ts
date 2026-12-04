@@ -19,6 +19,11 @@ export const STORY_NODE_BY_KIND: Record<StoryNodeKind, StoryNodeCatalogEntry> = 
   STORY_NODE_CATALOG.map((entry) => [entry.kind, entry])
 ) as Record<StoryNodeKind, StoryNodeCatalogEntry>
 
+/** True for nodes that take over the stage, and so own a backdrop, a layout and enter/exit transitions. */
+export function isStageNode(kind: StoryNodeKind): boolean {
+  return STORY_NODE_BY_KIND[kind]?.stage === true
+}
+
 export function storyNodesForContext(context: StoryNodeContext): StoryNodeCatalogEntry[] {
   return STORY_NODE_CATALOG.filter((n) => n.contexts.includes(context))
 }

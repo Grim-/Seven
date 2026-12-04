@@ -1,6 +1,6 @@
 import type { StoryNodeData } from '@shared/game/storyboards'
 import { BrowsePick, ChipInput, MinMaxSlider } from '../../../../ui'
-import { LinkTextarea } from '../../../../data/LinkTextarea'
+import { MarkdownEditor } from '../../../../data/MarkdownEditor'
 import { registerNodeInspector } from '../../registry'
 import { Field, INPUT_MODE_OPTIONS, TXT } from '../../shared'
 
@@ -31,8 +31,8 @@ registerNodeInspector('player_input', function PlayerInputEditor({ node, opts, o
         </Field>
       </div>
       <Field label="Prompt">
-        <LinkTextarea
-          rows={2}
+        <MarkdownEditor
+          compact
           value={d.text ?? ''}
           onValue={(text) => onPatchData({ text })}
           placeholder="Question shown to the player…"
@@ -40,13 +40,23 @@ registerNodeInspector('player_input', function PlayerInputEditor({ node, opts, o
         />
       </Field>
       {mode === 'choices' && (
-        <Field label="Choices">
-          <ChipInput
-            value={d.choiceOptions ?? []}
-            onChange={(choiceOptions) => onPatchData({ choiceOptions })}
-            placeholder="Option A"
-          />
-        </Field>
+        <>
+          <Field label="Choices">
+            <ChipInput
+              value={d.choiceOptions ?? []}
+              onChange={(choiceOptions) => onPatchData({ choiceOptions })}
+              placeholder="Option A"
+            />
+          </Field>
+          <label className="flex items-center gap-2 text-[11px] text-dim cursor-pointer">
+            <input
+              type="checkbox"
+              checked={d.allowDmImprov !== false}
+              onChange={(e) => onPatchData({ allowDmImprov: e.target.checked })}
+            />
+            Let the player answer in their own words
+          </label>
+        </>
       )}
       {mode === 'slider' && (
         <div className="flex flex-col gap-1.5">

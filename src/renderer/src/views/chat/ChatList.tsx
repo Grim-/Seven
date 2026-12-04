@@ -42,12 +42,11 @@ export function ChatList({ selected, onOpen, onNew, onDeleted }: { selected: str
           <Button
             size="sm"
             variant="ghost"
+            className="w-7 px-0"
             icon={<Film className="h-3.5 w-3.5 text-accent" />}
             title="Play or edit standalone Chat Storyboards"
             onClick={() => useChatStoryboards.getState().setPickerOpen(true)}
-          >
-            Storyboards
-          </Button>
+          />
           <Button size="sm" variant="badge" icon={<Plus />} onClick={() => onNew()}>
             New
           </Button>

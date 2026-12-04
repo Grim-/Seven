@@ -7,7 +7,9 @@ import { engine } from '../../../../../lib/ipc'
 import { failed } from '../../../../../lib/notify'
 import { useDialogue } from '../../../dialogue/dialogueStore'
 import { STAGE_DIRECTION_SPEAKER } from '../../../hud/AgentNarrationStream'
-import { StoryScrollView } from '../../../StoryScrollView'
+import { stageLayout } from '../../layouts'
+import '../../layouts/all'
+import type { StoryScrollViewProps } from '../../layouts/useStoryScroll'
 import { registerStoryNode } from '../../registry'
 import { applyStandaloneFlagMutations, type StageProps } from '../../types'
 
@@ -28,8 +30,11 @@ function StoryScrollStage({ node, engine: vm, world, isStandalone, playerSheet, 
     }
   }
 
+  const Layout = stageLayout<StoryScrollViewProps>('story_scroll', node.data.layout)
+  if (!Layout) return null
+
   return (
-    <StoryScrollView
+    <Layout
       world={world}
       node={interpolatedNode}
       flags={mergedFlags}
@@ -57,14 +62,13 @@ function StoryScrollStage({ node, engine: vm, world, isStandalone, playerSheet, 
         }
         vm.advanceFromStage(node, portId, passed ? 'pass' : 'fail')
       }}
-      onImprovise={
-        isStandalone
-          ? undefined
-          : () => {
-            vm.completeAndExit()
-            useDialogue.getState().openConversation(STAGE_DIRECTION_SPEAKER, 'Stage Direction')
-          }
-      }
+      onImprovise={(playerText) => {
+        const varName = node.data.varName?.trim() || 'own_words'
+        vm.setFlagValue(varName, playerText)
+        vm.recordBeat(`**${interpolatedNode.title}** — In their own words: "${playerText}"`)
+        vm.completeAndExit()
+        if (!isStandalone) useDialogue.getState().openConversation(STAGE_DIRECTION_SPEAKER, 'Stage Direction')
+      }}
       onUpdateImage={(assetId) => vm.patchNodeImage(node.id, assetId)}
       onClose={vm.handleExit}
     />

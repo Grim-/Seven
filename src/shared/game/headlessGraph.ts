@@ -1,4 +1,6 @@
+import { test as testCondition, type GameEntity } from './core'
 import type { ComponentDef } from './core/registry'
+import { makeConditionContext } from './rules/conditions'
 import type { WorldMutation } from './mutations'
 import {
   applySubGraphOverrides,
@@ -7,6 +9,7 @@ import {
   nextNodeForPort,
   resolveSubGraphCallVars,
   resolveVarOps,
+  STORY_NODE_BY_KIND,
   type Storyboard,
   type StoryNode
 } from './storyboards'
@@ -19,6 +22,8 @@ export interface HeadlessGraphContext {
   nowSeconds?: number
   /** Optional resolver so headless graphs (`trigger` / `meta_event`) can invoke nested `sub_storyboard` graphs with `subInputs` & `nodeOverrides`. */
   resolveSubGraph?: (id: string) => Storyboard | null
+  /** The acting entity, so condition nodes that read stats, items, buffs or traits can be evaluated. */
+  self?: GameEntity
   /** Internal recursion depth guard. */
   depth?: number
 }
@@ -441,6 +446,20 @@ export function evaluateHeadlessGraph(
       } else {
         cur = advance(cur, 'cooling', 'fail')
       }
+      continue
+    }
+
+    if (STORY_NODE_BY_KIND[cur.kind]?.category === 'condition' && d.condition) {
+      if (!ctx.self) {
+        log.push(`Condition "${cur.title}" needs an actor and this graph has none`)
+        cur = advance(cur, 'false', 'fail')
+        continue
+      }
+      const ok = testCondition(
+        d.condition,
+        makeConditionContext(ctx.self, { flags, payload: flags, seed: cur.id })
+      )
+      cur = advance(cur, ok ? 'true' : 'false', ok ? 'pass' : 'fail')
       continue
     }
 

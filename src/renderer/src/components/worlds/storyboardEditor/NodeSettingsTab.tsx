@@ -17,7 +17,7 @@ import {
   type StoryNodeCatalogEntry
 } from '@shared/game/storyboards'
 import { openArtMenu } from '../../play/stageVisuals'
-import { Button } from '../../ui'
+import { Button, DraftInput } from '../../ui'
 import { StoryNodeInspectorFields } from '../StoryNodeInspectorFields'
 import { isVisualDisplayNode, StoryNodeVisualPreview } from '../StoryNodeVisualPreview'
 import { NODE_ICONS } from './icons'
@@ -137,9 +137,9 @@ export function NodeSettingsTab({
         <div className="flex items-end gap-1.5">
           <label className="flex min-w-0 flex-1 flex-col gap-0.5">
             <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Label</span>
-            <input
+            <DraftInput
               value={selectedNode.title}
-              onChange={(e) => updateSelectedNode({ title: e.target.value })}
+              onValue={(next) => updateSelectedNode({ title: next })}
               placeholder="Node title"
               className="h-7 border border-line/55 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
             />

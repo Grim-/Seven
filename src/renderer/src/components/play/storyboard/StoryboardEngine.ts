@@ -145,17 +145,23 @@ export class StoryboardEngine {
     this.host.onFinish()
   }
 
+  /**
+   * Records the run against the save and only then lets go. A board that hands back into Play View
+   * would otherwise re-trigger itself off a save that had not heard about it yet.
+   */
+  private markCompleted(): Promise<void> {
+    if (this.isStandalone) return Promise.resolve()
+    return engine('storyboards.markCompleted', { world: this.host.world, id: this.host.storyboardId })
+      .then(() => undefined)
+      .catch(noteFailure('storyboard', 'Could not mark storyboard completed'))
+  }
+
   completeAndExit = (): void => {
     if ((this.host.onComplete || this.host.onChatHandoff) && !this.handedOff) {
       this.fireChatHandoff()
       return
     }
-    if (!this.isStandalone) {
-      void engine('storyboards.markCompleted', { world: this.host.world, id: this.host.storyboardId }).catch(
-        noteFailure('storyboard', 'Could not mark storyboard completed')
-      )
-    }
-    this.host.onFinish()
+    void this.markCompleted().then(() => this.host.onFinish())
   }
 
   fireChatHandoff = (node?: StoryNode): void => {
@@ -163,6 +169,7 @@ export class StoryboardEngine {
     this.handedOff = true
     const vars = this.getMergedFlags()
     const ctx = this.chatContext
+    let deliver: (() => void) | null = null
     if (this.board) {
       const rawPrompt = node?.data.openingPrompt ? interpolateStoryVars(node.data.openingPrompt, vars) : undefined
       const result: StoryboardRunResult = {
@@ -183,25 +190,25 @@ export class StoryboardEngine {
         ...(node?.data.handoffSendMode ? { handoffSendMode: node.data.handoffSendMode } : {}),
         ...(this.latestAtmosphere ? { atmosphere: { ...this.latestAtmosphere } } : {})
       }
-      this.host.onComplete?.(result)
-      this.host.onChatHandoff?.({
-        title: result.title,
-        agentId: result.agentId,
-        style: result.style,
-        attachRefs: result.attachRefs,
-        directorNotes: result.directorNotes,
-        openingPrompt: result.directive,
-        chronicle: result.chronicle,
-        includeChronicle: result.includeChronicle,
-        newSession: node?.data.newSession !== false
-      })
+      deliver = () => {
+        this.host.onComplete?.(result)
+        this.host.onChatHandoff?.({
+          title: result.title,
+          agentId: result.agentId,
+          style: result.style,
+          attachRefs: result.attachRefs,
+          directorNotes: result.directorNotes,
+          openingPrompt: result.directive,
+          chronicle: result.chronicle,
+          includeChronicle: result.includeChronicle,
+          newSession: node?.data.newSession !== false
+        })
+      }
     }
-    if (!this.isStandalone) {
-      void engine('storyboards.markCompleted', { world: this.host.world, id: this.host.storyboardId }).catch(
-        noteFailure('storyboard', 'Could not mark storyboard completed')
-      )
-    }
-    this.host.onFinish()
+    void this.markCompleted().then(() => {
+      deliver?.()
+      this.host.onFinish()
+    })
   }
 
   // ── Core VM loop ──

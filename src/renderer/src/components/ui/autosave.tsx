@@ -79,6 +79,7 @@ export function useDraft<T>(source: T, save: (value: T) => Promise<unknown>, opt
   const state = useAutosavedState<T>(source, save, { when: options.valid, delay: options.delay })
   const touched = useRef(false)
   const key = JSON.stringify(source)
+
   useEffect(() => {
     if (!touched.current) state.reset(source)
   }, [key])

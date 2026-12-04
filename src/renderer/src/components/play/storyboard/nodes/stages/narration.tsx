@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { interpolateStoryVars, resolveNarrationBeats } from '@shared/game/storyboards'
-import { engine } from '../../../../../lib/ipc'
 import { Markdown } from '../../../../chat/Markdown'
 import { registerStoryNode } from '../../registry'
+import { useAutoAdvance, useTypewriter } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
 
@@ -11,20 +11,28 @@ function NarrationStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodSco
   const title = interpolateStoryVars(node.title, mergedFlags)
   const beats = resolveNarrationBeats(node.data)
   const idx = Math.min(subStepIdx, Math.max(0, beats.length - 1))
-  const text = interpolateStoryVars(beats[idx] ?? '', mergedFlags)
+  const beat = beats[idx]
+  const text = interpolateStoryVars(beat?.text ?? '', mergedFlags)
   const hasMore = idx < beats.length - 1
+  const typed = useTypewriter(text, node.data.typewriter === true, node.data.typeSpeedMs)
 
   const advance = () => {
+    if (!typed.done) {
+      typed.finish()
+      return
+    }
     vm.recordBeat(`**${title}:** ${text}`)
     if (hasMore) setSubStepIdx(idx + 1)
     else vm.advanceFromStage(node, 'next')
   }
+  useAutoAdvance(typed.done ? node.data.autoAdvanceMs : 0, advance)
 
   return (
     <StageShell
       node={node}
       dayPhase={dayPhase}
       activeMoodScope={activeMoodScope}
+      backdropImage={beat?.image ?? node.data.image ?? null}
       darken="medium"
       onClick={advance}
       className="relative flex h-full w-full cursor-pointer flex-col items-center justify-end overflow-hidden bg-bg pb-16 pt-12 px-6 select-none"
@@ -50,7 +58,7 @@ function NarrationStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodSco
             Exit
           </button>
         </div>
-        <Markdown text={text} className="font-serif text-[15.5px] leading-relaxed text-ink/92" />
+        <Markdown text={typed.shown} className="font-serif text-[15.5px] leading-relaxed text-ink/92" />
         <div className="flex items-center justify-between pt-1">
           {idx > 0 ? (
             <button
@@ -66,7 +74,9 @@ function NarrationStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodSco
           ) : (
             <span />
           )}
-          <span className="font-display text-[12px] font-bold text-accent">{hasMore ? 'Next Beat →' : 'Continue →'}</span>
+          <span className="font-display text-[12px] font-bold text-accent">
+            {!typed.done ? 'Skip →' : hasMore ? 'Next Beat →' : 'Continue →'}
+          </span>
         </div>
       </div>
     </StageShell>

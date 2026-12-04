@@ -1,3 +1,5 @@
+import type { ConditionDef } from '../core/conditions'
+import type { ConditionLeafKind } from '../rules/conditions'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import type { WorldMutation } from '../mutations'
 
@@ -91,6 +93,17 @@ export interface StoryConditionRule {
   expected: string
 }
 
+/** One page of a multi-beat narration node: prose with its own optional art. */
+export interface StoryBeat {
+  id: string
+  text: string
+  /** Art swapped in behind this beat; falls back to the node's own backdrop. */
+  image?: string
+}
+
+/** Slow film-style drift applied to a presentation node's backdrop while it holds the stage. */
+export type StageCameraMove = 'none' | 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right' | 'drift_up'
+
 export interface StoryDialogueLine {
   id: string
   speakerSheet?: string
@@ -112,6 +125,8 @@ export interface StoryVarOp {
 export interface StoryScrollChoice {
   id: string
   label: string
+  /** Optional art for this option, shown by layouts that illustrate their choices. */
+  image?: string
   /** Optional check ID rolled via `dndChecks` / catalog checks (creates separate `pass` and `fail` output ports!). */
   checkId?: string
   dc?: number
@@ -125,7 +140,11 @@ export interface StoryScrollChoice {
   outcomeText?: string
 }
 
+/** One node per shared condition kind; `all` / `any` / `not` are the graph's own Sequence / Selector / Inverter. */
+export type ConditionNodeKind = `cond_${ConditionLeafKind}`
+
 export type StoryNodeKind =
+  | ConditionNodeKind
   // 1. COMPOSITES (multi-branch control flow)
   | 'sequence'
   | 'selector'
@@ -210,6 +229,7 @@ export interface StoryNodeData {
   op?: StoryCompareOp
   expected?: string
   logicOp?: 'and' | 'or' | 'not'
+  condition?: ConditionDef
   rules?: StoryConditionRule[]
   checkId?: string
   dc?: number
@@ -230,13 +250,37 @@ export interface StoryNodeData {
   // Narration, Story Scroll & Visual Novel Standee
   text?: string
   /** Optional multi-beat pages for `narration` nodes over a shared backdrop/mood. */
-  beats?: string[]
+  beats?: StoryBeat[]
   image?: string
+  /** Optional framing art drawn around a presentation node's own panel. */
+  frameImage?: string
+  /** Foreground art laid over the backdrop — fog, rain glass, a crest on a title card. */
+  overlayImage?: string
+  /** Which registered layout this presentation node draws itself with. */
+  layout?: string
+  /** Registered transition played as this node takes the stage. */
+  enterFx?: string
+  enterMs?: number
+  /** Registered transition played as this node leaves the stage. */
+  exitFx?: string
+  exitMs?: number
+  /** Cinematic bars across the top and bottom of the stage. */
+  letterbox?: boolean
+  /** Slow backdrop drift while this node holds the stage. */
+  cameraMove?: StageCameraMove
+  /** Continue on its own after this many ms; unset or 0 waits for the player. */
+  autoAdvanceMs?: number
+  /** Reveal prose a character at a time, Visual Novel style. */
+  typewriter?: boolean
+  /** Milliseconds per character while `typewriter` is on. */
+  typeSpeedMs?: number
   moodPreset?: ZoneMoodPreset
   ambientTrack?: string
   subtitle?: string
   choices?: StoryScrollChoice[]
   allowDmImprov?: boolean
+  /** Character Sheet the speaker is read from when a line names no speaker of its own. */
+  speakerSheet?: string
   speakerName?: string
   speakerImage?: string
   standeeSide?: 'left' | 'center' | 'right'
@@ -363,5 +407,7 @@ export interface StoryNodeCatalogEntry {
   badge: string
   description: string
   tone: 'default' | 'ok' | 'alert' | 'accent' | 'cyan'
+  /** Takes over the stage when it runs, so it owns art, a layout and enter/exit transitions. */
+  stage?: boolean
   defaultData: () => StoryNodeData
 }

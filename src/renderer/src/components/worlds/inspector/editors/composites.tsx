@@ -1,6 +1,6 @@
 import { Plus, Trash2 } from 'lucide-react'
 import type { StoryCompareOp } from '@shared/game/storyboards'
-import { BrowsePick } from '../../../ui'
+import { BrowsePick, DraftInput } from '../../../ui'
 import { SubGraphCallInspector } from '../../SubGraphCallInspector'
 import { registerNodeInspector } from '../registry'
 import { COMPARE_OP_OPTIONS, Field, INP, type NodeInspectorProps } from '../shared'
@@ -21,12 +21,12 @@ function makeBranchCountEditor(maxN: number) {
             >
               −
             </button>
-            <input
+            <DraftInput
+              value={cur != null ? String(cur) : ''}
+              onValue={(next) => onPatchData({ branchCount: Math.max(1, Math.min(maxN, Number(next) || 2)) })}
               type="number"
               min={1}
               max={maxN}
-              value={cur}
-              onChange={(e) => onPatchData({ branchCount: Math.max(1, Math.min(maxN, Number(e.target.value) || 2)) })}
               className="h-7 w-14 border border-line/55 tone-well-70 px-1.5 text-center font-data text-[11px] text-ink focus:border-accent focus:outline-none"
             />
             <button
@@ -82,9 +82,9 @@ registerNodeInspector('switch_var', function SwitchVarEditor({ node, opts, onPat
       {cases.map((c, idx) => (
         <div key={c.id} className="flex flex-col gap-1 border-l-2 border-l-accent/55 tone-well-50 p-1.5">
           <div className="flex items-center gap-1">
-            <input
+            <DraftInput
               value={c.label}
-              onChange={(e) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)) })}
+              onValue={(next) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, label: next } : x)) })}
               placeholder="Port label"
               className={`${INP} flex-1`}
             />
@@ -105,9 +105,9 @@ registerNodeInspector('switch_var', function SwitchVarEditor({ node, opts, onPat
               onChange={(v) => v && onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, op: v as StoryCompareOp } : x)) })}
             />
             {c.op !== 'is_set' && c.op !== 'is_unset' ? (
-              <input
+              <DraftInput
                 value={c.value}
-                onChange={(e) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, value: e.target.value } : x)) })}
+                onValue={(next) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, value: next } : x)) })}
                 placeholder="Match value"
                 className={INP}
               />
@@ -160,23 +160,21 @@ function makePathOptionsEditor({
           const pct = totalWeight > 0 ? Math.round((Math.max(1, o.weight) / totalWeight) * 100) : 0
           return (
             <div key={o.id} className="flex items-center gap-1">
-              <input
+              <DraftInput
                 value={o.label}
-                onChange={(e) => onPatchData({ options: optsList.map((x, i) => (i === idx ? { ...x, label: e.target.value } : x)) })}
+                onValue={(next) => onPatchData({ options: optsList.map((x, i) => (i === idx ? { ...x, label: next } : x)) })}
                 placeholder="Label"
                 className={`${INP} flex-1`}
               />
               {weighted && (
                 <>
-                  <input
+                  <DraftInput
+                    value={o.weight}
+                    onValue={(next) => onPatchData({
+                        options: optsList.map((x, i) => (i === idx ? { ...x, weight: Math.max(1, Number(next) || 1) } : x))
+                      })}
                     type="number"
                     min={1}
-                    value={o.weight}
-                    onChange={(e) =>
-                      onPatchData({
-                        options: optsList.map((x, i) => (i === idx ? { ...x, weight: Math.max(1, Number(e.target.value) || 1) } : x))
-                      })
-                    }
                     title="Relative weight"
                     className="h-7 w-12 border border-line/55 tone-well-70 px-1 text-right font-data text-[11px] text-ink"
                   />

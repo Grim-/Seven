@@ -1,4 +1,4 @@
-import type { StoryCompareOp, StoryDialogueLine, StoryNodeData, StoryVarOp } from './types'
+import type { StoryBeat, StoryCompareOp, StoryDialogueLine, StoryNodeData, StoryVarOp } from './types'
 
 /** Replaces `{{varName}}` placeholders using live story flags/variables. */
 export function interpolateStoryVars(
@@ -97,17 +97,25 @@ export function resolveSceneLines(data: StoryNodeData, fallbackSpeaker = ''): St
   })
 }
 /**
- * Resolves a `narration` node into one or more sequential prose beats over its shared backdrop/mood.
- * Supports `data.beats[]`, `---` page breaks inside `data.text`, or a single block.
+ * Resolves a `narration` node into sequential prose beats, each with its own optional art.
+ * Supports `data.beats[]` (objects, or plain strings from older boards), `---` page breaks
+ * inside `data.text`, or a single block.
  */
-export function resolveNarrationBeats(data: StoryNodeData): string[] {
-  if (data.beats && data.beats.length > 0) return data.beats
+export function resolveNarrationBeats(data: StoryNodeData): StoryBeat[] {
+  const stored = data.beats as unknown as (StoryBeat | string)[] | undefined
+  if (stored && stored.length > 0) {
+    return stored.map((beat, idx) =>
+      typeof beat === 'string'
+        ? { id: `beat_${idx + 1}`, text: beat }
+        : { ...beat, id: beat.id || `beat_${idx + 1}`, text: beat.text ?? '' }
+    )
+  }
   const raw = data.text ?? ''
   if (/\r?\n\s*---\s*\r?\n/.test(raw)) {
     const split = raw.split(/\r?\n\s*---\s*\r?\n/).map((s) => s.trim()).filter(Boolean)
-    if (split.length > 0) return split
+    if (split.length > 0) return split.map((text, idx) => ({ id: `beat_${idx + 1}`, text }))
   }
-  return [raw]
+  return [{ id: 'beat_1', text: raw }]
 }
 
 /**

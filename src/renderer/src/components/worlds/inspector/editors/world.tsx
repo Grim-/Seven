@@ -1,11 +1,12 @@
 import type { StoryNodeData } from '@shared/game/storyboards'
 import { BrowsePick, SliderNumber } from '../../../ui'
 import { WorldMutationListEditor } from '../../StoryNodeMutationEditor'
-import { LinkTextarea } from '../../../data/LinkTextarea'
+import { LinkInlineEdit } from '../../../data/LinkInlineEdit'
+import { MarkdownEditor } from '../../../data/MarkdownEditor'
 import { FormulaEdit } from '../../../game/effects/tokens/FormulaToken'
 import type { ParamSpec } from '@shared/game/core/params'
 import { registerNodeInspector } from '../registry'
-import { Field, INP, REST_OPTIONS, TXT } from '../shared'
+import { Field, REST_OPTIONS, TXT } from '../shared'
 
 // ── HEADLESS TRIGGER EFFECT LEAFS ──
 
@@ -132,8 +133,8 @@ registerNodeInspector('dialogue', function DialogueEditor({ node, opts, onPatchD
         />
       </Field>
       <Field label="Opening Line" hint="optional">
-        <LinkTextarea
-          rows={2}
+        <MarkdownEditor
+          compact
           value={d.openingLine ?? ''}
           onValue={(openingLine) => onPatchData({ openingLine })}
           placeholder="First line spoken…"
@@ -273,12 +274,10 @@ registerNodeInspector('grant_reward', function GrantRewardEditor({ node, opts, o
         </Field>
       </div>
       <Field label="Banner Note">
-        <LinkTextarea
-          rows={1}
+        <LinkInlineEdit
           value={d.reason ?? ''}
-          onValue={(reason) => onPatchData({ reason })}
+          onSave={(reason) => onPatchData({ reason })}
           placeholder="Reward toast message…"
-          className={INP}
         />
       </Field>
     </div>
@@ -310,8 +309,8 @@ registerNodeInspector('faction_shift', function FactionShiftEditor({ node, opts,
         </Field>
       </div>
       <Field label="Board Notice" hint="optional">
-        <LinkTextarea
-          rows={2}
+        <MarkdownEditor
+          compact
           value={d.boardMessage ?? ''}
           onValue={(boardMessage) => onPatchData({ boardMessage })}
           placeholder="Rumor or decree posted to World Board…"
@@ -339,8 +338,8 @@ registerNodeInspector('unlock_knowledge', function UnlockKnowledgeEditor({ node,
         />
       </Field>
       <Field label="Codex Toast">
-        <LinkTextarea
-          rows={2}
+        <MarkdownEditor
+          compact
           value={d.text ?? ''}
           onValue={(text) => onPatchData({ text })}
           placeholder="Summary shown when unlocked…"

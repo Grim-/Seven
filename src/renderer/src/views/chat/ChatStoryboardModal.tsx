@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Film, MessageSquarePlus, Pencil, Play, Plus, X } from 'lucide-react'
+import { MessageSquarePlus, Pencil, Play, Plus } from 'lucide-react'
 import type { Storyboard, StoryboardStarterKind } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
@@ -7,21 +6,19 @@ import { useLive } from '../../lib/useLive'
 import { useConversation } from '../../lib/conversation'
 import { useChatStoryboards } from '../../store/chatStoryboards'
 import { toast } from '../../store/toasts'
-import { StoryboardGraphEditor } from '../../components/worlds/StoryboardGraphEditor'
 import { Button, EmptyState, Modal } from '../../components/ui'
+import { openStoryboardEditor } from '../StoryboardsView'
 
 /**
- * Storyboard Picker & Inline Graph Studio launched from Chat View (`/storyboard`, Composer, or sidebar).
- * Supports running any board right inside the active chat OR starting a fresh chat,
- * plus 1-click starter templates (Chat Prelude, Quick Decision, Action Check, Blank Graph).
+ * Storyboard picker launched from Chat View (`/storyboard`, Composer, or sidebar).
+ * Runs any board right inside the active chat or starts a fresh one, offers 1-click starter
+ * templates, and hands editing off to the Storyboards view rather than taking over the chat.
  */
 export function ChatStoryboardModal() {
   const conv = useConversation()
   const open = useChatStoryboards((s) => s.pickerOpen)
   const setOpen = useChatStoryboards((s) => s.setPickerOpen)
   const launch = useChatStoryboards((s) => s.launch)
-  const [editing, setEditing] = useState(false)
-  const [editingBoardId, setEditingBoardId] = useState<string | null>(null)
 
   const boards =
     useLive<Storyboard[]>(
@@ -38,43 +35,10 @@ export function ChatStoryboardModal() {
     try {
       const created = await engine('storyboards.createStarter', { world: '', starter })
       toast.success('Storyboard Created', `"${created.title}" is ready to edit or run.`)
-      setEditingBoardId(created.id)
-      setEditing(true)
+      openStoryboardEditor(created.id)
     } catch (err) {
       failed('Could not create storyboard')(err)
     }
-  }
-
-  if (editing) {
-    return (
-      <div className="fixed inset-0 z-50 flex flex-col bg-bg">
-        <div className="flex shrink-0 items-center justify-between border-b border-line tone-panel-90 px-4 py-2">
-          <div className="flex items-center gap-2">
-            <Film className="h-4 w-4 text-accent" />
-            <span className="font-display text-[14px] font-bold text-ink">Storyboard Studio</span>
-          </div>
-          <div className="flex items-center gap-2">
-            <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
-              Back to Picker
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              icon={<X className="h-3.5 w-3.5" />}
-              onClick={() => {
-                setEditing(false)
-                setOpen(false)
-              }}
-            >
-              Close
-            </Button>
-          </div>
-        </div>
-        <div className="flex min-h-0 flex-1">
-          <StoryboardGraphEditor worldId="" initialBoardId={editingBoardId} />
-        </div>
-      </div>
-    )
   }
 
   return (
@@ -86,7 +50,12 @@ export function ChatStoryboardModal() {
             <code className="font-data text-accent">/storyboard</code> in the composer anytime.
           </p>
           <div className="flex flex-wrap items-center gap-1.5">
-            <Button size="sm" variant="ghost" icon={<Pencil className="h-3.5 w-3.5" />} onClick={() => setEditing(true)}>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Pencil className="h-3.5 w-3.5" />}
+              onClick={() => openStoryboardEditor(null)}
+            >
               Graph Editor
             </Button>
             <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('decision')}>
@@ -148,10 +117,7 @@ export function ChatStoryboardModal() {
                     size="sm"
                     variant="ghost"
                     icon={<Pencil className="h-3.5 w-3.5" />}
-                    onClick={() => {
-                      setEditingBoardId(board.id)
-                      setEditing(true)
-                    }}
+                    onClick={() => openStoryboardEditor(board.id)}
                   >
                     Edit
                   </Button>

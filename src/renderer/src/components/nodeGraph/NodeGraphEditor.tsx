@@ -173,6 +173,7 @@ function NodeGraphEditorInner<TData>({
   const [paletteGroup, setPaletteGroup] = useState<string>('All')
   const [paletteQuery, setPaletteQuery] = useState('')
   const [spawnMenu, setSpawnMenu] = useState<QuickSpawnMenuState | null>(null)
+  const cursorRef = useRef<{ x: number; y: number } | null>(null)
   const [selectionCount, setSelectionCount] = useState(0)
   const stageWrapRef = useRef<HTMLDivElement>(null)
   const lastEmittedPrimaryRef = useRef<string | null>(selectedNodeId)
@@ -511,6 +512,42 @@ function NodeGraphEditorInner<TData>({
     })
   }
 
+  // Space opens the node list at the cursor.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
+      const focused = document.activeElement as HTMLElement | null
+      if (
+        focused &&
+        (focused.isContentEditable ||
+          focused.tagName === 'INPUT' ||
+          focused.tagName === 'TEXTAREA' ||
+          focused.tagName === 'SELECT')
+      ) {
+        return
+      }
+      const rect = stageWrapRef.current?.getBoundingClientRect()
+      if (!rect) return
+      const cursor = cursorRef.current
+      const clientX = cursor ? cursor.x : rect.left + rect.width / 2
+      const clientY = cursor ? cursor.y : rect.top + rect.height / 2
+      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return
+      e.preventDefault()
+      const cam = store.getState().camera
+      const zoom = Math.max(0.05, cam.zoom)
+      setSpawnMenu({
+        screenX: clientX - rect.left,
+        screenY: clientY - rect.top,
+        worldPt: {
+          x: Math.round((clientX - rect.left - cam.x) / zoom),
+          y: Math.round((clientY - rect.top - cam.y) / zoom)
+        }
+      })
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [store])
+
   const templateGroups = useMemo(() => {
     const seen: string[] = []
     for (const tpl of templates) {
@@ -646,6 +683,9 @@ function NodeGraphEditorInner<TData>({
       <div
         ref={stageWrapRef}
         className="relative h-full w-full"
+        onPointerMove={(e) => {
+          cursorRef.current = { x: e.clientX, y: e.clientY }
+        }}
         onPointerDown={() => {
           if (spawnMenu) setSpawnMenu(null)
         }}

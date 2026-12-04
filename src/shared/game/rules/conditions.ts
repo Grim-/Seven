@@ -22,7 +22,7 @@ export interface ConditionKindMeta {
   description: string
 }
 
-export const CONDITION_KINDS: ConditionKindMeta[] = [
+const KINDS = [
   { kind: 'level', label: 'Level', description: 'Character or class minimum/maximum level.' },
   { kind: 'class', label: 'Has Class', description: 'Requires an owned class (optionally active and minimum level).' },
   { kind: 'tag', label: 'Has Tag', description: 'Checks entity, active trait, class, or buff tags.' },
@@ -37,7 +37,42 @@ export const CONDITION_KINDS: ConditionKindMeta[] = [
   { kind: 'all', label: 'All Of', description: 'Nested group where every child condition must pass.' },
   { kind: 'any', label: 'Any Of', description: 'Nested group where at least one child condition passes.' },
   { kind: 'not', label: 'Not', description: 'Inverts a child condition.' }
-]
+] as const
+
+export type ConditionKind = (typeof KINDS)[number]['kind']
+export type ConditionGroupKind = 'all' | 'any' | 'not'
+export type ConditionLeafKind = Exclude<ConditionKind, ConditionGroupKind>
+
+export const CONDITION_KINDS: ConditionKindMeta[] = [...KINDS]
+
+export const CONDITION_LEAF_KINDS: readonly ConditionLeafKind[] = KINDS.map((k) => k.kind).filter(
+  (k): k is ConditionLeafKind => k !== 'all' && k !== 'any' && k !== 'not'
+)
+
+const CONDITION_DEFAULTS: Record<string, () => ConditionDef> = {
+  level: () => ({ type: 'level', min: 1 }),
+  class: () => ({ type: 'class', id: '', minLevel: 1, activeOnly: true }),
+  tag: () => ({ type: 'tag', tag: '' }),
+  trait: () => ({ type: 'trait', id: '', activeOnly: true }),
+  healthPct: () => ({ type: 'healthPct', max: 50 }),
+  stat: () => ({ type: 'stat', stat: '', min: 10 }),
+  hasBuff: () => ({ type: 'hasBuff', id: '', tag: '' }),
+  hasItem: () => ({ type: 'hasItem', id: '', tag: '', equipped: false }),
+  storyFlag: () => ({ type: 'storyFlag', key: '', value: '' }),
+  is: () => ({ type: 'is', field: '', value: '' }),
+  chance: () => ({ type: 'chance', percent: 50 }),
+  all: () => ({ type: 'all', conditions: [] }),
+  any: () => ({ type: 'any', conditions: [] }),
+  not: () => ({ type: 'not', condition: { type: 'level', min: 1 } })
+}
+
+export function defaultCondition(kind: string): ConditionDef {
+  return CONDITION_DEFAULTS[kind]?.() ?? { type: kind }
+}
+
+export function conditionLeafMetas(): ConditionKindMeta[] {
+  return CONDITION_KINDS.filter((m) => m.kind !== 'all' && m.kind !== 'any' && m.kind !== 'not')
+}
 
 export function makeConditionContext(
   self: GameEntity,

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
-import { engine } from '../../../../../lib/ipc'
+import { OwnWordsRow } from '../../layouts/OwnWordsRow'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
@@ -56,6 +56,15 @@ function PlayerInputStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodS
                 </button>
               )
             })}
+            {node.data.allowDmImprov !== false && (
+              <OwnWordsRow
+                label="Something else — answer in your own words…"
+                placeholder={
+                  interpolateStoryVars(node.data.promptPlaceholder ?? '', mergedFlags) || 'Write your own answer…'
+                }
+                onSend={(text) => commit(text)}
+              />
+            )}
           </div>
         )}
 

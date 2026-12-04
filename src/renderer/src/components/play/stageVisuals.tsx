@@ -2,6 +2,7 @@ import type { MouseEvent, ReactNode } from 'react'
 import { ImagePlus, Sparkles, UserRound } from 'lucide-react'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import { PLACE_TYPE_KEY } from '@shared/world'
+import type { StageCameraMove } from '@shared/game/storyboards'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { generateImage } from '../pictures/GenerateImageModal'
@@ -31,13 +32,15 @@ export function StageBackdrop({
   ambientImage,
   dayPhase = 'day',
   darken = 'medium',
-  blurBackdrop = false
+  blurBackdrop = false,
+  cameraMove = 'none'
 }: {
   backdropImage?: string | null
   ambientImage?: string | null
   dayPhase?: StageDayPhase
   darken?: 'light' | 'medium' | 'deep'
   blurBackdrop?: boolean
+  cameraMove?: StageCameraMove
 }) {
   const cleanBackdrop = typeof backdropImage === 'string' && backdropImage.trim() ? backdropImage.trim() : null
   const cleanAmbient = typeof ambientImage === 'string' && ambientImage.trim() ? ambientImage.trim() : null
@@ -53,7 +56,13 @@ export function StageBackdrop({
     <div className="pointer-events-none absolute inset-0 overflow-hidden bg-bg">
       {/* Primary full-bleed painted scene artwork */}
       {cleanBackdrop ? (
-        <div className={cn('absolute inset-0 scale-[1.03] transition-opacity duration-500', blurBackdrop && 'blur-[5px] opacity-65')}>
+        <div
+          className={cn(
+            'absolute inset-0 scale-[1.03] transition-opacity duration-500',
+            blurBackdrop && 'blur-[5px] opacity-65',
+            cameraMove && cameraMove !== 'none' && `stage-cam stage-cam-${cameraMove}`
+          )}
+        >
           <AssetMedia id={cleanBackdrop} className="h-full w-full object-cover" />
         </div>
       ) : cleanAmbient ? (

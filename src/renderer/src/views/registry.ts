@@ -22,6 +22,7 @@ import { ComposerView } from '../components/composer/ComposerView'
 import { SpeedView } from './SpeedView'
 import { HardwareView } from './HardwareView'
 import { ServerView } from './ServerView'
+import { StoryboardsView } from './StoryboardsView'
 
 export interface MainViewMenuItem {
   label: string
@@ -106,6 +107,7 @@ export const MAIN_VIEWS: MainView[] = [
   { id: 'speed', label: 'Model speed', icon: icon(Gauge), Component: SpeedView, nav: null },
   { id: 'server', label: 'Servers', icon: icon(Server), Component: ServerView, nav: null },
   { id: 'kinds', label: 'Kinds', icon: icon(Blocks), Component: KindsView, nav: null },
+  { id: 'storyboards', label: 'Storyboards', icon: icon(Clapperboard), Component: StoryboardsView, nav: null },
   { id: 'guides', label: 'Guides', icon: icon(BookOpen), Component: GuidesView, nav: 'settings' },
   { id: 'settings', label: 'Settings', icon: icon(Settings), Component: SettingsView, nav: 'settings' }
 ]

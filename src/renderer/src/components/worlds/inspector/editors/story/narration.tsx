@@ -1,18 +1,22 @@
-import { ArrowDown, ArrowUp, Plus, Trash2 } from 'lucide-react'
+import { ArrowDown, ArrowUp, ImagePlus, Plus, Trash2 } from 'lucide-react'
 import type { ZoneMoodPreset } from '@shared/game/components'
-import { resolveNarrationBeats } from '@shared/game/storyboards'
+import { resolveNarrationBeats, type StoryBeat } from '@shared/game/storyboards'
+import { AssetMedia } from '../../../../pictures/AssetMedia'
+import { openArtMenu } from '../../../../play/stageVisuals'
 import { BrowsePick } from '../../../../ui'
-import { LinkTextarea } from '../../../../data/LinkTextarea'
+import { MarkdownEditor } from '../../../../data/MarkdownEditor'
 import { registerNodeInspector } from '../../registry'
 import { ArtField, Field, MOOD_OPTIONS, TXT } from '../../shared'
 
 registerNodeInspector('narration', function NarrationEditor({ node, boardTitle, onPatchData }) {
   const d = node.data
   const beats = resolveNarrationBeats(d)
-  const setBeats = (next: string[]) => {
-    const cleaned = next.length ? next : ['']
-    onPatchData({ beats: cleaned, text: cleaned[0] ?? '' })
+  const setBeats = (next: StoryBeat[]) => {
+    const cleaned = next.length ? next : [{ id: 'beat_1', text: '' }]
+    onPatchData({ beats: cleaned, text: cleaned[0]?.text ?? '' })
   }
+  const patchBeat = (idx: number, patch: Partial<StoryBeat>) =>
+    setBeats(beats.map((b, bi) => (bi === idx ? { ...b, ...patch } : b)))
   const moveBeat = (idx: number, dir: -1 | 1) => {
     const target = idx + dir
     if (target < 0 || target >= beats.length) return
@@ -40,14 +44,14 @@ registerNodeInspector('narration', function NarrationEditor({ node, boardTitle, 
         <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Beats ({beats.length})</span>
         <button
           type="button"
-          onClick={() => setBeats([...beats, ''])}
+          onClick={() => setBeats([...beats, { id: `beat_${Date.now().toString(36)}`, text: '' }])}
           className="flex items-center gap-0.5 text-[10.5px] font-semibold text-accent hover:underline cursor-pointer"
         >
           <Plus className="h-3 w-3" /> Beat
         </button>
       </div>
       {beats.map((beat, idx) => (
-        <div key={idx} className="flex flex-col gap-1 border-l-2 border-l-accent/45 tone-well-50 p-1.5">
+        <div key={beat.id} className="flex flex-col gap-1 border-l-2 border-l-accent/45 tone-well-50 p-1.5">
           <div className="flex items-center justify-between gap-1 text-[10px] text-dim">
             <span className="font-data font-bold text-accent-soft">Beat {idx + 1}</span>
             <div className="flex items-center gap-1">
@@ -64,13 +68,43 @@ registerNodeInspector('narration', function NarrationEditor({ node, boardTitle, 
               )}
             </div>
           </div>
-          <LinkTextarea
-            rows={2}
-            value={beat}
-            onValue={(text) => setBeats(beats.map((b, bi) => (bi === idx ? text : b)))}
-            placeholder="Narration prose… (supports {{var}})"
-            className={`${TXT} font-serif`}
-          />
+          <div className="flex items-start gap-1.5">
+            <button
+              type="button"
+              title={beat.image ? "Change this beat's art" : 'Give this beat its own art'}
+              onClick={(e) =>
+                openArtMenu(e, {
+                  title: `Beat ${idx + 1} — ${node.title}`,
+                  prompt: beat.text || `${boardTitle} — ${node.title}`,
+                  currentImage: beat.image || null,
+                  onPicked: (assetId) => patchBeat(idx, { image: assetId || undefined })
+                })
+              }
+              className="flex h-14 w-20 shrink-0 items-center justify-center overflow-hidden border border-line/60 tone-well-60 hover:border-accent cursor-pointer"
+            >
+              {beat.image ? (
+                <AssetMedia id={beat.image} className="h-full w-full object-cover" />
+              ) : (
+                <ImagePlus className="h-4 w-4 text-faint" />
+              )}
+            </button>
+            <MarkdownEditor
+              compact
+              value={beat.text}
+              onValue={(text) => patchBeat(idx, { text })}
+              placeholder="Narration prose… (supports {{var}})"
+              className={`${TXT} font-serif`}
+            />
+          </div>
+          {beat.image && (
+            <button
+              type="button"
+              onClick={() => patchBeat(idx, { image: undefined })}
+              className="self-start text-[10px] text-dim hover:text-alert cursor-pointer"
+            >
+              Clear beat art
+            </button>
+          )}
         </div>
       ))}
     </div>

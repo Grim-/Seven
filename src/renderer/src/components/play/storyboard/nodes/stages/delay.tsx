@@ -1,6 +1,5 @@
 import { useEffect } from 'react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
-import { engine } from '../../../../../lib/ipc'
 import { MoodGlow } from '../../../../shell/MoodGlow'
 import { zoneMoodLight } from '../../../hud/RegionBanner'
 import { registerStoryNode } from '../../registry'

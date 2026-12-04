@@ -3,11 +3,11 @@ import { showName } from '@shared/ids'
 import { interpolateStoryVars, resolveSceneLines } from '@shared/game/storyboards'
 import { actorLink } from '@shared/worldNpcs'
 import { cn } from '../../../../../lib/cn'
-import { engine } from '../../../../../lib/ipc'
 import { Markdown } from '../../../../chat/Markdown'
 import { useEntryPreview } from '../../../../entries/entryPreview'
 import { CharacterStandee } from '../../../stageVisuals'
 import { registerStoryNode } from '../../registry'
+import { useAutoAdvance, useTypewriter } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
 
@@ -34,11 +34,18 @@ function SceneLineStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodSco
   const hasMore = idx < lines.length - 1
   const standeePos = STANDEE_POSITIONS.get(side) ?? STANDEE_POSITIONS.get('left')!
 
+  const typed = useTypewriter(lineText, node.data.typewriter === true, node.data.typeSpeedMs)
+
   const advance = () => {
+    if (!typed.done) {
+      typed.finish()
+      return
+    }
     if (lineText.trim()) vm.recordBeat(`**${speaker}:** "${lineText}"`)
     if (hasMore) setSubStepIdx(idx + 1)
     else vm.advanceFromStage(node, 'next')
   }
+  useAutoAdvance(typed.done ? node.data.autoAdvanceMs : 0, advance)
 
   return (
     <StageShell
@@ -75,7 +82,7 @@ function SceneLineStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodSco
             Exit
           </button>
         </div>
-        <Markdown text={lineText} className="font-serif text-[16px] leading-relaxed text-ink/95" />
+        <Markdown text={typed.shown} className="font-serif text-[16px] leading-relaxed text-ink/95" />
         <div className="flex items-center justify-between">
           {idx > 0 ? (
             <button
@@ -91,7 +98,9 @@ function SceneLineStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodSco
           ) : (
             <span />
           )}
-          <span className="font-display text-[12px] font-bold text-accent">{hasMore ? 'Next Line →' : 'Continue →'}</span>
+          <span className="font-display text-[12px] font-bold text-accent">
+            {!typed.done ? 'Skip →' : hasMore ? 'Next Line →' : 'Continue →'}
+          </span>
         </div>
       </div>
     </StageShell>

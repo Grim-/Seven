@@ -106,8 +106,6 @@ export function CanvasStage2D({
   const clickCycle = useCanvasEditor((s) => s.clickCycle)
 
   const stageRef = useRef<HTMLDivElement>(null)
-  const spaceDownRef = useRef(false)
-  const [spacePanCursor, setSpacePanCursor] = useState(false)
   const [cursorWorld, setCursorWorld] = useState<Point2D | null>(null)
   const menuCounterRef = useRef(0)
 
@@ -174,15 +172,10 @@ export function CanvasStage2D({
     })
   }, [store])
 
-  // Space-bar pan + zoom shortcuts (+/-/0)
+  // Zoom shortcuts (+/-/0); panning is the middle mouse button.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (isEditableFocused()) return
-      if (e.code === 'Space' && !spaceDownRef.current) {
-        spaceDownRef.current = true
-        setSpacePanCursor(true)
-        return
-      }
       if (e.key === '0' && !e.ctrlKey && !e.metaKey && !e.altKey) {
         const el = stageRef.current
         if (!el) return
@@ -201,24 +194,8 @@ export function CanvasStage2D({
         store.getState().zoomAt(1 / 1.2, { x: el.clientWidth / 2, y: el.clientHeight / 2 })
       }
     }
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') {
-        spaceDownRef.current = false
-        setSpacePanCursor(false)
-      }
-    }
-    const onBlur = () => {
-      spaceDownRef.current = false
-      setSpacePanCursor(false)
-    }
     window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', onBlur)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', onBlur)
-    }
+    return () => window.removeEventListener('keydown', onKeyDown)
   }, [store, contentBounds])
 
   // Two-stage Escape integration: active whenever FSM isn't completely idle+empty
@@ -278,8 +255,7 @@ export function CanvasStage2D({
       modifiers: {
         ctrlOrMeta: e.ctrlKey || e.metaKey,
         shift: e.shiftKey,
-        alt: e.altKey,
-        space: spaceDownRef.current
+        alt: e.altKey
       }
     })
 
@@ -308,8 +284,7 @@ export function CanvasStage2D({
       modifiers: {
         ctrlOrMeta: e.ctrlKey || e.metaKey,
         shift: e.shiftKey,
-        alt: e.altKey,
-        space: spaceDownRef.current
+        alt: e.altKey
       }
     })
     if (st.fsm.kind === 'idle') {
@@ -348,8 +323,7 @@ export function CanvasStage2D({
       modifiers: {
         ctrlOrMeta: e.ctrlKey || e.metaKey,
         shift: e.shiftKey,
-        alt: e.altKey,
-        space: spaceDownRef.current
+        alt: e.altKey
       }
     })
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
@@ -385,13 +359,24 @@ export function CanvasStage2D({
     })
   }
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
+  // React attaches `wheel` at the root as a passive listener, where preventDefault is ignored and the
+  // page scrolls under the canvas; bind it natively so zooming can hold its ground.
+  const wheelRef = useRef<(e: WheelEvent) => void>(() => undefined)
+  wheelRef.current = (e: WheelEvent) => {
     if (isOverlayUiTarget(e.target)) return
     e.preventDefault()
     const { screenPt } = toStageCoords(e.clientX, e.clientY)
     const factor = e.deltaY < 0 ? 1.12 : 1 / 1.12
     store.getState().zoomAt(factor, screenPt)
   }
+
+  useEffect(() => {
+    const el = stageRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => wheelRef.current(e)
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   const activeToolDef = getActiveToolDef()
   const activeStageCursor =
@@ -400,13 +385,7 @@ export function CanvasStage2D({
       : undefined
 
   const cursorClass =
-    fsm.kind === 'panning'
-      ? 'cursor-grabbing'
-      : spacePanCursor
-        ? 'cursor-grab'
-        : fsm.kind === 'dragging'
-          ? 'cursor-move'
-          : undefined
+    fsm.kind === 'panning' ? 'cursor-grabbing' : fsm.kind === 'dragging' ? 'cursor-move' : undefined
 
   const marqueeRect =
     fsm.kind === 'marquee' ? normalizeRect(fsm.startWorld, fsm.currentWorld) : null
@@ -419,7 +398,6 @@ export function CanvasStage2D({
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
       onContextMenuCapture={handleContextMenuCapture}
-      onWheel={handleWheel}
       style={activeStageCursor ? { cursor: activeStageCursor } : undefined}
       className={cn(
         'relative h-full w-full overflow-hidden select-none tone-well-40',

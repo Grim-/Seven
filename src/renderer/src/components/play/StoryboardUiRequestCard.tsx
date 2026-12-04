@@ -2,13 +2,11 @@ import { CheckCircle2, Film } from 'lucide-react'
 import type { StoryboardRunResult } from '@shared/game/storyboards'
 import type { StoryboardRequestProps, UiRequestState } from '@shared/types'
 import { useConversation } from '../../lib/conversation'
-import { setChatViewMode } from '../../lib/chatViewMode'
 import { failed } from '../../lib/notify'
-import { useApp } from '../../store/app'
-import { usePlayHandoff } from '../../store/playHandoff'
 import { StatusLine, answer, type RequestPlace } from '../../registries/ui-requests'
 import { applyChatAtmosphere } from '../backdrop/backdropActions'
 import { AnsweringAbove } from '../decisions/AnsweringAbove'
+import { routeStoryboardHandoff } from './storyboard/handoffRoutes'
 import { StoryboardRunner } from './StoryboardRunner'
 
 function fallbackSummary(props: StoryboardRequestProps, res: StoryboardRunResult): string {
@@ -70,19 +68,7 @@ export function StoryboardUiRequestCard({ ui, place }: { ui: UiRequestState; pla
         if (result.atmosphere && sessionId && p.world) {
           void applyChatAtmosphere(sessionId, result.atmosphere).catch(failed('Could not apply chat atmosphere'))
         }
-        if (result.targetView === 'chat_default') setChatViewMode('default')
-        else if (result.targetView === 'chat_tabletop') setChatViewMode('tabletop')
-        else if (result.targetView === 'chat_cinema') setChatViewMode('cinema')
-        else if (result.targetView === 'play_view') {
-          usePlayHandoff.getState().request({
-            worldId: result.targetWorldId || p.world || '',
-            placeKey: result.targetPlaceKey,
-            atmosphere: result.atmosphere,
-            openingPrompt: result.directive,
-            chronicle: result.includeChronicle ? result.chronicle : undefined
-          })
-          useApp.getState().setView('play')
-        }
+        routeStoryboardHandoff(result, p.world ?? '')
         void answer(ui, result, fallbackSummary(p, result))
       }}
       onCancel={() => {

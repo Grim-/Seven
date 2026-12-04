@@ -74,7 +74,6 @@ import { UiRequestCard } from '../../registries/ui-requests'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { ComposerTool } from './ComposerTool'
 import { ChatComposer, ChatPad } from '../composer/ChatComposer'
-import { StoryboardEmptyQuickLaunch } from '../../views/chat/StoryboardChatLauncher'
 import { AreaAction } from '../pictures/areaAction'
 import { errorText, formatClock } from '../../lib/format'
 import { skinSurface } from '../skins/skinSurface'
@@ -1086,10 +1085,7 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
             )}
           >
             <ThreadPrimitive.Empty>
-              <div className="flex flex-col items-center">
-                <EmptyState title={emptyTitle}>{emptyBody}</EmptyState>
-                <StoryboardEmptyQuickLaunch />
-              </div>
+              <EmptyState title={emptyTitle}>{emptyBody}</EmptyState>
             </ThreadPrimitive.Empty>
             <div
               className={cn(look.column, isTabletop && !tabletopMode.peekTable && 'pointer-events-auto')}

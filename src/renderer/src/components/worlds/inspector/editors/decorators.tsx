@@ -1,7 +1,7 @@
 import type { ZoneMoodPreset } from '@shared/game/components'
 import type { StoryCompareOp } from '@shared/game/storyboards'
-import { BrowsePick, SliderNumber } from '../../../ui'
-import { LinkTextarea } from '../../../data/LinkTextarea'
+import { BrowsePick, DraftInput, SliderNumber } from '../../../ui'
+import { LinkInlineEdit } from '../../../data/LinkInlineEdit'
 import { registerNodeInspector } from '../registry'
 import { COMPARE_OP_OPTIONS, Field, INP, MOOD_OPTIONS } from '../shared'
 
@@ -31,7 +31,10 @@ registerNodeInspector('gate', function GateEditor({ node, opts, onPatchData }) {
         </Field>
         {needsValue && (
           <Field label="Expected">
-            <input value={d.expected ?? ''} onChange={(e) => onPatchData({ expected: e.target.value })} placeholder="Value" className={INP} />
+            <DraftInput
+              value={d.expected ?? ''}
+              onValue={(next) => onPatchData({ expected: next })} placeholder="Value" className={INP}
+            />
           </Field>
         )}
       </div>
@@ -123,12 +126,10 @@ registerNodeInspector('delay', function DelayEditor({ node, onPatchData }) {
         />
       </Field>
       <Field label="Caption" hint="optional">
-        <LinkTextarea
-          rows={1}
+        <LinkInlineEdit
           value={d.caption ?? ''}
-          onValue={(caption) => onPatchData({ caption })}
+          onSave={(caption) => onPatchData({ caption })}
           placeholder="Beat caption…"
-          className={INP}
         />
       </Field>
     </div>

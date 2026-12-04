@@ -1,5 +1,6 @@
-import type { Storyboard, StoryNode, StoryNodeData } from '@shared/game/storyboards'
+import { isStageNode, type Storyboard, type StoryNode, type StoryNodeData } from '@shared/game/storyboards'
 import { getNodeInspector } from './inspector/registry'
+import { StagePresentationFields } from './inspector/StagePresentationFields'
 import { useStoryboardLiveOptions } from './StoryNodeMutationEditor'
 
 // Auto-discover every self-registering inspector module
@@ -24,18 +25,24 @@ export function StoryNodeInspectorFields({
 }) {
   const opts = useStoryboardLiveOptions(worldId, board)
   const Editor = getNodeInspector(node.kind)
-  if (!Editor) return null
+  const staged = isStageNode(node.kind)
+  if (!Editor && !staged) return null
 
   return (
-    <Editor
-      worldId={worldId}
-      board={board}
-      node={node}
-      boardTitle={boardTitle}
-      allBoardOptions={allBoardOptions}
-      targetSubBoard={targetSubBoard}
-      opts={opts}
-      onPatchData={onPatchData}
-    />
+    <div className="flex flex-col gap-2.5">
+      {Editor && (
+        <Editor
+          worldId={worldId}
+          board={board}
+          node={node}
+          boardTitle={boardTitle}
+          allBoardOptions={allBoardOptions}
+          targetSubBoard={targetSubBoard}
+          opts={opts}
+          onPatchData={onPatchData}
+        />
+      )}
+      {staged && <StagePresentationFields node={node} boardTitle={boardTitle} onPatchData={onPatchData} />}
+    </div>
   )
 }

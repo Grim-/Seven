@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, ChevronRight, Layers, Play, Plus, Trash2 } from 'lucide-react'
+import { ArrowUpRight, ChevronRight, Download, Layers, Play, Plus, Trash2, Upload } from 'lucide-react'
 import {
   STORY_NODE_BY_KIND,
   storyNodeOutputPorts,
@@ -24,6 +24,7 @@ import {
   type GraphNodeItem,
   type GraphNodeTemplate
 } from '../nodeGraph'
+import { openPortableExport, openPortableImportFromFiles } from '../portability/portabilityStore'
 import { BrowsePick, Button, EmptyState, type MenuItem, confirmDelete } from '../ui'
 import { isVisualDisplayNode } from './StoryNodeVisualPreview'
 import { BoardSettingsTab } from './storyboardEditor/BoardSettingsTab'
@@ -498,14 +499,24 @@ export function StoryboardGraphEditor({
     updateNodeById(selectedNode.id, patch, dataPatch)
   }
 
+  const boardRef = (board: Storyboard): string => (board.worldId ? `${board.worldId}/${board.id}` : board.id)
+
   if (!activeBoard) {
     return (
       <div className="flex min-h-0 flex-1 items-center justify-center p-8">
         <EmptyState title="No storyboards yet">
           Build visual Behavior-Tree &amp; Storyboard node graphs with Composites, Decorators, Conditions, and interactive Leafs.
-          <div className="mt-4 flex justify-center">
+          <div className="mt-4 flex justify-center gap-2">
             <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNewBoard()}>
               Create Starter Storyboard
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Upload className="h-3.5 w-3.5" />}
+              onClick={() => void openPortableImportFromFiles('storyboard')}
+            >
+              Import
             </Button>
           </div>
         </EmptyState>
@@ -634,6 +645,26 @@ export function StoryboardGraphEditor({
             <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNewBoard()}>
               New
             </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              className="w-7 px-0"
+              title="Import storyboards"
+              icon={<Upload className="h-3.5 w-3.5" />}
+              onClick={() => void openPortableImportFromFiles('storyboard')}
+            />
+            <Button
+              size="sm"
+              variant="ghost"
+              className="w-7 px-0"
+              title={`Export "${activeBoard.title}"`}
+              icon={<Download className="h-3.5 w-3.5" />}
+              onClick={() =>
+                openPortableExport({
+                  items: [{ kind: 'storyboard', id: boardRef(activeBoard), title: activeBoard.title }]
+                })
+              }
+            />
             <Button
               size="sm"
               variant="ghost"

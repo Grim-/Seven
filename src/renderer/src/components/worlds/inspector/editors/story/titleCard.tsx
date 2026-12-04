@@ -1,6 +1,6 @@
-import { LinkTextarea } from '../../../../data/LinkTextarea'
+import { LinkInlineEdit } from '../../../../data/LinkInlineEdit'
 import { registerNodeInspector } from '../../registry'
-import { ArtField, Field, INP } from '../../shared'
+import { ArtField, Field } from '../../shared'
 
 registerNodeInspector('title_card', function TitleCardEditor({ node, boardTitle, onPatchData }) {
   const d = node.data
@@ -9,21 +9,17 @@ registerNodeInspector('title_card', function TitleCardEditor({ node, boardTitle,
       <ArtField node={node} boardTitle={boardTitle} fieldKey="image" label="Backdrop" onPatchData={onPatchData} />
       <div className="grid grid-cols-2 gap-1.5">
         <Field label="Eyebrow / Act">
-          <LinkTextarea
-            rows={1}
+          <LinkInlineEdit
             value={d.subtitle ?? ''}
-            onValue={(subtitle) => onPatchData({ subtitle })}
+            onSave={(subtitle) => onPatchData({ subtitle })}
             placeholder="ACT I"
-            className={INP}
           />
         </Field>
         <Field label="Tagline">
-          <LinkTextarea
-            rows={1}
+          <LinkInlineEdit
             value={d.caption ?? ''}
-            onValue={(caption) => onPatchData({ caption })}
+            onSave={(caption) => onPatchData({ caption })}
             placeholder="Subtitle…"
-            className={INP}
           />
         </Field>
       </div>
