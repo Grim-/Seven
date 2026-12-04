@@ -6,6 +6,7 @@ import {
   ChevronUp,
   Clock,
   Compass,
+  Crown,
   DoorOpen,
   Flame,
   ImagePlus,
@@ -96,6 +97,7 @@ export function PlaceSceneView({
   const [plaqueExpanded, setPlaqueExpanded] = useState(false)
   const [travelBusy, setTravelBusy] = useState<string | null>(null)
   const enterShop = usePlayMode((s) => s.enterShop)
+  const enterCommandTable = usePlayMode((s) => s.enterCommandTable)
   const openRestModal = usePlayMode((s) => s.openRestModal)
   const openLootModal = usePlayMode((s) => s.openLootModal)
   const openConversation = useDialogue((s) => s.openConversation)
@@ -486,6 +488,27 @@ export function PlaceSceneView({
                 >
                   <Flame className="h-3.5 w-3.5 text-accent" />
                   Rest Here
+                </button>
+              )}
+
+              {nav.commandTable && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    enterCommandTable({
+                      title: nav.commandTable!.title || `${placeTitle} · Command Table`,
+                      subtitle: nav.commandTable!.subtitle || undefined,
+                      factionId: nav.commandTable!.factionId || undefined,
+                      requiredRank: nav.commandTable!.requiredRank,
+                      backdropImage: nav.commandTable!.backdropImage || sceneBackdrop,
+                      returnTo: 'place',
+                      returnPlaceKey: placeKey
+                    })
+                  }
+                  className="shell-slate flex h-8 items-center gap-1.5 border-l-2 border-l-warn px-3 font-display text-[11.5px] font-bold text-ink hover:text-warn cursor-pointer"
+                >
+                  <Crown className="h-3.5 w-3.5 text-warn" />
+                  {nav.commandTable.title || 'War Table'}
                 </button>
               )}
 

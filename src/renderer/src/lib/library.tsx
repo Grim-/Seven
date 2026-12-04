@@ -42,7 +42,8 @@ const EVENTS: EventName[] = [
   'triggerActions.changed',
   'maps.changed',
   'saves.changed',
-  'almanacs.changed'
+  'almanacs.changed',
+  'storyboards.changed'
 ]
 
 export function onLibraryChange(fn: () => void): () => void {

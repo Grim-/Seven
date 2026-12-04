@@ -14,10 +14,21 @@ export interface ShopModePayload {
   returnTo?: 'explore' | 'conversation'
 }
 
+export interface CommandTablePayload {
+  title: string
+  subtitle?: string
+  factionId?: string
+  requiredRank?: 'envoy' | 'officer' | 'steward' | 'leader'
+  backdropImage?: string | null
+  returnTo?: 'explore' | 'place'
+  returnPlaceKey?: string | null
+}
+
 export type PlayMode =
   | { kind: 'explore' }
   | { kind: 'place'; placeKey: string }
   | { kind: 'storyboard'; storyboardId: string }
+  | { kind: 'command_table'; table: CommandTablePayload }
   | { kind: 'battle'; battleId: string }
   | { kind: 'conversation'; speakerSheet: string | null; speakerName: string | null; returnTo?: 'explore' | 'shop' | 'place' }
   | { kind: 'shop'; shop: ShopModePayload }
@@ -72,6 +83,7 @@ interface PlayModeStore {
   setExplore: () => void
   enterPlace: (placeKey: string) => void
   enterStoryboard: (storyboardId: string) => void
+  enterCommandTable: (table: CommandTablePayload) => void
   enterBattle: (battleId: string) => void
   enterConversation: (speakerSheet: string | null, speakerName: string | null, returnTo?: 'explore' | 'shop' | 'place') => void
   enterShop: (shop: ShopModePayload) => void
@@ -108,6 +120,13 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
   enterStoryboard: (storyboardId) =>
     set({
       mode: { kind: 'storyboard', storyboardId },
+      restModal: null,
+      lorePlate: null,
+      lootModal: null
+    }),
+  enterCommandTable: (table) =>
+    set({
+      mode: { kind: 'command_table', table },
       restModal: null,
       lorePlate: null,
       lootModal: null

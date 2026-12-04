@@ -404,8 +404,12 @@ export function WorldEventEditor({
                 placeholder="What people know"
               />
               <OutcomeActions
+                worldId={value.worldId}
+                outcomeLabel={o.label || `Outcome ${idx + 1}`}
                 inline={o.effects}
+                graph={o.graph}
                 onInline={(effects) => patch({ outcomes: value.outcomes.map((x, i) => (i === idx ? { ...x, effects } : x)) })}
+                onGraph={(graph) => patch({ outcomes: value.outcomes.map((x, i) => (i === idx ? { ...x, graph } : x)) })}
               />
               <Fold label="Scoring weights" count={o.factors.length || undefined}>
                 <div className="flex flex-col gap-2 pt-1.5">

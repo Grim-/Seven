@@ -4,6 +4,7 @@ import { cleanComponents } from './core/params'
 import type { ComponentDef } from './core/registry'
 import type { StoredFaction } from './factions'
 import { cleanWorldMutations, type WorldMutation } from './mutations'
+import { cleanStoryboard, type Storyboard } from './storyboards'
 
 export type WorldEventScopeLevel = 'global' | 'map' | 'area' | 'place'
 export type WorldEventStatus = 'dormant' | 'active' | 'resolved'
@@ -56,6 +57,8 @@ export interface WorldEventOutcome {
   triggerActionIds: string[]
   effects: ComponentDef[]
   mutations?: WorldMutation[]
+  /** Optional branching Meta-Event Outcome Node Graph (`context="meta_event"`). */
+  graph?: Storyboard | null
 }
 
 export interface WorldEventScoreRow {
@@ -273,7 +276,8 @@ export function cleanWorldEvent(raw: unknown): WorldEvent | null {
             effects: cleanComponents(item.effects),
             ...(Array.isArray(item.mutations) && cleanWorldMutations(item.mutations).length
               ? { mutations: cleanWorldMutations(item.mutations) }
-              : {})
+              : {}),
+            ...(item.graph ? { graph: cleanStoryboard(item.graph, str(v.worldId), `outcome_${i + 1}`) } : {})
           }
         })
         .filter((x): x is WorldEventOutcome => Boolean(x))

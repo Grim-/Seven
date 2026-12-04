@@ -26,7 +26,7 @@ import { ActionBar, Button, Eyebrow, Input, Segmented, Select, ShellTabs, Slider
 import { PictureFields } from './PictureFields'
 import { ObjectPlayManager } from './ObjectPlayManager'
 import { FlagSelect } from '../game/FlagSelect'
-import { EntityPieces } from '../game/EntityPieces'
+import { ZoneCompsEditor } from './ZoneCompsEditor'
 import { pickMapPicture } from './addImageLayer'
 import { assetUrl, useAsset } from '../../store/data'
 
@@ -172,8 +172,8 @@ export function ObjectPanel({
         options={[
           { value: 'attributes' as const, label: 'Attributes', icon: <Sliders className="h-3 w-3" /> },
           { value: 'behaviors', label: 'States', icon: <Sparkles className="h-3 w-3" />, count: states.length },
-          { value: 'logic', label: 'Actions & Decisions', icon: <Swords className="h-3 w-3" /> },
-          { value: 'pieces', label: 'Pieces', icon: <Boxes className="h-3 w-3" />, count: (object.comps ?? []).length }
+          { value: 'logic', label: 'Actions', icon: <Swords className="h-3 w-3" /> },
+          { value: 'pieces', label: 'ECS', icon: <Boxes className="h-3 w-3" />, count: (object.comps ?? []).length }
         ]}
         onChange={setActiveTab}
       />
@@ -183,15 +183,33 @@ export function ObjectPanel({
         {/* TAB 1: ATTRIBUTES */}
         {activeTab === 'attributes' && (
           <div className="flex flex-col gap-3">
-            {/* PROP IDENTIFICATION */}
-            <div className="flex flex-col gap-1.5">
-              <Eyebrow>Map Prop Name</Eyebrow>
-              <Input
-                value={object.name}
-                placeholder="Prop Name (e.g. Wooden Chest, Fallen Tree)"
-                onChange={(e) => onChange({ ...object, name: e.target.value })}
-                className="h-7 text-[12px]"
-              />
+            {/* PICTURE-FIRST PROP HEADER */}
+            <div className="flex items-start gap-2.5">
+              <button
+                type="button"
+                title="Click to replace prop artwork"
+                onClick={async () => {
+                  const picked = await pickMapPicture('artwork for this prop template')
+                  if (picked) {
+                    onChange({ ...object, image: picked.asset.id, size: picked.size })
+                  }
+                }}
+                className="group relative flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden border border-line/70 tone-well-80 p-1 hover:border-accent transition-colors cursor-pointer"
+              >
+                <StateSpritePreview imageId={object.image} />
+                <span className="pointer-events-none absolute inset-x-0 bottom-0 bg-bg/85 py-0.5 text-center font-label text-[8px] caps-5 text-accent opacity-0 group-hover:opacity-100 transition-opacity">
+                  Swap
+                </span>
+              </button>
+              <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+                <Eyebrow>Prop Template Name</Eyebrow>
+                <Input
+                  value={object.name}
+                  placeholder="Prop Name (e.g. Wooden Chest, Campfire)"
+                  onChange={(e) => onChange({ ...object, name: e.target.value })}
+                  className="h-7 text-[12px]"
+                />
+              </div>
             </div>
 
             {/* BASE COLLISION & PASSABILITY */}
@@ -430,7 +448,13 @@ export function ObjectPanel({
           </div>
         )}
 
-        {activeTab === 'pieces' && <EntityPieces value={object.comps ?? []} onChange={(comps) => onChange({ ...object, comps })} />}
+        {activeTab === 'pieces' && (
+          <ZoneCompsEditor
+            scope="object"
+            comps={object.comps ?? []}
+            onChange={(comps) => onChange({ ...object, comps })}
+          />
+        )}
       </div>
 
       {/* FOOTER ACTIONS */}

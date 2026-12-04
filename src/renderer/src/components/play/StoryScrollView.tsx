@@ -86,10 +86,10 @@ export function StoryScrollView({
     if (busy) return
     setBusy(true)
     try {
-      if (choice.checkId && (choice.dc ?? 0) > 0 && playerSheet) {
+      if (choice.checkId && (choice.dc ?? 0) > 0) {
         const res = await engine('storyboards.rollCheck', {
           world,
-          actorSheet: playerSheet,
+          actorSheet: playerSheet ?? '',
           checkId: choice.checkId,
           dc: choice.dc!
         })

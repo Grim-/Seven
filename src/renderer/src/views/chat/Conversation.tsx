@@ -15,7 +15,7 @@ import { useBoardSurfaces, useChatDashboard, useTabletopMode } from '../../compo
 import { AgentAvatar, LookBackground, lookVars } from '../../components/agents/look'
 import { VaultVeil } from '../../components/vault/Vault'
 import { SidePanel, SidePanelToggle } from '../../components/side/SidePanel'
-import { BackdropButton, ChatBackdrop, ChatsBackdrop, SurfaceBackdrop } from '../../components/backdrop/Backdrop'
+import { BackdropButton, ChatAtmosphereOverlay, ChatBackdrop, ChatsBackdrop, SurfaceBackdrop } from '../../components/backdrop/Backdrop'
 import { useApp } from '../../store/app'
 import { threadProps, useOpenChat } from '../../components/chat/useOpenChat'
 import { DraftAgentSelect } from '../../components/chat/DraftAgentSelect'
@@ -113,12 +113,16 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
           bodyClassName="relative flex flex-col p-0"
         >
           {tabletopMode.windowed && dashboard ? (
-            <SurfaceBackdrop dashboardId={dashboard.id} surfaceId={activeSlot.id} />
+            <>
+              <SurfaceBackdrop dashboardId={dashboard.id} surfaceId={activeSlot.id} />
+              <ChatAtmosphereOverlay sessionId={activeId} />
+            </>
           ) : (
             <>
-              <ChatsBackdrop />
+              <ChatsBackdrop skipAtmosphere />
               <LookBackground look={agent?.look} />
-              <ChatBackdrop sessionId={activeId} />
+              <ChatBackdrop sessionId={activeId} skipAtmosphere />
+              <ChatAtmosphereOverlay sessionId={activeId} />
             </>
           )}
           <VaultVeil agentId={agentId ?? null} />

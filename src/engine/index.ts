@@ -124,6 +124,7 @@ import { navigatePlace } from './worlds/placeNav'
 import { hitMapObjectWithAbility, openContainerState, transferContainerLoot, unlockContainerState } from './worlds/objects'
 import { applyWorldMutations } from './worlds/mutations'
 import { rollStoryScrollCheck, storyboards } from './worlds/storyboards'
+import { conveneDiplomaticSummit, decrees, enactCouncilDecree } from './worlds/commandTable'
 import {
   copyNpcToSheet,
   copySheetToNpc,
@@ -482,6 +483,7 @@ decisions.on('changed', () => emit('decisions.changed', {}))
 storyActions.on('changed', () => emit('storyActions.changed', {}))
 factions.on('changed', () => emit('factions.changed', {}))
 storyboards.on('changed', () => emit('storyboards.changed', {}))
+decrees.on('changed', () => emit('decrees.changed', {}))
 npcs.on('changed', (world: string) => emit('npcs.changed', { world }))
 knowledge.on('changed', (world: string) => emit('knowledge.changed', { world }))
 worldEvents.on('changed', () => emit('worldEvents.changed', {}))
@@ -898,11 +900,16 @@ const handlers: Handlers = {
   'storyboards.list': ({ world }) => storyboards.list(world),
   'storyboards.get': ({ world, id }) => storyboards.get(world, id),
   'storyboards.save': ({ world, storyboard, previousId }) => storyboards.save(world, storyboard, previousId ?? null),
-  'storyboards.createStarter': ({ world, title }) => storyboards.createStarter(world, title),
+  'storyboards.createStarter': ({ world, title, starter }) => storyboards.createStarter(world, title, starter),
   'storyboards.delete': ({ world, id }) => storyboards.remove(world, id),
   'storyboards.markCompleted': ({ world, id }) => storyboards.markCompleted(world, id),
   'storyboards.rollCheck': (req) => rollStoryScrollCheck(req),
   'worlds.applyMutations': ({ world, mutations, actorSheet }) => applyWorldMutations(world, mutations, { actorSheet }),
+  'decrees.list': ({ world, factionId }) => decrees.list(world, factionId ?? null),
+  'decrees.save': ({ world, decree, previousId }) => decrees.save(world, decree, previousId ?? null),
+  'decrees.delete': ({ world, id }) => decrees.remove(world, id),
+  'decrees.enact': (req) => enactCouncilDecree(req),
+  'commandTable.conveneSummit': (req) => conveneDiplomaticSummit(req),
   'maps.readers': () => mapReaders(),
   'worlds.put': ({ id, type, key, entity }) => (worlds.put(id, type, key, entity), true),
   'worlds.remove': ({ id, type, key }) => worlds.remove(id, type, key),

@@ -9,6 +9,7 @@ import { cleanBattleRecord, type BattleRecord } from './state/battle'
 import { cleanSaveFactionState, type SaveFactionState } from './factions'
 import { cleanWorldEventRuntime, type WorldEventRuntime } from './worldEvents'
 import { cleanSaveAtmosphere, type SaveAtmosphereState } from './weather'
+import { cleanEnactedDecrees, type EnactedDecreeRecord } from './commandTable'
 
 export interface SaveRespawnPoint {
   map: string
@@ -107,6 +108,8 @@ export interface GameSave {
   atmosphere?: SaveAtmosphereState | null
   /** Storyboard IDs already completed in this save (for `once: true` triggers). */
   completedStoryboards?: string[]
+  /** Enacted Command Table decrees keyed by decree ID. */
+  enactedDecrees?: Record<string, EnactedDecreeRecord>
 }
 
 export interface SaveMeta {
@@ -227,6 +230,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
   const combatGrace = cleanCombatGrace(v.combatGrace)
   const objects = cleanSaveObjects(v.objects)
   const atmosphere = cleanSaveAtmosphere(v.atmosphere)
+  const enactedDecrees = cleanEnactedDecrees(v.enactedDecrees)
   const completedStoryboards = Array.isArray(v.completedStoryboards)
     ? [...new Set(v.completedStoryboards.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())))]
     : []
@@ -270,6 +274,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     ...(objects ? { objects } : {}),
     ...(atmosphere ? { atmosphere } : {}),
     ...(completedStoryboards.length ? { completedStoryboards } : {}),
+    ...(enactedDecrees ? { enactedDecrees } : {}),
     npcs: cleanSaveNpcs(v.npcs),
     flags,
     used: Array.isArray(v.used) ? v.used.filter((u): u is string => typeof u === 'string') : [],

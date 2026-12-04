@@ -16,6 +16,7 @@ import {
   X
 } from 'lucide-react'
 import { localPlaceMermaid, placePath, regionPath, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
+import { encodeZoneComponents, zoneComponentsOf } from '@shared/game/zones'
 import { shapeBounds, type Point, type ShapeForm } from '@shared/shapes'
 import { showName } from '@shared/ids'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldEntity, type WorldEntry } from '@shared/world'
@@ -48,6 +49,7 @@ import { LinkFaceList } from '../entries/LinkFaces'
 import { EntryPicker } from '../library/EntryPicker'
 import { CharacterRow } from '../maps/CharacterRow'
 import { ObjectPlayManager } from '../maps/ObjectPlayManager'
+import { ZoneCompsEditor } from '../maps/ZoneCompsEditor'
 import { characterItems, setWhere } from '../maps/placeActions'
 import { placeName } from '../maps/placeShapes'
 import { PlayList } from '../play/PlayList'
@@ -184,7 +186,7 @@ export interface AtlasTarget {
   key: string
 }
 
-type PlaceTabId = 'scene' | 'exits' | 'here' | 'actions'
+type PlaceTabId = 'scene' | 'exits' | 'here' | 'actions' | 'ecs'
 
 function normalizeExits(raw: unknown): WorldEntry[] {
   if (!Array.isArray(raw)) return []
@@ -360,6 +362,15 @@ function RegionInspectorBody({
             })}
           </div>
         )}
+      </div>
+
+      {/* ZONE ECS COMPONENTS FOR THIS REGION */}
+      <div className="border border-line/50 tone-surface-60 p-2.5">
+        <ZoneCompsEditor
+          scope="region"
+          comps={zoneComponentsOf(active)}
+          onChange={(next) => updateRegion({ Comps: encodeZoneComponents(next) })}
+        />
       </div>
 
       <div className="flex justify-end border-t border-line/40 pt-2">
@@ -734,6 +745,18 @@ function PlaceInspectorBody({
             onChangeDecisions={(Decisions) => updateField({ Decisions })}
           />
         </div>
+      )
+    },
+    {
+      value: 'ecs',
+      label: 'ECS',
+      count: zoneComponentsOf(active).length || undefined,
+      render: () => (
+        <ZoneCompsEditor
+          scope="place"
+          comps={zoneComponentsOf(active)}
+          onChange={(next) => updateField({ Comps: encodeZoneComponents(next) })}
+        />
       )
     }
   ]

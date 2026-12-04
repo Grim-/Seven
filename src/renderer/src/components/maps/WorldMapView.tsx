@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import {
-  CanvasLayerList,
   CanvasStoreContext,
   createCanvasStore,
   type CanvasLayerState
@@ -10,6 +9,7 @@ import {
   ArrowUpToLine,
   Box,
   Cable,
+  Compass,
   Layers3,
   Undo2,
   Check,
@@ -21,16 +21,17 @@ import {
   Layers,
   MapPin,
   PanelLeftClose,
-  PanelLeftOpen,
   PanelRightClose,
   PanelRightOpen,
   PenLine,
   Plus,
   RotateCw,
+  Search,
   Skull,
   Stamp,
   Trash2,
   Unlink,
+  UserPlus,
   Users,
   X,
   Zap
@@ -50,6 +51,7 @@ import {
   mapArea,
   mapObjects,
   moveLayer,
+  newObject,
   placeId,
   placeTree,
   regionTree,
@@ -67,6 +69,8 @@ import { monsterToSheetInput } from '@shared/game/creatures'
 import type { WorldNpc } from '@shared/worldNpcs'
 import { showName } from '@shared/ids'
 import { cleanComponents, type ComponentDef } from '@shared/game/core'
+import { autoSeedVoronoiRegions, effectiveRegionSeeds } from '@shared/game/zones'
+import { classifyMapTerrain, terrainDomainAt } from '@shared/game/mapTerrain'
 import { emittedEvents } from '@shared/game/components'
 import {
   Button,
@@ -75,12 +79,12 @@ import {
   LoadingScreen,
   MainPane,
   Modal,
+  Popover,
   Segmented,
   Split,
-  TokenFilterInput,
+  askText,
   confirmDelete,
   openMenu,
-  parseTokenFilter,
   useDraft,
   type MenuItem
 } from '../ui'
@@ -93,6 +97,10 @@ import { cn } from '../../lib/cn'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import { ShapeEditor } from '../shapes/ShapeEditor'
 import { MapCanvas } from './MapCanvas'
+import type { PredefinedObject } from '@shared/game/predefinedObjects'
+import type { StoredMapObject } from '@shared/game/mapObjects'
+import { VoronoiRegionOverlay } from './VoronoiRegionOverlay'
+import { AtlasBuildPalette } from './AtlasBuildPalette'
 import { placeName } from './placeShapes'
 import { usePlaceData, useRegionRecords, type PlaceData, type WorldLayer } from './usePlaceRecords'
 import { useMapPictures } from './useMapPictures'
@@ -116,7 +124,7 @@ import { FlagSelect } from '../game/FlagSelect'
 import type { MapObjectHandlers } from './mapObjects'
 import { assignFaction } from '../factions/FactionSelect'
 import { AtlasInspector, type AtlasTarget } from '../worlds/AtlasInspector'
-import { AtlasToolDock, StampPickerPanel, type AtlasCanvasTool, type StampBrush } from './AtlasToolDock'
+import { AtlasTopToolbar, StampPickerPanel, type AtlasCanvasTool, type StampBrush } from './AtlasToolDock'
 import { WorldPlacePick } from '../worlds/WorldPlacePick'
 import { WorldRegionPick } from '../worlds/WorldRegionPick'
 import { LayerTree } from '../worlds/mapLayers/LayerTree'
@@ -140,7 +148,62 @@ interface PendingCreate {
   tempSpawn: Point | null
 }
 
-type RailTabId = 'atlas' | 'characters' | 'spawners' | 'triggers' | 'objects' | 'layers'
+type OutlinerFilter = 'all' | 'zones' | 'cast' | 'items' | 'groups'
+
+function isEditableEl(target: EventTarget | null): boolean {
+  const el = target as HTMLElement | null
+  if (!el) return false
+  return el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable
+}
+
+function OutlinerSection({
+  title,
+  count,
+  icon,
+  open,
+  onToggle,
+  actions,
+  children
+}: {
+  title: string
+  count: number
+  icon: ReactNode
+  open: boolean
+  onToggle: () => void
+  actions?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <div className="border-b border-line/30 last:border-b-0">
+      <div className="group/sec flex h-7 items-center gap-1 px-1.5 tone-well-40 hover:tone-well-60 transition-colors">
+        <button
+          type="button"
+          onClick={onToggle}
+          className="flex min-w-0 flex-1 items-center gap-1.5 text-left cursor-pointer"
+        >
+          {open ? (
+            <ChevronDown className="h-3 w-3 shrink-0 text-faint" />
+          ) : (
+            <ChevronRight className="h-3 w-3 shrink-0 text-faint" />
+          )}
+          <span className="flex h-3.5 w-3.5 shrink-0 items-center justify-center text-dim [&>svg]:h-3 [&>svg]:w-3">
+            {icon}
+          </span>
+          <span className="truncate font-label text-[10px] font-bold caps-8 text-dim group-hover/sec:text-ink">
+            {title}
+          </span>
+          <span className="shrink-0 font-data text-[9.5px] text-faint">{count}</span>
+        </button>
+        {actions && (
+          <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover/sec:opacity-100 focus-within:opacity-100">
+            {actions}
+          </div>
+        )}
+      </div>
+      {open && <div className="py-0.5">{children}</div>}
+    </div>
+  )
+}
 
 function matchesFilter(name: string, key: string, q: string): boolean {
   return !q || name.toLowerCase().includes(q) || key.toLowerCase().includes(q)
@@ -385,17 +448,15 @@ function PlacesOnMap({
   const { draft, change } = useDraft(source, (use) => engine('worlds.saveMapUse', { id: world, use }))
   const { draft: mapDraft, change: changeMap } = useDraft(sourceMap, (m) => engine('maps.save', { map: m }))
 
-  // Collapsible & Resizable Left Spatial Tree Pane
+  // Collapsible & Resizable Left Atlas Outliner
   const [treeOpen, setTreeOpen] = useViewPlace<boolean>('worldAtlasTreeOpen', true)
-  const [treeWidth, setTreeWidth] = useViewPlace<number>('worldAtlasTreeWidth', 268)
-  const [railTab, setRailTab] = useState<RailTabId>('atlas')
+  const [treeWidth, setTreeWidth] = useViewPlace<number>('worldAtlasTreeWidth', 240)
+  const [outlinerFilter, setOutlinerFilter] = useState<OutlinerFilter>('all')
+  const [filterQuery, setFilterQuery] = useState('')
+  const [sectionClosed, setSectionClosed] = useState<Record<string, boolean>>({ groups: true })
+  const toggleSection = (key: string) => setSectionClosed((prev) => ({ ...prev, [key]: !prev[key] }))
 
-  // TokenFilterInput state
-  const [filterRaw, setFilterRaw] = useState('')
-  const [filterTypes, setFilterTypes] = useState<string[]>([])
-  const [filterTags, setFilterTags] = useState<string[]>([])
-
-  // Isolated per-world CanvasEditor store (powers CanvasToolbar, CanvasLayerList, and multi-stage tools)
+  // Isolated per-world CanvasEditor store (powers CanvasLayerList visibility & locks)
   const canvasStore = useMemo(
     () =>
       createCanvasStore({
@@ -407,13 +468,12 @@ function PlacesOnMap({
           { id: 'props', label: 'Props', visible: true, locked: false, opacity: 1, order: 4, color: 'var(--color-secondary-ink)' },
           { id: 'spawns', label: 'Spawns', visible: true, locked: false, opacity: 1, order: 3 },
           { id: 'places', label: 'Places', visible: true, locked: false, opacity: 1, order: 2, color: 'var(--color-accent-soft)' },
-          { id: 'regions', label: 'Regions', visible: true, locked: false, opacity: 1, order: 1, color: '#a855f7' }
+          { id: 'regions', label: 'Regions', visible: true, locked: false, opacity: 1, order: 1, color: 'var(--color-tint-purple)' }
         ] satisfies CanvasLayerState[]
       }),
     [world]
   )
   const canvasLayers = useStore(canvasStore, (s) => s.layers)
-  const [overlaysExpanded, setOverlaysExpanded] = useViewPlace<boolean>('worldAtlasOverlaysOpen', false)
 
   const layerStateById = useMemo(() => {
     const map: Record<string, CanvasLayerState> = {}
@@ -597,6 +657,67 @@ function PlacesOnMap({
   const flags = useLive(() => engine('worlds.flags', { id: world }), 'worlds.changed') ?? {}
   const org = useMapOrganise()
   useEscapeLayer(Boolean(org.linking), () => org.setLinking(null))
+  const [showVoronoi, setShowVoronoi] = useState(true)
+  const [mapZoom, setMapZoom] = useState(1)
+  const [quickAtlasProp, setQuickAtlasProp] = useState<PredefinedObject | StoredMapObject | null>(null)
+  const [quickAtlasMonster, setQuickAtlasMonster] = useState<{ id: string; name: string } | null>(null)
+
+  const liveRegionSeeds = useMemo(
+    () => effectiveRegionSeeds(draft, regions, places),
+    [draft, regions, places]
+  )
+
+  const handleAutoSeedVoronoi = () => {
+    const keys = Object.keys(regions)
+    if (!keys.length) {
+      toast.info('Voronoi Regions', 'Create at least one Region first to generate Voronoi territories.')
+      return
+    }
+    const centroidsByRegion: Record<string, Point[]> = {}
+    for (const [pKey, pRec] of Object.entries(places)) {
+      const rKey = typeof pRec?.Region === 'string' ? pRec.Region.trim() : ''
+      if (!rKey) continue
+      const sp = draft.spawns?.[pKey]
+      const fm = draft.shapes[pKey]
+      const pt = sp ?? (fm ? { x: Math.round(shapeBounds(fm).x + shapeBounds(fm).w / 2), y: Math.round(shapeBounds(fm).y + shapeBounds(fm).h / 2) } : null)
+      if (!pt) continue
+      centroidsByRegion[rKey] = [...(centroidsByRegion[rKey] ?? []), pt]
+    }
+    const generated = autoSeedVoronoiRegions(keys, area, draft.regionShapes, centroidsByRegion, mapDraft, 'land')
+    change((u) => ({ ...u, regionSeeds: generated }))
+    setShowVoronoi(true)
+    toast.success('Voronoi Land Regions Seeded', `Seeded ${keys.length} region(s) onto land terrain. Drag any pin into water to partition seas separately.`)
+  }
+
+  const dropVoronoiRegionAt = (at: Point) => {
+    const mask = classifyMapTerrain(mapDraft)
+    const isWater = Boolean(mask && mask.waterCount > 0 && terrainDomainAt(mask, at) === 'water')
+    const domainLabel = isWater ? 'Sea / Water' : 'Land'
+    askText(`New ${domainLabel} Voronoi Region`, 'Region name', '', async (rawName) => {
+      const cleanName = rawName.trim()
+      if (!cleanName) return
+      const key = recordKey(cleanName)
+      if (!key) return
+      try {
+        await engine('worlds.put', {
+          id: world,
+          type: REGION_TYPE_KEY,
+          key,
+          entity: { Name: cleanName }
+        })
+        change((u) => ({
+          ...org.claim(u, mapThingKey(REGION_THING, key)),
+          regionSeeds: { ...effectiveRegionSeeds(u, regions, places), [key]: at }
+        }))
+        setShowVoronoi(true)
+        navigateTarget({ kind: 'region', key })
+        toast.success(`${domainLabel} Voronoi Region Created`, `${cleanName} pinned at (${at.x}, ${at.y}). Drag its pin anytime to reshape borders.`)
+      } catch (err) {
+        failed('Could not create Voronoi region')(err)
+      }
+    })
+  }
+
   const shape = selected ? draft.shapes[selected] : undefined
   const regionShape = selectedRegion ? (draft.regionShapes ?? {})[selectedRegion] : undefined
 
@@ -1072,7 +1193,8 @@ function PlacesOnMap({
         label: 'Draw Zone',
         icon: <Layers className="h-4 w-4 text-accent-soft" />,
         children: [
-          { label: 'New Region / Area here…', icon: <Layers />, onSelect: () => startCreateRegion('', at) },
+          { label: 'Drop Voronoi Region Pin here…', icon: <MapPin className="h-4 w-4 text-ok" />, onSelect: () => dropVoronoiRegionAt(at) },
+          { label: 'Draw Custom Region Polygon here…', icon: <Layers />, onSelect: () => startCreateRegion('', at) },
           { label: 'New Place here…', icon: <MapPin />, onSelect: () => startCreatePlace('', null, at) },
           ...(selected
             ? [{ label: `New Room inside ${placeName(places, selected)}…`, icon: <Plus />, onSelect: () => startCreatePlace('', selected, at) }]
@@ -1141,6 +1263,7 @@ function PlacesOnMap({
     !placingSpawn &&
     !pendingCreate &&
     ((activeTool === 'stamp' && Boolean(stampBrush)) ||
+      activeTool === 'voronoi' ||
       activeTool === 'character' ||
       activeTool === 'spawner' ||
       activeTool === 'trigger' ||
@@ -1206,6 +1329,10 @@ function PlacesOnMap({
       x: Math.round((e.clientX - rect.left) / scale),
       y: Math.round((e.clientY - rect.top) / scale)
     }
+    if (activeTool === 'voronoi') {
+      dropVoronoiRegionAt(at)
+      return
+    }
     if (activeTool === 'stamp') {
       void stampAtPoint(at)
       return
@@ -1216,6 +1343,22 @@ function PlacesOnMap({
       return
     }
     if (activeTool === 'spawner') {
+      if (quickAtlasMonster) {
+        const spawner = {
+          id: crypto.randomUUID(),
+          name: quickAtlasMonster.name,
+          monsterId: quickAtlasMonster.id,
+          at,
+          disposition: 'hostile' as const,
+          spawnWhen: 'map_load' as const,
+          resetWhen: 'never' as const
+        }
+        changeMap({ ...mapDraft, spawners: [...(mapDraft.spawners ?? []), spawner] })
+        change((u) => org.claim(u, mapThingKey(SPAWNER_THING, spawner.id)))
+        navigateTarget(null)
+        setSelectedSpawnerId(spawner.id)
+        return
+      }
       setAddSpawnerAt(at)
       setActiveTool('select')
       return
@@ -1226,6 +1369,17 @@ function PlacesOnMap({
       return
     }
     if (activeTool === 'prop') {
+      if (quickAtlasProp) {
+        const obj = newObject(quickAtlasProp.name, quickAtlasProp.image, quickAtlasProp.size, at)
+        obj.collision = quickAtlasProp.collision
+        obj.actions = quickAtlasProp.actions ?? ''
+        obj.decisions = quickAtlasProp.decisions ?? ''
+        changeMap({ ...mapDraft, layers: [...mapDraft.layers, obj] })
+        change((u) => org.claim(u, mapThingKey(PROP_THING, obj.id)))
+        navigateTarget(null)
+        setSelectedObjectId(obj.id)
+        return
+      }
       setAddObjectAt(at)
       setActiveTool('select')
     }
@@ -1242,12 +1396,40 @@ function PlacesOnMap({
       startCreatePlace()
       return
     }
+    if (tool === 'voronoi') {
+      setShowVoronoi(true)
+    }
     if (tool === activeTool && tool !== 'select') {
       setActiveTool('select')
       return
     }
     setActiveTool(tool)
   }
+
+  const selectToolRef = useRef(handleSelectCanvasTool)
+  selectToolRef.current = handleSelectCanvasTool
+
+  useEffect(() => {
+    if (isPlayerMode) return
+    const keyMap: Record<string, AtlasCanvasTool> = {
+      v: 'select',
+      g: 'voronoi',
+      r: 'region',
+      p: 'place',
+      s: 'stamp',
+      l: 'link'
+    }
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return
+      if (isEditableEl(e.target) || isEditableEl(document.activeElement)) return
+      const mapped = keyMap[e.key.toLowerCase()]
+      if (!mapped) return
+      e.preventDefault()
+      selectToolRef.current(mapped)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [isPlayerMode])
 
   const shapeOverlay =
     activeShapeKey && (activeShapeForm || drawing) ? (
@@ -1386,10 +1568,7 @@ function PlacesOnMap({
     </>
   )
 
-  const parsedFilter = useMemo(() => parseTokenFilter(filterRaw), [filterRaw])
-  const effectiveTypes = [...new Set([...filterTypes, ...parsedFilter.types])]
-  const showRegionsInTree = effectiveTypes.length === 0 || effectiveTypes.includes('region')
-  const showPlacesInTree = effectiveTypes.length === 0 || effectiveTypes.includes('place')
+  const qLower = filterQuery.trim().toLowerCase()
 
   const unassignedPlaces = useMemo(
     () =>
@@ -1402,22 +1581,65 @@ function PlacesOnMap({
     [places, regions]
   )
 
-  const allRailTabs: { id: RailTabId; label: string; heading: string; icon: typeof Layers; count: number }[] = [
-    {
-      id: 'atlas',
-      label: 'Atlas',
-      heading: 'Regions & Places',
-      icon: MapPin,
-      count: Object.keys(regions).length + Object.keys(places).length
-    },
-    { id: 'characters', label: 'Tokens', heading: 'Map Characters', icon: Users, count: people.tokens.length },
-    { id: 'spawners', label: 'Spawners', heading: 'Creature Spawners', icon: Skull, count: (mapDraft.spawners ?? []).length },
-    { id: 'triggers', label: 'Triggers', heading: 'Map Triggers', icon: Zap, count: (draft.triggers ?? []).length },
-    { id: 'objects', label: 'Props', heading: 'Map Props & Objects', icon: Box, count: mapObjects(mapDraft.layers).length },
-    { id: 'layers', label: 'Layers', heading: 'World Layers', icon: Layers3, count: (draft.layers ?? []).length }
-  ]
-  const railTabs = isPlayerMode ? allRailTabs.filter((t) => t.id === 'atlas' || t.id === 'characters') : allRailTabs
-  const activeRail = railTabs.find((t) => t.id === railTab) ?? railTabs[0]
+  const filteredTokens = useMemo(
+    () =>
+      people.tokens.filter((t) => {
+        if (!qLower) return true
+        const loc = tokenLocationLabel(t.at)
+        return (
+          t.visitor.name.toLowerCase().includes(qLower) ||
+          t.visitor.sheet.toLowerCase().includes(qLower) ||
+          loc.text.toLowerCase().includes(qLower)
+        )
+      }),
+    [people.tokens, qLower, draft.shapes, draft.regionShapes, places, regions]
+  )
+
+  const allMapProps = useMemo(() => mapObjects(mapDraft.layers), [mapDraft.layers])
+  const filteredProps = useMemo(
+    () =>
+      allMapProps.filter(
+        (o) => !qLower || o.name.toLowerCase().includes(qLower) || (o.collision ?? '').toLowerCase().includes(qLower)
+      ),
+    [allMapProps, qLower]
+  )
+
+  const filteredTriggers = useMemo(
+    () =>
+      (draft.triggers ?? []).filter(
+        (t) => !qLower || t.name.toLowerCase().includes(qLower) || t.type.toLowerCase().includes(qLower)
+      ),
+    [draft.triggers, qLower]
+  )
+
+  const filteredSpawners = useMemo(
+    () =>
+      (mapDraft.spawners ?? []).filter(
+        (s) => !qLower || s.name.toLowerCase().includes(qLower) || s.monsterId.toLowerCase().includes(qLower)
+      ),
+    [mapDraft.spawners, qLower]
+  )
+
+  const zoneCount = Object.keys(regions).length + Object.keys(places).length
+  const outlinerTabs: { id: OutlinerFilter; label: string }[] = isPlayerMode
+    ? [
+        { id: 'all', label: 'All' },
+        { id: 'zones', label: 'Zones' },
+        { id: 'cast', label: 'Cast' }
+      ]
+    : [
+        { id: 'all', label: 'All' },
+        { id: 'zones', label: 'Zones' },
+        { id: 'cast', label: 'Cast' },
+        { id: 'items', label: 'Items' },
+        { id: 'groups', label: 'Groups' }
+      ]
+  const activeFilter: OutlinerFilter = outlinerTabs.some((t) => t.id === outlinerFilter) ? outlinerFilter : 'all'
+
+  const showZonesSection = activeFilter === 'all' || activeFilter === 'zones'
+  const showCastSection = activeFilter === 'all' || activeFilter === 'cast'
+  const showItemsSection = !isPlayerMode && (activeFilter === 'all' || activeFilter === 'items')
+  const showGroupsSection = !isPlayerMode && (activeFilter === 'all' || activeFilter === 'groups')
 
   const canConfirmCreate = Boolean(
     pendingCreate && pendingCreate.name.trim() && recordKey(pendingCreate.name.trim()) && pendingCreate.tempForm
@@ -1425,184 +1647,241 @@ function PlacesOnMap({
 
   return (
     <CanvasStoreContext.Provider value={canvasStore}>
-    <div className="flex min-h-0 flex-1 overflow-hidden tone-panel-40">
-      {!treeOpen && (
-        <button
-          type="button"
-          onClick={() => setTreeOpen(true)}
-          title="Expand Atlas left panel"
-          className="flex w-7 shrink-0 flex-col items-center border-r border-line/60 tone-sidebar-95 pt-2.5 text-dim transition-colors hover:bg-accent/10 hover:text-accent cursor-pointer"
-        >
-          <PanelLeftOpen className="h-3.5 w-3.5" />
-        </button>
-      )}
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden tone-panel-40">
+      {/* SINGLE DOCKED TOP STUDIO TOOLBAR (ZERO FLOATING BARS OVER THE MAP) */}
+      <AtlasTopToolbar
+        worldId={world}
+        isPlayerMode={isPlayerMode}
+        outlinerOpen={treeOpen}
+        onToggleOutliner={() => setTreeOpen(!treeOpen)}
+        activeTool={activeTool}
+        onSelectTool={handleSelectCanvasTool}
+        stampBrush={stampBrush}
+        onStampBrushChange={setStampBrush}
+        linkingSourceLabel={org.linking ? nameOf(org.linking) : null}
+        onCancelLink={() => org.setLinking(null)}
+        showVoronoi={showVoronoi}
+        onToggleVoronoi={() => setShowVoronoi((v) => !v)}
+        onAutoSeedVoronoi={handleAutoSeedVoronoi}
+        onOpenGating={() => setGatingOpen(true)}
+        onOpenBlueprint={() => openEntry('map', source.map)}
+        relevantFlags={relevantFlags}
+        flags={flags}
+        onToggleFlag={(flagKey) =>
+          void engine('worlds.setFlag', { id: world, key: flagKey, value: !flags[flagKey] }).catch(
+            failed('Could not toggle flag')
+          )
+        }
+        drawingKind={drawing && !pendingCreate && activeShapeKey ? drawing.kind : null}
+        drawingLabel={selectedLabel}
+        onChangeDrawingKind={(kind) => setDrawing((prev) => (prev ? { kind, from: prev.from } : null))}
+        onCancelDrawing={() => setDrawing(null)}
+        placingSpawnLabel={placingSpawn && !pendingCreate && selected ? placeName(places, selected) : null}
+        onCancelPlacingSpawn={() => setPlacingSpawn(false)}
+        pendingCreateActive={Boolean(pendingCreate)}
+      />
 
       <Split className="min-h-0 min-w-0 flex-1">
-        {/* SINGLE COLLAPSIBLE & RESIZABLE SPATIAL HIERARCHY RAIL */}
+        {/* UNIFIED COLLAPSIBLE STUDIO OUTLINER (1-ROW HEADER · COLLAPSIBLE SECTIONS · ZERO DEAD VOID) */}
         <ListPane
           id="world-atlas-tree"
           open={treeOpen}
           width={treeWidth}
-          min={220}
-          max={440}
-          reset={268}
+          min={210}
+          max={400}
+          reset={240}
           onWidth={setTreeWidth}
           onClose={() => setTreeOpen(false)}
         >
-          <div className="flex h-full min-h-0 flex-col tone-sidebar-60 font-ui select-none">
-            <div className="flex flex-col gap-2 border-b border-line/40 tone-panel-50 p-2">
-              <div className="flex items-center gap-1">
-                <div className={cn('grid flex-1 border border-line/50 tone-well-40', isPlayerMode ? 'grid-cols-2' : 'grid-cols-6')}>
-                  {railTabs.map((t) => {
-                    const Icon = t.icon
-                    const active = railTab === t.id
-                    return (
-                      <button
-                        key={t.id}
-                        type="button"
-                        title={`${t.label} (${t.count})`}
-                        onClick={() => setRailTab(t.id)}
-                        className={cn(
-                          'flex flex-col items-center justify-center gap-0.5 py-1.5 transition-colors cursor-pointer',
-                          active ? 'bg-accent/15 text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-dim hover:bg-ink/[0.04] hover:text-ink'
-                        )}
-                      >
-                        <Icon className={cn('h-3.5 w-3.5', active ? 'text-accent' : 'text-faint')} />
-                        <span className="font-data text-[9.5px] leading-none">{t.count}</span>
-                      </button>
-                    )
-                  })}
-                </div>
-                <button
-                  type="button"
-                  onClick={() => setTreeOpen(false)}
-                  title="Collapse left panel"
-                  className="flex h-8 w-7 shrink-0 items-center justify-center border border-line/50 tone-well-40 text-dim transition-colors hover:border-accent hover:text-accent cursor-pointer"
-                >
-                  <PanelLeftClose className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              <div className="flex items-center justify-between gap-1 px-1 text-[11px]">
-                <span className="truncate font-bold caps text-dim">{activeRail.heading}</span>
-                {!isPlayerMode && (
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <button
-                      type="button"
-                      title="Open this map in the Map Editor"
-                      onClick={() => openEntry('map', source.map)}
-                      className="p-0.5 text-dim hover:text-accent cursor-pointer"
-                    >
-                      <ExternalLink className="h-3 w-3" />
-                    </button>
-                    <button
-                      type="button"
-                      title="Configure map layer visibility &amp; flag gating rules"
-                      onClick={() => setGatingOpen(true)}
-                      className="flex items-center gap-1 font-ui text-[10.5px] text-secondary-ink hover:text-ink cursor-pointer"
-                    >
-                      <Layers className="h-3 w-3" />
-                      <span>Gating</span>
-                    </button>
-                  </div>
+          <div className="flex h-full min-h-0 flex-col border-r border-line/50 tone-sidebar-70 font-ui select-none">
+            {/* SINGLE COMPACT SEARCH + QUICK-ADD HEADER ROW */}
+            <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line/45 tone-panel-50 px-1.5">
+              <div className="relative flex min-w-0 flex-1 items-center">
+                <Search className="pointer-events-none absolute left-2 h-3 w-3 text-faint" />
+                <input
+                  value={filterQuery}
+                  onChange={(e) => setFilterQuery(e.target.value)}
+                  placeholder="Filter atlas…"
+                  className="h-6 w-full border border-line/45 tone-well-50 pl-6 pr-5 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                />
+                {filterQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setFilterQuery('')}
+                    title="Clear filter"
+                    className="absolute right-1 text-faint hover:text-ink cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
                 )}
               </div>
 
-              {railTab === 'atlas' && (
-                <>
-                  <TokenFilterInput
-                    compact
-                    value={filterRaw}
-                    onChange={setFilterRaw}
-                    types={filterTypes}
-                    onTypesChange={setFilterTypes}
-                    tags={filterTags}
-                    onTagsChange={setFilterTags}
-                    typeOptions={[
-                      { id: 'region', count: Object.keys(regions).length },
-                      { id: 'place', count: Object.keys(places).length }
-                    ]}
-                    placeholder="Filter regions &amp; places…"
-                  />
-                  {!isPlayerMode && (
-                    <div className="grid grid-cols-2 gap-1.5">
-                      <Button size="sm" variant="secondary" icon={<Layers />} onClick={() => startCreateRegion()} className="justify-center">
-                        + Region
-                      </Button>
-                      <Button size="sm" variant="primary" icon={<MapPin />} onClick={() => startCreatePlace()} className="justify-center">
-                        + Place
-                      </Button>
+              {!isPlayerMode && (
+                <Popover
+                  align="end"
+                  side="bottom"
+                  className="w-48 p-1"
+                  title="Add to Atlas"
+                  trigger={
+                    <span className="flex h-6 w-6 items-center justify-center border border-line/45 tone-well-50 text-dim hover:border-accent hover:text-accent cursor-pointer">
+                      <Plus className="h-3.5 w-3.5" />
+                    </span>
+                  }
+                >
+                  {(close) => (
+                    <div className="flex flex-col font-ui text-[11.5px] select-none">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          handleSelectCanvasTool('voronoi')
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-ink hover:bg-accent/12 cursor-pointer"
+                      >
+                        <Compass className="h-3.5 w-3.5 text-ok" />
+                        <span>Voronoi Region Pin</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          startCreateRegion()
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-ink hover:bg-accent/12 cursor-pointer"
+                      >
+                        <Layers className="h-3.5 w-3.5 text-secondary-ink" />
+                        <span>Draw Region</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          startCreatePlace()
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-ink hover:bg-accent/12 cursor-pointer"
+                      >
+                        <MapPin className="h-3.5 w-3.5 text-accent" />
+                        <span>Draw Place</span>
+                      </button>
+                      <div className="my-1 border-t border-line/35" />
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          setActiveTool('character')
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-dim hover:bg-accent/12 hover:text-ink cursor-pointer"
+                      >
+                        <UserPlus className="h-3.5 w-3.5" />
+                        <span>Place Actor</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          setActiveTool('prop')
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-dim hover:bg-accent/12 hover:text-ink cursor-pointer"
+                      >
+                        <Box className="h-3.5 w-3.5" />
+                        <span>Place Prop</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          setActiveTool('trigger')
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-dim hover:bg-accent/12 hover:text-ink cursor-pointer"
+                      >
+                        <Zap className="h-3.5 w-3.5" />
+                        <span>Place Trigger</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          close()
+                          setActiveTool('spawner')
+                        }}
+                        className="flex items-center gap-2 px-2 py-1.5 text-left text-dim hover:bg-accent/12 hover:text-ink cursor-pointer"
+                      >
+                        <Skull className="h-3.5 w-3.5" />
+                        <span>Place Spawner</span>
+                      </button>
                     </div>
                   )}
-                </>
+                </Popover>
               )}
 
-              {!isPlayerMode && railTab === 'characters' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Plus />}
-                  onClick={() => setActiveTool('character')}
-                  className="justify-center"
-                >
-                  Click Map to Place Actor
-                </Button>
-              )}
-              {!isPlayerMode && railTab === 'spawners' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Plus />}
-                  onClick={() => setActiveTool('spawner')}
-                  className="justify-center"
-                >
-                  Click Map to Place Spawner
-                </Button>
-              )}
-              {!isPlayerMode && railTab === 'triggers' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Plus />}
-                  onClick={() => setActiveTool('trigger')}
-                  className="justify-center"
-                >
-                  Click Map to Place Trigger
-                </Button>
-              )}
-              {!isPlayerMode && railTab === 'objects' && (
-                <Button
-                  size="sm"
-                  variant="secondary"
-                  icon={<Plus />}
-                  onClick={() => setActiveTool('prop')}
-                  className="justify-center"
-                >
-                  Click Map to Place Prop
-                </Button>
-              )}
+              <button
+                type="button"
+                onClick={() => setTreeOpen(false)}
+                title="Collapse Outliner"
+                className="flex h-6 w-6 shrink-0 items-center justify-center text-dim hover:text-ink cursor-pointer"
+              >
+                <PanelLeftClose className="h-3.5 w-3.5" />
+              </button>
             </div>
 
-            {/* RAIL SCROLLABLE LIST */}
-            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1">
-              {railTab === 'layers' && (
-                <LayerTree
-                  world={world}
-                  use={draft}
-                  names={thingNames}
-                  flags={flags}
-                  active={org.active}
-                  onActive={org.setActive}
-                  onChange={(patch) => change((u) => ({ ...u, ...patch }))}
-                  selection={org.selection}
-                  onSelection={org.setSelection}
-                />
-              )}
-              {railTab === 'atlas' && (
-                <>
-                  {Object.keys(regions).length === 0 && Object.keys(places).length === 0 ? (
-                    <div className="p-3 text-[11.5px] text-faint">
-                      Click + Region to divide this map into areas, then + Place to draw places and their character spawn points inside them.
+            {/* SLIM READABLE FILTER STRIP */}
+            <div className="flex shrink-0 items-center border-b border-line/40 tone-well-40 px-1">
+              {outlinerTabs.map((t) => {
+                const active = activeFilter === t.id
+                return (
+                  <button
+                    key={t.id}
+                    type="button"
+                    onClick={() => setOutlinerFilter(t.id)}
+                    className={cn(
+                      'flex-1 py-1 text-center text-[10.5px] font-semibold transition-colors cursor-pointer',
+                      active
+                        ? 'text-accent shadow-[inset_0_-2px_0_var(--color-accent)]'
+                        : 'text-dim hover:text-ink'
+                    )}
+                  >
+                    {t.label}
+                  </button>
+                )
+              })}
+            </div>
+
+            {/* UNIFIED SCROLLABLE SCENE HIERARCHY */}
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+              {showZonesSection && (
+                <OutlinerSection
+                  title="Regions & Places"
+                  count={zoneCount}
+                  icon={<MapPin className="text-accent-soft" />}
+                  open={!sectionClosed.zones || Boolean(qLower) || activeFilter === 'zones'}
+                  onToggle={() => toggleSection('zones')}
+                  actions={
+                    !isPlayerMode && (
+                      <>
+                        <button
+                          type="button"
+                          title="New Region"
+                          onClick={() => startCreateRegion()}
+                          className="flex h-5 items-center gap-0.5 px-1 text-[10px] font-semibold text-dim hover:text-secondary-ink cursor-pointer"
+                        >
+                          <Plus className="h-2.5 w-2.5" />
+                          <span>Reg</span>
+                        </button>
+                        <button
+                          type="button"
+                          title="New Place"
+                          onClick={() => startCreatePlace()}
+                          className="flex h-5 items-center gap-0.5 px-1 text-[10px] font-semibold text-dim hover:text-accent cursor-pointer"
+                        >
+                          <Plus className="h-2.5 w-2.5" />
+                          <span>Place</span>
+                        </button>
+                      </>
+                    )
+                  }
+                >
+                  {zoneCount === 0 ? (
+                    <div className="px-3 py-2 text-[11px] text-faint">
+                      No regions or places yet. Use Voronoi, Region, or Place above.
                     </div>
                   ) : (
                     <>
@@ -1612,9 +1891,9 @@ function PlacesOnMap({
                         shapes={draft.shapes}
                         here={here}
                         activeTarget={activeTarget}
-                        filterText={parsedFilter.text}
-                        showRegions={showRegionsInTree}
-                        showPlaces={showPlacesInTree}
+                        filterText={qLower}
+                        showRegions={true}
+                        showPlaces={true}
                         depth={0}
                         onPickRegion={selectRegion}
                         onRegionMenu={regionMenu}
@@ -1623,16 +1902,18 @@ function PlacesOnMap({
                         onAddPlaceInRegion={(rKey) => startCreatePlace(rKey, null)}
                       />
 
-                      {showPlacesInTree && Object.keys(unassignedPlaces).length > 0 && (
-                        <div className="mt-1 border-t border-line/30 pt-1">
+                      {Object.keys(unassignedPlaces).length > 0 && (
+                        <div className="mt-0.5 border-t border-line/25 pt-0.5">
                           {Object.keys(regions).length > 0 && (
-                            <div className="px-2.5 py-1 font-label text-[9.5px] font-bold caps-8 text-faint">Unassigned Places</div>
+                            <div className="px-2.5 py-0.5 font-label text-[9px] font-bold caps-8 text-faint">
+                              Unassigned
+                            </div>
                           )}
                           <SpatialPlaceSubtree
                             nodes={placeTree(unassignedPlaces, draft.shapes)}
                             here={here}
                             activeTarget={activeTarget}
-                            filterText={parsedFilter.text}
+                            filterText={qLower}
                             depth={0}
                             onPickPlace={select}
                             onPlaceMenu={placeMenu}
@@ -1641,18 +1922,36 @@ function PlacesOnMap({
                       )}
                     </>
                   )}
-                </>
+                </OutlinerSection>
               )}
 
-              {railTab === 'characters' && (
-                <div className="flex flex-col divide-y divide-line/30">
-                  {people.tokens.length === 0 ? (
-                    <div className="p-4 text-center text-[11px] text-dim">No characters stationed on this map yet.</div>
+              {showCastSection && (!qLower || filteredTokens.length > 0 || activeFilter === 'cast') && (
+                <OutlinerSection
+                  title="Characters"
+                  count={filteredTokens.length}
+                  icon={<Users className="text-ok" />}
+                  open={!sectionClosed.cast || Boolean(qLower) || activeFilter === 'cast'}
+                  onToggle={() => toggleSection('cast')}
+                  actions={
+                    !isPlayerMode && (
+                      <button
+                        type="button"
+                        title="Click map to place Actor"
+                        onClick={() => setActiveTool('character')}
+                        className="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
+                      >
+                        <Plus className="h-3 w-3" />
+                      </button>
+                    )
+                  }
+                >
+                  {filteredTokens.length === 0 ? (
+                    <div className="px-3 py-1.5 text-[11px] text-faint">No characters on this map.</div>
                   ) : (
-                    people.tokens.map((t) => {
+                    filteredTokens.map((t) => {
                       const isSel = selectedCharacterSheet === t.visitor.sheet
                       const isPlayer = player === t.visitor.sheet
-                      const hp = t.visitor.dnd?.hp ? `${t.visitor.dnd.hp.cur}/${t.visitor.dnd.hp.max} HP` : null
+                      const hp = t.visitor.dnd?.hp ? `${t.visitor.dnd.hp.cur}/${t.visitor.dnd.hp.max}` : null
                       const loc = tokenLocationLabel(t.at)
                       return (
                         <button
@@ -1665,143 +1964,197 @@ function PlacesOnMap({
                             panTo(t.at)
                           }}
                           className={cn(
-                            'flex items-center gap-2 p-2 text-left transition-colors font-ui cursor-pointer',
-                            isSel ? 'border-l-2 border-l-accent bg-accent/15 text-ink' : 'text-dim hover:tone-card-40 hover:text-ink'
+                            'flex w-full items-center gap-2 border-l-2 px-2 py-1 text-left transition-colors cursor-pointer',
+                            isSel
+                              ? 'border-l-accent bg-accent/14 text-ink'
+                              : 'border-l-transparent text-dim hover:tone-card-40 hover:text-ink'
                           )}
                         >
-                          <SheetPortrait image={t.visitor.image} className={cn('h-7 w-7 shrink-0 border', isPlayer ? 'border-accent' : 'border-line/40')} />
-                          <div className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate text-[12px] font-semibold text-ink">{t.visitor.name}</span>
+                          <SheetPortrait
+                            image={t.visitor.image}
+                            className={cn('h-6 w-6 shrink-0 border', isPlayer ? 'border-accent' : 'border-line/40')}
+                          />
+                          <div className="flex min-w-0 flex-1 flex-col leading-tight">
+                            <span className="truncate text-[11.5px] font-semibold text-ink">{t.visitor.name}</span>
                             <span className="truncate text-[10px] text-faint">
                               <span
                                 className={cn(
                                   loc.tone === 'place'
                                     ? 'text-accent-soft'
                                     : loc.tone === 'region'
-                                      ? 'text-purple-300'
+                                      ? 'text-secondary-ink'
                                       : 'text-dim'
                                 )}
                               >
                                 {loc.text}
                               </span>
-                              {hp ? ` · ${hp}` : ''}
+                              {hp ? ` · ${hp} HP` : ''}
                             </span>
                           </div>
                         </button>
                       )
                     })
                   )}
-                </div>
+                </OutlinerSection>
               )}
 
-              {railTab === 'spawners' && (
-                <div className="flex flex-col divide-y divide-line/30">
-                  {(mapDraft.spawners ?? []).map((s) => (
+              {showItemsSection && (!qLower || filteredProps.length > 0 || activeFilter === 'items') && (
+                <OutlinerSection
+                  title="Props"
+                  count={filteredProps.length}
+                  icon={<Box className="text-secondary-ink" />}
+                  open={!sectionClosed.props || Boolean(qLower) || activeFilter === 'items'}
+                  onToggle={() => toggleSection('props')}
+                  actions={
                     <button
-                      key={s.id}
                       type="button"
-                      {...dragProps({ things: [mapThingKey(SPAWNER_THING, s.id)] })}
-                      onClick={() => {
-                        navigateTarget(null)
-                        setSelectedSpawnerId(s.id)
-                      }}
-                      className={cn(
-                        'flex flex-col gap-0.5 p-2 text-left transition-colors cursor-pointer',
-                        selectedSpawnerId === s.id ? 'border-l-2 border-l-alert bg-alert/10 text-ink' : 'text-dim hover:tone-card-40 hover:text-ink'
-                      )}
+                      title="Click map to place Prop"
+                      onClick={() => setActiveTool('prop')}
+                      className="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
                     >
-                      <span className="truncate text-[12px] font-semibold text-ink">{s.name}</span>
-                      <span className="truncate text-[10px] text-faint">{s.monsterId} · ({s.at.x}, {s.at.y})</span>
+                      <Plus className="h-3 w-3" />
                     </button>
-                  ))}
-                </div>
+                  }
+                >
+                  {filteredProps.length === 0 ? (
+                    <div className="px-3 py-1.5 text-[11px] text-faint">No props placed.</div>
+                  ) : (
+                    filteredProps.map((o) => (
+                      <button
+                        key={o.id}
+                        type="button"
+                        {...dragProps({ things: [mapThingKey(PROP_THING, o.id)] })}
+                        onClick={() => {
+                          navigateTarget(null)
+                          setSelectedObjectId(o.id)
+                          panTo(o.offset)
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 border-l-2 px-2.5 py-1 text-left transition-colors cursor-pointer',
+                          selectedObjectId === o.id
+                            ? 'border-l-secondary-ink bg-secondary/15 text-ink'
+                            : 'border-l-transparent text-dim hover:tone-card-40 hover:text-ink'
+                        )}
+                      >
+                        <span className="truncate text-[11.5px] font-medium text-ink">{o.name}</span>
+                        <span className="shrink-0 font-data text-[9.5px] text-faint">{o.collision}</span>
+                      </button>
+                    ))
+                  )}
+                </OutlinerSection>
               )}
 
-              {railTab === 'triggers' && (
-                <div className="flex flex-col divide-y divide-line/30">
-                  {(draft.triggers ?? []).map((t) => (
+              {showItemsSection && (!qLower || filteredTriggers.length > 0 || activeFilter === 'items') && (
+                <OutlinerSection
+                  title="Triggers"
+                  count={filteredTriggers.length}
+                  icon={<Zap className="text-accent" />}
+                  open={!sectionClosed.triggers || Boolean(qLower) || activeFilter === 'items'}
+                  onToggle={() => toggleSection('triggers')}
+                  actions={
                     <button
-                      key={t.id}
                       type="button"
-                      {...dragProps({ things: [mapThingKey(TRIGGER_THING, t.id)] })}
-                      onClick={() => {
-                        navigateTarget(null)
-                        setSelectedTriggerId(t.id)
-                      }}
-                      className={cn(
-                        'flex flex-col gap-0.5 p-2 text-left transition-colors cursor-pointer',
-                        selectedTriggerId === t.id ? 'border-l-2 border-l-accent bg-accent/15 text-ink' : 'text-dim hover:tone-card-40 hover:text-ink'
-                      )}
+                      title="Click map to place Trigger"
+                      onClick={() => setActiveTool('trigger')}
+                      className="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
                     >
-                      <span className="truncate text-[12px] font-semibold text-ink">{t.name}</span>
-                      <span className="truncate text-[10px] caps text-faint">{t.type} · {t.fires}</span>
+                      <Plus className="h-3 w-3" />
                     </button>
-                  ))}
-                </div>
+                  }
+                >
+                  {filteredTriggers.length === 0 ? (
+                    <div className="px-3 py-1.5 text-[11px] text-faint">No triggers placed.</div>
+                  ) : (
+                    filteredTriggers.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        {...dragProps({ things: [mapThingKey(TRIGGER_THING, t.id)] })}
+                        onClick={() => {
+                          navigateTarget(null)
+                          setSelectedTriggerId(t.id)
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 border-l-2 px-2.5 py-1 text-left transition-colors cursor-pointer',
+                          selectedTriggerId === t.id
+                            ? 'border-l-accent bg-accent/14 text-ink'
+                            : 'border-l-transparent text-dim hover:tone-card-40 hover:text-ink'
+                        )}
+                      >
+                        <span className="truncate text-[11.5px] font-medium text-ink">{t.name}</span>
+                        <span className="shrink-0 font-data text-[9.5px] caps text-faint">{t.type}</span>
+                      </button>
+                    ))
+                  )}
+                </OutlinerSection>
               )}
 
-              {railTab === 'objects' && (
-                <div className="flex flex-col divide-y divide-line/30">
-                  {mapObjects(mapDraft.layers).map((o) => (
+              {showItemsSection && (!qLower || filteredSpawners.length > 0 || activeFilter === 'items') && (
+                <OutlinerSection
+                  title="Spawners"
+                  count={filteredSpawners.length}
+                  icon={<Skull className="text-alert" />}
+                  open={!sectionClosed.spawners || Boolean(qLower) || activeFilter === 'items'}
+                  onToggle={() => toggleSection('spawners')}
+                  actions={
                     <button
-                      key={o.id}
                       type="button"
-                      {...dragProps({ things: [mapThingKey(PROP_THING, o.id)] })}
-                      onClick={() => {
-                        navigateTarget(null)
-                        setSelectedObjectId(o.id)
-                      }}
-                      className={cn(
-                        'flex flex-col gap-0.5 p-2 text-left transition-colors cursor-pointer',
-                        selectedObjectId === o.id ? 'border-l-2 border-l-secondary-ink bg-secondary/15 text-ink' : 'text-dim hover:tone-card-40 hover:text-ink'
-                      )}
+                      title="Click map to place Spawner"
+                      onClick={() => setActiveTool('spawner')}
+                      className="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
                     >
-                      <span className="truncate text-[12px] font-semibold text-ink">{o.name}</span>
-                      <span className="truncate text-[10px] text-faint">({o.offset.x}, {o.offset.y}) · {o.collision}</span>
+                      <Plus className="h-3 w-3" />
                     </button>
-                  ))}
-                </div>
+                  }
+                >
+                  {filteredSpawners.length === 0 ? (
+                    <div className="px-3 py-1.5 text-[11px] text-faint">No spawners placed.</div>
+                  ) : (
+                    filteredSpawners.map((s) => (
+                      <button
+                        key={s.id}
+                        type="button"
+                        {...dragProps({ things: [mapThingKey(SPAWNER_THING, s.id)] })}
+                        onClick={() => {
+                          navigateTarget(null)
+                          setSelectedSpawnerId(s.id)
+                          panTo(s.at)
+                        }}
+                        className={cn(
+                          'flex w-full items-center justify-between gap-2 border-l-2 px-2.5 py-1 text-left transition-colors cursor-pointer',
+                          selectedSpawnerId === s.id
+                            ? 'border-l-alert bg-alert/12 text-ink'
+                            : 'border-l-transparent text-dim hover:tone-card-40 hover:text-ink'
+                        )}
+                      >
+                        <span className="truncate text-[11.5px] font-medium text-ink">{s.name}</span>
+                        <span className="shrink-0 font-data text-[9.5px] text-faint">{s.monsterId}</span>
+                      </button>
+                    ))
+                  )}
+                </OutlinerSection>
               )}
-            </div>
 
-            {/* COLLAPSIBLE OVERLAY VISIBILITY & LOCK STACK (CanvasLayerList) */}
-            <div className="border-t border-line/40 tone-well-50">
-              <button
-                type="button"
-                onClick={() => setOverlaysExpanded(!overlaysExpanded)}
-                className="flex w-full items-center justify-between px-2.5 py-1.5 text-left font-label text-[9.5px] font-bold caps-8 text-dim hover:text-ink cursor-pointer"
-              >
-                <span className="flex items-center gap-1.5">
-                  <Layers className="h-3 w-3 text-accent-soft" />
-                  <span>Overlays &amp; Locks</span>
-                </span>
-                {overlaysExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
-              </button>
-              {overlaysExpanded ? (
-                <div className="max-h-48 overflow-y-auto border-t border-line/30">
-                  <CanvasLayerList reorderable={false} />
-                </div>
-              ) : (
-                <div className="flex flex-wrap gap-1 px-2 pb-2">
-                  {canvasLayers.map((l) => (
-                    <button
-                      key={l.id}
-                      type="button"
-                      title={`${l.label}: click to ${l.visible ? 'hide' : 'show'}${l.locked ? ' (Locked)' : ''}`}
-                      onClick={() => canvasStore.getState().toggleLayerVisible(l.id)}
-                      className={cn(
-                        'border px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 transition-colors cursor-pointer',
-                        l.locked
-                          ? 'border-warn/60 bg-warn/10 text-warn'
-                          : l.visible
-                            ? 'border-accent/60 bg-accent/12 text-accent'
-                            : 'border-line/30 text-faint hover:text-dim'
-                      )}
-                    >
-                      {l.label}
-                    </button>
-                  ))}
-                </div>
+              {showGroupsSection && (
+                <OutlinerSection
+                  title="Groups"
+                  count={(draft.layers ?? []).length}
+                  icon={<Layers3 className="text-dim" />}
+                  open={!sectionClosed.groups || activeFilter === 'groups'}
+                  onToggle={() => toggleSection('groups')}
+                >
+                  <LayerTree
+                    world={world}
+                    use={draft}
+                    names={thingNames}
+                    flags={flags}
+                    active={org.active}
+                    onActive={org.setActive}
+                    onChange={(patch) => change((u) => ({ ...u, ...patch }))}
+                    selection={org.selection}
+                    onSelection={org.setSelection}
+                  />
+                </OutlinerSection>
               )}
             </div>
           </div>
@@ -2103,77 +2456,59 @@ function PlacesOnMap({
                   linkLabel={(link) => emittedEvents(piecesOf(link.from)).join(', ')}
                   onLinkMenu={linkMenu}
                   isOff={draft.layers?.length ? (key) => !layerOn(draft, key, flags) : undefined}
+                  onZoom={setMapZoom}
+                  underlay={
+                    showVoronoi && layerVis.regions && Object.keys(liveRegionSeeds).length > 0 ? (
+                      <VoronoiRegionOverlay
+                        map={mapDraft}
+                        area={area}
+                        seeds={liveRegionSeeds}
+                        regions={regions}
+                        selectedRegion={selectedRegion}
+                        editable={!isPlayerMode && !layerLocked.regions}
+                        zoom={mapZoom}
+                        onSelectRegion={(rKey) => selectRegion(rKey)}
+                        onMoveSeed={(rKey, pt) =>
+                          change((u) => ({
+                            ...u,
+                            regionSeeds: { ...effectiveRegionSeeds(u, regions, places), [rKey]: pt }
+                          }))
+                        }
+                      />
+                    ) : undefined
+                  }
                   overlay={overlay}
                   className="h-full"
                 />
 
+                {/* SIMS-STYLE EXPANDABLE BOTTOM VISUAL ATLAS BUILD CATALOG */}
                 {!isPlayerMode && !pendingCreate && (
-                  <AtlasToolDock
+                  <AtlasBuildPalette
                     worldId={world}
+                    map={mapDraft}
+                    use={draft}
+                    regions={regions}
+                    places={places}
+                    regionSeeds={liveRegionSeeds}
+                    selectedRegion={selectedRegion}
+                    selectedPlace={selected}
                     activeTool={activeTool}
-                    linkingSourceLabel={org.linking ? nameOf(org.linking) : null}
-                    onSelectTool={handleSelectCanvasTool}
-                    onCancelLink={() => org.setLinking(null)}
                     stampBrush={stampBrush}
-                    onStampBrushChange={setStampBrush}
+                    quickProp={quickAtlasProp}
+                    quickMonster={quickAtlasMonster}
+                    showVoronoi={showVoronoi}
+                    onSelectTool={handleSelectCanvasTool}
+                    onPickStamp={(brush) => setStampBrush(brush)}
+                    onPickProp={(prop) => setQuickAtlasProp(prop)}
+                    onPickMonster={(monster) => setQuickAtlasMonster(monster)}
+                    onSelectRegion={(rKey) => selectRegion(rKey)}
+                    onSelectPlace={(pKey) => select(pKey)}
+                    onPanTo={(pt) => panTo(pt)}
+                    onStartCreateRegion={() => startCreateRegion()}
+                    onStartCreatePlace={() => startCreatePlace()}
+                    onToggleVoronoi={() => setShowVoronoi((v) => !v)}
+                    onAutoSeedVoronoi={handleAutoSeedVoronoi}
                   />
-                )}
-
-                {canvasClickToolActive && activeTool !== 'stamp' && (
-                  <div className="absolute left-1/2 top-12 z-20 flex -translate-x-1/2 items-center gap-2 border border-accent/70 tone-panel-95 px-3 py-1 font-ui text-[11px] text-accent shadow-panel">
-                    <span>
-                      {activeTool === 'character'
-                        ? 'Click map to place a character · Right-click or Esc to cancel'
-                        : activeTool === 'spawner'
-                          ? 'Click map to place a Spawner · Right-click or Esc to cancel'
-                          : activeTool === 'trigger'
-                            ? 'Click map to place a Trigger · Right-click or Esc to cancel'
-                            : 'Click map to place a Prop · Right-click or Esc to cancel'}
-                    </span>
-                    <Button size="sm" variant="ghost" onClick={() => setActiveTool('select')}>
-                      Done
-                    </Button>
-                  </div>
-                )}
-
-                {!isPlayerMode && relevantFlags.length > 0 && (
-                  <div className="absolute right-3 top-2.5 z-10 flex items-center gap-2 border border-line/60 tone-panel-90 px-2.5 py-1 font-ui text-[11px] shadow-panel">
-                    <span className="text-[10px] caps-5 text-dim">Flags Preview:</span>
-                    <div className="flex items-center gap-1.5">
-                      {relevantFlags.map((flagKey) => {
-                        const active = Boolean(flags[flagKey])
-                        return (
-                          <button
-                            key={flagKey}
-                            type="button"
-                            onClick={() => void engine('worlds.setFlag', { id: world, key: flagKey, value: !active }).catch(failed('Could not toggle flag'))}
-                            className={cn(
-                              'flex items-center gap-1 border px-1.5 py-0.5 text-[10px] font-bold caps transition-all cursor-pointer',
-                              active ? 'border-ok/40 bg-ok/10 text-ok' : 'border-line/40 tone-well-40 text-faint hover:text-ink'
-                            )}
-                          >
-                            {flagKey}: {active ? 'TRUE' : 'FALSE'}
-                          </button>
-                        )
-                      })}
-                    </div>
-                  </div>
-                )}
-                {drawing && !pendingCreate && activeShapeKey && (
-                  <div className="absolute left-1/2 top-2.5 z-20 flex -translate-x-1/2 items-center gap-2 border border-secondary-ink/50 tone-panel-95 px-2.5 py-1.5 font-ui text-[11px] text-secondary-ink">
-                    <span>Redrawing zone for {selectedLabel}</span>
-                    <Segmented value={drawing.kind} options={FORMS} onChange={(kind) => setDrawing({ kind, from: drawing.from })} />
-                    <Button size="sm" variant="ghost" onClick={() => setDrawing(null)}>
-                      Cancel
-                    </Button>
-                  </div>
-                )}
-
-                {placingSpawn && !pendingCreate && selected && (
-                  <div className="absolute left-1/2 top-2.5 z-20 flex -translate-x-1/2 items-center gap-2 border border-ok/60 tone-panel-95 px-3 py-1.5 font-ui text-[11px] text-ok">
-                    <Crosshair className="h-3.5 w-3.5" />
-                    <span>Click on the map to set where characters spawn at {placeName(places, selected)} · Esc to cancel</span>
-                  </div>
                 )}
               </div>
             ) : (

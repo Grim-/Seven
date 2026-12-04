@@ -1,6 +1,6 @@
 import type { PanelAccess } from '../panel/store'
 import type { JsonObjectSchema } from './schema'
-import type { AvatarState, ConfirmProps, FormProps, GatherProps, HydratedRef, QuestionProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
+import type { AvatarState, ConfirmProps, FormProps, GatherProps, HydratedRef, QuestionProps, StoryboardRequestProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
 import type { PermissionContext } from '../permissions/gate'
 import type { PickDecisionProps } from '@shared/pickDecision'
 import type { RolledDecisionProps } from '@shared/rolledDecision'
@@ -17,6 +17,7 @@ export interface UiAccess {
   ask(kind: 'decide', props: PickDecisionProps): Promise<unknown>
   ask(kind: 'rolled', props: RolledDecisionProps): Promise<unknown>
   ask(kind: 'opposed', props: OpposedProps): Promise<unknown>
+  ask(kind: 'storyboard', props: StoryboardRequestProps): Promise<unknown>
   notify(title: string, message: string): void
 }
 

@@ -1,11 +1,12 @@
 import { useMemo, useRef, useState } from 'react'
-import { Lock, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
+import { Film, Lock, MessageSquare, Pencil, Plus, Trash2 } from 'lucide-react'
 import { isGameplayScene } from '@shared/almanac'
 import { Button, Panel, SearchBox, DecodeText, VirtualList, askText, confirmDelete } from '../../components/ui'
 import { SearchResults } from '../../components/chat/SearchResults'
 import { AgentAvatar } from '../../components/agents/look'
 import { useSessions } from '../../store/sessions'
 import { useAgents } from '../../store/agents'
+import { useChatStoryboards } from '../../store/chatStoryboards'
 import { useVault } from '../../store/vault'
 import { useLocked } from '../../components/vault/Vault'
 import { cn } from '../../lib/cn'
@@ -37,9 +38,20 @@ export function ChatList({ selected, onOpen, onNew, onDeleted }: { selected: str
       title="Chats"
       meta={`#${list.length}`}
       actions={
-        <Button size="sm" variant="badge" icon={<Plus />} onClick={() => onNew()}>
-          New
-        </Button>
+        <div className="flex items-center gap-1">
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={<Film className="h-3.5 w-3.5 text-accent" />}
+            title="Play or edit standalone Chat Storyboards"
+            onClick={() => useChatStoryboards.getState().setPickerOpen(true)}
+          >
+            Storyboards
+          </Button>
+          <Button size="sm" variant="badge" icon={<Plus />} onClick={() => onNew()}>
+            New
+          </Button>
+        </div>
       }
       bodyClassName="flex flex-col gap-1 overflow-hidden p-2"
     >

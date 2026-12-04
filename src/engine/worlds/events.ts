@@ -17,6 +17,7 @@ import {
 } from '@shared/game/worldEvents'
 import { worldLink } from '@shared/world'
 import { triggerActionEffects } from '@shared/game/triggerActions'
+import { evaluateHeadlessGraph } from '@shared/game/headlessGraph'
 import type { ComponentDef } from '@shared/game/core'
 import { readJson, writeJson } from '../util/fs'
 import { noteFailure } from '../util/report'
@@ -25,6 +26,7 @@ import { almanacs } from '../almanac/store'
 import { applyWorldMutations } from './mutations'
 import { factions } from '../factions/store'
 import { triggerActionsStore } from '../triggerActions/store'
+import { storyboards } from './storyboards'
 import { runEffects } from '../effects/run'
 import { saves } from './saves'
 import { worlds } from './store'
@@ -186,9 +188,30 @@ export class WorldEventStore extends EventEmitter {
     if (!chosen) throw new ToolError(`World event "${ev.title}" has no outcomes defined.`)
 
     const allEffects: ComponentDef[] = [...chosen.effects]
+    const graphMutations = [...(chosen.mutations ?? [])]
+    const playFactions = factions.list(targetWorld, 'play')
+    const headlessCtx = {
+      flags: save.flags ?? {},
+      factions: playFactions,
+      weather: save.atmosphere?.weather,
+      nowSeconds: save.clock.time,
+      resolveSubGraph: (subId: string) => storyboards.get(targetWorld, subId) ?? storyboards.get('', subId)
+    }
     for (const actionId of chosen.triggerActionIds) {
       const stored = triggerActionsStore.find(actionId)
-      if (stored) allEffects.push(...triggerActionEffects(stored))
+      if (!stored) continue
+      if (stored.graph && stored.graph.nodes.length > 0) {
+        const res = evaluateHeadlessGraph(stored.graph, headlessCtx)
+        allEffects.push(...res.effects)
+        graphMutations.push(...res.mutations)
+      } else {
+        allEffects.push(...triggerActionEffects(stored))
+      }
+    }
+    if (chosen.graph && chosen.graph.nodes.length > 0) {
+      const res = evaluateHeadlessGraph(chosen.graph, headlessCtx)
+      allEffects.push(...res.effects)
+      graphMutations.push(...res.mutations)
     }
 
     if (allEffects.length) runEffects({ user: null, target: null, defs: allEffects, world: targetWorld })
@@ -216,9 +239,9 @@ export class WorldEventStore extends EventEmitter {
       }
     }))
 
-    if (chosen.mutations?.length) {
+    if (graphMutations.length) {
       try {
-        applyWorldMutations(targetWorld, chosen.mutations)
+        applyWorldMutations(targetWorld, graphMutations)
       } catch (err) {
         noteFailure(err, 'worlds', `Could not apply outcome mutations for ${ev.title}`)
       }

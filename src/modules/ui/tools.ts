@@ -1,7 +1,9 @@
 import type { GatherAnswer, GatherItem, QuestionAnswer } from '@shared/types'
+import type { StoryboardRunResult } from '@shared/game/storyboards'
 import { ToolError, str, type ToolDef } from '../../engine/tools/types'
 import { presentationTool } from '../../engine/present/define'
 import { allSources, sourceFor } from '../../engine/sources/registry'
+import { storyboards } from '../../engine/worlds/storyboards'
 
 const choices = presentationTool({
   type: 'choices',
@@ -144,4 +146,80 @@ const suggest = presentationTool({
   result: (f) => `The ${(Array.isArray(f.replies) ? f.replies : []).length} replies will be shown to the user as buttons when your reply ends. Don't call suggest again in this reply.`
 })
 
-export const UI_TOOLS: ToolDef[] = [choices, notify, gather, suggest]
+const runStoryboard: ToolDef = {
+  name: 'run_storyboard',
+  group: 'ui',
+  needsWorkspace: false,
+  maxRepeats: 2,
+  activity: () => 'running storyboard with user',
+  description:
+    'Run an interactive @storyboard node graph (branching decision, skill check, illustrated scroll, visual novel scene, or card draw) for the user mid-chat. Waits until they finish, then returns their Chronicle, choices, dice rolls, directive, and final variables.',
+  params: {
+    type: 'object',
+    required: ['storyboard'],
+    properties: {
+      storyboard: { type: 'string', description: 'Storyboard ID, title, or @storyboard:<id> link' },
+      vars: {
+        type: ['object', 'null'],
+        description: 'Optional initial {{var}} key/value pairs passed into the storyboard (strings, numbers, or booleans)'
+      },
+      presentation: {
+        type: ['string', 'null'],
+        enum: ['inline', 'stage', null],
+        description: 'Optional presentation override: "inline" (compact card in chat) or "stage" (full illustrated overlay)'
+      }
+    }
+  },
+  async execute(params, ctx) {
+    const rawRef = str(params, 'storyboard').trim().replace(/^@storyboard:/i, '')
+    if (!rawRef) throw new ToolError('Give storyboard: an ID, title, or @storyboard:<id>.')
+    const all = storyboards.list('')
+    const q = rawRef.toLowerCase()
+    const found = all.find((b) => b.id === rawRef || b.id.toLowerCase() === q || b.title.toLowerCase() === q)
+    if (!found) {
+      const names = all.slice(0, 10).map((b) => `${b.title} (${b.id})`).join(', ')
+      throw new ToolError(`No storyboard "${rawRef}".${names ? ` Available: ${names}` : ''}`)
+    }
+    const rawVars = params.vars && typeof params.vars === 'object' && !Array.isArray(params.vars)
+      ? (params.vars as Record<string, unknown>)
+      : null
+    const initialVars: Record<string, string | number | boolean> = {}
+    if (rawVars) {
+      for (const [k, v] of Object.entries(rawVars)) {
+        if (typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean') initialVars[k] = v
+      }
+    }
+    const presRaw = typeof params.presentation === 'string' ? params.presentation : undefined
+    const presentation = presRaw === 'inline' || presRaw === 'stage' ? presRaw : (found.presentation ?? 'inline')
+
+    const result = (await ctx.ui.ask('storyboard', {
+      storyboardId: found.id,
+      title: found.title,
+      world: '',
+      presentation,
+      ...(Object.keys(initialVars).length ? { initialVars } : {})
+    })) as Partial<StoryboardRunResult> | null
+
+    if (!result || result.cancelled) {
+      return `The user cancelled the storyboard "${found.title}".`
+    }
+
+    const sections: string[] = [`[STORYBOARD COMPLETED — ${result.title || found.title}]`]
+    if (result.includeChronicle !== false && Array.isArray(result.chronicle) && result.chronicle.length > 0) {
+      sections.push(`Chronicle:\n${result.chronicle.map((line) => `- ${line}`).join('\n')}`)
+    }
+    if (result.vars && Object.keys(result.vars).length > 0) {
+      const pairs = Object.entries(result.vars)
+        .filter(([k]) => !k.startsWith('__'))
+        .map(([k, v]) => `${k}=${String(v)}`)
+      if (pairs.length) sections.push(`Variables: ${pairs.join(', ')}`)
+    }
+    if (result.directive?.trim()) {
+      sections.push(`Directive: ${result.directive.trim()}`)
+    }
+    sections.push('Continue the conversation immediately from these choices and outcomes.')
+    return sections.join('\n\n')
+  }
+}
+
+export const UI_TOOLS: ToolDef[] = [choices, notify, gather, suggest, runStoryboard]

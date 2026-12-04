@@ -10,6 +10,7 @@ import { newId } from '../util/fs'
 import { openProbePage, probePageTitle } from '../probe/probe'
 import { profileLink } from '../user/identity'
 import { SHEET_FIELDS } from '../library/sheets'
+import { storyboards } from '../worlds/storyboards'
 import { commandsFor, findCommand, firstSentence, parseArgs, registerCommand, registerCommandSource, toolUsage } from './registry'
 
 interface Deps {
@@ -200,6 +201,35 @@ export function setupCommands({ runner, sessions, agents }: Deps): void {
         .join(' ')
       await runner.send(meta.id, ctx.line, [], kickoff)
       return { text: null, openSession: meta.id }
+    }
+  })
+
+  registerCommand({
+    name: 'storyboard',
+    summary: 'Run an interactive Storyboard in this chat (or start a new chat from one).',
+    usage: '`/storyboard` opens the Storyboard picker. `/storyboard <name>` runs that storyboard right inside the current chat (or starts a new chat if none is open). `/storyboard new <name>` starts a fresh chat seeded by that storyboard.',
+    needsChat: false,
+    run: async (args, ctx) => {
+      const trimmed = args.trim()
+      const defaultMode: 'in_chat' | 'new_chat' = ctx.sessionId ? 'in_chat' : 'new_chat'
+      if (!trimmed) {
+        return { text: null, openSession: null, launchStoryboard: { id: null, mode: defaultMode } }
+      }
+      const forceNew = /^new(\s+|$)/i.test(trimmed)
+      const query = (forceNew ? trimmed.replace(/^new\s*/i, '') : trimmed).replace(/^@storyboard:/i, '').trim()
+      const mode: 'in_chat' | 'new_chat' = forceNew ? 'new_chat' : defaultMode
+      if (!query) {
+        return { text: null, openSession: null, launchStoryboard: { id: null, mode } }
+      }
+      const list = storyboards.list('')
+      const q = query.toLowerCase()
+      const exact = list.find((b) => b.id === query || b.id.toLowerCase() === q || b.title.toLowerCase() === q)
+      const partial = exact ?? list.find((b) => b.title.toLowerCase().includes(q) || b.id.toLowerCase().includes(q))
+      if (!partial) {
+        const names = list.slice(0, 8).map((b) => `"${b.title}"`).join(', ')
+        throw new Error(`No storyboard matching "${query}".${names ? ` Available: ${names}` : ' Create one in Data → Storyboards.'}`)
+      }
+      return { text: null, openSession: null, launchStoryboard: { id: partial.id, mode } }
     }
   })
 

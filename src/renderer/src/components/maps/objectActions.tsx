@@ -1,5 +1,5 @@
-import { BookOpen, Flame, Footprints, PackageOpen, Pencil, Radio, Sparkles, Trash2 } from 'lucide-react'
-import { CampSite, Communicator, Container, Lockable } from '@shared/game/components'
+import { BookOpen, Crown, Flame, Footprints, PackageOpen, Pencil, Radio, Sparkles, Trash2 } from 'lucide-react'
+import { CampSite, CommandTable, Communicator, Container, Lockable } from '@shared/game/components'
 import { createComponent } from '@shared/game/core'
 import { parseActions } from '@shared/actions'
 import { parseDecisions } from '@shared/decisions'
@@ -74,6 +74,19 @@ async function interactObjectInPlay(
       safe: campComp.safeForRest,
       map: mapId,
       at: object.offset
+    })
+    return
+  }
+
+  const commandComp = firstCompOf<CommandTable>(object, CommandTable.type)
+  if (commandComp) {
+    usePlayMode.getState().enterCommandTable({
+      title: commandComp.title || object.name,
+      subtitle: commandComp.subtitle || undefined,
+      factionId: commandComp.factionId || undefined,
+      requiredRank: commandComp.requiredRank,
+      backdropImage: commandComp.backdropImage || null,
+      returnTo: 'explore'
     })
     return
   }
@@ -175,6 +188,7 @@ export function objectItems(
   const hasComps = Array.isArray(object.comps) && object.comps.length > 0
   const hasContainer = Boolean(firstCompOf<Container>(object, Container.type) || firstCompOf<Lockable>(object, Lockable.type))
   const hasCampSite = Boolean(firstCompOf<CampSite>(object, CampSite.type))
+  const hasCommandTable = Boolean(firstCompOf<CommandTable>(object, CommandTable.type))
   const hasCommunicator = Boolean(firstCompOf<Communicator>(object, Communicator.type))
   const withApproach = (cb: () => void) => {
     if (onApproach) onApproach(object.offset, cb)
@@ -198,7 +212,15 @@ export function objectItems(
               onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
             }
           ]
-        : hasCommunicator && playCtx
+        : hasCommandTable && playCtx
+          ? [
+              {
+                label: `Command from ${object.name}`,
+                icon: <Crown className="h-4 w-4 text-accent" />,
+                onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
+              }
+            ]
+          : hasCommunicator && playCtx
           ? [
               {
                 label: `Use ${object.name}`,

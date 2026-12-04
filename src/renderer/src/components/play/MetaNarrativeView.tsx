@@ -16,6 +16,8 @@ import {
   Swords
 } from 'lucide-react'
 import { STANCE_BADGE, getFactionStance, type StoredFaction } from '@shared/game/factions'
+import { matchingFactionAuthority } from '@shared/game/components'
+import type { Catalog, EntityRecord } from '@shared/game/core'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
@@ -141,12 +143,20 @@ export function MetaNarrativeView({
   worldId,
   eventId,
   sessionId,
+  playerSheet = null,
+  playerName = null,
+  playerGame = null,
+  catalog = null,
   onInspectSheet,
   onClose
 }: {
   worldId: string
   eventId: string
   sessionId: string | null
+  playerSheet?: string | null
+  playerName?: string | null
+  playerGame?: EntityRecord | null
+  catalog?: Catalog | null
   onInspectSheet: (sheet: string) => void
   onClose: () => void
 }) {
@@ -181,10 +191,36 @@ export function MetaNarrativeView({
     )
   }
 
-  const seats = seatsOf(ev)
+  const rawSeats = seatsOf(ev)
+  const factionById = new Map(factions.map((f) => [f.id, f]))
+
+  // Player-as-Figurehead: if the player holds diplomatic `faction_authority` for a participating faction,
+  // they step directly onto that side of the opposing figurehead stage!
+  let activeFigurehead: { factionName: string; title: string } | null = null
+  const seats: TableSeat[] = []
+  for (const s of rawSeats) {
+    if (!activeFigurehead && s.faction && playerSheet) {
+      const auth = matchingFactionAuthority(playerGame, catalog, {
+        factionId: s.faction,
+        requiredPower: 'diplomacy'
+      })
+      if (auth) {
+        const factionName = factionById.get(s.faction)?.name ?? s.faction
+        activeFigurehead = { factionName, title: auth.title }
+        seats.push({
+          ...s,
+          sheet: playerSheet,
+          name: playerName || s.name,
+          role: `You · ${auth.title}`
+        })
+        continue
+      }
+    }
+    seats.push(s)
+  }
+
   const said = scene.messages.filter((m) => m.role === 'assistant').map(messageText)
   const speaker = lastSpeaker(said)?.toLowerCase() ?? null
-  const factionById = new Map(factions.map((f) => [f.id, f]))
   const involvedFactionIds = [...new Set(seats.map((s) => s.faction).filter((x): x is string => Boolean(x)))]
   const tensions: { id: string; a: string; b: string; stance: keyof typeof STANCE_BADGE }[] = []
   for (let i = 0; i < involvedFactionIds.length; i++) {
@@ -207,7 +243,10 @@ export function MetaNarrativeView({
     const trimmed = input.trim()
     if (!trimmed) return
     setPlaqueTab('chronicle')
-    scene.send(trimmed)
+    const outgoing = activeFigurehead
+      ? `[${activeFigurehead.title} ${playerName || 'Player'} speaking for ${activeFigurehead.factionName}]: ${trimmed}`
+      : trimmed
+    scene.send(outgoing)
     setInput('')
   }
 
@@ -547,7 +586,11 @@ export function MetaNarrativeView({
                 handleSendDirector()
               }
             }}
-            placeholder="Steer the confrontation, introduce a twist, or cue a character…"
+            placeholder={
+              activeFigurehead
+                ? `Speak as ${activeFigurehead.title} of ${activeFigurehead.factionName}…`
+                : 'Steer the confrontation, introduce a twist, or cue a character…'
+            }
             className="min-h-[34px] max-h-[88px] flex-1 resize-none bg-transparent py-1.5 font-body text-[13.5px] leading-snug text-ink placeholder:text-faint/75 focus:outline-none"
           />
           {scene.running ? (
@@ -571,7 +614,7 @@ export function MetaNarrativeView({
                   : 'text-faint opacity-45 cursor-not-allowed'
               )}
             >
-              <span>Direct</span>
+              <span>{activeFigurehead ? 'Speak' : 'Direct'}</span>
               <CornerDownLeft className="h-3 w-3" />
             </button>
           )}

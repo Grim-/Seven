@@ -1,6 +1,8 @@
-import { useEffect, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ImageIcon } from 'lucide-react'
 import type { Backdrop } from '@shared/types'
+import { ZONE_MOOD_PRESETS, type ZoneMoodPreset } from '@shared/game/components'
+import { BUILTIN_WEATHER_DEFS, resolveWeatherDef } from '@shared/game/weather'
 import { useAsset, useData, assetUrl } from '../../store/data'
 import { useBackdrops } from '../../store/backdrops'
 import { useApp } from '../../store/app'
@@ -11,6 +13,9 @@ import { showName } from '@shared/ids'
 import { SlideshowPlayer } from '../slideshow/SlideshowPlayer'
 import { useSlideshows } from '../slideshow/useSlideshow'
 import { PictureGrid } from '../pictures/PictureGrid'
+import { MoodGlow } from '../shell/MoodGlow'
+import { WeatherCanvasLayer } from '../play/hud/WeatherCanvasLayer'
+import { zoneMoodLight } from '../play/hud/RegionBanner'
 import { BACKDROP_DIM, BACKDROP_SCOPES, clearAllBackdrops, setBackdrop, type BackdropScope, type SurfaceBackdropTarget } from './backdropActions'
 import { setBoardSurfaceBackdrop, useBoardSurfaces } from '../chat/tabletopStore'
 import { cn } from '../../lib/cn'
@@ -29,13 +34,26 @@ function ImageLayer({ id }: { id: string }) {
   return <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
 }
 
-export function BackdropLayer({ backdrop, className }: { backdrop: Backdrop; className?: string }) {
+export function BackdropLayer({ backdrop, className, skipAtmosphere = false }: { backdrop: Backdrop; className?: string; skipAtmosphere?: boolean }) {
+  const weatherDef = skipAtmosphere ? null : resolveWeatherDef(backdrop.weather)
+  const moodPreset = (skipAtmosphere
+    ? 'none'
+    : ((backdrop.moodPreset && backdrop.moodPreset !== 'none'
+        ? backdrop.moodPreset
+        : weatherDef?.moodPreset) ?? 'none')) as ZoneMoodPreset
+  const moodStrength =
+    backdrop.moodStrength ??
+    (backdrop.moodPreset && backdrop.moodPreset !== 'none' ? 0.35 : (weatherDef?.moodStrength ?? 0.35))
+  const moodLight = useMemo(() => (skipAtmosphere ? null : zoneMoodLight(moodPreset, moodStrength)), [skipAtmosphere, moodPreset, moodStrength])
+
   return (
-    <div className={cn('pointer-events-none absolute inset-0 overflow-hidden', className)} style={{ animation: 'reveal-fade 0.8s ease-out both' }}>
+    <div className={cn('pointer-events-none absolute inset-0 isolate overflow-hidden', className)} style={{ animation: 'reveal-fade 0.8s ease-out both' }}>
       {backdrop.colors.length > 0 && <GradientLayer fill={linearFill(backdrop.colors)} />}
       {backdrop.image && <ImageLayer id={backdrop.image} />}
       {backdrop.slideshow && <SlideshowPlayer id={backdrop.slideshow} controls={false} className="absolute inset-0" />}
       {backdrop.dim > 0 && <div className="absolute inset-0 bg-scrim" style={{ opacity: backdrop.dim }} />}
+      {!skipAtmosphere && <MoodGlow light={moodLight} />}
+      {!skipAtmosphere && <WeatherCanvasLayer weatherId={backdrop.weather} />}
     </div>
   )
 }
@@ -46,13 +64,13 @@ export function AppBackdrop() {
   return <BackdropLayer backdrop={backdrop} className="z-0" />
 }
 
-export function ChatsBackdrop() {
+export function ChatsBackdrop({ skipAtmosphere = false }: { skipAtmosphere?: boolean }) {
   const backdrop = useApp((s) => s.settings?.chatBackdrop ?? null)
   if (!backdrop) return null
-  return <BackdropLayer key={JSON.stringify(backdrop)} backdrop={backdrop} />
+  return <BackdropLayer backdrop={backdrop} skipAtmosphere={skipAtmosphere} />
 }
 
-export function ChatBackdrop({ sessionId }: { sessionId: string | null }) {
+function useActiveChatBackdrop(sessionId: string | null): Backdrop | null {
   const state = useBackdrops((s) => (sessionId ? s.chats[sessionId] : undefined))
   const [, tick] = useState(0)
   useEffect(() => {
@@ -64,9 +82,90 @@ export function ChatBackdrop({ sessionId }: { sessionId: string | null }) {
     const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, until - Date.now()) + 50)
     return () => clearTimeout(timer)
   }, [until])
-  const active = state?.timed && state.timed.until > Date.now() ? state.timed.backdrop : (state?.chat ?? null)
+  return state?.timed && state.timed.until > Date.now() ? state.timed.backdrop : (state?.chat ?? null)
+}
+
+export function ChatBackdrop({ sessionId, skipAtmosphere = false }: { sessionId: string | null; skipAtmosphere?: boolean }) {
+  const active = useActiveChatBackdrop(sessionId)
   if (!active) return null
-  return <BackdropLayer key={JSON.stringify(active)} backdrop={active} />
+  return <BackdropLayer backdrop={active} skipAtmosphere={skipAtmosphere} />
+}
+
+export interface ResolvedChatAtmosphere {
+  weather: string | null
+  moodPreset: string | null
+  moodStrength: number
+  source: 'timed' | 'chat' | 'chats' | 'app' | null
+}
+
+/**
+ * Resolves the effective live atmosphere for a chat across all scopes in priority order:
+ * timed chat override → active chat → all chats default → whole app backdrop.
+ */
+export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedChatAtmosphere {
+  const state = useBackdrops((s) => (sessionId ? s.chats[sessionId] : undefined))
+  const allChats = useApp((s) => s.settings?.chatBackdrop ?? null)
+  const appBackdrop = useApp((s) => s.settings?.backdrop ?? null)
+  const [, tick] = useState(0)
+  useEffect(() => {
+    if (sessionId) void useBackdrops.getState().load(sessionId).catch(noteFailure('backdrop', 'Could not load the backdrop'))
+  }, [sessionId])
+  const until = state?.timed?.until ?? 0
+  useEffect(() => {
+    if (!until) return
+    const timer = setTimeout(() => tick((n) => n + 1), Math.max(0, until - Date.now()) + 50)
+    return () => clearTimeout(timer)
+  }, [until])
+
+  const timed = state?.timed && state.timed.until > Date.now() ? state.timed.backdrop : null
+  const chat = state?.chat ?? null
+
+  const pick = (b: Backdrop | null): boolean => Boolean(b && (b.weather || b.moodPreset))
+  const chosen: { b: Backdrop | null; source: ResolvedChatAtmosphere['source'] } = pick(timed)
+    ? { b: timed, source: 'timed' }
+    : pick(chat)
+      ? { b: chat, source: 'chat' }
+      : pick(allChats)
+        ? { b: allChats, source: 'chats' }
+        : pick(appBackdrop)
+          ? { b: appBackdrop, source: 'app' }
+          : { b: null, source: null }
+
+  const weather = chosen.b?.weather && chosen.b.weather !== 'clear' ? chosen.b.weather : null
+  const moodPreset = chosen.b?.moodPreset && chosen.b.moodPreset !== 'none' ? chosen.b.moodPreset : null
+  const weatherDef = resolveWeatherDef(weather)
+  const moodStrength = chosen.b?.moodStrength ?? (moodPreset ? 0.35 : (weatherDef?.moodStrength ?? 0.35))
+  return { weather, moodPreset, moodStrength, source: chosen.source }
+}
+
+/**
+ * Unified live weather & mood lighting overlay for ALL Chat Views (Default, Tabletop, Cinema).
+ * Sits cleanly above all static backdrop/look/surface layers and behind interactive chat content.
+ */
+export function ChatAtmosphereOverlay({ sessionId, className }: { sessionId: string | null; className?: string }) {
+  const { weather, moodPreset, moodStrength } = useResolvedChatAtmosphere(sessionId)
+  const moodLight = useMemo(() => {
+    const weatherDef = resolveWeatherDef(weather)
+    const preset = ((moodPreset && moodPreset !== 'none' ? moodPreset : weatherDef?.moodPreset) ?? 'none') as ZoneMoodPreset
+    return zoneMoodLight(preset, moodStrength)
+  }, [weather, moodPreset, moodStrength])
+
+  if (!weather && !moodPreset) return null
+
+  return (
+    <>
+      {moodLight && (
+        <div className={cn('pointer-events-none absolute inset-0 overflow-hidden', className)}>
+          <MoodGlow light={moodLight} />
+        </div>
+      )}
+      {weather && (
+        <div className={cn('pointer-events-none absolute inset-0 z-30 overflow-hidden', className)}>
+          <WeatherCanvasLayer weatherId={weather} />
+        </div>
+      )}
+    </>
+  )
 }
 
 export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: string; surfaceId: string }) {
@@ -92,7 +191,7 @@ export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: strin
     const nextImage = imageMissing ? null : rawBackdrop.image
     const nextSlideshow = slideshowMissing ? null : rawBackdrop.slideshow
     const next: Backdrop | null =
-      rawBackdrop.colors.length || nextImage || nextSlideshow
+      rawBackdrop.colors.length || nextImage || nextSlideshow || rawBackdrop.weather || rawBackdrop.moodPreset
         ? { ...rawBackdrop, image: nextImage, slideshow: nextSlideshow }
         : null
     setBoardSurfaceBackdrop(dashboardId, surfaceId, next)
@@ -100,7 +199,11 @@ export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: strin
 
   if (!rawBackdrop) return null
   const active: Backdrop | null =
-    rawBackdrop.colors.length || (!imageMissing && rawBackdrop.image) || (!slideshowMissing && rawBackdrop.slideshow)
+    rawBackdrop.colors.length ||
+    (!imageMissing && rawBackdrop.image) ||
+    (!slideshowMissing && rawBackdrop.slideshow) ||
+    rawBackdrop.weather ||
+    rawBackdrop.moodPreset
       ? {
           ...rawBackdrop,
           image: imageMissing ? null : rawBackdrop.image,
@@ -108,7 +211,7 @@ export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: strin
         }
       : null
   if (!active) return null
-  return <BackdropLayer key={JSON.stringify(active)} backdrop={active} />
+  return <BackdropLayer backdrop={active} />
 }
 
 
@@ -168,6 +271,9 @@ export function BackdropPicker({
   const [colors, setColors] = useState<string[]>(() => initialValue?.colors ?? [])
   const [image, setImage] = useState<string | null>(() => initialValue?.image ?? null)
   const [slideshow, setSlideshow] = useState<string | null>(() => initialValue?.slideshow ?? null)
+  const [weather, setWeather] = useState<string>(() => initialValue?.weather ?? 'clear')
+  const [moodPreset, setMoodPreset] = useState<ZoneMoodPreset>(() => (initialValue?.moodPreset as ZoneMoodPreset | undefined) ?? 'none')
+  const [moodStrength, setMoodStrength] = useState<number>(() => initialValue?.moodStrength ?? 0.35)
   const slideshows = useSlideshows()
   const [dim, setDim] = useState<number>(() => initialValue?.dim ?? BACKDROP_DIM)
   const [minutes, setMinutes] = useState(10)
@@ -178,12 +284,27 @@ export function BackdropPicker({
     setColors(cur?.colors ?? [])
     setImage(cur?.image ?? null)
     setSlideshow(cur?.slideshow ?? null)
+    setWeather(cur?.weather ?? 'clear')
+    setMoodPreset((cur?.moodPreset as ZoneMoodPreset | undefined) ?? 'none')
+    setMoodStrength(cur?.moodStrength ?? 0.35)
     setDim(cur?.dim ?? BACKDROP_DIM)
   }
 
   const currentSaved = backdropForScope(scope)
   const hasAnyActive = availableScopes.some((s) => Boolean(backdropForScope(s)))
-  const backdrop: Backdrop | null = colors.length || image || slideshow ? { colors, image, slideshow, dim } : null
+  const cleanWeather = weather && weather !== 'clear' ? weather : null
+  const cleanMood = moodPreset && moodPreset !== 'none' ? moodPreset : null
+  const backdrop: Backdrop | null =
+    colors.length || image || slideshow || cleanWeather || cleanMood
+      ? {
+          colors,
+          image,
+          slideshow,
+          dim,
+          ...(cleanWeather ? { weather: cleanWeather } : {}),
+          ...(cleanMood ? { moodPreset: cleanMood, moodStrength } : {})
+        }
+      : null
   const toggleColor = (c: string) => setColors(colors.includes(c) ? colors.filter((x) => x !== c) : [...colors, c].slice(-4))
 
   const apply = async (value: Backdrop | null) => {
@@ -270,6 +391,37 @@ export function BackdropPicker({
             <Select value={slideshow ?? ''} options={[{ value: '', label: 'None' }, ...slideshows.map((s) => ({ value: s.id, label: showName(s.title) }))]} onChange={(v) => setSlideshow(v || null)} className="w-64" />
           ) : (
             <div className="text-[12px] text-faint">No slideshows yet. Make one in Data.</div>
+          )}
+        </div>
+        <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
+          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Atmosphere &amp; Weather</div>
+          <div className="grid grid-cols-2 gap-3">
+            <label className="flex flex-col gap-1 text-[11.5px] text-dim">
+              Weather Particles
+              <Select
+                value={weather}
+                options={BUILTIN_WEATHER_DEFS.map((w) => ({ value: w.id, label: w.label }))}
+                onChange={(v) => setWeather(v || 'clear')}
+              />
+            </label>
+            <label className="flex flex-col gap-1 text-[11.5px] text-dim">
+              Mood Glow
+              <Select
+                value={moodPreset}
+                options={ZONE_MOOD_PRESETS.map((m) => ({
+                  value: m,
+                  label: m === 'none' ? 'None (Weather Default)' : m[0].toUpperCase() + m.slice(1)
+                }))}
+                onChange={(v) => setMoodPreset((v || 'none') as ZoneMoodPreset)}
+              />
+            </label>
+          </div>
+          {cleanMood && (
+            <label className="flex items-center gap-3 text-[12px] text-dim">
+              Mood Glow
+              <Slider value={Math.round(moodStrength * 100)} onChange={(v) => setMoodStrength(v / 100)} min={5} max={100} />
+              <span className="w-8 font-ui text-ink">{Math.round(moodStrength * 100)}%</span>
+            </label>
           )}
         </div>
         <label className="flex items-center gap-3 text-[12.5px] text-dim">

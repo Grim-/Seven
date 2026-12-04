@@ -1,21 +1,21 @@
-import { Button } from '../ui'
+import { cn } from '../../lib/cn'
 
 export interface TerrainTileOption {
   gid: number
   label: string
-  color: string
+  swatchClass: string
 }
 
 export const STANDARD_TILES: TerrainTileOption[] = [
-  { gid: 1, label: 'Deep Ocean', color: '#1d4ed8' },
-  { gid: 2, label: 'Shallow Water', color: '#38bdf8' },
-  { gid: 3, label: 'Sand Coast', color: '#d97706' },
-  { gid: 4, label: 'Grassland', color: '#16a34a' },
-  { gid: 5, label: 'Dense Forest', color: '#14532d' },
-  { gid: 6, label: 'Mountain Rock', color: '#78350f' },
-  { gid: 7, label: 'Stone Cobble', color: '#64748b' },
-  { gid: 8, label: 'Dungeon Wall', color: '#334155' },
-  { gid: 9, label: 'Collision Blocker', color: '#ef4444' }
+  { gid: 1, label: 'Deep Ocean', swatchClass: 'bg-tint-blue/80' },
+  { gid: 2, label: 'Shallow Water', swatchClass: 'bg-tint-cyan/75' },
+  { gid: 3, label: 'Sand Coast', swatchClass: 'bg-tint-amber/75' },
+  { gid: 4, label: 'Grassland', swatchClass: 'bg-ok/75' },
+  { gid: 5, label: 'Dense Forest', swatchClass: 'bg-tint-green/80' },
+  { gid: 6, label: 'Mountain Rock', swatchClass: 'bg-warn/70' },
+  { gid: 7, label: 'Stone Cobble', swatchClass: 'bg-dim/65' },
+  { gid: 8, label: 'Dungeon Wall', swatchClass: 'bg-well' },
+  { gid: 9, label: 'Collision Blocker', swatchClass: 'bg-alert/75' }
 ]
 
 interface TilePaletteBarProps {
@@ -24,63 +24,70 @@ interface TilePaletteBarProps {
   brushSize: number
   onSetBrushSize: (size: number) => void
   activeLayerName?: string
+  erasing?: boolean
 }
 
+/**
+ * Compact inline terrain swatch + brush size strip rendered inside `OverlayToolbar`'s
+ * contextual options bar when Paint or Erase is active — zero duplicate stacked bars.
+ */
 export function TilePaletteBar({
   selectedGid,
   onSelectGid,
   brushSize,
   onSetBrushSize,
-  activeLayerName = 'Ground'
+  activeLayerName = 'Ground',
+  erasing = false
 }: TilePaletteBarProps) {
   return (
-    <div className="absolute bottom-5 left-1/2 z-30 flex -translate-x-1/2 items-center gap-3 border border-line tone-panel-95 px-3 py-2 shadow-[0_12px_32px_color-mix(in_srgb,var(--color-shade)_90%,transparent)] backdrop-blur-[calc(var(--panel-blur)*1.5)]">
-      {/* Target Layer Indicator */}
-      <div className="flex flex-col border-r border-line/40 pr-3">
-        <span className="font-label text-[9px] caps-5 text-dim">Painting On</span>
-        <span className="font-ui text-[11px] font-semibold text-secondary-ink truncate max-w-[120px]">
+    <div className="flex flex-wrap items-center gap-2 select-none">
+      <div className="flex items-center gap-1.5 border-r border-line/40 pr-2">
+        <span className="font-label text-[9px] caps-8 text-faint">{erasing ? 'Erasing' : 'Layer'}</span>
+        <span className="max-w-[110px] truncate font-ui text-[11px] font-semibold text-secondary-ink">
           {activeLayerName}
         </span>
       </div>
 
-      {/* Tile Swatches */}
-      <div className="flex items-center gap-1.5">
-        {STANDARD_TILES.map((t) => {
-          const isSelected = selectedGid === t.gid
-          return (
-            <button
-              key={t.gid}
-              type="button"
-              onClick={() => onSelectGid(t.gid)}
-              className={`group relative h-7 w-7 border transition-all ${
-                isSelected
-                  ? 'scale-110 border-secondary-ink shadow-[0_0_8px_color-mix(in_srgb,var(--color-cyan)_calc(100%*var(--glow)),transparent)]'
-                  : 'border-line hover:border-ink'
-              }`}
-              style={{ backgroundColor: t.color }}
-              title={`${t.label} (Tile GID ${t.gid})`}
-            >
-              <span className="pointer-events-none absolute -bottom-6 left-1/2 hidden -translate-x-1/2 whitespace-nowrap border border-line bg-well px-1.5 py-0.5 font-label text-[9px] caps text-dim group-hover:block z-40">
-                {t.label}
-              </span>
-            </button>
-          )
-        })}
-      </div>
+      {!erasing && (
+        <div className="flex items-center gap-1">
+          {STANDARD_TILES.map((t) => {
+            const isSelected = selectedGid === t.gid
+            return (
+              <button
+                key={t.gid}
+                type="button"
+                onClick={() => onSelectGid(t.gid)}
+                title={`${t.label} (GID ${t.gid})`}
+                className={cn(
+                  'h-6 w-6 border transition-transform cursor-pointer',
+                  t.swatchClass,
+                  isSelected
+                    ? 'scale-110 border-accent ring-1 ring-accent'
+                    : 'border-line/70 hover:scale-105 hover:border-ink'
+                )}
+              />
+            )
+          })}
+        </div>
+      )}
 
-      {/* Brush Sizes */}
-      <div className="flex items-center gap-1 border-l border-line/40 pl-3">
+      <div className="flex items-center gap-1 border-l border-line/40 pl-2">
+        <span className="font-label text-[9px] caps-8 text-faint">Brush</span>
         {[1, 2, 3].map((size) => (
-          <Button
+          <button
             key={size}
-            size="sm"
-            variant={brushSize === size ? 'primary' : 'secondary'}
+            type="button"
             onClick={() => onSetBrushSize(size)}
-            className="h-7 w-7 p-0 font-ui text-[11px]"
             title={`Brush size ${size}×${size} tiles`}
+            className={cn(
+              'flex h-6 w-6 items-center justify-center border font-data text-[10.5px] font-bold transition-colors cursor-pointer',
+              brushSize === size
+                ? 'border-accent bg-accent/20 text-accent'
+                : 'border-line/50 tone-well-40 text-dim hover:text-ink'
+            )}
           >
-            {size}x
-          </Button>
+            {size}×
+          </button>
         ))}
       </div>
     </div>

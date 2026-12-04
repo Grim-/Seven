@@ -7,6 +7,7 @@ import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
 import { gameDefs } from '../../modules/game/store'
 import { findSheet, getSheet, setGame } from '../library/sheets'
+import { maps } from '../maps/store'
 import { worlds } from './store'
 
 /**
@@ -40,11 +41,14 @@ export function resolveActorZoneStack(
   const use = uses.find((u) => u.map === mapId) ?? null
   if (!use && !explicitLoc?.placeKey) return null
 
+  const mapData = mapId ? (maps.get(mapId) ?? null) : null
+
   return resolveZoneStack({
     point,
     use,
     regions,
     places,
+    map: mapData,
     ...(explicitLoc?.placeKey !== undefined ? { placeKey: explicitLoc.placeKey } : {})
   })
 }

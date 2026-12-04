@@ -4,6 +4,7 @@ import type { CommandInfo } from '@shared/types'
 import { engine } from '../lib/ipc'
 import { errorText } from '../lib/format'
 import { draftOf, useSessions } from './sessions'
+import { useChatStoryboards } from './chatStoryboards'
 import type { Conversation } from '../lib/conversation'
 
 export interface CommandOutput {
@@ -43,6 +44,11 @@ export const useCommands = create<CommandsState>((set, get) => ({
       const result = await engine('commands.run', { sessionId, agentId, line })
       set({ output: result.text ? { sessionId, line, text: result.text, error: false, busy: false } : null })
       if (result.openSession) conv.go(result.openSession)
+      if (result.launchStoryboard) {
+        const sb = useChatStoryboards.getState()
+        if (result.launchStoryboard.id) sb.launch(result.launchStoryboard.id, result.launchStoryboard.mode)
+        else sb.setPickerOpen(true)
+      }
     } catch (err) {
       set({ output: { sessionId, line, text: errorText(err), error: true, busy: false } })
     }

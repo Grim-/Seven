@@ -792,6 +792,7 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
     checkConversions('world-events')
     checkConversions('factions')
     checkConversions('world-npcs')
+    checkConversions('decisions-storyboards')
   }, [])
   const [first, firstType, firstKey] = (initial ?? '').split('/')
   const [selected, setSelected] = useState<string | null>(first || null)

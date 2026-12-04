@@ -1,5 +1,6 @@
 import type { ComponentDef } from './core/registry'
 import type { ZoneMoodPreset } from './components/zone/ZoneAtmosphere'
+import type { FactionAuthorityPower, FactionAuthorityRank } from './components/FactionAuthority'
 
 export type WorldMutation =
   | { kind: 'set_flag'; flag: string; value: string | number | boolean }
@@ -11,6 +12,8 @@ export type WorldMutation =
   | { kind: 'update_place'; placeKey: string; now?: string; looks?: string; image?: string; comps?: ComponentDef[] }
   | { kind: 'update_region'; regionKey: string; summary?: string; comps?: ComponentDef[] }
   | { kind: 'shift_faction'; factionId: string; powerDelta?: number; targetFactionId?: string; stance?: 'allied' | 'friendly' | 'neutral' | 'unfriendly' | 'hostile' }
+  | { kind: 'grant_faction_authority'; factionId: string; title: string; rank: FactionAuthorityRank; powers?: FactionAuthorityPower[]; actorSheet?: string }
+  | { kind: 'revoke_faction_authority'; factionId: string; actorSheet?: string }
   | { kind: 'set_atmosphere'; weather: string; moodPreset?: ZoneMoodPreset; moodStrength?: number; ambientTrack?: string; note?: string }
   | { kind: 'grant_item'; itemId: string; quantity?: number; gold?: number }
   | { kind: 'award_xp'; amount: number; reason?: string }
@@ -26,6 +29,8 @@ export const WORLD_MUTATION_KINDS: readonly WorldMutation['kind'][] = [
   'update_place',
   'update_region',
   'shift_faction',
+  'grant_faction_authority',
+  'revoke_faction_authority',
   'set_atmosphere',
   'grant_item',
   'award_xp',
@@ -112,6 +117,31 @@ export function cleanWorldMutation(raw: unknown): WorldMutation | null {
       ...(stance ? { stance } : {})
     }
   }
+  if (kind === 'grant_faction_authority') {
+    const factionId = str(v.factionId)
+    if (!factionId) return null
+    const rk = str(v.rank)
+    const rank: FactionAuthorityRank =
+      rk === 'envoy' || rk === 'officer' || rk === 'steward' || rk === 'leader' ? rk : 'officer'
+    const powers = Array.isArray(v.powers)
+      ? v.powers.map(str).filter((p): p is FactionAuthorityPower =>
+          p === 'decrees' || p === 'garrisons' || p === 'training' || p === 'diplomacy' || p === 'projects'
+        )
+      : undefined
+    return {
+      kind,
+      factionId,
+      title: str(v.title) || 'Commander',
+      rank,
+      ...(powers?.length ? { powers } : {}),
+      ...(str(v.actorSheet) ? { actorSheet: str(v.actorSheet) } : {})
+    }
+  }
+  if (kind === 'revoke_faction_authority') {
+    const factionId = str(v.factionId)
+    if (!factionId) return null
+    return { kind, factionId, ...(str(v.actorSheet) ? { actorSheet: str(v.actorSheet) } : {}) }
+  }
   if (kind === 'set_atmosphere') {
     const weather = str(v.weather) || 'clear'
     return {
@@ -161,6 +191,8 @@ export function describeMutation(m: WorldMutation): string {
   if (m.kind === 'update_place') return `Update place ${m.placeKey}`
   if (m.kind === 'update_region') return `Update region ${m.regionKey}`
   if (m.kind === 'shift_faction') return `Faction ${m.factionId}${m.stance ? ` → ${m.stance}` : ''}${m.powerDelta ? ` (${m.powerDelta > 0 ? '+' : ''}${m.powerDelta})` : ''}`
+  if (m.kind === 'grant_faction_authority') return `Grant ${m.title} (${m.rank}) in ${m.factionId}`
+  if (m.kind === 'revoke_faction_authority') return `Revoke authority in ${m.factionId}`
   if (m.kind === 'set_atmosphere') return `Atmosphere: ${m.weather}${m.moodPreset ? ` (${m.moodPreset})` : ''}`
   if (m.kind === 'grant_item') return m.itemId ? `Grant ${m.quantity ?? 1}× ${m.itemId}` : `Grant ${m.gold ?? 0} GP`
   if (m.kind === 'award_xp') return `Award ${m.amount} XP`

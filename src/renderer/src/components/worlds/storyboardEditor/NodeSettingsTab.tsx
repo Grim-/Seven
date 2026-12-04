@@ -1,0 +1,261 @@
+import {
+  ArrowUpRight,
+  ChevronDown,
+  ChevronRight,
+  Copy,
+  Pin,
+  Plus,
+  Star,
+  Trash2,
+  Unlink
+} from 'lucide-react'
+import {
+  exposableFieldsForNode,
+  type Storyboard,
+  type StoryEdge,
+  type StoryNode,
+  type StoryNodeCatalogEntry
+} from '@shared/game/storyboards'
+import { openArtMenu } from '../../play/stageVisuals'
+import { Button } from '../../ui'
+import { StoryNodeInspectorFields } from '../StoryNodeInspectorFields'
+import { isVisualDisplayNode, StoryNodeVisualPreview } from '../StoryNodeVisualPreview'
+import { NODE_ICONS } from './icons'
+
+export function NodeSettingsTab({
+  worldId,
+  activeBoard,
+  selectedNode,
+  selectedMeta,
+  selectedNodeWires,
+  exposeOpen,
+  setExposeOpen,
+  allBoardOptions,
+  boardById,
+  persistBoard,
+  updateSelectedNode,
+  duplicateNode,
+  openSubGraph,
+  createAndLinkSubGraph,
+  setSelectedNodeId,
+  setSelectedNodeIds
+}: {
+  worldId: string
+  activeBoard: Storyboard
+  selectedNode: StoryNode | null
+  selectedMeta: StoryNodeCatalogEntry | null
+  selectedNodeWires: readonly StoryEdge[]
+  exposeOpen: boolean
+  setExposeOpen: (next: boolean | ((prev: boolean) => boolean)) => void
+  allBoardOptions: { value: string; label: string; group: string }[]
+  boardById: Map<string, Storyboard>
+  persistBoard: (next: Storyboard) => void
+  updateSelectedNode: (patch: Partial<StoryNode>, dataPatch?: Partial<StoryNode['data']>) => void
+  duplicateNode: (node: StoryNode) => void
+  openSubGraph: (targetBoardId: string) => void
+  createAndLinkSubGraph: (node: StoryNode) => Promise<void>
+  setSelectedNodeId: (id: string | null) => void
+  setSelectedNodeIds: (next: string[]) => void
+}) {
+  return (
+
+    !selectedNode || !selectedMeta ? (
+      <div className="flex flex-col gap-2 py-6 text-center text-[11px] text-dim">
+        <p className="font-semibold text-ink">No node selected</p>
+        <p className="text-[10.5px] text-faint">
+          Click a node to edit it, drag a box to multi-select, or right-click empty space to add a node.
+        </p>
+      </div>
+    ) : (
+      <div className="flex flex-col gap-2.5">
+        {/* Compact 1-Row Node Type + Quick Actions Bar */}
+        <div className="flex items-center justify-between gap-1 border-b border-line/40 pb-2">
+          <span className="flex min-w-0 items-center gap-1.5 font-label text-[10px] font-bold caps-8 text-accent">
+            <span className="shrink-0">{NODE_ICONS[selectedNode.kind]}</span>
+            <span className="truncate">{selectedMeta.label}</span>
+          </span>
+          <div className="flex shrink-0 items-center gap-0.5">
+            <button
+              type="button"
+              title={activeBoard.entryNodeId === selectedNode.id ? 'Entry Node' : 'Set as Entry Node'}
+              onClick={() => persistBoard({ ...activeBoard, entryNodeId: selectedNode.id })}
+              className={`flex h-6 items-center gap-1 border px-1.5 text-[10px] font-semibold cursor-pointer ${
+                activeBoard.entryNodeId === selectedNode.id
+                  ? 'border-ok/50 bg-ok/15 text-ok'
+                  : 'border-transparent text-dim hover:border-line/50 hover:text-ok'
+              }`}
+            >
+              <Star className={`h-3 w-3 ${activeBoard.entryNodeId === selectedNode.id ? 'fill-current' : ''}`} />
+              <span>Entry</span>
+            </button>
+            <button
+              type="button"
+              title="Duplicate node"
+              onClick={() => duplicateNode(selectedNode)}
+              className="flex h-6 w-6 items-center justify-center text-dim hover:text-ink cursor-pointer"
+            >
+              <Copy className="h-3.5 w-3.5" />
+            </button>
+            {selectedNodeWires.length > 0 && (
+              <button
+                type="button"
+                title={`Disconnect all wires (${selectedNodeWires.length})`}
+                onClick={() => {
+                  const wireIds = new Set(selectedNodeWires.map((w) => w.id))
+                  persistBoard({ ...activeBoard, edges: activeBoard.edges.filter((e) => !wireIds.has(e.id)) })
+                }}
+                className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent cursor-pointer"
+              >
+                <Unlink className="h-3.5 w-3.5" />
+              </button>
+            )}
+            <button
+              type="button"
+              title="Delete node"
+              onClick={() => {
+                const nextNodes = activeBoard.nodes.filter((n) => n.id !== selectedNode.id)
+                const nextEdges = activeBoard.edges.filter(
+                  (e) => e.fromNodeId !== selectedNode.id && e.toNodeId !== selectedNode.id
+                )
+                persistBoard({
+                  ...activeBoard,
+                  nodes: nextNodes,
+                  edges: nextEdges,
+                  entryNodeId: activeBoard.entryNodeId === selectedNode.id ? (nextNodes[0]?.id ?? '') : activeBoard.entryNodeId
+                })
+                setSelectedNodeId(null)
+                setSelectedNodeIds([])
+              }}
+              className="flex h-6 w-6 items-center justify-center text-dim hover:text-alert cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+
+        {/* Compact Labeled Node Title + Direct Sub-Graph Action */}
+        <div className="flex items-end gap-1.5">
+          <label className="flex min-w-0 flex-1 flex-col gap-0.5">
+            <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Label</span>
+            <input
+              value={selectedNode.title}
+              onChange={(e) => updateSelectedNode({ title: e.target.value })}
+              placeholder="Node title"
+              className="h-7 border border-line/55 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
+            />
+          </label>
+          {selectedNode.kind === 'sub_storyboard' && (
+            selectedNode.data.storyboardId && boardById.has(selectedNode.data.storyboardId) ? (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<ArrowUpRight className="h-3.5 w-3.5" />}
+                onClick={() => openSubGraph(selectedNode.data.storyboardId!)}
+              >
+                Open
+              </Button>
+            ) : (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Plus className="h-3.5 w-3.5" />}
+                onClick={() => void createAndLinkSubGraph(selectedNode)}
+              >
+                New
+              </Button>
+            )
+          )}
+        </div>
+
+        {/* Live WYSIWYG Stage Preview for visual display nodes (shows exact backdrop, standee, prose & choices!) */}
+        {isVisualDisplayNode(selectedNode.kind) && (
+          <div className="h-32 w-full overflow-hidden border border-line/55">
+            <StoryNodeVisualPreview
+              node={selectedNode}
+              variant="inspector"
+              onPickArt={(e) =>
+                openArtMenu(e, {
+                  title: `Backdrop — ${selectedNode.title}`,
+                  prompt: selectedNode.data.text || selectedNode.data.caption || `${activeBoard.title} — ${selectedNode.title}`,
+                  currentImage: selectedNode.data.image || null,
+                  onPicked: (assetId) => updateSelectedNode({}, { image: assetId || undefined })
+                })
+              }
+            />
+          </div>
+        )}
+
+        {/* Full Typed Live-Picker Node Controls */}
+        <StoryNodeInspectorFields
+          worldId={worldId}
+          board={activeBoard}
+          node={selectedNode}
+          boardTitle={activeBoard.title}
+          allBoardOptions={allBoardOptions.filter((o) => o.value !== activeBoard.id)}
+          targetSubBoard={
+            selectedNode.kind === 'sub_storyboard' && selectedNode.data.storyboardId
+              ? (boardById.get(selectedNode.data.storyboardId) ?? null)
+              : null
+          }
+          onPatchData={(patch) => updateSelectedNode({}, patch)}
+        />
+
+        {/* Compact Collapsible Sub-Graph Field Exposure Fold (collapsed by default unless pinned!) */}
+        {selectedNode.kind !== 'sub_storyboard' && (() => {
+          const fields = exposableFieldsForNode(selectedNode)
+          if (!fields.length) return null
+          const pinnedCount = (selectedNode.exposedFields ?? []).length
+          const isOpen = exposeOpen || pinnedCount > 0
+          return (
+            <div className="border-t border-line/35 pt-2">
+              <button
+                type="button"
+                onClick={() => setExposeOpen((v) => !v)}
+                className="flex w-full items-center justify-between gap-1 text-left font-label text-[9.5px] font-bold caps-8 text-tint-cyan hover:text-ink cursor-pointer"
+              >
+                <span className="flex items-center gap-1">
+                  {isOpen ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                  <Pin className="h-2.5 w-2.5" />
+                  <span>Expose to Sub-Graph</span>
+                </span>
+                {pinnedCount > 0 && <span className="font-data text-[9.5px]">{pinnedCount} pinned</span>}
+              </button>
+              {isOpen && (
+                <div className="mt-1.5 flex flex-wrap gap-1">
+                  {fields.map((spec) => {
+                    const exposed = (selectedNode.exposedFields ?? []).includes(spec.key)
+                    return (
+                      <button
+                        key={spec.key}
+                        type="button"
+                        title={
+                          exposed
+                            ? `Unpin "${spec.label}" from parent Sub-Graph inspector`
+                            : `Pin "${spec.label}" so parent Sub-Graph nodes can override it`
+                        }
+                        onClick={() => {
+                          const cur = selectedNode.exposedFields ?? []
+                          const next = exposed ? cur.filter((k) => k !== spec.key) : [...cur, spec.key]
+                          updateSelectedNode({ exposedFields: next.length ? next : undefined })
+                        }}
+                        className={`flex items-center gap-1 border px-1.5 py-0.5 text-[10px] font-semibold transition-colors cursor-pointer ${
+                          exposed
+                            ? 'border-tint-cyan bg-tint-cyan/20 text-ink'
+                            : 'border-line/40 tone-panel-50 text-dim hover:text-ink'
+                        }`}
+                      >
+                        <Pin className="h-2.5 w-2.5" />
+                        {spec.label}
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )
+        })()}
+      </div>
+    )
+
+  )
+}

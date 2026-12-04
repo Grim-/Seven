@@ -1,4 +1,4 @@
-import { useState, useMemo, useRef, type MouseEvent } from 'react'
+import { useEffect, useState, useMemo, useRef, type MouseEvent } from 'react'
 import { useStore } from 'zustand'
 import {
   ArrowDownToLine,
@@ -7,20 +7,34 @@ import {
   Check,
   ChevronDown,
   ChevronRight,
+  Compass,
   Copy,
+  Eraser,
   FileUp,
   FolderOpen,
   FolderPlus,
+  Grid,
   ImagePlus,
   Layers,
   Layers3,
   MapPin,
+  Minus,
+  Mountain,
+  PaintBucket,
+  Paintbrush,
+  Pentagon,
+  Pipette,
   Plus,
+  Redo2,
   RotateCw,
   Shield,
   Skull,
   Sparkles,
-  Trash2
+  Square,
+  Trash2,
+  Undo2,
+  Wand2,
+  Waves
 } from 'lucide-react'
 import {
   ANY_ZOOM,
@@ -30,14 +44,18 @@ import {
   mapObjects,
   moveLayer,
   newGroup,
+  newObject,
   type MapData,
   type MapLayer,
   type ObjectLayerData,
   type TileLayerData,
   type CreatureSpawner
 } from '@shared/maps'
-import type { Point, Shape, ShapeKind } from '@shared/shapes'
+import { shapeBounds, type Point, type Shape, type ShapeKind } from '@shared/shapes'
 import { showName } from '@shared/ids'
+import { classifyMapTerrain } from '@shared/game/mapTerrain'
+import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
+import type { StoredMapObject } from '@shared/game/mapObjects'
 import type { KindScreenProps } from '../../registries/kinds'
 import {
   Button,
@@ -45,7 +63,6 @@ import {
   EntryHeader,
   LoadingScreen,
   SaveState,
-  Segmented,
   askText,
   openMenu,
   useDraft,
@@ -62,12 +79,13 @@ import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { useViewPlace } from '../../lib/viewPlace'
-import { useData } from '../../store/data'
+import { assetUrl, useAsset, useData } from '../../store/data'
 import { entryMenuAt } from '../../views/data/entryMenu'
+import { useCompendiumList } from '../dnd/useCompendiumList'
 import { MapCanvas } from './MapCanvas'
 import { ShapeEditor } from '../shapes/ShapeEditor'
 import { PicturePanel } from './PicturePanel'
-import { addImageLayer } from './addImageLayer'
+import { addImageLayer, pickMapPicture } from './addImageLayer'
 import { ObjectPanel } from './ObjectPanel'
 import { useEscapeLayer } from '../../lib/escape'
 import { importMapFile } from './importMapFile'
@@ -79,14 +97,40 @@ import type { GenerateConfig } from './GenerateMapModal'
 import { OverlayToolbar, type MapTool } from './OverlayToolbar'
 import { LayerDeck } from './LayerDeck'
 import { GeneratorTray } from './GeneratorTray'
-import { TilePaletteBar } from './TilePaletteBar'
-import { MapInteractionOverlay } from './MapInteractionOverlay'
+import { MapInteractionOverlay, type TilePaintMode } from './MapInteractionOverlay'
 import { AddPredefinedObjectModal } from './AddPredefinedObjectModal'
 import { PlaceSpawnerModal } from './PlaceSpawnerModal'
 import { SpawnerInspector } from './SpawnerInspector'
 import { SpawnerLayer } from './SpawnerLayer'
+import {
+  BuildPaletteDock,
+  type BuildPaletteCategory,
+  type BuildPaletteItem,
+  type PaletteDockHeight
+} from './BuildPaletteDock'
+import { buildTerrainCatalog, TilesetTileThumb } from './TilesetTileThumb'
+import { applyWangPaint, isWangTileset } from './wangAutoTile'
 
 type MapRailTabId = 'layers' | 'zones' | 'props' | 'markers'
+type BlueprintPaletteCat = 'terrain' | 'props' | 'spawners' | 'zones' | 'generate'
+
+function PropThumb({ image, name, sizeClass = 'h-10 w-10' }: { image?: string; name: string; sizeClass?: string }) {
+  const isDirect = Boolean(image && (image.startsWith('data:') || image.startsWith('http') || image.includes('/')))
+  const asset = useAsset(isDirect ? '' : image ?? '')
+  const src = isDirect ? image : asset ? assetUrl(asset) : ''
+  if (!src) {
+    return (
+      <div className={cn('flex shrink-0 items-center justify-center border border-line/50 tone-well-80 text-faint', sizeClass)}>
+        <Box className="h-4 w-4" />
+      </div>
+    )
+  }
+  return (
+    <div className={cn('flex shrink-0 items-center justify-center overflow-hidden', sizeClass)}>
+      <img src={src} alt={name} className="max-h-full max-w-full object-contain [image-rendering:pixelated]" />
+    </div>
+  )
+}
 
 function armWindowContextMenuSwallow(): void {
   let done = false
@@ -106,6 +150,12 @@ function armWindowContextMenuSwallow(): void {
   }, 400)
 }
 
+function isTypingTarget(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false
+  const tag = target.tagName
+  return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable
+}
+
 function MapEditor({ source }: { source: MapData }) {
   const { draft, change, status, error } = useDraft(source, (map) => engine('maps.save', { map }))
   const [zoom, setZoom] = useState(1)
@@ -113,15 +163,25 @@ function MapEditor({ source }: { source: MapData }) {
   const [railTab, setRailTab] = useState<MapRailTabId>('layers')
   const [overlaysExpanded, setOverlaysExpanded] = useViewPlace<boolean>('mapTemplateOverlaysOpen', false)
 
-  // Isolated per-map CanvasEditor store matching World Atlas 1:1
+  // Bottom Expandable Sims-style Visual Build Catalog state
+  const [paletteCat, setPaletteCat] = useState<BlueprintPaletteCat>('terrain')
+  const [paletteHeight, setPaletteHeight] = useViewPlace<PaletteDockHeight>('mapBlueprintBuildCatalogHeight', 'compact')
+
+  const libraryObjects: StoredMapObject[] = useLive(() => engine('mapObjects.list'), 'mapObjects.changed') ?? []
+  const { refs: monsters } = useCompendiumList('monster')
+
+  // Active stamp brushes picked from the visual Build Catalog
+  const [quickProp, setQuickProp] = useState<PredefinedObject | StoredMapObject | null>(null)
+  const [quickMonster, setQuickMonster] = useState<{ id: string; name: string } | null>(null)
+
   const canvasStore = useMemo(
     () =>
       createCanvasStore({
         editorId: `map-template.${source.id}`,
         initialLayers: [
-          { id: 'markers', label: 'Spawner Markers', visible: true, locked: false, opacity: 1, order: 3, color: 'var(--color-alert)' },
-          { id: 'props', label: 'Prop Templates', visible: true, locked: false, opacity: 1, order: 2, color: 'var(--color-secondary-ink)' },
-          { id: 'zones', label: 'Zone Designators', visible: true, locked: false, opacity: 1, order: 1, color: 'var(--color-accent-soft)' }
+          { id: 'markers', label: 'Spawners', visible: true, locked: false, opacity: 1, order: 3, color: 'var(--color-alert)' },
+          { id: 'props', label: 'Props', visible: true, locked: false, opacity: 1, order: 2, color: 'var(--color-secondary-ink)' },
+          { id: 'zones', label: 'Zones', visible: true, locked: false, opacity: 1, order: 1, color: 'var(--color-accent-soft)' }
         ] satisfies CanvasLayerState[]
       }),
     [source.id]
@@ -142,14 +202,70 @@ function MapEditor({ source }: { source: MapData }) {
 
   // Tool & modal states
   const [tool, setTool] = useState<MapTool>('select')
+  const [paintMode, setPaintMode] = useState<TilePaintMode>('brush')
+  const [useWang, setUseWang] = useState(true)
   const [generatorOpen, setGeneratorOpen] = useState(false)
-  const [selectedGid, setSelectedGid] = useState(1)
+  const [selectedGid, setSelectedGid] = useState<number>(() => {
+    const firstSet = source.tilesets[0]
+    if (firstSet && isWangTileset(firstSet.count, firstSet.name)) {
+      return 15657 + firstSet.first // Grassland solid Wang tile
+    }
+    return firstSet ? firstSet.first : 4
+  })
   const [brushSize, setBrushSize] = useState(1)
   const [activeLayerId, setActiveLayerId] = useState<string | null>(null)
   const [isDrawerExpanded, setIsDrawerExpanded] = useState(false)
   const [addObjectAt, setAddObjectAt] = useState<Point | null>(null)
   const [addSpawnerAt, setAddSpawnerAt] = useState<Point | null>(null)
   const [selectedSpawnerId, setSelectedSpawnerId] = useState<string | null>(null)
+
+  // 40-step Undo / Redo snapshot history for tile painting, rect fills, flood fills, props & zones
+  type MapSnapshot = Pick<MapData, 'layers' | 'shapes' | 'spawners' | 'size' | 'tilesets'>
+  const [undoStack, setUndoStack] = useState<MapSnapshot[]>([])
+  const [redoStack, setRedoStack] = useState<MapSnapshot[]>([])
+
+  const commitChange = (next: MapData) => {
+    const snap: MapSnapshot = {
+      layers: draft.layers,
+      shapes: draft.shapes,
+      spawners: draft.spawners,
+      size: draft.size,
+      tilesets: draft.tilesets
+    }
+    setUndoStack((prev) => [...prev.slice(-39), snap])
+    setRedoStack([])
+    change(next)
+  }
+
+  const handleUndo = () => {
+    if (!undoStack.length) return
+    const prev = undoStack[undoStack.length - 1]
+    const current: MapSnapshot = {
+      layers: draft.layers,
+      shapes: draft.shapes,
+      spawners: draft.spawners,
+      size: draft.size,
+      tilesets: draft.tilesets
+    }
+    setUndoStack((s) => s.slice(0, -1))
+    setRedoStack((r) => [...r.slice(-39), current])
+    change({ ...draft, ...prev })
+  }
+
+  const handleRedo = () => {
+    if (!redoStack.length) return
+    const next = redoStack[redoStack.length - 1]
+    const current: MapSnapshot = {
+      layers: draft.layers,
+      shapes: draft.shapes,
+      spawners: draft.spawners,
+      size: draft.size,
+      tilesets: draft.tilesets
+    }
+    setRedoStack((r) => r.slice(0, -1))
+    setUndoStack((s) => [...s.slice(-39), current])
+    change({ ...draft, ...next })
+  }
 
   // Template zone designators placed on this map blueprint
   const [drawingShape, setDrawingShape] = useState<{ kind: ShapeKind; from?: Point } | null>(null)
@@ -165,6 +281,20 @@ function MapEditor({ source }: { source: MapData }) {
   const propList = useMemo(() => mapObjects(draft.layers), [draft.layers])
   const zoneEntries = useMemo(() => Object.entries(draft.shapes ?? {}), [draft.shapes])
   const markerList = draft.spawners ?? []
+
+  // Real sliced pixel-art terrain catalog from this blueprint's active tileset
+  const terrainCatalog = useMemo(() => buildTerrainCatalog(draft.tilesets), [draft.tilesets])
+
+  // Live Land / Water telemetry from the blueprint's tile layers
+  const terrainStats = useMemo(() => {
+    const mask = classifyMapTerrain(draft)
+    if (!mask) return null
+    const total = mask.landCount + mask.waterCount
+    if (total <= 0) return null
+    const landPct = Math.round((mask.landCount / total) * 100)
+    const waterPct = 100 - landPct
+    return { landPct, waterPct, hasWater: mask.waterCount > 0 }
+  }, [draft.layers, draft.tile.w, draft.tile.h, draft.tilesets])
 
   const mapContext = useMemo(() => {
     const zoneNames = Object.keys(draft.shapes ?? {})
@@ -210,6 +340,19 @@ function MapEditor({ source }: { source: MapData }) {
 
   const handleSelectTool = (nextTool: MapTool) => {
     setTool(nextTool)
+    if (nextTool === 'paint' || nextTool === 'erase') {
+      setPaletteCat('terrain')
+      if (paletteHeight === 'collapsed') setPaletteHeight('compact')
+    } else if (nextTool === 'object') {
+      setPaletteCat('props')
+      if (paletteHeight === 'collapsed') setPaletteHeight('compact')
+    } else if (nextTool === 'spawner') {
+      setPaletteCat('spawners')
+      if (paletteHeight === 'collapsed') setPaletteHeight('compact')
+    } else if (nextTool === 'shape') {
+      setPaletteCat('zones')
+    }
+
     if (nextTool !== 'shape' && nextTool !== 'select') {
       setSelectedShapeId(null)
       setDrawingShape(null)
@@ -219,6 +362,48 @@ function MapEditor({ source }: { source: MapData }) {
       setDrawingShape({ kind: 'box' })
     }
   }
+
+  // Hotkeys: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo/redo, V/B/U/L/G/I/E/R/O/C for tools & paint modes
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isTypingTarget(e.target)) return
+      if (e.ctrlKey || e.metaKey) {
+        const key = e.key.toLowerCase()
+        if (key === 'z' && !e.shiftKey) {
+          e.preventDefault()
+          handleUndo()
+        } else if ((key === 'z' && e.shiftKey) || key === 'y') {
+          e.preventDefault()
+          handleRedo()
+        }
+        return
+      }
+      if (e.altKey) return
+      const key = e.key.toLowerCase()
+      if (key === 'v') handleSelectTool('select')
+      else if (key === 'b') {
+        setPaintMode('brush')
+        handleSelectTool('paint')
+      } else if (key === 'u') {
+        setPaintMode('rect')
+        handleSelectTool('paint')
+      } else if (key === 'l') {
+        setPaintMode('line')
+        handleSelectTool('paint')
+      } else if (key === 'g') {
+        setPaintMode('fill')
+        handleSelectTool('paint')
+      } else if (key === 'i') {
+        setPaintMode('eyedropper')
+        handleSelectTool('paint')
+      } else if (key === 'e') handleSelectTool('erase')
+      else if (key === 'r') handleSelectTool('shape')
+      else if (key === 'o') handleSelectTool('object')
+      else if (key === 'c') handleSelectTool('spawner')
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [paletteHeight, selectedShapeId, draft, undoStack, redoStack])
 
   const shapeMenu = (e: MouseEvent, id: string) => {
     openMenu(e, id, [
@@ -254,7 +439,25 @@ function MapEditor({ source }: { source: MapData }) {
     ])
   }
 
-  const handlePlaceSpawner = (at: Point) => setAddSpawnerAt(at)
+  // If a monster card is picked in the visual catalog, stamp a Spawner Marker directly on click!
+  const handlePlaceSpawner = (at: Point) => {
+    if (quickMonster) {
+      const spawner: CreatureSpawner = {
+        id: crypto.randomUUID(),
+        name: quickMonster.name,
+        monsterId: quickMonster.id,
+        at,
+        disposition: 'hostile',
+        spawnWhen: 'map_load',
+        resetWhen: 'never'
+      }
+      change({ ...draft, spawners: [...(draft.spawners ?? []), spawner] })
+      setSelectedSpawnerId(spawner.id)
+      return
+    }
+    setAddSpawnerAt(at)
+  }
+
   const handleUpdateSpawner = (next: CreatureSpawner) =>
     change({ ...draft, spawners: (draft.spawners ?? []).map((s) => (s.id === next.id ? next : s)) })
   const handleDeleteSpawner = (id: string) => {
@@ -319,7 +522,19 @@ function MapEditor({ source }: { source: MapData }) {
     ])
   }
 
-  const placeObject = (at: Point) => setAddObjectAt(at)
+  // Stamp prop directly when a prop card is selected in the visual Build Catalog!
+  const placeObject = (at: Point) => {
+    if (quickProp) {
+      const obj = newObject(quickProp.name, quickProp.image, quickProp.size, at)
+      obj.collision = quickProp.collision
+      obj.actions = quickProp.actions ?? ''
+      obj.decisions = quickProp.decisions ?? ''
+      change({ ...draft, layers: [...draft.layers, obj] })
+      setSelected(obj.id)
+      return
+    }
+    setAddObjectAt(at)
+  }
 
   const usedBy = useLive(() => engine('maps.list'), 'worlds.changed')?.find((m) => m.id === source.id)?.usedBy ?? []
 
@@ -327,6 +542,16 @@ function MapEditor({ source }: { source: MapData }) {
     void addImageLayer(draft, at)
       .then((next) => next && change(next))
       .catch(failed('Could not add the picture'))
+
+  const addCustomPropFromImage = async () => {
+    const picked = await pickMapPicture('a sprite image for a custom prop template')
+    if (!picked) return
+    const customName = picked.asset.name.replace(/\.[^.]+$/, '')
+    const center = { x: Math.round(draft.size.w / 2), y: Math.round(draft.size.h / 2) }
+    const obj = newObject(customName, picked.asset.id, picked.size, center)
+    change({ ...draft, layers: [...draft.layers, obj] })
+    setSelected(obj.id)
+  }
 
   const addGroup = () =>
     askText('New layer group', 'Name', '', async (name) => {
@@ -363,11 +588,45 @@ function MapEditor({ source }: { source: MapData }) {
     return first ?? null
   }, [draft.layers, activeLayerId])
 
-  const handlePaintTiles = (layerId: string, tiles: number[]) => {
-    change({
-      ...draft,
-      layers: changeLayer(draft.layers, layerId, (l) => ({ ...l, tiles }) as TileLayerData)
+  const handleCommitTileIndices = (layerId: string, indices: number[], erase: boolean) => {
+    const target = findLayer(draft.layers, layerId)
+    if (!target || target.kind !== 'tiles' || indices.length === 0) return
+
+    const firstSet = draft.tilesets[0]
+    const firstGid = firstSet?.first ?? 1
+    const isCollisionTarget = target.name.toLowerCase().includes('collision')
+    const wangReady = Boolean(!isCollisionTarget && useWang && firstSet && isWangTileset(firstSet.count, firstSet.name))
+
+    // If painting on a ground tile layer, also auto-sync any matching-size Collision layer!
+    const collisionLayer = !isCollisionTarget
+      ? draft.layers.find(
+          (l): l is TileLayerData =>
+            l.kind === 'tiles' &&
+            l.id !== layerId &&
+            l.name.toLowerCase().includes('collision') &&
+            l.columns === target.columns &&
+            l.rows === target.rows
+        ) ?? null
+      : null
+
+    const result = applyWangPaint({
+      tiles: target.tiles,
+      columns: target.columns,
+      rows: target.rows,
+      firstGid,
+      indices,
+      paintGid: erase ? 0 : selectedGid,
+      useWang: wangReady,
+      collisionTiles: collisionLayer?.tiles ?? null
     })
+
+    let nextLayers = changeLayer(draft.layers, layerId, (l) => ({ ...l, tiles: result.tiles }) as TileLayerData)
+    if (collisionLayer && result.collisionTiles) {
+      const colTiles = result.collisionTiles
+      nextLayers = changeLayer(nextLayers, collisionLayer.id, (l) => ({ ...l, tiles: colTiles }) as TileLayerData)
+    }
+
+    commitChange({ ...draft, layers: nextLayers })
   }
 
   const handleGenerate = async (config: GenerateConfig) => {
@@ -462,8 +721,8 @@ function MapEditor({ source }: { source: MapData }) {
     openMenu(e, `${showName(draft.name)} (Blueprint)`, [
       { label: 'Generate template terrain…', icon: <Sparkles />, onSelect: () => setGeneratorOpen(true) },
       { label: 'Draw Zone Designator here', icon: <MapPin className="text-accent" />, onSelect: () => { setTool('shape'); setDrawingShape({ kind: 'box', from: at }) } },
-      { label: 'Place Prop Template here', icon: <Box />, onSelect: () => placeObject(at) },
-      { label: 'Place Spawner Marker here', icon: <Skull className="text-alert" />, onSelect: () => handlePlaceSpawner(at) },
+      { label: 'Place Prop Template here', icon: <Box />, onSelect: () => setAddObjectAt(at) },
+      { label: 'Place Spawner Marker here', icon: <Skull className="text-alert" />, onSelect: () => setAddSpawnerAt(at) },
       { separator: true, label: '' },
       { label: 'Add picture layer here', icon: <ImagePlus />, onSelect: () => addPicture(at) },
       { label: 'New layer group', icon: <FolderPlus />, onSelect: addGroup }
@@ -471,7 +730,385 @@ function MapEditor({ source }: { source: MapData }) {
 
   const importInto = () => void importMapFile(draft.id).catch(failed('Could not import the map'))
 
-  // Left Rail Tabs — mirrors World Atlas 1:1
+  // Sims-style Expandable Bottom Visual Build Catalog categories & items (100% Blueprint Map Editor focused!)
+  const buildCategories = useMemo<BuildPaletteCategory[]>(
+    () => [
+      {
+        id: 'terrain',
+        label: 'Terrain',
+        icon: <Paintbrush />,
+        count: terrainCatalog.items.length,
+        subFilters: ['Water', 'Land', 'Stone', 'Dungeon']
+      },
+      {
+        id: 'props',
+        label: 'Props',
+        icon: <Box />,
+        count: libraryObjects.length + PREDEFINED_OBJECTS.length,
+        subFilters: ['Library', 'Containers', 'Doors & Portals', 'Interactables', 'Environment']
+      },
+      {
+        id: 'spawners',
+        label: 'Spawners',
+        icon: <Skull />,
+        count: monsters.length
+      },
+      {
+        id: 'zones',
+        label: 'Zones',
+        icon: <MapPin />,
+        count: zoneEntries.length
+      },
+      {
+        id: 'generate',
+        label: 'Generate',
+        icon: <Sparkles />
+      }
+    ],
+    [terrainCatalog.items.length, libraryObjects.length, monsters.length, zoneEntries.length]
+  )
+
+  const buildItems = useMemo<BuildPaletteItem[]>(() => {
+    if (paletteCat === 'terrain') {
+      return terrainCatalog.items.map((tile) => ({
+        id: `t-${tile.gid}`,
+        label: tile.label,
+        subFilter: tile.group,
+        badge: tile.group === 'Water' ? 'SEA' : undefined,
+        description: tile.description,
+        active: tool === 'paint' && selectedGid === tile.gid,
+        art: (
+          <TilesetTileThumb
+            tileset={terrainCatalog.tileset}
+            gid={tile.gid}
+            fallbackClass={tile.fallbackClass}
+            size={48}
+          />
+        ),
+        previewArt: (
+          <TilesetTileThumb
+            tileset={terrainCatalog.tileset}
+            gid={tile.gid}
+            fallbackClass={tile.fallbackClass}
+            size={56}
+          />
+        ),
+        onPick: () => {
+          setSelectedGid(tile.gid)
+          setTool('paint')
+        }
+      }))
+    }
+
+    if (paletteCat === 'props') {
+      const libCards: BuildPaletteItem[] = libraryObjects.map((o) => ({
+        id: `lib-${o.id}`,
+        label: o.name,
+        subFilter: 'Library',
+        badge: o.collision === 'passable' ? 'WALK' : undefined,
+        description: o.description || 'Reusable custom map object from your Library. Click map to stamp.',
+        active: tool === 'object' && quickProp?.id === o.id,
+        art: <PropThumb image={o.image} name={o.name} sizeClass="h-11 w-11" />,
+        previewArt: <PropThumb image={o.image} name={o.name} sizeClass="h-12 w-12" />,
+        onPick: () => {
+          setQuickProp(o)
+          setTool('object')
+        }
+      }))
+      const builtinCards: BuildPaletteItem[] = PREDEFINED_OBJECTS.map((o) => ({
+        id: `pre-${o.id}`,
+        label: o.name,
+        subFilter: o.category,
+        badge: o.collision === 'passable' ? 'WALK' : undefined,
+        description: `${o.description} Click anywhere on the map to stamp.`,
+        active: tool === 'object' && quickProp?.id === o.id,
+        art: <PropThumb image={o.image} name={o.name} sizeClass="h-11 w-11" />,
+        previewArt: <PropThumb image={o.image} name={o.name} sizeClass="h-12 w-12" />,
+        onPick: () => {
+          setQuickProp(o)
+          setTool('object')
+        }
+      }))
+      return [
+        ...libCards,
+        ...builtinCards,
+        {
+          id: 'prop-custom-img',
+          label: 'Custom Art',
+          subFilter: 'Library',
+          badge: '+',
+          description: 'Pick any image asset from your library and drop it as a new Prop Template.',
+          art: <ImagePlus className="h-7 w-7 text-accent" />,
+          onPick: () => void addCustomPropFromImage()
+        }
+      ]
+    }
+
+    if (paletteCat === 'spawners') {
+      return monsters.slice(0, 80).map((m) => {
+        const cr = m.facts?.cr !== undefined ? `CR ${String(m.facts.cr)}` : undefined
+        const typeStr = m.facts?.type ? String(m.facts.type) : 'Creature'
+        return {
+          id: `mon-${m.id}`,
+          label: m.name,
+          badge: cr,
+          description: `${typeStr} spawner marker. Pick this card, then click anywhere on the blueprint to drop a spawner.`,
+          active: tool === 'spawner' && quickMonster?.id === m.id,
+          art: (
+            <div className="flex h-11 w-11 flex-col items-center justify-center border border-alert/35 bg-alert/10 text-alert">
+              <Skull className="h-5 w-5" />
+            </div>
+          ),
+          onPick: () => {
+            setQuickMonster({ id: m.id, name: m.name })
+            setTool('spawner')
+          }
+        }
+      })
+    }
+
+    if (paletteCat === 'zones') {
+      const brushCards: BuildPaletteItem[] = [
+        {
+          id: 'zone-box',
+          label: 'Box Zone',
+          badge: 'DRAW',
+          description: 'Drag on the canvas to sketch a rectangular Zone Designator footprint.',
+          active: Boolean(drawingShape?.kind === 'box'),
+          art: <Square className="h-7 w-7 text-accent" />,
+          onPick: () => {
+            setTool('shape')
+            setSelectedShapeId(null)
+            setDrawingShape({ kind: 'box' })
+          }
+        },
+        {
+          id: 'zone-outline',
+          label: 'Polygon',
+          badge: 'DRAW',
+          description: 'Click points on the canvas to trace a custom polygon Zone Designator.',
+          active: Boolean(drawingShape?.kind === 'outline'),
+          art: <Pentagon className="h-7 w-7 text-secondary-ink" />,
+          onPick: () => {
+            setTool('shape')
+            setSelectedShapeId(null)
+            setDrawingShape({ kind: 'outline' })
+          }
+        }
+      ]
+      const existingCards: BuildPaletteItem[] = zoneEntries.map(([name, form]) => {
+        const b = shapeBounds(form)
+        return {
+          id: `z-${name}`,
+          label: name,
+          badge: form.kind === 'box' ? 'BOX' : 'POLY',
+          description: `Existing Zone Designator (${Math.round(b.w)}×${Math.round(b.h)} px). Click to select and resize.`,
+          active: selectedShapeId === name,
+          art: <MapPin className="h-6 w-6 text-accent" />,
+          onPick: () => {
+            setTool('select')
+            setDrawingShape(null)
+            setSelected(null)
+            setSelectedSpawnerId(null)
+            setSelectedShapeId(name)
+          }
+        }
+      })
+      return [...brushCards, ...existingCards]
+    }
+
+    // Generate & Media quick cards
+    return [
+      {
+        id: 'gen-tray',
+        label: 'Generator',
+        badge: 'PROC',
+        description: 'Open full Procedural Map Generator with seed, biome, island, and dungeon controls.',
+        active: generatorOpen,
+        art: <Sparkles className="h-7 w-7 text-accent" />,
+        onPick: () => setGeneratorOpen((v) => !v)
+      },
+      {
+        id: 'gen-archipelago',
+        label: 'Archipelago',
+        badge: 'SEA',
+        description: 'Generate a fresh 64×64 island chain surrounded by ocean.',
+        art: <Waves className="h-7 w-7 text-tint-cyan" />,
+        onPick: () => void handleGenerate({ type: 'overworld', kind: 'archipelago', width: 64, height: 64, seed: String(Math.floor(Math.random() * 999999)), config: {} })
+      },
+      {
+        id: 'gen-stamped',
+        label: 'Continent',
+        badge: 'LAND',
+        description: 'Generate a fresh 64×64 landmass continent.',
+        art: <Mountain className="h-7 w-7 text-ok" />,
+        onPick: () => void handleGenerate({ type: 'overworld', kind: 'stamped', width: 64, height: 64, seed: String(Math.floor(Math.random() * 999999)), config: {} })
+      },
+      {
+        id: 'gen-dungeon',
+        label: 'Dungeon',
+        badge: 'BSP',
+        description: 'Generate a procedural dungeon rooms & corridors blueprint.',
+        art: <Compass className="h-7 w-7 text-warn" />,
+        onPick: () => void handleGenerate({ type: 'dungeon', kind: 'bsp', width: 64, height: 64, seed: String(Math.floor(Math.random() * 999999)), config: {} })
+      },
+      {
+        id: 'gen-tile-layer',
+        label: '+ Tile Layer',
+        description: 'Add a new blank paintable tile layer on top.',
+        art: <Grid className="h-7 w-7 text-secondary-ink" />,
+        onPick: addTileLayer
+      },
+      {
+        id: 'gen-image-layer',
+        label: '+ Picture',
+        description: 'Place an illustrated map artwork or reference overlay layer.',
+        art: <ImagePlus className="h-7 w-7 text-tint-cyan" />,
+        onPick: () => addPicture()
+      },
+      {
+        id: 'gen-import',
+        label: 'Import Tiled',
+        badge: 'TMJ',
+        description: 'Import an existing Tiled .tmj map & tileset directly into this blueprint.',
+        art: <FileUp className="h-7 w-7 text-accent" />,
+        onPick: importInto
+      }
+    ]
+  }, [
+    paletteCat,
+    terrainCatalog,
+    tool,
+    selectedGid,
+    libraryObjects,
+    quickProp,
+    monsters,
+    quickMonster,
+    drawingShape,
+    zoneEntries,
+    selectedShapeId,
+    generatorOpen
+  ])
+
+  const buildControls =
+    paletteCat === 'terrain' ? (
+      <div className="flex flex-wrap items-center gap-1.5">
+        {/* Paint Mode Selector: Brush, Click-Drag Rect Fill, Straight Line, Flood Fill Bucket, Eyedropper */}
+        <div className="flex items-center border border-line/50 tone-panel-60 divide-x divide-line/40">
+          {(
+            [
+              { id: 'brush', label: 'Brush', key: 'B', icon: <Paintbrush className="h-3 w-3" /> },
+              { id: 'rect', label: 'Rect', key: 'U', icon: <Square className="h-3 w-3" /> },
+              { id: 'line', label: 'Line', key: 'L', icon: <Minus className="h-3 w-3" /> },
+              { id: 'fill', label: 'Fill', key: 'G', icon: <PaintBucket className="h-3 w-3" /> },
+              { id: 'eyedropper', label: 'Pick', key: 'I', icon: <Pipette className="h-3 w-3" /> }
+            ] as const
+          ).map((m) => {
+            const active = (tool === 'paint' || tool === 'erase') && paintMode === m.id
+            return (
+              <button
+                key={m.id}
+                type="button"
+                title={`${m.label} (${m.key})${m.id === 'brush' ? ' · Hold Shift for Line · Alt+Click to Eyedrop' : ''}`}
+                onClick={() => {
+                  setPaintMode(m.id)
+                  if (tool !== 'paint' && tool !== 'erase') setTool('paint')
+                }}
+                className={cn(
+                  'flex h-6 items-center gap-1 px-1.5 font-label text-[9.5px] font-bold caps-5 transition-colors cursor-pointer',
+                  active ? 'bg-accent/20 text-accent' : 'text-dim hover:text-ink'
+                )}
+              >
+                {m.icon}
+                <span>{m.label}</span>
+              </button>
+            )
+          })}
+        </div>
+
+        {/* Brush Sizes (1x, 2x, 3x, 5x) */}
+        {(paintMode === 'brush' || paintMode === 'line') && (
+          <div className="flex items-center gap-0.5 border-l border-line/40 pl-1.5">
+            {[1, 2, 3, 5].map((size) => (
+              <button
+                key={size}
+                type="button"
+                onClick={() => setBrushSize(size)}
+                title={`Brush ${size}×${size} tiles`}
+                className={cn(
+                  'flex h-6 w-6 items-center justify-center border font-data text-[10px] font-bold cursor-pointer',
+                  brushSize === size
+                    ? 'border-accent bg-accent/20 text-accent'
+                    : 'border-line/50 tone-panel-60 text-dim hover:text-ink'
+                )}
+              >
+                {size}×
+              </button>
+            ))}
+          </div>
+        )}
+
+        {/* Erase Toggle (works with Brush, Rect, Line, and Flood Fill!) */}
+        <button
+          type="button"
+          onClick={() => setTool(tool === 'erase' ? 'paint' : 'erase')}
+          title="Toggle Erase mode (E) — works with Brush, Rect, Line, and Fill"
+          className={cn(
+            'flex h-6 items-center gap-1 border px-2 font-label text-[9.5px] font-bold caps-5 cursor-pointer',
+            tool === 'erase'
+              ? 'border-alert bg-alert/20 text-alert'
+              : 'border-line/50 tone-panel-60 text-dim hover:text-ink'
+          )}
+        >
+          <Eraser className="h-3 w-3" />
+          Erase
+        </button>
+
+        {/* Wangset Auto-Tile Blend Toggle */}
+        <button
+          type="button"
+          onClick={() => setUseWang((v) => !v)}
+          title="Auto-blend terrain transitions & coastlines using Wang tileset rules"
+          className={cn(
+            'flex h-6 items-center gap-1 border px-2 font-label text-[9.5px] font-bold caps-5 cursor-pointer',
+            useWang
+              ? 'border-ok/60 bg-ok/15 text-ok'
+              : 'border-line/50 tone-panel-60 text-dim hover:text-ink'
+          )}
+        >
+          <Wand2 className="h-3 w-3" />
+          Wang {useWang ? 'ON' : 'OFF'}
+        </button>
+      </div>
+    ) : paletteCat === 'props' && quickProp ? (
+      <span className="font-ui text-[11px] text-accent">
+        Stamping <strong>{quickProp.name}</strong> · Click map · Right-click cancels
+      </span>
+    ) : paletteCat === 'spawners' && quickMonster ? (
+      <span className="font-ui text-[11px] text-alert">
+        Placing <strong>{quickMonster.name}</strong> · Click map · Right-click cancels
+      </span>
+    ) : undefined
+
+  const buildTrailing =
+    paletteCat === 'props' ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => setAddObjectAt({ x: Math.round(draft.size.w / 2), y: Math.round(draft.size.h / 2) })}
+      >
+        Full Modal…
+      </Button>
+    ) : paletteCat === 'spawners' ? (
+      <Button
+        size="sm"
+        variant="ghost"
+        onClick={() => setAddSpawnerAt({ x: Math.round(draft.size.w / 2), y: Math.round(draft.size.h / 2) })}
+      >
+        Custom…
+      </Button>
+    ) : undefined
+
   const railTabs: { id: MapRailTabId; label: string; heading: string; icon: typeof Layers; count: number }[] = [
     { id: 'layers', label: 'Layers', heading: 'Blueprint Layers', icon: Layers3, count: draft.layers.length },
     { id: 'zones', label: 'Zones', heading: 'Zone Designators', icon: MapPin, count: zoneEntries.length },
@@ -482,13 +1119,7 @@ function MapEditor({ source }: { source: MapData }) {
 
   const leftPanel = (
     <div className="flex h-full min-h-0 flex-col select-none">
-      {/* Blueprint framing banner */}
-      <div className="border-b border-line/40 bg-accent/[0.06] px-2.5 py-1.5 text-[10.5px] text-dim">
-        <strong className="font-label text-[9.5px] caps-8 text-accent">Blueprint Mode</strong> · Everything placed here is a reusable template marker imported into Worlds as an independent copy.
-      </div>
-
-      {/* Icon + Count Rail Tabs (exact World Atlas pattern) */}
-      <div className="flex flex-col gap-2 border-b border-line/40 tone-panel-50 p-2">
+      <div className="flex flex-col gap-1.5 border-b border-line/40 tone-panel-50 p-2">
         <div className="grid grid-cols-4 border border-line/50 tone-well-40">
           {railTabs.map((t) => {
             const Icon = t.icon
@@ -511,7 +1142,7 @@ function MapEditor({ source }: { source: MapData }) {
           })}
         </div>
 
-        <div className="flex items-center justify-between gap-1 px-1 text-[11px]">
+        <div className="flex items-center justify-between gap-1 px-0.5 text-[11px]">
           <span className="truncate font-bold caps text-dim">{activeRail.heading}</span>
           {railTab === 'zones' && (
             <button
@@ -529,25 +1160,30 @@ function MapEditor({ source }: { source: MapData }) {
           {railTab === 'props' && (
             <button
               type="button"
-              onClick={() => setTool('object')}
-              className="flex items-center gap-0.5 font-label text-[9.5px] font-bold caps-5 text-secondary-ink hover:text-ink cursor-pointer"
+              onClick={() => {
+                setPaletteCat('props')
+                setPaletteHeight('compact')
+              }}
+              className="flex items-center gap-0.5 font-label text-[9.5px] font-bold caps-5 text-accent hover:text-ink cursor-pointer"
             >
-              <Plus className="h-3 w-3" /> Prop
+              <Plus className="h-3 w-3" /> Catalog
             </button>
           )}
           {railTab === 'markers' && (
             <button
               type="button"
-              onClick={() => setTool('spawner')}
+              onClick={() => {
+                setPaletteCat('spawners')
+                setPaletteHeight('compact')
+              }}
               className="flex items-center gap-0.5 font-label text-[9.5px] font-bold caps-5 text-alert hover:text-ink cursor-pointer"
             >
-              <Plus className="h-3 w-3" /> Marker
+              <Plus className="h-3 w-3" /> Catalog
             </button>
           )}
         </div>
       </div>
 
-      {/* Scrollable Active Rail Tab Content */}
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
         {railTab === 'layers' && (
           <LayerDeck
@@ -557,9 +1193,10 @@ function MapEditor({ source }: { source: MapData }) {
             layers={draft.layers}
             activeLayerId={activeTileLayer?.id ?? null}
             onSelectActiveLayer={(id) => {
-              setActiveLayerId(id)
               const picked = findLayer(draft.layers, id)
-              if (picked && (picked.kind === 'object' || picked.kind === 'image')) {
+              if (picked?.kind === 'tiles') {
+                setActiveLayerId(id)
+              } else if (picked && (picked.kind === 'object' || picked.kind === 'image')) {
                 setSelected(id)
                 setSelectedShapeId(null)
                 setSelectedSpawnerId(null)
@@ -568,8 +1205,14 @@ function MapEditor({ source }: { source: MapData }) {
             onChangeLayers={(layers) => change({ ...draft, layers })}
             onAddTileLayer={addTileLayer}
             onAddImageLayer={() => addPicture()}
-            onAddObject={() => setAddObjectAt({ x: Math.round(draft.size.w / 2), y: Math.round(draft.size.h / 2) })}
-            onAddSpawner={() => handlePlaceSpawner({ x: Math.round(draft.size.w / 2), y: Math.round(draft.size.h / 2) })}
+            onAddObject={() => {
+              setPaletteCat('props')
+              setPaletteHeight('compact')
+            }}
+            onAddSpawner={() => {
+              setPaletteCat('spawners')
+              setPaletteHeight('compact')
+            }}
             onAddGroup={addGroup}
           />
         )}
@@ -578,30 +1221,38 @@ function MapEditor({ source }: { source: MapData }) {
           <div className="flex flex-col divide-y divide-line/25">
             {zoneEntries.length === 0 ? (
               <div className="p-3 text-[11px] text-faint">
-                No zone designators yet. Draw suggested rooms or areas here—Worlds inherit them as ready-made Places when importing this map.
+                No zone designators yet. Pick Box or Polygon in the bottom Zones catalog to sketch rooms or landmarks.
               </div>
             ) : (
-              zoneEntries.map(([name, form]) => (
-                <button
-                  key={name}
-                  type="button"
-                  onClick={() => {
-                    setSelected(null)
-                    setSelectedSpawnerId(null)
-                    setSelectedShapeId(name)
-                  }}
-                  onContextMenu={(e) => shapeMenu(e, name)}
-                  className={cn(
-                    'flex items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors cursor-pointer',
-                    selectedShapeId === name
-                      ? 'border-l-2 border-l-accent bg-accent/15 text-ink'
-                      : 'text-dim hover:tone-card-40 hover:text-ink'
-                  )}
-                >
-                  <span className="truncate text-[12px] font-semibold text-ink">{name}</span>
-                  <span className="shrink-0 font-data text-[9.5px] caps text-faint">{form.kind}</span>
-                </button>
-              ))
+              zoneEntries.map(([name, form]) => {
+                const b = shapeBounds(form)
+                return (
+                  <button
+                    key={name}
+                    type="button"
+                    onClick={() => {
+                      setSelected(null)
+                      setSelectedSpawnerId(null)
+                      setSelectedShapeId(name)
+                    }}
+                    onContextMenu={(e) => shapeMenu(e, name)}
+                    className={cn(
+                      'flex items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      selectedShapeId === name
+                        ? 'border-l-2 border-l-accent bg-accent/15 text-ink'
+                        : 'text-dim hover:tone-card-40 hover:text-ink'
+                    )}
+                  >
+                    <div className="flex min-w-0 flex-col">
+                      <span className="truncate text-[12px] font-semibold text-ink">{name}</span>
+                      <span className="font-data text-[9.5px] text-faint">
+                        {Math.round(b.w)}×{Math.round(b.h)} px
+                      </span>
+                    </div>
+                    <span className="shrink-0 font-data text-[9.5px] caps text-faint">{form.kind}</span>
+                  </button>
+                )
+              })
             )}
           </div>
         )}
@@ -610,32 +1261,43 @@ function MapEditor({ source }: { source: MapData }) {
           <div className="flex flex-col divide-y divide-line/25">
             {propList.length === 0 ? (
               <div className="p-3 text-[11px] text-faint">
-                No prop templates placed yet. Place doors, chests, levers, or furniture templates onto the blueprint.
+                No prop templates yet. Pick any sprite card from the bottom Props catalog and click the map to stamp it.
               </div>
             ) : (
-              propList.map((o) => (
-                <button
-                  key={o.id}
-                  type="button"
-                  onClick={() => {
-                    setSelected(o.id)
-                    setSelectedShapeId(null)
-                    setSelectedSpawnerId(null)
-                  }}
-                  onContextMenu={(e) => propMenu(o, e)}
-                  className={cn(
-                    'flex flex-col gap-0.5 px-2.5 py-2 text-left transition-colors cursor-pointer',
-                    selected === o.id
-                      ? 'border-l-2 border-l-secondary-ink bg-secondary/15 text-ink'
-                      : 'text-dim hover:tone-card-40 hover:text-ink'
-                  )}
-                >
-                  <span className="truncate text-[12px] font-semibold text-ink">{o.name || 'Prop Template'}</span>
-                  <span className="truncate font-data text-[10px] text-faint">
-                    ({Math.round(o.offset.x)}, {Math.round(o.offset.y)}) · {o.collision}
-                  </span>
-                </button>
-              ))
+              propList.map((o) => {
+                const compCount = o.comps?.length ?? 0
+                return (
+                  <button
+                    key={o.id}
+                    type="button"
+                    onClick={() => {
+                      setSelected(o.id)
+                      setSelectedShapeId(null)
+                      setSelectedSpawnerId(null)
+                    }}
+                    onContextMenu={(e) => propMenu(o, e)}
+                    className={cn(
+                      'flex items-center gap-2.5 px-2.5 py-2 text-left transition-colors cursor-pointer',
+                      selected === o.id
+                        ? 'border-l-2 border-l-accent bg-accent/15 text-ink'
+                        : 'text-dim hover:tone-card-40 hover:text-ink'
+                    )}
+                  >
+                    <PropThumb image={o.image} name={o.name || 'Prop'} sizeClass="h-8 w-8" />
+                    <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                      <span className="truncate text-[12px] font-semibold text-ink">{o.name || 'Prop Template'}</span>
+                      <div className="flex items-center gap-1.5 font-data text-[9.5px] text-faint">
+                        <span className="caps">{o.collision ?? 'solid'}</span>
+                        {compCount > 0 && (
+                          <span className="border border-accent/40 bg-accent/10 px-1 text-accent">
+                            {compCount} ECS
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  </button>
+                )
+              })
             )}
           </div>
         )}
@@ -644,7 +1306,7 @@ function MapEditor({ source }: { source: MapData }) {
           <div className="flex flex-col divide-y divide-line/25">
             {markerList.length === 0 ? (
               <div className="p-3 text-[11px] text-faint">
-                No spawner markers yet. Markers designate recommended creature spawns when this blueprint is added to a World.
+                No spawner markers yet. Pick a creature card in the bottom Spawners catalog and click the map to place one.
               </div>
             ) : (
               markerList.map((s) => (
@@ -665,7 +1327,7 @@ function MapEditor({ source }: { source: MapData }) {
                 >
                   <span className="truncate text-[12px] font-semibold text-ink">{s.name}</span>
                   <span className="truncate font-data text-[10px] text-faint">
-                    {s.monsterId} · ({Math.round(s.at.x)}, {Math.round(s.at.y)})
+                    {s.monsterId} · {s.disposition}
                   </span>
                 </button>
               ))
@@ -674,7 +1336,6 @@ function MapEditor({ source }: { source: MapData }) {
         )}
       </div>
 
-      {/* Collapsible Overlays & Locks Stack (identical to World Atlas!) */}
       <div className="border-t border-line/40 tone-well-50">
         <button
           type="button"
@@ -683,16 +1344,16 @@ function MapEditor({ source }: { source: MapData }) {
         >
           <span className="flex items-center gap-1.5">
             <Layers className="h-3 w-3 text-accent-soft" />
-            <span>Overlays &amp; Locks</span>
+            <span>Overlays</span>
           </span>
           {overlaysExpanded ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         </button>
         {overlaysExpanded ? (
-          <div className="max-h-40 overflow-y-auto border-t border-line/30">
+          <div className="max-h-36 overflow-y-auto border-t border-line/30">
             <CanvasLayerList reorderable={false} />
           </div>
         ) : (
-          <div className="flex flex-wrap gap-1 px-2 pb-2">
+          <div className="grid grid-cols-3 gap-1 px-2 pb-2">
             {overlayLayers.map((l) => (
               <button
                 key={l.id}
@@ -700,7 +1361,7 @@ function MapEditor({ source }: { source: MapData }) {
                 title={`${l.label}: click to ${l.visible ? 'hide' : 'show'}${l.locked ? ' (Locked)' : ''}`}
                 onClick={() => canvasStore.getState().toggleLayerVisible(l.id)}
                 className={cn(
-                  'border px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 transition-colors cursor-pointer',
+                  'truncate border px-1.5 py-0.5 text-center font-label text-[9px] font-bold caps-5 transition-colors cursor-pointer',
                   l.locked
                     ? 'border-warn/60 bg-warn/10 text-warn'
                     : l.visible
@@ -718,14 +1379,17 @@ function MapEditor({ source }: { source: MapData }) {
   )
 
   const rightTitle = object
-    ? `Prop Template · ${object.name || 'Unnamed'}`
+    ? `Prop · ${object.name || 'Unnamed'}`
     : picture
-      ? `Image Layer · ${picture.name || 'Picture'}`
+      ? `Image · ${picture.name || 'Picture'}`
       : selectedSpawner
-        ? `Spawner Marker · ${selectedSpawner.name}`
+        ? `Spawner · ${selectedSpawner.name}`
         : selectedShapeId
-          ? `Zone Designator · ${selectedShapeId}`
-          : 'Blueprint Inspector'
+          ? `Zone · ${selectedShapeId}`
+          : 'Blueprint Overview'
+
+  const gridCols = Math.round(draft.size.w / (draft.tile.w || 32))
+  const gridRows = Math.round(draft.size.h / (draft.tile.h || 32))
 
   const rightPanel = object ? (
     <ObjectPanel
@@ -780,9 +1444,20 @@ function MapEditor({ source }: { source: MapData }) {
           {selectedShapeForm.kind}
         </span>
       </div>
-      <p className="text-[11.5px] leading-relaxed text-dim">
-        Template zone designator. Drag on the canvas to reposition or drag its corner handles to resize. When this map is pulled into a World, this zone is ready to become a live Place.
-      </p>
+      <div className="grid grid-cols-2 gap-1.5 font-data text-[11px]">
+        <div className="border border-line/45 tone-well-40 px-2.5 py-1.5">
+          <div className="font-label text-[9px] caps-8 text-faint">Footprint</div>
+          <div className="text-ink">
+            {Math.round(shapeBounds(selectedShapeForm).w)}×{Math.round(shapeBounds(selectedShapeForm).h)} px
+          </div>
+        </div>
+        <div className="border border-line/45 tone-well-40 px-2.5 py-1.5">
+          <div className="font-label text-[9px] caps-8 text-faint">Origin</div>
+          <div className="text-ink">
+            ({Math.round(shapeBounds(selectedShapeForm).x)}, {Math.round(shapeBounds(selectedShapeForm).y)})
+          </div>
+        </div>
+      </div>
       <div className="flex flex-wrap gap-1.5">
         <Button
           size="sm"
@@ -813,7 +1488,7 @@ function MapEditor({ source }: { source: MapData }) {
             setDrawingShape({ kind: 'box' })
           }}
         >
-          Draw Another Zone
+          Draw Another
         </Button>
         <Button
           size="sm"
@@ -831,99 +1506,156 @@ function MapEditor({ source }: { source: MapData }) {
       </div>
     </div>
   ) : (
-    <div className="flex flex-col gap-3 p-3.5 text-[12px]">
-      <div className="border border-accent/40 bg-accent/[0.06] p-3">
-        <div className="font-label text-[10px] font-bold caps-8 text-accent">Reusable Map Blueprint</div>
-        <p className="mt-1 text-[11.5px] leading-relaxed text-dim">
-          Nothing lives here permanently. Tiles, zone designators, prop templates, and spawner markers come pre-setup when you pull this map into a World — and once in a World, they become yours to customize independently.
-        </p>
-      </div>
-      <div className="grid grid-cols-2 gap-2 font-data text-[11px]">
-        <div className="border border-line/50 tone-well-40 p-2">
-          <div className="font-label text-[9.5px] caps-8 text-faint">Dimensions</div>
-          <div className="mt-0.5 text-ink">
-            {Math.round(draft.size.w / (draft.tile.w || 32))}×{Math.round(draft.size.h / (draft.tile.h || 32))} tiles
+    <div className="flex flex-col gap-3.5 overflow-y-auto p-3 text-[12px]">
+      <div className="grid grid-cols-2 gap-1.5 font-data text-[11px]">
+        <div className="shell-slate border-l-2 border-l-secondary-ink px-2.5 py-2">
+          <div className="font-label text-[9px] caps-8 text-faint">Grid</div>
+          <div className="mt-0.5 font-bold text-ink">
+            {gridCols}×{gridRows} <span className="font-normal text-dim">({draft.tile.w || 32}px)</span>
           </div>
         </div>
-        <div className="border border-line/50 tone-well-40 p-2">
-          <div className="font-label text-[9.5px] caps-8 text-faint">Layers</div>
-          <div className="mt-0.5 text-ink">{draft.layers.length}</div>
-        </div>
-        <div className="border border-line/50 tone-well-40 p-2">
-          <div className="font-label text-[9.5px] caps-8 text-faint">Zone Designators</div>
-          <div className="mt-0.5 text-ink">{zoneEntries.length}</div>
-        </div>
-        <div className="border border-line/50 tone-well-40 p-2">
-          <div className="font-label text-[9.5px] caps-8 text-faint">Templates &amp; Markers</div>
-          <div className="mt-0.5 text-ink">
-            {propList.length} props · {markerList.length} spawners
+        <div className="shell-slate border-l-2 border-l-accent px-2.5 py-2">
+          <div className="font-label text-[9px] caps-8 text-faint">Contents</div>
+          <div className="mt-0.5 font-bold text-ink">
+            {draft.layers.length} layers · {zoneEntries.length} zones
           </div>
         </div>
       </div>
-      <div className="flex flex-wrap gap-1.5 pt-1">
+
+      {terrainStats && (
+        <div className="shell-slate flex flex-col gap-1.5 p-2.5">
+          <div className="flex items-center justify-between text-[10.5px]">
+            <span className="flex items-center gap-1 font-label text-[9.5px] font-bold caps-8 text-dim">
+              <Waves className="h-3 w-3 text-tint-cyan" /> Terrain Split
+            </span>
+            <span className="font-data text-[10.5px] text-ink">
+              <span className="text-ok">{terrainStats.landPct}% Land</span>
+              {terrainStats.hasWater && (
+                <>
+                  {' · '}
+                  <span className="text-tint-cyan">{terrainStats.waterPct}% Water</span>
+                </>
+              )}
+            </span>
+          </div>
+          <div className="flex h-1.5 w-full overflow-hidden bg-tint-cyan/35">
+            <div className="h-full bg-ok/80" style={{ width: `${terrainStats.landPct}%` }} />
+          </div>
+        </div>
+      )}
+
+      <div className="grid grid-cols-2 gap-1.5">
         <Button size="sm" variant="secondary" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={() => setGeneratorOpen(true)}>
-          Procedural Generator
+          Generator
         </Button>
-        <Button size="sm" variant="ghost" icon={<FileUp className="h-3.5 w-3.5" />} onClick={importInto}>
-          Import Tiled Map
+        <Button size="sm" variant="secondary" icon={<FileUp className="h-3.5 w-3.5" />} onClick={importInto}>
+          Import Tiled
         </Button>
       </div>
+
+      {/* Picture-First Prop Templates placed on this Blueprint */}
+      <div className="flex flex-col gap-2 border-t border-line/35 pt-2.5">
+        <div className="flex items-center justify-between">
+          <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
+            Placed Props ({propList.length})
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setPaletteCat('props')
+              setPaletteHeight('expanded')
+            }}
+            className="flex items-center gap-0.5 font-label text-[9.5px] font-bold caps-5 text-accent hover:text-ink cursor-pointer"
+          >
+            <Plus className="h-3 w-3" /> Catalog
+          </button>
+        </div>
+        {propList.length === 0 ? (
+          <div className="border border-dashed border-line/45 p-3 text-center text-[11px] text-faint">
+            Pick any prop sprite from the bottom Build Catalog to stamp it here, then attach Container, Lockable, Flammable, CampSite, or CommandTable ECS components.
+          </div>
+        ) : (
+          <div className="grid grid-cols-2 gap-1.5">
+            {propList.map((o) => {
+              const compCount = o.comps?.length ?? 0
+              return (
+                <button
+                  key={o.id}
+                  type="button"
+                  onClick={() => {
+                    setSelected(o.id)
+                    setSelectedShapeId(null)
+                    setSelectedSpawnerId(null)
+                  }}
+                  className="shell-slate flex items-center gap-2 border-l-2 border-l-accent/60 p-1.5 text-left transition-all hover:-translate-y-0.5 hover:border-l-accent cursor-pointer"
+                >
+                  <PropThumb image={o.image} name={o.name || 'Prop'} sizeClass="h-8 w-8" />
+                  <div className="flex min-w-0 flex-1 flex-col">
+                    <span className="truncate font-display text-[11.5px] font-bold text-ink">
+                      {o.name || 'Prop'}
+                    </span>
+                    <span className="truncate font-data text-[9.5px] text-dim">
+                      {compCount > 0 ? `${compCount} ECS` : (o.collision ?? 'solid')}
+                    </span>
+                  </div>
+                </button>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {zoneEntries.length > 0 && (
+        <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2.5">
+          <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
+            Zone Designators ({zoneEntries.length})
+          </span>
+          <div className="flex flex-wrap gap-1.5">
+            {zoneEntries.map(([name]) => (
+              <button
+                key={name}
+                type="button"
+                onClick={() => {
+                  setSelected(null)
+                  setSelectedSpawnerId(null)
+                  setSelectedShapeId(name)
+                }}
+                className="shell-slate flex items-center gap-1 border-l-2 border-l-accent/60 px-2 py-1 text-[11px] font-semibold text-ink hover:border-l-accent hover:text-accent cursor-pointer"
+              >
+                <MapPin className="h-3 w-3 text-accent" />
+                <span>{name}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 
-  const zoneToolbarOptions =
-    tool === 'shape' || drawingShape ? (
-      <div className="flex items-center gap-1.5">
-        <Segmented
-          value={drawingShape?.kind ?? 'box'}
-          options={[
-            { value: 'box', label: 'Box' },
-            { value: 'outline', label: 'Outline' }
-          ]}
-          onChange={(k) => setDrawingShape({ kind: k as ShapeKind })}
-        />
-        {!drawingShape && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Plus className="h-3 w-3" />}
-            onClick={() => {
-              setSelectedShapeId(null)
-              setDrawingShape({ kind: 'box' })
-            }}
-          >
-            Draw Zone
-          </Button>
-        )}
-      </div>
-    ) : undefined
-
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2">
-      {/* Top Header Deck */}
       <EntryHeader
         title={showName(draft.name)}
         kind={
           usedBy.length
             ? `Map Blueprint · imported by ${usedBy.join(', ')}`
-            : 'Map Blueprint · template ready for any World'
+            : 'Map Blueprint · reusable template'
         }
         onMenu={(e) => entryMenuAt(e, 'map', draft.id, draft.name)}
       >
         <SaveState status={status} error={error} />
       </EntryHeader>
 
-      {/* Unified CanvasEditorShell — identical Left Rail / Center Canvas / Right Inspector to World Atlas */}
       <div className="relative min-h-0 flex-1 overflow-hidden border border-line bg-panel">
         <CanvasEditorShell
           editorId={`map-template.${source.id}`}
           store={canvasStore}
           leftTitle="Blueprint"
           leftPanel={leftPanel}
-          defaultLeftWidth={276}
+          defaultLeftWidth={286}
           rightTitle={rightTitle}
           rightPanel={rightPanel}
-          defaultRightWidth={380}
+          defaultRightWidth={376}
         >
           {draft.layers.length > 0 ? (
             <div
@@ -1055,11 +1787,18 @@ function MapEditor({ source }: { source: MapData }) {
                       <MapInteractionOverlay
                         map={draft}
                         tool={tool}
+                        paintMode={paintMode}
+                        useWang={useWang}
                         activeTileLayer={activeTileLayer}
                         selectedGid={selectedGid}
                         brushSize={brushSize}
                         zoom={zoom}
-                        onPaintTiles={handlePaintTiles}
+                        onCommitTileIndices={handleCommitTileIndices}
+                        onSampleGid={(gid) => {
+                          setSelectedGid(gid)
+                          setPaintMode('brush')
+                          setTool('paint')
+                        }}
                         onPlaceObject={placeObject}
                         onPlaceSpawner={handlePlaceSpawner}
                         onCancelTool={() => cancelActiveMode(true)}
@@ -1110,54 +1849,73 @@ function MapEditor({ source }: { source: MapData }) {
                 className="h-full"
               />
 
-              {/* MOVABLE, LOCKABLE, HOVER-REVEAL HORIZONTAL TOOLBAR (same as World Atlas!) */}
-              <OverlayToolbar
-                tool={tool}
-                onSelectTool={handleSelectTool}
-                onAddImage={() => addPicture()}
-                onToggleGenerator={() => setGeneratorOpen((v) => !v)}
-                generatorOpen={generatorOpen}
-                optionsBar={zoneToolbarOptions}
-              />
+              {/* Compact Top-Left Undo/Redo + Telemetry Bar (never collides with Bottom Visual Build Catalog) */}
+              <div className="pointer-events-auto absolute left-3 top-2.5 z-20 flex items-center gap-1.5">
+                <div className="flex items-center border border-line/60 tone-panel-90 shadow-panel divide-x divide-line/40">
+                  <button
+                    type="button"
+                    disabled={undoStack.length === 0}
+                    onClick={handleUndo}
+                    title="Undo (Ctrl+Z)"
+                    className="flex h-7 w-7 items-center justify-center text-dim hover:text-ink disabled:opacity-30 cursor-pointer"
+                  >
+                    <Undo2 className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    disabled={redoStack.length === 0}
+                    onClick={handleRedo}
+                    title="Redo (Ctrl+Shift+Z)"
+                    className="flex h-7 w-7 items-center justify-center text-dim hover:text-ink disabled:opacity-30 cursor-pointer"
+                  >
+                    <Redo2 className="h-3.5 w-3.5" />
+                  </button>
+                </div>
 
-              {/* IN-CANVAS PROCEDURAL GENERATOR TRAY */}
+                <div className="pointer-events-none flex h-7 items-center gap-2 border border-line/60 tone-panel-90 px-2.5 font-data text-[10px] text-dim shadow-panel">
+                  <strong className="text-ink">{Math.round(zoom * 100)}%</strong>
+                  <span className="text-line/70">·</span>
+                  <strong className="text-secondary-ink">
+                    {gridCols}×{gridRows}
+                  </strong>
+                  {terrainStats && terrainStats.hasWater && (
+                    <>
+                      <span className="text-line/70">·</span>
+                      <span className="text-ok">{terrainStats.landPct}% Land</span>
+                      <span className="text-tint-cyan">{terrainStats.waterPct}% Water</span>
+                    </>
+                  )}
+                </div>
+              </div>
+
+              {/* Single Sleek Top Movable/Lockable Tool Dock */}
+              <OverlayToolbar tool={tool} onSelectTool={handleSelectTool} />
+
+              {/* In-Canvas Procedural Generator Tray */}
               <GeneratorTray
                 open={generatorOpen}
                 onClose={() => setGeneratorOpen(false)}
                 onGenerate={handleGenerate}
               />
 
-              {/* TILE PALETTE & BRUSH PICKER (Bottom Center in Paint/Erase mode) */}
-              {(tool === 'paint' || tool === 'erase') && (
-                <TilePaletteBar
-                  selectedGid={selectedGid}
-                  onSelectGid={setSelectedGid}
-                  brushSize={brushSize}
-                  onSetBrushSize={setBrushSize}
-                  activeLayerName={activeTileLayer?.name ?? 'Ground'}
-                />
-              )}
-
-              {/* Compact Bottom-Left Status HUD */}
-              <div className="pointer-events-none absolute bottom-3 left-3 z-20 flex items-center gap-3 border border-line/70 tone-panel-90 px-2.5 py-1 font-data text-[10.5px] text-dim shadow-panel">
-                <span>
-                  ZOOM: <strong className="text-ink">{Math.round(zoom * 100)}%</strong>
-                </span>
-                <span>
-                  TOOL: <strong className="text-accent caps">{tool}</strong>
-                </span>
-                <span>
-                  GRID:{' '}
-                  <strong className="text-secondary-ink">
-                    {Math.round(draft.size.w / (draft.tile.w || 32))}×{Math.round(draft.size.h / (draft.tile.h || 32))}
-                  </strong>
-                </span>
-              </div>
+              {/* SIMS-STYLE EXPANDABLE BOTTOM VISUAL BUILD CATALOG (Terrain Tiles · Props · Spawners · Zones · Generate) */}
+              <BuildPaletteDock
+                storageKey="mapBlueprintBuildCatalogHeight"
+                title="Blueprint Catalog"
+                categories={buildCategories}
+                activeCategory={paletteCat}
+                onSelectCategory={(id) => setPaletteCat(id as BlueprintPaletteCat)}
+                items={buildItems}
+                controls={buildControls}
+                trailing={buildTrailing}
+                height={paletteHeight}
+                onHeightChange={setPaletteHeight}
+              />
             </div>
           ) : (
             <div className="relative flex h-full flex-col items-center justify-center gap-3 p-6">
               <EmptyState title="Empty Map Blueprint">
-                Generate a procedural terrain blueprint, import a Tiled map, or add a picture layer. Zones, props, and spawner markers you design here come pre-wired when imported into any World.
+                Generate procedural terrain, import a Tiled map, or add an image layer. Zones, props, and spawner markers you design here come pre-wired when imported into any World.
               </EmptyState>
               <div className="flex items-center gap-2">
                 <Button size="sm" variant="secondary" icon={<Sparkles />} onClick={() => setGeneratorOpen(true)}>
@@ -1179,7 +1937,6 @@ function MapEditor({ source }: { source: MapData }) {
         </CanvasEditorShell>
       </div>
 
-      {/* PLACE PROP TEMPLATE MODAL */}
       {addObjectAt && (
         <AddPredefinedObjectModal
           map={draft}
@@ -1194,7 +1951,6 @@ function MapEditor({ source }: { source: MapData }) {
         />
       )}
 
-      {/* PLACE SPAWNER MARKER MODAL */}
       {addSpawnerAt && (
         <PlaceSpawnerModal
           at={addSpawnerAt}

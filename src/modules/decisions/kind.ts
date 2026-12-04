@@ -9,6 +9,8 @@ const tagLine = (tags: string[]) => (tags.length ? ` · ${tags.join(', ')}` : ''
 
 export const decisionKind: Kind = {
   kind: 'story_decision',
+  inKindList: false,
+  actionsStayWhenHidden: true,
   presents: { chat: true, widget: ENTRY_WIDGET },
   ...storePacking({
     find: (id) => decisions.list().find((d) => d.id === id) ?? null,
@@ -56,6 +58,8 @@ export const decisionKind: Kind = {
 
 export const storyActionKind: Kind = {
   kind: 'story_action',
+  inKindList: false,
+  actionsStayWhenHidden: true,
   presents: { chat: true, widget: ENTRY_WIDGET },
   ...storePacking({
     find: (id) => storyActions.list().find((a) => a.id === id) ?? null,

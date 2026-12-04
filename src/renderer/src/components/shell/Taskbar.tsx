@@ -11,6 +11,7 @@ import { SoundControl } from './Audio'
 import { MiniPlayer } from './Player'
 import { LockButton } from '../vault/Vault'
 import { ThemeButton } from '../themes/ThemeControl'
+import { AtmosphereButton } from './AtmosphereControl'
 import { AppSearch } from './Search'
 import { StatusControl } from './Status'
 import { NotificationButton } from './Notifications'
@@ -106,7 +107,8 @@ function ResponsiveTaskbar() {
       </div>
       <div className="flex shrink-0 items-stretch font-ui text-[10.5px] caps-5 ">
         <AppSearch />
-        <div className="flex items-center px-1.5 phone:px-1">
+        <div className="flex items-center gap-1 px-1.5 phone:px-1">
+          <AtmosphereButton />
           <StatusControl />
         </div>
         <div className="my-2.5 w-px bg-line/40 phone:my-2" />
@@ -147,6 +149,7 @@ function DesktopTaskbar() {
           <SoundControl />
           <span className="h-4 w-px bg-line/40" />
           <ThemeButton />
+          <AtmosphereButton />
           {browserOn && (
             <button title="Open the browser" onClick={() => showBrowser(null, true)} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent">
               <Globe className="h-3.5 w-3.5" />

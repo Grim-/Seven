@@ -36,6 +36,7 @@ import type { WorldKnowledge } from './worldKnowledge'
 import type { ComponentRecord } from './game/core/Component'
 import type { WorldMutation } from './game/mutations'
 import type { Storyboard } from './game/storyboards'
+import type { CouncilDecree, EnactedDecreeRecord } from './game/commandTable'
 import type { WorldNpc } from './worldNpcs'
 import type { Destination, Whereabouts } from './whereabouts'
 import type { CharacterHold } from './characterHold'
@@ -666,7 +667,7 @@ export interface EngineRequests {
   'storyboards.list': Req<{ world: string }, Storyboard[]>
   'storyboards.get': Req<{ world: string; id: string }, Storyboard | null>
   'storyboards.save': Req<{ world: string; storyboard: Storyboard; previousId?: string | null }, Storyboard>
-  'storyboards.createStarter': Req<{ world: string; title?: string }, Storyboard>
+  'storyboards.createStarter': Req<{ world: string; title?: string; starter?: 'prelude' | 'decision' | 'action' | 'blank' }, Storyboard>
   'storyboards.delete': Req<{ world: string; id: string }, boolean>
   'storyboards.markCompleted': Req<{ world: string; id: string }, boolean>
   'storyboards.rollCheck': Req<
@@ -676,6 +677,17 @@ export interface EngineRequests {
   'worlds.applyMutations': Req<
     { world: string; mutations: WorldMutation[]; actorSheet?: string | null },
     { applied: number; log: string[] }
+  >
+  'decrees.list': Req<{ world: string; factionId?: string | null }, CouncilDecree[]>
+  'decrees.save': Req<{ world: string; decree: CouncilDecree; previousId?: string | null }, CouncilDecree>
+  'decrees.delete': Req<{ world: string; id: string }, boolean>
+  'decrees.enact': Req<
+    { world: string; decreeId: string; optionId: string; actorSheet: string; factionId: string },
+    { enacted: EnactedDecreeRecord; log: string[]; outcomeNote: string }
+  >
+  'commandTable.conveneSummit': Req<
+    { world: string; actorSheet: string; playerFactionId: string; targetFactionId: string; topic?: string },
+    { eventId: string }
   >
   'blueprints.sources': Req<void, BlueprintSource[]>
   'blueprints.search': Req<{ source: string; query: string; limit: number }, BlueprintRow[]>
@@ -1145,6 +1157,7 @@ export interface Events {
   'storyActions.changed': Record<string, never>
   'factions.changed': Record<string, never>
   'storyboards.changed': Record<string, never>
+  'decrees.changed': Record<string, never>
   'npcs.changed': { world: string }
   'knowledge.changed': { world: string }
   'worldEvents.changed': Record<string, never>

@@ -7,6 +7,8 @@ import type { SkinColour } from '@shared/themeLook'
 import { evenStops, glowStops, DEFAULT_ANGLE } from '@shared/gradient'
 import { BACKGROUND_MODULE, CORE_EFFECTS, backgroundInfo, backgroundList, reactionsText } from '@shared/backgrounds'
 import { linkFor } from '@shared/text'
+import { ZONE_MOOD_PRESETS } from '@shared/game/components/zone/ZoneAtmosphere'
+import { BUILTIN_WEATHER_DEFS } from '@shared/game/weather'
 import { modules } from '../../engine/modules/registry'
 import type { AssetMeta, Backdrop } from '@shared/types'
 import { resolveFile } from '../../engine/library/files'
@@ -73,13 +75,15 @@ function backdropFrom(params: Record<string, unknown>, colorsKey: string, imageK
   return { colors: colors.slice(0, 4), image: id, slideshow, dim }
 }
 
+const WEATHER_IDS = BUILTIN_WEATHER_DEFS.map((w) => w.id)
+
 const ambience: ToolDef = {
   name: 'ambience',
   command: true,
   group: 'backdrop',
   needsWorkspace: false,
   activity: () => 'changing the mood',
-  description: "Change this chat's mood: theme, sky, mood light, background and music. Give only what should change. minutes makes it temporary.",
+  description: "Change this chat's mood: theme, sky, mood light, weather particles, mood preset, background and music. Give only what should change. minutes makes it temporary.",
   params: {
     type: 'object',
     properties: {
@@ -87,6 +91,8 @@ const ambience: ToolDef = {
       sky: { enum: [...SKY_MODES, null] },
       light: { type: ['string', 'null'], description: 'Hex colour for the mood light, or "none"' },
       light_strength: { type: ['number', 'null'], description: '0 to 1' },
+      weather: { enum: [...WEATHER_IDS, null], description: `Live weather particle overlay: ${WEATHER_IDS.join(', ')} ("clear" turns it off)` },
+      mood_preset: { enum: [...ZONE_MOOD_PRESETS, null], description: `Atmospheric mood lighting preset: ${ZONE_MOOD_PRESETS.join(', ')} ("none" turns it off)` },
       colors: { oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'string' }, maxItems: 4 }], description: 'Background colours, or ["none"]' },
       image: { type: ['string', 'null'], description: 'Background picture or video file' },
       slideshow: { type: ['string', 'null'], description: 'A slideshow to play as the background' },
@@ -116,8 +122,16 @@ const ambience: ToolDef = {
       patch.sky = params.sky as SkyMode
       changed.push('sky')
     }
+    const weatherRef = optStr(params, 'weather')?.trim().toLowerCase()
+    if (weatherRef && !WEATHER_IDS.includes(weatherRef)) {
+      throw new ToolError(`There is no weather "${weatherRef}". Use one of: ${WEATHER_IDS.join(', ')}.`)
+    }
+    const moodPresetRef = optStr(params, 'mood_preset')?.trim().toLowerCase()
+    if (moodPresetRef && !(ZONE_MOOD_PRESETS as readonly string[]).includes(moodPresetRef)) {
+      throw new ToolError(`There is no mood preset "${moodPresetRef}". Use one of: ${ZONE_MOOD_PRESETS.join(', ')}.`)
+    }
     const light = hexOrNone(params.light, 'light')
-    if (light !== undefined || typeof params.light_strength === 'number') {
+    if (light !== undefined || (typeof params.light_strength === 'number' && !moodPresetRef)) {
       const current = themes.ambience(ctx.sessionId).light
       const stops = light === undefined ? (current?.stops ?? null) : light ? glowStops([light]) : null
       if (light !== null && !stops) throw new ToolError('There is no mood light yet, so light_strength alone does nothing. Set light to a hex colour like "#ff8a3d" too.')
@@ -136,11 +150,36 @@ const ambience: ToolDef = {
       changed.push('music')
     }
     const backdrop = backdropFrom(params, 'colors', 'image', 'dim')
-    if (backdrop !== undefined) {
-      backdrops.set(ctx.sessionId, minutes ? 'timed' : 'chat', backdrop, minutes ?? undefined)
-      changed.push('background')
+    if (backdrop !== undefined || weatherRef || moodPresetRef) {
+      const existing = backdrops.get(ctx.sessionId)
+      const base = minutes ? (existing.timed?.backdrop ?? existing.chat) : existing.chat
+      const nextWeather = weatherRef ? (weatherRef === 'clear' ? null : weatherRef) : (base?.weather ?? null)
+      const nextMood = moodPresetRef ? (moodPresetRef === 'none' ? null : moodPresetRef) : (base?.moodPreset ?? null)
+      const nextMoodStrength =
+        moodPresetRef && typeof params.light_strength === 'number'
+          ? Math.max(0, Math.min(1, params.light_strength))
+          : base?.moodStrength
+
+      let nextBackdrop: Backdrop | null
+      if (backdrop === null && !weatherRef && !moodPresetRef) {
+        nextBackdrop = null
+      } else {
+        const visual = backdrop === null
+          ? { colors: [], image: null, slideshow: null, dim: 0 }
+          : backdrop ?? { colors: base?.colors ?? [], image: base?.image ?? null, slideshow: base?.slideshow ?? null, dim: base?.dim ?? 0 }
+        nextBackdrop = {
+          ...visual,
+          ...(nextWeather ? { weather: nextWeather } : {}),
+          ...(nextMood ? { moodPreset: nextMood } : {}),
+          ...(nextMoodStrength !== undefined ? { moodStrength: nextMoodStrength } : {})
+        }
+      }
+      backdrops.set(ctx.sessionId, minutes ? 'timed' : 'chat', nextBackdrop, minutes ?? undefined)
+      if (backdrop !== undefined) changed.push('background')
+      if (weatherRef) changed.push('weather')
+      if (moodPresetRef) changed.push('mood preset')
     }
-    if (!changed.length) throw new ToolError('Nothing to change. Give a theme, sky, light, colors, image, slideshow, animated or music, or reset true.')
+    if (!changed.length) throw new ToolError('Nothing to change. Give a theme, sky, light, weather, mood_preset, colors, image, slideshow, animated or music, or reset true.')
     if (Object.keys(patch).length) themes.setAmbience(ctx.sessionId, patch, minutes)
     return `Changed the ${changed.join(', ')}${minutes ? ` for ${Math.round(minutes)} minutes` : ''}.`
   }

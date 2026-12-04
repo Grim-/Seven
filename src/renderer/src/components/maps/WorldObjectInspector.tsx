@@ -1,7 +1,8 @@
-import { ArrowDownToLine, ArrowUpToLine, Box, Flag, Move, RotateCw, Swords, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, Box, Flag, Move, RotateCw, Sparkles, Swords, Trash2 } from 'lucide-react'
 import type { ConditionGating, ObjectLayerData, PropCollision } from '@shared/maps'
 import { Field, Segmented, confirmDelete, type MenuItem } from '../ui'
 import { ObjectPlayManager } from './ObjectPlayManager'
+import { ZoneCompsEditor } from './ZoneCompsEditor'
 import { FlagSelect } from '../game/FlagSelect'
 import { EntrySelect } from '../game/EntrySelect'
 import { PictureFields } from './PictureFields'
@@ -66,6 +67,19 @@ export function WorldObjectInspector({ object, world = '', gating, isExpanded, o
           onChangeActions={(actions) => onChange({ ...object, actions })}
           onChangeDecisions={(decisions) => onChange({ ...object, decisions })}
           world={world}
+        />
+      )
+    },
+    {
+      id: 'ecs',
+      label: 'ECS',
+      icon: <Sparkles />,
+      count: (object.comps?.length ?? 0) || undefined,
+      body: (
+        <ZoneCompsEditor
+          scope="object"
+          comps={object.comps ?? []}
+          onChange={(comps) => onChange({ ...object, comps })}
         />
       )
     },

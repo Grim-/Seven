@@ -1,4 +1,5 @@
 import { FOLDER_TYPE, ROOT_FOLDER, toId } from '@shared/ids'
+import { describeStoryboardForAgent } from '@shared/game/storyboards'
 import { SLIDESHOW_TYPE } from '@shared/slideshow'
 import { pageKindOf, type AssetMeta, type CharacterSheet, type Dashboard, type WidgetSource } from '@shared/types'
 import { attachedText, isTextAsset } from '../../../modules/core/files'
@@ -20,6 +21,7 @@ import { flattenText, scoreDoc, type SearchField } from '../query'
 import { findRepo, getRepo, repoIds, repoMarkdown, REPO_TYPES, rollRepo, drawRepo } from '../repos'
 import { findSheet, getSheet, setSheetRelationships, SHEET_TYPE, sheetIds, sheetLine, sheetMarkdown } from '../sheets'
 import { takeOut } from '../../worlds/party'
+import { storyboards } from '../../worlds/storyboards'
 import { worlds } from '../../worlds/store'
 import { findSlideshow, getSlideshow, slideshowIds, slideshowText } from '../slideshows'
 import { GENERATED, generatedPages, generatedTitle, guardGenerated, isWikiIndex, pageLine, readGenerated, specialPage, specialPages, WIKI_INDEX } from './generated'
@@ -615,6 +617,87 @@ function addonKinds(): OwnedKind[] {
   })
 }
 
+export const chatStoryboardKind: Kind = {
+  presents: { chat: true, widget: ENTRY_WIDGET },
+  group: 'Yours',
+  kind: 'storyboard',
+  label: 'Storyboard',
+  plural: 'Storyboards',
+  exportable: true,
+  icon: 'film',
+  description: 'interactive node-graph scenes, preludes, branching decisions, skill checks, and card draws — run by users (new chat or mid-chat) or triggered by agents via run_storyboard',
+  parts: ['storyboard'],
+  actions: ['run_storyboard'],
+  available: () => true,
+  title: (id) => storyboards.get('', id)?.title ?? id,
+  rename: (id, name) => {
+    const existing = storyboards.get('', id)
+    if (!existing) throw new ToolError(`No storyboard "${id}".`)
+    storyboards.save('', { ...existing, title: name.trim() || existing.title }, id)
+  },
+  remove: (id) => {
+    storyboards.remove('', id)
+  },
+  export(id) {
+    const found = storyboards.get('', id)
+    if (!found) throw new ToolError(`No storyboard "${id}".`)
+    return withJson(this, id, found)
+  },
+  search(query, limit) {
+    const q = query.trim().toLowerCase()
+    return storyboards
+      .list('')
+      .filter(
+        (b) =>
+          !q ||
+          has(b.title, q) ||
+          has(b.description, q) ||
+          has(b.id, q) ||
+          (b.tags ?? []).some((tg) => has(tg, q))
+      )
+      .slice(0, limit)
+      .map((b) => ({ kind: 'storyboard', id: b.id, title: b.title, at: b.updatedAt }))
+  },
+  resolve(ref) {
+    const q = ref.trim().toLowerCase()
+    const found = storyboards.list('').find((b) => b.id === ref || b.id.toLowerCase() === q || b.title.toLowerCase() === q)
+    return found?.id ?? null
+  },
+  line(id) {
+    const b = storyboards.get('', id)
+    if (!b) return 'Storyboard'
+    const tagText = b.tags?.length ? ` · ${b.tags.map((tg) => `#${tg}`).join(' ')}` : ''
+    return `${b.nodes.length} node${b.nodes.length === 1 ? '' : 's'}${b.description ? ` · ${b.description}` : ''}${tagText}`
+  },
+  fields(id) {
+    const b = storyboards.get('', id)
+    if (!b) return []
+    return [
+      { name: 'Purpose', text: b.description || '' },
+      { name: 'Presentation', text: b.presentation === 'inline' ? 'Inline Chat Card' : 'Illustrated Stage' },
+      ...(b.tags?.length ? [{ name: 'Tags', text: b.tags.join(', ') }] : [])
+    ]
+  },
+  brief(id) {
+    const b = storyboards.get('', id)
+    if (!b) return { title: id, text: 'Storyboard' }
+    return {
+      title: b.title,
+      text: `${b.description || 'Interactive storyboard graph.'} (${b.nodes.length} nodes · run with run_storyboard("${b.id}"))`
+    }
+  },
+  card(id) {
+    const b = storyboards.get('', id)
+    if (!b) throw new ToolError(`No storyboard "${id}".`)
+    return describeStoryboardForAgent(b)
+  },
+  full(id) {
+    const b = storyboards.get('', id)
+    if (!b) throw new ToolError(`No storyboard "${id}".`)
+    return describeStoryboardForAgent(b)
+  }
+}
+
 registerKind(10, pageKind)
 registerKind(20, folderKind)
 registerKind(30, sheetKind)
@@ -625,3 +708,4 @@ registerKind(70, fileKind)
 registerModuleKind('workout', workoutEntryKind, 80)
 registerModuleKind('workout', exerciseKind, 90)
 registerKind(290, boardKind)
+registerKind(295, chatStoryboardKind)

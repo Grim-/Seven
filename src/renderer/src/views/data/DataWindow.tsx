@@ -14,6 +14,7 @@ import { recordOpenedEntry, useRecentEntries } from '../../lib/recentData'
 import { useRememberedLocation } from '../../lib/window'
 import type { DataSelection } from '../../store/data'
 import { useDataHistory } from '../../store/dataHistory'
+import { checkConversions } from '../../store/conversions'
 
 function useQuery(): [string, string, (q: string) => void] {
   const [query, setQuery] = useState('')
@@ -40,6 +41,9 @@ export function DataWindow() {
   const back = () => void useDataHistory.getState().goBack(sections)
   const recentEntries = useRecentEntries()
   const { sections: found } = useLibrary(q, 20, skip, null, Boolean(q))
+  useEffect(() => {
+    checkConversions('decisions-storyboards')
+  }, [])
   useEffect(() => {
     if (sections) rememberSections(sections)
   }, [sections])

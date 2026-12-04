@@ -13,7 +13,7 @@ export function TriggerActionScreen(props: KindScreenProps) {
       get={(id) => engine('triggerActions.get', { id }).then((a) => a ?? blankStoredTriggerAction())}
       save={(action, previousId) => engine('triggerActions.save', { action, previousId })}
       blank={blankStoredTriggerAction}
-      badge={(a) => `${triggerActionEffects(a).length} effects`}
+      badge={(a) => (a.graph ? `${a.graph.nodes.length} nodes` : `${triggerActionEffects(a).length} effects`)}
       Editor={TriggerActionEditor}
     />
   )

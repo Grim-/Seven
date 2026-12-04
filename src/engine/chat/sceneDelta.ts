@@ -12,6 +12,7 @@ import { findSheet } from '../library/sheets'
 import { sheetIn } from '../library/holds'
 import { noteFailure } from '../util/report'
 import { worlds } from '../worlds/store'
+import { maps } from '../maps/store'
 import { saves } from '../worlds/saves'
 import { whoIsHere } from '../worlds/presence'
 import { worldEvents } from '../worlds/events'
@@ -119,6 +120,7 @@ export function buildGameplaySceneDelta(
     use: activeUse,
     regions,
     places,
+    map: activeUse ? (maps.get(activeUse.map) ?? null) : null,
     ...(currentKey ? { placeKey: currentKey } : {})
   })
   const zoneConditions = summarizeZoneConditions(zoneStack)

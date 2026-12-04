@@ -8,9 +8,10 @@ import {
   ZoneTerrain
 } from './components/zone'
 import { PlaceMapPortal, PlaceScene } from './components/place'
-import { CampSite, Container } from './components/object'
+import { CampSite, CommandTable, Container } from './components/object'
 import { shapeBounds, smallestAt, type Point, type ShapeForm, type Size } from '../shapes'
-import type { WorldMapUse } from '../maps'
+import type { MapData, WorldMapUse } from '../maps'
+import { classifyMapTerrain, sampleDomainSeedPoints, terrainDomainAt, type TerrainDomain } from './mapTerrain'
 
 /**
  * Extracts and validates ECS ComponentDefs stored in a Region or Place record's `Comps` field.
@@ -87,15 +88,18 @@ export function effectiveRegionSeeds(
 }
 
 /**
- * Deterministically generates seamless Voronoi seeds covering the entire map for a set of Region keys.
- * Preserves existing shape/place centroids when known and places remaining regions on a balanced
- * golden-angle spiral so every map starts with 100% region coverage and zero dead void.
+ * Deterministically generates seamless Voronoi seeds for a set of Region keys.
+ * Preserves existing shape/place centroids when known. When `map` has separate land and water terrain,
+ * unplaced regions are seeded strictly inside tiles of `domain` (default `'land'`) via farthest-point
+ * sampling so land regions NEVER drop into the ocean.
  */
 export function autoSeedVoronoiRegions(
   regionKeys: string[],
   mapSize: Size,
   existingShapes?: Record<string, ShapeForm>,
-  placeCentroidsByRegion?: Record<string, Point[]>
+  placeCentroidsByRegion?: Record<string, Point[]>,
+  map?: MapData | null,
+  domain: TerrainDomain = 'land'
 ): Record<string, Point> {
   const unique = [...new Set(regionKeys.filter(Boolean))]
   const w = Math.max(64, mapSize.w)
@@ -116,6 +120,20 @@ export function autoSeedVoronoiRegions(
       continue
     }
     unplaced.push(key)
+  }
+
+  if (unplaced.length > 0 && map) {
+    const mask = classifyMapTerrain(map)
+    if (mask && mask.landCount > 0 && mask.waterCount > 0) {
+      const fixedInDomain = Object.values(out).filter((pt) => terrainDomainAt(mask, pt) === domain)
+      const sampled = sampleDomainSeedPoints(mask, domain, unplaced.length, fixedInDomain)
+      if (sampled.length === unplaced.length) {
+        unplaced.forEach((key, idx) => {
+          out[key] = sampled[idx]
+        })
+        return out
+      }
+    }
   }
 
   const total = unplaced.length
@@ -145,15 +163,17 @@ export function autoSeedVoronoiRegions(
  * Resolves which Region owns map coordinate `(point.x, point.y)`:
  * 1. Explicit `place.Region` when standing inside a Place assigned to a Region.
  * 2. Explicit hand-drawn `use.regionShapes` polygon override (`smallestAt`).
- * 3. Nearest Voronoi seed in `use.regionSeeds` (or derived centroids).
- * 4. If a world has exactly one Region and no seeds/shapes yet, that Region covers the map.
+ * 3. Nearest Voronoi seed in `use.regionSeeds` (or derived centroids), strictly partitioned
+ *    by terrain domain (Land vs. Water) when `map` is provided so land regions never cover ocean.
+ * 4. If a world has exactly one Region and no seeds/shapes yet (and point is on land), that Region covers it.
  */
 export function resolveRegionAt(
   point: Point,
   use: WorldMapUse,
   regions?: Record<string, Record<string, unknown>>,
   places?: Record<string, Record<string, unknown>>,
-  placeKey?: string | null
+  placeKey?: string | null,
+  map?: MapData | null
 ): string | null {
   if (placeKey && places?.[placeKey]) {
     const assigned = places[placeKey].Region
@@ -165,10 +185,15 @@ export function resolveRegionAt(
   const explicit = smallestAt(use.regionShapes ?? {}, point)
   if (explicit && (!regions || explicit in regions)) return explicit
 
+  const mask = map ? classifyMapTerrain(map) : null
+  const splitTerrain = Boolean(mask && mask.landCount > 0 && mask.waterCount > 0)
+  const pointDomain: TerrainDomain = splitTerrain ? terrainDomainAt(mask, point) : 'land'
+
   const seeds = effectiveRegionSeeds(use, regions, places)
   let nearest: string | null = null
   let bestDistSq = Infinity
   for (const [key, seed] of Object.entries(seeds)) {
+    if (splitTerrain && terrainDomainAt(mask, seed) !== pointDomain) continue
     const dx = point.x - seed.x
     const dy = point.y - seed.y
     const distSq = dx * dx + dy * dy
@@ -179,7 +204,7 @@ export function resolveRegionAt(
   }
   if (nearest) return nearest
 
-  if (regions) {
+  if (regions && pointDomain === 'land') {
     const keys = Object.keys(regions)
     if (keys.length === 1) return keys[0]
   }
@@ -285,8 +310,9 @@ export function resolveZoneStack(opts: {
   regions: Record<string, Record<string, unknown>>
   places: Record<string, Record<string, unknown>>
   placeKey?: string | null
+  map?: MapData | null
 }): ResolvedZoneStack {
-  const { point, use, regions, places } = opts
+  const { point, use, regions, places, map } = opts
   const placeKey =
     opts.placeKey !== undefined
       ? opts.placeKey
@@ -296,7 +322,7 @@ export function resolveZoneStack(opts: {
   const place = placeKey && places[placeKey] ? places[placeKey] : null
   const regionKey =
     point && use
-      ? resolveRegionAt(point, use, regions, places, placeKey)
+      ? resolveRegionAt(point, use, regions, places, placeKey, map)
       : place && typeof place.Region === 'string' && regions[place.Region]
         ? place.Region
         : null
@@ -410,6 +436,7 @@ export interface ResolvedPlaceNav {
   portal: PlaceMapPortal | null
   campSite: CampSite | null
   container: Container | null
+  commandTable: CommandTable | null
   parentKey: string | null
   parentName: string | null
   passages: PlacePassageOption[]
@@ -417,7 +444,7 @@ export interface ResolvedPlaceNav {
 
 /**
  * Resolves a Place's pure ECS entry components (`place.scene`, `place.map_portal`,
- * `camp_site`, `container`) and builds the diegetic room/passageway navigation list
+ * `camp_site`, `container`, `command_table`) and builds the diegetic room/passageway navigation list
  * from `Inside`, child places (`Places_inside`), and `Exits` with selective `travelMinutes`.
  */
 export function resolvePlaceNav(
@@ -431,6 +458,7 @@ export function resolvePlaceNav(
   const portal = instantiate<PlaceMapPortal>(comps, PlaceMapPortal.type).at(-1) ?? null
   const campSite = instantiate<CampSite>(comps, CampSite.type).at(-1) ?? null
   const container = instantiate<Container>(comps, Container.type).at(-1) ?? null
+  const commandTable = instantiate<CommandTable>(comps, CommandTable.type).at(-1) ?? null
 
   const parentRaw = typeof rec?.Inside === 'string' ? rec.Inside.trim() : ''
   const parentKey = parentRaw && parentRaw !== placeKey && parentRaw in places ? parentRaw : null
@@ -491,6 +519,7 @@ export function resolvePlaceNav(
     portal,
     campSite,
     container,
+    commandTable,
     parentKey,
     parentName,
     passages

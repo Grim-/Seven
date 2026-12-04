@@ -66,6 +66,7 @@ import { PlayerChatOverlay } from '../play/hud/PlayerChatOverlay'
 import { WeatherCanvasLayer } from '../play/hud/WeatherCanvasLayer'
 import { PlaceSceneView } from '../play/PlaceSceneView'
 import { StoryboardRunner } from '../play/StoryboardRunner'
+import { CommandTableView } from '../play/CommandTableView'
 import { ShopView } from '../play/ShopView'
 import { MetaNarrativeView } from '../play/MetaNarrativeView'
 import { openMetaScene } from '../worldEvents/useMetaScene'
@@ -491,9 +492,10 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         use: live,
         regions,
         places: data.places,
+        map,
         ...(activePlaceKey ? { placeKey: activePlaceKey } : {})
       }),
-    [playerTokenNow?.at.x, playerTokenNow?.at.y, live, regions, data.places, activePlaceKey]
+    [playerTokenNow?.at.x, playerTokenNow?.at.y, live, regions, data.places, map, activePlaceKey]
   )
   const activeWeatherId = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
   const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
@@ -757,18 +759,80 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
 
   // MODE SWITCH: Dedicated full-viewport Meta-Narrative View (stays 100% inside Play View)
   if (playMode.kind === 'meta') {
+    const pTok = player ? (allTokens.find((t) => t.visitor.sheet === player) ?? null) : null
     return (
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border border-line/40 tone-panel-40">
         <MetaNarrativeView
           worldId={world}
           eventId={playMode.eventId}
           sessionId={playMode.sessionId}
+          playerSheet={player}
+          playerName={pTok?.visitor.name ?? player ?? null}
+          playerGame={pTok?.visitor.game ?? null}
+          catalog={catalog}
           onInspectSheet={(inspectedSheet) => {
             setScreenSheet(inspectedSheet)
             setScreen('character')
           }}
           onClose={setExplore}
         />
+        {catalog && <GameScreens open={screen} sheet={screenSheet ?? player} partyIds={hud.partyIds} tokens={allTokens} catalog={catalog} onOpen={setScreen} onSheet={setScreenSheet} onAim={aimAbility} />}
+      </div>
+    )
+  }
+
+  // MODE SWITCH: Earned Diegetic Command Table / War Room Stage (stays 100% inside Play View)
+  if (playMode.kind === 'command_table' && player) {
+    const pTok = allTokens.find((t) => t.visitor.sheet === player) ?? null
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border border-line/40 tone-panel-40">
+        <CommandTableView
+          world={world}
+          save={save}
+          table={playMode.table}
+          playerSheet={player}
+          playerGame={pTok?.visitor.game ?? null}
+          catalog={catalog}
+          fallbackBackdropImage={stageBackdropImage}
+          dayPhase={dayPhaseNow}
+          clockLabel={clockLabelNow}
+          onClose={() => {
+            if (playMode.table.returnTo === 'place' && playMode.table.returnPlaceKey) {
+              enterPlace(playMode.table.returnPlaceKey)
+            } else {
+              setExplore()
+            }
+          }}
+        />
+        {!embedded && (
+          <PlayerChatOverlay
+            worldId={world}
+            saveId={save?.id ?? null}
+            mapId={map.id}
+            playerSheet={player}
+            playerName={pTok?.visitor.name ?? player}
+            playerImage={pTok?.visitor.image ?? null}
+            partyIds={hud.partyIds}
+            targetSheet={null}
+            targetName={null}
+            targetImage={null}
+            tokens={allTokens}
+            catalog={catalog}
+            tileWidth={map.tile.w}
+            tileFeet={tileFeet}
+            placeKey={activePlaceKey}
+            placeName={playMode.table.title}
+            placeDescription={playMode.table.subtitle ?? null}
+            backdropImage={playMode.table.backdropImage ?? stageBackdropImage}
+            dayPhase={dayPhaseNow}
+            clockLabel={clockLabelNow}
+            hideLauncher
+            onInspect={(inspectedSheet) => {
+              setScreenSheet(inspectedSheet)
+              setScreen('character')
+            }}
+          />
+        )}
         {catalog && <GameScreens open={screen} sheet={screenSheet ?? player} partyIds={hud.partyIds} tokens={allTokens} catalog={catalog} onOpen={setScreen} onSheet={setScreenSheet} onAim={aimAbility} />}
       </div>
     )

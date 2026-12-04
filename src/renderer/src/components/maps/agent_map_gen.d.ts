@@ -102,3 +102,11 @@ declare module 'agent_map_gen' {
 
   export const DEFAULT_PALETTE: Record<string, unknown>;
 }
+
+declare module 'agent_map_gen/terrainWangData.js' {
+  export const WANG_TERRAIN_DATA: {
+    colors: string[];
+    byCorners: Record<string, number[]>;
+    solid: Record<string, number[]>;
+  };
+}

@@ -18,6 +18,7 @@ import { GameplayGmControl } from '../components/play/hud/GameplayGmControl'
 import { GameplaySettingsModal } from '../components/play/settings/GameplaySettingsModal'
 import { EventsBadge } from '../components/worldEvents/EventsBadge'
 import { toast } from '../store/toasts'
+import { usePlayHandoff } from '../store/playHandoff'
 import { failed } from '../lib/notify'
 
 function formatTimeAgo(timestamp: number): string {
@@ -79,6 +80,53 @@ export function PlayView() {
 
   const latestSave = sortedSaves[0] ?? null
   const currentSave = worldSaves?.saves.find((s) => s.id === (confirmedSaveId ?? worldSaves.current)) ?? latestSave
+
+  // Consume Storyboard -> Play View handoffs: select world, enter latest save, apply atmosphere & travel
+  const pendingHandoff = usePlayHandoff((s) => s.pending)
+  useEffect(() => {
+    if (!pendingHandoff) return
+    const targetId = pendingHandoff.worldId || worlds[0]?.id || null
+    if (!targetId) {
+      usePlayHandoff.getState().clear()
+      return
+    }
+    if (selectedWorld !== targetId) {
+      setSelectedWorld(targetId)
+      return
+    }
+    if (!worldSaves) return
+    const handoff = pendingHandoff
+    usePlayHandoff.getState().clear()
+    const pickSaveId = handoff.worldId === targetId || !handoff.worldId
+      ? (worldSaves.current && worldSaves.saves.some((s) => s.id === worldSaves.current)
+          ? worldSaves.current
+          : sortedSaves[0]?.id ?? null)
+      : null
+
+    void (async () => {
+      if (pickSaveId) {
+        await engine('saves.select', { world: targetId, id: pickSaveId })
+        setConfirmedSaveId(pickSaveId)
+      }
+      if (handoff.atmosphere && (handoff.atmosphere.weather || handoff.atmosphere.moodPreset)) {
+        await engine('worlds.applyMutations', {
+          world: targetId,
+          mutations: [
+            {
+              kind: 'set_atmosphere',
+              weather: handoff.atmosphere.weather || 'clear',
+              ...(handoff.atmosphere.moodPreset ? { moodPreset: handoff.atmosphere.moodPreset } : {}),
+              ...(handoff.atmosphere.moodStrength !== undefined ? { moodStrength: handoff.atmosphere.moodStrength } : {}),
+              ...(handoff.atmosphere.ambientTrack ? { ambientTrack: handoff.atmosphere.ambientTrack } : {})
+            }
+          ]
+        }).catch(() => undefined)
+      }
+      if (handoff.placeKey?.trim()) {
+        await engine('worlds.navigatePlace', { world: targetId, placeKey: handoff.placeKey.trim() }).catch(() => undefined)
+      }
+    })().catch(failed('Could not enter Play View from storyboard'))
+  }, [pendingHandoff, worlds, selectedWorld, worldSaves, sortedSaves])
 
   // Keyboard shortcut: Enter on launcher starts the latest save
   useEffect(() => {

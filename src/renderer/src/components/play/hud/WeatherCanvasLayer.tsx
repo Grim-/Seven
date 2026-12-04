@@ -1,5 +1,6 @@
 import { useEffect, useRef } from 'react'
 import { resolveWeatherDef, type WeatherParticleKind } from '@shared/game/weather'
+import { useActiveTheme } from '../../../store/themes'
 
 interface Particle {
   x: number
@@ -25,6 +26,7 @@ function readCssVar(name: string, fallbackVar: string): string {
 export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null }) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const def = resolveWeatherDef(weatherId)
+  const themeId = useActiveTheme().theme.id
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -47,13 +49,13 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
 
     const countByKind: Record<WeatherParticleKind, number> = {
       none: 0,
-      rain: 95,
-      storm: 165,
-      snow: 75,
-      fog: 14,
-      ash: 65,
-      petals: 42,
-      eclipse: 55
+      rain: 105,
+      storm: 175,
+      snow: 82,
+      fog: 16,
+      ash: 72,
+      petals: 48,
+      eclipse: 60
     }
 
     const particles: Particle[] = []
@@ -66,8 +68,8 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
           y,
           vx: kind === 'storm' ? -210 - Math.random() * 90 : -95 - Math.random() * 40,
           vy: speed + Math.random() * 260,
-          size: kind === 'storm' ? 18 + Math.random() * 14 : 12 + Math.random() * 10,
-          alpha: 0.22 + Math.random() * 0.3,
+          size: kind === 'storm' ? 18 + Math.random() * 14 : 13 + Math.random() * 10,
+          alpha: 0.3 + Math.random() * 0.34,
           phase: Math.random() * Math.PI * 2
         }
       }
@@ -77,8 +79,8 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
           y,
           vx: (Math.random() - 0.5) * 28,
           vy: 28 + Math.random() * 42,
-          size: 1.5 + Math.random() * 2.8,
-          alpha: 0.35 + Math.random() * 0.45,
+          size: 1.8 + Math.random() * 2.8,
+          alpha: 0.45 + Math.random() * 0.42,
           phase: Math.random() * Math.PI * 2
         }
       }
@@ -88,8 +90,8 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
           y: Math.random() * Math.max(1, h),
           vx: 10 + Math.random() * 18,
           vy: (Math.random() - 0.5) * 4,
-          size: 140 + Math.random() * 200,
-          alpha: 0.04 + Math.random() * 0.05,
+          size: 150 + Math.random() * 210,
+          alpha: 0.065 + Math.random() * 0.075,
           phase: Math.random() * Math.PI * 2
         }
       }
@@ -99,8 +101,8 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
           y,
           vx: (Math.random() - 0.5) * 34,
           vy: -(24 + Math.random() * 48),
-          size: 1.5 + Math.random() * 2.6,
-          alpha: 0.35 + Math.random() * 0.5,
+          size: 1.8 + Math.random() * 2.8,
+          alpha: 0.42 + Math.random() * 0.48,
           phase: Math.random() * Math.PI * 2
         }
       }
@@ -110,8 +112,8 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
         y,
         vx: 22 + Math.random() * 30,
         vy: 26 + Math.random() * 34,
-        size: 3 + Math.random() * 3.5,
-        alpha: 0.45 + Math.random() * 0.4,
+        size: 3.4 + Math.random() * 3.6,
+        alpha: 0.5 + Math.random() * 0.4,
         phase: Math.random() * Math.PI * 2
       }
     }
@@ -205,9 +207,9 @@ export function WeatherCanvasLayer({ weatherId }: { weatherId?: string | null })
       cancelAnimationFrame(rafId)
       ro.disconnect()
     }
-  }, [def])
+  }, [def, themeId])
 
   if (!def || def.particles === 'none') return null
 
-  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[2] h-full w-full" />
+  return <canvas ref={canvasRef} className="pointer-events-none absolute inset-0 z-[20] h-full w-full" />
 }

@@ -1533,8 +1533,16 @@ export interface TerminalData {
   assetIds?: string[]
 }
 
-export type UiRequestKind = 'question' | 'confirm' | 'approval' | 'form' | 'unlock' | 'gather' | 'decide' | 'rolled' | 'opposed'
+export type UiRequestKind = 'question' | 'confirm' | 'approval' | 'form' | 'unlock' | 'gather' | 'decide' | 'rolled' | 'opposed' | 'storyboard'
 export type UiRequestStatus = 'pending' | 'answered' | 'cancelled' | 'expired'
+
+export interface StoryboardRequestProps {
+  storyboardId: string
+  title: string
+  world?: string
+  presentation?: 'stage' | 'inline'
+  initialVars?: Record<string, string | number | boolean>
+}
 
 export interface CommandArg {
   name: string
@@ -1555,6 +1563,7 @@ export interface CommandInfo {
 export interface CommandResult {
   text: string | null
   openSession: string | null
+  launchStoryboard?: { id: string | null; mode: 'in_chat' | 'new_chat' } | null
 }
 
 export interface GatherSourceInfo {
@@ -1650,7 +1659,7 @@ export interface ApprovalAnswer {
 export interface UiRequestState {
   id: string
   kind: UiRequestKind
-  props: QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps | PickDecisionProps | RolledDecisionProps | OpposedProps
+  props: QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps | PickDecisionProps | RolledDecisionProps | OpposedProps | StoryboardRequestProps
   status: UiRequestStatus
   answer?: unknown
 }
@@ -1838,6 +1847,12 @@ export interface Backdrop {
   image: string | null
   slideshow: string | null
   dim: number
+  /** Optional live atmosphere weather particle overlay (`rain`, `storm`, `snow`, `fog`, `ash`, `petals`, `eclipse`). */
+  weather?: string | null
+  /** Optional ambient mood lighting preset (`hearth`, `sanctuary`, `blight`, `frost`, `crimson`, `arcane`, `dusk`, `storm`). */
+  moodPreset?: string | null
+  /** Optional mood light wash strength (0..1). */
+  moodStrength?: number
 }
 
 export interface ChatBackdrops {
@@ -1845,15 +1860,34 @@ export interface ChatBackdrops {
   timed: { backdrop: Backdrop; until: number } | null
 }
 
+const VALID_MOOD_PRESETS = new Set(['none', 'hearth', 'sanctuary', 'blight', 'frost', 'crimson', 'arcane', 'dusk', 'storm'])
+const VALID_WEATHERS = new Set(['clear', 'rain', 'storm', 'fog', 'snow', 'ash', 'petals', 'eclipse'])
+
 export function cleanBackdrop(value: unknown): Backdrop | null {
   if (!value || typeof value !== 'object') return null
   const v = value as Partial<Backdrop>
   const colors = (Array.isArray(v.colors) ? v.colors : []).filter((c): c is string => typeof c === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(c)).slice(0, 4)
   const image = isAssetId(v.image) ? v.image : null
   const slideshow = typeof v.slideshow === 'string' && /^[\w.-]{1,200}$/.test(v.slideshow) ? v.slideshow : null
-  if (!colors.length && !image && !slideshow) return null
+  const rawWeather = typeof v.weather === 'string' ? v.weather.trim().toLowerCase() : ''
+  const weather = rawWeather && rawWeather !== 'clear' && VALID_WEATHERS.has(rawWeather) ? rawWeather : null
+  const rawMood = typeof v.moodPreset === 'string' ? v.moodPreset.trim().toLowerCase() : ''
+  const moodPreset = rawMood && rawMood !== 'none' && VALID_MOOD_PRESETS.has(rawMood) ? rawMood : null
+  const moodStrength =
+    typeof v.moodStrength === 'number' && Number.isFinite(v.moodStrength)
+      ? Math.max(0, Math.min(1, v.moodStrength))
+      : undefined
+  if (!colors.length && !image && !slideshow && !weather && !moodPreset) return null
   const dim = typeof v.dim === 'number' && Number.isFinite(v.dim) ? Math.min(0.9, Math.max(0, v.dim)) : image || slideshow ? 0.55 : 0
-  return { colors, image, slideshow, dim }
+  return {
+    colors,
+    image,
+    slideshow,
+    dim,
+    ...(weather ? { weather } : {}),
+    ...(moodPreset ? { moodPreset } : {}),
+    ...(moodStrength !== undefined ? { moodStrength } : {})
+  }
 }
 
 export type AvatarSize = 'small' | 'medium' | 'large' | 'xl'

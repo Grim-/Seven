@@ -74,6 +74,7 @@ import { UiRequestCard } from '../../registries/ui-requests'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { ComposerTool } from './ComposerTool'
 import { ChatComposer, ChatPad } from '../composer/ChatComposer'
+import { StoryboardEmptyQuickLaunch } from '../../views/chat/StoryboardChatLauncher'
 import { AreaAction } from '../pictures/areaAction'
 import { errorText, formatClock } from '../../lib/format'
 import { skinSurface } from '../skins/skinSurface'
@@ -716,7 +717,7 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  <Shuffle />
  </ComposerTool>
  <ChatComposer conv={conv} running={running} />
- <ComposerTool title="An action or a decision" active={tool === 'play'} onClick={() => setTool(tool === 'play' ? null : 'play')}>
+ <ComposerTool title="Storyboards, quick decisions & checks" active={tool === 'play'} onClick={() => setTool(tool === 'play' ? null : 'play')}>
  <Dices />
  </ComposerTool>
  <div className="relative flex min-w-0 flex-1">
@@ -1085,7 +1086,10 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
             )}
           >
             <ThreadPrimitive.Empty>
-              <EmptyState title={emptyTitle}>{emptyBody}</EmptyState>
+              <div className="flex flex-col items-center">
+                <EmptyState title={emptyTitle}>{emptyBody}</EmptyState>
+                <StoryboardEmptyQuickLaunch />
+              </div>
             </ThreadPrimitive.Empty>
             <div
               className={cn(look.column, isTabletop && !tabletopMode.peekTable && 'pointer-events-auto')}

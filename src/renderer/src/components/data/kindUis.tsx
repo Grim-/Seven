@@ -52,6 +52,11 @@ import { NEW_ROUTINE, RoutineScreen } from './RoutineScreen'
 import { ReminderList } from '../reminders/Reminders'
 import { WebLog } from '../web/WebLog'
 import { WorldsPanel } from '../worlds/Worlds'
+import { StoryboardGraphEditor } from '../worlds/StoryboardGraphEditor'
+import { StoryboardChatCard } from '../play/StoryboardChatCard'
+import { StoryboardUiRequestCard } from '../play/StoryboardUiRequestCard'
+import { registerUiRequest } from '../../registries/ui-requests'
+import { checkConversions } from '../../store/conversions'
 import { MapScreen } from '../maps/MapScreen'
 import { MapImporter } from '../maps/MapImporter'
 import { MapChat, MapStage, MapThumb, MapWidget } from '../maps/MapSurfaces'
@@ -482,7 +487,34 @@ registerKindUi('board', {
   },
   whole: true
 })
+function StoryboardScreen({ id }: KindScreenProps) {
+  useEffect(() => {
+    checkConversions('decisions-storyboards')
+  }, [])
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden border border-line">
+      <StoryboardGraphEditor worldId="" initialBoardId={id} />
+    </div>
+  )
+}
+
+registerKindUi('storyboard', {
+  present: {
+    Screen: StoryboardScreen,
+    Chat: StoryboardChatCard,
+    Stage: StoryboardChatCard,
+    Widget: entryWidget(StoryboardChatCard)
+  },
+  whole: true,
+  addLabel: 'New storyboard',
+  add: (_k, select) => () =>
+    askText('New Storyboard', 'Title', '', async (title) => {
+      const created = await engine('storyboards.createStarter', { world: '', title: title.trim() || undefined })
+      select({ kind: 'storyboard', id: created.id })
+    })
+})
 
 registerStoryteller()
 registerCards()
 registerDecisions()
+registerUiRequest('storyboard', StoryboardUiRequestCard)

@@ -1,12 +1,16 @@
 import { toId } from '../ids'
 import { cleanComponents } from './core/params'
 import type { ComponentDef } from './core/registry'
+import { evaluateHeadlessGraph } from './headlessGraph'
+import { cleanStoryboard, describeStoryboardForAgent, type Storyboard } from './storyboards'
 
 export interface StoredTriggerAction {
   id: string
   name: string
   description: string
   effects: ComponentDef[]
+  /** Optional headless Behavior-Tree / Node Graph (`context="trigger"`) replacing flat effect lists. */
+  graph?: Storyboard | null
   tags: string[]
   updatedAt: number
   actionType?: string
@@ -22,6 +26,9 @@ export function registerLegacyTriggerAction(type: string, read: LegacyReader): v
 }
 
 export function triggerActionEffects(a: StoredTriggerAction): ComponentDef[] {
+  if (a.graph && a.graph.nodes.length > 0) {
+    return evaluateHeadlessGraph(a.graph).effects
+  }
   if (a.effects.length || !a.actionType) return a.effects
   return legacy.get(a.actionType)?.(a.params ?? {}) ?? []
 }
@@ -36,8 +43,18 @@ export function cleanStoredTriggerAction(raw: unknown): StoredTriggerAction | nu
   const id = (str(v.id) && toId(str(v.id))) || toId(name)
   const tags = Array.isArray(v.tags) ? v.tags.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())).map((t) => toId(t)) : []
   const effects = cleanComponents(v.effects)
-  const old = !effects.length && str(v.actionType).trim() ? { actionType: str(v.actionType).trim(), params: obj(v.params) } : {}
-  return { id, name, description: str(v.description), effects, tags, updatedAt: typeof v.updatedAt === 'number' ? v.updatedAt : Date.now(), ...old }
+  const graph = v.graph ? cleanStoryboard(v.graph, '', `tg_${id}`) : null
+  const old = !effects.length && !graph && str(v.actionType).trim() ? { actionType: str(v.actionType).trim(), params: obj(v.params) } : {}
+  return {
+    id,
+    name,
+    description: str(v.description),
+    effects,
+    ...(graph ? { graph } : {}),
+    tags,
+    updatedAt: typeof v.updatedAt === 'number' ? v.updatedAt : Date.now(),
+    ...old
+  }
 }
 
 export function blankStoredTriggerAction(): StoredTriggerAction {
@@ -60,7 +77,8 @@ export function storedTriggerActionText(a: StoredTriggerAction): string {
   return [
     `# Trigger Action: ${a.name}`,
     a.description,
-    effects.length ? `Effects:\n\`\`\`json\n${JSON.stringify(effects, null, 2)}\n\`\`\`` : '',
+    a.graph ? describeStoryboardForAgent(a.graph) : '',
+    !a.graph && effects.length ? `Effects:\n\`\`\`json\n${JSON.stringify(effects, null, 2)}\n\`\`\`` : '',
     a.tags.length ? `Tags: ${a.tags.map((tg) => `#${tg}`).join(' ')}` : ''
   ]
     .filter(Boolean)

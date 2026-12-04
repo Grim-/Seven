@@ -1,15 +1,24 @@
 import type { Point2D, Rect2D } from '../canvasEditor'
 import type { GraphEdgeItem, GraphNodeItem } from './types'
 
-export const DEFAULT_NODE_WIDTH = 248
-export const NODE_HEADER_HEIGHT = 38
-export const NODE_BODY_BASE_HEIGHT = 56
-export const NODE_PORT_ROW_HEIGHT = 24
+export const DEFAULT_NODE_WIDTH = 256
+export const NODE_HEADER_HEIGHT = 36
+export const NODE_BODY_BASE_HEIGHT = 54
+export const NODE_PORT_ROW_HEIGHT = 26
+
+export function measureBodyHeight(node: GraphNodeItem): number {
+  return node.bodyHeight !== undefined ? Math.max(0, node.bodyHeight) : NODE_BODY_BASE_HEIGHT
+}
+
+export function measureFooterHeight(node: GraphNodeItem): number {
+  return node.footerHeight !== undefined ? Math.max(0, node.footerHeight) : 0
+}
 
 export function measureNodeHeight(node: GraphNodeItem): number {
   if (node.height && node.height > 0) return node.height
-  const ports = Math.max(1, node.outputs.length)
-  return NODE_HEADER_HEIGHT + NODE_BODY_BASE_HEIGHT + ports * NODE_PORT_ROW_HEIGHT + 12
+  const extraAddRow = node.addOutputLabel ? 1 : 0
+  const ports = Math.max(1, node.outputs.length + extraAddRow)
+  return NODE_HEADER_HEIGHT + measureBodyHeight(node) + ports * NODE_PORT_ROW_HEIGHT + 10 + measureFooterHeight(node)
 }
 
 export function measureNodeWidth(node: GraphNodeItem): number {
@@ -28,7 +37,30 @@ export function outputPortPoint(node: GraphNodeItem, portId: string, offset: Poi
   const w = measureNodeWidth(node)
   return {
     x: node.x + offset.x + w,
-    y: node.y + offset.y + NODE_HEADER_HEIGHT + NODE_BODY_BASE_HEIGHT + idx * NODE_PORT_ROW_HEIGHT + Math.round(NODE_PORT_ROW_HEIGHT / 2)
+    y:
+      node.y +
+      offset.y +
+      NODE_HEADER_HEIGHT +
+      measureBodyHeight(node) +
+      5 +
+      idx * NODE_PORT_ROW_HEIGHT +
+      Math.round(NODE_PORT_ROW_HEIGHT / 2)
+  }
+}
+
+export function addOutputPortPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }): Point2D {
+  const idx = node.outputs.length
+  const w = measureNodeWidth(node)
+  return {
+    x: node.x + offset.x + w,
+    y:
+      node.y +
+      offset.y +
+      NODE_HEADER_HEIGHT +
+      measureBodyHeight(node) +
+      5 +
+      idx * NODE_PORT_ROW_HEIGHT +
+      Math.round(NODE_PORT_ROW_HEIGHT / 2)
   }
 }
 
@@ -41,6 +73,20 @@ export function bezierWirePath(from: Point2D, to: Point2D): string {
   const c1x = from.x + handle
   const c2x = to.x - handle
   return `M ${from.x} ${from.y} C ${c1x} ${from.y}, ${c2x} ${to.y}, ${to.x} ${to.y}`
+}
+
+/**
+ * Exact cubic Bézier midpoint at t = 0.5 for placing interactive wire-cut badges cleanly on the curve.
+ */
+export function bezierWireMidpoint(from: Point2D, to: Point2D): Point2D {
+  const dx = Math.abs(to.x - from.x)
+  const handle = Math.max(48, Math.min(220, dx * 0.55))
+  const c1x = from.x + handle
+  const c2x = to.x - handle
+  return {
+    x: 0.125 * from.x + 0.375 * c1x + 0.375 * c2x + 0.125 * to.x,
+    y: 0.125 * from.y + 0.375 * from.y + 0.375 * to.y + 0.125 * to.y
+  }
 }
 
 export function graphContentBounds(nodes: readonly GraphNodeItem[]): Rect2D {
@@ -129,7 +175,7 @@ export function autoLayoutGraph<T>(
     byCol.set(c, bucket)
   }
 
-  const colGap = 330
+  const colGap = 336
   const rowGap = 44
   const positions: Record<string, Point2D> = {}
   const cols = [...byCol.keys()].sort((a, b) => a - b)

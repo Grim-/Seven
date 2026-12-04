@@ -10,7 +10,7 @@ import { LinksInPromptButton } from '../../components/chat/LinksInPrompt'
 import { ChatViewModeButton } from '../../components/chat/ChatViewModeButton'
 import { threadProps, useOpenChat } from '../../components/chat/useOpenChat'
 import { LookBackground, lookVars } from '../../components/agents/look'
-import { BackdropButton, ChatBackdrop, ChatsBackdrop } from '../../components/backdrop/Backdrop'
+import { BackdropButton, ChatAtmosphereOverlay, ChatBackdrop, ChatsBackdrop } from '../../components/backdrop/Backdrop'
 import { VaultVeil } from '../../components/vault/Vault'
 import { EdgeRail, HudFrame, Popover, RailButton, RailItem, SquareIcon } from '../../components/ui'
 import { useSessions } from '../../store/sessions'
@@ -25,9 +25,10 @@ export function CinemaChat({ onLeave }: { onLeave: () => void }) {
   useEscapeLayer(true, onLeave)
   return (
     <div style={lookVars(agent?.look)} className="relative h-full overflow-hidden bg-bg">
-      <ChatsBackdrop />
+      <ChatsBackdrop skipAtmosphere />
       <LookBackground look={agent?.look} />
-      <ChatBackdrop sessionId={conv.sessionId} />
+      <ChatBackdrop sessionId={conv.sessionId} skipAtmosphere />
+      <ChatAtmosphereOverlay sessionId={conv.sessionId} className="z-[5]" />
       <HudFrame
         title={active?.title ?? 'New chat'}
         hint={

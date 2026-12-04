@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
-import { Crosshair, DoorOpen, Flame, Layers, MessageCircle, Navigation, Users } from 'lucide-react'
-import { Classes, Progression, recordHealth, recordStat } from '@shared/game/components'
+import { Crosshair, Crown, DoorOpen, Flame, Layers, MessageCircle, Navigation, Users } from 'lucide-react'
+import { Classes, CommandTable, Equipment, Inventory, Item, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
 import { showName } from '@shared/ids'
@@ -108,6 +108,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
   const cameraFollow = useGameplaySettings((s) => s.settings.cameraFollow)
   const updateSettings = useGameplaySettings((s) => s.update)
   const enterShop = usePlayMode((s) => s.enterShop)
+  const enterCommandTable = usePlayMode((s) => s.enterCommandTable)
   const openRestModal = usePlayMode((s) => s.openRestModal)
   const openLootModal = usePlayMode((s) => s.openLootModal)
   const sessions = useSessions((s) => s.list)
@@ -132,6 +133,23 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         target.visitor.sheet.startsWith('spawner:') ||
         target.visitor.token.startsWith('creature:'))
   )
+
+  const fieldCommandItem = (() => {
+    if (!playerEntity || !playerToken?.visitor.game) return null
+    const worn = playerEntity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
+    const bag = playerEntity.comp(Inventory)?.items ?? []
+    for (const it of [...worn, ...bag]) {
+      const ct = it.comp(CommandTable)
+      if (!ct) continue
+      if (ct.requiresEquipped && !worn.includes(it)) continue
+      const auth = matchingFactionAuthority(playerToken.visitor.game, hud.catalog, {
+        factionId: ct.factionId || undefined,
+        requiredRank: ct.requiredRank
+      })
+      if (auth) return { item: it, ct }
+    }
+    return null
+  })()
 
   const focusSheet = (targetSheetId: string | null) => {
     const tok = targetSheetId
@@ -266,6 +284,28 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
             >
               <DoorOpen className="h-3.5 w-3.5 text-ok" />
               <span className="max-w-[140px] truncate">{hud.placeName}</span>
+            </button>
+          )}
+
+          {/* Earned Field Command Table emblem (ONLY visible when carrying a `command_table` item + `faction_authority`!) */}
+          {!hud.embedded && fieldCommandItem && (
+            <button
+              type="button"
+              onClick={() =>
+                enterCommandTable({
+                  title: fieldCommandItem.ct.title || String(fieldCommandItem.item.params.label || 'Field Command'),
+                  subtitle: fieldCommandItem.ct.subtitle || undefined,
+                  factionId: fieldCommandItem.ct.factionId || undefined,
+                  requiredRank: fieldCommandItem.ct.requiredRank,
+                  backdropImage: fieldCommandItem.ct.backdropImage || null,
+                  returnTo: 'explore'
+                })
+              }
+              title={fieldCommandItem.ct.title || 'Open Command Table'}
+              className="shell-slate flex h-9 items-center gap-1.5 border-l-2 border-l-warn px-3 font-display text-[12px] font-bold text-ink shadow-lg transition-all duration-150 hover:-translate-y-0.5 hover:text-warn cursor-pointer"
+            >
+              <Crown className="h-3.5 w-3.5 text-warn" />
+              <span>Command</span>
             </button>
           )}
 

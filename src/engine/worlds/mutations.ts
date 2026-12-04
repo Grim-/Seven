@@ -1,5 +1,5 @@
 import { placedKey } from '@shared/effects'
-import { Inventory, Item } from '@shared/game/components'
+import { FactionAuthority, Inventory, Item } from '@shared/game/components'
 import { createComponent, GameEntity } from '@shared/game/core'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import { describeMutation, type WorldMutation } from '@shared/game/mutations'
@@ -214,6 +214,49 @@ export function applyWorldMutations(
           factions.emit('changed', worldId)
           applied++
           log.push(describeMutation(m))
+        }
+        continue
+      }
+
+      if (m.kind === 'grant_faction_authority') {
+        const who = m.actorSheet || targetActor
+        if (who) {
+          const resolved = findSheet(who, worldId) ?? who
+          const s = getSheet(resolved)
+          if (s.game) {
+            const kept = s.game.comps.filter(
+              (c) => !(c.type === FactionAuthority.type && String(c.params?.factionId || '') === m.factionId)
+            )
+            const made = createComponent({
+              type: FactionAuthority.type,
+              factionId: m.factionId,
+              title: m.title,
+              rank: m.rank,
+              ...(m.powers?.length ? { powers: m.powers } : {})
+            })
+            if (made) {
+              setGame(s.id, { ...s.game, comps: [...kept, made.toJSON()] })
+              applied++
+              log.push(describeMutation(m))
+            }
+          }
+        }
+        continue
+      }
+
+      if (m.kind === 'revoke_faction_authority') {
+        const who = m.actorSheet || targetActor
+        if (who) {
+          const resolved = findSheet(who, worldId) ?? who
+          const s = getSheet(resolved)
+          if (s.game) {
+            const nextComps = s.game.comps.filter(
+              (c) => !(c.type === FactionAuthority.type && String(c.params?.factionId || '') === m.factionId)
+            )
+            setGame(s.id, { ...s.game, comps: nextComps })
+            applied++
+            log.push(describeMutation(m))
+          }
         }
         continue
       }

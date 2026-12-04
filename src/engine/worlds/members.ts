@@ -57,7 +57,8 @@ function resolveSpatialLocation(
     if (placeKey) {
       return { map: use.map, place: placeKey, placeName: placeName(places, placeKey) }
     }
-    const regionKey = resolveRegionAt(st.at, use, regions, places, null)
+    const mapData = maps.get(use.map) ?? null
+    const regionKey = resolveRegionAt(st.at, use, regions, places, null, mapData)
     if (regionKey) {
       return { map: use.map, place: null, placeName: placeName(regions, regionKey) }
     }

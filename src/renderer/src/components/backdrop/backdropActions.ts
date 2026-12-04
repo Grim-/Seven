@@ -1,6 +1,7 @@
 import type { Backdrop } from '@shared/types'
 import { engine } from '../../lib/ipc'
 import { useApp } from '../../store/app'
+import { useBackdrops } from '../../store/backdrops'
 import { setBoardSurfaceBackdrop } from '../chat/tabletopStore'
 
 export type BackdropScope = 'surface' | 'chat' | 'timed' | 'chats' | 'app'
@@ -42,4 +43,54 @@ export async function clearAllBackdrops(sessionId: string | null, surfaceTarget?
     ])
   }
   await useApp.getState().updateSettings({ backdrop: null, chatBackdrop: null })
+}
+
+export interface AtmospherePatch {
+  weather?: string | null
+  moodPreset?: string | null
+  moodStrength?: number
+}
+
+function mergeAtmosphereIntoBackdrop(existing: Backdrop | null, patch: AtmospherePatch): Backdrop | null {
+  const nextWeather = patch.weather !== undefined ? (patch.weather && patch.weather !== 'clear' ? patch.weather : null) : (existing?.weather ?? null)
+  const nextMood = patch.moodPreset !== undefined ? (patch.moodPreset && patch.moodPreset !== 'none' ? patch.moodPreset : null) : (existing?.moodPreset ?? null)
+  const nextStrength = patch.moodStrength !== undefined ? patch.moodStrength : existing?.moodStrength
+
+  const colors = existing?.colors ?? []
+  const image = existing?.image ?? null
+  const slideshow = existing?.slideshow ?? null
+  const dim = existing?.dim ?? 0
+
+  return colors.length || image || slideshow || nextWeather || nextMood
+    ? {
+        colors,
+        image,
+        slideshow,
+        dim,
+        ...(nextWeather ? { weather: nextWeather } : {}),
+        ...(nextMood ? { moodPreset: nextMood } : {}),
+        ...(nextStrength !== undefined ? { moodStrength: nextStrength } : {})
+      }
+    : null
+}
+
+/**
+ * Merges live weather / mood glow atmosphere onto an active chat's backdrop
+ * without wiping out any image, slideshow, or gradient colors already set on that chat.
+ */
+export async function applyChatAtmosphere(sessionId: string, patch: AtmospherePatch): Promise<void> {
+  const existing = useBackdrops.getState().chats[sessionId]?.chat ?? (await engine('backdrop.get', { sessionId }).catch(() => null))?.chat ?? null
+  const nextBackdrop = mergeAtmosphereIntoBackdrop(existing, patch)
+  const updated = await engine('backdrop.set', { sessionId, scope: 'chat', backdrop: nextBackdrop })
+  useBackdrops.getState().set(sessionId, updated)
+}
+
+/**
+ * Merges live weather / mood glow atmosphere onto the All Chats default backdrop
+ * (works on New Chat with no session yet and across all chats unless overridden per chat).
+ */
+export async function applyAllChatsAtmosphere(patch: AtmospherePatch): Promise<void> {
+  const existing = useApp.getState().settings?.chatBackdrop ?? null
+  const nextBackdrop = mergeAtmosphereIntoBackdrop(existing, patch)
+  await useApp.getState().updateSettings({ chatBackdrop: nextBackdrop })
 }

@@ -47,6 +47,17 @@ export {
   type DeathBehaviour,
   type ResolvedMortality
 } from './Mortality'
+export {
+  FactionAuthority,
+  AUTHORITY_RANKS,
+  AUTHORITY_POWERS,
+  authorityRankAtLeast,
+  resolveFactionAuthorities,
+  matchingFactionAuthority,
+  type FactionAuthorityRank,
+  type FactionAuthorityPower,
+  type ResolvedFactionAuthority
+} from './FactionAuthority'
 export * from './zone'
 export * from './place'
 export * from './object'
