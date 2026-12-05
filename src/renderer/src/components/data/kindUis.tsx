@@ -1,3 +1,4 @@
+import { useOpenWorld } from '../worlds/openWorld'
 import { PAGE_WIDGET_UI } from './PageWidget'
 import { FILE_WIDGET_UI } from './FileWidget'
 import { PageChat, PageStage } from './PageChat'
@@ -424,7 +425,11 @@ function ChatScreen({ id }: KindScreenProps) {
 registerKindUi('workout', { present: { Screen: WorkoutEntryScreen, Chat: WorkoutChat, Stage: WorkoutChat, Widget: entryWidget(WorkoutWidget) }, home: WorkoutHome, addLabel: 'New workout', add: () => () => newWorkoutEntry('workout', 'workout', { items: [] }), importer: ({ onClose }) => <JsonImporter initial="workouts" onClose={onClose} /> })
 registerKindUi('exercise', { present: { Screen: ExerciseScreen, Chat: ExerciseChat, Stage: ExerciseChat, Widget: entryWidget(ExerciseChat) }, addLabel: 'New exercise', add: () => () => newWorkoutEntry('exercise', 'exercise', {}), importer: ({ onClose }) => <JsonImporter initial="exercises" onClose={onClose} /> })
 registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, addLabel: 'New map', add: (_k, select) => () => askText('New map', 'Name', '', async (name) => { if (name.trim()) select({ kind: 'map', id: (await engine('maps.create', { name })).id }) }), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
-registerKindUi('world', { present: { Screen: panelScreen(WorldsPanel), Chat: WorldChat, Stage: WorldChat, Widget: entryWidget(WorldWidget) }, whole: true })
+registerKindUi('world', {
+  present: { Screen: panelScreen(WorldsPanel), Chat: WorldChat, Stage: WorldChat, Widget: entryWidget(WorldWidget) },
+  whole: true,
+  openEntry: () => useOpenWorld.getState().ref
+})
 registerKindUi('almanac', { present: { Screen: AlmanacScreen }, addLabel: 'New almanac', add: (_k, select) => () => askNewAlmanac(select) })
 registerKindUi('map_object', { present: { Screen: MapObjectScreen }, addLabel: 'New map object', add: (kind, select) => () => select({ kind, id: '__new' }) })
 registerKindUi('trigger_action', { present: { Screen: TriggerActionScreen }, addLabel: 'New trigger action', add: (kind, select) => () => select({ kind, id: '__new' }) })

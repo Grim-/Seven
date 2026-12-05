@@ -86,6 +86,7 @@ export interface KindUi {
   railGroup?: string
   trail?: ComponentType<{ id: string }>
   back?: (selected: DataSelection) => void
+  openEntry?: () => { id: string; title: string } | null
   start?: boolean
   ownView?: string
 }

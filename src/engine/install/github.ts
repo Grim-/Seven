@@ -18,6 +18,8 @@ interface GithubRelease {
   assets?: { name: string; size: number; browser_download_url: string; digest?: string | null }[]
 }
 
+const DOWNLOADABLE = /\.(zip|7z|tar|tgz|gz|xz|bz2|exe|msi|dmg|pkg|appimage)$/i
+
 export async function githubReleases(address: string, count: number, signal: AbortSignal): Promise<StoredRelease[]> {
   const url = new URL(address)
   url.searchParams.set('per_page', String(count))
@@ -25,7 +27,7 @@ export async function githubReleases(address: string, count: number, signal: Abo
   if (!res.ok) throw new Error(`${url.host} answered ${res.status} when Seven asked for the releases. Check your internet connection and the releases address in settings.`)
   const list = (await res.json()) as GithubRelease[]
   return list
-    .filter((r) => !r.draft)
+    .filter((r) => !r.draft && (r.assets ?? []).some((a) => DOWNLOADABLE.test(a.name)))
     .map((r) => ({
       tag: r.tag_name,
       name: r.name || r.tag_name,

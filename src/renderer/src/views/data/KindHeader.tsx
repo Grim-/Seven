@@ -27,6 +27,7 @@ export function KindHeader({ section, selected, select, lead, canBack, onBack }:
     ? { kind: section.kind, id: selected.id, label: entryTitle, icon: section.icon }
     : { kind: section.kind, id: null, label: section.plural, icon: section.icon }
   const home = () => (ui.back ? ui.back(selected) : select({ kind: section.kind, id: 'all' }))
+  const openNow = ui.openEntry?.() ?? (hasEntry ? { id: selected.id, title: entryTitle } : null)
   return (
     <div className="flex shrink-0 items-center gap-3 border-b border-line/50 pb-2">
       {lead}
@@ -65,8 +66,14 @@ export function KindHeader({ section, selected, select, lead, canBack, onBack }:
         />
       )}
       {importing && Importer && <Importer onClose={() => setImporting(false)} />}
-      {(atRoot || hasEntry) && section.exportable && section.count > 0 && (
-        <Button size="sm" variant="ghost" icon={<Download />} title="Export" onClick={(e) => exportMenuAt(e, section, hasEntry ? { id: selected.id, kind: section.kind, title: entryTitle } : null)} />
+      {(atRoot || hasEntry || openNow) && section.exportable && section.count > 0 && (
+        <Button
+          size="sm"
+          variant="ghost"
+          icon={<Download />}
+          title={openNow ? `Export ${showName(openNow.title)}` : 'Export'}
+          onClick={(e) => exportMenuAt(e, section, openNow ? { id: openNow.id, kind: section.kind, title: openNow.title } : null)}
+        />
       )}
       {atRoot && section.removable && section.count > 0 && (
         <Button size="sm" variant="ghost" icon={<Trash2 />} title={`Delete all ${section.plural.toLowerCase()}`} onClick={() => clearKind(section)} />

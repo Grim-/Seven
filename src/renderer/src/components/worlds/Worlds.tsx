@@ -26,6 +26,7 @@ import {
   useAutosavedState,
   type ShellTab
 } from '../ui'
+import { useOpenWorld } from './openWorld'
 import { CharacterAvatar } from '../chat/CharacterAvatar'
 import { Chip } from '../chat/References'
 import { CopyLinkButton } from '../data/CopyLinkButton'
@@ -797,6 +798,12 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
   const [first, firstType, firstKey] = (initial ?? '').split('/')
   const [selected, setSelected] = useState<string | null>(first || null)
   const world = list.find((w) => w.id === selected) ?? list[0] ?? null
+
+  const setOpenWorld = useOpenWorld((s) => s.setOpenWorld)
+  useEffect(() => {
+    setOpenWorld(world ? { id: world.id, title: world.name } : null)
+    return () => setOpenWorld(null)
+  }, [world?.id, world?.name, setOpenWorld])
 
   const create = () =>
     askText('New world', 'Name', '', async (name) => {

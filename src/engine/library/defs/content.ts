@@ -32,9 +32,12 @@ import { ENTRY_WIDGET, kindRt } from './runtime'
 import { isOnlyLinks } from './ops'
 import { has, rollLinkActions, withJson, type Kind, type KindField } from './types'
 
+export const pageImage = (id: string): string | null => data.pages.metaFor(id)?.image ?? null
+
 export const pageKind: Kind = {
   group: 'Yours',
   kind: 'page',
+  image: pageImage,
   ...pagePacking(),
   pageTypes: [''],
   home: null,
@@ -129,6 +132,7 @@ export const folderKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Yours',
   kind: 'folder',
+  image: pageImage,
   ...folderPacking,
   pageTypes: [FOLDER_TYPE],
   home: null,
@@ -172,6 +176,7 @@ export const fileKind: Kind = {
   kind: 'file',
   ...filePacking,
   asset: (id) => data.assets.metaFor(id) ?? null,
+  image: (id) => (data.assets.metaFor(id)?.kind === 'image' ? id : null),
   readFull: async (id) => {
     const meta = data.assets.metaFor(id)
     return meta && isTextAsset(meta) ? attachedText(meta) : null
@@ -353,6 +358,7 @@ export const repoKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Yours',
   kind: 'repo',
+  image: pageImage,
   ...pagePacking(),
   pageTypes: REPO_TYPES,
   label: 'Repo',
@@ -501,6 +507,7 @@ export const slideshowKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Yours',
   kind: 'slideshow',
+  image: pageImage,
   ...pagePacking(),
   pageTypes: [SLIDESHOW_TYPE],
   label: 'Slideshow',
@@ -552,6 +559,7 @@ function addonKinds(): OwnedKind[] {
       kind,
       ...(aliases ? { aliases } : {}),
       family: 'page:addon',
+      image: pageImage,
       presents: { chat: true, widget: ENTRY_WIDGET },
       ...pagePacking(cardRefsFor(type)),
       label: spec.label,
@@ -621,6 +629,7 @@ export const chatStoryboardKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Yours',
   kind: 'storyboard',
+  image: pageImage,
   label: 'Storyboard',
   plural: 'Storyboards',
   exportable: true,

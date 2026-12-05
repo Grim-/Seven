@@ -136,6 +136,7 @@ export interface Kind {
   readFull?(id: string): Promise<string | null>
   asset?(id: string): AssetMeta | null
   image?(id: string): string | null
+  cardFace?: string
   exportAtRoot?: boolean
   pageTypes?: string[]
   home?: string | null

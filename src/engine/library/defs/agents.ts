@@ -270,6 +270,10 @@ export const agentKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Agents',
   kind: 'agent',
+  image: (id) => {
+    const avatar = agentAccess.get(id)?.look?.avatar
+    return avatar && avatar.kind === 'file' ? avatar.assetId : null
+  },
   ...agentPacking(),
   label: 'Agent',
   plural: 'Agents',

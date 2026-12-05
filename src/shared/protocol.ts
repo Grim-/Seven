@@ -847,7 +847,8 @@ export interface EngineRequests {
       preferBundle: boolean
       bundleNote: string | null
       options: { id: string; label: string; description?: string; defaultValue: boolean }[]
-      entries: { id: string; title: string; summary: string }[]
+      defaultFace: string | null
+      entries: { id: string; title: string; summary: string; face: string | null }[]
     }
   >
   'portability.estimate': Req<

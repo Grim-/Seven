@@ -238,13 +238,20 @@ export function clearKind(section: LibrarySection): void {
 
 export function exportMenuAt(e: React.MouseEvent, section: LibrarySection, open: { id: string; kind: string; title: string } | null = null): void {
   const where = at(e)
-  void (open ? sectionOf(open.kind) : Promise.resolve(null))
-    .then((found) => {
-      const own = found?.exportable ? found : undefined
-      const entry = own ? open : null
-      openMenu(where, entry ? showName(entry.title) : section.plural, joined(entry ? exportMenu(`${entry.kind}/${entry.id}`, own?.carriable ? showName(entry.title) : null) : [], exportKindMenu(section.kind, section.plural)))
-    })
-    .catch(failed('Could not list what can be exported'))
+  if (!open) {
+    openMenu(where, section.plural, exportKindMenu(section.kind, section.plural))
+    return
+  }
+  const show = (carriable: boolean) =>
+    openMenu(
+      where,
+      showName(open.title),
+      joined(exportMenu(`${open.kind}/${open.id}`, carriable ? showName(open.title) : null), exportKindMenu(section.kind, section.plural))
+    )
+  void sectionOf(open.kind).then(
+    (found) => show(Boolean(found?.carriable)),
+    () => show(false)
+  )
 }
 
 export function kindMenuAt(e: React.MouseEvent, section: LibrarySection, select: (s: DataSelection | null) => void): void {

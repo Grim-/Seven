@@ -152,18 +152,14 @@ function PicturePicker({ request }: { request: PickRequest }) {
     const nodes: FolderNode[] = []
     const walk = (parent: string | null, depth: number) => {
       for (const f of kids.get(parent) ?? []) {
-        const count = totalFor(f.id)
-        if (count === 0) continue
-        nodes.push({ folder: f, depth, count })
+        nodes.push({ folder: f, depth, count: totalFor(f.id) })
         walk(f.id, depth + 1)
       }
     }
     walk(null, 0)
 
     const currentParentKey = selectedFolder === '__all__' || selectedFolder === '__root__' ? null : selectedFolder
-    const subs = (kids.get(currentParentKey) ?? [])
-      .map((f) => ({ folder: f, count: totalFor(f.id) }))
-      .filter((x) => x.count > 0)
+    const subs = (kids.get(currentParentKey) ?? []).map((f) => ({ folder: f, count: totalFor(f.id) }))
 
     return {
       folderById: byId,
@@ -297,6 +293,19 @@ function PicturePicker({ request }: { request: PickRequest }) {
               <span className="min-w-0 flex-1 truncate">Root (/)</span>
               <span className="font-data text-[10px] text-faint">{rootCount}</span>
             </button>
+            <button
+              type="button"
+              onClick={() => setSelectedFolder('__all__')}
+              className={cn(
+                'flex items-center gap-2 px-2 py-1.5 text-left text-[12px] transition-colors cursor-pointer',
+                selectedFolder === '__all__' ? 'bg-accent/15 text-accent font-medium' : 'text-dim hover:bg-ink/5 hover:text-ink'
+              )}
+            >
+              <Layers className="h-3.5 w-3.5 shrink-0 opacity-75" />
+              <span className="min-w-0 flex-1 truncate">All folders</span>
+              <span className="font-data text-[10px] text-faint">{byFormat.length}</span>
+            </button>
+            {treeNodes.length > 0 && <div className="my-1.5 border-t border-line/35" />}
             {treeNodes.map(({ folder, depth, count }) => {
               const active = selectedFolder === folder.id
               return (
@@ -316,19 +325,6 @@ function PicturePicker({ request }: { request: PickRequest }) {
                 </button>
               )
             })}
-            <div className="my-1.5 border-t border-line/35" />
-            <button
-              type="button"
-              onClick={() => setSelectedFolder('__all__')}
-              className={cn(
-                'flex items-center gap-2 px-2 py-1.5 text-left text-[12px] transition-colors cursor-pointer',
-                selectedFolder === '__all__' ? 'bg-accent/15 text-accent font-medium' : 'text-dim hover:bg-ink/5 hover:text-ink'
-              )}
-            >
-              <Layers className="h-3.5 w-3.5 shrink-0 opacity-75" />
-              <span className="min-w-0 flex-1 truncate">All folders</span>
-              <span className="font-data text-[10px] text-faint">{byFormat.length}</span>
-            </button>
           </aside>
         )}
 
@@ -432,26 +428,33 @@ function PicturePicker({ request }: { request: PickRequest }) {
             )}
           </div>
 
-          {/* Clickable subfolder cards when browsing Root or any folder with subfolders */}
-          {!query.trim() && directSubfolders.length > 0 && selectedFolder !== '__all__' && (
-            <div className="flex shrink-0 flex-wrap gap-1.5">
-              {directSubfolders.map(({ folder, count }) => (
-                <button
-                  key={folder.id}
-                  type="button"
-                  onClick={() => setSelectedFolder(folder.id)}
-                  className="inline-flex items-center gap-1.5 border border-line/55 tone-panel-55 px-2.5 py-1.5 text-[12px] text-ink hover:border-accent/60 hover:text-accent transition-colors cursor-pointer"
-                >
-                  <Folder className="h-3.5 w-3.5 text-accent-soft" />
-                  <span>{folder.title}</span>
-                  <span className="font-data text-[10px] text-faint">{count}</span>
-                </button>
-              ))}
-            </div>
-          )}
 
-          {/* Image Grid */}
+          {/* Folders then pictures, as one browsable grid */}
           <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+            {!query.trim() && directSubfolders.length > 0 && selectedFolder !== '__all__' && (
+              <div
+                className="mb-3 grid gap-2"
+                style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(8.5rem, 1fr))' }}
+              >
+                {directSubfolders.map(({ folder, count }) => (
+                  <button
+                    key={folder.id}
+                    type="button"
+                    onClick={() => setSelectedFolder(folder.id)}
+                    title={folder.title}
+                    className="group flex flex-col items-center gap-1.5 border border-line/45 tone-panel-45 p-3 transition-colors hover:border-accent/60 hover:tone-panel-70 cursor-pointer"
+                  >
+                    <Folder className="h-10 w-10 text-accent-soft group-hover:text-accent" strokeWidth={1.25} />
+                    <span className="w-full truncate text-center text-[11.5px] text-ink group-hover:text-accent">
+                      {folder.title}
+                    </span>
+                    <span className="font-data text-[9.5px] text-faint">
+                      {count === 0 ? 'empty' : `${count} picture${count === 1 ? '' : 's'}`}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            )}
             {images.length ? (
               <PictureGrid
                 ids={images}

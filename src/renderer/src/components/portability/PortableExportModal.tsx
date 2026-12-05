@@ -31,12 +31,14 @@ interface KindDescriptor {
   kind: string
   label: string
   plural: string
+  face : string
+  defaultFace: string
   exportable: boolean
   importable: boolean
   preferBundle: boolean
   bundleNote: string | null
   options: { id: string; label: string; description?: string; defaultValue: boolean }[]
-  entries: { id: string; title: string; summary: string }[]
+  entries: { id: string; title: string; summary: string; face: string }[]
 }
 
 const FORMAT_OPTIONS: { value: PortabilityFormat; label: string; hint: string }[] = [
@@ -173,9 +175,17 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
   const [framed, setFramed] = useState(true)
   const [at] = useState(() => Date.now())
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const pictureTouched = useRef(false)
   const bitmap = useImageBitmap(picture)
   const mime = useData((s) => (picture ? s.assets.find((a) => a.id === picture)?.mime : undefined))
-  const pick = usePicturePick(picture, setPicture, framed ? ANY_PICTURE : PNG_PICTURE)
+  const pick = usePicturePick(
+    picture,
+    (next) => {
+      pictureTouched.current = true
+      setPicture(next)
+    },
+    framed ? ANY_PICTURE : PNG_PICTURE
+  )
 
   const [estimate, setEstimate] = useState<PortabilityEstimate | null>(null)
   const [estimating, setEstimating] = useState(false)
@@ -200,7 +210,7 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
         if (!live) return
         setDescribed((prev) => {
           const next = { ...prev }
-          for (const r of results) next[r.kind] = r.desc
+          for (const r of results) next[r.kind] = r.desc as KindDescriptor
           return next
         })
         setKindOptions((prev) => {
@@ -346,6 +356,14 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
   const firstItem = expandedItems[0]
   const firstDesc = firstItem ? described[firstItem.kind] : undefined
   const firstEntryTitle = firstItem ? (firstDesc?.entries.find((e) => e.id === firstItem.id)?.title ?? basket[0]?.title ?? firstItem.id) : ''
+  const suggestedFace = firstItem
+    ? (firstDesc?.entries.find((e) => e.id === firstItem.id)?.face ?? firstDesc?.defaultFace ?? null)
+    : null
+
+  useEffect(() => {
+    if (pictureTouched.current || !suggestedFace) return
+    setPicture(suggestedFace)
+  }, [suggestedFace])
 
   const info: FrameInfo = useMemo(() => {
     if (mode === 'text') {

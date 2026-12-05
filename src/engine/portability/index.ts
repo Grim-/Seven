@@ -1,3 +1,4 @@
+import { kindCardFace } from './cardFaces'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CarryAbout } from '@shared/carry'
@@ -52,12 +53,14 @@ export interface PortableKindSummary {
   kind: string
   label: string
   plural: string
+  face : string | undefined
   exportable: boolean
   importable: boolean
   preferBundle: boolean
   bundleNote: string | null
   options: KindPortabilityOption[]
-  entries: { id: string; title: string; summary: string }[]
+  defaultFace: string | null
+  entries: { id: string; title: string; summary: string; face: string | null }[]
 }
 
 export function portabilityDescribeKind(kindName: string): PortableKindSummary {
@@ -68,12 +71,14 @@ export function portabilityDescribeKind(kindName: string): PortableKindSummary {
     kind: k.kind,
     label: k.label,
     plural: k.plural,
+    face : k.cardFace,
     exportable: k.exportable && k.portability?.canExport !== false,
     importable: isPortableKind(k),
     preferBundle: Boolean(k.portability?.preferBundle),
     bundleNote: k.portability?.bundleNote ?? null,
     options: k.portability?.options ?? [],
-    entries: hits.map((h) => ({ id: h.id, title: h.title, summary: k.line(h.id, USER) }))
+    defaultFace: kindCardFace(k),
+    entries: hits.map((h) => ({ id: h.id, title: h.title, summary: k.line(h.id, USER), face: k.image?.(h.id) ?? null }))
   }
 }
 
