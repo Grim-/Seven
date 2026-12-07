@@ -1,29 +1,20 @@
-# Seven
+**//SEVEN** is a free, open-source (GPL) desktop studio for creative writing, roleplay, and interactive worldbuilding that puts privacy, ownership, and total customization first.
 
+There are no accounts, no telemetry, no trackers, and no cloud logs—your data lives encrypted on your own drive, and everything you make can be exported and shared freely with other creators. You can run local AI models privately on your own hardware (via `llama-server`), generate art locally with `sd-server`, or connect to remote APIs whenever you want.
 
-## What is a kind?
+### What You Can Do With It
 
-A 'Kind' can be anything, an internal markdown page, a .pdf document, a card, a character, a location, a place, a workout or excersize. Everything is reductible to a base 'Kind' which knows how to describe itself to an agent, in a structured coherent way.
+* **Build Living Worlds That Remember:** Create characters, factions, locations, and lore that actually persist. If an NPC dies in battle or a village falls to bandits, the world remembers—characters stay dead unless brought back through story or magic, and future scenes react to what already happened.
 
-Seven is an AI harness for home users. You run a model on your own machine, and Seven is everything around it: a library of your stuff, agents with tools and memory, and a screen that shows you things instead of just talking at you.
+* **Play Inside a Reactive 2D World:** Drop your character onto a map where you can explore, trigger events, interact with objects, and talk to people around you. Communication feels grounded in the world—you have to walk up to someone to talk to them, or use an in-world item like a communication stone to reach them from afar.
 
-## Why it exists
-- **A harness for home, not for developers.** Most local-model apps are a chat window and a model picker. Seven is the part around the model that makes a small local model useful day to day, it provides the agent a rich set of tools for a more pleasant user experience.
--
-- No vague "thinking…": everything on screen is something you can look at, use, change or click.
--
-- **Everything is a kind.** Pages, files, chats, agents, themes, days, routines: one concept, so finding, linking, showing and exporting work the same for all of them, and new things slot in as new kinds.
+* **Direct Visual Novel Scenes & Branching Stories:** Use a visual node editor to map out branching storylines, dialogue beats, camera angles, weather, sound cues, and special effects. You can build hand-crafted story moments—like a tense negotiation or a campfire rest—and hand control right back to live AI characters whenever you want to improvise.
 
-- **One way to link.** `@kind:Name`, the same for you and for agents, everywhere.
+* **Play With Real RPG Mechanics (If You Want Them):** Turn your stories into a playable RPG with turn-based tactical combat, character classes, custom abilities, items, buffs, and dice checks. Everything is customizable without writing code, from a simple shopkeeper's inventory to a dramatic last-stand ability that unlocks when your character is low on health.
 
-- **You can do anything an agent can.** Agents help; they're never the only way in. Agents act, you decide: permissions, what they see, and what's on are always yours.
+* **Give Both Characters & AI Agents Living Avatars:** Design expressive portraits, mood states, and animated stage avatars not just for your story's cast, but for your AI agents too—complete with idle motion, blinking, and reactive states for thinking, talking, or using tools.
 
-- **Extensible.** Add-ons bring new tools, kinds, views, backgrounds and presentation styles.
-
-- **Private by default, not a fortress.** Your flat file data is encrypted using your vault key, this helps with cases of hit and run collection of your files.
-
-- **It should feel good to use.** Themes, backgrounds, music and voices are part of it. A little goes a long way.
-
+* **Make the Workspace Truly Yours:** //SEVEN is deeply skinnable and modular. Switch themes (from dark cyberdecks to manga panels or lofi rain), arrange customizable dashboards and floating tabletop cards, install community tool packs, and export whole worlds, characters, themes, or storyboards to share with others.
 ## Where things are
 - `principles.md`: the rules Seven is built by.
 - `features.md`: a quick list of what it does.
