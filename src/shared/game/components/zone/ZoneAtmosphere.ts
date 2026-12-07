@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { cleanVisualEffects, type VisualEffectInstance } from '../../../visualEffects/types'
 
 export type ZoneMoodPreset =
   | 'none'
@@ -53,12 +54,27 @@ export class ZoneAtmosphere extends Component {
     ambientTrack: {
       kind: 'text' as const,
       default: '',
-      description: 'Optional audio asset ID crossfaded in via AudioHost while inside this zone.'
+      description: 'Legacy soundscape audio asset ID crossfaded in via AudioHost while inside this zone.'
+    },
+    musicTrack: {
+      kind: 'text' as const,
+      default: '',
+      description: 'Optional Music channel audio asset ID crossfaded in while inside this zone.'
+    },
+    ambienceTrack: {
+      kind: 'text' as const,
+      default: '',
+      description: 'Optional independent looping Ambience audio asset ID layered alongside Music.'
     },
     lightingNote: {
       kind: 'text' as const,
       default: '',
       description: 'Short narrative description of light, air, and sound passed to the Play DM.'
+    },
+    effects: {
+      kind: 'visualEffects' as const,
+      default: [],
+      description: 'Stackable visual effects (weather, mood lighting, lens treatments, impact FX) active inside this zone.'
     }
   }
 
@@ -80,14 +96,27 @@ export class ZoneAtmosphere extends Component {
     return String(this.params.ambientTrack || '').trim()
   }
 
+  get musicTrack(): string {
+    return String(this.params.musicTrack || '').trim()
+  }
+
+  get ambienceTrack(): string {
+    return String(this.params.ambienceTrack || '').trim()
+  }
+
   get lightingNote(): string {
     return String(this.params.lightingNote || '').trim()
+  }
+
+  get effects(): VisualEffectInstance[] {
+    return cleanVisualEffects(this.params.effects)
   }
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = []
     if (this.moodPreset !== 'none') rows.push({ label: 'Mood', value: this.moodPreset })
     if (this.weather) rows.push({ label: 'Weather', value: this.weather })
+    if (this.effects.length) rows.push({ label: 'Effects', value: this.effects.map((e) => e.id).join(', ') })
     if (this.ambientTrack) rows.push({ label: 'Soundscape', value: this.ambientTrack })
     if (this.lightingNote) rows.push({ label: 'Atmosphere', value: this.lightingNote })
     return rows

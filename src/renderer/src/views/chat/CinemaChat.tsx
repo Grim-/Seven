@@ -28,7 +28,7 @@ export function CinemaChat({ onLeave }: { onLeave: () => void }) {
       <ChatsBackdrop skipAtmosphere />
       <LookBackground look={agent?.look} />
       <ChatBackdrop sessionId={conv.sessionId} skipAtmosphere />
-      <ChatAtmosphereOverlay sessionId={conv.sessionId} className="z-[5]" />
+      <ChatAtmosphereOverlay sessionId={conv.sessionId} lightingZ="z-[2]" atmosphereZ="z-[25]" impactZ="z-[35]" />
       <HudFrame
         title={active?.title ?? 'New chat'}
         hint={

@@ -527,8 +527,11 @@ function MapEditor({ source }: { source: MapData }) {
     if (quickProp) {
       const obj = newObject(quickProp.name, quickProp.image, quickProp.size, at)
       obj.collision = quickProp.collision
-      obj.actions = quickProp.actions ?? ''
-      obj.decisions = quickProp.decisions ?? ''
+      if (quickProp.comps?.length) obj.comps = [...quickProp.comps]
+      if ('entry' in quickProp && quickProp.entry) obj.entry = quickProp.entry
+      if ('storyboardId' in quickProp && quickProp.storyboardId) obj.storyboardId = quickProp.storyboardId
+      if ('subInputs' in quickProp && quickProp.subInputs) obj.subInputs = quickProp.subInputs
+      if ('graph' in quickProp && quickProp.graph) obj.graph = quickProp.graph
       change({ ...draft, layers: [...draft.layers, obj] })
       setSelected(obj.id)
       return

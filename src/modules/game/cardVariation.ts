@@ -10,12 +10,12 @@ import { LIVE_DEFENCES } from '../../engine/tools/checkSchema'
 import { effectItemSchema, normalizeEffectDefs } from '../../engine/tools/effectSchema'
 import { ToolError } from '../../engine/tools/types'
 import { cardVariationDefs } from '../../engine/cards/variations'
-import { triggerActionsStore } from '../../engine/triggerActions/store'
+import { storyboards } from '../../engine/worlds/storyboards'
 
 const actionId = (v: unknown): string | null => {
   if (typeof v !== 'string' || !v.trim()) return null
-  const found = triggerActionsStore.get(toId(v))
-  if (!found) throw new ToolError(`No trigger action "${v}".`)
+  const found = storyboards.get('', toId(v))
+  if (!found) throw new ToolError(`No storyboard "${v}".`)
   return found.id
 }
 
@@ -43,8 +43,8 @@ cardVariationDefs.add({
       bonus: { type: ['number', 'null'] },
       defence: { oneOf: [{ type: 'null' }, LIVE_DEFENCES()], description: "the target's; null uses dc" },
       dc: { type: ['number', 'null'] },
-      hit: { type: ['string', 'null'], description: 'trigger action' },
-      miss: { type: ['string', 'null'], description: 'trigger action' },
+      hit: { type: ['string', 'null'], description: 'storyboard id to run on hit' },
+      miss: { type: ['string', 'null'], description: 'storyboard id to run on miss' },
       effects: {
         oneOf: [{ type: 'null' }, { type: 'array', items: effectItemSchema() }],
         description: 'Inline effects (same piece shape as set_trigger_action.effects)'

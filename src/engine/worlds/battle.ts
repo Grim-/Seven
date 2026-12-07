@@ -332,8 +332,7 @@ export function withBattleWorld<T>(
       updatedStand = { ...latest.stand }
       for (const [actorId, move] of pendingMoves) {
         const mapStand = { ...(updatedStand[move.map] ?? {}) }
-        const prev = mapStand[actorId] ?? { at: move.at, actions: '', decisions: '' }
-        mapStand[actorId] = { ...prev, at: move.at }
+        mapStand[actorId] = { at: move.at }
         updatedStand[move.map] = mapStand
       }
     }
@@ -949,8 +948,7 @@ export function wakeAtRestPoint(worldId: string): GameSave {
   }
   const destMap = { ...(nextStand[fallbackMap] ?? {}) }
   partyIds.forEach((id, idx) => {
-    const prev = destMap[id] ?? { at: respawnAt, actions: '', decisions: '' }
-    destMap[id] = { ...prev, at: { x: respawnAt.x + idx * 18, y: respawnAt.y } }
+    destMap[id] = { at: { x: respawnAt.x + idx * 18, y: respawnAt.y } }
   })
   nextStand[fallbackMap] = destMap
 

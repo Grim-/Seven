@@ -2,17 +2,27 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import { toId } from '@shared/ids'
-import { GameEntity } from '@shared/game/core'
-import { contest, rollCheck } from '@shared/game/rules'
+import { GameEntity, spawn } from '@shared/game/core'
+import { CREATURE_TEMPLATES } from '@shared/game/defs'
+import { contest, rollCheck, type CheckRoll } from '@shared/game/rules'
 import {
   cleanStoryboard,
   starterActionStoryboard,
+  starterAgentCharForgeStoryboard,
   starterBlankStoryboard,
   starterChatStoryboard,
   starterDecisionStoryboard,
   starterOpeningStoryboard,
+  starterOutcomeStoryboard,
+  starterPortalStoryboard,
+  starterShopStoryboard,
+  starterTrapStoryboard,
   type Storyboard,
-  type StoryboardStarterKind
+  type StoryboardKind,
+  type StoryboardPresentation,
+  type StoryboardStarterKind,
+  type StoryboardViewport,
+  type TargetWorldMode
 } from '@shared/game/storyboards'
 import { gameCatalog } from '../../modules/game/characters'
 import { findSheet, getSheet } from '../library/sheets'
@@ -87,27 +97,53 @@ class StoryboardStore extends EventEmitter {
     return finalBoard
   }
 
-  createStarter(worldId: string, title?: string, starterKind?: StoryboardStarterKind): Storyboard {
+  createStarter(
+    worldId: string,
+    title?: string,
+    starterKind?: StoryboardStarterKind,
+    opts?: {
+      boardKind?: StoryboardKind
+      targetWorldMode?: TargetWorldMode
+      targetWorldId?: string
+      presentation?: StoryboardPresentation
+      description?: string
+    }
+  ): Storyboard {
     const standalone = this.isStandalone(worldId)
     const normalizedWorld = standalone ? '' : worldId
     if (!standalone && !worlds.exists(worldId)) throw new WorldError(`There is no world "${worldId}".`)
-    const basePrefix =
-      starterKind === 'decision'
-        ? 'decision'
-        : starterKind === 'action'
-          ? 'action_check'
-          : starterKind === 'blank'
-            ? 'storyboard'
-            : standalone
-              ? 'chat_prelude'
-              : 'opening_awakening'
-    const id = this.freeId(normalizedWorld, basePrefix)
-    let starter: Storyboard
-    if (starterKind === 'decision') starter = starterDecisionStoryboard(id, title?.trim() || 'Quick Decision')
-    else if (starterKind === 'action') starter = starterActionStoryboard(id, title?.trim() || 'Action Check')
-    else if (starterKind === 'blank') starter = starterBlankStoryboard(normalizedWorld, id, title?.trim() || 'New Storyboard')
-    else starter = standalone ? starterChatStoryboard(id) : starterOpeningStoryboard(normalizedWorld, id)
-    if (title?.trim()) starter.title = title.trim()
+    const PREFIXES: Record<StoryboardStarterKind, string> = {
+      prelude: standalone ? 'chat_prelude' : 'opening_awakening',
+      agent_char_forge: 'agent_char_forge',
+      decision: 'decision',
+      action: 'action_check',
+      portal: 'portal',
+      trap: 'trap',
+      shop: 'shop',
+      outcome: 'event_outcome',
+      blank: 'storyboard'
+    }
+    const kind: StoryboardStarterKind = starterKind ?? 'prelude'
+    const id = this.freeId(normalizedWorld, PREFIXES[kind])
+    const label = title?.trim()
+    const BUILDERS: Record<StoryboardStarterKind, () => Storyboard> = {
+      prelude: () => (standalone ? starterChatStoryboard(id) : starterOpeningStoryboard(normalizedWorld, id)),
+      agent_char_forge: () => starterAgentCharForgeStoryboard(normalizedWorld, id, label || 'Agent Character Forge'),
+      decision: () => ({ ...starterDecisionStoryboard(id, label || 'Quick Decision'), worldId: normalizedWorld }),
+      action: () => ({ ...starterActionStoryboard(id, label || 'Skill Check'), worldId: normalizedWorld }),
+      portal: () => starterPortalStoryboard(normalizedWorld, id, label || 'Portal / Doorway'),
+      trap: () => starterTrapStoryboard(normalizedWorld, id, label || 'Trap / Hazard'),
+      shop: () => starterShopStoryboard(normalizedWorld, id, label || 'Merchant Shop'),
+      outcome: () => starterOutcomeStoryboard(normalizedWorld, id, label || 'Event Fallout'),
+      blank: () => starterBlankStoryboard(normalizedWorld, id, label || 'New Storyboard')
+    }
+    const starter = BUILDERS[kind]()
+    if (label) starter.title = label
+    if (opts?.description?.trim()) starter.description = opts.description.trim()
+    if (opts?.boardKind) starter.boardKind = opts.boardKind
+    if (opts?.targetWorldMode) starter.targetWorldMode = opts.targetWorldMode
+    if (opts?.targetWorldId?.trim()) starter.targetWorldId = opts.targetWorldId.trim()
+    if (opts?.presentation) starter.presentation = opts.presentation
     return this.save(normalizedWorld, starter)
   }
 
@@ -120,6 +156,26 @@ class StoryboardStore extends EventEmitter {
     let n = 2
     while (existing.has(`${prefix}_${n}`)) n++
     return `${prefix}_${n}`
+  }
+
+  saveViewport(worldId: string, id: string, viewport: StoryboardViewport): boolean {
+    const standalone = this.isStandalone(worldId)
+    if (!standalone && !worlds.exists(worldId)) return false
+    const fp = this.file(worldId, id)
+    if (!fs.existsSync(fp)) return false
+    const existing = cleanStoryboard(readJson<unknown>(fp, null), standalone ? '' : worldId, id)
+    if (!existing) return false
+    const next: Storyboard = {
+      ...existing,
+      viewport: {
+        x: Math.round(viewport.x * 100) / 100,
+        y: Math.round(viewport.y * 100) / 100,
+        zoom: Math.max(0.1, Math.min(8, Math.round(viewport.zoom * 1000) / 1000)),
+        ...(viewport.lastSelectedNodeId ? { lastSelectedNodeId: viewport.lastSelectedNodeId } : {})
+      }
+    }
+    writeJson(fp, next)
+    return true
   }
 
   remove(worldId: string, id: string): boolean {
@@ -150,41 +206,106 @@ export const storyboards = new StoryboardStore()
 
 const rollDie = (sides: number): number => 1 + Math.floor(Math.random() * sides)
 
-/**
- * Rolls a live skill/stat check for a *Pathfinder: WOTR* Story Scroll choice against `dc`.
- * Gracefully rolls a standalone d20 check when run outside a World / without an actor sheet.
- */
-export function rollStoryScrollCheck(req: {
+export interface StoryCheckRequest {
   world: string
   actorSheet: string
   checkId: string
   dc: number
-}): { passed: boolean; total: number; roll: number; bonus: number; label: string; dc: number } {
+  againstMode?: 'dc' | 'creature'
+  creatureId?: string
+  creatureCheckId?: string
+}
+
+export interface StoryCheckResponse {
+  passed: boolean
+  total: number
+  roll: number
+  bonus: number
+  label: string
+  dc: number
+  opposed?: {
+    name: string
+    label: string
+    roll: number
+    bonus: number
+    total: number
+  }
+}
+
+/**
+ * Rolls a live skill/stat check for a Story Scroll choice or Skill Check node against a fixed `dc`
+ * OR opposed against a catalog creature / NPC sheet.
+ * Gracefully rolls a standalone d20 check when run outside a World / without an actor sheet.
+ */
+export function rollStoryScrollCheck(req: StoryCheckRequest): StoryCheckResponse {
   const cat = gameCatalog()
-  const checkDef = cat.check(req.checkId) ?? cat.checks().find((c) => c.label.toLowerCase() === req.checkId.toLowerCase()) ?? null
+  const findCheck = (id?: string) =>
+    id?.trim()
+      ? (cat.check(id.trim()) ?? cat.checks().find((c) => c.label.toLowerCase() === id.trim().toLowerCase()) ?? null)
+      : null
+  const checkDef = findCheck(req.checkId)
+
+  const fallbackRoll = (checkId: string, label: string): CheckRoll => {
+    const r = rollDie(20)
+    return { check: checkId, label, faces: [{ sides: 20, face: r }], roll: r, bonus: 0, total: r }
+  }
+
+  let playerRoll: CheckRoll | null = null
   if (req.actorSheet && req.world) {
     const resolved = findSheet(req.actorSheet, req.world) ?? req.actorSheet
     const s = getSheet(resolved)
     if (s.game && checkDef) {
       const ent = GameEntity.fromRecord(s.game, cat)
-      const rolled = rollCheck(ent, checkDef, rollDie)
-      const result = contest(rolled, { dc: req.dc })
-      return {
-        passed: result.passed,
-        total: rolled.total,
-        roll: rolled.roll,
-        bonus: rolled.bonus,
-        label: checkDef.label,
-        dc: req.dc
+      playerRoll = rollCheck(ent, checkDef, rollDie)
+    }
+  }
+  const rolled: CheckRoll = playerRoll ?? fallbackRoll(req.checkId, checkDef?.label ?? req.checkId)
+
+  if (req.againstMode === 'creature' && req.creatureId?.trim()) {
+    const oppId = req.creatureId.trim()
+    const oppCheckDef = findCheck(req.creatureCheckId) ?? checkDef
+    let oppName = oppId
+    let oppEnt: GameEntity | null = null
+    const tpl = cat.entity(CREATURE_TEMPLATES, oppId)
+    if (tpl) {
+      oppName = tpl.name
+      oppEnt = spawn(tpl, cat)
+    } else if (req.world) {
+      const sheetRef = findSheet(oppId, req.world)
+      if (sheetRef) {
+        const s = getSheet(sheetRef)
+        oppName = s.title || oppId
+        if (s.game) oppEnt = GameEntity.fromRecord(s.game, cat)
+      }
+    }
+    const oppRolled: CheckRoll =
+      oppEnt && oppCheckDef
+        ? rollCheck(oppEnt, oppCheckDef, rollDie)
+        : fallbackRoll(req.creatureCheckId || req.checkId, oppCheckDef?.label ?? req.creatureCheckId ?? req.checkId)
+    const result = contest(rolled, { roll: oppRolled })
+    return {
+      passed: result.passed,
+      total: rolled.total,
+      roll: rolled.roll,
+      bonus: rolled.bonus,
+      label: checkDef?.label ?? req.checkId,
+      dc: oppRolled.total,
+      opposed: {
+        name: oppName,
+        label: oppCheckDef?.label ?? req.creatureCheckId ?? req.checkId,
+        roll: oppRolled.roll,
+        bonus: oppRolled.bonus,
+        total: oppRolled.total
       }
     }
   }
-  const raw = rollDie(20)
+
+  const result = contest(rolled, { dc: req.dc })
   return {
-    passed: raw >= req.dc,
-    total: raw,
-    roll: raw,
-    bonus: 0,
+    passed: result.passed,
+    total: rolled.total,
+    roll: rolled.roll,
+    bonus: rolled.bonus,
     label: checkDef?.label ?? req.checkId,
     dc: req.dc
   }

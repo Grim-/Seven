@@ -1,30 +1,33 @@
+import { MapPin, Shield } from 'lucide-react'
 import { AUTHORITY_POWERS, type FactionAuthorityPower, type FactionAuthorityRank } from '@shared/game/components'
 import type { WorldMutation } from '@shared/game/mutations'
-import { BrowsePick } from '../../../ui'
+import { Segmented, SliderNumber } from '../../../ui'
+import { VisualActorPicker, VisualChipPicker, VisualEntityPicker, VisualItemPicker } from '../../inspector/pickers'
+import { StoryLinkInput } from '../../inspector/StoryLinkInput'
 import { registerMutationEditor } from '../registry'
-import { COMPACT_INPUT, MutField, RANK_OPTS, STANCE_OPTS } from '../shared'
+import { MutField, RANK_OPTS, STANCE_OPTS } from '../shared'
 
 registerMutationEditor({
   kind: 'move_npc',
   createDefault: () => ({ kind: 'move_npc', npcId: '', placeKey: '' }),
   Component: ({ mut, options, onChange }) => (
-    <div className="grid grid-cols-2 gap-1.5">
-      <MutField label="NPC">
-        <BrowsePick
+    <div className="flex flex-col gap-1.5">
+      <MutField label="Character / NPC">
+        <VisualActorPicker
           value={mut.npcId || null}
           options={options.npcs}
-          allowCustom
           placeholder="Pick NPC…"
-          onChange={(v) => onChange({ ...mut, npcId: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, npcId: v })}
         />
       </MutField>
       <MutField label="Destination Place">
-        <BrowsePick
+        <VisualEntityPicker
           value={mut.placeKey || null}
           options={options.places}
+          icon={<MapPin className="h-3.5 w-3.5 text-accent" />}
           allowCustom
           placeholder="Pick Place…"
-          onChange={(v) => onChange({ ...mut, placeKey: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, placeKey: v })}
         />
       </MutField>
     </div>
@@ -35,25 +38,23 @@ registerMutationEditor({
   kind: 'set_npc_dead',
   createDefault: () => ({ kind: 'set_npc_dead', npcId: '', dead: true }),
   Component: ({ mut, options, onChange }) => (
-    <div className="grid grid-cols-[1fr_auto] items-end gap-1.5">
-      <MutField label="NPC">
-        <BrowsePick
+    <div className="flex flex-col gap-1.5">
+      <MutField label="Character / NPC">
+        <VisualActorPicker
           value={mut.npcId || null}
           options={options.npcs}
-          allowCustom
           placeholder="Pick NPC…"
-          onChange={(v) => onChange({ ...mut, npcId: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, npcId: v })}
         />
       </MutField>
-      <button
-        type="button"
-        onClick={() => onChange({ ...mut, dead: !mut.dead })}
-        className={`h-7 border px-2 text-[10.5px] font-semibold cursor-pointer ${
-          mut.dead ? 'border-alert/60 bg-alert/15 text-alert' : 'border-ok/60 bg-ok/15 text-ok'
-        }`}
-      >
-        {mut.dead ? 'Dead' : 'Alive'}
-      </button>
+      <Segmented
+        value={mut.dead ? 'dead' : 'alive'}
+        options={[
+          { value: 'dead', label: 'Fallen / Dead' },
+          { value: 'alive', label: 'Alive' }
+        ]}
+        onChange={(v) => onChange({ ...mut, dead: v === 'dead' })}
+      />
     </div>
   )
 })
@@ -63,49 +64,50 @@ registerMutationEditor({
   createDefault: () => ({ kind: 'shift_faction', factionId: '', powerDelta: 5 }),
   Component: ({ mut, options, onChange }) => (
     <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-[1fr_76px] gap-1.5">
-        <MutField label="Faction">
-          <BrowsePick
-            value={mut.factionId || null}
-            options={options.factions}
-            allowCustom
-            placeholder="Pick Faction…"
-            onChange={(v) => onChange({ ...mut, factionId: v ?? '' })}
-          />
-        </MutField>
+      <MutField label="Faction">
+        <VisualEntityPicker
+          value={mut.factionId || null}
+          options={options.factions}
+          icon={<Shield className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Faction…"
+          onChange={(v) => onChange({ ...mut, factionId: v })}
+        />
+      </MutField>
+      <div className="w-28">
         <MutField label="± Power">
-          <input
-            type="number"
+          <SliderNumber
             value={mut.powerDelta ?? 0}
-            onChange={(e) => onChange({ ...mut, powerDelta: Number(e.target.value) || 0 })}
-            className={`${COMPACT_INPUT} text-right font-data`}
+            min={-50}
+            max={50}
+            onChange={(v) => onChange({ ...mut, powerDelta: v })}
+            className="w-full"
           />
         </MutField>
       </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <MutField label="Toward Faction">
-          <BrowsePick
-            value={mut.targetFactionId || null}
-            options={options.factions}
-            allowCustom
-            placeholder="Optional…"
-            onChange={(v) => onChange({ ...mut, targetFactionId: v || undefined })}
-          />
-        </MutField>
-        <MutField label="New Stance">
-          <BrowsePick
-            value={mut.stance ?? null}
-            options={STANCE_OPTS}
-            placeholder="Unchanged"
-            onChange={(v) =>
-              onChange({
-                ...mut,
-                stance: (v || undefined) as Extract<WorldMutation, { kind: 'shift_faction' }>['stance']
-              })
-            }
-          />
-        </MutField>
-      </div>
+      <MutField label="Toward Faction (optional)">
+        <VisualEntityPicker
+          value={mut.targetFactionId || null}
+          options={options.factions}
+          icon={<Shield className="h-3.5 w-3.5 text-dim" />}
+          allowCustom
+          placeholder="Optional…"
+          onChange={(v) => onChange({ ...mut, targetFactionId: v || undefined })}
+        />
+      </MutField>
+      <MutField label="New Stance">
+        <VisualChipPicker
+          value={mut.stance ?? null}
+          options={STANCE_OPTS}
+          placeholder="Unchanged"
+          onChange={(v) =>
+            onChange({
+              ...mut,
+              stance: (v || undefined) as Extract<WorldMutation, { kind: 'shift_faction' }>['stance']
+            })
+          }
+        />
+      </MutField>
     </div>
   )
 })
@@ -121,32 +123,29 @@ registerMutationEditor({
   }),
   Component: ({ mut, options, onChange }) => (
     <div className="flex flex-col gap-1.5">
-      <div className="grid grid-cols-2 gap-1.5">
-        <MutField label="Faction">
-          <BrowsePick
-            value={mut.factionId || null}
-            options={options.factions}
-            allowCustom
-            placeholder="Pick Faction…"
-            onChange={(v) => onChange({ ...mut, factionId: v ?? '' })}
-          />
-        </MutField>
-        <MutField label="Rank">
-          <BrowsePick
-            value={mut.rank}
-            options={RANK_OPTS}
-            placeholder="Rank"
-            clearable={false}
-            onChange={(v) => v && onChange({ ...mut, rank: v as FactionAuthorityRank })}
-          />
-        </MutField>
-      </div>
+      <MutField label="Faction">
+        <VisualEntityPicker
+          value={mut.factionId || null}
+          options={options.factions}
+          icon={<Shield className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Faction…"
+          onChange={(v) => onChange({ ...mut, factionId: v })}
+        />
+      </MutField>
+      <MutField label="Rank">
+        <VisualChipPicker
+          value={mut.rank}
+          options={RANK_OPTS}
+          clearable={false}
+          onChange={(v) => v && onChange({ ...mut, rank: v as FactionAuthorityRank })}
+        />
+      </MutField>
       <MutField label="Title">
-        <input
+        <StoryLinkInput
           value={mut.title}
-          onChange={(e) => onChange({ ...mut, title: e.target.value })}
+          onValue={(title) => onChange({ ...mut, title })}
           placeholder="Commander / Steward"
-          className={COMPACT_INPUT}
         />
       </MutField>
       <div className="flex flex-wrap gap-1">
@@ -179,12 +178,13 @@ registerMutationEditor({
   createDefault: () => ({ kind: 'revoke_faction_authority', factionId: '' }),
   Component: ({ mut, options, onChange }) => (
     <MutField label="Faction">
-      <BrowsePick
+      <VisualEntityPicker
         value={mut.factionId || null}
         options={options.factions}
+        icon={<Shield className="h-3.5 w-3.5 text-alert" />}
         allowCustom
         placeholder="Pick Faction…"
-        onChange={(v) => onChange({ ...mut, factionId: v ?? '' })}
+        onChange={(v) => onChange({ ...mut, factionId: v })}
       />
     </MutField>
   )
@@ -194,33 +194,37 @@ registerMutationEditor({
   kind: 'grant_item',
   createDefault: () => ({ kind: 'grant_item', itemId: '', quantity: 1, gold: 0 }),
   Component: ({ mut, options, onChange }) => (
-    <div className="grid grid-cols-[1fr_56px_68px] gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <MutField label="Item">
-        <BrowsePick
+        <VisualItemPicker
           value={mut.itemId || null}
           options={options.items}
-          allowCustom
-          placeholder="Item…"
-          onChange={(v) => onChange({ ...mut, itemId: v ?? '' })}
+          placeholder="Pick Item…"
+          onChange={(v) => onChange({ ...mut, itemId: v })}
         />
       </MutField>
-      <MutField label="Qty">
-        <input
-          type="number"
-          min={1}
-          value={mut.quantity ?? 1}
-          onChange={(e) => onChange({ ...mut, quantity: Math.max(1, Number(e.target.value) || 1) })}
-          className={`${COMPACT_INPUT} text-right font-data`}
-        />
-      </MutField>
-      <MutField label="Gold">
-        <input
-          type="number"
-          value={mut.gold ?? 0}
-          onChange={(e) => onChange({ ...mut, gold: Number(e.target.value) || 0 })}
-          className={`${COMPACT_INPUT} text-right font-data`}
-        />
-      </MutField>
+      <div className="grid grid-cols-2 gap-1.5">
+        <MutField label="Qty">
+          <SliderNumber
+            value={mut.quantity ?? 1}
+            min={1}
+            max={20}
+            openMax
+            onChange={(v) => onChange({ ...mut, quantity: Math.max(1, v) })}
+            className="w-full"
+          />
+        </MutField>
+        <MutField label="Gold">
+          <SliderNumber
+            value={mut.gold ?? 0}
+            min={0}
+            max={500}
+            openMax
+            onChange={(v) => onChange({ ...mut, gold: v })}
+            className="w-full"
+          />
+        </MutField>
+      </div>
     </div>
   )
 })
@@ -231,20 +235,20 @@ registerMutationEditor({
   Component: ({ mut, onChange }) => (
     <div className="grid grid-cols-[84px_1fr] gap-1.5">
       <MutField label="XP">
-        <input
-          type="number"
-          min={1}
+        <SliderNumber
           value={mut.amount}
-          onChange={(e) => onChange({ ...mut, amount: Math.max(1, Number(e.target.value) || 1) })}
-          className={`${COMPACT_INPUT} text-right font-data`}
+          min={1}
+          max={2000}
+          openMax
+          onChange={(v) => onChange({ ...mut, amount: Math.max(1, v) })}
+          className="w-full"
         />
       </MutField>
       <MutField label="Reason">
-        <input
+        <StoryLinkInput
           value={mut.reason ?? ''}
-          onChange={(e) => onChange({ ...mut, reason: e.target.value })}
+          onValue={(reason) => onChange({ ...mut, reason })}
           placeholder="Story milestone"
-          className={COMPACT_INPUT}
         />
       </MutField>
     </div>

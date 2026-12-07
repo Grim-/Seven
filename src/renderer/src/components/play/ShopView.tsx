@@ -40,6 +40,7 @@ import { toast } from '../../store/toasts'
 import { useDialogue } from './dialogue/dialogueStore'
 import { itemMeta } from './screens/gameMeta'
 import { itemTip } from './screens/itemTip'
+import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import type { ShopModePayload } from './state/playModeStore'
 import {
   CharacterStandee,
@@ -483,6 +484,16 @@ export function ShopView({
           dayPhase="night"
           darken="deep"
         />
+        <VisualEffectsLayer
+          effects={save?.atmosphere?.effects}
+          weather={save?.atmosphere?.weather}
+          moodPreset={save?.atmosphere?.moodPreset}
+          moodStrength={save?.atmosphere?.moodStrength}
+          lightingZ="z-[1]"
+          atmosphereZ="z-[15]"
+          impactZ="z-[45]"
+          busScope="play"
+        />
 
         <div className="relative z-10 flex min-h-0 flex-1 flex-col items-center justify-center gap-6 px-6 text-center">
           <div className="h-[340px] w-[280px] max-h-[48vh]">
@@ -540,6 +551,16 @@ export function ShopView({
         dayPhase={dayPhase}
         darken="medium"
         blurBackdrop={!localBackdrop && !merchantNpc?.roles?.merchant?.backdropImage && !shop.backdropImage}
+      />
+      <VisualEffectsLayer
+        effects={save?.atmosphere?.effects}
+        weather={save?.atmosphere?.weather}
+        moodPreset={save?.atmosphere?.moodPreset}
+        moodStrength={save?.atmosphere?.moodStrength}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[15]"
+        impactZ="z-[45]"
+        busScope="play"
       />
 
       {/* 2. LEFT STAGE: TALL FULL-BLEED ILLUSTRATED MERCHANT STANDEE */}

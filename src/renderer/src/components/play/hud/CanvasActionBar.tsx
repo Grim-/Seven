@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import {
   ChevronDown,
   ChevronLeft,
@@ -873,6 +873,22 @@ export function CanvasActionBar({
   const commonCount = Math.min(SECTION_OFFSETS.common.cap, commonCols * config.rows)
   const abilityCount = Math.min(SECTION_OFFSETS.abilities.cap, abilityCols * config.rows)
   const itemCount = Math.min(SECTION_OFFSETS.items.cap, itemCols * config.rows)
+  const wheelBoxRef = useRef<HTMLDivElement>(null)
+  const changePageRef = useRef(changePage)
+  changePageRef.current = changePage
+
+  useEffect(() => {
+    const el = wheelBoxRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) >= 8) {
+        e.preventDefault()
+        changePageRef.current(e.deltaY > 0 ? 1 : -1)
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   return (
     <CanvasDockBar
@@ -897,12 +913,7 @@ export function CanvasActionBar({
 
         return (
         <div
-          onWheel={(e) => {
-            if (Math.abs(e.deltaY) >= 8) {
-              e.preventDefault()
-              changePage(e.deltaY > 0 ? 1 : -1)
-            }
-          }}
+          ref={wheelBoxRef}
           className="flex flex-col"
         >
           <div className={cn('flex items-stretch', vertical && 'flex-col')}>

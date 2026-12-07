@@ -1,8 +1,10 @@
 import type { ReactNode } from 'react'
 import { ImagePlus } from 'lucide-react'
 import { ZONE_MOOD_PRESETS } from '@shared/game/components'
-import type { Storyboard, StoryNode, StoryNodeData } from '@shared/game/storyboards'
+import type { Storyboard, StoryCompareOp, StoryNode, StoryNodeData } from '@shared/game/storyboards'
 import { BUILTIN_WEATHER_DEFS } from '@shared/game/weather'
+import type { VisualEffectInstance } from '@shared/visualEffects'
+import { cn } from '../../../lib/cn'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { openArtMenu } from '../../play/stageVisuals'
 import type { BrowseOption } from '../../ui'
@@ -19,6 +21,11 @@ export interface NodeInspectorProps {
   targetSubBoard: Storyboard | null
   opts: StoryboardLiveOptions
   onPatchData: (patch: Partial<StoryNodeData>) => void
+  /** Currently focused dialogue line / narration beat index synced with Live Stage Preview. */
+  focusIndex?: number
+  onFocusIndex?: (idx: number) => void
+  /** Trigger a live impact FX replay on the Studio's stage preview. */
+  onPreviewImpact?: (effect: VisualEffectInstance) => void
 }
 
 export const INP =
@@ -160,6 +167,53 @@ export function ArtField({
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+const COMPARE_PILLS: readonly { value: StoryCompareOp; label: string; tip: string }[] = [
+  { value: 'is_set', label: 'Set', tip: 'Is Set (Truthy)' },
+  { value: 'is_unset', label: 'Unset', tip: 'Is Unset (Falsy)' },
+  { value: 'eq', label: '=', tip: 'Equals' },
+  { value: 'neq', label: '≠', tip: 'Not Equals' },
+  { value: 'gt', label: '>', tip: 'Greater Than' },
+  { value: 'gte', label: '≥', tip: 'At Least' },
+  { value: 'lt', label: '<', tip: 'Less Than' },
+  { value: 'lte', label: '≤', tip: 'At Most' },
+  { value: 'contains', label: 'Has', tip: 'Contains' }
+]
+
+const NUM_PILLS = COMPARE_PILLS.filter((p) => p.value !== 'is_set' && p.value !== 'is_unset' && p.value !== 'contains')
+
+/** Instant 1-click operator strip — replaces multi-click dropdowns for compare operators. */
+export function CompareOpBar({
+  value,
+  numericOnly = false,
+  onChange
+}: {
+  value: StoryCompareOp
+  numericOnly?: boolean
+  onChange: (next: StoryCompareOp) => void
+}) {
+  const list = numericOnly ? NUM_PILLS : COMPARE_PILLS
+  return (
+    <div className="inline-flex flex-wrap border border-line/50 tone-well-60">
+      {list.map((op) => (
+        <button
+          key={op.value}
+          type="button"
+          title={op.tip}
+          onClick={() => onChange(op.value)}
+          className={cn(
+            'h-6 px-1.5 font-data text-[10.5px] font-semibold transition-colors cursor-pointer',
+            value === op.value
+              ? 'bg-accent text-on-accent'
+              : 'text-dim hover:tone-panel-80 hover:text-ink'
+          )}
+        >
+          {op.label}
+        </button>
+      ))}
     </div>
   )
 }

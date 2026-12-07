@@ -40,9 +40,8 @@ import type { CouncilDecree, EnactedDecreeRecord } from './game/commandTable'
 import type { WorldNpc } from './worldNpcs'
 import type { Destination, Whereabouts } from './whereabouts'
 import type { CharacterHold } from './characterHold'
-import type { BundledTileset, ChatWorld, ImageModelInstalledEvent, ResolvedAttribution } from './types'
+import type { BundledTileset, CharacterAvatarLook, CharacterExpressionMedia, CharacterPortraitCrop, ChatWorld, ImageModelInstalledEvent, ResolvedAttribution } from './types'
 import type { StoredMapObject } from './game/mapObjects'
-import type { StoredTriggerAction } from './game/triggerActions'
 import type { StoredLootTable, ResolvedLootDrop } from './game/lootTables'
 import type { Almanac, AlmanacEntry, SessionSceneBinding } from './almanac'
 import type { BattleSide } from './game/state/battle'
@@ -188,8 +187,6 @@ import type { Point } from './shapes'
 import type { BlueprintRow, BlueprintSource } from './game/blueprints'
 import type { ClockState } from './game/core/clock'
 import type { GameSave, SaveCreateOptions, SaveMeta, WorldSaves } from './game/save'
-import type { StoredDecision } from './storedDecision'
-import type { StoredAction } from './storedAction'
 
 type Req<P, R> = { params: P; result: R }
 
@@ -409,10 +406,6 @@ export interface EngineRequests {
   'mapObjects.get': Req<{ id: string }, StoredMapObject | null>
   'mapObjects.save': Req<{ object: StoredMapObject; previousId?: string | null }, StoredMapObject>
   'mapObjects.delete': Req<{ id: string }, boolean>
-  'triggerActions.list': Req<void, StoredTriggerAction[]>
-  'triggerActions.get': Req<{ id: string }, StoredTriggerAction | null>
-  'triggerActions.save': Req<{ action: StoredTriggerAction; previousId?: string | null }, StoredTriggerAction>
-  'triggerActions.delete': Req<{ id: string }, boolean>
   'lootTables.list': Req<void, StoredLootTable[]>
   'lootTables.get': Req<{ id: string }, StoredLootTable | null>
   'almanacs.list': Req<void, Almanac[]>
@@ -667,12 +660,70 @@ export interface EngineRequests {
   'storyboards.list': Req<{ world: string }, Storyboard[]>
   'storyboards.get': Req<{ world: string; id: string }, Storyboard | null>
   'storyboards.save': Req<{ world: string; storyboard: Storyboard; previousId?: string | null }, Storyboard>
-  'storyboards.createStarter': Req<{ world: string; title?: string; starter?: 'prelude' | 'decision' | 'action' | 'blank' }, Storyboard>
+  'storyboards.saveViewport': Req<
+    { world: string; id: string; viewport: import('./game/storyboards').StoryboardViewport },
+    boolean
+  >
+  'storyboards.createStarter': Req<
+    {
+      world: string
+      title?: string
+      starter?: import('./game/storyboards').StoryboardStarterKind
+      boardKind?: import('./game/storyboards').StoryboardKind
+      targetWorldMode?: import('./game/storyboards').TargetWorldMode
+      targetWorldId?: string
+      presentation?: import('./game/storyboards').StoryboardPresentation
+      description?: string
+    },
+    Storyboard
+  >
   'storyboards.delete': Req<{ world: string; id: string }, boolean>
   'storyboards.markCompleted': Req<{ world: string; id: string }, boolean>
+  'artPresets.list': Req<Record<string, never>, import('./game/storyboards').ArtLayerPreset[]>
+  'artPresets.save': Req<{ preset: import('./game/storyboards').ArtLayerPreset; previousId?: string | null }, import('./game/storyboards').ArtLayerPreset>
+  'artPresets.delete': Req<{ id: string }, boolean>
+  'vfx.list': Req<Record<string, never>, import('./vfx').VfxPrefab[]>
+  'vfx.get': Req<{ id: string }, import('./vfx').VfxPrefab | null>
+  'vfx.save': Req<{ prefab: import('./vfx').VfxPrefab; previousId?: string | null }, import('./vfx').VfxPrefab>
+  'vfx.delete': Req<{ id: string }, boolean>
   'storyboards.rollCheck': Req<
-    { world: string; actorSheet: string; checkId: string; dc: number },
-    { passed: boolean; total: number; roll: number; bonus: number; label: string; dc: number }
+    {
+      world: string
+      actorSheet: string
+      checkId: string
+      dc: number
+      againstMode?: 'dc' | 'creature'
+      creatureId?: string
+      creatureCheckId?: string
+    },
+    {
+      passed: boolean
+      total: number
+      roll: number
+      bonus: number
+      label: string
+      dc: number
+      opposed?: { name: string; label: string; roll: number; bonus: number; total: number }
+    }
+  >
+  'storyboards.runHeadless': Req<
+    {
+      world: string
+      storyboardId?: string
+      board?: Storyboard | null
+      actorSheet?: string | null
+      caster?: EffectTargetRef | null
+      target?: EffectTargetRef | null
+      initialVars?: Record<string, string | number | boolean> | null
+    },
+    {
+      results: EffectOutcome['results']
+      lines: string[]
+      view: EffectOutcome['view']
+      mutationsLog: string[]
+      log: string[]
+      flags: Record<string, string | number | boolean>
+    }
   >
   'worlds.applyMutations': Req<
     { world: string; mutations: WorldMutation[]; actorSheet?: string | null },
@@ -787,12 +838,6 @@ export interface EngineRequests {
   'saves.markUsed': Req<{ id: string; trigger: string; flag: string }, GameSave>
   'saves.setFlag': Req<{ id: string; flag: string }, GameSave>
   'saves.writeClock': Req<{ id: string; clockId: string; clock: ClockState }, GameSave>
-  'decisions.get': Req<{ id: string }, StoredDecision>
-  'decisions.save': Req<{ decision: StoredDecision; previousId: string | null }, StoredDecision>
-  'storyActions.get': Req<{ id: string }, StoredAction>
-  'storyActions.list': Req<Record<string, never>, StoredAction[]>
-  'decisions.list': Req<Record<string, never>, StoredDecision[]>
-  'storyActions.save': Req<{ action: StoredAction; previousId: string | null }, StoredAction>
   'dnd.import': Req<{ kind: CompendiumKind; json: string; apply: boolean }, { added: string[]; replaced: string[] }>
   'board.add': Req<{ text: string }, BoardMessage>
   'board.update': Req<{ id: string; text: string }, BoardMessage>
@@ -867,7 +912,7 @@ export interface EngineRequests {
   'repos.list': Req<void, RepoEntry[]>
   'repos.get': Req<{ id: string }, RepoEntry>
   'repos.save': Req<{ id: string | null; title: string; tags: string[]; scope: 'use' | 'run'; values: string[] }, RepoEntry>
-  'sheets.save': Req<{ id: string | null; title: string; fields: string[]; values: Record<string, string>; dnd?: DndStats | null; game?: EntityRecord | null; gameRules?: string; faction?: string | null; story?: Story; mind?: CharacterMind | null; relationships?: RelationshipEntry[] }, CharacterSheet>
+  'sheets.save': Req<{ id: string | null; title: string; fields: string[]; values: Record<string, string>; dnd?: DndStats | null; game?: EntityRecord | null; gameRules?: string; faction?: string | null; story?: Story; mind?: CharacterMind | null; relationships?: RelationshipEntry[]; portraitFlipX?: boolean; portraitFlipY?: boolean; portraitCrop?: CharacterPortraitCrop | null; expressions?: Record<string, CharacterExpressionMedia>; avatarLook?: CharacterAvatarLook | null }, CharacterSheet>
   'sheets.setFaction': Req<{ id: string; faction: string | null }, CharacterSheet>
   'sheets.setImage': Req<{ id: string; image: string | null }, CharacterSheet>
   'npcs.list': Req<{ world?: string | null; layer?: 'template' | 'play' } | void, WorldNpc[]>
@@ -1154,16 +1199,15 @@ export interface Events {
   'dnd.changed': Record<string, never>
   'game.changed': Record<string, never>
   'saves.changed': { world: string }
-  'decisions.changed': Record<string, never>
-  'storyActions.changed': Record<string, never>
   'factions.changed': Record<string, never>
   'storyboards.changed': Record<string, never>
+  'artPresets.changed': Record<string, never>
+  'vfx.changed': Record<string, never>
   'decrees.changed': Record<string, never>
   'npcs.changed': { world: string }
   'knowledge.changed': { world: string }
   'worldEvents.changed': Record<string, never>
   'mapObjects.changed': Record<string, never>
-  'triggerActions.changed': Record<string, never>
   'lootTables.changed': Record<string, never>
   'almanacs.changed': Record<string, never>
   'themes.changed': Theme[]

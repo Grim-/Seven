@@ -3,13 +3,18 @@ import { Crosshair, Crown, DoorOpen, Flame, Layers, MessageCircle, Navigation, U
 import { Classes, CommandTable, Equipment, Inventory, Item, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
+import { hasStoryboardBinding } from '@shared/game/storyboards'
 import { showName } from '@shared/ids'
+import { splitNpcRef } from '@shared/worldNpcs'
+import { engine } from '../../../lib/ipc'
+import { failed } from '../../../lib/notify'
 import type { MapToken } from '../../maps/TokenLayer'
 import { buffChips } from '../battle/buffChips'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
 import { useGameState } from '../state/gameStateStore'
 import { usePlayMode } from '../state/playModeStore'
+import { runPlayStoryboard } from '../storyboard/runPlayStoryboard'
 import { findGameplaySession } from '../gameplaySession'
 import { useSessions } from '../../../store/sessions'
 import { isTypingTarget } from '../../../store/keybinds'
@@ -531,7 +536,40 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
 
 export const exploreScene: PlayScene = {
   Screen: ExploreScreen,
-  talk: (target) => useDialogue.getState().startDialogue(defaultDialogueTree(target.visitor.sheet, target.visitor.name), target.visitor.name),
+  talk: (target) => {
+    const fallback = () =>
+      useDialogue.getState().startDialogue(defaultDialogueTree(target.visitor.sheet, target.visitor.name), target.visitor.name)
+    const ref = target.visitor.sheet ? splitNpcRef(target.visitor.sheet) : null
+    if (!ref) {
+      fallback()
+      return
+    }
+    void engine('npcs.get', { id: ref.id, world: ref.world, layer: 'play' })
+      .then((npc) => {
+        if (npc && hasStoryboardBinding(npc)) {
+          void runPlayStoryboard({
+            world: ref.world,
+            title: npc.title || target.visitor.name,
+            binding: {
+              storyboardId: npc.storyboardId,
+              subInputs: npc.subInputs,
+              graph: npc.graph
+            },
+            caster: { sheet: target.visitor.sheet },
+            onSaveInline: (next) => {
+              void engine('npcs.save', {
+                world: ref.world,
+                previousId: npc.id,
+                npc: { ...npc, graph: next }
+              }).catch(failed('Could not save NPC Storyboard'))
+            }
+          })
+          return
+        }
+        fallback()
+      })
+      .catch(() => fallback())
+  },
   act: engage,
   walked: (hud, sheet, feet) => {
     const t = hud.tokens.find((x) => x.visitor.sheet === sheet)

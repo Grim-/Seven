@@ -1,4 +1,5 @@
 import { STORY_NODE_BY_KIND } from './catalog'
+import { interactivePropPorts } from './stageElements'
 import type { StoryNode, StoryPortSpec, Storyboard } from './types'
 
 /**
@@ -90,13 +91,7 @@ export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
     ]
   }
 
-  // Conditions
-  if (STORY_NODE_BY_KIND[node.kind]?.category === 'condition') {
-    return [
-      { id: 'true', label: 'True', tone: 'ok' },
-      { id: 'false', label: 'False', tone: 'alert' }
-    ]
-  }
+  // Conditions — `skill_check` uses Pass/Fail (+ optional Crit) ports, so match it before generic True/False conditions
   if (node.kind === 'skill_check') {
     if (node.data.critBranches) {
       return [
@@ -111,30 +106,59 @@ export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
       { id: 'fail', label: 'Fail', tone: 'alert' }
     ]
   }
+  if (node.kind === 'char_save_roll') {
+    return [
+      { id: 'pass', label: 'Saved', tone: 'ok' },
+      { id: 'fail', label: 'Failed', tone: 'alert' }
+    ]
+  }
+  if (STORY_NODE_BY_KIND[node.kind]?.category === 'condition') {
+    return [
+      { id: 'true', label: 'True', tone: 'ok' },
+      { id: 'false', label: 'False', tone: 'alert' }
+    ]
+  }
 
-  // Leafs
+  // Leafs — append interactive `branch` Stage Prop ports onto ANY stage node automatically!
+  const propPorts = interactivePropPorts(
+    node.data.props,
+    node.data.lines?.map((l) => l.props)
+  )
+
+  if (node.kind === 'scene_line') {
+    const out: StoryPortSpec[] = [{ id: 'next', label: 'Next', tone: 'default' }]
+    if (node.data.allowDmImprov) {
+      out.push({ id: 'improv', label: 'Custom Response', tone: 'accent' })
+    }
+    return [...out, ...propPorts]
+  }
   if (node.kind === 'story_scroll') {
     const choices = node.data.choices ?? []
-    if (!choices.length) return [{ id: 'next', label: 'Continue', tone: 'accent' }]
+    if (!choices.length && !propPorts.length) return [{ id: 'next', label: 'Continue', tone: 'accent' }]
     const ports: StoryPortSpec[] = []
     choices.forEach((c, idx) => {
       const short = c.label.trim().slice(0, 22) || `Choice ${idx + 1}`
-      if (c.checkId && (c.dc ?? 0) > 0) {
+      const hasRoll = Boolean((c.checkId && (c.dc ?? 0) > 0) || (c.chancePercent && c.chancePercent > 0))
+      if (hasRoll) {
         ports.push({ id: `choice:${c.id}:pass`, label: `${short} · Pass`, tone: 'ok' })
         ports.push({ id: `choice:${c.id}:fail`, label: `${short} · Fail`, tone: 'alert' })
       } else {
         ports.push({ id: `choice:${c.id}`, label: short, tone: 'accent' })
       }
     })
+    ports.push(...propPorts)
+    if (node.data.allowDmImprov !== false) {
+      ports.push({ id: 'improv', label: 'Custom Response', tone: 'cyan' })
+    }
     return ports
   }
   if (node.kind === 'meta_event') {
-    return [{ id: 'next', label: 'After Scene', tone: 'cyan' }]
+    return [{ id: 'next', label: 'After Scene', tone: 'cyan' }, ...propPorts]
   }
   if (node.kind === 'chat_handoff') {
     return []
   }
-  return [{ id: 'next', label: 'Next', tone: 'default' }]
+  return [{ id: 'next', label: 'Next', tone: 'default' }, ...propPorts]
 }
 
 export function nextNodeForPort(board: Storyboard, fromNodeId: string, fromPort: string): StoryNode | null {

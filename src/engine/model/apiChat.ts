@@ -42,6 +42,7 @@ export interface PromptOptions extends ApiSampling {
   maxRounds?: number
   images?: string[]
   takeImages?: () => string[]
+  terminal?: boolean
   signal?: AbortSignal
   onResponseChunk?: (chunk: { type?: 'segment'; segmentType?: 'thought'; text: string }) => void
   onFunctionCallParamsChunk?: (chunk: { callIndex: number; functionName: string; paramsChunk: string; done: boolean }) => void
@@ -976,6 +977,7 @@ export class ApiChat {
           }
         }
         if (typeof result !== 'string' || !result.startsWith('Blocked:')) allBlocked = false
+
         reply.response.push({
           type: 'functionCall',
           name: call.name,

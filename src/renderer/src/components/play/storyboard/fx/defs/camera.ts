@@ -3,6 +3,7 @@ import { registerStageFx } from '../registry'
 registerStageFx({
   id: 'slide_left',
   label: 'Slide Left',
+  group: 'camera',
   description: 'The scene slides off to the left as the next one follows it in.',
   defaultMs: 380,
   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -12,6 +13,7 @@ registerStageFx({
 registerStageFx({
   id: 'slide_right',
   label: 'Slide Right',
+  group: 'camera',
   description: 'The scene slides off to the right — going back, or a reverse angle.',
   defaultMs: 380,
   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -21,6 +23,7 @@ registerStageFx({
 registerStageFx({
   id: 'rise',
   label: 'Rise',
+  group: 'camera',
   description: 'Lifts away upward — title cards and chapter breaks.',
   defaultMs: 420,
   easing: 'cubic-bezier(0.22, 1, 0.36, 1)',
@@ -30,6 +33,7 @@ registerStageFx({
 registerStageFx({
   id: 'push_in',
   label: 'Push In',
+  group: 'camera',
   description: 'The camera presses into the scene as it goes.',
   defaultMs: 420,
   easing: 'ease-in-out',
@@ -39,6 +43,7 @@ registerStageFx({
 registerStageFx({
   id: 'pull_back',
   label: 'Pull Back',
+  group: 'camera',
   description: 'The camera drops away from the scene as it goes.',
   defaultMs: 420,
   easing: 'ease-in-out',
@@ -48,6 +53,7 @@ registerStageFx({
 registerStageFx({
   id: 'iris',
   label: 'Iris',
+  group: 'wipe',
   description: 'Closes to a point and opens again — old film, storybooks.',
   defaultMs: 620,
   easing: 'ease-in-out',

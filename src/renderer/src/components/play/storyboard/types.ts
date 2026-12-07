@@ -23,6 +23,10 @@ export interface ChatStoryboardHandoff {
 export interface StoryboardRunnerProps {
   world: string
   storyboardId: string
+  /** Optional inline Storyboard object; when provided, runs directly without loading `storyboardId` from disk. */
+  board?: Storyboard | null
+  /** Optional callback when an inline board's art is updated mid-scene. */
+  onSaveBoard?: (next: Storyboard) => void
   sessionId?: string | null
   save: GameSave | null
   playerSheet: string | null
@@ -51,6 +55,13 @@ export interface SkillCheckResult {
   bonus: number
   label: string
   dc: number
+  opposed?: {
+    name: string
+    label: string
+    roll: number
+    bonus: number
+    total: number
+  }
 }
 
 export interface ChatContextState {
@@ -63,6 +74,8 @@ export interface ChatContextState {
 export interface HostState {
   world: string
   storyboardId: string
+  board?: Storyboard | null
+  onSaveBoard?: (next: Storyboard) => void
   sessionId: string | null
   save: GameSave | null
   playerSheet: string | null
@@ -96,6 +109,7 @@ export interface UnwindStep {
 
 export interface ExecutionContext {
   readonly host: HostState
+  readonly effectiveWorld: string
   readonly isStandalone: boolean
   readonly board: Storyboard
   readonly stack: ContinuationFrame[]
@@ -112,8 +126,11 @@ export interface ExecutionContext {
   setActiveMoodScope(next: MoodScopeState | null): void
   setActiveWeather(next: string | null): void
   recordBeat(line: string): void
+  addEntityRef(ref: string): void
   fireChatHandoff(node?: StoryNode): void
   completeAndExit(): void
+  /** Marks completion without firing `onFinish` (`setExplore`), for nodes transitioning Play View directly into Shop/Dialogue/Meta/Stage. */
+  completeForHandoff(): void
   runSideEffect(node: StoryNode): Promise<void>
 }
 
@@ -122,12 +139,14 @@ export interface StageProps {
   engine: StoryboardEngine
   world: string
   isStandalone: boolean
+  save?: GameSave | null
   playerSheet: string | null
   playerGame: EntityRecord | null
   catalog: Catalog | null
   dayPhase: StageDayPhase
   mergedFlags: Record<string, string | number | boolean>
   activeMoodScope: MoodScopeState | null
+  activeWeather?: string | null
 }
 
 export interface StoryNodeDef {

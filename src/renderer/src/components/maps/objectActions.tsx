@@ -1,19 +1,28 @@
-import { BookOpen, Crown, Flame, Footprints, PackageOpen, Pencil, Radio, Sparkles, Trash2 } from 'lucide-react'
+import {
+  BookOpen,
+  Crown,
+  Flame,
+  Footprints,
+  GitBranch,
+  PackageOpen,
+  Pencil,
+  Radio,
+  Sparkles,
+  Trash2
+} from 'lucide-react'
 import { CampSite, CommandTable, Communicator, Container, Lockable } from '@shared/game/components'
 import { createComponent } from '@shared/game/core'
-import { parseActions } from '@shared/actions'
-import { parseDecisions } from '@shared/decisions'
+import { hasStoryboardBinding } from '@shared/game/storyboards'
 import type { ObjectLayerData } from '@shared/maps'
 import type { Point } from '@shared/shapes'
-import { confirmDelete, openMenu, type MenuEvent, type MenuItem } from '../ui'
-import type { MapObjectHandlers } from './mapObjects'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
-import { actionItems, decisionItems, newPlayItems, type PlayHolder } from '../play/playHolder'
-import { worldWhere } from '../play/playStore'
 import { usePlayMode } from '../play/state/playModeStore'
+import { runPlayStoryboard } from '../play/storyboard/runPlayStoryboard'
 import { playViewEvents } from '../play/viewActs'
+import { confirmDelete, openMenu, type MenuEvent, type MenuItem } from '../ui'
+import type { MapObjectHandlers } from './mapObjects'
 
 export function entryOf(object: ObjectLayerData): { kind: string; id: string } | null {
   if (!object.entry) return null
@@ -43,6 +52,25 @@ function firstCompOf<T>(object: ObjectLayerData, type: string): T | null {
   return (createComponent(def) as unknown as T) ?? null
 }
 
+function runObjectStoryboard(
+  world: string,
+  mapId: string,
+  character: string | null,
+  object: ObjectLayerData
+): Promise<boolean> {
+  return runPlayStoryboard({
+    world,
+    title: object.name,
+    binding: {
+      storyboardId: object.storyboardId,
+      subInputs: object.subInputs,
+      graph: object.graph
+    },
+    actorSheet: character,
+    caster: { placed: { map: mapId, id: object.id } }
+  })
+}
+
 async function interactObjectInPlay(
   world: string,
   mapId: string,
@@ -50,6 +78,12 @@ async function interactObjectInPlay(
   object: ObjectLayerData,
   onOpenScreen?: (screen: string) => void
 ): Promise<void> {
+  // Explicit Storyboard bound to this prop always runs first on direct click; built-in ECS actions remain in right-click menu or inside the graph.
+  if (hasStoryboardBinding(object)) {
+    await runObjectStoryboard(world, mapId, character, object)
+    return
+  }
+
   const containerComp = firstCompOf<Container>(object, Container.type)
   const lockComp = firstCompOf<Lockable>(object, Lockable.type)
   if (containerComp || lockComp) {
@@ -125,23 +159,6 @@ async function interactObjectInPlay(
   }
 }
 
-export function objectPlay(
-  object: ObjectLayerData,
-  mapId: string,
-  character: string | null,
-  agents: string[],
-  onChange: ((next: ObjectLayerData) => void) | null,
-  world?: string
-): PlayHolder {
-  return {
-    texts: { action: object.actions ?? '', decision: object.decisions ?? '' },
-    save: async (kind, text) => onChange?.({ ...object, ...(kind === 'action' ? { actions: text } : { decisions: text }) }),
-    keepLabel: 'Keep on this object',
-    character,
-    where: worldWhere(`${object.name} on @map:${mapId}`, agents, world, character)
-  }
-}
-
 export function objectHandlers(
   world: string,
   mapId: string,
@@ -154,14 +171,7 @@ export function objectHandlers(
     openMenu(
       e,
       object.name,
-      objectItems(
-        object,
-        objectPlay(object, mapId, character, [], null, world),
-        null,
-        onWalk,
-        onApproach,
-        { world, mapId, character, onOpenScreen }
-      )
+      objectItems(object, null, onWalk, onApproach, { world, mapId, character, onOpenScreen })
     )
   const pick = (object: ObjectLayerData) => {
     const run = () => void interactObjectInPlay(world, mapId, character, object, onOpenScreen)
@@ -178,7 +188,6 @@ export interface ObjectEdit {
 
 export function objectItems(
   object: ObjectLayerData,
-  play: PlayHolder,
   edit: ObjectEdit | null,
   onWalk?: (target: Point) => void,
   onApproach?: (target: Point, onReach: () => void) => void,
@@ -190,6 +199,7 @@ export function objectItems(
   const hasCampSite = Boolean(firstCompOf<CampSite>(object, CampSite.type))
   const hasCommandTable = Boolean(firstCompOf<CommandTable>(object, CommandTable.type))
   const hasCommunicator = Boolean(firstCompOf<Communicator>(object, Communicator.type))
+  const hasStoryboard = hasStoryboardBinding(object)
   const withApproach = (cb: () => void) => {
     if (onApproach) onApproach(object.offset, cb)
     else cb()
@@ -221,22 +231,31 @@ export function objectItems(
               }
             ]
           : hasCommunicator && playCtx
-          ? [
-              {
-                label: `Use ${object.name}`,
-                icon: <Radio className="h-4 w-4 text-accent" />,
-                onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
-              }
-            ]
-          : hasComps && playCtx
             ? [
                 {
-                  label: `Interact with ${object.name}`,
-                  icon: <Sparkles className="h-4 w-4 text-accent" />,
+                  label: `Use ${object.name}`,
+                  icon: <Radio className="h-4 w-4 text-accent" />,
                   onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
                 }
               ]
-            : []),
+            : hasComps && playCtx
+              ? [
+                  {
+                    label: `Interact with ${object.name}`,
+                    icon: <Sparkles className="h-4 w-4 text-accent" />,
+                    onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
+                  }
+                ]
+              : []),
+    ...(hasStoryboard && playCtx
+      ? [
+          {
+            label: object.graph?.title || `Interact: ${object.name}`,
+            icon: <GitBranch className="h-4 w-4 text-accent" />,
+            onSelect: () => withApproach(() => void runObjectStoryboard(playCtx.world, playCtx.mapId, playCtx.character, object))
+          }
+        ]
+      : []),
     ...(onWalk
       ? [
           {
@@ -246,22 +265,6 @@ export function objectItems(
           }
         ]
       : []),
-    ...parseActions(object.actions ?? '').map((a, i) => {
-      const item = actionItems(play, a, i)[0]
-      return {
-        ...item,
-        label: a.attempt,
-        onSelect: item.onSelect ? () => withApproach(item.onSelect!) : undefined
-      }
-    }),
-    ...parseDecisions(object.decisions ?? '').map((d, i) => {
-      const item = decisionItems(play, d, i, null)[0]
-      return {
-        ...item,
-        label: d.question,
-        onSelect: item.onSelect ? () => withApproach(item.onSelect!) : undefined
-      }
-    }),
     ...(entry
       ? [
           {
@@ -273,7 +276,6 @@ export function objectItems(
       : []),
     ...(edit
       ? [
-          ...newPlayItems(play),
           { label: 'Edit', icon: <Pencil />, onSelect: edit.onEdit },
           {
             label: 'Delete',
@@ -282,7 +284,7 @@ export function objectItems(
             onSelect: () =>
               confirmDelete(
                 `Delete ${object.name}?`,
-                'It comes off this map, with its actions and decisions. Its picture stays in your files.',
+                'It comes off this map. Its picture stays in your files.',
                 async () => edit.onDelete()
               )
           }

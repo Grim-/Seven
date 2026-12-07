@@ -10,9 +10,12 @@ export interface StageFxCover {
   covered: CSSProperties
 }
 
+export type StageFxGroup = 'fade' | 'camera' | 'wipe'
+
 export interface StageFxDef {
   id: string
   label: string
+  group?: StageFxGroup
   description: string
   /** How long it runs when the node doesn't set its own duration. */
   defaultMs: number

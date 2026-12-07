@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { Layers } from 'lucide-react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
 import { engine } from '../../../../../lib/ipc'
@@ -7,7 +7,7 @@ import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
 
-function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope }: StageProps) {
+function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather }: StageProps) {
   const [drawnCards, setDrawnCards] = useState<string[]>([])
   const [drawing, setDrawing] = useState(false)
   const title = interpolateStoryVars(node.title, mergedFlags)
@@ -18,7 +18,7 @@ function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScop
     const deckKind = node.data.deckKind ?? 'repo'
     const drawCount = Math.max(1, Math.min(5, node.data.drawCount ?? 1))
     if (!sourceId) {
-      setDrawnCards(['No Repo or Deck ID configured on this node.'])
+      setDrawnCards([])
       return
     }
     let alive = true
@@ -44,14 +44,28 @@ function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScop
     }
   }, [node, vm])
 
+  const advance = useCallback(() => {
+    if (!drawing) vm.advanceFromStage(node, 'next')
+  }, [drawing, vm, node])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault()
+        advance()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [advance])
+
   return (
     <StageShell
       node={node}
       dayPhase={dayPhase}
       activeMoodScope={activeMoodScope}
-      onClick={() => {
-        if (!drawing) vm.advanceFromStage(node, 'next')
-      }}
+      activeWeather={activeWeather}
+      onClick={advance}
       className="relative flex h-full w-full cursor-pointer items-center justify-center overflow-hidden bg-bg p-6 select-none"
     >
       <div className="shell-slate relative z-10 flex w-full max-w-2xl flex-col items-center gap-4 border-t-2 border-t-accent p-7 text-center shadow-2xl">
@@ -79,7 +93,19 @@ function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScop
             ))}
           </div>
         )}
-        {!drawing && <span className="font-display text-[12px] font-bold text-accent">Click to continue →</span>}
+        <div className="flex w-full items-center justify-between pt-1">
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation()
+              vm.handleExit()
+            }}
+            className="font-ui text-[11px] font-semibold text-dim hover:text-ink cursor-pointer"
+          >
+            Exit
+          </button>
+          {!drawing && <span className="font-display text-[12px] font-bold text-accent">Click to continue →</span>}
+        </div>
       </div>
     </StageShell>
   )

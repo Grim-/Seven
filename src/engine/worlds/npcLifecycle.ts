@@ -92,7 +92,7 @@ export function resetNpcInSave(worldId: string, idOrRef: string): WorldNpc {
       if (!explicit && !form) continue
       const box = form ? shapeBounds(form) : null
       const at = explicit ?? { x: Math.round(box!.x + box!.w / 2), y: Math.round(box!.y + box!.h / 2) }
-      nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [actorId]: { at, actions: '', decisions: '' } }
+      nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [actorId]: { at } }
       break
     }
   }

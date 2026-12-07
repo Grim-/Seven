@@ -49,7 +49,7 @@ export interface SaveCreateOptions {
   premise?: string
   incitingIncident?: string
   tone?: string
-  openingActionIds?: string[]
+  openingStoryboardIds?: string[]
   loadout?: Record<string, SaveLoadoutOverride>
 }
 

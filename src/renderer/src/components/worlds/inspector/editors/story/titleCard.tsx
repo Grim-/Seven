@@ -1,28 +1,25 @@
-import { LinkInlineEdit } from '../../../../data/LinkInlineEdit'
 import { registerNodeInspector } from '../../registry'
-import { ArtField, Field } from '../../shared'
+import { Field } from '../../shared'
+import { StoryLinkInput } from '../../StoryLinkInput'
 
-registerNodeInspector('title_card', function TitleCardEditor({ node, boardTitle, onPatchData }) {
+registerNodeInspector('title_card', function TitleCardEditor({ node, onPatchData }) {
   const d = node.data
   return (
-    <div className="flex flex-col gap-2">
-      <ArtField node={node} boardTitle={boardTitle} fieldKey="image" label="Backdrop" onPatchData={onPatchData} />
-      <div className="grid grid-cols-2 gap-1.5">
-        <Field label="Eyebrow / Act">
-          <LinkInlineEdit
-            value={d.subtitle ?? ''}
-            onSave={(subtitle) => onPatchData({ subtitle })}
-            placeholder="ACT I"
-          />
-        </Field>
-        <Field label="Tagline">
-          <LinkInlineEdit
-            value={d.caption ?? ''}
-            onSave={(caption) => onPatchData({ caption })}
-            placeholder="Subtitle…"
-          />
-        </Field>
-      </div>
+    <div className="grid grid-cols-2 gap-2">
+      <Field label="Eyebrow / Act">
+        <StoryLinkInput
+          value={d.subtitle ?? ''}
+          onValue={(subtitle) => onPatchData({ subtitle })}
+          placeholder="ACT I"
+        />
+      </Field>
+      <Field label="Tagline">
+        <StoryLinkInput
+          value={d.caption ?? ''}
+          onValue={(caption) => onPatchData({ caption })}
+          placeholder="Subtitle…"
+        />
+      </Field>
     </div>
   )
 })

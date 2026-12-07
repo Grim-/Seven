@@ -320,7 +320,7 @@ export function WorldEventEditor({
       {/* OUTCOMES (ARBITRARY COUNT — NEVER HARDCODED TO 2) */}
       <div className="flex flex-col gap-2 border border-line/50 p-3">
         <div className="flex items-center justify-between">
-          <span className="text-[10px] font-bold caps-5 text-tint-purple">Outcomes &amp; Trigger Actions</span>
+          <span className="text-[10px] font-bold caps-5 text-tint-purple">Outcomes &amp; Storyboards</span>
           <Button
             size="sm"
             variant="badge"
@@ -336,9 +336,7 @@ export function WorldEventEditor({
                     known: '',
                     winnerFactionId: null,
                     factors: [],
-                    varianceDie: 6,
-                    triggerActionIds: [],
-                    effects: []
+                    varianceDie: 6
                   }
                 ]
               })
@@ -406,9 +404,11 @@ export function WorldEventEditor({
               <OutcomeActions
                 worldId={value.worldId}
                 outcomeLabel={o.label || `Outcome ${idx + 1}`}
-                inline={o.effects}
+                storyboardId={o.storyboardId}
                 graph={o.graph}
-                onInline={(effects) => patch({ outcomes: value.outcomes.map((x, i) => (i === idx ? { ...x, effects } : x)) })}
+                onStoryboardId={(storyboardId) =>
+                  patch({ outcomes: value.outcomes.map((x, i) => (i === idx ? { ...x, storyboardId } : x)) })
+                }
                 onGraph={(graph) => patch({ outcomes: value.outcomes.map((x, i) => (i === idx ? { ...x, graph } : x)) })}
               />
               <Fold label="Scoring weights" count={o.factors.length || undefined}>

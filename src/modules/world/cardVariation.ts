@@ -15,7 +15,7 @@ import { linkFor } from '@shared/text'
 import { toId } from '@shared/ids'
 import { effectsWords } from '@shared/game/effectWords'
 import type { EffectOutcome, ViewEvent } from '@shared/effects'
-import { triggerActionsStore } from '../../engine/triggerActions/store'
+import { storyboards } from '../../engine/worlds/storyboards'
 import { ToolError } from '../../engine/tools/types'
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -30,8 +30,8 @@ function triggerActionRef(v: unknown): string | null | undefined {
   if (v === undefined) return undefined
   if (v === null) return null
   if (typeof v !== 'string' || !v.trim()) return null
-  const found = triggerActionsStore.get(toId(v))
-  if (!found) throw new ToolError(`No trigger action "${v}".`)
+  const found = storyboards.get('', toId(v))
+  if (!found) throw new ToolError(`No storyboard "${v}".`)
   return found.id
 }
 
@@ -97,8 +97,8 @@ const check = (c: CheckSchema): JsonSchema => ({
     base: { type: ['number', 'null'] },
     pass: { type: ['string', 'null'] },
     fail: { type: ['string', 'null'] },
-    passAction: { type: ['string', 'null'], description: 'Trigger action id on check pass' },
-    failAction: { type: ['string', 'null'], description: 'Trigger action id on check fail' },
+    passAction: { type: ['string', 'null'], description: 'Storyboard id on check pass' },
+    failAction: { type: ['string', 'null'], description: 'Storyboard id on check fail' },
     effects: { ...effectArraySchema(), description: 'Inline effects for this check (on: OnPass/OnFail)' }
   }
 })
@@ -118,8 +118,8 @@ const data = (c: CheckSchema): JsonSchema => ({
             checks: { type: 'array', items: check(c) },
             pass: { type: 'string' },
             fail: { type: 'string' },
-            passAction: { type: ['string', 'null'], description: 'Trigger action id on pass' },
-            failAction: { type: ['string', 'null'], description: 'Trigger action id on fail' },
+            passAction: { type: ['string', 'null'], description: 'Storyboard id on pass' },
+            failAction: { type: ['string', 'null'], description: 'Storyboard id on fail' },
             effects: { ...effectArraySchema(), description: 'Inline effects (on: OnPass/OnFail)' }
           }
         }
@@ -141,7 +141,7 @@ const data = (c: CheckSchema): JsonSchema => ({
                     type: 'object',
                     properties: {
                       text: { type: 'string' },
-                      action: { type: ['string', 'null'], description: 'Trigger action id when chosen' },
+                      action: { type: ['string', 'null'], description: 'Storyboard id when chosen' },
                       effects: { ...effectArraySchema(), description: 'Inline effects when chosen' }
                     },
                     required: ['text']
@@ -164,7 +164,7 @@ const data = (c: CheckSchema): JsonSchema => ({
             does: { type: 'string', description: 'what winning means for whoever plays it' },
             against: c(false),
             bonus: { type: ['number', 'null'], description: 'if no sheet' },
-            action: { type: ['string', 'null'], description: 'Trigger action id on win/lose' },
+            action: { type: ['string', 'null'], description: 'Storyboard id on win/lose' },
             effects: { ...effectArraySchema(), description: 'Inline effects (on: OnWin/OnLose)' },
             dc: { type: ['number', 'null'], description: 'fixed, instead of versus' },
             versus: {
@@ -176,7 +176,7 @@ const data = (c: CheckSchema): JsonSchema => ({
                     name: { type: 'string' },
                     against: c(false),
                     bonus: { type: ['number', 'null'] },
-                    action: { type: ['string', 'null'], description: 'Trigger action id for defender' },
+                    action: { type: ['string', 'null'], description: 'Storyboard id for defender' },
                     effects: { ...effectArraySchema(), description: 'Inline effects for defender' }
                   }
                 }

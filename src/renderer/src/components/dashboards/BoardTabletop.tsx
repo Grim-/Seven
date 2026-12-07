@@ -37,7 +37,7 @@ import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
 import { failed } from '../../lib/notify'
 import { widgetUi } from '../../registries/widgets'
-import { askText, DropOverlay, openMenu } from '../ui'
+import { askText, DropOverlay, ErrorBoundary, openMenu } from '../ui'
 import { ViewSwitcher } from '../data/CollectionView'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { useEntryPreview } from '../entries/entryPreview'
@@ -869,10 +869,12 @@ function WidgetSlate({
       <AssetMedia id={preview.image} className="h-full w-full object-cover" />
     ) : undefined
 
+  const isMissingEntry = Boolean(entryKind && entryId && preview && 'missing' in preview)
+
   const slateNode = (
     <SlateContainer
-      title={showName(widget.title)}
-      tag={tag}
+      title={showName(widget.title || 'Slate')}
+      tag={isMissingEntry ? 'Missing' : tag}
       subtitle={subtitle}
       thumb={thumb}
       entryKey={entryKind && entryId ? `${entryKind}/${entryId}` : undefined}
@@ -916,7 +918,24 @@ function WidgetSlate({
         ) : undefined
       }
     >
-      <WidgetBody key={widget.id} dashboard={dashboard} widget={widget} compact={compact} />
+      {isMissingEntry ? (
+        <div className="flex h-full min-h-[96px] flex-col items-center justify-center gap-2 p-4 text-center">
+          <span className="font-display text-[12.5px] font-bold text-ink">Missing {entryKind}</span>
+          <p className="max-w-xs font-ui text-[11px] text-dim">
+            The {entryKind} this slate pointed to no longer exists.
+          </p>
+          <button
+            type="button"
+            onClick={remove}
+            className="inline-flex h-6 items-center gap-1 border border-alert/55 bg-alert/12 px-2 font-ui text-[10.5px] font-semibold text-alert hover:bg-alert hover:text-on-accent cursor-pointer"
+          >
+            <Trash2 className="h-3 w-3" />
+            Remove from board
+          </button>
+        </div>
+      ) : (
+        <WidgetBody key={widget.id} dashboard={dashboard} widget={widget} compact={compact} onRemove={remove} />
+      )}
     </SlateContainer>
   )
 
@@ -1578,25 +1597,36 @@ export function BoardTabletop({
               >
                 {visibleWidgets.map(({ widget, index, pose }) => (
                   <div key={widget.id}>
-                    <WidgetSlate
-                      dashboard={dashboard}
-                      widget={widget}
-                      index={index}
-                      pose={pose}
-                      bounds={bounds}
-                      bottomInset={bottomInset}
-                      slots={surfaces.slots}
-                      inGrid
-                      compact={compact}
-                      stackMemberIds={[widget.id]}
-                      active={activeWidgetId === widget.id}
-                      onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
-                      maximized={maximizedWidgetId === widget.id}
-                      onToggleMaximize={() =>
-                        setMaximizedWidgetId((cur) => (cur === widget.id ? null : widget.id))
+                    <ErrorBoundary
+                      scope="tabletop"
+                      label={widget.title || widget.id}
+                      resetKey={widget.id}
+                      onRemove={() =>
+                        void engine('widgets.remove', { dashboardId: dashboard.id, widgetId: widget.id }).catch(
+                          failed('Could not remove')
+                        )
                       }
-                      onSettings={() => setConfiguring(widget)}
-                    />
+                    >
+                      <WidgetSlate
+                        dashboard={dashboard}
+                        widget={widget}
+                        index={index}
+                        pose={pose}
+                        bounds={bounds}
+                        bottomInset={bottomInset}
+                        slots={surfaces.slots}
+                        inGrid
+                        compact={compact}
+                        stackMemberIds={[widget.id]}
+                        active={activeWidgetId === widget.id}
+                        onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
+                        maximized={maximizedWidgetId === widget.id}
+                        onToggleMaximize={() =>
+                          setMaximizedWidgetId((cur) => (cur === widget.id ? null : widget.id))
+                        }
+                        onSettings={() => setConfiguring(widget)}
+                      />
+                    </ErrorBoundary>
                   </div>
                 ))}
               </ReactGridLayout>
@@ -1633,40 +1663,51 @@ export function BoardTabletop({
                 dragFeedback?.stackTargetId === widget.id ||
                 Boolean(dragFeedback?.stackTargetId && dragFeedback.draggingIds.includes(widget.id))
               return (
-                <WidgetSlate
+                <ErrorBoundary
                   key={unit.key}
-                  dashboard={dashboard}
-                  widget={widget}
-                  index={index}
-                  pose={pose}
-                  bounds={bounds}
-                  bottomInset={bottomInset}
-                  slots={surfaces.slots}
-                  compact={compact}
-                  stackMemberIds={memberIds}
-                  stackTabs={unit.tabs}
-                  stackHighlight={isTargetHighlight}
-                  onSelectStackTab={(tabId, shiftKey) => {
-                    if (shiftKey) {
-                      popOutOfStack(tabId)
-                      return
-                    }
-                    if (unit.stackId) {
-                      setActiveStackTabs((prev) => ({ ...prev, [unit.stackId!]: tabId }))
-                      setActiveWidgetId(tabId)
-                    }
-                  }}
-                  onPopOutStack={popOutOfStack}
-                  onDragProbe={handleDragProbe}
-                  onDragEnd={handleDragEnd}
-                  active={memberIds.includes(activeWidgetId ?? '')}
-                  onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
-                  maximized={maximizedWidgetId === widget.id}
-                  onToggleMaximize={() =>
-                    setMaximizedWidgetId((cur) => (cur === widget.id ? null : widget.id))
+                  scope="tabletop"
+                  label={widget.title || widget.id}
+                  resetKey={widget.id}
+                  onRemove={() =>
+                    void engine('widgets.remove', { dashboardId: dashboard.id, widgetId: widget.id }).catch(
+                      failed('Could not remove')
+                    )
                   }
-                  onSettings={() => setConfiguring(widget)}
-                />
+                >
+                  <WidgetSlate
+                    dashboard={dashboard}
+                    widget={widget}
+                    index={index}
+                    pose={pose}
+                    bounds={bounds}
+                    bottomInset={bottomInset}
+                    slots={surfaces.slots}
+                    compact={compact}
+                    stackMemberIds={memberIds}
+                    stackTabs={unit.tabs}
+                    stackHighlight={isTargetHighlight}
+                    onSelectStackTab={(tabId, shiftKey) => {
+                      if (shiftKey) {
+                        popOutOfStack(tabId)
+                        return
+                      }
+                      if (unit.stackId) {
+                        setActiveStackTabs((prev) => ({ ...prev, [unit.stackId!]: tabId }))
+                        setActiveWidgetId(tabId)
+                      }
+                    }}
+                    onPopOutStack={popOutOfStack}
+                    onDragProbe={handleDragProbe}
+                    onDragEnd={handleDragEnd}
+                    active={memberIds.includes(activeWidgetId ?? '')}
+                    onFocusSlate={() => setActiveWidgetId((cur) => (cur === widget.id ? cur : widget.id))}
+                    maximized={maximizedWidgetId === widget.id}
+                    onToggleMaximize={() =>
+                      setMaximizedWidgetId((cur) => (cur === widget.id ? null : widget.id))
+                    }
+                    onSettings={() => setConfiguring(widget)}
+                  />
+                </ErrorBoundary>
               )
             })}
           </>

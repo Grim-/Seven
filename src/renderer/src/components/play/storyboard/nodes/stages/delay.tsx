@@ -1,38 +1,49 @@
-import { useEffect } from 'react'
+import { useCallback, useEffect } from 'react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
-import { MoodGlow } from '../../../../shell/MoodGlow'
-import { zoneMoodLight } from '../../../hud/RegionBanner'
 import { registerStoryNode } from '../../registry'
+import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
 
-function DelayStage({ node, engine: vm, mergedFlags, activeMoodScope }: StageProps) {
+function DelayStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather }: StageProps) {
   const caption = interpolateStoryVars(node.data.caption ?? '', mergedFlags)
-  const scopedMood = zoneMoodLight(
-    node.data.moodPreset ?? activeMoodScope?.preset,
-    node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35
-  )
+
+  const advance = useCallback(() => {
+    vm.advanceFromStage(node, 'next')
+  }, [vm, node])
 
   useEffect(() => {
     const ms = Math.max(150, node.data.durationMs ?? 900)
-    const timer = setTimeout(() => vm.advanceFromStage(node, 'next'), ms)
-    return () => clearTimeout(timer)
-  }, [node, vm])
+    const timer = window.setTimeout(advance, ms)
+    return () => window.clearTimeout(timer)
+  }, [node.data.durationMs, advance])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === 'Space' || e.key === 'Enter') {
+        e.preventDefault()
+        advance()
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [advance])
 
   return (
-    <div
-      onClick={() => vm.advanceFromStage(node, 'next')}
-      className="relative flex h-full w-full cursor-pointer flex-col items-center justify-center bg-bg/92 px-8 text-center select-none"
+    <StageShell
+      node={node}
+      dayPhase={dayPhase}
+      activeMoodScope={activeMoodScope}
+      activeWeather={activeWeather}
+      darken="deep"
+      onClick={advance}
+      className="relative flex h-full w-full cursor-pointer flex-col items-center justify-center overflow-hidden bg-bg px-8 text-center select-none"
     >
-      {scopedMood && (
-        <div className="pointer-events-none absolute inset-0 overflow-hidden">
-          <MoodGlow light={scopedMood} />
+      {caption && (
+        <div className="relative z-10 max-w-lg">
+          <p className="font-serif text-[19px] italic leading-relaxed text-ink/90">{caption}</p>
         </div>
       )}
-      <div className="relative z-10 flex max-w-lg flex-col items-center gap-3">
-        {caption && <p className="font-serif text-[18px] italic text-ink/85">{caption}</p>}
-        <span className="font-label text-[10px] font-semibold caps-8 text-dim/70">Hold… (click to continue)</span>
-      </div>
-    </div>
+    </StageShell>
   )
 }
 registerStoryNode({ kind: 'delay', Stage: DelayStage })

@@ -1,25 +1,39 @@
 import { toId } from '../../ids'
+import { cleanSfxCues, cleanStageAudioPatch } from '../../audio'
+import { cleanStageCamera } from '../../stageCamera'
+import { cleanVisualEffects } from '../../visualEffects/types'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import { cleanWorldMutations } from '../mutations'
 import { STORY_NODE_BY_KIND, STORY_NODE_CATALOG } from './catalog'
 import { STORYBOARD_HANDOFF_TARGETS, STORYBOARD_SEND_MODES } from './handoff'
+import { cleanStageProps, cleanStageTextLayout } from './stageElements'
 import type {
+  CharacterSplashStyle,
+  ComicBubbleStyle,
+  ComicLayoutKind,
+  LocationBannerStyle,
+  SceneCastMember,
   StageCameraMove,
-  StoryBeat,
+  StoryComicPanel,
   StoryCompareOp,
   StoryDialogueLine,
   StoryEdge,
   StoryNode,
   StoryNodeData,
   StoryNodeKind,
+  StoryNodeOverridePatch,
   StoryScrollChoice,
   StoryVarOp,
   StoryVarOpKind,
   Storyboard,
   StoryboardInputParam,
+  StoryboardInputParamKind,
+  StoryboardKind,
   StoryboardPresentation,
   StoryboardTrigger,
-  StoryboardTriggerMode
+  StoryboardTriggerMode,
+  StoryboardViewport,
+  TargetWorldMode
 } from './types'
 
 const VALID_KINDS = new Set<string>(STORY_NODE_CATALOG.map((c) => c.kind))
@@ -28,7 +42,11 @@ const VALID_OPS = new Set<string>(['is_set', 'is_unset', 'eq', 'neq', 'gt', 'gte
 const VALID_TARGETS = new Set<string>(STORYBOARD_HANDOFF_TARGETS.map((t) => t.value))
 const VALID_SEND_MODES = new Set<string>(STORYBOARD_SEND_MODES.map((m) => m.value))
 
-const VALID_CAMERA_MOVES = new Set<string>(['none', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'drift_up'])
+const VALID_SLOTS = new Set<string>(['left', 'center', 'right', 'back_left', 'back_center', 'back_right'])
+const isStageSlot = (v: unknown): v is 'left' | 'center' | 'right' | 'back_left' | 'back_center' | 'back_right' =>
+  typeof v === 'string' && VALID_SLOTS.has(v)
+
+const VALID_CAMERA_MOVES = new Set<string>(['none', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'drift_up', 'drift_down', 'handheld'])
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
@@ -45,10 +63,15 @@ function cleanChoice(raw: unknown, idx: number): StoryScrollChoice | null {
   const label = str(v.label).trim() || `Option ${idx + 1}`
   const checkId = str(v.checkId).trim()
   const dc = typeof v.dc === 'number' && Number.isFinite(v.dc) ? Math.max(1, Math.round(v.dc)) : undefined
+  const chancePercent =
+    typeof v.chancePercent === 'number' && Number.isFinite(v.chancePercent) && v.chancePercent > 0
+      ? Math.max(1, Math.min(99, Math.round(v.chancePercent)))
+      : undefined
   const requireFlag = str(v.requireFlag).trim()
   const requireComponent = str(v.requireComponent).trim()
   const mutations = cleanWorldMutations(v.mutations)
   const outcomeText = str(v.outcomeText).trim()
+  const failOutcomeText = str(v.failOutcomeText).trim()
   const image = str(v.image).trim()
   return {
     id,
@@ -56,10 +79,12 @@ function cleanChoice(raw: unknown, idx: number): StoryScrollChoice | null {
     ...(image ? { image } : {}),
     ...(checkId ? { checkId } : {}),
     ...(dc ? { dc } : {}),
+    ...(chancePercent ? { chancePercent } : {}),
     ...(requireFlag ? { requireFlag } : {}),
     ...(requireComponent ? { requireComponent } : {}),
     ...(mutations.length ? { mutations } : {}),
-    ...(outcomeText ? { outcomeText } : {})
+    ...(outcomeText ? { outcomeText } : {}),
+    ...(failOutcomeText ? { failOutcomeText } : {})
   }
 }
 
@@ -67,7 +92,8 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = raw as Record<string, unknown>
   const kindRaw = str(v.kind)
-  const kind: StoryNodeKind = VALID_KINDS.has(kindRaw) ? (kindRaw as StoryNodeKind) : 'narration'
+  const wasNarration = kindRaw === 'narration'
+  const kind: StoryNodeKind = VALID_KINDS.has(kindRaw) ? (kindRaw as StoryNodeKind) : 'scene_line'
   const id = str(v.id).trim() || `node_${idx + 1}`
   const title = str(v.title).trim() || STORY_NODE_BY_KIND[kind].label
   const d = (v.data && typeof v.data === 'object' && !Array.isArray(v.data) ? v.data : {}) as Record<string, unknown>
@@ -116,32 +142,111 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ? d.attachRefs.map((x) => String(x).trim()).filter(Boolean)
     : undefined
 
-  const beats: StoryBeat[] | undefined = Array.isArray(d.beats)
-    ? d.beats.map((raw, bi) => {
-        if (typeof raw !== 'object' || raw === null) return { id: `beat_${bi + 1}`, text: String(raw ?? '') }
-        const b = raw as Record<string, unknown>
-        return {
-          id: str(b.id).trim() || `beat_${bi + 1}`,
-          text: str(b.text),
-          ...(str(b.image).trim() ? { image: str(b.image).trim() } : {})
-        }
-      })
+  const legacyBeatsAsLines: StoryDialogueLine[] | undefined =
+    wasNarration && !Array.isArray(d.lines)
+      ? Array.isArray(d.beats) && d.beats.length > 0
+        ? d.beats.map((raw, bi) => {
+            if (typeof raw !== 'object' || raw === null) {
+              return { id: `l_${bi + 1}`, text: String(raw ?? '') }
+            }
+            const b = raw as Record<string, unknown>
+            const bCam = cleanStageCamera(b.camera)
+            const bFx = cleanVisualEffects(b.effects)
+            const bSfx = cleanSfxCues(b.sfx)
+            const bAudio = cleanStageAudioPatch(b.audio)
+            return {
+              id: str(b.id).trim() || `l_${bi + 1}`,
+              ...(str(b.image).trim() ? { image: str(b.image).trim() } : {}),
+              ...(bCam ? { camera: bCam } : {}),
+              ...(bFx.length ? { effects: bFx } : {}),
+              ...(bSfx.length ? { sfx: bSfx } : {}),
+              ...(bAudio ? { audio: bAudio } : {}),
+              text: str(b.text)
+            }
+          })
+        : typeof d.text === 'string'
+          ? [{ id: 'l_1', text: d.text }]
+          : undefined
+      : undefined
+
+  const cast: SceneCastMember[] | undefined = Array.isArray(d.cast)
+    ? d.cast
+        .filter((c): c is Record<string, unknown> => Boolean(c) && typeof c === 'object')
+        .map((c, ci) => {
+          const side = isStageSlot(c.defaultSide) ? c.defaultSide : 'left'
+          return {
+            id: str(c.id).trim() || `cast_${ci + 1}`,
+            ...(typeof c.sheetId === 'string' && c.sheetId.trim() ? { sheetId: c.sheetId.trim() } : {}),
+            name: str(c.name).trim() || `Speaker ${ci + 1}`,
+            ...(typeof c.portrait === 'string' && c.portrait.trim() ? { portrait: c.portrait.trim() } : {}),
+            defaultSide: side
+          }
+        })
     : undefined
 
   const lines: StoryDialogueLine[] | undefined = Array.isArray(d.lines)
     ? d.lines
         .filter((l): l is Record<string, unknown> => Boolean(l) && typeof l === 'object')
-        .map((l, li) => ({
-          id: str(l.id).trim() || `line_${li + 1}`,
-          ...(typeof l.speakerSheet === 'string' && l.speakerSheet.trim() ? { speakerSheet: l.speakerSheet.trim() } : {}),
-          ...(typeof l.speakerName === 'string' && l.speakerName.trim() ? { speakerName: l.speakerName } : {}),
-          ...(typeof l.speakerImage === 'string' && l.speakerImage.trim() ? { speakerImage: l.speakerImage.trim() } : {}),
-          ...(l.standeeSide === 'left' || l.standeeSide === 'center' || l.standeeSide === 'right'
-            ? { standeeSide: l.standeeSide as 'left' | 'center' | 'right' }
-            : {}),
-          ...(typeof l.image === 'string' && l.image.trim() ? { image: l.image.trim() } : {}),
-          text: str(l.text)
-        }))
+        .map((l, li) => {
+          const lCam = cleanStageCamera(l.camera)
+          const lBeatFx = cleanVisualEffects(l.beatEffects)
+          const lFx = cleanVisualEffects(l.effects)
+          const lRemoveFx = Array.isArray(l.removeEffects)
+            ? Array.from(
+                new Set(
+                  l.removeEffects
+                    .filter((x): x is string => typeof x === 'string')
+                    .map((x) => x.trim().toLowerCase())
+                    .filter(Boolean)
+                )
+              )
+            : []
+          const lSfx = cleanSfxCues(l.sfx)
+          const lAudio = cleanStageAudioPatch(l.audio)
+          const lTextLayout = cleanStageTextLayout(l.textLayout)
+          const lProps = cleanStageProps(l.props)
+          const lRemoveProps = Array.isArray(l.removePropIds)
+            ? Array.from(new Set(l.removePropIds.map((x) => String(x).trim()).filter(Boolean)))
+            : []
+          const exitSlots = Array.isArray(l.exitSlots)
+            ? Array.from(new Set(l.exitSlots.filter(isStageSlot)))
+            : []
+          return {
+            id: str(l.id).trim() || `line_${li + 1}`,
+            ...(typeof l.castId === 'string' && l.castId.trim() ? { castId: l.castId.trim() } : {}),
+            ...(typeof l.speakerSheet === 'string' && l.speakerSheet.trim() ? { speakerSheet: l.speakerSheet.trim() } : {}),
+            ...(typeof l.speakerName === 'string' && l.speakerName.trim() ? { speakerName: l.speakerName } : {}),
+            ...(typeof l.speakerImage === 'string' && l.speakerImage.trim() ? { speakerImage: l.speakerImage.trim() } : {}),
+            ...(isStageSlot(l.standeeSide) ? { standeeSide: l.standeeSide } : {}),
+            ...(typeof l.speakerExpression === 'string' && l.speakerExpression.trim()
+              ? { speakerExpression: l.speakerExpression.trim().toLowerCase() }
+              : {}),
+            ...(typeof l.speakerFlipX === 'boolean' ? { speakerFlipX: l.speakerFlipX } : {}),
+            ...(typeof l.speakerFlipY === 'boolean' ? { speakerFlipY: l.speakerFlipY } : {}),
+            ...(l.beatStart === true ? { beatStart: true } : {}),
+            ...(typeof l.beatTitle === 'string' && l.beatTitle.trim() ? { beatTitle: l.beatTitle.trim() } : {}),
+            ...(l.beatKeepStage === true ? { beatKeepStage: true } : {}),
+            ...(lBeatFx.length ? { beatEffects: lBeatFx } : {}),
+            ...(l.cueOnly === true ? { cueOnly: true } : {}),
+            ...(typeof l.cueHoldMs === 'number' && Number.isFinite(l.cueHoldMs) && l.cueHoldMs >= -1
+              ? { cueHoldMs: Math.round(l.cueHoldMs) }
+              : {}),
+            ...(exitSlots.length ? { exitSlots } : {}),
+            ...(l.clearStage === true ? { clearStage: true } : {}),
+            ...(typeof l.image === 'string' && l.image.trim() ? { image: l.image.trim() } : {}),
+            ...(lCam ? { camera: lCam } : {}),
+            ...(l.cameraReset === true ? { cameraReset: true } : {}),
+            ...(lFx.length ? { effects: lFx } : {}),
+            ...(lRemoveFx.length ? { removeEffects: lRemoveFx } : {}),
+            ...(l.clearEffects === true ? { clearEffects: true } : {}),
+            ...(lSfx.length ? { sfx: lSfx } : {}),
+            ...(lAudio ? { audio: lAudio } : {}),
+            ...(lTextLayout ? { textLayout: lTextLayout } : {}),
+            ...(lProps?.length ? { props: lProps } : {}),
+            ...(lRemoveProps.length ? { removePropIds: lRemoveProps } : {}),
+            text: str(l.text)
+          }
+        })
     : undefined
 
   const VALID_VAR_OPS = new Set<string>(['set', 'toggle', 'clear', 'add', 'sub'])
@@ -164,18 +269,19 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
         )
       : undefined
 
-  const nodeOverrides: Record<string, Record<string, string | number | boolean>> | undefined =
+  const nodeOverrides: Record<string, StoryNodeOverridePatch> | undefined =
     d.nodeOverrides && typeof d.nodeOverrides === 'object' && !Array.isArray(d.nodeOverrides)
       ? (() => {
-          const out: Record<string, Record<string, string | number | boolean>> = {}
+          const out: Record<string, StoryNodeOverridePatch> = {}
           for (const [childId, rawFields] of Object.entries(d.nodeOverrides as Record<string, unknown>)) {
             if (!childId.trim() || !rawFields || typeof rawFields !== 'object' || Array.isArray(rawFields)) continue
-            const cleanedFields: Record<string, string | number | boolean> = {}
+            const cleanedFields: Record<string, unknown> = {}
             for (const [fk, fv] of Object.entries(rawFields as Record<string, unknown>)) {
-              if (!fk.trim()) continue
-              if (typeof fv === 'string' || typeof fv === 'number' || typeof fv === 'boolean') cleanedFields[fk.trim()] = fv
+              const key = fk.trim()
+              if (!key || fv === undefined) continue
+              cleanedFields[key] = fv
             }
-            if (Object.keys(cleanedFields).length) out[childId.trim()] = cleanedFields
+            if (Object.keys(cleanedFields).length) out[childId.trim()] = cleanedFields as StoryNodeOverridePatch
           }
           return Object.keys(out).length ? out : undefined
         })()
@@ -209,6 +315,12 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(str(d.checkId) ? { checkId: str(d.checkId) } : {}),
     ...(typeof d.dc === 'number' ? { dc: Math.max(1, Math.round(d.dc)) } : {}),
     ...(typeof d.critBranches === 'boolean' ? { critBranches: d.critBranches } : {}),
+    ...(d.againstMode === 'dc' || d.againstMode === 'creature' ? { againstMode: d.againstMode } : {}),
+    ...(str(d.creatureId) ? { creatureId: str(d.creatureId) } : {}),
+    ...(str(d.creatureCheckId) ? { creatureCheckId: str(d.creatureCheckId) } : {}),
+    ...(typeof d.hideDc === 'boolean' ? { hideDc: d.hideDc } : {}),
+    ...(typeof d.passNote === 'string' && d.passNote.trim() ? { passNote: d.passNote } : {}),
+    ...(typeof d.failNote === 'string' && d.failNote.trim() ? { failNote: d.failNote } : {}),
     ...(str(d.requireComponent) ? { requireComponent: str(d.requireComponent) } : {}),
     ...(str(d.statKey) ? { statKey: str(d.statKey) } : {}),
     ...(typeof d.threshold === 'number' ? { threshold: d.threshold } : {}),
@@ -222,7 +334,6 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.durationMs === 'number' ? { durationMs: Math.max(0, Math.round(d.durationMs)) } : {}),
     ...(typeof d.caption === 'string' ? { caption: d.caption } : {}),
     ...(typeof d.text === 'string' ? { text: d.text } : {}),
-    ...(beats ? { beats } : {}),
     ...(typeof d.image === 'string' && d.image.trim() ? { image: d.image.trim() } : {}),
     ...(str(d.frameImage) ? { frameImage: str(d.frameImage) } : {}),
     ...(str(d.overlayImage) ? { overlayImage: str(d.overlayImage) } : {}),
@@ -233,6 +344,10 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.exitMs === 'number' ? { exitMs: Math.max(0, Math.min(8000, Math.round(d.exitMs))) } : {}),
     ...(typeof d.letterbox === 'boolean' ? { letterbox: d.letterbox } : {}),
     ...(VALID_CAMERA_MOVES.has(str(d.cameraMove)) ? { cameraMove: str(d.cameraMove) as StageCameraMove } : {}),
+    ...(cleanStageCamera(d.camera) ? { camera: cleanStageCamera(d.camera) } : {}),
+    ...(cleanVisualEffects(d.effects).length ? { effects: cleanVisualEffects(d.effects) } : {}),
+    ...(cleanStageTextLayout(d.textLayout) ? { textLayout: cleanStageTextLayout(d.textLayout) } : {}),
+    ...(cleanStageProps(d.props) ? { props: cleanStageProps(d.props) } : {}),
     ...(typeof d.autoAdvanceMs === 'number' ? { autoAdvanceMs: Math.max(0, Math.round(d.autoAdvanceMs)) } : {}),
     ...(typeof d.typewriter === 'boolean' ? { typewriter: d.typewriter } : {}),
     ...(typeof d.typeSpeedMs === 'number' ? { typeSpeedMs: Math.max(4, Math.min(200, Math.round(d.typeSpeedMs))) } : {}),
@@ -244,8 +359,9 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(str(d.speakerSheet).trim() ? { speakerSheet: str(d.speakerSheet).trim() } : {}),
     ...(typeof d.speakerName === 'string' ? { speakerName: d.speakerName } : {}),
     ...(typeof d.speakerImage === 'string' && d.speakerImage.trim() ? { speakerImage: d.speakerImage.trim() } : {}),
-    ...(d.standeeSide === 'left' || d.standeeSide === 'center' || d.standeeSide === 'right' ? { standeeSide: d.standeeSide } : {}),
-    ...(lines ? { lines } : {}),
+    ...(isStageSlot(d.standeeSide) ? { standeeSide: d.standeeSide } : {}),
+    ...(cast?.length ? { cast } : {}),
+    ...(lines ? { lines } : legacyBeatsAsLines ? { lines: legacyBeatsAsLines } : {}),
     ...(str(d.varName) ? { varName: str(d.varName) } : {}),
     ...(str(d.varOp) ? { varOp: str(d.varOp) as StoryNodeData['varOp'] } : {}),
     ...(typeof d.varValue === 'string' ? { varValue: d.varValue } : {}),
@@ -273,10 +389,64 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(str(d.damageType) ? { damageType: str(d.damageType) } : {}),
     ...(str(d.healAmount) ? { healAmount: str(d.healAmount) } : {}),
     ...(str(d.lootTableId) ? { lootTableId: str(d.lootTableId) } : {}),
+    ...(Array.isArray(d.shopStock)
+      ? { shopStock: d.shopStock.map((x) => String(x).trim()).filter(Boolean) }
+      : {}),
+    ...(str(d.shopTableId) ? { shopTableId: str(d.shopTableId) } : {}),
+    ...(typeof d.buyRate === 'number' && Number.isFinite(d.buyRate) ? { buyRate: Math.max(0, d.buyRate) } : {}),
+    ...(typeof d.sellRate === 'number' && Number.isFinite(d.sellRate) ? { sellRate: Math.max(0, d.sellRate) } : {}),
     ...(d.audioAction === 'play' || d.audioAction === 'stop' ? { audioAction: d.audioAction } : {}),
+    ...(cleanStageAudioPatch(d.audio) ? { audio: cleanStageAudioPatch(d.audio) } : {}),
     ...(typeof d.allowPresets === 'boolean' ? { allowPresets: d.allowPresets } : {}),
     ...(typeof d.allowAgentSynthesis === 'boolean' ? { allowAgentSynthesis: d.allowAgentSynthesis } : {}),
+    ...(typeof d.allowSheetWalkthrough === 'boolean' ? { allowSheetWalkthrough: d.allowSheetWalkthrough } : {}),
     ...(typeof d.promptPlaceholder === 'string' ? { promptPlaceholder: d.promptPlaceholder } : {}),
+    ...(d.assignTarget === 'player' || d.assignTarget === 'variable' || d.assignTarget === 'party_member'
+      ? { assignTarget: d.assignTarget }
+      : {}),
+    ...(str(d.targetVarName).trim() ? { targetVarName: str(d.targetVarName).trim() } : {}),
+    ...(typeof d.alsoAddToParty === 'boolean' ? { alsoAddToParty: d.alsoAddToParty } : {}),
+    ...(typeof d.pickerHeading === 'string' && d.pickerHeading.trim() ? { pickerHeading: d.pickerHeading } : {}),
+    ...(typeof d.pickerActionLabel === 'string' && d.pickerActionLabel.trim() ? { pickerActionLabel: d.pickerActionLabel } : {}),
+    ...(Array.isArray(d.creatorSteps)
+      ? {
+          creatorSteps: d.creatorSteps.filter(
+            (s): s is 'identity' | 'calling' | 'stats' | 'gear' =>
+              s === 'identity' || s === 'calling' || s === 'stats' || s === 'gear'
+          )
+        }
+      : {}),
+    ...(d.buffAction === 'apply' || d.buffAction === 'remove' || d.buffAction === 'remove_stacks' || d.buffAction === 'extend'
+      ? { buffAction: d.buffAction }
+      : {}),
+    ...(typeof d.buffStacks === 'number' ? { buffStacks: Math.max(1, Math.round(d.buffStacks)) } : {}),
+    ...(typeof d.buffRounds === 'number' ? { buffRounds: Math.round(d.buffRounds) } : {}),
+    ...(d.statAction === 'modify' || d.statAction === 'refill' ? { statAction: d.statAction } : {}),
+    ...(typeof d.statDelta === 'string' && d.statDelta.trim() ? { statDelta: d.statDelta.trim() } : {}),
+    ...(d.inventoryAction === 'give' || d.inventoryAction === 'take' ? { inventoryAction: d.inventoryAction } : {}),
+    ...(d.mortalityAction === 'kill' || d.mortalityAction === 'revive' || d.mortalityAction === 'mark_dead' || d.mortalityAction === 'mark_alive'
+      ? { mortalityAction: d.mortalityAction }
+      : {}),
+    ...(d.partyAction === 'recruit' || d.partyAction === 'dismiss' ? { partyAction: d.partyAction } : {}),
+    ...(str(d.triggerActionId).trim() ? { triggerActionId: str(d.triggerActionId).trim() } : {}),
+    ...(str(d.spawnerId).trim() ? { spawnerId: str(d.spawnerId).trim() } : {}),
+    ...(d.spawnerAction === 'enable' || d.spawnerAction === 'disable' || d.spawnerAction === 'trigger' || d.spawnerAction === 'reset'
+      ? { spawnerAction: d.spawnerAction }
+      : {}),
+    ...(str(d.objectId).trim() ? { objectId: str(d.objectId).trim() } : {}),
+    ...(str(d.layerId).trim() ? { layerId: str(d.layerId).trim() } : {}),
+    ...(typeof d.layerVisible === 'boolean' ? { layerVisible: d.layerVisible } : {}),
+    ...(typeof d.layerSolid === 'boolean' ? { layerSolid: d.layerSolid } : {}),
+    ...(d.authorityAction === 'grant' || d.authorityAction === 'revoke' ? { authorityAction: d.authorityAction } : {}),
+    ...(typeof d.authorityTitle === 'string' && d.authorityTitle.trim() ? { authorityTitle: d.authorityTitle } : {}),
+    ...(d.authorityRank === 'envoy' || d.authorityRank === 'officer' || d.authorityRank === 'steward' || d.authorityRank === 'leader'
+      ? { authorityRank: d.authorityRank }
+      : {}),
+    ...(typeof d.placeNow === 'string' ? { placeNow: d.placeNow } : {}),
+    ...(typeof d.placeLooks === 'string' ? { placeLooks: d.placeLooks } : {}),
+    ...(typeof d.regionSummary === 'string' ? { regionSummary: d.regionSummary } : {}),
+    ...(str(d.emitEventName).trim() ? { emitEventName: str(d.emitEventName).trim() } : {}),
+    ...(typeof d.emitEventPayload === 'string' ? { emitEventPayload: d.emitEventPayload } : {}),
     ...(str(d.actorRef) ? { actorRef: str(d.actorRef) } : {}),
     ...(str(d.placeKey) ? { placeKey: str(d.placeKey) } : {}),
     ...(str(d.mapId) ? { mapId: str(d.mapId) } : {}),
@@ -305,6 +475,15 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.boardMessage === 'string' ? { boardMessage: d.boardMessage } : {}),
     ...(str(d.knowledgeKey) ? { knowledgeKey: str(d.knowledgeKey) } : {}),
     ...(str(d.agentId) ? { agentId: str(d.agentId) } : {}),
+    ...(str(d.modelId) ? { modelId: str(d.modelId) } : {}),
+    ...(typeof d.autoLoadModel === 'boolean' ? { autoLoadModel: d.autoLoadModel } : {}),
+    ...(typeof d.skipIfReady === 'boolean' ? { skipIfReady: d.skipIfReady } : {}),
+    ...(typeof d.autoContinue === 'boolean' ? { autoContinue: d.autoContinue } : {}),
+    ...(typeof d.allowFollowUp === 'boolean' ? { allowFollowUp: d.allowFollowUp } : {}),
+    ...(typeof d.prompt === 'string' ? { prompt: d.prompt } : {}),
+    ...(str(d.outputVar).trim() ? { outputVar: str(d.outputVar).trim() } : {}),
+    ...(str(d.outputSheetVar).trim() ? { outputSheetVar: str(d.outputSheetVar).trim() } : {}),
+    ...(typeof d.recordToChronicle === 'boolean' ? { recordToChronicle: d.recordToChronicle } : {}),
     ...(str(d.style) ? { style: str(d.style) } : {}),
     ...(attachRefs?.length ? { attachRefs } : {}),
     ...(typeof d.directorNote === 'string' ? { directorNote: d.directorNote } : {}),
@@ -314,10 +493,76 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       ? { targetView: str(d.targetView) as StoryNodeData['targetView'] }
       : {}),
     ...(str(d.targetWorldId) ? { targetWorldId: str(d.targetWorldId) } : {}),
+    ...(d.playHandoffMode === 'enter_save' || d.playHandoffMode === 'new_adventure'
+      ? { playHandoffMode: d.playHandoffMode }
+      : {}),
+    ...(str(d.playerSheetRef).trim() ? { playerSheetRef: str(d.playerSheetRef).trim() } : {}),
+    ...(d.userCharacterMode === 'default' || d.userCharacterMode === 'set' || d.userCharacterMode === 'unset'
+      ? { userCharacterMode: d.userCharacterMode }
+      : {}),
+    ...(d.agentCharacterMode === 'default' || d.agentCharacterMode === 'set' || d.agentCharacterMode === 'unset'
+      ? { agentCharacterMode: d.agentCharacterMode }
+      : {}),
+    ...(str(d.agentSheetRef).trim() ? { agentSheetRef: str(d.agentSheetRef).trim() } : {}),
     ...(VALID_SEND_MODES.has(str(d.handoffSendMode))
       ? { handoffSendMode: str(d.handoffSendMode) as StoryNodeData['handoffSendMode'] }
       : {}),
-    ...(typeof d.newSession === 'boolean' ? { newSession: d.newSession } : {})
+    ...(typeof d.newSession === 'boolean' ? { newSession: d.newSession } : {}),
+    ...(Array.isArray(d.presetSheets)
+      ? { presetSheets: d.presetSheets.map((s) => String(s).trim()).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(d.includeTags)
+      ? { includeTags: d.includeTags.map((s) => String(s).trim()).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(d.excludeSheets)
+      ? { excludeSheets: d.excludeSheets.map((s) => String(s).trim()).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(d.pinnedSheets)
+      ? { pinnedSheets: d.pinnedSheets.map((s) => String(s).trim()).filter(Boolean) }
+      : {}),
+    ...(d.splashStyle === 'hades' || d.splashStyle === 'borderlands' || d.splashStyle === 'manga'
+      ? { splashStyle: d.splashStyle as CharacterSplashStyle }
+      : {}),
+    ...(typeof d.epithet === 'string' ? { epithet: d.epithet } : {}),
+    ...(Array.isArray(d.traitChips)
+      ? { traitChips: d.traitChips.map((s) => String(s).trim()).filter(Boolean) }
+      : {}),
+    ...(d.comicLayout === 'split_2' ||
+    d.comicLayout === 'strip_3' ||
+    d.comicLayout === 'manga_4' ||
+    d.comicLayout === 'splash_3' ||
+    d.comicLayout === 'tall_2'
+      ? { comicLayout: d.comicLayout as ComicLayoutKind }
+      : {}),
+    ...(Array.isArray(d.comicPanels)
+      ? {
+          comicPanels: d.comicPanels
+            .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
+            .map((p, pi): StoryComicPanel => {
+              const bs = str(p.bubbleStyle)
+              const bubbleStyle: ComicBubbleStyle =
+                bs === 'speech' || bs === 'shout' || bs === 'thought' || bs === 'narration' || bs === 'none'
+                  ? bs
+                  : 'speech'
+              const pSfx = cleanSfxCues(p.sfx)
+              return {
+                id: str(p.id).trim() || `panel_${pi + 1}`,
+                ...(str(p.image).trim() ? { image: str(p.image).trim() } : {}),
+                ...(str(p.speaker).trim() ? { speaker: str(p.speaker).trim() } : {}),
+                ...(typeof p.text === 'string' && p.text ? { text: p.text } : {}),
+                bubbleStyle,
+                ...(str(p.sfxStamp).trim() ? { sfxStamp: str(p.sfxStamp).trim() } : {}),
+                ...(pSfx.length ? { sfx: pSfx } : {})
+              }
+            })
+        }
+      : {}),
+    ...(d.revealMode === 'sequential' || d.revealMode === 'all' ? { revealMode: d.revealMode } : {}),
+    ...(d.bannerStyle === 'souls' || d.bannerStyle === 'persona' || d.bannerStyle === 'storybook'
+      ? { bannerStyle: d.bannerStyle as LocationBannerStyle }
+      : {}),
+    ...(typeof d.stampMeta === 'string' ? { stampMeta: d.stampMeta } : {}),
+    ...(typeof d.grantItemOnView === 'boolean' ? { grantItemOnView: d.grantItemOnView } : {})
   }
 
   const exposedFields = Array.isArray(v.exposedFields)
@@ -372,15 +617,19 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
     ? v.tags.map((t) => String(t).trim()).filter(Boolean)
     : undefined
   const presentation: StoryboardPresentation | undefined =
-    v.presentation === 'inline' || v.presentation === 'stage' ? v.presentation : undefined
+    v.presentation === 'inline' || v.presentation === 'stage' || v.presentation === 'background'
+      ? v.presentation
+      : undefined
+  const VALID_INPUT_KINDS = new Set<string>(['text', 'number', 'boolean', 'art', 'actor', 'item', 'place', 'region', 'faction'])
   const inputs: StoryboardInputParam[] | undefined = Array.isArray(v.inputs)
     ? v.inputs
         .filter((p): p is Record<string, unknown> => Boolean(p) && typeof p === 'object')
         .map((p) => {
           const key = str(p.key).trim()
           const rawKind = str(p.kind)
-          const kind: StoryboardInputParam['kind'] =
-            rawKind === 'number' || rawKind === 'boolean' || rawKind === 'art' ? rawKind : 'text'
+          const kind: StoryboardInputParamKind = VALID_INPUT_KINDS.has(rawKind)
+            ? (rawKind as StoryboardInputParamKind)
+            : 'text'
           return {
             key,
             label: str(p.label).trim() || key,
@@ -391,6 +640,36 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
         .filter((p) => Boolean(p.key))
     : undefined
 
+  const boardKind: StoryboardKind | undefined =
+    v.boardKind === 'story' ||
+    v.boardKind === 'world_reaction' ||
+    v.boardKind === 'decision' ||
+    v.boardKind === 'trigger_action'
+      ? v.boardKind
+      : undefined
+  const targetWorldMode: TargetWorldMode | undefined =
+    v.targetWorldMode === 'running' || v.targetWorldMode === 'specific' ? v.targetWorldMode : undefined
+  const targetWorldId = str(v.targetWorldId).trim() || undefined
+  const rawVp = v.viewport && typeof v.viewport === 'object' && !Array.isArray(v.viewport)
+    ? (v.viewport as Record<string, unknown>)
+    : null
+  const viewport: StoryboardViewport | undefined =
+    rawVp &&
+    typeof rawVp.x === 'number' &&
+    Number.isFinite(rawVp.x) &&
+    typeof rawVp.y === 'number' &&
+    Number.isFinite(rawVp.y) &&
+    typeof rawVp.zoom === 'number' &&
+    Number.isFinite(rawVp.zoom) &&
+    rawVp.zoom > 0
+      ? {
+          x: Math.round(rawVp.x * 100) / 100,
+          y: Math.round(rawVp.y * 100) / 100,
+          zoom: Math.max(0.1, Math.min(8, Math.round(rawVp.zoom * 1000) / 1000)),
+          ...(str(rawVp.lastSelectedNodeId).trim() ? { lastSelectedNodeId: str(rawVp.lastSelectedNodeId).trim() } : {})
+        }
+      : undefined
+
   return {
     id,
     worldId: str(v.worldId).trim() || worldId,
@@ -398,6 +677,10 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
     description: str(v.description),
     ...(tags?.length ? { tags } : {}),
     ...(presentation ? { presentation } : {}),
+    ...(boardKind ? { boardKind } : {}),
+    ...(targetWorldMode ? { targetWorldMode } : {}),
+    ...(targetWorldId ? { targetWorldId } : {}),
+    ...(viewport ? { viewport } : {}),
     ...(inputs?.length ? { inputs } : {}),
     trigger,
     entryNodeId,

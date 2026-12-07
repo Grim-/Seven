@@ -2,7 +2,13 @@ import type { DndStats } from '@shared/dnd'
 import type { EntityRecord } from '@shared/game/core/GameEntity'
 import type { RelationshipEntry } from '@shared/relationships'
 import type { Story } from '@shared/story'
-import type { CharacterMind, CharacterSheet } from '@shared/types'
+import type {
+  CharacterAvatarLook,
+  CharacterExpressionMedia,
+  CharacterMind,
+  CharacterPortraitCrop,
+  CharacterSheet
+} from '@shared/types'
 
 export interface SaveSheetInput {
   id: string | null
@@ -16,6 +22,11 @@ export interface SaveSheetInput {
   story?: Story
   mind?: CharacterMind | null
   relationships?: RelationshipEntry[]
+  portraitFlipX?: boolean
+  portraitFlipY?: boolean
+  portraitCrop?: CharacterPortraitCrop | null
+  expressions?: Record<string, CharacterExpressionMedia>
+  avatarLook?: CharacterAvatarLook | null
 }
 
 export interface ActorSheetSource {

@@ -16,7 +16,9 @@ const ROUTES = new Map<StoryboardHandoffTarget, HandoffRoute>([
       const worldId = result.targetWorldId || fallbackWorld
       usePlayHandoff.getState().request({
         worldId,
-        keepSave: Boolean(fallbackWorld) && worldId === fallbackWorld,
+        keepSave: Boolean(fallbackWorld) && worldId === fallbackWorld && result.playHandoffMode !== 'new_adventure',
+        mode: result.playHandoffMode,
+        playerSheetId: result.playerSheetId,
         placeKey: result.targetPlaceKey,
         atmosphere: result.atmosphere,
         openingPrompt: result.handoffSendMode === 'open_only' ? undefined : result.directive,

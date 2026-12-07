@@ -1,7 +1,7 @@
 import { blankLootTable, type StoredLootTable } from '@shared/game/lootTables'
 import { engine } from '../../lib/ipc'
 import type { KindScreenProps } from '../../registries/kinds'
-import { StoredScreen } from '../decisions/StoredScreen'
+import { StoredScreen } from '../data/StoredScreen'
 import { LootTableEditor } from './LootTableEditor'
 
 export function LootTableScreen(props: KindScreenProps) {

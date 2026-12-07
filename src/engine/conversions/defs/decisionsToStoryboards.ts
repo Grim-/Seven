@@ -4,7 +4,6 @@ import { convertActionToStoryboard, convertDecisionToStoryboard } from '@shared/
 import type { Storyboard } from '@shared/game/storyboards'
 import { cleanStoredAction, type StoredAction } from '@shared/storedAction'
 import { cleanStoredDecision, type StoredDecision } from '@shared/storedDecision'
-import { decisions, storyActions } from '../../../modules/decisions/store'
 import type { ArchiveFileInput } from '../../portability/archive'
 import { readBytes, readJson, removePath } from '../../util/fs'
 import { dataRoot } from '../../util/paths'
@@ -114,8 +113,6 @@ registerConversion({
     if (fs.existsSync(LEGACY_ACTIONS)) removePath(LEGACY_ACTIONS)
 
     storyboards.emit('changed', '')
-    decisions.emit('changed')
-    storyActions.emit('changed')
 
     const total = createdCount + keptCount
     const keptNote = keptCount > 0 ? ` (${keptCount} existing kept)` : ''

@@ -1,37 +1,44 @@
+import { Check } from 'lucide-react'
 import type { StoryNodeData } from '@shared/game/storyboards'
-import { BrowsePick, ChipInput, MinMaxSlider } from '../../../../ui'
-import { MarkdownEditor } from '../../../../data/MarkdownEditor'
+import { cn } from '../../../../../lib/cn'
+import { ChipInput, MinMaxSlider, Segmented } from '../../../../ui'
+import { VarKeyPicker } from '../../pickers'
 import { registerNodeInspector } from '../../registry'
-import { Field, INPUT_MODE_OPTIONS, TXT } from '../../shared'
+import { Field, TXT } from '../../shared'
+import { StoryMarkdownInput } from '../../StoryLinkInput'
 
 registerNodeInspector('player_input', function PlayerInputEditor({ node, opts, onPatchData }) {
   const d = node.data
   const mode = d.inputMode ?? 'choices'
+  const allowImprov = d.allowDmImprov !== false
   return (
-    <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-1.5">
-        <Field label="Save to Variable">
-          <BrowsePick
-            value={d.varName || 'answer'}
-            options={opts.flags}
-            allowCustom
-            clearable={false}
-            placeholder="answer"
-            onChange={(v) => onPatchData({ varName: v ?? '' })}
-          />
-        </Field>
+    <div className="flex flex-col gap-2.5">
+      <div className="flex flex-wrap items-end gap-2">
         <Field label="Input Mode">
-          <BrowsePick
+          <Segmented
             value={mode}
-            options={INPUT_MODE_OPTIONS}
-            placeholder="Mode"
-            clearable={false}
-            onChange={(v) => v && onPatchData({ inputMode: v as StoryNodeData['inputMode'] })}
+            options={[
+              { value: 'choices', label: 'Choices' },
+              { value: 'text', label: 'Free Text' },
+              { value: 'slider', label: 'Slider' }
+            ]}
+            onChange={(inputMode) => onPatchData({ inputMode: inputMode as StoryNodeData['inputMode'] })}
           />
         </Field>
+        <div className="min-w-[160px] flex-1">
+          <Field label="Save to {{var}}">
+            <VarKeyPicker
+              value={d.varName || 'answer'}
+              options={opts.flags}
+              placeholder="answer"
+              onChange={(v) => onPatchData({ varName: v })}
+            />
+          </Field>
+        </div>
       </div>
-      <Field label="Prompt">
-        <MarkdownEditor
+
+      <Field label="Prompt" hint="supports @links & {{var}}">
+        <StoryMarkdownInput
           compact
           value={d.text ?? ''}
           onValue={(text) => onPatchData({ text })}
@@ -39,6 +46,7 @@ registerNodeInspector('player_input', function PlayerInputEditor({ node, opts, o
           className={TXT}
         />
       </Field>
+
       {mode === 'choices' && (
         <>
           <Field label="Choices">
@@ -48,16 +56,22 @@ registerNodeInspector('player_input', function PlayerInputEditor({ node, opts, o
               placeholder="Option A"
             />
           </Field>
-          <label className="flex items-center gap-2 text-[11px] text-dim cursor-pointer">
-            <input
-              type="checkbox"
-              checked={d.allowDmImprov !== false}
-              onChange={(e) => onPatchData({ allowDmImprov: e.target.checked })}
-            />
-            Let the player answer in their own words
-          </label>
+          <button
+            type="button"
+            onClick={() => onPatchData({ allowDmImprov: !allowImprov })}
+            className={cn(
+              'inline-flex items-center gap-1.5 self-start border px-2.5 py-1 font-ui text-[11px] font-semibold cursor-pointer',
+              allowImprov
+                ? 'border-accent bg-accent/15 text-accent'
+                : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+            )}
+          >
+            {allowImprov && <Check className="h-3 w-3" />}
+            Allow player to answer in their own words
+          </button>
         </>
       )}
+
       {mode === 'slider' && (
         <div className="flex flex-col gap-1.5">
           <MinMaxSlider

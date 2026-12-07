@@ -1,17 +1,44 @@
-import { ChevronDown, ChevronRight, Plus, Trash2 } from 'lucide-react'
+import { useMemo, type ReactNode } from 'react'
+import { BookOpen, Check, ChevronDown, ChevronRight, GitBranch, Globe, Plus, Trash2, Zap } from 'lucide-react'
 import type {
   Storyboard,
   StoryboardInputParam,
+  StoryboardInputParamKind,
+  StoryboardKind,
   StoryboardTriggerMode
 } from '@shared/game/storyboards'
-import { BrowsePick, ChipInput, DraftInput, DraftTextarea } from '../../ui'
+import { cn } from '../../../lib/cn'
+import { engine } from '../../../lib/ipc'
+import { useLive } from '../../../lib/useLive'
+import { ChipInput, Segmented } from '../../ui'
+import { VisualEntityPicker } from '../inspector/pickers'
+import { StoryLinkInput, StoryMarkdownInput } from '../inspector/StoryLinkInput'
 
-const TRIGGER_OPTIONS: { value: StoryboardTriggerMode; label: string; group: string }[] = [
-  { value: 'manual', label: 'Manual / DM Tool', group: 'Triggers' },
-  { value: 'new_save', label: 'New Save Opening', group: 'Triggers' },
-  { value: 'enter_place', label: 'On Enter Place', group: 'Triggers' },
-  { value: 'enter_region', label: 'On Enter Region', group: 'Triggers' },
-  { value: 'on_flag', label: 'When Flag Set', group: 'Triggers' }
+const BOARD_KINDS: readonly { id: StoryboardKind; label: string; hint: string; icon: ReactNode }[] = [
+  { id: 'story', label: 'Story / Scene', hint: 'Visual novel, comic, prose & stage craft', icon: <BookOpen className="h-3.5 w-3.5" /> },
+  { id: 'world_reaction', label: 'World Reaction', hint: 'React to & mutate a target World', icon: <Globe className="h-3.5 w-3.5" /> },
+  { id: 'decision', label: 'Decision Tree', hint: 'Branching checks, conditions & outcomes', icon: <GitBranch className="h-3.5 w-3.5" /> },
+  { id: 'trigger_action', label: 'Trigger Action', hint: 'Headless trigger & character action graph', icon: <Zap className="h-3.5 w-3.5" /> }
+]
+
+const TRIGGER_OPTIONS: readonly { value: StoryboardTriggerMode; label: string }[] = [
+  { value: 'manual', label: 'Manual' },
+  { value: 'new_save', label: 'New Save' },
+  { value: 'enter_place', label: 'Enter Place' },
+  { value: 'enter_region', label: 'Enter Region' },
+  { value: 'on_flag', label: 'When Flag Set' }
+]
+
+const INPUT_KINDS: readonly StoryboardInputParamKind[] = [
+  'text',
+  'number',
+  'boolean',
+  'art',
+  'actor',
+  'item',
+  'place',
+  'region',
+  'faction'
 ]
 
 export function BoardSettingsTab({
@@ -27,99 +54,170 @@ export function BoardSettingsTab({
   setInputsOpen: (next: boolean | ((prev: boolean) => boolean)) => void
   persistBoard: (next: Storyboard) => void
 }) {
-  return (
+  const worlds =
+    useLive<{ id: string; title?: string; name?: string }[]>(
+      () => engine('worlds.list').catch(() => []),
+      'worlds.changed',
+      []
+    ) ?? []
 
-    <div className="flex flex-col gap-2.5">
-      <div className={isStandalone ? 'grid grid-cols-[1fr_auto] items-end gap-1.5' : 'flex flex-col gap-1'}>
-        <label className="flex flex-col gap-0.5">
-          <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Title</span>
-          <DraftInput
-            value={activeBoard.title}
-            onValue={(next) => persistBoard({ ...activeBoard, title: next })}
-            placeholder="Storyboard title"
-            className="h-7 border border-line/55 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
-          />
-        </label>
-        {isStandalone && (
-          <div className="flex h-7 items-center border border-line/50 tone-well-50">
-            {(['stage', 'inline'] as const).map((mode) => (
+  const worldOptions = useMemo(
+    () =>
+      worlds.map((w) => ({
+        value: w.id,
+        label: w.title || w.name || w.id,
+        group: 'Worlds'
+      })),
+    [worlds]
+  )
+
+  const boardKind: StoryboardKind = activeBoard.boardKind ?? 'story'
+  const targetMode = activeBoard.targetWorldMode ?? 'running'
+
+  return (
+    <div className="flex flex-col gap-3">
+      {/* Board Type Selector */}
+      <div className="flex flex-col gap-1">
+        <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Storyboard Type</span>
+        <div className="grid grid-cols-2 gap-1.5">
+          {BOARD_KINDS.map((bk) => {
+            const active = boardKind === bk.id
+            return (
               <button
-                key={mode}
+                key={bk.id}
                 type="button"
-                title={mode === 'inline' ? 'Render inline inside the Chat thread' : 'Render on the full illustrated stage'}
-                onClick={() => persistBoard({ ...activeBoard, presentation: mode })}
-                className={`h-full px-2 font-label text-[9px] font-bold uppercase cursor-pointer ${
-                  (activeBoard.presentation ?? 'stage') === mode
-                    ? 'bg-accent/20 text-accent'
-                    : 'text-dim hover:text-ink'
-                }`}
+                onClick={() => persistBoard({ ...activeBoard, boardKind: bk.id })}
+                className={cn(
+                  'flex items-start gap-2 border p-2 text-left transition-colors cursor-pointer',
+                  active
+                    ? 'border-accent bg-accent/15 text-ink'
+                    : 'border-line/45 tone-well-60 text-dim hover:border-line hover:text-ink'
+                )}
               >
-                {mode}
+                <span className={cn('mt-0.5 shrink-0', active ? 'text-accent' : 'text-dim')}>{bk.icon}</span>
+                <div className="flex min-w-0 flex-col">
+                  <span className="font-display text-[11px] font-bold text-ink">{bk.label}</span>
+                  <span className="line-clamp-1 font-ui text-[9.5px] text-faint">{bk.hint}</span>
+                </div>
               </button>
-            ))}
-          </div>
+            )
+          })}
+        </div>
+      </div>
+
+      {/* Target World Binding (Running World vs Specific World) */}
+      <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2">
+        <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Target World</span>
+        <Segmented
+          value={targetMode}
+          options={[
+            { value: 'running', label: 'Active / Running World' },
+            { value: 'specific', label: 'Specific World' }
+          ]}
+          onChange={(nextMode) =>
+            persistBoard({
+              ...activeBoard,
+              targetWorldMode: nextMode,
+              ...(nextMode === 'running' ? { targetWorldId: undefined } : {})
+            })
+          }
+        />
+        {targetMode === 'specific' && (
+          <VisualEntityPicker
+            value={activeBoard.targetWorldId || null}
+            options={worldOptions}
+            refPrefix="world"
+            icon={<Globe className="h-3.5 w-3.5 text-accent" />}
+            allowCustom
+            placeholder="Pick target World for reactions & mutations…"
+            onChange={(v) => persistBoard({ ...activeBoard, targetWorldId: v || undefined })}
+          />
         )}
       </div>
 
-      <label className="flex flex-col gap-0.5">
+      <div className="flex max-w-[280px] flex-col gap-0.5 border-t border-line/35 pt-2">
+        <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Title</span>
+        <StoryLinkInput
+          value={activeBoard.title}
+          onValue={(next) => persistBoard({ ...activeBoard, title: next })}
+          placeholder="Storyboard title"
+          className="font-display text-[12px] font-bold"
+        />
+      </div>
+
+      <div className="flex flex-col gap-0.5">
         <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Description</span>
-        <DraftTextarea
+        <StoryMarkdownInput
+          compact
           value={activeBoard.description}
           onValue={(next) => persistBoard({ ...activeBoard, description: next })}
-          rows={2}
           placeholder="When should players or agents run this storyboard…"
-          className="resize-y border border-line/50 tone-well-70 px-2 py-1.5 text-[11px] leading-snug text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+          className="min-h-[54px] text-[11px] leading-snug"
         />
-      </label>
+      </div>
 
       {isStandalone && (
-        <label className="flex flex-col gap-0.5">
+        <div className="flex max-w-md flex-col gap-0.5">
           <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Tags</span>
           <ChipInput
             value={activeBoard.tags ?? []}
             onChange={(tags) => persistBoard({ ...activeBoard, tags })}
             placeholder="prelude"
           />
-        </label>
+        </div>
       )}
 
-      {!isStandalone && (
-        <div className="grid grid-cols-2 gap-1.5">
-          <div className="flex flex-col gap-0.5">
-            <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Trigger</span>
-            <BrowsePick
-              value={activeBoard.trigger.on}
-              options={TRIGGER_OPTIONS}
-              placeholder="Trigger"
-              clearable={false}
-              onChange={(val) => {
-                if (!val) return
-                persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, on: val as StoryboardTriggerMode } })
-              }}
-            />
+      {(!isStandalone || targetMode === 'specific') && (
+        <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2">
+          <div className="flex flex-col gap-1">
+            <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Auto-Trigger</span>
+            <div className="flex flex-wrap gap-1">
+              {TRIGGER_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  onClick={() => persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, on: opt.value } })}
+                  className={cn(
+                    'border px-2 py-0.5 font-ui text-[10.5px] font-semibold cursor-pointer',
+                    activeBoard.trigger.on === opt.value
+                      ? 'border-accent bg-accent/15 text-accent'
+                      : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+                  )}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
           </div>
-          {activeBoard.trigger.on !== 'manual' && activeBoard.trigger.on !== 'new_save' ? (
-            <label className="flex flex-col gap-0.5">
-              <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
-                {activeBoard.trigger.on === 'on_flag' ? 'Flag Key' : 'Target Key'}
-              </span>
-              <DraftInput
-                value={activeBoard.trigger.refId ?? ''}
-                onValue={(next) => persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, refId: next } })}
-                placeholder={activeBoard.trigger.on === 'on_flag' ? 'flag_key' : 'place_key'}
-                className="h-7 border border-line/55 tone-well-70 px-2 text-[11px] text-ink focus:border-accent focus:outline-none"
-              />
-            </label>
-          ) : (
-            <label className="flex items-end gap-1.5 pb-1 text-[11px] text-dim cursor-pointer">
-              <input
-                type="checkbox"
-                checked={activeBoard.trigger.once !== false}
-                onChange={(e) => persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, once: e.target.checked } })}
-              />
+          <div className="flex flex-wrap items-end gap-2">
+            {activeBoard.trigger.on !== 'manual' && activeBoard.trigger.on !== 'new_save' && (
+              <div className="w-52">
+                <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
+                  {activeBoard.trigger.on === 'on_flag' ? 'Flag Key' : 'Target Key'}
+                </span>
+                <StoryLinkInput
+                  value={activeBoard.trigger.refId ?? ''}
+                  onValue={(next) => persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, refId: next } })}
+                  placeholder={activeBoard.trigger.on === 'on_flag' ? 'flag_key' : 'place_key'}
+                />
+              </div>
+            )}
+            <button
+              type="button"
+              onClick={() =>
+                persistBoard({ ...activeBoard, trigger: { ...activeBoard.trigger, once: activeBoard.trigger.once === false } })
+              }
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 border px-2 font-ui text-[10.5px] font-semibold cursor-pointer',
+                activeBoard.trigger.once !== false
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+              )}
+            >
+              {activeBoard.trigger.once !== false && <Check className="h-3 w-3" />}
               Play once per save
-            </label>
-          )}
+            </button>
+          </div>
         </div>
       )}
 
@@ -160,7 +258,8 @@ export function BoardSettingsTab({
           <div className="mt-1.5 flex flex-col gap-1.5">
             {(activeBoard.inputs ?? []).length === 0 ? (
               <p className="text-[10.5px] text-faint">
-                Define inputs here so parent Sub-Graph nodes can pass values as <code className="font-data text-tint-cyan">{'{{key}}'}</code>.
+                Define typed inputs here so parent Sub-Graph nodes pass values as{' '}
+                <code className="font-data text-tint-cyan">{'{{key}}'}</code>.
               </p>
             ) : (
               (activeBoard.inputs ?? []).map((param, pIdx) => {
@@ -171,19 +270,19 @@ export function BoardSettingsTab({
                     inputs: list.map((p, i) => (i === pIdx ? { ...p, ...patch } : p))
                   })
                 return (
-                  <div key={pIdx} className="flex flex-col gap-1 border-l-2 border-l-tint-cyan/50 tone-well-50 p-1.5">
+                  <div key={pIdx} className="flex flex-col gap-1.5 border-l-2 border-l-tint-cyan/50 tone-well-50 p-1.5">
                     <div className="flex items-center gap-1">
-                      <DraftInput
+                      <StoryLinkInput
                         value={param.key}
                         onValue={(next) => updateParam({ key: next })}
                         placeholder="var_key"
-                        className="h-6 w-24 border border-line/45 tone-panel-80 px-1.5 font-data text-[10.5px] text-tint-cyan"
+                        className="h-6 max-w-[110px] font-data text-[10.5px] text-tint-cyan"
                       />
-                      <DraftInput
+                      <StoryLinkInput
                         value={param.label}
                         onValue={(next) => updateParam({ label: next })}
                         placeholder="Display label"
-                        className="h-6 min-w-0 flex-1 border border-line/45 tone-panel-80 px-1.5 text-[10.5px] text-ink"
+                        className="h-6 text-[10.5px]"
                       />
                       <button
                         type="button"
@@ -193,28 +292,29 @@ export function BoardSettingsTab({
                         <Trash2 className="h-3 w-3" />
                       </button>
                     </div>
-                    <div className="flex items-center gap-1">
-                      {(['text', 'number', 'boolean', 'art'] as const).map((k) => (
+                    <div className="flex flex-wrap gap-1">
+                      {INPUT_KINDS.map((k) => (
                         <button
                           key={k}
                           type="button"
                           onClick={() => updateParam({ kind: k })}
-                          className={`border px-1 py-0.5 font-label text-[8.5px] uppercase cursor-pointer ${
+                          className={cn(
+                            'border px-1.5 py-0.5 font-label text-[8.5px] uppercase cursor-pointer',
                             param.kind === k
                               ? 'border-tint-cyan bg-tint-cyan/20 text-ink'
                               : 'border-line/40 tone-panel-50 text-dim hover:text-ink'
-                          }`}
+                          )}
                         >
                           {k}
                         </button>
                       ))}
-                      <DraftInput
-                        value={param.defaultValue ?? ''}
-                        onValue={(next) => updateParam({ defaultValue: next })}
-                        placeholder="Default"
-                        className="h-6 min-w-0 flex-1 border border-line/45 tone-panel-80 px-1.5 text-[10.5px] text-dim"
-                      />
                     </div>
+                    <StoryLinkInput
+                      value={param.defaultValue ?? ''}
+                      onValue={(next) => updateParam({ defaultValue: next })}
+                      placeholder="Default value (optional)"
+                      className="h-6 text-[10.5px] text-dim"
+                    />
                   </div>
                 )
               })
@@ -223,6 +323,5 @@ export function BoardSettingsTab({
         )}
       </div>
     </div>
-
   )
 }

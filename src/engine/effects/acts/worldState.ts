@@ -44,7 +44,7 @@ registerWorldAct('move_character', (data, { world }) => {
     if (!explicit && !form) continue
     const box = form ? shapeBounds(form) : null
     const at = explicit ?? { x: Math.round(box!.x + box!.w / 2), y: Math.round(box!.y + box!.h / 2) }
-    nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [tokenKey]: { ...(nextStand[u.map]?.[tokenKey] ?? { actions: '', decisions: '' }), at } }
+    nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [tokenKey]: { at } }
   }
 
   if (npc) {

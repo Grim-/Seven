@@ -5,6 +5,7 @@ import type { StoryNode, StoryScrollChoice } from '@shared/game/storyboards'
 import { engine } from '../../../../lib/ipc'
 import { failed } from '../../../../lib/notify'
 import type { StageDayPhase } from '../../stageVisuals'
+import type { MoodScopeState } from '../types'
 
 export interface StoryScrollRollFeedback {
   choiceLabel: string
@@ -14,6 +15,7 @@ export interface StoryScrollRollFeedback {
   bonus: number
   label: string
   dc: number
+  isChance?: boolean
 }
 
 export interface StoryScrollViewProps {
@@ -24,6 +26,8 @@ export interface StoryScrollViewProps {
   playerGame: EntityRecord | null
   catalog: Catalog | null
   dayPhase?: StageDayPhase
+  activeMoodScope?: MoodScopeState | null
+  activeWeather?: string | null
   onPickPort: (portId: string, choice?: StoryScrollChoice, roll?: StoryScrollRollFeedback) => Promise<void>
   onImprovise?: (contextText: string) => void
   onUpdateImage?: (assetId: string) => void
@@ -79,8 +83,29 @@ export function useStoryScroll({
         })
         const fb: StoryScrollRollFeedback = { choiceLabel: choice.label, ...res }
         setRollBanner(fb)
-        if (choice.outcomeText && res.passed) setOutcomeNote(choice.outcomeText)
+        const note = res.passed ? choice.outcomeText : choice.failOutcomeText
+        if (note) setOutcomeNote(note)
         setPendingPort({ portId: `choice:${choice.id}:${res.passed ? 'pass' : 'fail'}`, choice, roll: fb })
+        return
+      }
+      if (choice.chancePercent && choice.chancePercent > 0) {
+        const pct = Math.max(1, Math.min(99, Math.round(choice.chancePercent)))
+        const roll = 1 + Math.floor(Math.random() * 100)
+        const passed = roll <= pct
+        const fb: StoryScrollRollFeedback = {
+          choiceLabel: choice.label,
+          passed,
+          total: roll,
+          roll,
+          bonus: 0,
+          label: `${pct}% Chance`,
+          dc: pct,
+          isChance: true
+        }
+        setRollBanner(fb)
+        const note = passed ? choice.outcomeText : choice.failOutcomeText
+        if (note) setOutcomeNote(note)
+        setPendingPort({ portId: `choice:${choice.id}:${passed ? 'pass' : 'fail'}`, choice, roll: fb })
         return
       }
       if (choice.outcomeText) {

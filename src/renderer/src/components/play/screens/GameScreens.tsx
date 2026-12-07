@@ -375,6 +375,20 @@ function FloatingPlayPanel({
   ]
 
   const collapsedIdle = collapsed && !hovered && !interacting && !stackHighlight
+  const headerRef = useRef<HTMLElement>(null)
+  const stepStackRef = useRef(stepStack)
+  stepStackRef.current = stepStack
+
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el || !hasStack) return
+    const onWheel = (e: WheelEvent) => {
+      e.preventDefault()
+      stepStackRef.current(e.deltaY > 0 ? 1 : -1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [hasStack])
 
   return (
     <div
@@ -430,13 +444,9 @@ function FloatingPlayPanel({
 
         {/* DRAGGABLE HEADER RAIL */}
         <header
+          ref={headerRef}
           data-play-panel-header={screen.id}
           onPointerDown={startDrag}
-          onWheel={(e) => {
-            if (!hasStack) return
-            e.preventDefault()
-            stepStack(e.deltaY > 0 ? 1 : -1)
-          }}
           onContextMenu={(e) => {
             e.preventDefault()
             openMenu(e, screen.label, panelMenuItems())

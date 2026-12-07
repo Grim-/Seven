@@ -2,8 +2,6 @@ import { noteFailure } from '../util/report'
 import { notFound } from '@shared/errors'
 import { normalEntity, normalValue, worldId, type WorldBinding, type WorldEntity, type WorldEntry, type WorldField, type WorldLock, type WorldMapValue, type WorldType } from '@shared/world'
 import { WorldError, nowStamp, worlds, type WorldLayer } from './store'
-import { Decision } from "@shared/decisions"
-import { Action } from "@shared/actions"
 
 type Mode = 'create' | 'update' | 'append' | 'edit'
 
@@ -146,8 +144,6 @@ export interface WriteArgs {
   values: Record<string, unknown> | null
   shift: Record<string, unknown> | null
   value?: unknown | null
-  decisions?: Decision[] | null
-  actions?: Action[] | null
 }
 
 export function writeField(worldIdv: string, typeKey: string, key: string, fieldName: string, args: WriteArgs, creatingLabel: string | null, layer: WorldLayer = 'template'): string {

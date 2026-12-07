@@ -4,7 +4,7 @@ import type { KindVariationProps } from '../../registries/kinds'
 import { readCard } from '../cards/model'
 import { ActionForm, BLANK_ACTION } from './ActionForm'
 import { BLANK_DECISION, DecisionForm } from './DecisionForm'
-import { BLANK_OPPOSED, OpposedCardForm } from '../decisions/OpposedCardForm'
+import { BLANK_OPPOSED, OpposedCardForm } from './OpposedCardForm'
 
 const MODES: { value: CardUse; label: string }[] = [
   { value: 'action', label: 'Action' },

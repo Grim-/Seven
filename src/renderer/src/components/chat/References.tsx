@@ -122,16 +122,49 @@ export function Chip({ kind, refText, action = null, part = null, onRemove, onOp
   )
 }
 
+export function VarChip({ name }: { name: string }) {
+  const token = `{{${name}}}`
+  return (
+    <span
+      data-link={token}
+      title={`Variable ${token} · Click to copy`}
+      onClick={(e) => {
+        e.stopPropagation()
+        void copyText(token, 'Variable copied', token)
+      }}
+      className="seven-var-chip cursor-pointer"
+    >
+      <span className="seven-var-chip-tag">VAR</span>
+      <span>{name}</span>
+    </span>
+  )
+}
+
+const VAR_PATTERN = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
+
+function withVarChips(segment: string, keyPrefix: string): ReactNode[] {
+  const out: ReactNode[] = []
+  let last = 0
+  for (const m of segment.matchAll(VAR_PATTERN)) {
+    const start = m.index ?? 0
+    if (start > last) out.push(segment.slice(last, start))
+    out.push(<VarChip key={`${keyPrefix}_v_${start}`} name={m[1]} />)
+    last = start + m[0].length
+  }
+  if (last < segment.length) out.push(segment.slice(last))
+  return out
+}
+
 export function withReferences(text: string): ReactNode[] {
   const out: ReactNode[] = []
   let last = 0
   for (const m of text.matchAll(referencePattern())) {
     const start = (m.index ?? 0) + m[1].length
-    if (start > last) out.push(text.slice(last, start))
+    if (start > last) out.push(...withVarChips(text.slice(last, start), `s${last}`))
     out.push(<Chip key={start} kind={m[2]} refText={m[3]} action={m[4] ?? null} part={m[5] ?? null} />)
     last = (m.index ?? 0) + m[0].length
   }
-  if (last < text.length) out.push(text.slice(last))
+  if (last < text.length) out.push(...withVarChips(text.slice(last), `s${last}`))
   return out
 }
 

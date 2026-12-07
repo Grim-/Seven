@@ -3,7 +3,7 @@ import { notFound } from '@shared/errors'
 import { storedFactionText } from '@shared/game/factions'
 import { storedLootTableText } from '@shared/game/lootTables'
 import { storedMapObjectText } from '@shared/game/mapObjects'
-import { storedTriggerActionText } from '@shared/game/triggerActions'
+import { describeStoryboardForAgent } from '@shared/game/storyboards'
 import { stripRef, toId } from '@shared/ids'
 import { layerNames, localPlaceMermaid, mapObjects, placeBreadcrumbNames, placeRef, placeTree, type MapData, type ObjectLayerData, type PlaceNode } from '@shared/maps'
 import { smallestAt } from '@shared/shapes'
@@ -21,12 +21,12 @@ import { maps } from '../../maps/store'
 import { mapListing, removeMap } from '../../maps/usage'
 import { mapPacking, worldPacking } from '../../portability/kindPackers'
 import { ToolError } from '../../tools/types'
-import { triggerActionsStore } from '../../triggerActions/store'
 import { noteFailure } from '../../util/report'
 import { secure } from '../../util/secure'
 import { recall } from '../../worlds/ops'
 import { whoIsHere } from '../../worlds/presence'
 import { worlds } from '../../worlds/store'
+import { storyboards } from '../../worlds/storyboards'
 import { hasWorldPart, resolveWorldPart, worldPartCategoryChildren, worldPartChildrenForSegment, worldPartHits, worldPartInside, worldPartOf } from '../../worlds/parts'
 import { knowledge } from '../../worlds/knowledge'
 import { knowledgeRef, knowledgeText, splitKnowledgeRef, type WorldKnowledge } from '@shared/worldKnowledge'
@@ -166,6 +166,10 @@ function placeCard(id: string): string {
     const agent = v.agent ? agentAccess.get(v.agent) : null
     return `- ${actorLink(v.sheet)} (${v.name}) — ${v.line}${agent ? ` (played by ${linkFor('agent', agent.name)})` : ''}`
   })
+  const placeBoards = storyboards
+    .list(world)
+    .filter((b) => (b.trigger.on === 'enter_place' || b.trigger.on === 'manual') && b.trigger.refId === key)
+    .map((b) => `- @storyboard:${world}/${b.id} (${b.title}) — ${b.trigger.on === 'enter_place' ? 'auto on enter' : 'manual'}`)
   return [
     `path: ${path.join(' › ')}`,
     `world: ${worlds.meta(world).name}`,
@@ -175,8 +179,7 @@ function placeCard(id: string): string {
     ...extra.map(([k, v]) => `${k.replace(/_/g, ' ').toLowerCase()}: ${Array.isArray(v) ? v.join(', ') : typeof v === 'object' ? JSON.stringify(v) : String(v)}`),
     here.length ? `here:\n${here.join('\n')}` : 'here: nobody',
     ...(mermaid ? [`local exits (1-hop topology only):\n\`\`\`mermaid\n${mermaid}\n\`\`\``] : []),
-    String(p.Actions || '').trim() ? `actions (attempts; roll one with action_check):\n${String(p.Actions).trim()}` : '',
-    String(p.Decisions || '').trim() ? `decisions (choices, never rolled; when the user decides, ask them with ask_user):\n${String(p.Decisions).trim()}` : '',
+    placeBoards.length ? `storyboards:\n${placeBoards.join('\n')}` : '',
     inside.length ? `inside it: ${inside.map((k) => `@world:${world}/place/${k}`).join(' ')}` : '',
     drawn.length ? `on maps: ${drawn.map((u) => `@map:${u.map}`).join(' ')}` : ''
   ]
@@ -454,7 +457,15 @@ export const mapKind: Kind = {
       return `Places of ${w.name} on it:\n${placeLines(w.id, placeTree(all, shapes), all).join('\n') || '(none yet)'}`
     })
     const objects = mapObjects(m.layers).map((o) =>
-      [`- ${o.name}${o.entry ? ` (opens ${o.entry})` : ''}`, (o.actions ?? '').trim() ? `  actions (attempts; roll with action_check):\n${(o.actions ?? '').trim().replace(/^/gm, '    ')}` : '', (o.decisions ?? '').trim() ? `  decisions (choices, never rolled):\n${(o.decisions ?? '').trim().replace(/^/gm, '    ')}` : ''].filter(Boolean).join('\n')
+      [
+        `- ${o.name}${o.entry ? ` (opens ${o.entry})` : ''}`,
+        o.storyboardId ? `  storyboard: @storyboard:${o.storyboardId}` : '',
+        !o.storyboardId && o.graph && o.graph.nodes.length > 0
+          ? `  storyboard:\n${describeStoryboardForAgent(o.graph).replace(/^/gm, '    ')}`
+          : ''
+      ]
+        .filter(Boolean)
+        .join('\n')
     )
     return [`# ${m.name}`, `Layers: ${layerNames(m.layers).join(', ') || 'none'}.`, ...(objects.length ? [`Objects on it (generic: a door, a rock, a scroll; using one starts from there):\n${objects.join('\n')}`] : []), ...places].join('\n\n')
   },
@@ -496,8 +507,8 @@ function objectText(id: string): string {
   return [
     `# ${o.name}`,
     `An object on @map:${map.id}${o.entry ? `; using it opens @${o.entry}` : ''}.`,
-    (o.actions ?? '').trim() ? `actions (attempts; roll one with action_check):\n${(o.actions ?? '').trim()}` : '',
-    (o.decisions ?? '').trim() ? `decisions (choices, never rolled; when the user decides, ask them with ask_user):\n${(o.decisions ?? '').trim()}` : ''
+    o.storyboardId ? `storyboard: @storyboard:${o.storyboardId}` : '',
+    !o.storyboardId && o.graph && o.graph.nodes.length > 0 ? `storyboard:\n${describeStoryboardForAgent(o.graph)}` : ''
   ]
     .filter(Boolean)
     .join('\n')
@@ -517,7 +528,7 @@ export const objectKind: Kind = {
   label: 'Map object',
   plural: 'Map objects',
   icon: 'box',
-  description: 'objects placed on maps: a door, a rock, a scroll, with their own actions and decisions',
+  description: 'objects placed on maps: a door, a chest, a scroll, with ECS components and Storyboards',
   parts: [],
   actions: [],
   exportable: true,
@@ -731,69 +742,6 @@ export const knowledgeKind: Kind = {
   rename(id, name) {
     const { world, entry } = knowledgeOf(id)
     knowledge.save(world, { ...entry, name }, entry.id)
-  }
-}
-
-export const triggerActionKind: Kind = {
-  presents: { chat: true, widget: ENTRY_WIDGET },
-  group: 'Worlds',
-  kind: 'trigger_action',
-  ...storePacking({
-    find: (id) => triggerActionsStore.get(id),
-    names: () => triggerActionsStore.list().map((a) => a.name),
-    save: ({ id, ...rest }) => triggerActionsStore.save(rest, typeof id === 'string' ? id : null)
-  }),
-  label: 'Trigger action',
-  plural: 'Trigger actions',
-  icon: 'play',
-  description: 'named lists of effects (damage, items, buffs, flags, travel, fights), reused by cards, triggers and other effects',
-  parts: [],
-  actions: [],
-  exportable: true,
-  export(id) {
-    const a = triggerActionsStore.get(id)
-    if (!a) throw new Error(`Trigger action ${id} not found`)
-    return { title: a.name, markdown: storedTriggerActionText(a), json: a }
-  },
-  available: () => true,
-  search(query, limit) {
-    const q = query.trim().toLowerCase()
-    return triggerActionsStore
-      .list()
-      .filter((a) => !q || a.name.toLowerCase().includes(q) || a.description.toLowerCase().includes(q) || a.tags.some((tg) => tg.toLowerCase().includes(q)))
-      .slice(0, limit)
-      .map((a) => ({ kind: 'trigger_action', id: a.id, title: a.name, at: a.updatedAt }))
-  },
-  resolve(ref) {
-    return triggerActionsStore.find(ref)?.id ?? null
-  },
-  line(id) {
-    const a = triggerActionsStore.get(id)
-    if (!a) return ''
-    return `${a.description}${a.tags.length ? ` · #${a.tags.join(' #')}` : ''}`
-  },
-  card(id) {
-    const a = triggerActionsStore.get(id)
-    return a ? storedTriggerActionText(a) : ''
-  },
-  full(id) {
-    const a = triggerActionsStore.get(id)
-    return a ? storedTriggerActionText(a) : ''
-  },
-  title(id) {
-    try {
-      return triggerActionsStore.get(id)?.name ?? id
-    } catch (err) {
-      noteFailure(err, 'library', 'Could not read a trigger action')
-      return id
-    }
-  },
-  remove(id) {
-    triggerActionsStore.remove(id)
-  },
-  rename(id, name) {
-    const a = triggerActionsStore.get(id)
-    triggerActionsStore.save({ ...a, name })
   }
 }
 
@@ -1033,5 +981,4 @@ registerModuleKind('world', worldKind, 110)
 registerModuleKind('world', almanacKind, 112)
 registerModuleKind('world', mapKind, 120)
 registerModuleKind('world', objectKind, 140)
-registerModuleKind('game', triggerActionKind, 160)
 registerModuleKind('world', lootTableKind, 170)

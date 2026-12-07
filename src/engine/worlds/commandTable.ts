@@ -224,8 +224,6 @@ export function conveneDiplomaticSummit(req: {
           summary: `${myFac.name} and ${otherFac.name} strike a formal agreement.`,
           known: `Envoys of ${myFac.name} and ${otherFac.name} announced a new accord.`,
           factors: [],
-          triggerActionIds: [],
-          effects: [],
           mutations: [
             { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'friendly', powerDelta: 3 },
             { kind: 'shift_faction', factionId: otherFac.id, targetFactionId: myFac.id, stance: 'friendly' }
@@ -237,8 +235,6 @@ export function conveneDiplomaticSummit(req: {
           summary: `${myFac.name} and ${otherFac.name} pledge mutual defense and shared trade.`,
           known: `${myFac.name} and ${otherFac.name} have sworn an alliance!`,
           factors: [],
-          triggerActionIds: [],
-          effects: [],
           mutations: [
             { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'allied', powerDelta: 6 },
             { kind: 'shift_faction', factionId: otherFac.id, targetFactionId: myFac.id, stance: 'allied', powerDelta: 4 }
@@ -250,8 +246,6 @@ export function conveneDiplomaticSummit(req: {
           summary: `Negotiations sour and both banners withdraw in anger.`,
           known: `Talks between ${myFac.name} and ${otherFac.name} broke down bitterly.`,
           factors: [],
-          triggerActionIds: [],
-          effects: [],
           mutations: [
             { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'hostile' },
             { kind: 'shift_faction', factionId: otherFac.id, targetFactionId: myFac.id, stance: 'hostile' }

@@ -124,15 +124,24 @@ export function ZoomableImageViewport({
     })
   }
 
-  const handleWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if ((e.target as HTMLElement | null)?.closest('[data-viewer-hud]')) return
-    e.preventDefault()
-    const rect = viewportRef.current?.getBoundingClientRect()
-    const ax = rect ? e.clientX - rect.left : e.clientX
-    const ay = rect ? e.clientY - rect.top : e.clientY
-    const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
-    zoomAt(factor, ax, ay)
-  }
+  const zoomAtRef = useRef(zoomAt)
+  zoomAtRef.current = zoomAt
+
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    const onWheel = (e: WheelEvent) => {
+      if ((e.target as HTMLElement | null)?.closest('[data-viewer-hud]')) return
+      e.preventDefault()
+      const rect = el.getBoundingClientRect()
+      const ax = e.clientX - rect.left
+      const ay = e.clientY - rect.top
+      const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
+      zoomAtRef.current(factor, ax, ay)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
 
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
     const target = e.target as HTMLElement | null
@@ -218,7 +227,6 @@ export function ZoomableImageViewport({
   return (
     <div
       ref={viewportRef}
-      onWheel={handleWheel}
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

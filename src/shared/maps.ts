@@ -3,6 +3,7 @@ import { PLACE_TYPE_KEY, WORLD_LINK_KIND, recordKey, worldPart } from './world'
 import type { DndStats } from './dnd'
 import type { EntityRecord } from './game/core/GameEntity'
 import { cleanTrigger, type TriggerDef } from './game/triggers'
+import { cleanStoryboardBinding, type StoryboardBinding } from './game/storyboards'
 import { cleanComponents } from './game/core/params'
 import type { ComponentDef } from './game/core/registry'
 import { refsIn } from './story'
@@ -99,7 +100,7 @@ export function resolveObjectState(
 }
 
 export function newObject(name: string, image: string, imageSize: Size, at: Point): ObjectLayerData {
-  return { id: crypto.randomUUID(), kind: 'object', name, visible: true, opacity: 1, offset: at, zoom: ANY_ZOOM, image, size: imageSize, scale: 1, rotation: 0, collision: 'solid', entry: null, actions: '', decisions: '', states: [] }
+  return { id: crypto.randomUUID(), kind: 'object', name, visible: true, opacity: 1, offset: at, zoom: ANY_ZOOM, image, size: imageSize, scale: 1, rotation: 0, collision: 'solid', entry: null, states: [] }
 }
 
 export function mapObjects(layers: MapLayer[]): ObjectLayerData[] {
@@ -166,12 +167,10 @@ export interface GroupLayerData extends LayerBase {
   layers: MapLayer[]
 }
 
-export interface ObjectLayerData extends LayerBase, PictureLayer {
+export interface ObjectLayerData extends LayerBase, PictureLayer, StoryboardBinding {
   kind: 'object'
   collision?: PropCollision
   entry?: string | null
-  actions?: string
-  decisions?: string
   states?: ObjectStateRule[]
   comps?: ComponentDef[]
 }
@@ -209,8 +208,6 @@ export interface CreatureSpawner {
   resetWhen: SpawnerResetMode
   resetFlag?: string
   lootTableId?: string
-  actions?: string
-  decisions?: string
 }
 
 export interface MapData {
@@ -228,8 +225,6 @@ export interface MapData {
 
 export interface Standing {
   at: Point
-  actions: string
-  decisions: string
 }
 
 export interface ConditionGating {
@@ -449,8 +444,7 @@ function cleanLayer(raw: unknown): MapLayer | null {
       ...picture(),
       collision: cleanCollision(v.collision),
       entry: str(v.entry) || null,
-      actions: str(v.actions),
-      decisions: str(v.decisions),
+      ...cleanStoryboardBinding(v, '', `prop_${base.id}`),
       states: cleanStateRules(v.states),
       comps: cleanComponents(v.comps)
     }
@@ -485,7 +479,7 @@ export function cleanShapes(raw: unknown): Record<string, ShapeForm> {
 }
 
 export function cleanStand(raw: unknown): Record<string, Standing> {
-  return Object.fromEntries(Object.entries(obj(raw)).map(([sheet, v]) => [sheet, { at: point(obj(v).at), actions: str(obj(v).actions), decisions: str(obj(v).decisions) }]))
+  return Object.fromEntries(Object.entries(obj(raw)).map(([sheet, v]) => [sheet, { at: point(obj(v).at) }]))
 }
 
 function cleanTriggers(raw: unknown): TriggerDef[] {
@@ -581,8 +575,6 @@ function cleanSpawner(raw: unknown): CreatureSpawner | null {
   const resetFlag = str(v.resetFlag) || undefined
 
   const lootTableId = str(v.lootTableId) || undefined
-  const actions = str(v.actions)
-  const decisions = str(v.decisions)
 
   return {
     id,
@@ -598,9 +590,7 @@ function cleanSpawner(raw: unknown): CreatureSpawner | null {
     spawnFlag: spawnWhen === 'on_flag' ? spawnFlag : undefined,
     resetWhen,
     resetFlag: resetWhen === 'on_flag' ? resetFlag : undefined,
-    lootTableId,
-    actions,
-    decisions
+    lootTableId
   }
 }
 

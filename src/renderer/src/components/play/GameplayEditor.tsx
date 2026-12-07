@@ -4,7 +4,7 @@ import { Effects, storedPiece } from '@shared/game/components'
 import type { KindVariationProps } from '../../registries/kinds'
 import { Field, FieldGrid, NumberField } from '../ui'
 import { BrowsePick } from '../ui/BrowsePick'
-import { SkillSelect } from '../decisions/SkillSelect'
+import { SkillSelect } from './SkillSelect'
 import { EffectsEditor } from '../game/effects/EffectsEditor'
 
 export function GameplayEditor({ entry, change }: KindVariationProps<Record<string, unknown>>) {

@@ -5,21 +5,21 @@ import { USE_TRIGGER_ACTION } from './storedPiece'
 
 export class UseTriggerAction extends ActionPiece {
   static readonly type: string = USE_TRIGGER_ACTION
-  static readonly DESCRIPTION: string = 'Runs a stored trigger action, so one list of effects can be used in many places.'
+  static readonly DESCRIPTION: string = 'Runs a Storyboard, so one reusable graph of effects and world logic can be shared across abilities, items, and triggers.'
   static readonly PARAMS = {
     ...ActionPiece.PARAMS_BASE,
-    action: { kind: 'storedAction' as const, default: '', description: 'Which trigger action.' }
+    action: { kind: 'storedAction' as const, default: '', description: 'Which Storyboard to run.' }
   }
-  static readonly SENTENCE: string = 'Do {action} to the {who}'
+  static readonly SENTENCE: string = 'Run storyboard {action} on the {who}'
   static readonly GROUP: EffectGroup | null = REUSE
   static readonly ICON: string = 'Link'
 
   canApply(host: Component | GameEntity): true | string {
-    return host instanceof Action ? true : 'this piece belongs inside an ability, item, reaction, or world event'
+    return host instanceof Action ? true : 'this piece belongs inside an ability, item, reaction, or buff'
   }
 
   tooltipRows(): TooltipRow[] {
-    return [{ label: 'Does', value: String(this.params.action) || 'nothing' }]
+    return [{ label: 'Storyboard', value: String(this.params.action) || 'none' }]
   }
 
   handle(event: ActionEvent): void {

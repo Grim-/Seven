@@ -32,7 +32,6 @@ import { useCurrentSave } from '../play/useSaves'
 import { useTriggerPlay } from '../play/triggers/useTriggerPlay'
 import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
 import { useGameplaySettings } from '../play/settings/gameplaySettingsStore'
-import '../play/triggers'
 import { useWorldViewHost } from '../play/viewActs'
 import { CharacterRow } from '../maps/CharacterRow'
 import { useGameCatalog } from '../game/useGameCatalog'
@@ -45,12 +44,11 @@ import { useMapTokens } from '../maps/useMapTokens'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { useRegionRecords, type PlaceData } from '../maps/usePlaceRecords'
-import { MoodGlow } from '../shell/MoodGlow'
-import { setPlayAudioTrack } from '../../store/audio'
-import { RegionBanner, zoneMoodLight } from '../play/hud/RegionBanner'
-import { PlayList } from '../play/PlayList'
-import { placePlay } from '../play/playHolder'
+import { clearPlayAudio, setPlayAmbience, setPlayMusic } from '../../store/audio'
+import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
+import { RegionBanner } from '../play/hud/RegionBanner'
 import { useWorldPlayer } from '../play/useWorldPlayer'
+import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
 import { sceneLink, worldWhere } from '../play/playStore'
 import { CardHand } from '../cards/CardHand'
 import { playCard } from '../cards/playCard'
@@ -63,9 +61,10 @@ import { RestModal } from '../play/hud/RestModal'
 import { LorePlateModal } from '../play/hud/LorePlateModal'
 import { LootModal } from '../play/hud/LootModal'
 import { PlayerChatOverlay } from '../play/hud/PlayerChatOverlay'
-import { WeatherCanvasLayer } from '../play/hud/WeatherCanvasLayer'
 import { PlaceSceneView } from '../play/PlaceSceneView'
 import { StoryboardRunner } from '../play/StoryboardRunner'
+import { routeStoryboardHandoff } from '../play/storyboard/handoffRoutes'
+import { sendParleyToChat } from '../play/parleyBridge'
 import { CommandTableView } from '../play/CommandTableView'
 import { ShopView } from '../play/ShopView'
 import { MetaNarrativeView } from '../play/MetaNarrativeView'
@@ -119,7 +118,13 @@ function PlayCard({
             ))}
           </div>
         )}
-        <PlayList play={placePlay(world, placeKey, place, player, agentsOf(there))} />
+        <PlaceStoryboardsSection
+          world={world}
+          placeKey={placeKey}
+          placeName={placeName(places, placeKey)}
+          mode="play"
+          player={player}
+        />
       </div>
       <ActionBar items={actions} className="shrink-0 border-t border-line/40 p-2.5" />
     </SlateContainer>
@@ -171,7 +176,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         ...use,
         stand: {
           ...use.stand,
-          [player]: { at, actions: '', decisions: '' }
+          [player]: { at }
         }
       }
       void engine('worlds.saveMapUse', { id: world, use: next }).catch(failed('Could not auto-place player token'))
@@ -497,18 +502,37 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
       }),
     [playerTokenNow?.at.x, playerTokenNow?.at.y, live, regions, data.places, map, activePlaceKey]
   )
+  const exploreStageRef = useRef<HTMLDivElement>(null)
   const activeWeatherId = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
   const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
   const activeMoodStrength = save?.atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
-  const zoneLight = useMemo(
-    () => zoneMoodLight(activeMoodPreset, activeMoodStrength),
-    [activeMoodPreset, activeMoodStrength]
+  const activeZoneEffects = useMemo(
+    () => [
+      ...(zoneStack.atmosphere?.effects ?? []),
+      ...(save?.atmosphere?.effects ?? [])
+    ],
+    [zoneStack.atmosphere?.effects, save?.atmosphere?.effects]
   )
-  const zoneAmbientTrack = save?.atmosphere?.ambientTrack || zoneStack.atmosphere?.ambientTrack || null
+  const playAtmosphere = useMemo(
+    () => ({
+      effects: activeZoneEffects,
+      weather: activeWeatherId,
+      moodPreset: activeMoodPreset ?? null,
+      moodStrength: activeMoodStrength
+    }),
+    [activeZoneEffects, activeWeatherId, activeMoodPreset, activeMoodStrength]
+  )
+  const zoneMusicTrack =
+    zoneStack.atmosphere?.musicTrack ||
+    save?.atmosphere?.ambientTrack ||
+    zoneStack.atmosphere?.ambientTrack ||
+    null
+  const zoneAmbienceTrack = zoneStack.atmosphere?.ambienceTrack || null
   useEffect(() => {
-    setPlayAudioTrack(zoneAmbientTrack)
-    return () => setPlayAudioTrack(null)
-  }, [zoneAmbientTrack])
+    setPlayMusic(zoneMusicTrack)
+    setPlayAmbience(zoneAmbienceTrack)
+    return () => clearPlayAudio()
+  }, [zoneMusicTrack, zoneAmbienceTrack])
 
   // Auto-trigger `new_save`, `enter_place`, `enter_region`, and `on_flag` Storyboards cleanly
   const storyboardsList = useLive(
@@ -778,6 +802,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           playerName={pTok?.visitor.name ?? player ?? null}
           playerGame={pTok?.visitor.game ?? null}
           catalog={catalog}
+          atmosphere={playAtmosphere}
           onInspectSheet={(inspectedSheet) => {
             setScreenSheet(inspectedSheet)
             setScreen('character')
@@ -853,12 +878,44 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         <StoryboardRunner
           world={world}
           storyboardId={playMode.storyboardId}
+          board={playMode.board ?? null}
+          onSaveBoard={playMode.onSaveBoard}
+          initialVars={playMode.initialVars ?? null}
           save={save}
           playerSheet={player}
           playerGame={playerTokenNow?.visitor.game ?? null}
           catalog={catalog}
           dayPhase={dayPhaseNow}
-          onFinish={setExplore}
+          onComplete={(result) => {
+            if (
+              result.targetView === 'chat_default' ||
+              result.targetView === 'chat_tabletop' ||
+              result.targetView === 'chat_cinema'
+            ) {
+              routeStoryboardHandoff(result, world)
+              return
+            }
+            if (result.handoffSendMode === 'open_only') return
+            const directive = result.directive?.trim()
+            if (directive) {
+              sendParleyToChat({
+                npcSheet: null,
+                npcName: result.title || 'World Narrator',
+                worldId: world,
+                saveId: save?.id ?? null,
+                playerSheet: player,
+                playerName: playerTokenNow?.visitor.name ?? player ?? 'Player',
+                placeKey: activePlaceKey,
+                said: directive,
+                effectLines: result.includeChronicle ? result.chronicle : undefined,
+                flags: save?.flags
+              })
+            }
+          }}
+          onFinish={() => {
+            // Only return to Explore if a handoff node (Shop, Dialogue, Meta, chained Storyboard) hasn't already transitioned Play mode.
+            if (usePlayMode.getState().mode.kind === 'storyboard') setExplore()
+          }}
         />
       </div>
     )
@@ -921,6 +978,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
             backdropImage={placeBg}
             dayPhase={dayPhaseNow}
             clockLabel={clockLabelNow}
+            atmosphere={playAtmosphere}
             hideLauncher
             onInspect={(inspectedSheet) => {
               setScreenSheet(inspectedSheet)
@@ -987,7 +1045,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
 
   // EXPLORE VIEW: Pure exploration map + BG3-style multi-target / splash ability targeting
   return (
-    <div className="relative min-h-0 flex-1 border border-line/40 tone-panel-40">
+    <div ref={exploreStageRef} className="relative min-h-0 flex-1 border border-line/40 tone-panel-40">
       <PlayStage
         world={world}
         save={save}
@@ -1046,7 +1104,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           for (const [key, pt] of entries) {
             const prev = nextStand[key]
             if (prev && prev.at.x === pt.x && prev.at.y === pt.y) continue
-            nextStand[key] = { ...(prev ?? { actions: '', decisions: '' }), at: pt }
+            nextStand[key] = { at: pt }
             changed = true
           }
           if (!changed) return
@@ -1067,15 +1125,18 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         className="h-full"
       />
 
-      {/* ZONE ATMOSPHERE AMBIENT MOOD LIGHT WASH (DRIVEN BY `zone.atmosphere` ECS COMPONENT) */}
-      {zoneLight && (
-        <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-          <MoodGlow light={zoneLight} />
-        </div>
-      )}
-
-      {/* DATA-DEFINED 2D CANVAS WEATHER VFX LAYER (SLEEPS AT 0 FPS WHEN CLEAR) */}
-      <WeatherCanvasLayer weatherId={activeWeatherId} />
+      {/* SPLIT-PASS MULTI-EFFECT VISUAL STACK: Lighting z-[1], Atmosphere/Lens z-[15] (cleanly below HUD z-20/25), Impact z-[45] */}
+      <VisualEffectsLayer
+        effects={activeZoneEffects}
+        weather={activeWeatherId}
+        moodPreset={activeMoodPreset}
+        moodStrength={activeMoodStrength}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[15]"
+        impactZ="z-[45]"
+        targetRef={exploreStageRef}
+        busScope="play"
+      />
 
       {/* FRAMELESS CINEMATIC REGION ARRIVAL BANNER */}
       <RegionBanner stack={zoneStack} />

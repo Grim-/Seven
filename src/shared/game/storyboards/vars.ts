@@ -1,4 +1,13 @@
-import type { StoryBeat, StoryCompareOp, StoryDialogueLine, StoryNodeData, StoryVarOp } from './types'
+import type { StageCamera } from '../../stageCamera'
+import { visualEffectDef, type VisualEffectInstance } from '../../visualEffects'
+import type { StageProp, StageTextLayout } from './stageElements'
+import type {
+  StageSlotSide,
+  StoryCompareOp,
+  StoryDialogueLine,
+  StoryNodeData,
+  StoryVarOp
+} from './types'
 
 /** Replaces `{{varName}}` placeholders using live story flags/variables. */
 export function interpolateStoryVars(
@@ -35,87 +44,523 @@ export function evaluateStoryCompare(
 
 /**
  * Resolves a `scene_line` node into a normalized sequence of Visual Novel dialogue lines.
- * Supports both multi-line `data.lines[]` scripts AND legacy single-line `speakerName`/`text` nodes,
- * automatically inheriting speaker/portrait/side from the previous line when omitted!
+ * - Zero implicit speaker or portrait bleed-through across lines!
+ * - Each line resolves from its explicit `castId` (looking up `data.cast[]`), then applies
+ *   any explicit per-line override (`speakerSheet`, `speakerName`, `speakerImage`, `standeeSide`, `image`).
+ * - A line with no `castId` and no explicit speaker fields is a clean Narrator / No-Speaker line
+ *   (no portrait, no character sheet).
+ * - Legacy single-line nodes without `data.lines[]` synthesize cleanly from top-level node fields.
  */
 export function resolveSceneLines(data: StoryNodeData, fallbackSpeaker = ''): StoryDialogueLine[] {
   const raw: StoryDialogueLine[] =
     data.lines && data.lines.length > 0
       ? data.lines
       : [
-        {
-          id: 'line_1',
-          speakerSheet: data.speakerSheet,
-          speakerName: data.speakerName,
-          speakerImage: data.speakerImage,
-          standeeSide: data.standeeSide ?? 'left',
-          text: data.text ?? ''
-        }
-      ]
+          {
+            id: 'line_1',
+            speakerSheet: data.speakerSheet,
+            speakerName: data.speakerName ?? fallbackSpeaker,
+            speakerImage: data.speakerImage,
+            ...(data.speakerExpression ? { speakerExpression: data.speakerExpression } : {}),
+            ...(data.speakerFlipX !== undefined ? { speakerFlipX: data.speakerFlipX } : {}),
+            ...(data.speakerFlipY !== undefined ? { speakerFlipY: data.speakerFlipY } : {}),
+            standeeSide: data.standeeSide ?? 'left',
+            text: data.text ?? ''
+          }
+        ]
 
-  let lastSheet = data.speakerSheet?.trim() ?? ''
-  let lastSpeaker = data.speakerName ?? fallbackSpeaker
-  let lastImage = data.speakerImage ?? ''
-  let lastSide: 'left' | 'center' | 'right' = data.standeeSide ?? 'left'
-  let lastBackdrop = data.image ?? ''
+  const castById = new Map((data.cast ?? []).map((m) => [m.id, m]))
+  const nodeBackdrop = data.image?.trim() || ''
 
   return raw.map((line, idx) => {
-    const explicitSheet = line.speakerSheet?.trim() ?? ''
-    const switchedSheet = Boolean(explicitSheet && explicitSheet !== lastSheet)
-
-    const speakerSheet = explicitSheet || lastSheet
+    const member = line.castId ? castById.get(line.castId) : undefined
+    const speakerSheet = line.speakerSheet?.trim() || member?.sheetId?.trim() || undefined
     const speakerName =
       line.speakerName !== undefined && line.speakerName.trim() !== ''
         ? line.speakerName
-        : switchedSheet
-          ? ''
-          : lastSpeaker
-    const speakerImage =
-      line.speakerImage !== undefined && line.speakerImage.trim() !== ''
-        ? line.speakerImage
-        : switchedSheet
-          ? ''
-          : lastImage
-    const standeeSide = line.standeeSide ?? lastSide
-    const image = line.image?.trim() ? line.image.trim() : lastBackdrop
-
-    lastSheet = speakerSheet
-    lastSpeaker = speakerName
-    lastImage = speakerImage
-    lastSide = standeeSide
-    lastBackdrop = image
+        : (member?.name ?? '')
+    const speakerImage = line.speakerImage?.trim() || member?.portrait?.trim() || undefined
+    const standeeSide: StageSlotSide = line.standeeSide ?? member?.defaultSide ?? 'left'
+    const image = line.image?.trim() || nodeBackdrop || undefined
 
     return {
       id: line.id || `line_${idx + 1}`,
-      speakerSheet: speakerSheet || undefined,
+      ...(line.castId ? { castId: line.castId } : {}),
+      ...(speakerSheet ? { speakerSheet } : {}),
       speakerName,
-      speakerImage: speakerImage || undefined,
+      ...(speakerImage ? { speakerImage } : {}),
+      ...(line.speakerExpression ? { speakerExpression: line.speakerExpression } : {}),
+      ...(line.speakerFlipX !== undefined ? { speakerFlipX: line.speakerFlipX } : {}),
+      ...(line.speakerFlipY !== undefined ? { speakerFlipY: line.speakerFlipY } : {}),
       standeeSide,
+      ...(line.beatStart ? { beatStart: true } : {}),
+      ...(line.beatTitle ? { beatTitle: line.beatTitle } : {}),
+      ...(line.beatKeepStage ? { beatKeepStage: true } : {}),
+      ...(line.beatEffects?.length ? { beatEffects: line.beatEffects } : {}),
+      ...(line.cueOnly ? { cueOnly: true } : {}),
+      ...(line.cueHoldMs !== undefined ? { cueHoldMs: line.cueHoldMs } : {}),
+      ...(line.exitSlots?.length ? { exitSlots: line.exitSlots } : {}),
+      ...(line.clearStage ? { clearStage: true } : {}),
       ...(image ? { image } : {}),
+      ...(line.camera ? { camera: line.camera } : {}),
+      ...(line.cameraReset ? { cameraReset: true } : {}),
+      ...(line.effects?.length ? { effects: line.effects } : {}),
+      ...(line.removeEffects?.length ? { removeEffects: line.removeEffects } : {}),
+      ...(line.clearEffects ? { clearEffects: true } : {}),
+      ...(line.sfx?.length ? { sfx: line.sfx } : {}),
+      ...(line.audio ? { audio: line.audio } : {}),
+      ...(line.textLayout ? { textLayout: line.textLayout } : {}),
+      ...(line.props?.length ? { props: line.props } : {}),
+      ...(line.removePropIds?.length ? { removePropIds: line.removePropIds } : {}),
       text: line.text
     }
   })
 }
+
+export interface StageSlotActor {
+  slot: StageSlotSide
+  /** Stable identity key for moving a speaker across slots without cloning them. */
+  actorKey: string
+  castId?: string
+  speakerSheet?: string
+  speakerName: string
+  speakerImage?: string
+  speakerExpression?: string
+  speakerFlipX?: boolean
+  speakerFlipY?: boolean
+  /** True when this slot is the active speaker on the focused line. */
+  speaking: boolean
+}
+
+export const ALL_STAGE_SLOTS: readonly StageSlotSide[] = [
+  'back_left',
+  'back_center',
+  'back_right',
+  'left',
+  'center',
+  'right'
+]
+
+export interface ResolvedStageSlots {
+  left: StageSlotActor | null
+  center: StageSlotActor | null
+  right: StageSlotActor | null
+  back_left: StageSlotActor | null
+  back_center: StageSlotActor | null
+  back_right: StageSlotActor | null
+  /** Ordered array of currently occupied slots (background first, then silent foreground, active speaker last). */
+  occupied: StageSlotActor[]
+}
+
+function lineSpeakerIdentity(line: StoryDialogueLine): string {
+  if (line.castId?.trim()) return `cast:${line.castId.trim()}`
+  if (line.speakerSheet?.trim()) return `sheet:${line.speakerSheet.trim()}`
+  if (line.speakerName?.trim()) return `name:${line.speakerName.trim().toLowerCase()}`
+  if (line.speakerImage?.trim()) return `img:${line.speakerImage.trim()}`
+  return ''
+}
+
+export interface SceneBeatGroup {
+  beatIndex: number
+  startIndex: number
+  title: string
+  keepStage: boolean
+  lineIndices: number[]
+}
+
+/** Splits a VN scene's line array into visual theatrical Beat sections using `beatStart` markers. */
+export function groupLinesIntoBeats(lines: readonly StoryDialogueLine[]): SceneBeatGroup[] {
+  if (!lines.length) return []
+  const groups: SceneBeatGroup[] = []
+  let current: SceneBeatGroup | null = null
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const line = lines[i]
+    if (i === 0 || line.beatStart) {
+      const beatIndex = groups.length
+      current = {
+        beatIndex,
+        startIndex: i,
+        title: line.beatTitle?.trim() || `Beat ${beatIndex + 1}`,
+        keepStage: Boolean(line.beatKeepStage),
+        lineIndices: [i]
+      }
+      groups.push(current)
+    } else if (current) {
+      current.lineIndices.push(i)
+    }
+  }
+  return groups
+}
+
+interface BeatBucket {
+  title?: string
+  keepStage: boolean
+  beatEffects?: VisualEffectInstance[]
+  items: StoryDialogueLine[]
+}
+
+function stripBeatHeader(line: StoryDialogueLine): StoryDialogueLine {
+  const { beatStart: _bs, beatTitle: _bt, beatKeepStage: _bk, beatEffects: _bfx, ...rest } = line
+  return rest
+}
+
+function toBeatBuckets(lines: readonly StoryDialogueLine[]): BeatBucket[] {
+  const groups = groupLinesIntoBeats(lines)
+  return groups.map((g) => {
+    const head = lines[g.startIndex]
+    return {
+      title: head?.beatTitle?.trim() || undefined,
+      keepStage: Boolean(head?.beatKeepStage),
+      beatEffects: head?.beatEffects?.length ? head.beatEffects : undefined,
+      items: g.lineIndices.map((idx) => stripBeatHeader(lines[idx]))
+    }
+  })
+}
+
+function flattenBeatBuckets(buckets: readonly BeatBucket[]): StoryDialogueLine[] {
+  const out: StoryDialogueLine[] = []
+  const nonEmpty = buckets.filter((b) => b.items.length > 0)
+  for (let bi = 0; bi < nonEmpty.length; bi += 1) {
+    const bucket = nonEmpty[bi]
+    for (let li = 0; li < bucket.items.length; li += 1) {
+      const base = stripBeatHeader(bucket.items[li])
+      if (li === 0) {
+        out.push({
+          ...base,
+          ...(bi > 0 ? { beatStart: true } : {}),
+          ...(bucket.title ? { beatTitle: bucket.title } : {}),
+          ...(bi > 0 && bucket.keepStage ? { beatKeepStage: true } : {}),
+          ...(bucket.beatEffects?.length ? { beatEffects: bucket.beatEffects } : {})
+        })
+      } else {
+        out.push(base)
+      }
+    }
+  }
+  return out
+}
+
 /**
- * Resolves a `narration` node into sequential prose beats, each with its own optional art.
- * Supports `data.beats[]` (objects, or plain strings from older boards), `---` page breaks
- * inside `data.text`, or a single block.
+ * Moves a dialogue line (`fromLineIndex`) to any position (`insertLocalIndex`) inside any
+ * Beat (`targetBeatIndex`), cleanly preserving Beat titles & stage-reset boundaries even
+ * when moving a Beat's head line or emptying a Beat.
  */
-export function resolveNarrationBeats(data: StoryNodeData): StoryBeat[] {
-  const stored = data.beats as unknown as (StoryBeat | string)[] | undefined
-  if (stored && stored.length > 0) {
-    return stored.map((beat, idx) =>
-      typeof beat === 'string'
-        ? { id: `beat_${idx + 1}`, text: beat }
-        : { ...beat, id: beat.id || `beat_${idx + 1}`, text: beat.text ?? '' }
-    )
+export function moveLineToBeatPosition(
+  lines: readonly StoryDialogueLine[],
+  fromLineIndex: number,
+  targetBeatIndex: number,
+  insertLocalIndex: number
+): { lines: StoryDialogueLine[]; newIndex: number } {
+  if (fromLineIndex < 0 || fromLineIndex >= lines.length) {
+    return { lines: [...lines], newIndex: fromLineIndex }
   }
-  const raw = data.text ?? ''
-  if (/\r?\n\s*---\s*\r?\n/.test(raw)) {
-    const split = raw.split(/\r?\n\s*---\s*\r?\n/).map((s) => s.trim()).filter(Boolean)
-    if (split.length > 0) return split.map((text, idx) => ({ id: `beat_${idx + 1}`, text }))
+  const buckets = toBeatBuckets(lines)
+  if (!buckets.length || targetBeatIndex < 0 || targetBeatIndex >= buckets.length) {
+    return { lines: [...lines], newIndex: fromLineIndex }
   }
-  return [{ id: 'beat_1', text: raw }]
+
+  let srcBeat = -1
+  let srcLocal = -1
+  let cursor = 0
+  for (let bi = 0; bi < buckets.length; bi += 1) {
+    const len = buckets[bi].items.length
+    if (fromLineIndex < cursor + len) {
+      srcBeat = bi
+      srcLocal = fromLineIndex - cursor
+      break
+    }
+    cursor += len
+  }
+  if (srcBeat < 0 || srcLocal < 0) {
+    return { lines: [...lines], newIndex: fromLineIndex }
+  }
+
+  const [moved] = buckets[srcBeat].items.splice(srcLocal, 1)
+  let destLocal = Math.max(0, insertLocalIndex)
+  if (srcBeat === targetBeatIndex && srcLocal < destLocal) {
+    destLocal = Math.max(0, destLocal - 1)
+  }
+  destLocal = Math.min(destLocal, buckets[targetBeatIndex].items.length)
+  buckets[targetBeatIndex].items.splice(destLocal, 0, moved)
+
+  const nextLines = flattenBeatBuckets(buckets)
+  const newIndex = nextLines.findIndex((l) => l.id === moved.id)
+  return { lines: nextLines, newIndex: newIndex >= 0 ? newIndex : 0 }
+}
+
+/** Reorders an entire Beat block (all its lines + title + reset flag) before/after another Beat. */
+export function moveBeatGroup(
+  lines: readonly StoryDialogueLine[],
+  fromBeatIndex: number,
+  insertBeatIndex: number
+): { lines: StoryDialogueLine[]; newFocusIndex: number } {
+  const buckets = toBeatBuckets(lines)
+  if (fromBeatIndex < 0 || fromBeatIndex >= buckets.length) {
+    return { lines: [...lines], newFocusIndex: 0 }
+  }
+  const [moved] = buckets.splice(fromBeatIndex, 1)
+  let dest = Math.max(0, insertBeatIndex)
+  if (fromBeatIndex < dest) dest = Math.max(0, dest - 1)
+  dest = Math.min(dest, buckets.length)
+  buckets.splice(dest, 0, moved)
+  const nextLines = flattenBeatBuckets(buckets)
+  const firstMovedId = moved.items[0]?.id
+  const newFocusIndex = firstMovedId ? Math.max(0, nextLines.findIndex((l) => l.id === firstMovedId)) : 0
+  return { lines: nextLines, newFocusIndex }
+}
+
+/**
+ * Computes persistent multi-character Visual Novel stage occupancy (`left`, `center`, `right`)
+ * at `lineIndex`.
+ * - Within a Beat, characters accumulate and stay on stage in their slot across lines.
+ * - At a new Beat (`beatStart: true` unless `beatKeepStage: true`), the stage cleanly resets
+ *   all characters from the previous Beat — keeping any character who remains unchanged in
+ *   the same slot without flickering.
+ * - `cueOnly` lines preserve the current stage cast (dimmed) while playing VFX/SFX cues.
+ */
+export function resolveStageSlotsAtLine(
+  lines: readonly StoryDialogueLine[],
+  lineIndex: number
+): ResolvedStageSlots {
+  const slots: Record<StageSlotSide, StageSlotActor | null> = {
+    left: null,
+    center: null,
+    right: null,
+    back_left: null,
+    back_center: null,
+    back_right: null
+  }
+  const maxIdx = Math.min(Math.max(0, lineIndex), Math.max(0, lines.length - 1))
+
+  for (let i = 0; i <= maxIdx && i < lines.length; i += 1) {
+    const line = lines[i]
+    const shouldResetBeat = i > 0 && line.beatStart && !line.beatKeepStage
+    if (line.clearStage || shouldResetBeat) {
+      const incomingKey = line.cueOnly ? '' : lineSpeakerIdentity(line)
+      const incomingSide: StageSlotSide = line.standeeSide ?? 'left'
+      for (const s of ALL_STAGE_SLOTS) {
+        if (shouldResetBeat && incomingKey && s === incomingSide && slots[s]?.actorKey === incomingKey) {
+          continue
+        }
+        slots[s] = null
+      }
+    }
+    if (line.exitSlots?.length) {
+      for (const ex of line.exitSlots) slots[ex] = null
+    }
+    if (line.cueOnly) continue
+    const actorKey = lineSpeakerIdentity(line)
+    if (!actorKey) continue
+
+    const side: StageSlotSide = line.standeeSide ?? 'left'
+    // If this same speaker was previously standing in another slot, move them cleanly instead of cloning!
+    for (const s of ALL_STAGE_SLOTS) {
+      if (s !== side && slots[s]?.actorKey === actorKey) slots[s] = null
+    }
+    slots[side] = {
+      slot: side,
+      actorKey,
+      ...(line.castId ? { castId: line.castId } : {}),
+      ...(line.speakerSheet ? { speakerSheet: line.speakerSheet } : {}),
+      speakerName: line.speakerName ?? '',
+      ...(line.speakerImage ? { speakerImage: line.speakerImage } : {}),
+      ...(line.speakerExpression ? { speakerExpression: line.speakerExpression } : {}),
+      ...(line.speakerFlipX !== undefined ? { speakerFlipX: line.speakerFlipX } : {}),
+      ...(line.speakerFlipY !== undefined ? { speakerFlipY: line.speakerFlipY } : {}),
+      speaking: false
+    }
+  }
+
+  const activeLine = lines[maxIdx]
+  const activeKey = activeLine && !activeLine.cueOnly ? lineSpeakerIdentity(activeLine) : ''
+  const activeSide: StageSlotSide | null = activeKey ? (activeLine.standeeSide ?? 'left') : null
+  if (activeSide && slots[activeSide]) {
+    slots[activeSide] = { ...slots[activeSide]!, speaking: true }
+  }
+
+  const isBack = (s: StageSlotSide) => s.startsWith('back_')
+  const occupied = ALL_STAGE_SLOTS.map((s) => slots[s])
+    .filter((a): a is StageSlotActor => a !== null)
+    .sort((a, b) => {
+      const depthDiff = Number(isBack(b.slot)) - Number(isBack(a.slot))
+      if (depthDiff !== 0) return depthDiff
+      return Number(a.speaking) - Number(b.speaking)
+    })
+
+  return {
+    left: slots.left,
+    center: slots.center,
+    right: slots.right,
+    back_left: slots.back_left,
+    back_center: slots.back_center,
+    back_right: slots.back_right,
+    occupied
+  }
+}
+
+export interface ResolvedStageState {
+  slots: ResolvedStageSlots
+  /** Effective camera at `lineIndex` (carries across lines in the Beat until changed, reset via `cameraReset`, or a new Beat resets). */
+  camera: StageCamera | null
+  /** True when the effective camera was set by an earlier line/cue in the current Beat. */
+  cameraInherited: boolean
+  /** Full effective visual effects at `lineIndex`: scene base + Beat/line continuous FX + current-line one-shot impacts. */
+  effects: VisualEffectInstance[]
+  /** Continuous effects currently holding from the Beat or earlier lines (not directly set in `lines[lineIndex].effects`). */
+  inheritedContinuousEffects: VisualEffectInstance[]
+  /** Effective free-placed stage props active at `lineIndex` (scene base + Beat/line carryover, with per-line cues/removals applied). */
+  props: StageProp[]
+  /** Effective dialogue/text placement at `lineIndex` (per-line override or scene base). */
+  textLayout: StageTextLayout | null
+}
+
+/**
+ * Resolves the full persistent Visual Novel stage state at `lineIndex`:
+ * - Persistent multi-character slots (`left` / `center` / `right`)
+ * - Beat-persistent camera framing (zooming in on a character holds until changed, `cameraReset: true`, or a new Beat)
+ * - Beat-persistent continuous visual effects (`vignette`, `noir`, `rain`, `lighting`, etc. hold across the entire Beat
+ *   until turned off via `removeEffects` / `clearEffects` or reset at the next Beat, while one-shot impacts fire only on their line!)
+ * - Beat-persistent Stage Props (images, signposts, gags, clickable image choices) with per-line cue animations/removals.
+ */
+export function resolveStageStateAtLine(
+  lines: readonly StoryDialogueLine[],
+  lineIndex: number,
+  base?: {
+    camera?: StageCamera | null
+    effects?: readonly VisualEffectInstance[] | null
+    props?: readonly StageProp[] | null
+    textLayout?: StageTextLayout | null
+  }
+): ResolvedStageState {
+  const slots = resolveStageSlotsAtLine(lines, lineIndex)
+  const baseCamera = base?.camera ?? null
+  const baseEffects = base?.effects ?? []
+  const baseProps = base?.props ?? []
+  const baseTextLayout = base?.textLayout ?? null
+  const maxIdx = Math.min(Math.max(0, lineIndex), Math.max(0, lines.length - 1))
+
+  const sceneContinuous = new Map<string, VisualEffectInstance>()
+  const sceneOneshots: VisualEffectInstance[] = []
+  for (const ef of baseEffects) {
+    const def = visualEffectDef(ef.id)
+    if (def?.mode === 'oneshot') sceneOneshots.push(ef)
+    else sceneContinuous.set(ef.id, ef)
+  }
+
+  let currentCamera: StageCamera | null = baseCamera
+  let cameraInherited = false
+  const beatContinuous = new Map<string, VisualEffectInstance>()
+  const suppressedSceneIds = new Set<string>()
+  const activeProps = new Map<string, StageProp>()
+  for (const bp of baseProps) {
+    activeProps.set(bp.id, maxIdx === 0 ? bp : { ...bp, enterAnim: undefined, cueAnim: undefined, cueEffectId: undefined, cueSfx: undefined })
+  }
+
+  for (let i = 0; i <= maxIdx && i < lines.length; i += 1) {
+    const line = lines[i]
+    const shouldResetBeat = i > 0 && Boolean(line.beatStart) && !line.beatKeepStage
+    if (shouldResetBeat) {
+      currentCamera = baseCamera
+      beatContinuous.clear()
+      suppressedSceneIds.clear()
+      activeProps.clear()
+      for (const bp of baseProps) {
+        activeProps.set(bp.id, i === maxIdx ? bp : { ...bp, enterAnim: undefined, cueAnim: undefined, cueEffectId: undefined, cueSfx: undefined })
+      }
+    }
+    if ((i === 0 || line.beatStart) && line.beatEffects?.length) {
+      for (const ef of line.beatEffects) {
+        const def = visualEffectDef(ef.id)
+        if (def?.mode === 'oneshot') continue
+        suppressedSceneIds.delete(ef.id)
+        beatContinuous.set(ef.id, ef)
+      }
+    }
+
+    if (line.removePropIds?.length) {
+      for (const pid of line.removePropIds) activeProps.delete(pid)
+    }
+    if (line.props?.length) {
+      for (const p of line.props) {
+        const isCurrentLine = i === maxIdx
+        const prev = activeProps.get(p.id)
+        activeProps.set(
+          p.id,
+          isCurrentLine
+            ? p
+            : { ...prev, ...p, enterAnim: undefined, cueAnim: undefined, cueEffectId: undefined, cueSfx: undefined }
+        )
+      }
+    }
+
+    if (line.cameraReset) {
+      currentCamera = baseCamera
+      cameraInherited = false
+    } else if (line.camera) {
+      currentCamera = line.camera
+      cameraInherited = false
+    } else if (i === maxIdx) {
+      cameraInherited = currentCamera !== null && currentCamera !== baseCamera
+    }
+
+    if (line.clearEffects) {
+      beatContinuous.clear()
+      for (const id of sceneContinuous.keys()) suppressedSceneIds.add(id)
+    }
+    if (line.removeEffects?.length) {
+      for (const id of line.removeEffects) {
+        beatContinuous.delete(id)
+        if (sceneContinuous.has(id)) suppressedSceneIds.add(id)
+      }
+    }
+    if (line.effects?.length) {
+      for (const ef of line.effects) {
+        const def = visualEffectDef(ef.id)
+        if (!def || def.mode === 'continuous') {
+          suppressedSceneIds.delete(ef.id)
+          beatContinuous.set(ef.id, ef)
+        }
+      }
+    }
+  }
+
+  const activeLine = lines[maxIdx]
+  const activeContinuous = new Map<string, VisualEffectInstance>()
+  for (const [id, ef] of sceneContinuous) {
+    if (!suppressedSceneIds.has(id)) activeContinuous.set(id, ef)
+  }
+  for (const [id, ef] of beatContinuous) {
+    activeContinuous.set(id, ef)
+  }
+
+  const ownLineEffectIds = new Set((activeLine?.effects ?? []).map((e) => e.id))
+  const inheritedContinuousEffects = [...activeContinuous.values()].filter(
+    (ef) => !ownLineEffectIds.has(ef.id)
+  )
+
+  const activeOneshots: VisualEffectInstance[] = []
+  if (maxIdx === 0 && !activeLine?.clearEffects) {
+    for (const ef of sceneOneshots) {
+      if (!activeLine?.removeEffects?.includes(ef.id)) activeOneshots.push(ef)
+    }
+  }
+  for (const ef of activeLine?.effects ?? []) {
+    if (visualEffectDef(ef.id)?.mode === 'oneshot') activeOneshots.push(ef)
+  }
+
+  // Per-line textLayout applies strictly to THAT line only (never bleeding onto other lines in the beat!)
+  const resolvedTextLayout: StageTextLayout | null = activeLine?.textLayout ?? baseTextLayout
+
+  return {
+    slots,
+    camera: currentCamera,
+    cameraInherited,
+    effects: [...activeContinuous.values(), ...activeOneshots],
+    inheritedContinuousEffects,
+    props: [...activeProps.values()],
+    textLayout: resolvedTextLayout
+  }
 }
 
 /**

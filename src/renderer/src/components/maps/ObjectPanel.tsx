@@ -8,6 +8,7 @@ import {
   Check,
   Copy,
   Flag,
+  GitBranch,
   ImagePlus,
   Layers,
   Maximize2,
@@ -17,15 +18,14 @@ import {
   Shield,
   Sliders,
   Sparkles,
-  Swords,
   Trash2,
   X
 } from 'lucide-react'
 import type { ObjectLayerData, ObjectStateRule, PropCollision } from '@shared/maps'
 import { ActionBar, Button, Eyebrow, Input, Segmented, Select, ShellTabs, SliderNumber, type MenuItem } from '../ui'
 import { PictureFields } from './PictureFields'
-import { ObjectPlayManager } from './ObjectPlayManager'
 import { FlagSelect } from '../game/FlagSelect'
+import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { ZoneCompsEditor } from './ZoneCompsEditor'
 import { pickMapPicture } from './addImageLayer'
 import { assetUrl, useAsset } from '../../store/data'
@@ -172,7 +172,7 @@ export function ObjectPanel({
         options={[
           { value: 'attributes' as const, label: 'Attributes', icon: <Sliders className="h-3 w-3" /> },
           { value: 'behaviors', label: 'States', icon: <Sparkles className="h-3 w-3" />, count: states.length },
-          { value: 'logic', label: 'Actions', icon: <Swords className="h-3 w-3" /> },
+          { value: 'logic', label: 'Storyboard', icon: <GitBranch className="h-3 w-3" /> },
           { value: 'pieces', label: 'ECS', icon: <Boxes className="h-3 w-3" />, count: (object.comps ?? []).length }
         ]}
         onChange={setActiveTab}
@@ -432,18 +432,26 @@ export function ObjectPanel({
           </div>
         )}
 
-        {/* TAB 3: ACTIONS & DECISIONS */}
+        {/* TAB 3: STORYBOARD */}
         {activeTab === 'logic' && (
           <div className="flex flex-col gap-3">
-            <div className="border border-secondary-ink/30 bg-secondary-ink/5 p-2 text-[11px] text-secondary-ink leading-relaxed">
-              Actions and decisions configured here are saved directly to this map object and travel with it into any world.
-            </div>
-            <ObjectPlayManager
-              actionsText={object.actions ?? ''}
-              decisionsText={object.decisions ?? ''}
-              onChangeActions={(actions) => onChange({ ...object, actions })}
-              onChangeDecisions={(decisions) => onChange({ ...object, decisions })}
-              world={world}
+            <StoryboardBindingEditor
+              worldId={world}
+              title={object.name}
+              context="trigger"
+              value={{
+                storyboardId: object.storyboardId,
+                subInputs: object.subInputs,
+                graph: object.graph
+              }}
+              onChange={(binding) =>
+                onChange({
+                  ...object,
+                  storyboardId: binding.storyboardId,
+                  subInputs: binding.subInputs,
+                  graph: binding.graph
+                })
+              }
             />
           </div>
         )}

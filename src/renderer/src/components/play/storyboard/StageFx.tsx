@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { resolveLegacyAudioPatch } from '@shared/audio'
 import type { StoryNode } from '@shared/game/storyboards'
-import { setPlayAudioTrack } from '../../../store/audio'
+import { applyStageAudio } from '../../../store/audio'
 import { enterFxOf, exitFxOf, fxDuration, type StageFxDef } from './fx/registry'
 import './fx/all'
 
@@ -53,11 +54,12 @@ export function StageFxHost({
 }) {
   const key = `${node.id}:${tick}`
   const [shown, setShown] = useState<Shown>({ node, key })
-  const track = shown.node.data.ambientTrack?.trim() ?? ''
 
   useEffect(() => {
-    if (track) setPlayAudioTrack(track)
-  }, [track])
+    const patch = resolveLegacyAudioPatch(shown.node.data.audio, shown.node.data.ambientTrack)
+    if (!patch) return
+    return applyStageAudio(patch)
+  }, [shown.key, shown.node.data.audio, shown.node.data.ambientTrack])
 
   const [moving, setMoving] = useState(false)
   const contentRef = useRef<HTMLDivElement>(null)

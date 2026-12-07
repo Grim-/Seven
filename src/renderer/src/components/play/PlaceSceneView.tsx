@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
   BedDouble,
@@ -31,8 +31,8 @@ import { failed } from '../../lib/notify'
 import { cn } from '../../lib/cn'
 import { useLive } from '../../lib/useLive'
 import { toast } from '../../store/toasts'
-import { setPlayAudioTrack } from '../../store/audio'
-import { MoodGlow } from '../shell/MoodGlow'
+import { clearPlayAudio, setPlayAmbience, setPlayMusic } from '../../store/audio'
+import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import { Markdown } from '../chat/Markdown'
 import {
   CharacterStandee,
@@ -42,7 +42,6 @@ import {
   persistPlaceBackdrop,
   type StageDayPhase
 } from './stageVisuals'
-import { zoneMoodLight } from './hud/RegionBanner'
 import { STAGE_DIRECTION_SPEAKER } from './hud/AgentNarrationStream'
 import { useDialogue } from './dialogue/dialogueStore'
 import { usePlayMode } from './state/playModeStore'
@@ -130,18 +129,27 @@ export function PlaceSceneView({
     [placeKey, places, save?.flags]
   )
 
+  const stageRef = useRef<HTMLDivElement>(null)
   const sceneBackdrop = backdropOf(place, nav.scene?.backdropImage) ?? fallbackBackdropImage ?? null
-  const zoneLight = useMemo(
-    () => zoneMoodLight(zoneStack.atmosphere?.moodPreset, zoneStack.atmosphere?.moodStrength),
-    [zoneStack.atmosphere?.moodPreset, zoneStack.atmosphere?.moodStrength]
+  const activeEffects = useMemo(
+    () => [
+      ...(zoneStack.atmosphere?.effects ?? []),
+      ...(save?.atmosphere?.effects ?? [])
+    ],
+    [zoneStack.atmosphere?.effects, save?.atmosphere?.effects]
   )
+  const activeWeather = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
+  const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
+  const activeMoodStrength = save?.atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
 
-  const ambientTrack = zoneStack.atmosphere?.ambientTrack || null
+  const musicTrack = zoneStack.atmosphere?.musicTrack || zoneStack.atmosphere?.ambientTrack || null
+  const ambienceTrack = zoneStack.atmosphere?.ambienceTrack || null
   useEffect(() => {
-    if (!ambientTrack) return
-    setPlayAudioTrack(ambientTrack)
-    return () => setPlayAudioTrack(null)
-  }, [ambientTrack])
+    if (!musicTrack && !ambienceTrack) return
+    if (musicTrack) setPlayMusic(musicTrack)
+    if (ambienceTrack) setPlayAmbience(ambienceTrack)
+    return () => clearPlayAudio()
+  }, [musicTrack, ambienceTrack])
 
   // Escape steps outside cleanly when dialogue isn't open
   useEffect(() => {
@@ -192,7 +200,7 @@ export function PlaceSceneView({
   const proseText = [nav.scene?.entryNote, looks, nowText].filter(Boolean).join('\n\n')
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-bg select-none">
+    <div ref={stageRef} className="relative flex h-full w-full flex-col overflow-hidden bg-bg select-none">
       {/* FULL-BLEED PAINTED PLACE BACKDROP */}
       <StageBackdrop
         backdropImage={sceneBackdrop}
@@ -201,12 +209,18 @@ export function PlaceSceneView({
         darken="light"
       />
 
-      {/* ZONE ATMOSPHERE MOOD LIGHT */}
-      {zoneLight && (
-        <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-          <MoodGlow light={zoneLight} />
-        </div>
-      )}
+      {/* SPLIT-PASS MULTI-EFFECT VISUAL STACK (Lighting z-[1], Atmosphere/Lens z-[15] above standees z-10 & below UI z-20, Impact z-[45]) */}
+      <VisualEffectsLayer
+        effects={activeEffects}
+        weather={activeWeather}
+        moodPreset={activeMoodPreset}
+        moodStrength={activeMoodStrength}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[15]"
+        impactZ="z-[45]"
+        targetRef={stageRef}
+        busScope="play"
+      />
 
       {/* FRAMELESS TOP CREST BAR (REGION BREADCRUMB + PLACE TITLE + SCENE ART + STEP OUTSIDE) */}
       <div className="relative z-20 flex items-start justify-between gap-4 px-5 pt-4">

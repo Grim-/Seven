@@ -1,12 +1,12 @@
 import type { ZoneMoodPreset } from './components/zone/ZoneAtmosphere'
-
-export type WeatherParticleKind = 'none' | 'rain' | 'storm' | 'snow' | 'fog' | 'ash' | 'petals' | 'eclipse'
+import { cleanVisualEffects, type VisualEffectInstance } from '../visualEffects/types'
 
 export interface WeatherDef {
   id: string
   label: string
   description: string
-  particles: WeatherParticleKind
+  /** Open VFX Prefab ID rendered by PixiVfxHost (e.g. 'weather_rain', or any custom prefab). */
+  vfxPrefabId?: string
   intensity: number
   moodPreset: ZoneMoodPreset
   moodStrength: number
@@ -21,6 +21,7 @@ export interface SaveAtmosphereState {
   moodPreset?: ZoneMoodPreset
   moodStrength?: number
   ambientTrack?: string
+  effects?: VisualEffectInstance[]
   note?: string
   updatedAt?: number
 }
@@ -30,7 +31,6 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'clear',
     label: 'Clear Skies',
     description: 'Calm, unobstructed air and natural daylight or starlight.',
-    particles: 'none',
     intensity: 0,
     moodPreset: 'none',
     moodStrength: 0
@@ -39,7 +39,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'rain',
     label: 'Steady Rain',
     description: 'Slanted silver rain streaking across rooftops and dirt roads.',
-    particles: 'rain',
+    vfxPrefabId: 'weather_rain',
     intensity: 0.65,
     moodPreset: 'storm',
     moodStrength: 0.25
@@ -48,7 +48,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'storm',
     label: 'Thunderstorm',
     description: 'Driving rain, gale gusts, and occasional lightning flashes.',
-    particles: 'storm',
+    vfxPrefabId: 'weather_storm',
     intensity: 1,
     moodPreset: 'storm',
     moodStrength: 0.45
@@ -57,7 +57,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'fog',
     label: 'Creeping Fog',
     description: 'Low drifting banks of pale mist muffling sound and sight.',
-    particles: 'fog',
+    vfxPrefabId: 'weather_fog',
     intensity: 0.7,
     moodPreset: 'frost',
     moodStrength: 0.3
@@ -66,7 +66,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'snow',
     label: 'Falling Snow',
     description: 'Slow, drifting flakes dusting the ground in pale silence.',
-    particles: 'snow',
+    vfxPrefabId: 'weather_snow',
     intensity: 0.75,
     moodPreset: 'frost',
     moodStrength: 0.35
@@ -75,7 +75,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'ash',
     label: 'Ember & Ash',
     description: 'Smoldering cinders and pale ash carried on hot winds.',
-    particles: 'ash',
+    vfxPrefabId: 'weather_ash',
     intensity: 0.7,
     moodPreset: 'crimson',
     moodStrength: 0.38
@@ -84,7 +84,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'petals',
     label: 'Drifting Petals',
     description: 'Blossom petals and golden motes carried on a warm breeze.',
-    particles: 'petals',
+    vfxPrefabId: 'weather_petals',
     intensity: 0.55,
     moodPreset: 'hearth',
     moodStrength: 0.22
@@ -93,7 +93,7 @@ export const BUILTIN_WEATHER_DEFS: readonly WeatherDef[] = [
     id: 'eclipse',
     label: 'Blood Eclipse',
     description: 'An unnatural dusk casts long crimson shadows across the realm.',
-    particles: 'eclipse',
+    vfxPrefabId: 'weather_eclipse',
     intensity: 0.85,
     moodPreset: 'crimson',
     moodStrength: 0.52
@@ -113,14 +113,16 @@ export function cleanSaveAtmosphere(raw: unknown): SaveAtmosphereState | null {
   const moodPreset = typeof v.moodPreset === 'string' ? (v.moodPreset as ZoneMoodPreset) : undefined
   const moodStrength = typeof v.moodStrength === 'number' && Number.isFinite(v.moodStrength) ? Math.max(0, Math.min(1, v.moodStrength)) : undefined
   const ambientTrack = typeof v.ambientTrack === 'string' && v.ambientTrack.trim() ? v.ambientTrack.trim() : undefined
+  const effects = cleanVisualEffects(v.effects)
   const note = typeof v.note === 'string' && v.note.trim() ? v.note.trim() : undefined
   const updatedAt = typeof v.updatedAt === 'number' && Number.isFinite(v.updatedAt) ? v.updatedAt : undefined
-  if (!weather && !moodPreset && !ambientTrack && !note) return null
+  if (!weather && !moodPreset && !ambientTrack && !effects.length && !note) return null
   return {
     weather: weather || 'clear',
     ...(moodPreset ? { moodPreset } : {}),
     ...(moodStrength !== undefined ? { moodStrength } : {}),
     ...(ambientTrack ? { ambientTrack } : {}),
+    ...(effects.length ? { effects } : {}),
     ...(note ? { note } : {}),
     ...(updatedAt !== undefined ? { updatedAt } : {})
   }

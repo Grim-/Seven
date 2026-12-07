@@ -7,13 +7,22 @@ import {
   type NpcQuestScript
 } from './game/dialogue'
 import { cleanNpcRoles, type NpcRoles } from './game/npcRoles'
+import { cleanStoryboard, type Storyboard } from './game/storyboards'
 import type { EntityRecord } from './game/core/GameEntity'
 import { toId } from './ids'
 import type { CreatureDisposition } from './maps'
 import { cleanRelationships, type RelationshipEntry } from './relationships'
 import { cleanMemories, cleanStory, type Story } from './story'
 import { linkFor } from './text'
-import type { CharacterMind, CharacterSheet } from './types'
+import { cleanTreatments } from './avatars/treatments'
+import type { SettingValues } from './settingSpec'
+import type {
+  CharacterAvatarLook,
+  CharacterExpressionMedia,
+  CharacterMind,
+  CharacterPortraitCrop,
+  CharacterSheet
+} from './types'
 import { worldLink } from './world'
 
 export const NPC_SEGMENT = 'npc'
@@ -59,6 +68,80 @@ export function cleanEntityRecord(raw: unknown): EntityRecord | null {
   if (!raw || typeof raw !== 'object') return null
   const r = raw as Partial<EntityRecord>
   return typeof r.uid === 'string' && Boolean(r.template) && typeof r.template === 'object' && Array.isArray(r.comps) ? (r as EntityRecord) : null
+}
+
+const clampCrop = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
+
+export function cleanCharacterPortraitCrop(raw: unknown): CharacterPortraitCrop | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const r = raw as Record<string, unknown>
+  const focusX = typeof r.focusX === 'number' && Number.isFinite(r.focusX) ? clampCrop(r.focusX, 0, 100) : 50
+  const focusY = typeof r.focusY === 'number' && Number.isFinite(r.focusY) ? clampCrop(r.focusY, 0, 100) : 50
+  const zoom = typeof r.zoom === 'number' && Number.isFinite(r.zoom) ? clampCrop(r.zoom, 1, 6) : 1
+  if (Math.abs(focusX - 50) < 0.05 && Math.abs(focusY - 50) < 0.05 && Math.abs(zoom - 1) < 0.01) {
+    return undefined
+  }
+  return {
+    focusX: Math.round(focusX * 10) / 10,
+    focusY: Math.round(focusY * 10) / 10,
+    zoom: Math.round(zoom * 100) / 100
+  }
+}
+
+export function cleanCharacterAvatarLook(raw: unknown): CharacterAvatarLook | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const r = raw as Record<string, unknown>
+  const settings =
+    r.settings && typeof r.settings === 'object' && !Array.isArray(r.settings)
+      ? ({ ...(r.settings as SettingValues) } as SettingValues)
+      : undefined
+  let poses: Record<string, SettingValues> | undefined
+  if (r.poses && typeof r.poses === 'object' && !Array.isArray(r.poses)) {
+    const out: Record<string, SettingValues> = {}
+    for (const [k, v] of Object.entries(r.poses as Record<string, unknown>)) {
+      const key = k.trim().toLowerCase()
+      if (!key || !v || typeof v !== 'object' || Array.isArray(v)) continue
+      const vals = v as SettingValues
+      if (Object.keys(vals).length) out[key] = { ...vals }
+    }
+    if (Object.keys(out).length) poses = out
+  }
+  const treatments = Array.isArray(r.treatments) ? cleanTreatments(r.treatments) : []
+  if ((!settings || !Object.keys(settings).length) && !poses && !treatments.length) return undefined
+  return {
+    ...(settings && Object.keys(settings).length ? { settings } : {}),
+    ...(poses ? { poses } : {}),
+    ...(treatments.length ? { treatments } : {})
+  }
+}
+
+export function cleanCharacterExpressions(
+  raw: unknown
+): Record<string, CharacterExpressionMedia> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, CharacterExpressionMedia> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim().toLowerCase()
+    if (!key) continue
+    if (typeof v === 'string' && v.trim()) {
+      out[key] = { assetId: v.trim() }
+      continue
+    }
+    if (!v || typeof v !== 'object' || Array.isArray(v)) continue
+    const rec = v as Record<string, unknown>
+    const assetId = typeof rec.assetId === 'string' ? rec.assetId.trim() : ''
+    const crop = cleanCharacterPortraitCrop(rec.crop)
+    const flipX = rec.flipX === true
+    const flipY = rec.flipY === true
+    if (!assetId && !crop && !flipX && !flipY) continue
+    out[key] = {
+      assetId,
+      ...(flipX ? { flipX: true } : {}),
+      ...(flipY ? { flipY: true } : {}),
+      ...(crop ? { crop } : {})
+    }
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export function cleanCharacterMind(raw: unknown, legacyStory?: unknown): CharacterMind | null {
@@ -113,6 +196,11 @@ export interface WorldNpc {
   worldId?: string
   title: string
   image: string | null
+  portraitFlipX?: boolean
+  portraitFlipY?: boolean
+  portraitCrop?: CharacterPortraitCrop
+  expressions?: Record<string, CharacterExpressionMedia>
+  avatarLook?: CharacterAvatarLook
   fields: string[]
   values: Record<string, string>
   dnd: DndStats | null
@@ -129,6 +217,12 @@ export interface WorldNpc {
   dialogueOptions?: DialogueChoice[]
   script?: NpcQuestScript | null
   roles?: NpcRoles
+  /** Optional linked Storyboard ID run when the player interacts with / talks to this NPC in Play View. */
+  storyboardId?: string
+  /** Optional per-NPC input overrides when running `storyboardId`. */
+  subInputs?: Record<string, string>
+  /** Optional inline Storyboard graph run when the player interacts with / talks to this NPC in Play View. */
+  graph?: Storyboard
   dead?: boolean
   diedAt?: number
   updatedAt: number
@@ -137,6 +231,11 @@ export interface WorldNpc {
 export interface SaveNpcState {
   title?: string
   image?: string | null
+  portraitFlipX?: boolean
+  portraitFlipY?: boolean
+  portraitCrop?: CharacterPortraitCrop
+  expressions?: Record<string, CharacterExpressionMedia>
+  avatarLook?: CharacterAvatarLook
   fields?: string[]
   values?: Record<string, string>
   dnd?: DndStats | null
@@ -153,9 +252,23 @@ export interface SaveNpcState {
   dialogueOptions?: DialogueChoice[]
   script?: NpcQuestScript | null
   roles?: NpcRoles
+  storyboardId?: string
+  subInputs?: Record<string, string>
+  graph?: Storyboard
   dead?: boolean
   diedAt?: number
   updatedAt?: number
+}
+
+function cleanSubInputs(raw: unknown): Record<string, string> | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const out: Record<string, string> = {}
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const key = k.trim()
+    if (!key || v === undefined || v === null) continue
+    out[key] = String(v)
+  }
+  return Object.keys(out).length ? out : undefined
 }
 
 export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | null {
@@ -177,14 +290,28 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
   const dialogueOptions = cleanDialogueChoices(d.dialogueOptions)
   const script = cleanNpcQuestScript(d.script)
   const roles = cleanNpcRoles(d.roles)
+  const worldScope = typeof d.worldId === 'string' && d.worldId.trim() ? d.worldId.trim() : ''
+  const storyboardId = typeof d.storyboardId === 'string' && d.storyboardId.trim() ? d.storyboardId.trim() : undefined
+  const subInputs = cleanSubInputs(d.subInputs)
+  const graph = d.graph ? (cleanStoryboard(d.graph, worldScope, `npc_${id}`) ?? undefined) : undefined
   const dead = d.dead === true
   const diedAt = typeof d.diedAt === 'number' && Number.isFinite(d.diedAt) ? d.diedAt : undefined
   const image = typeof d.image === 'string' && d.image.trim() ? d.image.trim() : null
+  const portraitFlipX = d.portraitFlipX === true
+  const portraitFlipY = d.portraitFlipY === true
+  const portraitCrop = cleanCharacterPortraitCrop(d.portraitCrop)
+  const expressions = cleanCharacterExpressions(d.expressions)
+  const avatarLook = cleanCharacterAvatarLook(d.avatarLook)
   return {
     id,
     ...(typeof d.worldId === 'string' && d.worldId.trim() ? { worldId: d.worldId.trim() } : {}),
     title,
     image,
+    ...(portraitFlipX ? { portraitFlipX: true } : {}),
+    ...(portraitFlipY ? { portraitFlipY: true } : {}),
+    ...(portraitCrop ? { portraitCrop } : {}),
+    ...(expressions ? { expressions } : {}),
+    ...(avatarLook ? { avatarLook } : {}),
     fields,
     values,
     dnd: d.dnd ? cleanDnd(d.dnd) : null,
@@ -201,6 +328,9 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
     ...(dialogueOptions.length ? { dialogueOptions } : {}),
     ...(script ? { script } : {}),
     ...(roles ? { roles } : {}),
+    ...(storyboardId ? { storyboardId } : {}),
+    ...(subInputs ? { subInputs } : {}),
+    ...(graph ? { graph } : {}),
     ...(dead ? { dead: true } : {}),
     ...(diedAt !== undefined ? { diedAt } : {}),
     updatedAt: num(d.updatedAt, 0)
@@ -214,6 +344,11 @@ export function cleanSaveNpcState(raw: unknown): SaveNpcState | null {
   if (typeof d.title === 'string' && d.title.trim()) out.title = d.title.trim()
   else if (typeof d.name === 'string' && d.name.trim()) out.title = d.name.trim()
   if ('image' in d) out.image = typeof d.image === 'string' && d.image.trim() ? d.image.trim() : null
+  if (typeof d.portraitFlipX === 'boolean') out.portraitFlipX = d.portraitFlipX
+  if (typeof d.portraitFlipY === 'boolean') out.portraitFlipY = d.portraitFlipY
+  if ('portraitCrop' in d) out.portraitCrop = cleanCharacterPortraitCrop(d.portraitCrop)
+  if ('expressions' in d) out.expressions = cleanCharacterExpressions(d.expressions) ?? {}
+  if ('avatarLook' in d) out.avatarLook = cleanCharacterAvatarLook(d.avatarLook)
   if (Array.isArray(d.fields)) out.fields = cleanFieldsList(d.fields, [])
   if (d.values && typeof d.values === 'object' && !Array.isArray(d.values)) out.values = cleanValuesMap(d.values)
   if ('dnd' in d) out.dnd = d.dnd ? cleanDnd(d.dnd) : null
@@ -231,6 +366,9 @@ export function cleanSaveNpcState(raw: unknown): SaveNpcState | null {
   if ('dialogueOptions' in d) out.dialogueOptions = cleanDialogueChoices(d.dialogueOptions)
   if ('script' in d) out.script = cleanNpcQuestScript(d.script)
   if ('roles' in d) out.roles = cleanNpcRoles(d.roles)
+  if ('storyboardId' in d) out.storyboardId = typeof d.storyboardId === 'string' && d.storyboardId.trim() ? d.storyboardId.trim() : undefined
+  if ('subInputs' in d) out.subInputs = cleanSubInputs(d.subInputs)
+  if ('graph' in d) out.graph = d.graph ? (cleanStoryboard(d.graph, '', 'npc_inline') ?? undefined) : undefined
   if (typeof d.dead === 'boolean') out.dead = d.dead
   if (typeof d.diedAt === 'number' && Number.isFinite(d.diedAt)) out.diedAt = d.diedAt
   if (typeof d.updatedAt === 'number' && Number.isFinite(d.updatedAt)) out.updatedAt = d.updatedAt
@@ -265,11 +403,21 @@ export function mergeNpcState(
   }
   if (!state) return { ...base, worldId }
   const relationships = state.relationships !== undefined ? state.relationships : base.relationships
+  const expressions = state.expressions !== undefined ? state.expressions : base.expressions
+  const portraitFlipX = state.portraitFlipX !== undefined ? state.portraitFlipX : base.portraitFlipX
+  const portraitFlipY = state.portraitFlipY !== undefined ? state.portraitFlipY : base.portraitFlipY
+  const portraitCrop = state.portraitCrop !== undefined ? state.portraitCrop : base.portraitCrop
+  const avatarLook = state.avatarLook !== undefined ? state.avatarLook : base.avatarLook
   return {
     ...base,
     worldId,
     title: state.title ?? base.title,
     image: state.image !== undefined ? state.image : base.image,
+    ...(portraitFlipX ? { portraitFlipX: true } : { portraitFlipX: undefined }),
+    ...(portraitFlipY ? { portraitFlipY: true } : { portraitFlipY: undefined }),
+    ...(portraitCrop ? { portraitCrop } : { portraitCrop: undefined }),
+    ...(expressions && Object.keys(expressions).length ? { expressions } : { expressions: undefined }),
+    ...(avatarLook ? { avatarLook } : { avatarLook: undefined }),
     fields: state.fields ?? base.fields,
     values: state.values ?? base.values,
     dnd: state.dnd !== undefined ? state.dnd : base.dnd,
@@ -286,6 +434,9 @@ export function mergeNpcState(
     ...(state.dialogueOptions !== undefined ? { dialogueOptions: state.dialogueOptions } : {}),
     ...(state.script !== undefined ? { script: state.script } : {}),
     ...(state.roles !== undefined ? { roles: state.roles } : {}),
+    ...(state.storyboardId !== undefined ? { storyboardId: state.storyboardId } : {}),
+    ...(state.subInputs !== undefined ? { subInputs: state.subInputs } : {}),
+    ...(state.graph !== undefined ? { graph: state.graph } : {}),
     ...(state.dead !== undefined ? { dead: state.dead } : {}),
     ...(state.diedAt !== undefined ? { diedAt: state.diedAt } : {}),
     updatedAt: Math.max(base.updatedAt, state.updatedAt ?? 0)
@@ -297,6 +448,11 @@ export function npcToSheet(npc: WorldNpc, worldId: string, worldRules = ''): Cha
     id: npcActorId(worldId, npc.id),
     title: npc.title,
     image: npc.image,
+    ...(npc.portraitFlipX ? { portraitFlipX: true } : {}),
+    ...(npc.portraitFlipY ? { portraitFlipY: true } : {}),
+    ...(npc.portraitCrop ? { portraitCrop: npc.portraitCrop } : {}),
+    ...(npc.expressions && Object.keys(npc.expressions).length ? { expressions: npc.expressions } : {}),
+    ...(npc.avatarLook ? { avatarLook: npc.avatarLook } : {}),
     fields: npc.fields,
     values: npc.values,
     dnd: npc.dnd,

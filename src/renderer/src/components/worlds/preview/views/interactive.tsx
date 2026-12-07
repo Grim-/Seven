@@ -1,9 +1,19 @@
-import type { ComponentType } from 'react'
-import { CloudRain, HelpCircle, MessageCircle, Music, Sparkles } from 'lucide-react'
+import { useMemo, type ComponentType } from 'react'
+import { CloudRain, HelpCircle, MessageCircle, Music, Sparkles, UserCheck, Wand2 } from 'lucide-react'
+import { resolveLegacyAudioPatch } from '@shared/audio'
 import type { StoryNodeData } from '@shared/game/storyboards'
+import { showName } from '@shared/ids'
+import { resolveActiveEffects, visualEffectDef } from '@shared/visualEffects'
+import { actorLink } from '@shared/worldNpcs'
 import { cn } from '../../../../lib/cn'
+import { useData } from '../../../../store/data'
+import { useKindEntries } from '../../../../views/data/useKindEntries'
+import { VisualEffectsLayer } from '../../../backdrop/VisualEffectsLayer'
+import { SheetPortrait } from '../../../data/SheetPortrait'
+import { useEntryPreview } from '../../../entries/entryPreview'
+import { StageBackdrop } from '../../../play/stageVisuals'
 import { registerNodePreview } from '../registry'
-import { PreviewMoodWash, type NodePreviewProps } from '../shared'
+import type { NodePreviewProps } from '../shared'
 
 function ChoicesInputBody({ d }: { d: StoryNodeData }) {
   const opts = d.choiceOptions ?? []
@@ -106,23 +116,56 @@ registerNodePreview({ kind: 'card_draw', Component: CardDrawPreview })
 
 function AtmospherePreview({ node }: NodePreviewProps) {
   const d = node.data
+  const active = resolveActiveEffects({
+    weather: d.weather,
+    moodPreset: d.moodPreset,
+    moodStrength: d.moodStrength,
+    effects: d.effects
+  })
+  const audioPatch = resolveLegacyAudioPatch(d.audio, d.ambientTrack)
+  const audioLabel = [
+    audioPatch?.music?.action === 'play' ? 'Music' : audioPatch?.music?.action === 'stop' ? 'Silence Music' : '',
+    audioPatch?.ambience?.action === 'play' ? 'Ambience' : '',
+    audioPatch?.sfx?.length ? `${audioPatch.sfx.length} SFX` : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
   return (
     <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-bg p-2">
-      <PreviewMoodWash preset={d.moodPreset} strength={d.moodStrength} />
-      <div className="relative z-10 flex items-center justify-between gap-1">
-        <span className="flex items-center gap-1 font-label text-[9px] font-bold caps-8 text-tint-cyan">
-          <CloudRain className="h-3 w-3" />
-          {d.weather || 'clear'}
-        </span>
-        {d.moodPreset && d.moodPreset !== 'none' && (
-          <span className="border border-line/50 tone-panel-85 px-1.5 py-0.5 font-label text-[8.5px] caps-6 text-ink">
-            {d.moodPreset}
+      <VisualEffectsLayer
+        effects={d.effects}
+        weather={d.weather}
+        moodPreset={d.moodPreset}
+        moodStrength={d.moodStrength}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[5]"
+        impactZ={null}
+        listenBus={false}
+      />
+      <div className="relative z-10 flex flex-wrap items-center gap-1">
+        {active.length > 0 ? (
+          active.slice(0, 3).map((inst) => (
+            <span
+              key={inst.id}
+              className="border border-line/50 tone-panel-85 px-1.5 py-0.5 font-label text-[8.5px] caps-6 text-ink"
+            >
+              {visualEffectDef(inst.id)?.label ?? inst.id}
+            </span>
+          ))
+        ) : (
+          <span className="flex items-center gap-1 font-label text-[9px] font-bold caps-8 text-tint-cyan">
+            <CloudRain className="h-3 w-3" />
+            Clear
           </span>
+        )}
+        {active.length > 3 && (
+          <span className="font-data text-[8.5px] text-dim">+{active.length - 3}</span>
         )}
       </div>
       <div className="relative z-10 flex items-center gap-1 text-[10px] text-dim">
         <Music className="h-3 w-3 shrink-0 text-accent" />
-        <span className="truncate">{d.ambientTrack || 'Ambient unchanged'}</span>
+        <span className="truncate">{audioLabel || 'Audio unchanged'}</span>
       </div>
     </div>
   )
@@ -146,3 +189,72 @@ function DialoguePreview({ node }: NodePreviewProps) {
   )
 }
 registerNodePreview({ kind: 'dialogue', Component: DialoguePreview })
+
+function HeroMiniCard({ id, title, fallbackImage }: { id: string; title: string; fallbackImage?: string | null }) {
+  const preview = useEntryPreview(actorLink(id))
+  const img = (preview && !('missing' in preview) ? preview.image : null) ?? fallbackImage ?? null
+  const label = showName(title)
+  return (
+    <div className="relative h-full w-14 shrink-0 overflow-hidden border border-accent/55 bg-bg shadow-md">
+      {img ? (
+        <SheetPortrait image={img} className="h-full w-full object-cover object-top" />
+      ) : (
+        <div className="flex h-full w-full items-center justify-center tone-panel-80 font-display text-[13px] font-bold text-dim">
+          {label.slice(0, 2).toUpperCase()}
+        </div>
+      )}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 bg-gradient-to-t from-bg via-bg/85 to-transparent px-1 pb-0.5 pt-3">
+        <span className="block truncate font-display text-[8px] font-bold text-ink">{label}</span>
+      </div>
+    </div>
+  )
+}
+
+function CharacterSetupPreview({ node, isInspector }: NodePreviewProps) {
+  const d = node.data
+  const kindSheets = useKindEntries('sheet') ?? []
+  const pages = useData((s) => s.pages)
+  const allowPresets = d.allowPresets !== false
+  const allowSynth = d.allowAgentSynthesis !== false
+
+  const heroes = useMemo(() => {
+    const byId = new Map<string, { id: string; title: string; image?: string | null }>()
+    for (const h of kindSheets) byId.set(h.id, { id: h.id, title: h.title })
+    for (const p of pages) {
+      if (p.type === 'sheet' && !byId.has(p.id)) byId.set(p.id, { id: p.id, title: p.title, image: p.image })
+    }
+    const all = [...byId.values()]
+    const curated = d.presetSheets?.filter(Boolean) ?? []
+    if (!curated.length) return all
+    const ordered = curated.map((id) => byId.get(id)).filter((x): x is NonNullable<typeof x> => Boolean(x))
+    return ordered.length ? ordered : all
+  }, [kindSheets, pages, d.presetSheets])
+
+  return (
+    <div className="relative flex h-full w-full flex-col justify-between overflow-hidden bg-bg p-2">
+      <StageBackdrop backdropImage={d.image} darken="deep" camera={d.camera} cameraMove={d.cameraMove} />
+      <div className="relative z-10 flex items-center justify-between gap-1">
+        <span className="inline-flex items-center gap-1 font-label text-[8.5px] font-bold caps-8 text-accent">
+          <UserCheck className="h-2.5 w-2.5" />
+          HERO SELECT
+        </span>
+        <span className="font-data text-[8.5px] text-dim">
+          {allowPresets ? `${heroes.length} heroes` : 'Custom only'}
+        </span>
+      </div>
+      <div className={cn('relative z-10 flex items-stretch justify-center gap-1.5 py-1', isInspector ? 'h-24' : 'h-16')}>
+        {allowPresets &&
+          heroes.slice(0, isInspector ? 4 : 3).map((h) => (
+            <HeroMiniCard key={h.id} id={h.id} title={h.title} fallbackImage={h.image} />
+          ))}
+        {allowSynth && (
+          <div className="flex w-14 shrink-0 flex-col items-center justify-center gap-1 border border-dashed border-tint-cyan/60 tone-panel-80 px-1 text-center">
+            <Wand2 className="h-3.5 w-3.5 text-tint-cyan" />
+            <span className="font-display text-[7.5px] font-bold leading-tight text-ink">Forge Own</span>
+          </div>
+        )}
+      </div>
+    </div>
+  )
+}
+registerNodePreview({ kind: 'character_setup', supportsArt: true, Component: CharacterSetupPreview })

@@ -1,6 +1,22 @@
-import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, ChevronRight, Download, Layers, Play, Plus, Trash2, Upload } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  ArrowUpRight,
+  ChevronRight,
+  Clapperboard,
+  ClipboardPaste,
+  Copy,
+  Download,
+  Eye,
+  Layers,
+  Play,
+  Plus,
+  Settings2,
+  SlidersHorizontal,
+  Trash2,
+  Upload
+} from 'lucide-react'
+import {
+  isStageNode,
   STORY_NODE_BY_KIND,
   storyNodeOutputPorts,
   storyNodesForContext,
@@ -11,33 +27,55 @@ import {
   type StoryNodeKind
 } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
+import { useCommandHistory } from '../../lib/commandHistory'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { useApp } from '../../store/app'
 import { useAgents } from '../../store/agents'
 import { useChatStoryboards } from '../../store/chatStoryboards'
 import { toast } from '../../store/toasts'
+import { openArtMenu } from '../play/stageVisuals'
 import { usePlayMode } from '../play/state/playModeStore'
 import {
+  GraphCanvasSlate,
   NodeGraphEditor,
   type GraphEdgeItem,
   type GraphNodeItem,
   type GraphNodeTemplate
 } from '../nodeGraph'
 import { openPortableExport, openPortableImportFromFiles } from '../portability/portabilityStore'
-import { BrowsePick, Button, EmptyState, type MenuItem, confirmDelete } from '../ui'
+import { Button, EmptyState, type MenuItem, confirmDelete } from '../ui'
 import { isVisualDisplayNode } from './StoryNodeVisualPreview'
 import { BoardSettingsTab } from './storyboardEditor/BoardSettingsTab'
-import { CATEGORY_GROUP_LABEL, NODE_ICONS } from './storyboardEditor/icons'
+import { CopyPropertiesModal } from './storyboardEditor/CopyPropertiesModal'
+import { openCreateStoryboardModal } from './storyboardEditor/CreateStoryboardModal'
+import { StoryboardSwitcher } from './storyboardEditor/StoryboardSwitcher'
+import {
+  BoardMutationCommand,
+  createAddNodeCommand,
+  createConnectEdgeCommand,
+  createDeleteNodesCommand,
+  createDisconnectEdgeCommand,
+  createMoveNodesCommand,
+  createPasteNodesCommand,
+  createPatchNodeCommand
+} from './storyboardEditor/commands'
+import { useGraphClipboard } from './storyboardEditor/graphClipboard'
+import { NODE_ICONS } from './storyboardEditor/icons'
 import { NodeCardBody, NodeCardFooter } from './storyboardEditor/nodeCard'
+import { NodeScenePreview } from './storyboardEditor/NodeScenePreview'
 import { NodeSettingsTab } from './storyboardEditor/NodeSettingsTab'
 import { SelectionTab } from './storyboardEditor/SelectionTab'
+import { NODE_SECTION_LABELS, useStageClipboard } from './storyboardEditor/stageClipboard'
+import { VisualNovelDirector } from './vnDirector/VisualNovelDirector'
 import {
   buildDynamicOutputAddition,
   buildDynamicOutputRemoval,
   dynamicAddOutputLabel,
   isPortRemovable
 } from './storyboardEditor/dynamicPorts'
+
+const EMPTY_BOARDS: Storyboard[] = []
 
 /**
  * Context-Aware Visual Behavior-Tree / Storyboard Node Graph Editor.
@@ -49,6 +87,7 @@ import {
 export function StoryboardGraphEditor({
   worldId,
   initialBoardId = null,
+  initialNodeId = null,
   context: explicitContext,
   embeddedBoard = null,
   onChangeEmbeddedBoard,
@@ -56,6 +95,7 @@ export function StoryboardGraphEditor({
 }: {
   worldId: string
   initialBoardId?: string | null
+  initialNodeId?: string | null
   context?: StoryNodeContext
   /** Optional controlled board for embedded contexts (`meta_event`, `trigger`) — edits call `onChangeEmbeddedBoard` instead of writing to storyboards store. */
   embeddedBoard?: Storyboard | null
@@ -69,27 +109,46 @@ export function StoryboardGraphEditor({
 
   const boards =
     useLive<Storyboard[]>(
-      () => engine('storyboards.list', { world: worldId }).catch(() => []),
+      () => engine('storyboards.list', { world: worldId }).catch(() => EMPTY_BOARDS),
       'storyboards.changed',
       [worldId]
-    ) ?? []
+    ) ?? EMPTY_BOARDS
 
   // Also load global standalone storyboards when in World or Embedded mode so reusable sub-graphs are always selectable & parameterizable!
   const globalBoards =
     useLive<Storyboard[]>(
-      () => (isStandalone ? Promise.resolve([]) : engine('storyboards.list', { world: '' }).catch(() => [])),
+      () => (isStandalone ? Promise.resolve(EMPTY_BOARDS) : engine('storyboards.list', { world: '' }).catch(() => EMPTY_BOARDS)),
       'storyboards.changed',
       [isStandalone]
-    ) ?? []
+    ) ?? EMPTY_BOARDS
 
   const [selectedBoardId, setSelectedBoardId] = useState<string | null>(initialBoardId)
   const [breadcrumbs, setBreadcrumbs] = useState<string[]>([])
-  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(null)
+  const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() =>
+    initialNodeId ?? (isEmbedded && embeddedBoard ? (embeddedBoard.entryNodeId || embeddedBoard.nodes[0]?.id || null) : null)
+  )
   const [selectedNodeIds, setSelectedNodeIds] = useState<string[]>([])
-  const [inspectorTab, setInspectorTab] = useState<'node' | 'board'>('board')
+  const [nodeSlateOpen, setNodeSlateOpen] = useState<boolean>(() =>
+    Boolean(initialNodeId || (isEmbedded && embeddedBoard && embeddedBoard.nodes.length === 1))
+  )
+  const [boardSlateOpen, setBoardSlateOpen] = useState(false)
+  const [directorNodeId, setDirectorNodeId] = useState<string | null>(null)
+  const [copyPropsNode, setCopyPropsNode] = useState<StoryNode | null>(null)
+  const [previewNodeIds, setPreviewNodeIds] = useState<Record<string, boolean>>({})
+  const toggleNodePreview = (id: string) =>
+    setPreviewNodeIds((prev) => ({ ...prev, [id]: !prev[id] }))
+
+  useEffect(() => {
+    if (!initialNodeId) return
+    setSelectedNodeId(initialNodeId)
+    setSelectedNodeIds([initialNodeId])
+    setNodeSlateOpen(true)
+  }, [initialNodeId])
   const [exposeOpen, setExposeOpen] = useState(false)
   const [inputsOpen, setInputsOpen] = useState(false)
   const [optimistic, setOptimistic] = useState<Record<string, Storyboard>>({})
+  const liveViewportsRef = useRef<Map<string, { x: number; y: number; zoom: number }>>(new Map())
+  const hasClipboardPayload = useGraphClipboard((s) => Boolean(s.payload?.nodes.length))
 
   useEffect(() => {
     if (initialBoardId) {
@@ -97,21 +156,16 @@ export function StoryboardGraphEditor({
       setBreadcrumbs([])
       setSelectedNodeId(null)
       setSelectedNodeIds([])
-      setInspectorTab('board')
+      setNodeSlateOpen(false)
     }
   }, [initialBoardId])
 
-  useEffect(() => {
-    if (selectedNodeIds.length > 0 || selectedNodeId) {
-      setInspectorTab('node')
-    } else if (!isEmbedded) {
-      setInspectorTab('board')
-    }
-  }, [selectedNodeId, selectedNodeIds.length, isEmbedded])
-
   const boardById = useMemo(() => {
     const map = new Map<string, Storyboard>()
-    for (const b of globalBoards) map.set(b.id, b)
+    for (const b of globalBoards) {
+      const local = optimistic[b.id]
+      map.set(b.id, local && local.updatedAt >= b.updatedAt ? local : b)
+    }
     for (const b of boards) {
       const local = optimistic[b.id]
       map.set(b.id, local && local.updatedAt >= b.updatedAt ? local : b)
@@ -122,18 +176,6 @@ export function StoryboardGraphEditor({
     return map
   }, [boards, globalBoards, optimistic])
 
-  // Build grouped Templates strictly valid for this context (`chat` | `world` | `meta_event` | `trigger`)
-  const activeTemplates = useMemo<GraphNodeTemplate[]>(() => {
-    return storyNodesForContext(context).map((entry) => ({
-      kind: entry.kind,
-      group: CATEGORY_GROUP_LABEL[entry.category],
-      label: entry.label,
-      description: entry.description,
-      tone: entry.tone,
-      icon: NODE_ICONS[entry.kind]
-    }))
-  }, [context])
-
   const activeBoard = useMemo(() => {
     if (isEmbedded && embeddedBoard) return embeddedBoard
     if (selectedBoardId && boardById.has(selectedBoardId)) return boardById.get(selectedBoardId)!
@@ -141,34 +183,118 @@ export function StoryboardGraphEditor({
     return first ? (boardById.get(first.id) ?? first) : null
   }, [isEmbedded, embeddedBoard, boards, selectedBoardId, boardById])
 
+  // Effective authoring context: unlock World & Trigger / Character actions when targeting a World or World/Decision/Trigger board kind!
+  const effectiveContext: StoryNodeContext = useMemo(() => {
+    if (explicitContext) return explicitContext
+    const bKind = activeBoard?.boardKind
+    const targetsWorld = Boolean(activeBoard?.targetWorldId || activeBoard?.targetWorldMode === 'running')
+    if (bKind === 'world_reaction' || bKind === 'trigger_action' || bKind === 'decision' || targetsWorld) {
+      return 'world'
+    }
+    return context
+  }, [explicitContext, activeBoard?.boardKind, activeBoard?.targetWorldId, activeBoard?.targetWorldMode, context])
+
+  // Build plain-English 2-level grouped Templates strictly valid for this context
+  const activeTemplates = useMemo<GraphNodeTemplate[]>(() => {
+    return storyNodesForContext(effectiveContext).map((entry) => ({
+      kind: entry.kind,
+      group: entry.menuGroup,
+      subgroup: entry.menuSubgroup,
+      label: entry.label,
+      description: entry.description,
+      tone: entry.tone,
+      icon: NODE_ICONS[entry.kind]
+    }))
+  }, [effectiveContext])
+
+  // Keep newly selected/created boards hydrated immediately so `selectedBoardId` is never clobbered while `storyboards.list` refreshes.
   useEffect(() => {
-    if (!isEmbedded && activeBoard && activeBoard.id !== selectedBoardId) {
+    if (isEmbedded || !selectedBoardId || boardById.has(selectedBoardId)) return
+    let cancelled = false
+    void (async () => {
+      const fetched =
+        (await engine('storyboards.get', { world: worldId, id: selectedBoardId }).catch(() => null)) ??
+        (worldId ? await engine('storyboards.get', { world: '', id: selectedBoardId }).catch(() => null) : null)
+      if (!cancelled && fetched) {
+        setOptimistic((prev) => ({ ...prev, [fetched.id]: fetched }))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [isEmbedded, selectedBoardId, boardById, worldId])
+
+  useEffect(() => {
+    if (!isEmbedded && !selectedBoardId && activeBoard) {
       setSelectedBoardId(activeBoard.id)
     }
   }, [isEmbedded, activeBoard, selectedBoardId])
 
-  const persistBoard = (next: Storyboard) => {
-    const stamped: Storyboard = { ...next, updatedAt: Date.now() }
+  const cmdHistory = useCommandHistory(activeBoard?.id ?? 'none')
+
+  const latestBoardRef = useRef<Storyboard | null>(activeBoard)
+  if (
+    !activeBoard ||
+    !latestBoardRef.current ||
+    latestBoardRef.current.id !== activeBoard.id ||
+    activeBoard.updatedAt >= latestBoardRef.current.updatedAt
+  ) {
+    latestBoardRef.current = activeBoard
+  }
+
+  const currentBoard = (): Storyboard | null => latestBoardRef.current ?? activeBoard
+
+  const resolveBoardWorld = (board: Storyboard): string =>
+    board.worldId !== undefined ? board.worldId : (isStandalone ? '' : worldId)
+
+  const applyBoard = (next: Storyboard) => {
+    const prevStamp = latestBoardRef.current?.id === next.id ? latestBoardRef.current.updatedAt : 0
+    const stamped: Storyboard = { ...next, updatedAt: Math.max(Date.now(), prevStamp + 1) }
+    latestBoardRef.current = stamped
     if (isEmbedded && onChangeEmbeddedBoard) {
       onChangeEmbeddedBoard(stamped)
       return
     }
+    const saveWorld = resolveBoardWorld(stamped)
     setOptimistic((prev) => ({ ...prev, [stamped.id]: stamped }))
-    void engine('storyboards.save', { world: worldId, storyboard: stamped, previousId: stamped.id }).catch(
-      failed('Could not save storyboard')
-    )
+    void engine('storyboards.save', { world: saveWorld, storyboard: stamped, previousId: stamped.id })
+      .then((saved) => {
+        setOptimistic((prev) => {
+          const cur = prev[saved.id]
+          if (cur && cur.updatedAt > saved.updatedAt) return prev
+          return { ...prev, [saved.id]: saved }
+        })
+      })
+      .catch(failed('Could not save storyboard'))
   }
 
-  const createNewBoard = async () => {
-    try {
-      const created = await engine('storyboards.createStarter', { world: worldId })
-      setBreadcrumbs([])
-      setSelectedBoardId(created.id)
-      setSelectedNodeId(created.entryNodeId)
-      toast.success('Storyboard Created', `Opened "${created.title}"`)
-    } catch (err) {
-      failed('Could not create storyboard')(err)
+  const applyBoardRef = useRef(applyBoard)
+  applyBoardRef.current = applyBoard
+  const runApplyBoard = (next: Storyboard) => applyBoardRef.current(next)
+
+  const persistBoard = (next: Storyboard, label = 'Edit storyboard', mergeKey?: string) => {
+    const cur = currentBoard()
+    if (!cur) {
+      runApplyBoard(next)
+      return
     }
+    cmdHistory.execute(new BoardMutationCommand(label, cur, next, runApplyBoard, mergeKey))
+  }
+
+  const switchToCreatedBoard = (created: Storyboard) => {
+    setOptimistic((prev) => ({ ...prev, [created.id]: created }))
+    setBreadcrumbs([])
+    setSelectedBoardId(created.id)
+    setSelectedNodeId(created.entryNodeId || created.nodes[0]?.id || null)
+    setSelectedNodeIds([])
+    setNodeSlateOpen(false)
+  }
+
+  const promptCreateNewBoard = () => {
+    openCreateStoryboardModal({
+      worldId,
+      onCreated: switchToCreatedBoard
+    })
   }
 
   /** Drill straight into a nested Sub-Graph while preserving parent breadcrumbs. */
@@ -188,7 +314,7 @@ export function StoryboardGraphEditor({
     if (!activeBoard) return
     const subId = `sub_${Date.now().toString(36)}`
     const title = node.title && node.title !== 'Sub-Graph' ? node.title : `Sub-Graph (${activeBoard.title})`
-    const entryId = `narration_${Date.now().toString(36)}`
+    const entryId = `scene_${Date.now().toString(36)}`
     const subBoard: Storyboard = {
       id: subId,
       worldId,
@@ -199,11 +325,11 @@ export function StoryboardGraphEditor({
       nodes: [
         {
           id: entryId,
-          kind: 'narration',
+          kind: 'scene_line',
           title: 'Sub-Graph Start',
           x: 120,
           y: 120,
-          data: { text: '' }
+          data: { text: '', lines: [{ id: 'l_1', text: '' }] }
         }
       ],
       edges: [],
@@ -232,7 +358,6 @@ export function StoryboardGraphEditor({
     const pickedNodes = activeBoard.nodes.filter((n) => selSet.has(n.id))
     if (!pickedNodes.length) return
 
-    // Compute centroid for the replacement Sub-Graph node and normalized coords for the extracted nodes
     const minX = Math.min(...pickedNodes.map((n) => n.x))
     const minY = Math.min(...pickedNodes.map((n) => n.y))
     const avgX = Math.round(pickedNodes.reduce((s, n) => s + n.x, 0) / pickedNodes.length)
@@ -242,7 +367,6 @@ export function StoryboardGraphEditor({
     const incomingEdges = activeBoard.edges.filter((e) => !selSet.has(e.fromNodeId) && selSet.has(e.toNodeId))
     const outgoingEdges = activeBoard.edges.filter((e) => selSet.has(e.fromNodeId) && !selSet.has(e.toNodeId))
 
-    // Pick best entry node inside the collapsed set (parent entry, or first incoming target, or leftmost node)
     const entryInside =
       (selSet.has(activeBoard.entryNodeId) ? activeBoard.entryNodeId : null) ??
       incomingEdges[0]?.toNodeId ??
@@ -301,32 +425,31 @@ export function StoryboardGraphEditor({
     nodeId: string,
     patch: Partial<StoryNode>,
     dataPatch?: Partial<StoryNode['data']>,
-    prunePortId?: string
+    prunePortId?: string,
+    meta?: { label?: string; mergeKey?: string }
   ) => {
-    if (!activeBoard) return
-    const nextNodes = activeBoard.nodes.map((n) =>
-      n.id === nodeId ? { ...n, ...patch, data: dataPatch ? { ...n.data, ...dataPatch } : n.data } : n
+    const cur = currentBoard()
+    if (!cur) return
+    cmdHistory.execute(
+      createPatchNodeCommand(cur, nodeId, patch, dataPatch, prunePortId, runApplyBoard, meta)
     )
-    const nextEdges = prunePortId
-      ? activeBoard.edges.filter((e) => !(e.fromNodeId === nodeId && e.fromPort === prunePortId))
-      : activeBoard.edges
-    persistBoard({ ...activeBoard, nodes: nextNodes, edges: nextEdges })
   }
 
   const handleAddDynamicOutput = (
     nodeId: string,
     spawnAndConnect?: { kind: string; at: { x: number; y: number } }
   ): string | void => {
-    if (!activeBoard) return
-    const sourceNode = activeBoard.nodes.find((n) => n.id === nodeId)
+    const cur = currentBoard()
+    if (!cur) return
+    const sourceNode = cur.nodes.find((n) => n.id === nodeId)
     if (!sourceNode) return
     const added = buildDynamicOutputAddition(sourceNode)
     if (!added) return
 
-    let nextNodes = activeBoard.nodes.map((n) =>
+    let nextNodes = cur.nodes.map((n) =>
       n.id === nodeId ? { ...n, data: { ...n.data, ...added.dataPatch } } : n
     )
-    let nextEdges = activeBoard.edges
+    let nextEdges = cur.edges
 
     if (spawnAndConnect) {
       const k = spawnAndConnect.kind as StoryNodeKind
@@ -350,24 +473,26 @@ export function StoryboardGraphEditor({
           toNodeId: newId
         }
       ]
-      persistBoard({ ...activeBoard, nodes: nextNodes, edges: nextEdges })
+      persistBoard({ ...cur, nodes: nextNodes, edges: nextEdges })
       setSelectedNodeId(newId)
       setSelectedNodeIds([newId])
+      setNodeSlateOpen(true)
       return newId
     }
 
-    persistBoard({ ...activeBoard, nodes: nextNodes, edges: nextEdges })
+    persistBoard({ ...cur, nodes: nextNodes, edges: nextEdges })
     return added.newPortId
   }
 
   const handleConnectNewDynamicOutput = (fromNodeId: string, toNodeId: string) => {
-    if (!activeBoard || fromNodeId === toNodeId) return
-    const sourceNode = activeBoard.nodes.find((n) => n.id === fromNodeId)
+    const cur = currentBoard()
+    if (!cur || fromNodeId === toNodeId) return
+    const sourceNode = cur.nodes.find((n) => n.id === fromNodeId)
     if (!sourceNode) return
     const added = buildDynamicOutputAddition(sourceNode)
     if (!added) return
 
-    const nextNodes = activeBoard.nodes.map((n) =>
+    const nextNodes = cur.nodes.map((n) =>
       n.id === fromNodeId ? { ...n, data: { ...n.data, ...added.dataPatch } } : n
     )
     const nextEdge: StoryEdge = {
@@ -376,40 +501,67 @@ export function StoryboardGraphEditor({
       fromPort: added.newPortId,
       toNodeId
     }
-    persistBoard({ ...activeBoard, nodes: nextNodes, edges: [...activeBoard.edges, nextEdge] })
+    persistBoard({ ...cur, nodes: nextNodes, edges: [...cur.edges, nextEdge] })
   }
 
   const handleRemoveDynamicOutput = (nodeId: string, portId: string) => {
-    if (!activeBoard) return
-    const sourceNode = activeBoard.nodes.find((n) => n.id === nodeId)
+    const cur = currentBoard()
+    if (!cur) return
+    const sourceNode = cur.nodes.find((n) => n.id === nodeId)
     if (!sourceNode) return
     const removed = buildDynamicOutputRemoval(sourceNode, portId)
     if (!removed) return
 
     const prunedSet = new Set(removed.prunedPorts)
-    const nextNodes = activeBoard.nodes.map((n) =>
+    const nextNodes = cur.nodes.map((n) =>
       n.id === nodeId ? { ...n, data: { ...n.data, ...removed.dataPatch } } : n
     )
-    const nextEdges = activeBoard.edges.filter(
+    const nextEdges = cur.edges.filter(
       (e) => !(e.fromNodeId === nodeId && prunedSet.has(e.fromPort))
     )
-    persistBoard({ ...activeBoard, nodes: nextNodes, edges: nextEdges })
+    persistBoard({ ...cur, nodes: nextNodes, edges: nextEdges })
+  }
+
+  const handleCopyNodes = (ids: readonly string[]) => {
+    if (!activeBoard || !ids.length) return
+    const { nodeCount, edgeCount } = useGraphClipboard
+      .getState()
+      .copySelection(activeBoard.nodes, activeBoard.edges, ids, activeBoard.id)
+    if (nodeCount > 0) {
+      toast.info(
+        'Copied to Clipboard',
+        `${nodeCount} node${nodeCount === 1 ? '' : 's'}${edgeCount ? ` & ${edgeCount} wire${edgeCount === 1 ? '' : 's'}` : ''}`
+      )
+    }
+  }
+
+  const handlePasteNodes = (atWorld?: { x: number; y: number } | null): readonly string[] => {
+    const cur = currentBoard()
+    if (!cur) return []
+    const built = useGraphClipboard.getState().buildPaste(atWorld)
+    if (!built || !built.nodes.length) return []
+    cmdHistory.execute(createPasteNodesCommand(cur, built.nodes, built.edges, runApplyBoard))
+    const ids = built.nodes.map((n) => n.id)
+    setSelectedNodeId(ids[0] ?? null)
+    setSelectedNodeIds(ids)
+    toast.success(
+      'Pasted',
+      `${built.nodes.length} node${built.nodes.length === 1 ? '' : 's'}${built.edges.length ? ` & ${built.edges.length} wire${built.edges.length === 1 ? '' : 's'}` : ''}`
+    )
+    return ids
+  }
+
+  const handleDuplicateNodes = (ids: readonly string[]): readonly string[] => {
+    if (!activeBoard || !ids.length) return []
+    const { nodeCount } = useGraphClipboard
+      .getState()
+      .copySelection(activeBoard.nodes, activeBoard.edges, ids, activeBoard.id)
+    if (!nodeCount) return []
+    return handlePasteNodes(null)
   }
 
   const duplicateNode = (node: StoryNode) => {
-    if (!activeBoard) return
-    const copyId = `${node.kind}_${Date.now().toString(36)}`
-    const copy: StoryNode = {
-      ...node,
-      id: copyId,
-      title: `${node.title} (Copy)`,
-      x: Math.round(node.x + 36),
-      y: Math.round(node.y + 36),
-      data: JSON.parse(JSON.stringify(node.data)) as StoryNode['data']
-    }
-    persistBoard({ ...activeBoard, nodes: [...activeBoard.nodes, copy] })
-    setSelectedNodeId(copyId)
-    setSelectedNodeIds([copyId])
+    handleDuplicateNodes([node.id])
   }
 
   const alignSelectedNodes = (axis: 'left' | 'top') => {
@@ -424,7 +576,7 @@ export function StoryboardGraphEditor({
     const nextNodes = activeBoard.nodes.map((n) =>
       selSet.has(n.id) ? (axis === 'left' ? { ...n, x: targetVal } : { ...n, y: targetVal }) : n
     )
-    persistBoard({ ...activeBoard, nodes: nextNodes })
+    persistBoard({ ...activeBoard, nodes: nextNodes }, `Align ${picked.length} nodes ${axis}`)
   }
 
   const testPlayBoard = () => {
@@ -446,7 +598,6 @@ export function StoryboardGraphEditor({
       const isRichStage =
         node.kind === 'story_scroll' ||
         node.kind === 'scene_line' ||
-        node.kind === 'narration' ||
         node.kind === 'title_card' ||
         node.kind === 'curtain'
       const isVisual = isVisualDisplayNode(node.kind)
@@ -507,8 +658,8 @@ export function StoryboardGraphEditor({
         <EmptyState title="No storyboards yet">
           Build visual Behavior-Tree &amp; Storyboard node graphs with Composites, Decorators, Conditions, and interactive Leafs.
           <div className="mt-4 flex justify-center gap-2">
-            <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNewBoard()}>
-              Create Starter Storyboard
+            <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={promptCreateNewBoard}>
+              New Storyboard
             </Button>
             <Button
               size="sm"
@@ -524,102 +675,41 @@ export function StoryboardGraphEditor({
     )
   }
 
-  const allBoardOptions = [...boardById.values()].map((b) => ({ value: b.id, label: b.title, group: 'Storyboards' }))
+  const allBoardOptions = [...boardById.values()].map((b) => ({
+    value: b.id,
+    label: b.title,
+    group: b.worldId ? 'World Storyboards' : 'Global Storyboards',
+    note: b.description || undefined
+  }))
   const selectedMeta = selectedNode ? STORY_NODE_BY_KIND[selectedNode.kind] : null
-  const activeInspectorTab: 'node' | 'board' = isEmbedded ? 'node' : inspectorTab
   const selectedNodeWires = selectedNode
     ? activeBoard.edges.filter((e) => e.fromNodeId === selectedNode.id || e.toNodeId === selectedNode.id)
     : []
-
-  const inspectorPanel = (
-    <div className="flex h-full min-h-0 flex-col font-ui text-[12px]">
-      {/* CLEAN 2-TAB INSPECTOR SWITCHER (Node vs. Board — never wastes half the drawer with Board settings above a Node!) */}
-      {!isEmbedded && (
-        <div className="flex h-8 shrink-0 items-center border-b border-line/45 tone-well-50 px-1.5">
-          <button
-            type="button"
-            onClick={() => setInspectorTab('node')}
-            className={`flex h-full flex-1 items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-              activeInspectorTab === 'node'
-                ? 'text-accent shadow-[inset_0_-2px_0_var(--color-accent)]'
-                : 'text-dim hover:text-ink'
-            }`}
-          >
-            <span>
-              {selectedMultiNodes.length > 1
-                ? `Selection (${selectedMultiNodes.length})`
-                : selectedNode
-                  ? 'Node'
-                  : 'Node'}
-            </span>
-          </button>
-          <button
-            type="button"
-            onClick={() => setInspectorTab('board')}
-            className={`flex h-full flex-1 items-center justify-center gap-1.5 text-[11px] font-semibold transition-colors cursor-pointer ${
-              activeInspectorTab === 'board'
-                ? 'text-accent shadow-[inset_0_-2px_0_var(--color-accent)]'
-                : 'text-dim hover:text-ink'
-            }`}
-          >
-            <span>Board</span>
-            {(activeBoard.inputs?.length ?? 0) > 0 && (
-              <span className="font-data text-[9.5px] text-tint-cyan">{activeBoard.inputs!.length}</span>
-            )}
-          </button>
-        </div>
-      )}
-
-      {/* SCROLLABLE INSPECTOR BODY */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5">
-
-        {activeInspectorTab === 'board' && !isEmbedded && (
-          <BoardSettingsTab
-            activeBoard={activeBoard}
-            isStandalone={isStandalone}
-            inputsOpen={inputsOpen}
-            setInputsOpen={setInputsOpen}
-            persistBoard={persistBoard}
-          />
-        )}
-
-        {activeInspectorTab === 'node' && selectedMultiNodes.length > 1 && (
-          <SelectionTab
-            activeBoard={activeBoard}
-            selectedMultiNodes={selectedMultiNodes}
-            selectedNodeIds={selectedNodeIds}
-            persistBoard={persistBoard}
-            setSelectedNodeId={setSelectedNodeId}
-            setSelectedNodeIds={setSelectedNodeIds}
-            alignSelectedNodes={alignSelectedNodes}
-            collapseSelectionIntoSubGraph={collapseSelectionIntoSubGraph}
-          />
-        )}
-
-        {activeInspectorTab === 'node' && selectedMultiNodes.length <= 1 && (
-          <NodeSettingsTab
-            worldId={worldId}
-            activeBoard={activeBoard}
-            selectedNode={selectedNode}
-            selectedMeta={selectedMeta}
-            selectedNodeWires={selectedNodeWires}
-            exposeOpen={exposeOpen}
-            setExposeOpen={setExposeOpen}
-            allBoardOptions={allBoardOptions}
-            boardById={boardById}
-            persistBoard={persistBoard}
-            updateSelectedNode={updateSelectedNode}
-            duplicateNode={duplicateNode}
-            openSubGraph={openSubGraph}
-            createAndLinkSubGraph={createAndLinkSubGraph}
-            setSelectedNodeId={setSelectedNodeId}
-            setSelectedNodeIds={setSelectedNodeIds}
-          />
-        )}
-
-      </div>
-    </div>
+  const effectiveWorldId =
+    activeBoard.targetWorldMode === 'specific' && activeBoard.targetWorldId ? activeBoard.targetWorldId : worldId
+  const isRichStudioNode = Boolean(
+    selectedMultiNodes.length <= 1 && selectedNode && (isStageNode(selectedNode.kind) || isVisualDisplayNode(selectedNode.kind))
   )
+
+  const openNodeSlateFor = (nodeId: string) => {
+    setSelectedNodeId(nodeId)
+    setSelectedNodeIds([nodeId])
+    setNodeSlateOpen(true)
+  }
+
+  const directorNode = directorNodeId ? activeBoard.nodes.find((n) => n.id === directorNodeId) ?? null : null
+  if (directorNode && directorNode.kind === 'scene_line') {
+    return (
+      <VisualNovelDirector
+        worldId={effectiveWorldId}
+        board={activeBoard}
+        node={directorNode}
+        history={cmdHistory.canvasHistory}
+        onPatchNode={(patch, dataPatch, meta) => updateNodeById(directorNode.id, patch, dataPatch, undefined, meta)}
+        onBack={() => setDirectorNodeId(null)}
+      />
+    )
+  }
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
@@ -627,23 +717,29 @@ export function StoryboardGraphEditor({
       {!hideBoardBar && !isEmbedded && (
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/50 tone-sidebar-80 px-3 py-1.5">
           <div className="flex flex-wrap items-center gap-2">
-            <div className="w-60">
-              <BrowsePick
-                value={activeBoard.id}
-                options={allBoardOptions}
-                placeholder="Select storyboard"
-                clearable={false}
-                onChange={(val) => {
-                  if (val) {
-                    setBreadcrumbs([])
-                    setSelectedBoardId(val)
-                    setSelectedNodeId(null)
-                  }
-                }}
-              />
-            </div>
-            <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNewBoard()}>
+            <StoryboardSwitcher
+              activeBoard={activeBoard}
+              boards={[...boardById.values()]}
+              worldId={worldId}
+              onSelect={(val) => {
+                setBreadcrumbs([])
+                setSelectedBoardId(val)
+                setSelectedNodeId(null)
+                setSelectedNodeIds([])
+                setNodeSlateOpen(false)
+              }}
+              onCreateNew={promptCreateNewBoard}
+            />
+            <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={promptCreateNewBoard}>
               New
+            </Button>
+            <Button
+              size="sm"
+              variant={boardSlateOpen ? 'primary' : 'ghost'}
+              icon={<Settings2 className="h-3.5 w-3.5" />}
+              onClick={() => setBoardSlateOpen((v) => !v)}
+            >
+              Board Settings
             </Button>
             <Button
               size="sm"
@@ -671,10 +767,19 @@ export function StoryboardGraphEditor({
               icon={<Trash2 className="h-3.5 w-3.5 text-alert" />}
               onClick={() =>
                 confirmDelete(`Delete "${activeBoard.title}"?`, 'This storyboard graph will be removed.', async () => {
-                  await engine('storyboards.delete', { world: worldId, id: activeBoard.id })
+                  const goneId = activeBoard.id
+                  await engine('storyboards.delete', { world: resolveBoardWorld(activeBoard), id: goneId })
+                  setOptimistic((prev) => {
+                    if (!(goneId in prev)) return prev
+                    const copy = { ...prev }
+                    delete copy[goneId]
+                    return copy
+                  })
                   setBreadcrumbs([])
                   setSelectedBoardId(null)
                   setSelectedNodeId(null)
+                  setSelectedNodeIds([])
+                  setNodeSlateOpen(false)
                 })
               }
             >
@@ -718,34 +823,60 @@ export function StoryboardGraphEditor({
       {/* Reusable Visual Node Graph Editor */}
       <div className="min-h-0 flex-1">
         <NodeGraphEditor<StoryNode>
-          editorId={`storyboard.${worldId || 'standalone'}`}
+          editorId={`storyboard.${worldId || 'standalone'}.${activeBoard.id}`}
+          history={cmdHistory.canvasHistory}
+          initialCamera={liveViewportsRef.current.get(activeBoard.id) ?? activeBoard.viewport ?? null}
+          onCameraChange={(cam) => {
+            liveViewportsRef.current.set(activeBoard.id, cam)
+            if (isEmbedded && onChangeEmbeddedBoard) return
+            void engine('storyboards.saveViewport', {
+              world: resolveBoardWorld(activeBoard),
+              id: activeBoard.id,
+              viewport: { ...cam, ...(selectedNodeId ? { lastSelectedNodeId: selectedNodeId } : {}) }
+            }).catch(() => undefined)
+          }}
+          onCopyNodes={handleCopyNodes}
+          onPasteNodes={handlePasteNodes}
+          onDuplicateNodes={handleDuplicateNodes}
+          canPaste={hasClipboardPayload}
           nodes={graphNodes}
           edges={graphEdges}
           entryNodeId={activeBoard.entryNodeId}
           templates={activeTemplates}
           selectedNodeId={selectedNodeId}
-          onSelectNode={setSelectedNodeId}
-          onSelectNodes={(ids) => setSelectedNodeIds([...ids])}
+          onSelectNode={(id) => {
+            setSelectedNodeId(id)
+            setNodeSlateOpen(Boolean(id))
+          }}
+          onSelectNodes={(ids) => {
+            setSelectedNodeIds([...ids])
+            if (ids.length > 0) setNodeSlateOpen(true)
+            else setNodeSlateOpen(false)
+          }}
           onMoveNodes={(positions) => {
-            const nextNodes = activeBoard.nodes.map((n) =>
-              positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n
-            )
-            persistBoard({ ...activeBoard, nodes: nextNodes })
+            const cur = currentBoard()
+            if (!cur) return
+            cmdHistory.execute(createMoveNodesCommand(cur, positions, runApplyBoard))
           }}
           onConnect={(fromNodeId, fromPort, toNodeId) => {
-            const filtered = activeBoard.edges.filter((e) => !(e.fromNodeId === fromNodeId && e.fromPort === fromPort))
-            const nextEdge = {
+            const cur = currentBoard()
+            if (!cur) return
+            const nextEdge: StoryEdge = {
               id: `e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
               fromNodeId,
               fromPort,
               toNodeId
             }
-            persistBoard({ ...activeBoard, edges: [...filtered, nextEdge] })
+            cmdHistory.execute(createConnectEdgeCommand(cur, nextEdge, runApplyBoard))
           }}
           onDisconnect={(edgeId) => {
-            persistBoard({ ...activeBoard, edges: activeBoard.edges.filter((e) => e.id !== edgeId) })
+            const cur = currentBoard()
+            if (!cur) return
+            cmdHistory.execute(createDisconnectEdgeCommand(cur, edgeId, runApplyBoard))
           }}
           onAddNode={(kind, at, autoConnectFrom) => {
+            const cur = currentBoard()
+            if (!cur) return
             const k = kind as StoryNodeKind
             const meta = STORY_NODE_BY_KIND[k]
             const id = `${k}_${Date.now().toString(36)}`
@@ -757,58 +888,109 @@ export function StoryboardGraphEditor({
               y: at.y,
               data: meta ? meta.defaultData() : {}
             }
-            let nextEdges = activeBoard.edges
-            if (autoConnectFrom) {
-              nextEdges = [
-                ...activeBoard.edges.filter(
-                  (e) => !(e.fromNodeId === autoConnectFrom.fromNodeId && e.fromPort === autoConnectFrom.fromPort)
-                ),
-                {
+            const autoEdge: StoryEdge | null = autoConnectFrom
+              ? {
                   id: `e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`,
                   fromNodeId: autoConnectFrom.fromNodeId,
                   fromPort: autoConnectFrom.fromPort,
                   toNodeId: id
                 }
-              ]
-            }
-            persistBoard({
-              ...activeBoard,
-              nodes: [...activeBoard.nodes, node],
-              edges: nextEdges,
-              entryNodeId: activeBoard.entryNodeId || id
-            })
+              : null
+            cmdHistory.execute(createAddNodeCommand(cur, node, autoEdge, runApplyBoard))
             setSelectedNodeId(id)
             setSelectedNodeIds([id])
+            setNodeSlateOpen(true)
           }}
           onAddDynamicOutput={handleAddDynamicOutput}
           onConnectNewDynamicOutput={handleConnectNewDynamicOutput}
           onRemoveDynamicOutput={handleRemoveDynamicOutput}
           onDeleteNodes={(ids) => {
+            const cur = currentBoard()
+            if (!cur) return
             const gone = new Set(ids)
-            const nextNodes = activeBoard.nodes.filter((n) => !gone.has(n.id))
-            const nextEdges = activeBoard.edges.filter((e) => !gone.has(e.fromNodeId) && !gone.has(e.toNodeId))
-            persistBoard({
-              ...activeBoard,
-              nodes: nextNodes,
-              edges: nextEdges,
-              entryNodeId: gone.has(activeBoard.entryNodeId) ? (nextNodes[0]?.id ?? '') : activeBoard.entryNodeId
-            })
+            cmdHistory.execute(createDeleteNodesCommand(cur, ids, runApplyBoard))
             if (selectedNodeId && gone.has(selectedNodeId)) setSelectedNodeId(null)
             setSelectedNodeIds((prev) => prev.filter((id) => !gone.has(id)))
           }}
           onNodeDoubleClick={(item) => {
             const n = item.data
+            if (n.kind === 'scene_line') {
+              setDirectorNodeId(n.id)
+              return
+            }
             if (n.kind === 'sub_storyboard') {
               if (n.data.storyboardId && boardById.has(n.data.storyboardId)) {
                 openSubGraph(n.data.storyboardId)
               } else {
                 void createAndLinkSubGraph(n)
               }
+              return
             }
+            openNodeSlateFor(n.id)
           }}
+          onEditNode={(item) => openNodeSlateFor(item.data.id)}
           extraNodeMenuItems={(item, selection): MenuItem[] => {
             const n = item.data
             const out: MenuItem[] = []
+            const clip = useStageClipboard.getState()
+            const targets = selection.includes(n.id) ? selection : [n.id]
+            const targetCount = targets.length
+
+            if (n.kind === 'scene_line') {
+              out.push({
+                label: 'Open Scene Director ↗',
+                icon: <Clapperboard className="h-3.5 w-3.5 text-accent" />,
+                onSelect: () => setDirectorNodeId(n.id)
+              })
+            }
+
+            if (isVisualDisplayNode(n.kind)) {
+              out.push({
+                label: previewNodeIds[n.id] ? 'Hide Scene Preview' : 'Attach Scene Preview',
+                icon: <Eye className="h-3.5 w-3.5 text-accent" />,
+                onSelect: () => toggleNodePreview(n.id)
+              })
+            }
+
+            out.push({
+              label: 'Copy Properties…',
+              icon: <Copy className="h-3.5 w-3.5 text-accent" />,
+              onSelect: () => setCopyPropsNode(n)
+            })
+
+            if (clip.bundle) {
+              const bundle = clip.bundle
+              const summary =
+                bundle.keys.length > 2
+                  ? `${bundle.keys.length} groups`
+                  : bundle.keys.map((k) => NODE_SECTION_LABELS[k]).join(' + ')
+              out.push({
+                label:
+                  targetCount > 1
+                    ? `Paste ${summary} (${targetCount} nodes)`
+                    : `Paste ${summary} (${bundle.fromTitle})`,
+                icon: <ClipboardPaste className="h-3.5 w-3.5 text-tint-cyan" />,
+                onSelect: () => {
+                  const cur = currentBoard()
+                  if (!cur) return
+                  const targetSet = new Set(targets)
+                  persistBoard(
+                    {
+                      ...cur,
+                      nodes: cur.nodes.map((nd) =>
+                        targetSet.has(nd.id) ? { ...nd, data: { ...nd.data, ...structuredClone(bundle.patch) } } : nd
+                      )
+                    },
+                    `Paste ${summary}`
+                  )
+                  toast.success(
+                    `Pasted ${summary}`,
+                    `Applied to ${targetCount === 1 ? `"${n.title}"` : `${targetCount} nodes`}`
+                  )
+                }
+              })
+            }
+
             if (n.kind === 'sub_storyboard') {
               if (n.data.storyboardId && boardById.has(n.data.storyboardId)) {
                 out.push({
@@ -834,7 +1016,178 @@ export function StoryboardGraphEditor({
             })
             return out
           }}
+          toolbarExtra={
+            <>
+              <button
+                type="button"
+                title="Toggle node properties slate"
+                onClick={() => setNodeSlateOpen((v) => !v)}
+                className={`shell-slate flex h-8 items-center gap-1.5 border-l-2 px-2.5 font-ui text-[11.5px] font-semibold cursor-pointer ${
+                  nodeSlateOpen
+                    ? 'border-l-accent text-accent'
+                    : 'border-l-line text-dim hover:text-ink'
+                }`}
+              >
+                <SlidersHorizontal className="h-3.5 w-3.5" />
+                {selectedMultiNodes.length > 1
+                  ? `Selection (${selectedMultiNodes.length})`
+                  : selectedNode
+                    ? `Edit: ${selectedNode.title}`
+                    : 'Inspector'}
+              </button>
+              {hideBoardBar && !isEmbedded && (
+                <button
+                  type="button"
+                  title="Toggle storyboard settings & inputs"
+                  onClick={() => setBoardSlateOpen((v) => !v)}
+                  className={`shell-slate flex h-8 items-center gap-1.5 border-l-2 px-2.5 font-ui text-[11.5px] font-semibold cursor-pointer ${
+                    boardSlateOpen
+                      ? 'border-l-accent text-accent'
+                      : 'border-l-line text-dim hover:text-ink'
+                  }`}
+                >
+                  <Settings2 className="h-3.5 w-3.5" />
+                  Board
+                </button>
+              )}
+            </>
+          }
+          canvasOverlayExtra={
+            <>
+              <GraphCanvasSlate
+                open={nodeSlateOpen}
+                storageKey="seven.graphSlate.node.v1"
+                defaultDock="right"
+                title={
+                  selectedMultiNodes.length > 1
+                    ? `Selection (${selectedMultiNodes.length} nodes)`
+                    : selectedNode
+                      ? selectedNode.title
+                      : 'Node Studio'
+                }
+                tag={selectedMultiNodes.length > 1 ? 'SELECTION' : (selectedMeta?.badge ?? 'NODE')}
+                defaultWidth={isRichStudioNode ? 620 : 440}
+                defaultHeight={isRichStudioNode ? 620 : 540}
+                minWidth={340}
+                anchor="right"
+                zIndex={40}
+                onClose={() => {
+                  setNodeSlateOpen(false)
+                  setSelectedNodeId(null)
+                  setSelectedNodeIds([])
+                }}
+              >
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3 font-ui text-[12px]">
+                  {selectedMultiNodes.length > 1 ? (
+                    <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1">
+                      <SelectionTab
+                        activeBoard={activeBoard}
+                        selectedMultiNodes={selectedMultiNodes}
+                        selectedNodeIds={selectedNodeIds}
+                        persistBoard={persistBoard}
+                        setSelectedNodeId={setSelectedNodeId}
+                        setSelectedNodeIds={setSelectedNodeIds}
+                        alignSelectedNodes={alignSelectedNodes}
+                        collapseSelectionIntoSubGraph={collapseSelectionIntoSubGraph}
+                      />
+                    </div>
+                  ) : (
+                    <NodeSettingsTab
+                      worldId={effectiveWorldId}
+                      activeBoard={activeBoard}
+                      selectedNode={selectedNode}
+                      selectedMeta={selectedMeta}
+                      selectedNodeWires={selectedNodeWires}
+                      exposeOpen={exposeOpen}
+                      setExposeOpen={setExposeOpen}
+                      allBoardOptions={allBoardOptions}
+                      boardById={boardById}
+                      persistBoard={persistBoard}
+                      updateSelectedNode={updateSelectedNode}
+                      duplicateNode={duplicateNode}
+                      openSubGraph={openSubGraph}
+                      createAndLinkSubGraph={createAndLinkSubGraph}
+                      openSceneDirector={(id) => setDirectorNodeId(id)}
+                      setSelectedNodeId={setSelectedNodeId}
+                      setSelectedNodeIds={setSelectedNodeIds}
+                    />
+                  )}
+                </div>
+              </GraphCanvasSlate>
 
+              {!isEmbedded && (
+                <GraphCanvasSlate
+                  open={boardSlateOpen}
+                  storageKey="seven.graphSlate.board.v1"
+                  defaultDock="left"
+                  title={activeBoard.title || 'Board Settings'}
+                  tag="BOARD"
+                  defaultWidth={420}
+                  defaultHeight={560}
+                  anchor="left"
+                  zIndex={42}
+                  onClose={() => setBoardSlateOpen(false)}
+                >
+                  <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-3 font-ui text-[12px]">
+                    <BoardSettingsTab
+                      activeBoard={activeBoard}
+                      isStandalone={isStandalone}
+                      inputsOpen={inputsOpen}
+                      setInputsOpen={setInputsOpen}
+                      persistBoard={persistBoard}
+                    />
+                  </div>
+                </GraphCanvasSlate>
+              )}
+            </>
+          }
+
+          renderNodeHeaderExtra={(item, isSelected) => {
+            const n = item.data
+            if (!isVisualDisplayNode(n.kind)) return null
+            const open = Boolean(previewNodeIds[n.id])
+            return (
+              <button
+                type="button"
+                data-canvas-ui
+                title={open ? 'Hide attached scene preview' : 'Preview scene attached to node'}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  toggleNodePreview(n.id)
+                }}
+                className={`flex h-5 w-5 items-center justify-center transition-opacity cursor-pointer ${
+                  open
+                    ? 'opacity-100 text-accent'
+                    : isSelected
+                      ? 'opacity-100 text-dim hover:text-accent'
+                      : 'opacity-0 group-hover/node:opacity-100 text-dim hover:text-accent'
+                }`}
+              >
+                <Eye className="h-3 w-3" />
+              </button>
+            )
+          }}
+          renderNodeAttachedOverlay={(item) => {
+            const n = item.data
+            if (!previewNodeIds[n.id] || !isVisualDisplayNode(n.kind)) return null
+            return (
+              <NodeScenePreview
+                node={n}
+                onClose={() => toggleNodePreview(n.id)}
+                onPickArt={(e) =>
+                  openArtMenu(e, {
+                    title: `Backdrop — ${n.title}`,
+                    prompt: n.data.text || n.data.caption || `${activeBoard.title} — ${n.title}`,
+                    currentImage: n.data.image || null,
+                    onPicked: (assetId) => updateNodeById(n.id, {}, { image: assetId || undefined })
+                  })
+                }
+                onClearArt={n.data.image ? () => updateNodeById(n.id, {}, { image: undefined }) : undefined}
+                onOpenDirector={n.kind === 'scene_line' ? () => setDirectorNodeId(n.id) : undefined}
+              />
+            )
+          }}
           renderNodeBody={(item) => (
             <NodeCardBody
               node={item.data}
@@ -850,14 +1203,12 @@ export function StoryboardGraphEditor({
               boardById={boardById}
               openSubGraph={openSubGraph}
               createAndLinkSubGraph={createAndLinkSubGraph}
+              openSceneDirector={(id) => setDirectorNodeId(id)}
             />
           )}
-
-          leftTitle="Node Library"
-          rightTitle="Node Inspector"
-          rightPanel={inspectorPanel}
         />
       </div>
+      <CopyPropertiesModal node={copyPropsNode} onClose={() => setCopyPropsNode(null)} />
     </div>
   )
 }

@@ -139,7 +139,21 @@ export class MediaLayer {
     return picture.frameAt(time - shown.at, shown.loop)
   }
 
-  private drawOne(ctx: CanvasRenderingContext2D, w: number, h: number, shown: Shown, time: number, alpha: number, scale: number, ox: number, oy: number): void {
+  private drawOne(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    shown: Shown,
+    time: number,
+    alpha: number,
+    scale: number,
+    ox: number,
+    oy: number,
+    focusX = 50,
+    focusY = 50,
+    flipX = false,
+    flipY = false
+  ): void {
     const picture = animated.get(shown.id)
     const m = this.drawable(shown, time)
     const [nw, nh] = picture ? mediaSize(picture) : mediaSize(shown.media)
@@ -147,18 +161,46 @@ export class MediaLayer {
     const k = Math.max(w / nw, h / nh) * scale
     const dw = nw * k
     const dh = nh * k
+    const dx = w / 2 - (focusX / 100) * dw + ox
+    const dy = h / 2 - (focusY / 100) * dh + oy
+    ctx.save()
     ctx.globalAlpha = alpha
-    ctx.drawImage(m, (w - dw) / 2 + ox, (h - dh) / 2 + oy, dw, dh)
+    if (flipX || flipY) {
+      ctx.translate(w / 2, h / 2)
+      ctx.scale(flipX ? -1 : 1, flipY ? -1 : 1)
+      ctx.translate(-w / 2, -h / 2)
+    }
+    ctx.drawImage(m, dx, dy, dw, dh)
+    ctx.restore()
   }
 
-  paint(ctx: CanvasRenderingContext2D, w: number, h: number, time: number, opts?: { scale?: number; ox?: number; oy?: number; fadeMs?: number }): number {
+  paint(
+    ctx: CanvasRenderingContext2D,
+    w: number,
+    h: number,
+    time: number,
+    opts?: {
+      scale?: number
+      ox?: number
+      oy?: number
+      fadeMs?: number
+      focusX?: number
+      focusY?: number
+      flipX?: boolean
+      flipY?: boolean
+    }
+  ): number {
     const scale = opts?.scale ?? 1
     const ox = opts?.ox ?? 0
     const oy = opts?.oy ?? 0
     const fadeMs = opts?.fadeMs ?? DEFAULT_FADE_MS
+    const focusX = opts?.focusX ?? 50
+    const focusY = opts?.focusY ?? 50
+    const flipX = opts?.flipX ?? false
+    const flipY = opts?.flipY ?? false
     const p = this.current ? (this.previous ? Math.min(1, (time - this.current.at) / fadeMs) : 1) : this.previous ? Math.max(0, 1 - (time - this.lookedAt) / fadeMs) : 0
-    if (this.previous && p < 1) this.drawOne(ctx, w, h, this.previous, time, 1 - p, scale, ox, oy)
-    if (this.current) this.drawOne(ctx, w, h, this.current, time, p, scale, ox, oy)
+    if (this.previous && p < 1) this.drawOne(ctx, w, h, this.previous, time, 1 - p, scale, ox, oy, focusX, focusY, flipX, flipY)
+    if (this.current) this.drawOne(ctx, w, h, this.current, time, p, scale, ox, oy, focusX, focusY, flipX, flipY)
     ctx.globalAlpha = 1
     return this.current ? p : 0
   }

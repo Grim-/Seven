@@ -44,6 +44,8 @@ function resolveInto(view: EditorView, r: Found): void {
     .catch(failed('Could not get that text'))
 }
 
+const VAR_TOKEN_RE = /\{\{\s*([a-zA-Z0-9_.-]+)\s*\}\}/g
+
 function marks(doc: Node): DecorationSet {
   const out: Decoration[] = []
   doc.descendants((node, pos, parent) => {
@@ -53,6 +55,17 @@ function marks(doc: Node): DecorationSet {
       const kindEnd = start + m[2].length + 2
       const end = pos + (m.index ?? 0) + m[0].length
       out.push(Decoration.inline(start, kindEnd, { class: 'seven-ref-kind' }), Decoration.inline(kindEnd, end, { class: 'seven-ref', title: 'Ctrl-click to open, Shift-click to put its text here' }))
+    }
+    for (const vm of node.text.matchAll(VAR_TOKEN_RE)) {
+      const start = pos + (vm.index ?? 0)
+      const end = start + vm[0].length
+      const openEnd = start + 2
+      const closeStart = end - 2
+      out.push(
+        Decoration.inline(start, openEnd, { class: 'seven-var-brace' }),
+        Decoration.inline(openEnd, closeStart, { class: 'seven-var', title: `Story variable: {{${vm[1]}}}` }),
+        Decoration.inline(closeStart, end, { class: 'seven-var-brace' })
+      )
     }
   })
   return DecorationSet.create(doc, out)

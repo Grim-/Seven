@@ -1,7 +1,7 @@
-import { ArrowDownToLine, ArrowUpToLine, Box, Flag, Move, RotateCw, Sparkles, Swords, Trash2 } from 'lucide-react'
+import { ArrowDownToLine, ArrowUpToLine, Box, Flag, GitBranch, Move, RotateCw, Sparkles, Trash2 } from 'lucide-react'
 import type { ConditionGating, ObjectLayerData, PropCollision } from '@shared/maps'
 import { Field, Segmented, confirmDelete, type MenuItem } from '../ui'
-import { ObjectPlayManager } from './ObjectPlayManager'
+import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { ZoneCompsEditor } from './ZoneCompsEditor'
 import { FlagSelect } from '../game/FlagSelect'
 import { EntrySelect } from '../game/EntrySelect'
@@ -15,6 +15,7 @@ interface Props {
   isExpanded?: boolean
   onToggleExpand?: () => void
   onChange: (next: ObjectLayerData) => void
+  onFlush?: () => void
   onChangeGating: (gating: ConditionGating | null) => void
   onBringToFront: () => void
   onSendToBack: () => void
@@ -29,7 +30,7 @@ const COLLISIONS: { value: PropCollision; label: string }[] = [
   { value: 'water', label: 'Water' }
 ]
 
-export function WorldObjectInspector({ object, world = '', gating, isExpanded, onToggleExpand, onChange, onChangeGating, onBringToFront, onSendToBack, onDelete, onClose, extraTabs = [] }: Props) {
+export function WorldObjectInspector({ object, world = '', gating, isExpanded, onToggleExpand, onChange, onFlush, onChangeGating, onBringToFront, onSendToBack, onDelete, onClose, extraTabs = [] }: Props) {
   const gate = (patch: ConditionGating) => {
     const next = { ...gating, ...patch }
     onChangeGating(next.needsFlag || next.hiddenIfFlag ? next : null)
@@ -58,15 +59,27 @@ export function WorldObjectInspector({ object, world = '', gating, isExpanded, o
     { id: 'place', label: 'Place', icon: <Move />, body: <div className="flex flex-col gap-2"><PictureFields layer={object} onChange={onChange} /></div> },
     {
       id: 'play',
-      label: 'Play',
-      icon: <Swords />,
+      label: 'Storyboard',
+      icon: <GitBranch />,
       body: (
-        <ObjectPlayManager
-          actionsText={object.actions ?? ''}
-          decisionsText={object.decisions ?? ''}
-          onChangeActions={(actions) => onChange({ ...object, actions })}
-          onChangeDecisions={(decisions) => onChange({ ...object, decisions })}
-          world={world}
+        <StoryboardBindingEditor
+          worldId={world}
+          title={object.name}
+          context="trigger"
+          value={{
+            storyboardId: object.storyboardId,
+            subInputs: object.subInputs,
+            graph: object.graph
+          }}
+          onChange={(binding) =>
+            onChange({
+              ...object,
+              storyboardId: binding.storyboardId,
+              subInputs: binding.subInputs,
+              graph: binding.graph
+            })
+          }
+          onFlush={onFlush}
         />
       )
     },

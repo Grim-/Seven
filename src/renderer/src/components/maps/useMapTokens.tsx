@@ -1,18 +1,17 @@
-import { Footprints, LogOut, UserPlus, Skull } from 'lucide-react'
-import type { PlaceVisitor, Standing, TokenVisitor, WorldMapUse } from '@shared/maps'
+import { Footprints, LogOut, Skull, UserPlus } from 'lucide-react'
+import { showName } from '@shared/ids'
+import type { Standing, TokenVisitor, WorldMapUse } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
-import { showName } from '@shared/ids'
-import { openMenu, type MenuEvent, type MenuItem } from '../ui'
-import { SpawnTokenModal, type SpawnTab } from './SpawnTokenModal'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useLibraryData } from '../../lib/useLive'
-import { closePlay, showPlay, worldWhere } from '../play/playStore'
-import type { PlayHolder } from '../play/playHolder'
 import { tokenSourceUi, type TokenContext } from '../../registries/tokenSources'
-import { syncTokenLocation } from './placeActions'
 import { bringHere } from '../play/bringHere'
+import { closePlay, showPlay } from '../play/playStore'
+import { openMenu, type MenuEvent, type MenuItem } from '../ui'
+import { syncTokenLocation } from './placeActions'
+import { SpawnTokenModal, type SpawnTab } from './SpawnTokenModal'
 import type { MapToken, TokenHandlers } from './TokenLayer'
 
 interface Options {
@@ -27,7 +26,7 @@ interface Options {
   onApproach?: (target: Point, onReach: () => void) => void
 }
 
-const NONE: Standing = { at: { x: 0, y: 0 }, actions: '', decisions: '' }
+const NONE: Standing = { at: { x: 0, y: 0 } }
 
 export function useMapTokens({ world, use, places, player, editing, save, onSelect, onWalk, onApproach }: Options) {
   const ids = Object.keys(use.stand)
@@ -40,16 +39,6 @@ export function useMapTokens({ world, use, places, player, editing, save, onSele
   const settle = (sheet: string, at: Point) => {
     void syncTokenLocation(sheet, world, use, at).catch(failed('Could not update character location'))
   }
-  const holder = (v: PlaceVisitor): PlayHolder => {
-    const standing = use.stand[v.sheet] ?? NONE
-    return {
-      texts: { action: standing.actions, decision: standing.decisions },
-      save: async (kind, text) => setStanding(v.sheet, { ...standing, ...(kind === 'action' ? { actions: text } : { decisions: text }) }),
-      keepLabel: `Keep on ${showName(v.name)}`,
-      character: player,
-      where: worldWhere(`@sheet:${v.sheet}`, v.agent ? [v.agent] : [], world, player)
-    }
-  }
   const context = (t: MapToken): TokenContext => ({
     token: t,
     tokens,
@@ -59,7 +48,6 @@ export function useMapTokens({ world, use, places, player, editing, save, onSele
     player,
     editing,
     standing: use.stand[t.visitor.token] ?? NONE,
-    holder: holder(t.visitor),
     setStanding,
     approach: (cb) => (onApproach ? onApproach(t.at, cb) : cb()),
     openMenu: (e) => open(t, e),
@@ -80,7 +68,7 @@ export function useMapTokens({ world, use, places, player, editing, save, onSele
     },
     onMenu: open,
     onMove: (token, at) => {
-      setStanding(token, { ...(use.stand[token] ?? NONE), at })
+      setStanding(token, { at })
       const t = tokens.find((x) => x.visitor.token === token)
       if (t) {
         tokenSourceUi(t.visitor.source)?.moved?.(context(t), at)
@@ -95,7 +83,7 @@ export function useMapTokens({ world, use, places, player, editing, save, onSele
   const placeSheet = (sheet: string, at: Point) => {
     closePlay()
     const place = () => {
-      setStanding(sheet, { ...(use.stand[sheet] ?? NONE), at })
+      setStanding(sheet, { at })
       settle(sheet, at)
     }
     if (editing) return place()
@@ -106,5 +94,5 @@ export function useMapTokens({ world, use, places, player, editing, save, onSele
   const spawner = (at: Point, start: SpawnTab, title: string) => () => showPlay(title, <SpawnTokenModal world={world} map={use.map} at={at} start={start} onPickSheet={(sheet) => placeSheet(sheet, at)} onClose={closePlay} />)
   const putHere = (at: Point): MenuItem => ({ label: 'Place character…', icon: <UserPlus />, onSelect: spawner(at, 'cast', 'Place character') })
   const spawnCreatureHere = (at: Point): MenuItem => ({ label: 'Spawn creature…', icon: <Skull className="h-4 w-4 text-alert" />, onSelect: spawner(at, 'bestiary', 'Spawn creature') })
-  return { tokens, handlers, putHere, spawnCreatureHere, holder, items }
+  return { tokens, handlers, putHere, spawnCreatureHere, items }
 }

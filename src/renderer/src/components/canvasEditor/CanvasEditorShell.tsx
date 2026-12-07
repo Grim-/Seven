@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { isEditableKeyboardTarget } from '../../lib/commandHistory'
 import { useViewPlace } from '../../lib/viewPlace'
 import {
   CanvasStoreContext,
@@ -11,14 +12,7 @@ import {
 import type { CanvasCommandDef, CanvasHistory, CanvasToolDef } from './types'
 
 function isEditableTarget(el: EventTarget | null): boolean {
-  const node = el as HTMLElement | null
-  if (!node) return false
-  return (
-    node.tagName === 'INPUT' ||
-    node.tagName === 'TEXTAREA' ||
-    node.tagName === 'SELECT' ||
-    node.isContentEditable
-  )
+  return isEditableKeyboardTarget(el)
 }
 
 export type CanvasEditorShellProps = {

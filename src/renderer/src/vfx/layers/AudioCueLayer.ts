@@ -1,0 +1,45 @@
+import type { VfxLayerDef } from '@shared/vfx'
+import { playSfx } from '../../store/audio'
+import {
+  registerLayerFactory,
+  type LayerFactory,
+  type LayerRuntime,
+  type LayerUpdateContext
+} from './registry'
+
+class AudioCueRuntime implements LayerRuntime {
+  private fired = false
+  private cancelSfx: (() => void) | null = null
+
+  constructor(private readonly def: VfxLayerDef) {}
+
+  update(u: LayerUpdateContext): void {
+    if (this.fired || !this.def.sfx?.trackId) return
+    const startDelay = this.def.startDelayMs ?? 0
+    if (u.elapsedMs >= startDelay) {
+      this.fired = true
+      this.cancelSfx = playSfx(this.def.sfx.trackId, {
+        volume: (this.def.sfx.volume ?? 1) * Math.min(1, u.intensity),
+        delayMs: this.def.sfx.delayMs
+      })
+    }
+  }
+
+  hasAliveWork(): boolean {
+    return false
+  }
+
+  dispose(): void {
+    this.cancelSfx?.()
+    this.cancelSfx = null
+  }
+}
+
+export class AudioCueLayerFactory implements LayerFactory {
+  readonly kind = 'audio_cue'
+  create(def: VfxLayerDef): LayerRuntime {
+    return new AudioCueRuntime(def)
+  }
+}
+
+registerLayerFactory(new AudioCueLayerFactory())

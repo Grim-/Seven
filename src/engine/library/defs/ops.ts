@@ -4,6 +4,7 @@ import { referencePattern, splitLink, withoutTitle } from '@shared/text'
 import { pageKindOf, type EntryPreview, type EntryViewData, type KindInfo, type KindLinkActionInfo, type LibrarySection, type ViewRef } from '@shared/types'
 import { agentAccess } from '../../agents/access'
 import '../../avatars/kind'
+import '../../vfx/kind'
 import { data } from '../../data/hub'
 import { setWidgetKinds } from '../../data/widgetSources'
 import { timeline } from '../../timeline/store'
@@ -196,6 +197,7 @@ export function setTags(entry: string, add: string[], remove: string[], ctx: Kin
 export function overview(query: string, perKind: number, ctx: KindContext = USER, only: string[] | null = null, skip: string[] = []): LibrarySection[] {
   const out: LibrarySection[] = []
   for (const k of kinds(ctx)) {
+    if (!only && k.inKindList === false) continue
     if ((only && !only.includes(k.kind)) || skip.includes(k.kind)) continue
     let all: KindHit[]
     try {

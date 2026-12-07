@@ -35,6 +35,8 @@ export interface StageImpactCue {
   amount?: number
   crit?: boolean
   label?: string
+  /** Optional explicit VFX Prefab ID (replaces legacy ability-name keyword sniffing). */
+  vfxPrefabId?: string
 }
 
 export type BattleDayPhase = 'dawn' | 'day' | 'dusk' | 'night'

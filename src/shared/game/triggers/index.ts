@@ -1,11 +1,2 @@
-import './note'
-import './play'
-import './giveItem'
-import './changeMap'
-import './changeWorld'
-import './check'
-import './rolled'
-import './shop'
-import './effects'
-
 export * from './trigger'
+export * from './starters'

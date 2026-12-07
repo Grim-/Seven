@@ -42,7 +42,6 @@ import { openBringFromWorld } from './CopyToWorldModal'
 import { useWorlds } from './useWorlds'
 export { useWorlds }
 import { WorldFlags } from './WorldFlags'
-import { WorldActions } from './WorldActions'
 import { WorldTriggers } from './WorldTriggers'
 import { WorldRecords } from './Records'
 import { WorldKnowledgeList } from './WorldKnowledgeList'
@@ -65,7 +64,7 @@ import { entryMenuAt } from '../../views/data/entryMenu'
 type WorldMode = 'player' | 'editor'
 type PlayerTabId = 'atlas' | 'party' | 'cast' | 'events' | 'almanac' | 'factions' | 'board' | 'lore'
 type EditorTabId = 'atlas' | 'opening' | 'storyboards' | 'cast' | 'events' | 'factions' | 'lore' | 'board' | 'rules' | 'schema'
-type RulesSubTabId = 'flags' | 'actions' | 'triggers'
+type RulesSubTabId = 'flags' | 'triggers'
 type SchemaSubTabId = 'schema' | 'records'
 
 const PLAYER_ROUTES: { owns: string; tab: PlayerTabId }[] = [
@@ -402,15 +401,6 @@ function WorldWorkspace({
       render: () => (
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
           <WorldFlags key={world.id} world={world} />
-        </div>
-      )
-    },
-    {
-      value: 'actions',
-      label: 'Trigger Actions',
-      render: () => (
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-5">
-          <WorldActions key={world.id} world={world} />
         </div>
       )
     },
@@ -794,6 +784,9 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
     checkConversions('factions')
     checkConversions('world-npcs')
     checkConversions('decisions-storyboards')
+    checkConversions('trigger-actions-storyboards')
+    checkConversions('map-triggers-storyboards')
+    checkConversions('inline-play-storyboards')
   }, [])
   const [first, firstType, firstKey] = (initial ?? '').split('/')
   const [selected, setSelected] = useState<string | null>(first || null)

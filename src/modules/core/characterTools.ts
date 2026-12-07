@@ -16,7 +16,7 @@ import {
   type StoryThreadKind,
   type StoryThreadStatus
 } from '@shared/story'
-import { findSheet, getSheet, setDnd, setStory } from '../../engine/library/sheets'
+import { findSheet, getSheet, saveSheet, setDnd, setSheetImage, setStory } from '../../engine/library/sheets'
 import { campaignOf, editHold, holdIn, holdsOf, saveHold, sheetIn } from '../../engine/library/holds'
 import { grantKnowledge, knowledge, knownBy, worldsOfSheet } from '../../engine/worlds/knowledge'
 import { bindingOrNull } from '../../engine/worlds/ops'
@@ -959,6 +959,101 @@ const updateDnd: ToolDef = {
   }
 }
 
+const characterSetExpression: ToolDef = {
+  name: 'character_set_expression',
+  group: 'core',
+  category: 'Characters & D&D',
+  needsWorkspace: false,
+  intent: 'Assign or clear an image, animated GIF, SVG, or video asset for a character expression/mood state (or base portrait) and optionally flip it.',
+  params: {
+    type: 'object',
+    properties: {
+      sheet: { type: 'string', description: 'Character sheet name, id, or @world:<world>/npc/<id> link' },
+      state: {
+        type: 'string',
+        description: 'Expression/mood state key (e.g. happy, angry, sad, surprised, smirk, hooded, battle) or "base" for the default portrait.'
+      },
+      asset_id: {
+        type: ['string', 'null'],
+        description: 'Vault asset ID (e.g. returned by generate_image or an existing asset) to attach, or null to clear the state override.'
+      },
+      flip_x: { type: ['boolean', 'null'], description: 'Mirror horizontally; null keeps current.' },
+      flip_y: { type: ['boolean', 'null'], description: 'Flip vertically; null keeps current.' }
+    },
+    required: ['sheet', 'state']
+  },
+  async execute(params, ctx) {
+    const s = sheetOf(str(params, 'sheet'), ctx)
+    const rawState = str(params, 'state')
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_-]+/g, '_')
+      .replace(/^_+|_+$/g, '')
+    if (!rawState) {
+      throw toolFail({
+        error: 'Provide a non-empty state name.',
+        fix: 'Pass state as a mood/expression key like "happy", "angry", "smirk", or "base".'
+      })
+    }
+    const assetId = optStr(params, 'asset_id')
+    const flipX = optBool(params, 'flip_x')
+    const flipY = optBool(params, 'flip_y')
+
+    if (rawState === 'base' || rawState === 'default') {
+      if (params.asset_id !== undefined) {
+        setSheetImage(s.id, assetId || null)
+      }
+      if (flipX !== null || flipY !== null) {
+        saveSheet({
+          id: s.id,
+          title: s.title,
+          fields: s.fields,
+          values: s.values,
+          portraitFlipX: flipX ?? Boolean(s.portraitFlipX),
+          portraitFlipY: flipY ?? Boolean(s.portraitFlipY)
+        })
+      }
+      return toolOk({
+        ok: `Updated base portrait settings for ${s.title} (${linkFor('sheet', s.id)}).`
+      })
+    }
+
+    const nextExpressions = { ...(s.expressions ?? {}) }
+    if (params.asset_id === null || assetId === '') {
+      delete nextExpressions[rawState]
+    } else {
+      const prev = nextExpressions[rawState]
+      const finalAsset = assetId || prev?.assetId || s.image || ''
+      if (!finalAsset) {
+        throw toolFail({
+          error: `No asset_id provided for state "${rawState}" and ${s.title} has no base portrait yet.`,
+          fix: 'Generate an image first with generate_image and pass its returned asset_id.'
+        })
+      }
+      nextExpressions[rawState] = {
+        assetId: finalAsset,
+        ...((flipX ?? prev?.flipX) ? { flipX: true } : {}),
+        ...((flipY ?? prev?.flipY) ? { flipY: true } : {})
+      }
+    }
+
+    saveSheet({
+      id: s.id,
+      title: s.title,
+      fields: s.fields,
+      values: s.values,
+      expressions: nextExpressions
+    })
+
+    return toolOk({
+      ok:
+        params.asset_id === null
+          ? `Cleared "${rawState}" expression state on ${s.title} (${linkFor('sheet', s.id)}).`
+          : `Set "${rawState}" expression state on ${s.title} (${linkFor('sheet', s.id)}) to ${nextExpressions[rawState]?.assetId}.`
+    })
+  }
+}
+
 export const CHARACTER_TOOLS: ToolDef[] = [
   updateStats,
   updateProficiencies,
@@ -970,5 +1065,6 @@ export const CHARACTER_TOOLS: ToolDef[] = [
   characterLearnBackstory,
   characterLearnWorldKnowledge,
   characterSetState,
+  characterSetExpression,
   characterSetRelation
 ].map((tool) => ({ ...tool, needsCharacter: true }))

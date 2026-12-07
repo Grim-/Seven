@@ -13,6 +13,7 @@ export interface PresentationSpec {
   type: string
   group: string
   description: string
+  terminal? : boolean
   fields: Record<string, JsonSchema>
   liveFields?: () => Record<string, JsonSchema>
   check?: (fields: Record<string, unknown>) => void

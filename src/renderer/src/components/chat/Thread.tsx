@@ -68,7 +68,7 @@ import { THREAD_LOOKS, ThreadLookContext, useThreadLook, type ThreadLookId } fro
 import { Trace } from './Trace'
 import { LinkFaces } from '../entries/LinkFaces'
 import { DrawPanel } from '../draw/DrawPanel'
-import { PlayPanel } from '../play/PlayPanel'
+import { StoryboardComposerPopover } from '../../views/chat/StoryboardChatLauncher'
 import { usePlayRequests } from '../../lib/playRequests'
 import { UiRequestCard } from '../../registries/ui-requests'
 import { useWorldPlayer } from '../play/useWorldPlayer'
@@ -663,9 +663,6 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  }, [activeCmdName])
  const showInlineCmd = Boolean(activeCmd && activeCmd.vars.length > 0 && !rawCmdMode)
  const agent = useContext(AgentRef)
- const sessionWorldId = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene?.worldId ?? null) : null))
- const worldPlayer = useWorldPlayer(sessionWorldId)
- const player = worldPlayer || agent?.player || null
  const append = (text: string) => aui.composer.setText(current.trim() ? `${current.trimEnd()} ${text}` : text)
  const request = usePlayRequests((s) => s.byChat[conv.key])
  useEffect(() => {
@@ -699,8 +696,8 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  <UiRequestCard ui={request} place="panel" />
  </div>
  ) : tool === 'play' && (
- <div {...skinSurface('chat-popover')} className="absolute inset-x-2 bottom-full z-30 mb-2 h-[min(760px,75vh)]">
- <PlayPanel character={player} where={{ link: null, agents: [], onText: append }} onClose={() => setTool(null)} />
+ <div {...skinSurface('chat-popover')} className="absolute inset-x-2 bottom-full z-30 mb-2">
+ <StoryboardComposerPopover hasActiveSession={Boolean(conv.sessionId)} onClose={() => setTool(null)} />
  </div>
  )}
  {look.avatar > 0 && (
@@ -716,7 +713,7 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  <Shuffle />
  </ComposerTool>
  <ChatComposer conv={conv} running={running} />
- <ComposerTool title="Storyboards, quick decisions & checks" active={tool === 'play'} onClick={() => setTool(tool === 'play' ? null : 'play')}>
+ <ComposerTool title="Run a Storyboard" active={tool === 'play'} onClick={() => setTool(tool === 'play' ? null : 'play')}>
  <Dices />
  </ComposerTool>
  <div className="relative flex min-w-0 flex-1">

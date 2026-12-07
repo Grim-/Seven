@@ -195,28 +195,9 @@ class WorldStore extends EventEmitter {
   schema(id: string): WorldSchema {
     if (!this.exists(id)) throw notFound(new WorldError(`There is no world "${id}"`))
     const raw = readJson<WorldSchema>(path.join(this.dir(id), 'schema.json'), STARTER_SCHEMA)
-    const place = raw.types?.[PLACE_TYPE_KEY]
-    const migrated = place && !('Actions' in place.fields) ? this.splitPlaceActions(id, raw, place) : raw
-    if (!(PLACE_TYPE_KEY in (migrated.types ?? {}))) return migrated
-    const { [PLACE_TYPE_KEY]: _builtIn, ...customTypes } = migrated.types
-    return { ...migrated, types: customTypes }
-  }
-
-  private splitPlaceActions(id: string, schema: WorldSchema, place: WorldType): WorldSchema {
-    const places = this.templateType(id, PLACE_TYPE_KEY)
-    let moved = false
-    for (const v of Object.values(places)) {
-      const p = v as Record<string, unknown>
-      if (typeof p.Decisions !== 'string' || !p.Decisions.trim() || p.Actions) continue
-      p.Actions = p.Decisions
-      p.Decisions = ''
-      moved = true
-    }
-    if (moved) writeJson(this.typeFile(id, PLACE_TYPE_KEY), places)
-    const { Decisions: _old, ...fields } = place.fields
-    const next = { ...schema, types: { ...schema.types, [PLACE_TYPE_KEY]: { ...place, fields: { ...fields, Actions: PLACE_TYPE.fields.Actions, Decisions: PLACE_TYPE.fields.Decisions } } } }
-    writeJson(path.join(this.dir(id), 'schema.json'), next)
-    return next
+    if (!(PLACE_TYPE_KEY in (raw.types ?? {}))) return raw
+    const { [PLACE_TYPE_KEY]: _builtIn, ...customTypes } = raw.types
+    return { ...raw, types: customTypes }
   }
 
   saveSchema(id: string, schema: WorldSchema): WorldMeta {

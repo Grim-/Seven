@@ -76,22 +76,52 @@ export function useAutosavedState<T>(initial: T | (() => T), save: (value: T) =>
 }
 
 export function useDraft<T>(source: T, save: (value: T) => Promise<unknown>, options: { delay?: number; valid?: (value: T) => boolean } = {}): { draft: T; change: (next: T | ((current: T) => T)) => void; status: SaveStatus; error: string | null; flush: () => Promise<void>; reset: (value: T) => void } {
-  const state = useAutosavedState<T>(source, save, { when: options.valid, delay: options.delay })
+  const dirtyUntil = useRef<number>(0)
+  const inFlight = useRef<number>(0)
   const touched = useRef(false)
   const key = JSON.stringify(source)
+  const lastAppliedSourceKey = useRef(key)
+
+  const wrappedSave = async (v: T) => {
+    inFlight.current += 1
+    dirtyUntil.current = Date.now() + 1500
+    try {
+      const res = await save(v)
+      lastAppliedSourceKey.current = JSON.stringify(v)
+      return res
+    } finally {
+      inFlight.current = Math.max(0, inFlight.current - 1)
+      dirtyUntil.current = Date.now() + 450
+    }
+  }
+  const state = useAutosavedState<T>(source, wrappedSave, { when: options.valid, delay: options.delay })
+  const statusRef = useRef(state.status)
+  statusRef.current = state.status
+  const latestValueRef = useRef(state.value)
+  latestValueRef.current = state.value
 
   useEffect(() => {
-    if (!touched.current) state.reset(source)
+    if (key === lastAppliedSourceKey.current) return
+    if (key === JSON.stringify(latestValueRef.current)) {
+      lastAppliedSourceKey.current = key
+      return
+    }
+    if (touched.current || inFlight.current > 0 || statusRef.current === 'saving' || Date.now() < dirtyUntil.current) return
+    lastAppliedSourceKey.current = key
+    state.reset(source)
   }, [key])
   useEffect(() => {
-    if (state.status !== 'saving') touched.current = false
+    if (state.status !== 'saving' && inFlight.current === 0) touched.current = false
   }, [state.status])
   const change = (next: T | ((current: T) => T)) => {
     touched.current = true
+    dirtyUntil.current = Date.now() + (options.delay ?? 500) + 800
     state.set(next)
   }
   const reset = (value: T) => {
     touched.current = false
+    dirtyUntil.current = 0
+    lastAppliedSourceKey.current = JSON.stringify(value)
     state.reset(value)
   }
   return { draft: state.value, change, status: state.status, error: state.error, flush: state.flush, reset }

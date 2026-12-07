@@ -35,6 +35,8 @@ import { sendParleyToChat } from '../parleyBridge'
 import { findGameplaySession } from '../gameplaySession'
 import { usePlayMode } from '../state/playModeStore'
 import { useCurrentSave } from '../useSaves'
+import type { VisualEffectInstance } from '@shared/visualEffects'
+import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { STAGE_DIRECTION_SPEAKER } from './AgentNarrationStream'
 import {
   CharacterStandee,
@@ -108,6 +110,12 @@ export interface PlayerChatOverlayProps {
   backdropImage?: string | null
   dayPhase?: StageDayPhase
   clockLabel?: string | null
+  atmosphere?: {
+    effects?: readonly VisualEffectInstance[]
+    weather?: string | null
+    moodPreset?: string | null
+    moodStrength?: number
+  } | null
   inline?: boolean
   hideLauncher?: boolean
   onInspect?: (sheet: string) => void
@@ -137,6 +145,7 @@ export function PlayerChatOverlay({
   backdropImage = null,
   dayPhase = 'day',
   clockLabel = null,
+  atmosphere = null,
   inline = false,
   hideLauncher = false,
   onInspect,
@@ -149,6 +158,7 @@ export function PlayerChatOverlay({
   const [plaqueExpanded, setPlaqueExpanded] = useState(false)
   const [pinnedBackdrop, setPinnedBackdrop] = useState<string | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
+  const stageRef = useRef<HTMLDivElement>(null)
 
   const agents = useAgents((s) => s.list)
   const sessions = useSessions((s) => s.list)
@@ -692,7 +702,7 @@ export function PlayerChatOverlay({
   const hasExplicitSceneArt = Boolean(pinnedBackdrop || latestSceneImage)
 
   return (
-    <div className={cn('pointer-events-auto absolute inset-0 z-40 overflow-hidden font-ui text-ink', className)}>
+    <div ref={stageRef} className={cn('pointer-events-auto absolute inset-0 z-40 overflow-hidden font-ui text-ink', className)}>
       {/* 1. LIVE WORLD BREATHES BEHIND (HADES STYLE!) OR FULL-BLEED PAINTED SCENE BACKDROP */}
       {hasExplicitSceneArt || effectiveBackdrop ? (
         <StageBackdrop
@@ -711,6 +721,19 @@ export function PlayerChatOverlay({
           }}
         />
       )}
+
+      {/* SPLIT-PASS MULTI-EFFECT VISUAL STACK: Lighting z-[1], Atmosphere/Lens z-[18] over standee z-15 & under plaque z-25, Impact z-[45] */}
+      <VisualEffectsLayer
+        effects={atmosphere?.effects}
+        weather={atmosphere?.weather}
+        moodPreset={atmosphere?.moodPreset}
+        moodStrength={atmosphere?.moodStrength}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[18]"
+        impactZ="z-[45]"
+        targetRef={stageRef}
+        busScope="play"
+      />
 
       {/* 2. FLOATING TOP STAGE STRIP: PERMANENT STAGE DIRECTION + PORTRAIT MEDALLIONS + SCENE CONTROLS */}
       <header className="relative z-30 flex items-center justify-between gap-4 px-5 pt-3.5 select-none">

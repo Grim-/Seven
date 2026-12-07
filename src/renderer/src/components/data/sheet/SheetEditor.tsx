@@ -1,5 +1,5 @@
 import { useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Activity, Aperture, Eye, ImagePlus, Plus, UserRound } from 'lucide-react'
+import { Activity, Aperture, Eye, ImagePlus, Plus, Smile, UserRound } from 'lucide-react'
 import type { CharacterSheet } from '@shared/types'
 import { showName } from '@shared/ids'
 import { actorEntry, splitNpcRef } from '@shared/worldNpcs'
@@ -15,6 +15,7 @@ import { pickPicture } from '../PicturePicker'
 import { rollAll } from '../useRolls'
 import { AddFieldBar } from './AddFieldBar'
 import { FieldCard } from './FieldCard'
+import { SheetExpressionsModal } from './SheetExpressionsModal'
 import { SheetHeader } from './SheetHeader'
 import { failed } from '../../../lib/notify'
 import { cn } from '../../../lib/cn'
@@ -39,7 +40,10 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
       dnd: start.dnd,
       story: start.story,
       mind: start.mind ?? null,
-      relationships: start.relationships ?? []
+      relationships: start.relationships ?? [],
+      portraitFlipX: start.portraitFlipX,
+      portraitFlipY: start.portraitFlipY,
+      expressions: start.expressions ?? {}
     },
     (d) =>
       engine('sheets.save', {
@@ -50,7 +54,10 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
         dnd: d.dnd,
         story: d.story,
         mind: d.mind ?? null,
-        relationships: d.relationships ?? []
+        relationships: d.relationships ?? [],
+        portraitFlipX: Boolean(d.portraitFlipX),
+        portraitFlipY: Boolean(d.portraitFlipY),
+        expressions: d.expressions ?? {}
       })
   )
   const sheet = saver.value
@@ -67,6 +74,7 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
   const [opened, setOpened] = useState<string[]>([])
   const [image, setImage] = useState(start.image)
   const [adding, setAdding] = useState(false)
+  const [expressionsOpen, setExpressionsOpen] = useState(false)
   const [preview, setPreview] = useState<string | null>(null)
   const [changedFields, setChangedFields] = useState<string[]>([])
   const [changedTabs, setChangedTabs] = useState<string[]>([])
@@ -106,7 +114,11 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
           if (JSON.stringify(prevLive.game ?? null) !== JSON.stringify(fresh.game ?? null)) diffTabs.push('game')
           if (JSON.stringify(prev.mind ?? null) !== JSON.stringify(fresh.mind ?? null)) diffTabs.push('mind')
           if (JSON.stringify(prev.relationships ?? []) !== JSON.stringify(fresh.relationships ?? [])) diffTabs.push('relations')
-          const imageChanged = prevLive.image !== fresh.image
+          const imageChanged =
+            prevLive.image !== fresh.image ||
+            Boolean(prev.portraitFlipX) !== Boolean(fresh.portraitFlipX) ||
+            Boolean(prev.portraitFlipY) !== Boolean(fresh.portraitFlipY) ||
+            JSON.stringify(prev.expressions ?? {}) !== JSON.stringify(fresh.expressions ?? {})
 
           if (diffTabs.length === 0 && !imageChanged) return
 
@@ -119,7 +131,10 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
             dnd: fresh.dnd,
             story: fresh.story,
             mind: fresh.mind ?? null,
-            relationships: fresh.relationships ?? []
+            relationships: fresh.relationships ?? [],
+            portraitFlipX: fresh.portraitFlipX,
+            portraitFlipY: fresh.portraitFlipY,
+            expressions: fresh.expressions ?? {}
           })
 
           if (diffFields.length > 0 || diffTabs.length > 0) {
@@ -310,7 +325,15 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
             className="group/portrait relative h-16 w-16 shrink-0 overflow-hidden border border-line-strong tone-well-60 cursor-pointer"
           >
             {image ? (
-              <AssetMedia id={image} className="h-full w-full object-cover" />
+              <AssetMedia
+                id={image}
+                autoPlay
+                className={cn(
+                  'h-full w-full object-cover',
+                  sheet.portraitFlipX && '-scale-x-100',
+                  sheet.portraitFlipY && '-scale-y-100'
+                )}
+              />
             ) : (
               <span className="flex h-full w-full flex-col items-center justify-center gap-1 text-faint group-hover/portrait:text-accent">
                 <UserRound className="h-6 w-6" />
@@ -361,6 +384,15 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
             <Button
               size="sm"
               variant="ghost"
+              icon={<Smile />}
+              onClick={() => setExpressionsOpen(true)}
+              title="Configure mood & expression media overrides (image, GIF, SVG, video) and flip"
+            >
+              Moods{Object.keys(sheet.expressions ?? {}).length ? ` (${Object.keys(sheet.expressions ?? {}).length})` : ''}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
               icon={<Plus />}
               onClick={() => {
                 setTab('sheet')
@@ -379,13 +411,16 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
           id={start.id}
           title={showName(sheet.title)}
           image={image}
+          portraitFlipX={sheet.portraitFlipX}
+          portraitFlipY={sheet.portraitFlipY}
+          expressionCount={Object.keys(sheet.expressions ?? {}).length}
           fields={sheet.fields.length}
           wornBy={wornBy}
           status={saver.status}
           error={saver.error}
           previewing={preview !== null}
           onRename={(title) => change({ ...sheet, title })}
-          onPortrait={() => void pickPicture(image, { what: 'a character portrait', context: sheetContext }).then((r) => r && setPicture(r.id))}
+          onPortrait={() => void pickPicture(image, { kinds: ['image', 'video'], what: 'a character portrait', context: sheetContext }).then((r) => r && setPicture(r.id))}
           onClearPortrait={() => setPicture(null)}
           onGeneratePortrait={() =>
             void generateImage({
@@ -394,6 +429,9 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
               context: sheetContext
             }).then((r) => r && setPicture(r.id))
           }
+          onToggleFlipX={() => change({ ...sheet, portraitFlipX: !sheet.portraitFlipX })}
+          onToggleFlipY={() => change({ ...sheet, portraitFlipY: !sheet.portraitFlipY })}
+          onOpenExpressions={() => setExpressionsOpen(true)}
           onAddField={() => {
             setTab('sheet')
             setAdding(true)
@@ -437,6 +475,22 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
       ) : (
         tabs.find((t) => t.value === tab)?.body
       )}
+      <SheetExpressionsModal
+        open={expressionsOpen}
+        sheetId={start.id}
+        sheet={liveSheet}
+        title={showName(sheet.title)}
+        baseImage={image}
+        portraitFlipX={sheet.portraitFlipX}
+        portraitFlipY={sheet.portraitFlipY}
+        expressions={sheet.expressions ?? {}}
+        context={sheetContext}
+        onToggleBaseFlipX={() => change({ ...sheet, portraitFlipX: !sheet.portraitFlipX })}
+        onToggleBaseFlipY={() => change({ ...sheet, portraitFlipY: !sheet.portraitFlipY })}
+        onChangeExpressions={(expressions) => change({ ...sheet, expressions })}
+        renderSheetPanel={(s) => <SheetEditor key={s.id} start={s} compact />}
+        onClose={() => setExpressionsOpen(false)}
+      />
     </div>
   )
 }

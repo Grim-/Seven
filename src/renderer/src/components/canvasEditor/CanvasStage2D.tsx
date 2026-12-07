@@ -50,6 +50,8 @@ export type CanvasStage2DProps = {
   draggableIds?: ReadonlySet<string>
   /** Registered tool definitions (used for cursor & right-click policy). */
   tools?: readonly CanvasToolDef[]
+  /** Called when the user double-clicks a picked entity on the stage. */
+  onDoubleClickHit?: (hit: CanvasHit) => void
   /** Called when the FSM opens a context menu in `idle` state. */
   onOpenContextMenu?: (args: {
     menuId: string
@@ -87,6 +89,7 @@ export function CanvasStage2D({
   picker,
   draggableIds,
   tools,
+  onDoubleClickHit,
   onOpenContextMenu,
   onDragPreview,
   onCommitDrag,
@@ -219,7 +222,11 @@ export function CanvasStage2D({
   }
 
   const isOverlayUiTarget = (target: EventTarget | null): boolean => {
-    return Boolean((target as HTMLElement | null)?.closest('[data-canvas-ui]'))
+    const el = target as HTMLElement | null
+    if (!el || typeof el.closest !== 'function') return false
+    return Boolean(
+      el.closest('[data-canvas-ui], [data-layer], [data-seven-menu], [role="dialog"], [role="menu"], [role="listbox"]')
+    )
   }
 
   const getActiveToolDef = (): CanvasToolDef | undefined => {
@@ -299,6 +306,7 @@ export function CanvasStage2D({
 
   const handlePointerUp = (e: React.PointerEvent<HTMLDivElement>) => {
     const st = store.getState()
+    if (st.fsm.kind === 'idle' && isOverlayUiTarget(e.target)) return
     const { screenPt, worldPt } = toStageCoords(e.clientX, e.clientY)
     let marqueePickedIds: string[] | undefined
     if (st.fsm.kind === 'marquee' && st.fsm.pointerId === e.pointerId) {
@@ -335,6 +343,21 @@ export function CanvasStage2D({
     store.getState().dispatch({ type: 'pointer_cancel', pointerId: e.pointerId })
     if (e.currentTarget.hasPointerCapture(e.pointerId)) {
       e.currentTarget.releasePointerCapture(e.pointerId)
+    }
+  }
+
+  const handleDoubleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onDoubleClickHit || isOverlayUiTarget(e.target)) return
+    const { screenPt, worldPt } = toStageCoords(e.clientX, e.clientY)
+    const st = store.getState()
+    const hits = picker.pickAt(screenPt, worldPt, {
+      layers: st.layers,
+      selectedIds: st.selection,
+      zoom: st.camera.zoom
+    })
+    if (hits.length > 0) {
+      e.stopPropagation()
+      onDoubleClickHit(hits[0])
     }
   }
 
@@ -397,6 +420,7 @@ export function CanvasStage2D({
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerCancel}
+      onDoubleClick={handleDoubleClick}
       onContextMenuCapture={handleContextMenuCapture}
       style={activeStageCursor ? { cursor: activeStageCursor } : undefined}
       className={cn(

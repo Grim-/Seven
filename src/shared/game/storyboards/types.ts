@@ -2,6 +2,10 @@ import type { ConditionDef } from '../core/conditions'
 import type { ConditionLeafKind } from '../rules/conditions'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import type { WorldMutation } from '../mutations'
+import type { SfxCue, StageAudioPatch } from '../../audio'
+import type { StageCamera } from '../../stageCamera'
+import type { VisualEffectInstance } from '../../visualEffects/types'
+import type { StageProp, StageTextLayout } from './stageElements'
 
 export type StoryboardTriggerMode = 'manual' | 'new_save' | 'enter_place' | 'enter_region' | 'on_flag'
 
@@ -13,20 +17,79 @@ export interface StoryboardTrigger {
 
 export type StoryNodeCategory = 'composite' | 'decorator' | 'condition' | 'leaf'
 export type StoryNodeContext = 'chat' | 'world' | 'meta_event' | 'trigger'
-export type StoryboardPresentation = 'stage' | 'inline'
-export type StoryboardStarterKind = 'prelude' | 'decision' | 'action' | 'blank'
+export type StoryboardPresentation = 'stage' | 'inline' | 'background'
+export type StoryboardKind = 'story' | 'world_reaction' | 'decision' | 'trigger_action'
+export type TargetWorldMode = 'running' | 'specific'
+export type StoryboardStarterKind =
+  | 'prelude'
+  | 'agent_char_forge'
+  | 'decision'
+  | 'action'
+  | 'portal'
+  | 'trap'
+  | 'shop'
+  | 'outcome'
+  | 'blank'
+
+export interface StoryboardViewport {
+  x: number
+  y: number
+  zoom: number
+  lastSelectedNodeId?: string
+}
+
+export type StoryNodeOverridePatch = Partial<StoryNodeData> & { title?: string }
 
 export interface StoryCardSwap {
   give?: string[]
   take?: string[]
 }
 
-export type StoryInputFieldKind = 'text' | 'number' | 'boolean' | 'art' | 'textarea' | 'sheet'
+export type StoryInputFieldKind =
+  | 'text'
+  | 'number'
+  | 'boolean'
+  | 'art'
+  | 'textarea'
+  | 'sheet'
+  | 'actor'
+  | 'actor_multi'
+  | 'flag'
+  | 'check'
+  | 'item'
+  | 'buff'
+  | 'damage_type'
+  | 'stat'
+  | 'component'
+  | 'place'
+  | 'region'
+  | 'map'
+  | 'world'
+  | 'faction'
+  | 'stance'
+  | 'event'
+  | 'loot_table'
+  | 'monster'
+  | 'repo_or_deck'
+  | 'audio'
+  | 'weather'
+  | 'agent'
+
+export type StoryboardInputParamKind =
+  | 'text'
+  | 'number'
+  | 'boolean'
+  | 'art'
+  | 'actor'
+  | 'item'
+  | 'place'
+  | 'region'
+  | 'faction'
 
 export interface StoryboardInputParam {
   key: string
   label: string
-  kind: 'text' | 'number' | 'boolean' | 'art'
+  kind: StoryboardInputParamKind
   defaultValue?: string
 }
 
@@ -60,14 +123,27 @@ export interface StoryboardRunResult {
   targetWorldId?: string
   /** Optional starting/destination Place key when handing off into Play View. */
   targetPlaceKey?: string
+  /** When handing off to Play View: open New Adventure setup pre-seeded, or enter an existing save. */
+  playHandoffMode?: 'enter_save' | 'new_adventure'
+  /** Optional Character Sheet ID to pre-select as protagonist / user character when handing off. */
+  playerSheetId?: string
+  /** Whether the handoff explicitly sets, unsets, or preserves the user's character for this chat session. */
+  userCharacterMode?: 'default' | 'set' | 'unset'
+  /** Whether the handoff explicitly sets, unsets, or preserves the agent's character for this chat session. */
+  agentCharacterMode?: 'default' | 'set' | 'unset'
+  /** Optional Character Sheet ID to bind as the agent's character for this chat session. */
+  agentSheetId?: string
+  /** Existing live chat session created/used by `agent_turn` nodes during this board run. */
+  sessionId?: string
   /** How the opening prompt/chronicle should be delivered upon entering Chat View. */
   handoffSendMode?: StoryboardHandoffSendMode
-  /** Latest atmosphere state shifted during this storyboard (weather, mood glow, ambient track). */
+  /** Latest atmosphere state shifted during this storyboard (weather, mood glow, visual effects, ambient track). */
   atmosphere?: {
     weather?: string | null
     moodPreset?: ZoneMoodPreset | null
     moodStrength?: number
     ambientTrack?: string | null
+    effects?: VisualEffectInstance[]
   }
   cancelled?: boolean
 }
@@ -93,24 +169,73 @@ export interface StoryConditionRule {
   expected: string
 }
 
-/** One page of a multi-beat narration node: prose with its own optional art. */
-export interface StoryBeat {
-  id: string
-  text: string
-  /** Art swapped in behind this beat; falls back to the node's own backdrop. */
-  image?: string
-}
-
 /** Slow film-style drift applied to a presentation node's backdrop while it holds the stage. */
-export type StageCameraMove = 'none' | 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right' | 'drift_up'
+export type StageCameraMove = 'none' | 'zoom_in' | 'zoom_out' | 'pan_left' | 'pan_right' | 'drift_up' | 'drift_down' | 'handheld'
+
+export type StageSlotSide = 'left' | 'center' | 'right' | 'back_left' | 'back_center' | 'back_right'
+
+export interface SceneCastMember {
+  id: string
+  /** Optional linked Character Sheet or World NPC id; omit for non-character speakers. */
+  sheetId?: string
+  /** Display name (overrides sheet title when set, or primary name for non-character speakers). */
+  name: string
+  /** Optional portrait override or standalone portrait for non-character speakers (omit for portraitless voice). */
+  portrait?: string
+  /** Default stage slot when this cast member speaks. */
+  defaultSide: StageSlotSide
+}
 
 export interface StoryDialogueLine {
   id: string
+  /** Optional reference to a `SceneCastMember.id` in `node.data.cast`. */
+  castId?: string
   speakerSheet?: string
   speakerName?: string
   speakerImage?: string
-  standeeSide?: 'left' | 'center' | 'right'
+  /** Optional expression / mood state key resolved against the speaker's Character Sheet `expressions` map (e.g. `happy`, `angry`, or custom). */
+  speakerExpression?: string
+  /** Mirror/flip this speaker's standee horizontally or vertically on this line. */
+  speakerFlipX?: boolean
+  speakerFlipY?: boolean
+  standeeSide?: StageSlotSide
+  /** Starts a new theatrical Beat section on this line (resets stage from prior Beat unless `beatKeepStage` is true). */
+  beatStart?: boolean
+  /** Optional display label for this Beat section (e.g. "Lyra Intro", "Alistair Intro"). */
+  beatTitle?: string
+  /** When true on a `beatStart`, preserves standing characters, camera, and continuous FX from the previous Beat. */
+  beatKeepStage?: boolean
+  /** Beat-scoped continuous visual effects (e.g. vignette, rain, noir) applied across the entire Beat. */
+  beatEffects?: VisualEffectInstance[]
+  /** Marks a pure Stage Cue beat (plays VFX/SFX/camera/backdrop cut without showing a dialogue box). */
+  cueOnly?: boolean
+  /** Hold timing for a `cueOnly` beat: `-1` = wait for click/Space (no timer), `0` = instant (apply & flow straight into next line), `> 0` = auto-advance after ms. */
+  cueHoldMs?: number
+  /** Optional stage slots cleared/dismissed on this line (character exits stage). */
+  exitSlots?: StageSlotSide[]
+  /** When true, dismisses all characters currently standing on stage before this line. */
+  clearStage?: boolean
   image?: string
+  /** Optional per-line camera framing/motion smoothly gliding from the prior line (persists across the Beat until changed/reset). */
+  camera?: StageCamera
+  /** Explicitly resets the stage camera back to Wide Shot / scene default on this line or cue. */
+  cameraReset?: boolean
+  /** Optional per-line visual effects: continuous effects (vignette, rain, lighting) persist for the rest of the Beat; one-shot impacts fire once on this line. */
+  effects?: VisualEffectInstance[]
+  /** Optional continuous effect IDs to turn off starting on this line/cue. */
+  removeEffects?: string[]
+  /** When true, clears all active continuous Beat/scene visual effects starting on this line/cue. */
+  clearEffects?: boolean
+  /** Optional one-shot sound effects triggered on this line. */
+  sfx?: SfxCue[]
+  /** Optional 3-channel audio patch triggered when reaching this line. */
+  audio?: StageAudioPatch
+  /** Optional per-line text box position/style override. */
+  textLayout?: StageTextLayout
+  /** Optional stage props added or cued on this line (persist across the Beat until removed). */
+  props?: StageProp[]
+  /** Optional prop IDs to dismiss starting on this line. */
+  removePropIds?: string[]
   text: string
 }
 
@@ -130,14 +255,35 @@ export interface StoryScrollChoice {
   /** Optional check ID rolled via `dndChecks` / catalog checks (creates separate `pass` and `fail` output ports!). */
   checkId?: string
   dc?: number
+  /** Optional flat percent chance (1–99) rolled instead of a skill check (also creates `pass` and `fail` ports). */
+  chancePercent?: number
   /** Optional story flag that must be truthy for this choice to appear. */
   requireFlag?: string
   /** Optional ECS component type the player (or a carried item) must possess to unlock this choice. */
   requireComponent?: string
   /** Optional atomic mutations fired immediately when picking this choice (or passing its check). */
   mutations?: WorldMutation[]
-  /** Optional text shown inline if this choice ends without a connected next node. */
+  /** Optional text shown inline and recorded for the agent on pick (or on passing its check/chance). */
   outcomeText?: string
+  /** Optional text shown inline and recorded for the agent when this choice's check/chance fails. */
+  failOutcomeText?: string
+}
+
+export type ComicLayoutKind = 'split_2' | 'strip_3' | 'manga_4' | 'splash_3' | 'tall_2'
+export type ComicBubbleStyle = 'speech' | 'shout' | 'thought' | 'narration' | 'none'
+export type CharacterSplashStyle = 'hades' | 'borderlands' | 'manga'
+export type LocationBannerStyle = 'souls' | 'persona' | 'storybook'
+
+export interface StoryComicPanel {
+  id: string
+  image?: string
+  speaker?: string
+  text?: string
+  bubbleStyle?: ComicBubbleStyle
+  /** Kinetic comic/manga sound-effect stamp (e.g. "SLASH!", "BOOM!", "GASP!"). */
+  sfxStamp?: string
+  /** Optional one-shot audio SFX triggered when this panel reveals. */
+  sfx?: SfxCue[]
 }
 
 /** One node per shared condition kind; `all` / `any` / `not` are the graph's own Sequence / Selector / Inverter. */
@@ -176,11 +322,15 @@ export type StoryNodeKind =
   // 4. LEAFS — Shared (Chat + World + Meta-Event)
   | 'curtain'
   | 'title_card'
-  | 'narration'
   | 'scene_line'
   | 'story_scroll'
+  | 'character_card'
+  | 'comic_panel'
+  | 'location_banner'
+  | 'item_spotlight'
   | 'player_input'
   | 'character_setup'
+  | 'character_creator'
   | 'card_draw'
   | 'card_swap'
   | 'set_var'
@@ -188,6 +338,8 @@ export type StoryNodeKind =
   | 'atmosphere'
   | 'chat_context'
   | 'chat_handoff'
+  | 'ensure_model'
+  | 'agent_turn'
   | 'chronicle_note'
   // 5. LEAFS — World, Meta-Event & Headless Trigger Effects
   | 'move_actor'
@@ -200,11 +352,31 @@ export type StoryNodeKind =
   | 'faction_shift'
   | 'unlock_knowledge'
   | 'spawn_entity'
+  | 'open_shop'
+  | 'open_stage'
   | 'trigger_damage'
   | 'trigger_heal'
   | 'trigger_buff'
   | 'trigger_loot'
   | 'trigger_combat'
+  // 6. LEAFS — Expanded World & Trigger Actions
+  | 'update_place'
+  | 'update_region'
+  | 'set_object_flag'
+  | 'toggle_map_layer'
+  | 'log_almanac'
+  | 'run_trigger_action'
+  | 'fire_event'
+  | 'emit_event'
+  | 'control_spawner'
+  | 'faction_authority'
+  // 7. LEAFS — Character Actions
+  | 'char_stat'
+  | 'char_inventory'
+  | 'char_xp'
+  | 'char_mortality'
+  | 'char_party'
+  | 'char_save_roll'
 
 export interface StoryNodeData {
   // Composite fields
@@ -214,8 +386,8 @@ export interface StoryNodeData {
   storyboardId?: string
   /** Per-call-site input variable values passed into a `sub_storyboard` (supports parent `{{var}}` interpolation). */
   subInputs?: Record<string, string>
-  /** Per-call-site field overrides applied to specific child nodes inside a `sub_storyboard` (`childNodeId -> { fieldKey: value }`). */
-  nodeOverrides?: Record<string, Record<string, string | number | boolean>>
+  /** Per-call-site field overrides applied to specific child nodes inside a `sub_storyboard` (`childNodeId -> Partial<StoryNodeData>`). */
+  nodeOverrides?: Record<string, StoryNodeOverridePatch>
   // Decorator fields
   onceKey?: string
   repeatCount?: number
@@ -234,6 +406,14 @@ export interface StoryNodeData {
   checkId?: string
   dc?: number
   critBranches?: boolean
+  /** Fixed DC vs opposed check against a creature template (`skill_check`). */
+  againstMode?: 'dc' | 'creature'
+  creatureId?: string
+  creatureCheckId?: string
+  hideDc?: boolean
+  /** Optional inline agent-facing outcome text recorded on pass / fail. */
+  passNote?: string
+  failNote?: string
   requireComponent?: string
   statKey?: string
   threshold?: number
@@ -247,10 +427,8 @@ export interface StoryNodeData {
   curtainMode?: 'fade_black' | 'fade_in' | 'hold'
   durationMs?: number
   caption?: string
-  // Narration, Story Scroll & Visual Novel Standee
+  // Story Scroll & Visual Novel Scene
   text?: string
-  /** Optional multi-beat pages for `narration` nodes over a shared backdrop/mood. */
-  beats?: StoryBeat[]
   image?: string
   /** Optional framing art drawn around a presentation node's own panel. */
   frameImage?: string
@@ -266,8 +444,16 @@ export interface StoryNodeData {
   exitMs?: number
   /** Cinematic bars across the top and bottom of the stage. */
   letterbox?: boolean
-  /** Slow backdrop drift while this node holds the stage. */
+  /** Slow backdrop drift while this node holds the stage (legacy shorthand for `camera.motion`). */
   cameraMove?: StageCameraMove
+  /** Full stage camera framing, focal point, zoom, tilt, motion, and ease timing. */
+  camera?: StageCamera
+  /** Stackable visual effects (atmosphere, lighting, lens, one-shot impacts) for this node. */
+  effects?: VisualEffectInstance[]
+  /** Optional text/dialogue box placement and presentation style on stage nodes. */
+  textLayout?: StageTextLayout
+  /** Optional free-placed stage props (images, text signs/callouts, animated gags, or clickable image-wrapped choices). */
+  props?: StageProp[]
   /** Continue on its own after this many ms; unset or 0 waits for the player. */
   autoAdvanceMs?: number
   /** Reveal prose a character at a time, Visual Novel style. */
@@ -283,7 +469,14 @@ export interface StoryNodeData {
   speakerSheet?: string
   speakerName?: string
   speakerImage?: string
-  standeeSide?: 'left' | 'center' | 'right'
+  /** Optional expression / mood state key resolved against the speaker's Character Sheet `expressions` map (e.g. `happy`, `angry`, or custom). */
+  speakerExpression?: string
+  /** Mirror/flip this speaker's standee horizontally or vertically on this line. */
+  speakerFlipX?: boolean
+  speakerFlipY?: boolean
+  standeeSide?: StageSlotSide
+  /** Scene cast roster for `scene_line` nodes (supports both Character Sheets and custom non-character speakers). */
+  cast?: SceneCastMember[]
   /** Optional multi-line Visual Novel script for `scene_line` nodes (plays line-by-line before exiting Next). */
   lines?: StoryDialogueLine[]
   // Player Input & Set Variable
@@ -306,12 +499,72 @@ export interface StoryNodeData {
   damageType?: string
   healAmount?: string
   lootTableId?: string
-  // Audio Cue
+  // Open Shop Leaf
+  shopStock?: string[]
+  shopTableId?: string
+  buyRate?: number
+  sellRate?: number
+  // Audio Cue & 3-Channel Stage Audio
   audioAction?: 'play' | 'stop'
-  // Character Setup
+  /** Unified 3-channel audio patch (music, ambience, and one-shot SFX). */
+  audio?: StageAudioPatch
+  // Character Setup & Character Sheet Creator Walkthrough
   allowPresets?: boolean
   allowAgentSynthesis?: boolean
+  allowSheetWalkthrough?: boolean
   promptPlaceholder?: string
+  /** Optional curated list of Character Sheet IDs offered on Character Picker (empty = all vault Character Sheets). */
+  presetSheets?: string[]
+  /** Optional tag filter: show only Character Sheets matching at least one of these tags (case-insensitive). */
+  includeTags?: string[]
+  /** Optional blacklist of Character Sheet IDs to exclude from the Character Picker. */
+  excludeSheets?: string[]
+  /** Optional pinned Character Sheet IDs always surfaced at the front of the Character Picker. */
+  pinnedSheets?: string[]
+  /** Target binding for Character Picker / Creator: assign as World Player, store into a variable, or recruit into Party. */
+  assignTarget?: 'player' | 'variable' | 'party_member'
+  targetVarName?: string
+  alsoAddToParty?: boolean
+  pickerHeading?: string
+  pickerActionLabel?: string
+  creatorSteps?: ('identity' | 'calling' | 'stats' | 'gear')[]
+  // World/Trigger & Character Action Extended Fields
+  buffAction?: 'apply' | 'remove' | 'remove_stacks' | 'extend'
+  buffStacks?: number
+  buffRounds?: number
+  statAction?: 'modify' | 'refill'
+  statDelta?: string
+  inventoryAction?: 'give' | 'take'
+  mortalityAction?: 'kill' | 'revive' | 'mark_dead' | 'mark_alive'
+  partyAction?: 'recruit' | 'dismiss'
+  triggerActionId?: string
+  spawnerId?: string
+  spawnerAction?: 'enable' | 'disable' | 'trigger' | 'reset'
+  objectId?: string
+  layerId?: string
+  layerVisible?: boolean
+  layerSolid?: boolean
+  authorityAction?: 'grant' | 'revoke'
+  authorityTitle?: string
+  authorityRank?: 'envoy' | 'officer' | 'steward' | 'leader'
+  placeNow?: string
+  placeLooks?: string
+  regionSummary?: string
+  emitEventName?: string
+  emitEventPayload?: string
+  // Character Splash Card
+  splashStyle?: CharacterSplashStyle
+  epithet?: string
+  traitChips?: string[]
+  // Comic / Manga Page
+  comicLayout?: ComicLayoutKind
+  comicPanels?: StoryComicPanel[]
+  revealMode?: 'sequential' | 'all'
+  // Location Banner
+  bannerStyle?: LocationBannerStyle
+  stampMeta?: string
+  // Item / Relic Spotlight
+  grantItemOnView?: boolean
   // Move Actor / Travel / Spawn
   actorRef?: string
   placeKey?: string
@@ -344,8 +597,17 @@ export interface StoryNodeData {
   powerDelta?: number
   boardMessage?: string
   knowledgeKey?: string
-  // Chat Context & Chat Handoff
+  // Chat Context, Agent Turns & Chat Handoff
   agentId?: string
+  modelId?: string
+  autoLoadModel?: boolean
+  skipIfReady?: boolean
+  autoContinue?: boolean
+  allowFollowUp?: boolean
+  prompt?: string
+  outputVar?: string
+  outputSheetVar?: string
+  recordToChronicle?: boolean
   style?: string
   attachRefs?: string[]
   directorNote?: string
@@ -354,6 +616,14 @@ export interface StoryNodeData {
   newSession?: boolean
   targetView?: StoryboardHandoffTarget
   targetWorldId?: string
+  playHandoffMode?: 'enter_save' | 'new_adventure'
+  playerSheetRef?: string
+  /** Whether `chat_handoff` keeps, explicitly sets, or explicitly unsets the user's character in the target session. */
+  userCharacterMode?: 'default' | 'set' | 'unset'
+  /** Whether `chat_handoff` keeps, explicitly sets, or explicitly unsets the agent's character in the target session. */
+  agentCharacterMode?: 'default' | 'set' | 'unset'
+  /** Character Sheet ID (or `{{var}}`) to bind as the agent's character in the target session. */
+  agentSheetRef?: string
   handoffSendMode?: StoryboardHandoffSendMode
 }
 
@@ -384,6 +654,14 @@ export interface Storyboard {
   tags?: string[]
   /** Preferred UI presentation when run interactively in Chat (`stage` = full comic stage, `inline` = compact in-thread card). */
   presentation?: StoryboardPresentation
+  /** Authoring archetype determining default node palette and execution intent. */
+  boardKind?: StoryboardKind
+  /** Whether World/Trigger actions target the currently running World or a specific World ID. */
+  targetWorldMode?: TargetWorldMode
+  /** Specific World ID bound when `targetWorldMode === 'specific'`. */
+  targetWorldId?: string
+  /** Saved graph canvas camera position & zoom persisted in the vault file. */
+  viewport?: StoryboardViewport
   /** Explicit typed input parameters exposed when this board is reused as a Sub-Graph or called by an agent. */
   inputs?: StoryboardInputParam[]
   trigger: StoryboardTrigger
@@ -402,6 +680,10 @@ export interface StoryPortSpec {
 export interface StoryNodeCatalogEntry {
   kind: StoryNodeKind
   category: StoryNodeCategory
+  /** Human-readable top-level category for the Add Node menu (e.g. "Story & Stage"). */
+  menuGroup: string
+  /** Human-readable subcategory inside `menuGroup` (e.g. "Scenes & Prose"). */
+  menuSubgroup: string
   contexts: readonly StoryNodeContext[]
   label: string
   badge: string

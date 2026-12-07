@@ -1,0 +1,76 @@
+import { registerVisualEffect } from '../registry'
+
+const LIGHTING_EFFECTS = [
+  {
+    id: 'mood_hearth',
+    label: 'Hearth',
+    description: 'Warm amber firelight glow from hearth and torchlight.',
+    defaultIntensity: 0.42,
+    moodPreset: 'hearth' as const,
+    swatchVar: '--color-tint-amber'
+  },
+  {
+    id: 'mood_sanctuary',
+    label: 'Sanctuary',
+    description: 'Calm sunlit emerald-gold light for safe havens.',
+    defaultIntensity: 0.36,
+    moodPreset: 'sanctuary' as const,
+    swatchVar: '--color-ok'
+  },
+  {
+    id: 'mood_blight',
+    label: 'Blight',
+    description: 'Sickly venomous miasma wash for cursed ground.',
+    defaultIntensity: 0.44,
+    moodPreset: 'blight' as const,
+    swatchVar: '--color-tint-green'
+  },
+  {
+    id: 'mood_frost',
+    label: 'Frostlight',
+    description: 'Pale winter moonlit wash of crisp ice and mist.',
+    defaultIntensity: 0.4,
+    moodPreset: 'frost' as const,
+    swatchVar: '--color-tint-cyan'
+  },
+  {
+    id: 'mood_crimson',
+    label: 'Crimson',
+    description: 'Ominous ember-red dread wash for danger or blood moons.',
+    defaultIntensity: 0.45,
+    moodPreset: 'crimson' as const,
+    swatchVar: '--color-alert'
+  },
+  {
+    id: 'mood_arcane',
+    label: 'Arcane',
+    description: 'Luminous astral wash of mana and ley-line light.',
+    defaultIntensity: 0.42,
+    moodPreset: 'arcane' as const,
+    swatchVar: '--color-tint-purple'
+  },
+  {
+    id: 'mood_dusk',
+    label: 'Twilight',
+    description: 'Deep sunset amber fading into evening shadow.',
+    defaultIntensity: 0.4,
+    moodPreset: 'dusk' as const,
+    swatchVar: '--color-warn'
+  },
+  {
+    id: 'mood_storm',
+    label: 'Stormlight',
+    description: 'Overcast steel-blue atmosphere beneath heavy clouds.',
+    defaultIntensity: 0.42,
+    moodPreset: 'storm' as const,
+    swatchVar: '--color-tint-sky'
+  }
+]
+
+for (const e of LIGHTING_EFFECTS) {
+  registerVisualEffect({
+    ...e,
+    group: 'lighting',
+    mode: 'continuous'
+  })
+}

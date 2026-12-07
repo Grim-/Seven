@@ -277,6 +277,7 @@ export function buildFunctions(tools: ToolDef[], hooks: WrapHooks): ToolFunction
     functions[tool.name] = {
       description: toolIntent(tool),
       params: tool.params,
+      ...(tool.terminal ? { terminal: true } : {}),
       handler: (params) => runTool(tool, (params ?? {}) as Record<string, unknown>, hooks)
     }
   }

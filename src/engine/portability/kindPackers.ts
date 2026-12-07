@@ -22,6 +22,8 @@ import { NPC_SEGMENT, npcActorId, splitNpcRef, type WorldNpc } from '@shared/wor
 import { saves } from '../worlds/saves'
 import { tags as tagStore } from '../library/tags'
 import { pageKindOf as pageKindForType, type AgentProfile } from '@shared/types'
+import { isDynamicActorRef, type Storyboard } from '@shared/game/storyboards'
+import { vfxStore } from '../vfx/store'
 import { noteFailure } from '../util/report'
 
 const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -84,7 +86,7 @@ function swapConditionRefs(conds: unknown, entry: Unpack['entry']): unknown {
 function collectParamValueRefs(spec: ParamSpec, value: unknown, out: EntryRef[], seen: Set<string>): void {
   if (spec.kind === 'template') pushRef(out, seen, spec.templateKind, value)
   else if (spec.kind === 'entry') pushRef(out, seen, spec.entryKind, value)
-  else if (spec.kind === 'storedAction') pushRef(out, seen, 'trigger_action', value)
+  else if (spec.kind === 'storedAction') pushRef(out, seen, 'storyboard', value)
   else if (spec.kind === 'conditions') collectConditionRefs(value, out, seen)
   else if (spec.kind === 'values' && isObj(value) && spec.templateKind) {
     for (const key of Object.keys(value)) pushRef(out, seen, spec.templateKind, key)
@@ -109,7 +111,7 @@ function collectParamValueRefs(spec: ParamSpec, value: unknown, out: EntryRef[],
 function swapParamValueRefs(spec: ParamSpec, value: unknown, entry: Unpack['entry']): unknown {
   if (spec.kind === 'template' && typeof value === 'string' && value) return spec.templateKind ? entry(value, spec.templateKind) : value
   if (spec.kind === 'entry' && typeof value === 'string' && value) return spec.entryKind ? entry(value, spec.entryKind) : value
-  if (spec.kind === 'storedAction' && typeof value === 'string' && value) return entry(value, 'trigger_action')
+  if (spec.kind === 'storedAction' && typeof value === 'string' && value) return entry(value, 'storyboard')
   if (spec.kind === 'conditions') return swapConditionRefs(value, entry)
   if (spec.kind === 'values' && isObj(value) && spec.templateKind) {
     return Object.fromEntries(Object.entries(value).map(([k, v]) => [entry(k, spec.templateKind!), v]))
@@ -135,6 +137,124 @@ function swapParamValueRefs(spec: ParamSpec, value: unknown, entry: Unpack['entr
   return value
 }
 
+const VFX_ID_KEYS = new Set(['vfxPrefabId', 'impactVfxId', 'cueVfxId', 'clickVfxId'])
+
+function pushVfxRef(out: EntryRef[], seen: Set<string>, raw: unknown): void {
+  if (typeof raw !== 'string') return
+  const clean = raw.trim()
+  if (!clean) return
+  const id = clean.startsWith('vfx:') ? clean.slice(4).trim() : clean
+  if (!id || !vfxStore.isCustom(id)) return
+  pushRef(out, seen, 'vfx', id)
+}
+
+export function collectVfxRefsInValue(value: unknown, out: EntryRef[], seen: Set<string>): void {
+  if (!value || typeof value !== 'object') return
+  if (Array.isArray(value)) {
+    for (const item of value) collectVfxRefsInValue(item, out, seen)
+    return
+  }
+  const rec = value as Record<string, unknown>
+  for (const [k, v] of Object.entries(rec)) {
+    if (VFX_ID_KEYS.has(k) && typeof v === 'string') {
+      pushVfxRef(out, seen, v)
+    } else if (k === 'id' && typeof v === 'string' && v.startsWith('vfx:')) {
+      pushVfxRef(out, seen, v)
+    } else if (v && typeof v === 'object') {
+      collectVfxRefsInValue(v, out, seen)
+    }
+  }
+}
+
+export function swapVfxRefsInValue<T>(value: T, entry: Unpack['entry']): T {
+  if (!value || typeof value !== 'object') return value
+  if (Array.isArray(value)) return value.map((item) => swapVfxRefsInValue(item, entry)) as unknown as T
+  const rec = value as Record<string, unknown>
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(rec)) {
+    if (VFX_ID_KEYS.has(k) && typeof v === 'string' && v.trim()) {
+      out[k] = entry(v.trim(), 'vfx')
+    } else if (k === 'id' && typeof v === 'string' && v.startsWith('vfx:')) {
+      const bare = v.slice(4).trim()
+      out[k] = bare ? `vfx:${entry(bare, 'vfx')}` : v
+    } else if (v && typeof v === 'object') {
+      out[k] = swapVfxRefsInValue(v, entry)
+    } else {
+      out[k] = v
+    }
+  }
+  return out as T
+}
+
+export function collectStoryboardRefs(board: Storyboard, out: EntryRef[], seen: Set<string>): void {
+  const pushSheet = (ref: unknown) => {
+    if (typeof ref !== 'string') return
+    const clean = ref.trim()
+    if (!clean || isDynamicActorRef(clean) || splitNpcRef(clean)) return
+    if (data.pages.metaFor(clean)) pushRef(out, seen, 'sheet', clean)
+  }
+
+  for (const node of board.nodes) {
+    const d = node.data
+    if (d.storyboardId?.trim()) {
+      const sub = d.storyboardId.trim()
+      pushRef(out, seen, 'storyboard', board.worldId && !sub.includes('/') ? `${board.worldId}/${sub}` : sub)
+    }
+    pushSheet(d.speakerSheet)
+    for (const cm of d.cast ?? []) pushSheet(cm.sheetId)
+    for (const line of d.lines ?? []) pushSheet(line.speakerSheet)
+    for (const sid of d.pinnedSheets ?? []) pushSheet(sid)
+    for (const sid of d.excludeSheets ?? []) pushSheet(sid)
+    collectVfxRefsInValue(d, out, seen)
+  }
+}
+
+export function swapStoryboardRefs(board: Storyboard, entry: Unpack['entry']): Storyboard {
+  const remapSheet = (ref: string | undefined): string | undefined => {
+    if (!ref) return ref
+    const clean = ref.trim()
+    if (!clean || isDynamicActorRef(clean) || splitNpcRef(clean)) return ref
+    return entry(clean, 'sheet')
+  }
+
+  return {
+    ...board,
+    nodes: board.nodes.map((node) => {
+      const swappedData = swapVfxRefsInValue(node.data, entry)
+      return {
+        ...node,
+        data: {
+          ...swappedData,
+          ...(swappedData.storyboardId ? { storyboardId: entry(swappedData.storyboardId, 'storyboard') } : {}),
+          ...(swappedData.speakerSheet ? { speakerSheet: remapSheet(swappedData.speakerSheet) } : {}),
+          ...(swappedData.cast?.length
+            ? {
+                cast: swappedData.cast.map((cm) => ({
+                  ...cm,
+                  ...(cm.sheetId ? { sheetId: remapSheet(cm.sheetId) } : {})
+                }))
+              }
+            : {}),
+          ...(swappedData.lines?.length
+            ? {
+                lines: swappedData.lines.map((line) => ({
+                  ...line,
+                  ...(line.speakerSheet ? { speakerSheet: remapSheet(line.speakerSheet) } : {})
+                }))
+              }
+            : {}),
+          ...(swappedData.pinnedSheets?.length
+            ? { pinnedSheets: swappedData.pinnedSheets.map((sid) => remapSheet(sid) ?? sid) }
+            : {}),
+          ...(swappedData.excludeSheets?.length
+            ? { excludeSheets: swappedData.excludeSheets.map((sid) => remapSheet(sid) ?? sid) }
+            : {})
+        }
+      }
+    })
+  }
+}
+
 export function collectComponentListRefs(list: unknown, out: EntryRef[], seen: Set<string>): void {
   if (!Array.isArray(list)) return
   for (const item of list) {
@@ -148,6 +268,8 @@ export function collectComponentListRefs(list: unknown, out: EntryRef[], seen: S
     if (typeof params.damageType === 'string') pushRef(out, seen, 'game_damage_type', params.damageType)
     if (typeof params.buff === 'string') pushRef(out, seen, 'game_buff', params.buff)
     if (typeof params.item === 'string') pushRef(out, seen, 'game_item', params.item)
+    if (typeof params.vfxPrefabId === 'string') pushVfxRef(out, seen, params.vfxPrefabId)
+    if (typeof params.impactVfxId === 'string') pushVfxRef(out, seen, params.impactVfxId)
     const Cls = componentClass(compType)
     if (Cls) {
       for (const [k, spec] of Object.entries(Cls.PARAMS)) collectParamValueRefs(spec, params[k], out, seen)
@@ -171,6 +293,8 @@ export function swapComponentListRefs(list: unknown, entry: Unpack['entry']): un
       if (typeof next.damageType === 'string' && next.damageType) next.damageType = entry(next.damageType, 'game_damage_type')
       if (typeof next.buff === 'string' && next.buff) next.buff = entry(next.buff, 'game_buff')
       if (typeof next.item === 'string' && next.item) next.item = entry(next.item, 'game_item')
+      if (typeof next.vfxPrefabId === 'string' && next.vfxPrefabId) next.vfxPrefabId = entry(next.vfxPrefabId, 'vfx')
+      if (typeof next.impactVfxId === 'string' && next.impactVfxId) next.impactVfxId = entry(next.impactVfxId, 'vfx')
       if (Cls) {
         for (const [k, spec] of Object.entries(Cls.PARAMS)) {
           if (k in next) next[k] = swapParamValueRefs(spec, next[k], entry)
@@ -190,6 +314,7 @@ export function gameDefUses(type: DefType, def: GameDef): EntryRef[] {
   for (const [k, spec] of Object.entries(params)) {
     collectParamValueRefs(spec, def.values[k], out, seen)
   }
+  collectVfxRefsInValue(def.values, out, seen)
   return out
 }
 
@@ -199,7 +324,7 @@ export function gameDefSwap(type: DefType, def: GameDef, entry: Unpack['entry'])
   for (const [k, spec] of Object.entries(params)) {
     if (k in values) values[k] = swapParamValueRefs(spec, values[k], entry)
   }
-  return { ...def, values }
+  return { ...def, values: swapVfxRefsInValue(values, entry) }
 }
 
 export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unknown, entry: Unpack['entry']): unknown } {
@@ -221,6 +346,7 @@ export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unk
         }
         collectComponentListRefs(value.game.comps, out, seen)
       }
+      collectVfxRefsInValue(value, out, seen)
       return out
     },
     swap(value: unknown, entry: Unpack['entry']): unknown {
@@ -245,7 +371,7 @@ export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unk
           comps: swapComponentListRefs(next.game.comps, entry)
         }
       }
-      return next
+      return swapVfxRefsInValue(next, entry)
     }
   }
 }
@@ -261,25 +387,25 @@ export function cardRefsFor(pageType: string): { uses(value: unknown): EntryRef[
           pushRef(out, seen, 'cards:layout', c.layout)
           if (c.action) {
             for (const chk of c.action.checks) {
-              pushRef(out, seen, 'trigger_action', chk.passAction)
-              pushRef(out, seen, 'trigger_action', chk.failAction)
+              pushRef(out, seen, 'storyboard', chk.passAction)
+              pushRef(out, seen, 'storyboard', chk.failAction)
             }
           }
           if (c.decision) {
             for (const opt of c.decision.options) {
-              if (opt.action) pushRef(out, seen, 'trigger_action', opt.action)
+              if (opt.action) pushRef(out, seen, 'storyboard', opt.action)
             }
           }
           if (c.opposed) {
             for (const side of [c.opposed.a, c.opposed.b]) {
               if (side.sheet) pushRef(out, seen, 'sheet', side.sheet)
-              if (side.action) pushRef(out, seen, 'trigger_action', side.action)
+              if (side.action) pushRef(out, seen, 'storyboard', side.action)
               if (side.effects?.length) collectComponentListRefs(side.effects, out, seen)
             }
           }
           if (c.gameplay) {
-            pushRef(out, seen, 'trigger_action', c.gameplay.hit)
-            pushRef(out, seen, 'trigger_action', c.gameplay.miss)
+            pushRef(out, seen, 'storyboard', c.gameplay.hit)
+            pushRef(out, seen, 'storyboard', c.gameplay.miss)
           }
         } catch (err) {
           noteFailure(err, 'portability', 'Could not read card dependencies')
@@ -297,8 +423,8 @@ export function cardRefsFor(pageType: string): { uses(value: unknown): EntryRef[
               isObj(chk)
                 ? {
                     ...chk,
-                    ...(typeof chk.passAction === 'string' && chk.passAction ? { passAction: entry(chk.passAction, 'trigger_action') } : {}),
-                    ...(typeof chk.failAction === 'string' && chk.failAction ? { failAction: entry(chk.failAction, 'trigger_action') } : {})
+                    ...(typeof chk.passAction === 'string' && chk.passAction ? { passAction: entry(chk.passAction, 'storyboard') } : {}),
+                    ...(typeof chk.failAction === 'string' && chk.failAction ? { failAction: entry(chk.failAction, 'storyboard') } : {})
                   }
                 : chk
             )
@@ -308,7 +434,7 @@ export function cardRefsFor(pageType: string): { uses(value: unknown): EntryRef[
           next.decision = {
             ...next.decision,
             options: next.decision.options.map((opt) =>
-              isObj(opt) && typeof opt.action === 'string' && opt.action ? { ...opt, action: entry(opt.action, 'trigger_action') } : opt
+              isObj(opt) && typeof opt.action === 'string' && opt.action ? { ...opt, action: entry(opt.action, 'storyboard') } : opt
             )
           }
         }
@@ -318,7 +444,7 @@ export function cardRefsFor(pageType: string): { uses(value: unknown): EntryRef[
             return {
               ...side,
               ...(typeof side.sheet === 'string' && side.sheet ? { sheet: entry(side.sheet, 'sheet') } : {}),
-              ...(typeof side.action === 'string' && side.action ? { action: entry(side.action, 'trigger_action') } : {}),
+              ...(typeof side.action === 'string' && side.action ? { action: entry(side.action, 'storyboard') } : {}),
               ...(Array.isArray(side.effects) ? { effects: swapComponentListRefs(side.effects, entry) } : {})
             }
           }
@@ -331,8 +457,8 @@ export function cardRefsFor(pageType: string): { uses(value: unknown): EntryRef[
         if (isObj(next.gameplay)) {
           next.gameplay = {
             ...next.gameplay,
-            ...(typeof next.gameplay.hit === 'string' && next.gameplay.hit ? { hit: entry(next.gameplay.hit, 'trigger_action') } : {}),
-            ...(typeof next.gameplay.miss === 'string' && next.gameplay.miss ? { miss: entry(next.gameplay.miss, 'trigger_action') } : {})
+            ...(typeof next.gameplay.hit === 'string' && next.gameplay.hit ? { hit: entry(next.gameplay.hit, 'storyboard') } : {}),
+            ...(typeof next.gameplay.miss === 'string' && next.gameplay.miss ? { miss: entry(next.gameplay.miss, 'storyboard') } : {})
           }
         }
         return next
@@ -399,15 +525,24 @@ function collectMapLayerRefs(layers: MapLayer[], out: EntryRef[], seen: Set<stri
       const k = pageKindOfType(obj.entry) ?? 'sheet'
       pushRef(out, seen, k, obj.entry)
     }
+    if (obj.storyboardId) pushRef(out, seen, 'storyboard', obj.storyboardId)
+    if (obj.graph) collectStoryboardRefs(obj.graph, out, seen)
+    collectComponentListRefs(obj.comps, out, seen)
   }
 }
 
 function swapMapLayers(layers: MapLayer[], entry: Unpack['entry']): MapLayer[] {
   return layers.map((layer) => {
     if (layer.kind === 'group') return { ...layer, layers: swapMapLayers(layer.layers, entry) }
-    if (layer.kind === 'object' && layer.entry) {
-      const k = pageKindOfType(layer.entry) ?? 'sheet'
-      return { ...layer, entry: entry(layer.entry, k) }
+    if (layer.kind === 'object') {
+      const k = layer.entry ? (pageKindOfType(layer.entry) ?? 'sheet') : null
+      return {
+        ...layer,
+        ...(layer.entry && k ? { entry: entry(layer.entry, k) } : {}),
+        ...(layer.storyboardId ? { storyboardId: entry(layer.storyboardId, 'storyboard') } : {}),
+        ...(layer.graph ? { graph: swapStoryboardRefs(layer.graph, entry) } : {}),
+        ...(layer.comps?.length ? { comps: swapComponentListRefs(layer.comps, entry) as typeof layer.comps } : {})
+      }
     }
     return layer
   })
@@ -473,8 +608,12 @@ function collectFactionRefs(f: StoredFaction, out: EntryRef[], seen: Set<string>
 function collectWorldEventRefs(ev: WorldEvent, out: EntryRef[], seen: Set<string>): void {
   if (ev.scope?.level === 'map' && ev.scope.refId) pushRef(out, seen, 'map', ev.scope.refId)
   for (const o of ev.outcomes ?? []) {
-    for (const aId of o.triggerActionIds ?? []) pushRef(out, seen, 'trigger_action', aId)
-    collectComponentListRefs(o.effects, out, seen)
+    if (o.storyboardId) pushRef(out, seen, 'storyboard', o.storyboardId)
+    for (const node of o.graph?.nodes ?? []) {
+      if (node.kind === 'sub_storyboard' && node.data?.storyboardId) {
+        pushRef(out, seen, 'storyboard', node.data.storyboardId)
+      }
+    }
   }
 }
 
@@ -490,8 +629,20 @@ function remapWorldEvent(ev: WorldEvent, targetWorld: string, entry: Unpack['ent
           : ev.scope,
     outcomes: (ev.outcomes ?? []).map((o) => ({
       ...o,
-      triggerActionIds: (o.triggerActionIds ?? []).map((aId) => entry(aId, 'trigger_action')),
-      effects: swapComponentListRefs(o.effects ?? [], entry) as typeof o.effects
+      ...(o.storyboardId ? { storyboardId: entry(o.storyboardId, 'storyboard') } : {}),
+      ...(o.graph
+        ? {
+            graph: {
+              ...o.graph,
+              worldId: targetWorld,
+              nodes: o.graph.nodes.map((node) =>
+                node.kind === 'sub_storyboard' && node.data?.storyboardId
+                  ? { ...node, data: { ...node.data, storyboardId: entry(node.data.storyboardId, 'storyboard') } }
+                  : node
+              )
+            }
+          }
+        : {})
     }))
   }
 }
@@ -608,7 +759,7 @@ export function worldPacking(): Packing {
       const meta = worlds.meta(id)
       if (meta.player && !splitNpcRef(meta.player)) pushRef(out, seen, 'sheet', meta.player)
       if (meta.launch?.startingMap) pushRef(out, seen, 'map', meta.launch.startingMap)
-      for (const aId of meta.launch?.openingActionIds ?? []) pushRef(out, seen, 'trigger_action', aId)
+      for (const sId of meta.launch?.openingStoryboardIds ?? []) pushRef(out, seen, 'storyboard', sId)
       for (const p of Object.values(worlds.entities(id, PLACE_TYPE_KEY, true, 'template'))) {
         if (typeof p.Files === 'string') {
           for (const r of refsIn(p.Files)) {
@@ -709,7 +860,7 @@ export function worldPacking(): Packing {
         worlds.setLaunch(target.id, {
           ...raw.launch,
           startingMap: raw.launch.startingMap ? how.entry(raw.launch.startingMap, 'map') : null,
-          openingActionIds: (raw.launch.openingActionIds ?? []).map((aId) => how.entry(aId, 'trigger_action'))
+          openingStoryboardIds: (raw.launch.openingStoryboardIds ?? []).map((sId) => how.entry(sId, 'storyboard'))
         })
       }
       for (const [typeKey, records] of Object.entries(raw.entities ?? {})) {

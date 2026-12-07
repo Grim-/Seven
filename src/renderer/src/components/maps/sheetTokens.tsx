@@ -1,18 +1,15 @@
 import { MessageSquarePlus, Swords, UserCheck } from 'lucide-react'
-import { parseActions } from '@shared/actions'
-import { parseDecisions } from '@shared/decisions'
-import { smallestAt } from '@shared/shapes'
-import { showName } from '@shared/ids'
-import { actorLink } from '@shared/worldNpcs'
 import { defaultDialogueTree } from '@shared/game/dialogue'
-import type { MenuItem } from '../ui'
+import { showName } from '@shared/ids'
+import { smallestAt } from '@shared/shapes'
+import { actorLink } from '@shared/worldNpcs'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
+import { registerTokenSourceUi, type TokenContext } from '../../registries/tokenSources'
 import { startChatItems } from '../../views/data/entryMenu'
-import { actionItems, decisionItems, newPlayItems } from '../play/playHolder'
 import { useDialogue } from '../play/dialogue/dialogueStore'
 import { useGameState } from '../play/state/gameStateStore'
-import { registerTokenSourceUi, type TokenContext } from '../../registries/tokenSources'
+import type { MenuItem } from '../ui'
 import { characterItems, syncTokenLocation } from './placeActions'
 
 function engageItem(ctx: TokenContext): MenuItem {
@@ -47,11 +44,6 @@ function otherItems(ctx: TokenContext): MenuItem[] {
   ]
 }
 
-function withApproach(ctx: TokenContext, item: MenuItem, label: string): MenuItem {
-  const run = item.onSelect
-  return { ...item, label, onSelect: run ? () => ctx.approach(run) : undefined }
-}
-
 registerTokenSourceUi('sheet', {
   items: (ctx) => {
     const v = ctx.token.visitor
@@ -59,9 +51,6 @@ registerTokenSourceUi('sheet', {
     return [
       ...(!isSelf ? otherItems(ctx) : []),
       ...(!isSelf ? [{ label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(actorLink(v.sheet), v.agent ? [v.agent] : []) }] : []),
-      ...parseActions(ctx.standing.actions).map((a, i) => withApproach(ctx, actionItems(ctx.holder, a, i)[0], a.attempt)),
-      ...parseDecisions(ctx.standing.decisions).map((d, i) => withApproach(ctx, decisionItems(ctx.holder, d, i, null)[0], d.question)),
-      ...(ctx.editing ? newPlayItems(ctx.holder) : []),
       ...characterItems(v, ctx.places, smallestAt(ctx.use.shapes, ctx.token.at))
     ]
   },

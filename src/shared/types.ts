@@ -14,6 +14,12 @@ import type { ParamSchema } from './game/core/params'
 import type { MoodName } from './moods'
 import type { ChatElement } from './chatElements'
 import type { SessionSceneBinding } from './almanac'
+import { cleanStageAudioPatch, type StageAudioPatch } from './audio'
+import type { SettingValues } from './settingSpec'
+import type { TreatmentEntry } from './avatars/treatments'
+import type { StageCamera } from './stageCamera'
+import { cleanStageCamera } from './stageCamera'
+import { cleanVisualEffects, type VisualEffectInstance } from './visualEffects'
 export type ModelStatus = 'unloaded' | 'loading' | 'ready' | 'error'
 
 export type RemoteApi = 'openai' | 'anthropic' | 'google'
@@ -1853,6 +1859,12 @@ export interface Backdrop {
   moodPreset?: string | null
   /** Optional mood light wash strength (0..1). */
   moodStrength?: number
+  /** Stackable visual effects (atmosphere, lighting, lens, impact FX). */
+  effects?: VisualEffectInstance[]
+  /** Optional stage camera framing & continuous drift. */
+  camera?: StageCamera
+  /** Optional 3-channel audio configuration (music, ambience, SFX). */
+  audio?: StageAudioPatch
 }
 
 export interface ChatBackdrops {
@@ -1877,7 +1889,10 @@ export function cleanBackdrop(value: unknown): Backdrop | null {
     typeof v.moodStrength === 'number' && Number.isFinite(v.moodStrength)
       ? Math.max(0, Math.min(1, v.moodStrength))
       : undefined
-  if (!colors.length && !image && !slideshow && !weather && !moodPreset) return null
+  const effects = cleanVisualEffects(v.effects)
+  const camera = cleanStageCamera(v.camera)
+  const audio = cleanStageAudioPatch(v.audio)
+  if (!colors.length && !image && !slideshow && !weather && !moodPreset && !effects.length && !camera && !audio) return null
   const dim = typeof v.dim === 'number' && Number.isFinite(v.dim) ? Math.min(0.9, Math.max(0, v.dim)) : image || slideshow ? 0.55 : 0
   return {
     colors,
@@ -1886,7 +1901,10 @@ export function cleanBackdrop(value: unknown): Backdrop | null {
     dim,
     ...(weather ? { weather } : {}),
     ...(moodPreset ? { moodPreset } : {}),
-    ...(moodStrength !== undefined ? { moodStrength } : {})
+    ...(moodStrength !== undefined ? { moodStrength } : {}),
+    ...(effects.length ? { effects } : {}),
+    ...(camera ? { camera } : {}),
+    ...(audio ? { audio } : {})
   }
 }
 
@@ -2098,6 +2116,33 @@ export interface CharacterMind {
   excluded?: string[]
 }
 
+export interface CharacterPortraitCrop {
+  /** Horizontal focal point percentage (0 = left, 50 = center, 100 = right). */
+  focusX: number
+  /** Vertical focal point percentage (0 = top, 50 = center, 100 = bottom). */
+  focusY: number
+  /** Crop zoom multiplier (1 = full portrait, up to 6 = close-up crop on head/face). */
+  zoom: number
+}
+
+export interface CharacterAvatarLook {
+  /** Base Picture Avatar settings (motion, lean, tint, scan, frames, speed). */
+  settings?: SettingValues
+  /** Per-pose/mood overrides (same schema as Avatar.poses). */
+  poses?: Record<string, SettingValues>
+  /** Stackable signal/shader treatments (glow, hologram, chromatic, vhs, broadcast, paint). */
+  treatments?: TreatmentEntry[]
+}
+
+export interface CharacterExpressionMedia {
+  /** Asset ID of any media supported by AssetMedia (image, gif, svg, video). May be empty to reuse base portrait with crop/flip overrides. */
+  assetId: string
+  flipX?: boolean
+  flipY?: boolean
+  /** Optional non-destructive focal-point zoom/crop framing (e.g. close-up of face on a full-body portrait). */
+  crop?: CharacterPortraitCrop
+}
+
 export interface CharacterSheet {
   id: string
   title: string
@@ -2112,6 +2157,15 @@ export interface CharacterSheet {
   mind?: CharacterMind | null
   relationships?: RelationshipEntry[]
   image: string | null
+  /** Mirror/flip base portrait horizontally or vertically. */
+  portraitFlipX?: boolean
+  portraitFlipY?: boolean
+  /** Optional non-destructive focal-point zoom/crop framing for the base portrait. */
+  portraitCrop?: CharacterPortraitCrop
+  /** Optional mood / expression state media overrides (e.g. happy, angry, sad, or custom keys). */
+  expressions?: Record<string, CharacterExpressionMedia>
+  /** Optional unified Avatar motion, pose, and signal treatment stack (reuses Seven's Avatar engine). */
+  avatarLook?: CharacterAvatarLook
   updatedAt: number
 }
 

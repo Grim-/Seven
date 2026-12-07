@@ -1,13 +1,11 @@
 import { Dices, Lock } from 'lucide-react'
 import type { StoryScrollChoice } from '@shared/game/storyboards'
 import { cn } from '../../../../lib/cn'
-import { Markdown } from '../../../chat/Markdown'
 import { AssetMedia } from '../../../pictures/AssetMedia'
-import { hideTip, showTip } from '../../../ui/TooltipHost'
 
 /**
- * One pickable story option: its own art, its check badge, and its detailed outcome held in a tooltip
- * rather than spilled into the page.
+ * One pickable Story Scroll option: optional thumbnail art, check/chance badge, and component gate icon.
+ * Never spoils `outcomeText` before the player commits to the choice.
  */
 export function ChoiceRow({
   choice,
@@ -23,30 +21,14 @@ export function ChoiceRow({
   onPick: () => void
 }) {
   const hasCheck = Boolean(choice.checkId && (choice.dc ?? 0) > 0)
-  const detail = choice.outcomeText?.trim()
+  const hasChance = !hasCheck && Boolean(choice.chancePercent && choice.chancePercent > 0)
 
   return (
     <button
       type="button"
       disabled={disabled}
       onClick={onPick}
-      onPointerEnter={(e) =>
-        detail &&
-        showTip(
-          e.currentTarget,
-          choice.label,
-          <div className="flex max-w-xs flex-col gap-1.5">
-            {choice.image && (
-              <AssetMedia id={choice.image} className="h-24 w-full object-cover" />
-            )}
-            <div className="font-serif text-[12px] italic leading-relaxed">
-              <Markdown text={detail} />
-            </div>
-          </div>,
-          'top'
-        )
-      }
-      onPointerLeave={() => hideTip()}
+      title={choice.requireComponent ? `Requires ${choice.requireComponent}` : undefined}
       className={cn(
         'group flex items-center gap-3 text-left transition-all cursor-pointer',
         tone === 'page'
@@ -59,17 +41,20 @@ export function ChoiceRow({
       ) : (
         <span className="shrink-0 font-data text-[11px] font-bold text-accent/80">{index + 1}.</span>
       )}
-      <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="font-serif text-[14px] font-medium text-ink group-hover:text-accent">{choice.label}</span>
-        {detail && <span className="font-ui text-[10px] text-faint">Hover for what it leads to</span>}
+      <span className="min-w-0 flex-1 font-serif text-[14px] font-medium text-ink group-hover:text-accent">
+        {choice.label}
       </span>
-      {choice.requireComponent && (
-        <Lock className="h-3 w-3 shrink-0 text-faint" />
-      )}
+      {choice.requireComponent && <Lock className="h-3 w-3 shrink-0 text-faint" />}
       {hasCheck && (
         <span className="inline-flex shrink-0 items-center gap-1 font-data text-[10.5px] font-bold text-secondary-ink">
           <Dices className="h-3.5 w-3.5" />
           {choice.checkId} DC {choice.dc}
+        </span>
+      )}
+      {hasChance && (
+        <span className="inline-flex shrink-0 items-center gap-1 font-data text-[10.5px] font-bold text-secondary-ink">
+          <Dices className="h-3.5 w-3.5" />
+          {choice.chancePercent}%
         </span>
       )}
     </button>

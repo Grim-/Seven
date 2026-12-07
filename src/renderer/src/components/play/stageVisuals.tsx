@@ -3,7 +3,11 @@ import { ImagePlus, Sparkles, UserRound } from 'lucide-react'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import { PLACE_TYPE_KEY } from '@shared/world'
 import type { StageCameraMove } from '@shared/game/storyboards'
+import type { StageCamera } from '@shared/stageCamera'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
+import { StageCameraRig } from '../backdrop/StageCameraRig'
+import type { CharacterPortraitCrop } from '@shared/types'
+import { portraitCropInnerStyle } from '../data/sheet/sheetAvatar'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { generateImage } from '../pictures/GenerateImageModal'
 import { pickPicture } from '../data/PicturePicker'
@@ -33,7 +37,9 @@ export function StageBackdrop({
   dayPhase = 'day',
   darken = 'medium',
   blurBackdrop = false,
-  cameraMove = 'none'
+  cameraMove = 'none',
+  camera = null,
+  children
 }: {
   backdropImage?: string | null
   ambientImage?: string | null
@@ -41,6 +47,9 @@ export function StageBackdrop({
   darken?: 'light' | 'medium' | 'deep'
   blurBackdrop?: boolean
   cameraMove?: StageCameraMove
+  camera?: StageCamera | null
+  /** Optional scene-space stage actors / standees that move, zoom, and tilt inside the stage camera rig. */
+  children?: ReactNode
 }) {
   const cleanBackdrop = typeof backdropImage === 'string' && backdropImage.trim() ? backdropImage.trim() : null
   const cleanAmbient = typeof ambientImage === 'string' && ambientImage.trim() ? ambientImage.trim() : null
@@ -53,43 +62,47 @@ export function StageBackdrop({
         : 'from-bg/40 via-bg/62 to-bg/92'
 
   return (
-    <div className="pointer-events-none absolute inset-0 overflow-hidden bg-bg">
-      {/* Primary full-bleed painted scene artwork */}
-      {cleanBackdrop ? (
+    <div className={cn('absolute inset-0 overflow-hidden bg-bg', !children && 'pointer-events-none')}>
+      <StageCameraRig camera={camera} legacyMove={cameraMove}>
+        {/* Primary full-bleed painted scene artwork or ambient color echo */}
+        {cleanBackdrop ? (
+          <div
+            className={cn(
+              'pointer-events-none absolute inset-0 scale-[1.03] transition-opacity duration-500',
+              blurBackdrop && 'blur-[5px] opacity-65'
+            )}
+          >
+            <AssetMedia id={cleanBackdrop} className="h-full w-full object-cover" />
+          </div>
+        ) : cleanAmbient ? (
+          /* Ambient color echo from the character portrait when no scene backdrop is set yet */
+          <div className="pointer-events-none absolute inset-0 scale-125 opacity-35 blur-[36px] saturate-125">
+            <AssetMedia id={cleanAmbient} className="h-full w-full object-cover" />
+          </div>
+        ) : null}
+
+        {/* Time-of-day atmospheric light wash */}
+        <div className="pointer-events-none absolute inset-0" style={{ background: PHASE_WASH[dayPhase] }} />
+
+        {/* Warm hearth / stage rim light from bottom-left */}
         <div
-          className={cn(
-            'absolute inset-0 scale-[1.03] transition-opacity duration-500',
-            blurBackdrop && 'blur-[5px] opacity-65',
-            cameraMove && cameraMove !== 'none' && `stage-cam stage-cam-${cameraMove}`
-          )}
-        >
-          <AssetMedia id={cleanBackdrop} className="h-full w-full object-cover" />
-        </div>
-      ) : cleanAmbient ? (
-        /* Ambient color echo from the character portrait when no scene backdrop is set yet */
-        <div className="absolute inset-0 scale-125 opacity-35 blur-[36px] saturate-125">
-          <AssetMedia id={cleanAmbient} className="h-full w-full object-cover" />
-        </div>
-      ) : null}
+          className="pointer-events-none absolute inset-0"
+          style={{
+            background:
+              'radial-gradient(ellipse 60% 55% at 22% 85%, color-mix(in srgb, var(--color-accent) 14%, transparent), transparent 70%)'
+          }}
+        />
 
-      {/* Time-of-day atmospheric light wash */}
-      <div className="absolute inset-0" style={{ background: PHASE_WASH[dayPhase] }} />
+        {/* Cinematic depth gradient behind foreground standees so characters & prose stay crisp */}
+        <div className={cn('pointer-events-none absolute inset-0 bg-gradient-to-b', veilOpacity)} />
 
-      {/* Warm hearth / stage rim light from bottom-left */}
+        {/* Scene-space foreground standees / actors sharing the exact stage camera transform */}
+        {children}
+      </StageCameraRig>
+
+      {/* Soft screen-space side vignette */}
       <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 60% 55% at 22% 85%, color-mix(in srgb, var(--color-accent) 14%, transparent), transparent 70%)'
-        }}
-      />
-
-      {/* Cinematic depth gradient so foreground portraits & prose breathe without boxes */}
-      <div className={cn('absolute inset-0 bg-gradient-to-b', veilOpacity)} />
-
-      {/* Soft side vignette */}
-      <div
-        className="absolute inset-0"
+        className="pointer-events-none absolute inset-0"
         style={{
           background:
             'radial-gradient(ellipse 95% 95% at 50% 45%, transparent 45%, color-mix(in srgb, var(--color-bg) 82%, transparent) 100%)'
@@ -107,6 +120,9 @@ export function CharacterStandee({
   image,
   name,
   fallen = false,
+  flipX = false,
+  flipY = false,
+  crop,
   align = 'left',
   fallbackIcon,
   onArtAction,
@@ -116,6 +132,9 @@ export function CharacterStandee({
   image?: string | null
   name: string
   fallen?: boolean
+  flipX?: boolean
+  flipY?: boolean
+  crop?: CharacterPortraitCrop | null
   align?: 'left' | 'center'
   fallbackIcon?: ReactNode
   onArtAction?: (e: MouseEvent<HTMLButtonElement>) => void
@@ -141,13 +160,23 @@ export function CharacterStandee({
             maskComposite: 'intersect'
           }}
         >
-          <AssetMedia
-            id={clean}
-            className={cn(
-              'h-full w-full object-cover object-top transition-transform duration-700',
-              align === 'center' ? 'object-center' : 'object-top'
-            )}
-          />
+          <div
+            className="h-full w-full"
+            style={{
+              transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`
+            }}
+          >
+            <div className="h-full w-full" style={portraitCropInnerStyle(crop)}>
+              <AssetMedia
+                id={clean}
+                autoPlay
+                className={cn(
+                  'h-full w-full object-cover object-top transition-transform duration-700',
+                  align === 'center' ? 'object-center' : 'object-top'
+                )}
+              />
+            </div>
+          </div>
         </div>
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 pb-16">

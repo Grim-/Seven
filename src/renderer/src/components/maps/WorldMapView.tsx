@@ -68,7 +68,8 @@ import { PLACE_TYPE_KEY, REGION_TYPE_KEY, recordKey, type WorldEntity } from '@s
 import { monsterToSheetInput } from '@shared/game/creatures'
 import type { WorldNpc } from '@shared/worldNpcs'
 import { showName } from '@shared/ids'
-import { cleanComponents, type ComponentDef } from '@shared/game/core'
+import type { ComponentDef } from '@shared/game/core'
+import { triggerBadgeLabel } from '@shared/game/triggers'
 import { autoSeedVoronoiRegions, effectiveRegionSeeds } from '@shared/game/zones'
 import { classifyMapTerrain, terrainDomainAt } from '@shared/game/mapTerrain'
 import { emittedEvents } from '@shared/game/components'
@@ -445,8 +446,8 @@ function PlacesOnMap({
   const isPlayerMode = mode === 'player'
   const { places, here } = data
   const regions = useRegionRecords(world)
-  const { draft, change } = useDraft(source, (use) => engine('worlds.saveMapUse', { id: world, use }))
-  const { draft: mapDraft, change: changeMap } = useDraft(sourceMap, (m) => engine('maps.save', { map: m }))
+  const { draft, change, flush: flushDraft } = useDraft(source, (use) => engine('worlds.saveMapUse', { id: world, use }))
+  const { draft: mapDraft, change: changeMap, flush: flushMap } = useDraft(sourceMap, (m) => engine('maps.save', { map: m }))
 
   // Collapsible & Resizable Left Atlas Outliner
   const [treeOpen, setTreeOpen] = useViewPlace<boolean>('worldAtlasTreeOpen', true)
@@ -933,20 +934,22 @@ function PlacesOnMap({
   }, [draft.layerGating, draft.propGating, draft.triggers, draft.layers])
 
   const handleUpdateObject = (next: ObjectLayerData) => {
-    changeMap({ ...mapDraft, layers: changeLayer(mapDraft.layers, next.id, () => next) })
+    changeMap((m) => ({ ...m, layers: changeLayer(m.layers, next.id, () => next) }))
   }
 
   const handleDeleteObject = (id: string) => {
     if (selectedObjectId === id) setSelectedObjectId(null)
-    changeMap({ ...mapDraft, layers: changeLayer(mapDraft.layers, id, () => null) })
+    changeMap((m) => ({ ...m, layers: changeLayer(m.layers, id, () => null) }))
     change((u) => forgetMapThing(u, mapThingKey(PROP_THING, id)))
   }
 
   const handleUpdatePropGating = (id: string, gating: ConditionGating | null) => {
-    const next = { ...(draft.propGating ?? {}) }
-    if (!gating || (!gating.needsFlag && !gating.hiddenIfFlag)) delete next[id]
-    else next[id] = gating
-    change({ ...draft, propGating: next })
+    change((u) => {
+      const next = { ...(u.propGating ?? {}) }
+      if (!gating || (!gating.needsFlag && !gating.hiddenIfFlag)) delete next[id]
+      else next[id] = gating
+      return { ...u, propGating: next }
+    })
   }
 
   const worldObjectHandlers = useMemo<MapObjectHandlers>(
@@ -1099,7 +1102,7 @@ function PlacesOnMap({
     () =>
       new Map<string, ComponentDef[]>([
         ...mapObjects(mapDraft.layers).map((o): [string, ComponentDef[]] => [mapThingKey(PROP_THING, o.id), o.comps ?? []]),
-        ...(draft.triggers ?? []).map((t): [string, ComponentDef[]] => [mapThingKey(TRIGGER_THING, t.id), [...t.comps, ...cleanComponents(t.values.effects)]])
+        ...(draft.triggers ?? []).map((t): [string, ComponentDef[]] => [mapThingKey(TRIGGER_THING, t.id), t.comps])
       ]),
     [mapDraft.layers, draft.triggers]
   )
@@ -1372,8 +1375,11 @@ function PlacesOnMap({
       if (quickAtlasProp) {
         const obj = newObject(quickAtlasProp.name, quickAtlasProp.image, quickAtlasProp.size, at)
         obj.collision = quickAtlasProp.collision
-        obj.actions = quickAtlasProp.actions ?? ''
-        obj.decisions = quickAtlasProp.decisions ?? ''
+        if (quickAtlasProp.comps?.length) obj.comps = [...quickAtlasProp.comps]
+        if ('entry' in quickAtlasProp && quickAtlasProp.entry) obj.entry = quickAtlasProp.entry
+        if ('storyboardId' in quickAtlasProp && quickAtlasProp.storyboardId) obj.storyboardId = quickAtlasProp.storyboardId
+        if ('subInputs' in quickAtlasProp && quickAtlasProp.subInputs) obj.subInputs = quickAtlasProp.subInputs
+        if ('graph' in quickAtlasProp && quickAtlasProp.graph) obj.graph = quickAtlasProp.graph
         changeMap({ ...mapDraft, layers: [...mapDraft.layers, obj] })
         change((u) => org.claim(u, mapThingKey(PROP_THING, obj.id)))
         navigateTarget(null)
@@ -1607,7 +1613,11 @@ function PlacesOnMap({
   const filteredTriggers = useMemo(
     () =>
       (draft.triggers ?? []).filter(
-        (t) => !qLower || t.name.toLowerCase().includes(qLower) || t.type.toLowerCase().includes(qLower)
+        (t) =>
+          !qLower ||
+          t.name.toLowerCase().includes(qLower) ||
+          triggerBadgeLabel(t).toLowerCase().includes(qLower) ||
+          (t.storyboardId ?? '').toLowerCase().includes(qLower)
       ),
     [draft.triggers, qLower]
   )
@@ -2082,7 +2092,7 @@ function PlacesOnMap({
                         )}
                       >
                         <span className="truncate text-[11.5px] font-medium text-ink">{t.name}</span>
-                        <span className="shrink-0 font-data text-[9.5px] caps text-faint">{t.type}</span>
+                        <span className="shrink-0 font-data text-[9.5px] caps text-faint">{triggerBadgeLabel(t)}</span>
                       </button>
                     ))
                   )}
@@ -2602,12 +2612,18 @@ function PlacesOnMap({
                 world={world}
                 isExpanded={isExpanded}
                 onToggleExpand={() => setIsExpanded((prev) => !prev)}
-                onChange={(next) => change({ ...draft, triggers: (draft.triggers ?? []).map((t) => (t.id === next.id ? next : t)) })}
+                onChange={(next) =>
+                  change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === next.id ? next : t)) }))
+                }
+                onFlush={() => void flushDraft()}
                 onDelete={() => {
                   setSelectedTriggerId(null)
                   change((u) => forgetMapThing({ ...u, triggers: (u.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) }, mapThingKey(TRIGGER_THING, selectedTrigger.id)))
                 }}
-                onClose={() => setSelectedTriggerId(null)}
+                onClose={() => {
+                  void flushDraft()
+                  setSelectedTriggerId(null)
+                }}
                 extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), selectedTrigger.comps, (comps) =>
                   change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === selectedTrigger.id ? { ...t, comps } : t)) }))
                 )}
@@ -2636,11 +2652,19 @@ function PlacesOnMap({
                 isExpanded={isExpanded}
                 onToggleExpand={() => setIsExpanded((prev) => !prev)}
                 onChange={handleUpdateObject}
+                onFlush={() => {
+                  void flushMap()
+                  void flushDraft()
+                }}
                 onChangeGating={(gating) => handleUpdatePropGating(selectedObject.id, gating)}
                 onBringToFront={() => changeMap({ ...mapDraft, layers: moveLayer(mapDraft.layers, selectedObject.id, mapDraft.layers.length - 1) })}
                 onSendToBack={() => changeMap({ ...mapDraft, layers: moveLayer(mapDraft.layers, selectedObject.id, 0) })}
                 onDelete={() => handleDeleteObject(selectedObject.id)}
-                onClose={() => setSelectedObjectId(null)}
+                onClose={() => {
+                  void flushMap()
+                  void flushDraft()
+                  setSelectedObjectId(null)
+                }}
                 extraTabs={wiring(mapThingKey(PROP_THING, selectedObject.id), selectedObject.comps ?? [], (comps) => handleUpdateObject({ ...selectedObject, comps }))}
               />
             </div>
@@ -2664,7 +2688,9 @@ function PlacesOnMap({
                 spawner={selectedSpawner}
                 isExpanded={isExpanded}
                 onToggleExpand={() => setIsExpanded((prev) => !prev)}
-                onChange={(next) => changeMap({ ...mapDraft, spawners: (mapDraft.spawners ?? []).map((s) => (s.id === next.id ? next : s)) })}
+                onChange={(next) =>
+                  changeMap((m) => ({ ...m, spawners: (m.spawners ?? []).map((s) => (s.id === next.id ? next : s)) }))
+                }
                 onDelete={() => {
                   setSelectedSpawnerId(null)
                   changeMap({ ...mapDraft, spawners: (mapDraft.spawners ?? []).filter((s) => s.id !== selectedSpawner.id) })

@@ -5,6 +5,8 @@ import { ALL_CTX, WORLD_META_CTX } from './contexts'
 const SHARED_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = conditionLeafMetas().map((meta) => ({
   kind: `cond_${meta.kind}` as ConditionNodeKind,
   category: 'condition',
+  menuGroup: 'Conditions',
+  menuSubgroup: 'Character Rules',
   contexts: ALL_CTX,
   label: meta.label,
   badge: meta.kind.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase(),
@@ -17,6 +19,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'branch',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'Checks & Flags',
     contexts: ALL_CTX,
     label: 'Flag / Var Check',
     badge: 'IF',
@@ -27,6 +31,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'compound_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'Checks & Flags',
     contexts: ALL_CTX,
     label: 'Compound (AND/OR)',
     badge: 'LOGIC',
@@ -40,6 +46,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'skill_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'Checks & Flags',
     stage: true,
     contexts: ALL_CTX,
     label: 'Dice / Skill Check',
@@ -51,6 +59,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'has_component',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'World & Actor',
     contexts: WORLD_META_CTX,
     label: 'Has ECS / Item',
     badge: 'ECS?',
@@ -61,6 +71,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'stat_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'World & Actor',
     contexts: WORLD_META_CTX,
     label: 'Stat / Resource Check',
     badge: 'STAT?',
@@ -71,6 +83,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'location_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'World & Actor',
     contexts: WORLD_META_CTX,
     label: 'Location Check',
     badge: 'HERE?',
@@ -81,6 +95,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'time_weather_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'World & Actor',
     contexts: WORLD_META_CTX,
     label: 'Time / Weather Check',
     badge: 'TIME?',
@@ -91,6 +107,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'faction_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'World & Actor',
     contexts: WORLD_META_CTX,
     label: 'Faction Check',
     badge: 'FACTION?',
@@ -101,6 +119,8 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'actor_status_check',
     category: 'condition',
+    menuGroup: 'Conditions',
+    menuSubgroup: 'World & Actor',
     contexts: WORLD_META_CTX,
     label: 'Actor Status Check',
     badge: 'NPC?',

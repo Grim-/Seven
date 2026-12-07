@@ -111,7 +111,7 @@ export interface WorldLaunch {
   premise: string
   incitingIncident: string
   tone: string
-  openingActionIds: string[]
+  openingStoryboardIds: string[]
 }
 
 export function cleanWorldLaunch(raw: unknown): WorldLaunch {
@@ -127,8 +127,8 @@ export function cleanWorldLaunch(raw: unknown): WorldLaunch {
     premise: str(v.premise),
     incitingIncident: str(v.incitingIncident),
     tone: str(v.tone),
-    openingActionIds: Array.isArray(v.openingActionIds)
-      ? [...new Set(v.openingActionIds.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim()))]
+    openingStoryboardIds: Array.isArray(v.openingStoryboardIds)
+      ? [...new Set(v.openingStoryboardIds.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim()))]
       : []
   }
 }
@@ -362,8 +362,6 @@ export const PLACE_TYPE: WorldType = {
     Exits: { kind: 'list', entryRef: { to: PLACE_TYPE_KEY, resolve: true }, describe: 'Direct ways out of this place (one per line, e.g. "iron door (locked)") linked to the destination place. Only immediate exits are shown to preserve anti-clairvoyancy.' },
     Files: { kind: 'text', describe: 'Links to what belongs here, e.g. @page:the_den @sheet:mara.', display: { as: 'prose' } },
     Now: { kind: 'text', describe: 'What is happening here right now. Replace it as the story moves; never add to it.', display: { as: 'prose' } },
-    Actions: { kind: 'text', describe: 'Actions that can be attempted here, one block each: what is attempted with (any) or (all), a "- stat difficulty" line per check, then "pass:" and "fail:". Rolled with action_check.', display: { as: 'prose' } },
-    Decisions: { kind: 'text', describe: 'Choices to be made here, one block each: the question with (you decide) or (<agent id> decides), then a "- option" line per option, "- something else" to allow any answer. Never rolled.', display: { as: 'prose' } },
     Comps: { kind: 'text', describe: 'JSON-encoded ECS zone & scene components attached to this place.', display: { as: 'hidden' } }
   },
   backrefs: { Places_inside: { from: PLACE_TYPE_KEY, via: 'Inside', empty: 'none' } },

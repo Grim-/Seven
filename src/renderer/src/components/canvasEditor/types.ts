@@ -198,6 +198,8 @@ export type CanvasCommandDef = {
 export type CanvasHistory = {
   canUndo: boolean
   canRedo: boolean
+  undoLabel?: string | null
+  redoLabel?: string | null
   undo: () => void
   redo: () => void
 }

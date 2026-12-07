@@ -248,7 +248,7 @@ export class NpcStore extends EventEmitter {
         ...save.stand,
         [map]: {
           ...(save.stand[map] ?? {}),
-          [actorId]: { at, actions: opts.actions ?? '', decisions: opts.decisions ?? '' }
+          [actorId]: { at }
         }
       }
     })
@@ -320,7 +320,12 @@ registerActorSheetSource({
         ...(input.faction !== undefined ? { faction: input.faction } : {}),
         ...(nextStory ? { story: nextStory } : {}),
         ...(input.mind !== undefined ? { mind: input.mind } : {}),
-        ...(input.relationships !== undefined ? { relationships: input.relationships } : {})
+        ...(input.relationships !== undefined ? { relationships: input.relationships } : {}),
+        ...(input.portraitFlipX !== undefined ? { portraitFlipX: input.portraitFlipX } : {}),
+        ...(input.portraitFlipY !== undefined ? { portraitFlipY: input.portraitFlipY } : {}),
+        ...(input.portraitCrop !== undefined ? { portraitCrop: input.portraitCrop ?? undefined } : {}),
+        ...(input.expressions !== undefined ? { expressions: input.expressions } : {}),
+        ...(input.avatarLook !== undefined ? { avatarLook: input.avatarLook ?? undefined } : {})
       })
       if (nextWhere !== previousWhere) notifyActorWhereChange(npcActorId(split.world, updated.id), nextWhere)
       return npcToSheet(updated, split.world, rules)
@@ -338,7 +343,12 @@ registerActorSheetSource({
       faction: input.faction === undefined ? (current?.faction ?? null) : input.faction,
       story: nextStory,
       mind: input.mind === undefined ? (current?.mind ?? null) : input.mind,
-      relationships: input.relationships === undefined ? current?.relationships : input.relationships
+      relationships: input.relationships === undefined ? current?.relationships : input.relationships,
+      portraitFlipX: input.portraitFlipX === undefined ? current?.portraitFlipX : input.portraitFlipX,
+      portraitFlipY: input.portraitFlipY === undefined ? current?.portraitFlipY : input.portraitFlipY,
+      portraitCrop: input.portraitCrop === undefined ? current?.portraitCrop : (input.portraitCrop ?? undefined),
+      expressions: input.expressions === undefined ? current?.expressions : input.expressions,
+      avatarLook: input.avatarLook === undefined ? current?.avatarLook : (input.avatarLook ?? undefined)
     })
     if (nextWhere !== previousWhere) notifyActorWhereChange(npcActorId(split.world, saved.id), nextWhere)
     return npcToSheet(saved, split.world, rules)

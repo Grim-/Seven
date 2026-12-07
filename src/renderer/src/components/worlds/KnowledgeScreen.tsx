@@ -1,7 +1,7 @@
 import { blankKnowledge, knowledgeRef, splitKnowledgeRef, type WorldKnowledge } from '@shared/worldKnowledge'
 import { engine } from '../../lib/ipc'
 import type { KindScreenProps } from '../../registries/kinds'
-import { StoredScreen } from '../decisions/StoredScreen'
+import { StoredScreen } from '../data/StoredScreen'
 import { KnowledgeEditor } from './KnowledgeEditor'
 
 async function getHeld(ref: string): Promise<WorldKnowledge | null> {

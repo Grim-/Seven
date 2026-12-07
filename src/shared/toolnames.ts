@@ -1,6 +1,6 @@
 export const PRESENT_PREFIX = 'present_'
 
-const PRESENTATION_NAMES: Record<string, string> = { choices: 'ask_user', document: 'working_document', suggest: 'suggest', timer: 'timer', aside: 'aside', handout: 'handout', action: 'action_check' }
+const PRESENTATION_NAMES: Record<string, string> = { choices: 'ask_user', document: 'working_document', suggest: 'suggest', timer: 'timer', aside: 'aside', handout: 'handout' }
 
 export const RENAMED_TOOLS: Record<string, string> = {
   present_choices: 'ask_user',

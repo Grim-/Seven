@@ -1,7 +1,7 @@
 import { blankStoredMapObject, type StoredMapObject } from '@shared/game/mapObjects'
 import { engine } from '../../lib/ipc'
 import type { KindScreenProps } from '../../registries/kinds'
-import { StoredScreen } from '../decisions/StoredScreen'
+import { StoredScreen } from '../data/StoredScreen'
 import { StoredMapObjectEditor } from './StoredMapObjectEditor'
 
 export function MapObjectScreen(props: KindScreenProps) {

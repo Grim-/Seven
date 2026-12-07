@@ -1,7 +1,7 @@
 import { useRef, type MouseEvent, type PointerEvent } from 'react'
 import { Zap, MousePointerClick } from 'lucide-react'
 import { shapeBounds, type Point, type Size } from '@shared/shapes'
-import type { TriggerDef } from '@shared/game/triggers'
+import { triggerBadgeLabel, type TriggerDef } from '@shared/game/triggers'
 import { OutlinePath } from '../shapes/OutlinePath'
 import { useViewZoom } from '../space/viewZoom'
 import { useSpaceDrag } from '../space/useSpaceDrag'
@@ -80,7 +80,7 @@ function TriggerZone({
       draggable={false}
       data-hit={interactive || undefined}
       data-keep={canDrag || undefined}
-      title={`${t.name} (${t.type}) · Fires on ${t.fires}${canDrag ? ' · Drag to move' : ''}`}
+      title={`${t.name} (${triggerBadgeLabel(t)}) · Fires on ${t.fires}${canDrag ? ' · Drag to move' : ''}`}
       onPointerDown={
         canDrag
           ? (e: PointerEvent<HTMLDivElement>) => {

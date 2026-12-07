@@ -1,8 +1,6 @@
 import type { JsonSchema } from '../../engine/tools/schema'
 import type { ModuleFactory } from '../../engine/modules/sdk'
 import { ToolError, optBool, optInt, optStr, str, type ToolDef } from '../../engine/tools/types'
-import { checkEffectKeys, effectItemSchema, normalizeEffectDefs } from '../../engine/tools/effectSchema'
-import { checkKeys, registerSchemaSource } from '../../engine/tools/schemaSources'
 import { WorldError, worlds } from '../../engine/worlds/store'
 import { secure } from '../../engine/util/secure'
 import { bindingFor, bindingOrNull, createRecord, editEntries, postBoard, readBoard, recall, remember, search, writeField } from '../../engine/worlds/ops'
@@ -13,7 +11,6 @@ import { campaignOf } from '../../engine/library/holds'
 import { findSheet, getSheet } from '../../engine/library/sheets'
 import { knowledgeRef, splitKnowledgeRef } from '@shared/worldKnowledge'
 import { lootTablesStore } from '../../engine/lootTables/store'
-import { triggerActionsStore } from '../../engine/triggerActions/store'
 import { almanacs } from '../../engine/almanac/store'
 import { npcs } from '../../engine/worlds/npcs'
 import { stampNpcs } from '../../engine/worlds/npcStamp'
@@ -24,9 +21,6 @@ import { sessionAccess } from '../../engine/sessions/access'
 import { sessionWorld } from '../../engine/worlds/chatWorld'
 import { formatAlmanacClock, formatAlmanacTime } from '@shared/almanac'
 import { npcActorId } from '@shared/worldNpcs'
-import type { Action, ActionCheck, ActionNeeds } from '@shared/actions'
-import { cleanSwap } from '@shared/cardDecks'
-import { cleanDecision } from '@shared/decisions'
 import { FACTION_STANCES, type FactionStance } from '@shared/game/factions'
 import { toId } from '@shared/ids'
 import { linkFor } from '@shared/text'
@@ -49,111 +43,6 @@ export function guard<T>(fn: () => T): T {
 
 const strings = (v: unknown): string[] | null => (Array.isArray(v) ? v.map(String) : typeof v === 'string' && v.trim() ? [v] : null)
 const object = (v: unknown): Record<string, unknown> | null => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : null)
-
-const CARD_SWAP_SCHEMA = {
-  type: 'object',
-  properties: {
-    add: { type: 'array', items: { type: 'string' } },
-    remove: { type: 'array', items: { type: 'string' } }
-  }
-} as const
-
-const DECISION_OPTION_SCHEMA = {
-  type: 'object',
-  properties: {
-    text: { type: 'string' },
-    cards: CARD_SWAP_SCHEMA
-  },
-  required: ['text']
-} as const
-
-const DECISION_SCHEMA = {
-  type: 'object',
-  properties: {
-    question: { type: 'string' },
-    options: { type: 'array', items: DECISION_OPTION_SCHEMA },
-    own: { type: 'boolean' },
-    decider: { type: ['string', 'null'] }
-  },
-  required: ['question', 'options']
-} as const
-
-const ACTION_CHECK_SCHEMA = {
-  type: 'object',
-  properties: {
-    against: { type: ['string', 'null'] },
-    difficulty: { type: ['number', 'null'] },
-    base: { type: ['number', 'null'] },
-    pass: { type: ['string', 'null'] },
-    fail: { type: ['string', 'null'] },
-    passCards: CARD_SWAP_SCHEMA,
-    failCards: CARD_SWAP_SCHEMA
-  }
-} as const
-
-const ACTION_SCHEMA = {
-  type: 'object',
-  properties: {
-    attempt: { type: 'string' },
-    needs: { type: 'string' },
-    by: { type: ['string', 'null'] },
-    checks: { type: 'array', items: ACTION_CHECK_SCHEMA },
-    pass: { type: 'string' },
-    fail: { type: 'string' },
-    passCards: CARD_SWAP_SCHEMA,
-    failCards: CARD_SWAP_SCHEMA
-  },
-  required: ['attempt', 'pass', 'fail']
-} as const
-
-const WORLD_SCOPE = 'world'
-const WORLD_ACTION = 'action'
-const WORLD_DECISION = 'decision'
-
-registerSchemaSource({
-  id: WORLD_SCOPE,
-  entries: (on) =>
-    on('world')
-      ? [
-          { name: WORLD_ACTION, summary: 'world_add_action item', params: ACTION_SCHEMA },
-          { name: WORLD_DECISION, summary: 'world_add_decision item', params: DECISION_SCHEMA }
-        ]
-      : []
-})
-
-function checkedItem(name: string, raw: unknown): unknown {
-  if (raw && typeof raw === 'object' && !Array.isArray(raw)) checkKeys(WORLD_SCOPE, name, raw as Record<string, unknown>)
-  return raw
-}
-
-export function cleanActionCheck(raw: unknown): ActionCheck {
-  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  return {
-    against: typeof v.against === 'string' ? v.against : null,
-    difficulty: typeof v.difficulty === 'number' ? v.difficulty : null,
-    base: typeof v.base === 'number' ? v.base : null,
-    pass: typeof v.pass === 'string' ? v.pass : null,
-    fail: typeof v.fail === 'string' ? v.fail : null,
-    passCards: cleanSwap(v.passCards),
-    failCards: cleanSwap(v.failCards)
-  }
-}
-
-export function cleanAction(raw: unknown): Action {
-  const v = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>
-  const text = (x: unknown) => (typeof x === 'string' && x.trim() ? x.trim() : null)
-  const checks = Array.isArray(v.checks) ? v.checks.map(cleanActionCheck) : []
-  return {
-    attempt: text(v.attempt) ?? 'Attempting an action...',
-    needs: (v.needs as ActionNeeds) ?? 'none',
-    by: text(v.by),
-    checks,
-    pass: text(v.pass) ?? '',
-    fail: text(v.fail) ?? '',
-    passCards: cleanSwap(v.passCards),
-    failCards: cleanSwap(v.failCards)
-  }
-}
 
 function worldTypeSchema(agentId: string | null, nullable: boolean, live: boolean): JsonSchema {
   if (live && secure.unlocked) {
@@ -335,68 +224,6 @@ const tools: ToolDef[] = [
   ),
   withWorldTypes(
     {
-      name: 'world_add_action',
-      group: 'world',
-      needsWorkspace: false,
-      description:
-        'Attach interactive actions with skill/stat checks, pass/fail narrative outcomes, and card gains/losses to any object, place, or character in the world.',
-      async execute(p, ctx) {
-        const actions = Array.isArray(p.actions) ? p.actions.map((a) => cleanAction(checkedItem(WORLD_ACTION, a))) : null
-
-        return guard(() =>
-          writeField(
-            bindingFor(ctx.agentId).worldId,
-            str(p, 'type'),
-            str(p, 'id'),
-            str(p, 'field'),
-            { value: actions } as any,
-            null
-          )
-        )
-      }
-    },
-    false,
-    (typeSchema) => ({
-      type: typeSchema,
-      id: { type: 'string', description: 'ID of the target entity' },
-      field: { type: 'string', description: 'Record field name storing actions (e.g. actions)' },
-      actions: { type: 'array', items: { type: 'object' }, description: `fields: inspect_schema(${WORLD_SCOPE}, ${WORLD_ACTION})` }
-    }),
-    ['type', 'id', 'field']
-  ),
-  withWorldTypes(
-    {
-      name: 'world_add_decision',
-      group: 'world',
-      needsWorkspace: false,
-      description:
-        'Attach branching decision points with clear options, decider rules (user vs. agent), and card swap outcomes to any place, object, or scene element.',
-      async execute(p, ctx) {
-        const decisions = Array.isArray(p.decisions) ? p.decisions.map((d) => cleanDecision(checkedItem(WORLD_DECISION, d))) : null
-
-        return guard(() =>
-          writeField(
-            bindingFor(ctx.agentId).worldId,
-            str(p, 'type'),
-            str(p, 'id'),
-            str(p, 'field'),
-            { value: decisions } as any,
-            null
-          )
-        )
-      }
-    },
-    false,
-    (typeSchema) => ({
-      type: typeSchema,
-      id: { type: 'string', description: 'ID of the target entity' },
-      field: { type: 'string', description: 'Record field name storing decisions (e.g. decisions)' },
-      decisions: { type: 'array', items: { type: 'object' }, description: `fields: inspect_schema(${WORLD_SCOPE}, ${WORLD_DECISION})` }
-    }),
-    ['type', 'id', 'field']
-  ),
-  withWorldTypes(
-    {
       name: 'world_entries',
       group: 'world',
       needsWorkspace: false,
@@ -444,44 +271,6 @@ const tools: ToolDef[] = [
     (typeSchema) => ({ type: typeSchema, id: { type: 'string' } }),
     ['type', 'id']
   ),
-  {
-    name: 'set_trigger_action',
-    group: 'world',
-    needsWorkspace: false,
-    description: 'Create or update a reusable trigger action (@trigger_action:id) made of effect components.',
-    params: {
-      type: 'object',
-      properties: {
-        name: { type: 'string', description: 'Trigger action name (new creates, existing updates)' },
-        id: { type: ['string', 'null'], description: 'Optional explicit id' },
-        description: { type: ['string', 'null'], description: 'What this trigger action does' },
-        effects: { type: 'array', items: effectItemSchema(), description: 'Ordered effect pieces; fields: inspect_schema(effect, <type>)' },
-        tags: { type: ['array', 'null'], items: { type: 'string' } }
-      },
-      required: ['name']
-    },
-    async execute(p) {
-      const name = str(p, 'name').trim()
-      const ref = optStr(p, 'id') ?? name
-      const prev = triggerActionsStore.find(ref)
-      if ('effects' in p) checkEffectKeys(p.effects)
-      const effects = 'effects' in p ? normalizeEffectDefs(p.effects, 'OnUse') : (prev?.effects ?? [])
-      const tags = strings(p.tags) ?? prev?.tags ?? []
-      const description = optStr(p, 'description') ?? prev?.description ?? ''
-      const saved = triggerActionsStore.save(
-        {
-          id: prev?.id ?? (optStr(p, 'id') ? toId(optStr(p, 'id')!) : toId(name)),
-          name,
-          description,
-          effects,
-          tags,
-          updatedAt: Date.now()
-        },
-        prev?.id ?? null
-      )
-      return `${prev ? 'Updated' : 'Created'} ${linkFor('trigger_action', saved.id)} (${saved.effects.length} effect${saved.effects.length === 1 ? '' : 's'}).`
-    }
-  },
   {
     name: 'record_world_knowledge',
     group: 'world',

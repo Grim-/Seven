@@ -41,8 +41,25 @@ class PictureAvatar extends BaseAvatar {
     const t = time / 1000
     const { ox, oy, scale, grey, tint, rgb } = avatarMotion(s, time, w, h, { motion: this.num('motion', key), lean: this.num('lean', null), tint: this.num('tint', key) })
 
+    const rawZoom = this.value('cropZoom', key)
+    const cropZoom = typeof rawZoom === 'number' && Number.isFinite(rawZoom) && rawZoom > 1 ? rawZoom : 1
+    const rawFx = this.value('focusX', key)
+    const focusX = typeof rawFx === 'number' && Number.isFinite(rawFx) ? rawFx : 50
+    const rawFy = this.value('focusY', key)
+    const focusY = typeof rawFy === 'number' && Number.isFinite(rawFy) ? rawFy : 50
+    const flipX = this.flag('flipX', key)
+    const flipY = this.flag('flipY', key)
+
     ctx.filter = `grayscale(${grey})`
-    this.media.paint(ctx, w, h, time, { scale: OVERSCAN * scale, ox, oy })
+    this.media.paint(ctx, w, h, time, {
+      scale: OVERSCAN * scale * cropZoom,
+      ox,
+      oy,
+      focusX,
+      focusY,
+      flipX,
+      flipY
+    })
     ctx.filter = 'none'
 
     if (tint > 0.01) {

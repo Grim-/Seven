@@ -5,6 +5,7 @@ import type {
   StoryDialogueLine,
   StoryNode,
   StoryNodeData,
+  StoryNodeOverridePatch,
   StoryVarOp,
   Storyboard,
   StoryboardInputParam
@@ -16,9 +17,21 @@ export interface SubGraphExposedNodeEntry {
   fields: ExposableFieldSpec[]
 }
 
+const RUNTIME_AUTO_VAR_PREFIXES = ['player.', 'party.']
+const RUNTIME_AUTO_VAR_KEYS = new Set(['player_name', 'player_sheet'])
+
+/** Converts a variable key like `guard_captain_name` into a clean display label `"Guard Captain Name"`. */
+export function formatStoryVarLabel(key: string): string {
+  return key
+    .trim()
+    .replace(/[._-]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/\b\w/g, (ch) => ch.toUpperCase())
+}
+
 /**
  * Inspects a target Sub-Graph and returns:
- * 1. `inputs`: declared `board.inputs[]` + auto-detected `{{var}}` reads (deduped)
+ * 1. `inputs`: declared `board.inputs[]` + auto-detected `{{var}}` reads (deduped, with human-readable labels)
  * 2. `exposedNodes`: every child node that pinned fields with "Expose to Parent"
  */
 export function collectSubGraphSchema(subBoard: Storyboard): {
@@ -30,13 +43,17 @@ export function collectSubGraphSchema(subBoard: Storyboard): {
   for (const param of subBoard.inputs ?? []) {
     if (!param.key.trim() || seenKeys.has(param.key)) continue
     seenKeys.add(param.key)
-    inputs.push(param)
+    inputs.push({
+      ...param,
+      label: param.label?.trim() || formatStoryVarLabel(param.key)
+    })
   }
   const { reads } = extractStoryboardVars(subBoard)
   for (const key of reads) {
     if (seenKeys.has(key)) continue
+    if (RUNTIME_AUTO_VAR_KEYS.has(key) || RUNTIME_AUTO_VAR_PREFIXES.some((p) => key.startsWith(p))) continue
     seenKeys.add(key)
-    inputs.push({ key, label: key, kind: 'text' })
+    inputs.push({ key, label: formatStoryVarLabel(key), kind: 'text' })
   }
 
   const exposedNodes: SubGraphExposedNodeEntry[] = []
@@ -95,7 +112,7 @@ export function resolveSubGraphCallVars(
  */
 export function applySubGraphOverrides(
   subBoard: Storyboard,
-  nodeOverrides: Record<string, Record<string, string | number | boolean>> | undefined,
+  nodeOverrides: Record<string, StoryNodeOverridePatch> | undefined,
   activeVars: Record<string, string | number | boolean>
 ): Storyboard {
   if (!nodeOverrides || !Object.keys(nodeOverrides).length) return subBoard
@@ -110,14 +127,15 @@ export function applySubGraphOverrides(
       const nextData: Record<string, unknown> = { ...node.data }
 
       for (const [key, rawVal] of Object.entries(patch)) {
+        if (rawVal === undefined) continue
         const spec = fieldSpecs.get(key)
-        const resolvedStr = typeof rawVal === 'string' ? interpolateStoryVars(rawVal, activeVars) : rawVal
-        let finalVal: string | number | boolean = resolvedStr
-        if (spec?.kind === 'number' && typeof resolvedStr === 'string') {
-          const n = Number(resolvedStr)
+        const resolved = typeof rawVal === 'string' ? interpolateStoryVars(rawVal, activeVars) : rawVal
+        let finalVal: unknown = resolved
+        if (spec?.kind === 'number' && typeof resolved === 'string') {
+          const n = Number(resolved)
           if (Number.isFinite(n)) finalVal = n
-        } else if (spec?.kind === 'boolean' && typeof resolvedStr === 'string') {
-          finalVal = resolvedStr.trim().toLowerCase() === 'true' || resolvedStr.trim() === '1'
+        } else if (spec?.kind === 'boolean' && typeof resolved === 'string') {
+          finalVal = resolved.trim().toLowerCase() === 'true' || resolved.trim() === '1'
         }
 
         if (key === 'title') {
@@ -127,18 +145,18 @@ export function applySubGraphOverrides(
         nextData[key] = finalVal
 
         // Keep multi-step arrays in sync when primary fields are overridden from parent
-        if (node.kind === 'narration' && key === 'text') {
-          const prevBeats = Array.isArray(nextData.beats) ? [...(nextData.beats as string[])] : []
-          nextData.beats = prevBeats.length ? [String(finalVal), ...prevBeats.slice(1)] : [String(finalVal)]
-        }
-        if (node.kind === 'scene_line' && (key === 'speakerName' || key === 'speakerImage' || key === 'text')) {
+        if (
+          node.kind === 'scene_line' &&
+          patch.lines === undefined &&
+          (key === 'speakerSheet' || key === 'speakerName' || key === 'speakerImage' || key === 'text')
+        ) {
           const prevLines = Array.isArray(nextData.lines) ? [...(nextData.lines as StoryDialogueLine[])] : []
           if (prevLines.length) {
             prevLines[0] = { ...prevLines[0], [key]: String(finalVal) }
             nextData.lines = prevLines
           }
         }
-        if (node.kind === 'set_var' && (key === 'varName' || key === 'varValue')) {
+        if (node.kind === 'set_var' && patch.varOps === undefined && (key === 'varName' || key === 'varValue')) {
           const prevOps = Array.isArray(nextData.varOps) ? [...(nextData.varOps as StoryVarOp[])] : []
           if (prevOps.length) {
             prevOps[0] = { ...prevOps[0], [key]: String(finalVal) }

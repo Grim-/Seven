@@ -1,5 +1,6 @@
-﻿import { evaluateStoryCompare, interpolateStoryVars, nextNodeForPort } from '@shared/game/storyboards'
-import { setPlayAudioTrack, useAudio } from '../../../../store/audio'
+﻿import { resolveLegacyAudioPatch } from '@shared/audio'
+import { evaluateStoryCompare, interpolateStoryVars, nextNodeForPort } from '@shared/game/storyboards'
+import { applyStageAudio, setPlayAmbience, setPlayMusic, useAudio } from '../../../../store/audio'
 import { registerStoryNode } from '../registry'
 import { actorHasComponentOrItem, type ExecutionContext } from '../types'
 
@@ -103,7 +104,10 @@ registerStoryNode({
 registerStoryNode({
   kind: 'mood_scope',
   execute(node, ctx, step) {
-    const prevTrack = useAudio.getState().playTrack
+    const audioSnap = useAudio.getState()
+    const prevMusic = audioSnap.musicTrack
+    const prevSilenced = audioSnap.musicSilenced
+    const prevAmbience = audioSnap.ambienceTrack
     const prevMood = ctx.activeMoodScope
     const prevWeather = ctx.activeWeather
 
@@ -113,8 +117,12 @@ registerStoryNode({
     if (node.data.weather !== undefined) {
       ctx.setActiveWeather(node.data.weather && node.data.weather !== 'clear' ? node.data.weather : null)
     }
-    if (node.data.ambientTrack?.trim()) {
-      setPlayAudioTrack(node.data.ambientTrack.trim())
+    const patch = resolveLegacyAudioPatch(node.data.audio, node.data.ambientTrack)
+    if (patch) applyStageAudio(patch)
+
+    const restoreAudio = () => {
+      setPlayMusic(prevMusic, { silence: prevSilenced })
+      setPlayAmbience(prevAmbience)
     }
 
     const bodyNext = nextNodeForPort(ctx.board, node.id, 'body')
@@ -123,7 +131,7 @@ registerStoryNode({
         unwind(status, uCtx, uStep) {
           uCtx.setActiveMoodScope(prevMood)
           uCtx.setActiveWeather(prevWeather)
-          setPlayAudioTrack(prevTrack)
+          restoreAudio()
           const exitNext = nextNodeForPort(uCtx.board, node.id, 'exit')
           return exitNext ? uStep.goto(exitNext.id) : uStep.passStatus(status)
         }
@@ -134,7 +142,7 @@ registerStoryNode({
 
     ctx.setActiveMoodScope(prevMood)
     ctx.setActiveWeather(prevWeather)
-    setPlayAudioTrack(prevTrack)
+    restoreAudio()
     step.advance('exit', 'pass')
   }
 })

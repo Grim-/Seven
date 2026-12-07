@@ -52,6 +52,7 @@ export function PlayView() {
   const worldSaves = useWorldSaves(activeWorldId ?? '')
   const [confirmedSaveId, setConfirmedSaveId] = useState<string | null>(null)
   const [showNewAdventure, setShowNewAdventure] = useState(false)
+  const [handoffPremise, setHandoffPremise] = useState<string | null>(null)
   const [showSaveModal, setShowSaveModal] = useState(false)
   const [showSettingsModal, setShowSettingsModal] = useState(false)
 
@@ -97,6 +98,15 @@ export function PlayView() {
     if (!worldSaves) return
     const handoff = pendingHandoff
     usePlayHandoff.getState().clear()
+    if (handoff.playerSheetId) {
+      setChosenPlayerId(handoff.playerSheetId)
+    }
+    if (handoff.mode === 'new_adventure') {
+      setConfirmedSaveId(null)
+      setHandoffPremise(handoff.openingPrompt?.trim() || null)
+      setShowNewAdventure(true)
+      return
+    }
     const pickSaveId = handoff.keepSave
       ? null
       : handoff.worldId === targetId || !handoff.worldId
@@ -277,6 +287,8 @@ export function PlayView() {
           world={worlds.find((w) => w.id === activeWorldId) ?? worlds[0]}
           latestSave={latestSave}
           saveCount={sortedSaves.length}
+          initialPlayerId={chosenPlayerId}
+          initialPremise={handoffPremise}
           onContinueSave={(id) => {
             setShowNewAdventure(false)
             void handleSelectSave(id)

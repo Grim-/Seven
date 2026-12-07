@@ -1,13 +1,22 @@
 import { notFound } from '@shared/errors'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { CharacterMind, CharacterSheet } from '@shared/types'
+import type {
+  CharacterAvatarLook,
+  CharacterExpressionMedia,
+  CharacterMind,
+  CharacterPortraitCrop,
+  CharacterSheet
+} from '@shared/types'
 import type { EntityRecord } from '@shared/game/core/GameEntity'
 import { cleanDnd, dndLine, dndRoleplay, dndText, type DndStats } from '@shared/dnd'
 import { cleanRelationships, formatRelationshipsMarkdown, type RelationshipEntry } from '@shared/relationships'
 import { cleanStory, mindMemoriesText, storyHasContent, storyText, type Story } from '@shared/story'
 import {
+  cleanCharacterAvatarLook,
+  cleanCharacterExpressions,
   cleanCharacterMind,
+  cleanCharacterPortraitCrop,
   cleanEntityRecord,
   SHEET_DEFAULT_FIELDS,
   splitNpcRef,
@@ -40,6 +49,11 @@ interface SheetData {
   story: Story
   mind: CharacterMind | null
   relationships?: RelationshipEntry[]
+  portraitFlipX?: boolean
+  portraitFlipY?: boolean
+  portraitCrop?: CharacterPortraitCrop
+  expressions?: Record<string, CharacterExpressionMedia>
+  avatarLook?: CharacterAvatarLook
 }
 
 function clean(raw: unknown): SheetData {
@@ -54,6 +68,11 @@ function clean(raw: unknown): SheetData {
     story?: unknown
     mind?: unknown
     relationships?: unknown
+    portraitFlipX?: unknown
+    portraitFlipY?: unknown
+    portraitCrop?: unknown
+    expressions?: unknown
+    avatarLook?: unknown
   }
   const fields = Array.isArray(d.fields) ? [...new Set(d.fields.map((f) => String(f).trim()).filter(Boolean))] : [...SHEET_FIELDS]
   const values: Record<string, string> = {}
@@ -64,6 +83,9 @@ function clean(raw: unknown): SheetData {
   }
   const faction = typeof d.faction === 'string' ? d.faction.trim() || null : null
   const relationships = cleanRelationships(d.relationships)
+  const portraitCrop = cleanCharacterPortraitCrop(d.portraitCrop)
+  const expressions = cleanCharacterExpressions(d.expressions)
+  const avatarLook = cleanCharacterAvatarLook(d.avatarLook)
   return {
     fields,
     values,
@@ -74,7 +96,12 @@ function clean(raw: unknown): SheetData {
     save: typeof d.save === 'string' ? d.save : '',
     story: cleanStory(d.story, d.dnd),
     mind: cleanCharacterMind(d.mind, d.story),
-    ...(relationships.length ? { relationships } : {})
+    ...(relationships.length ? { relationships } : {}),
+    ...(d.portraitFlipX === true ? { portraitFlipX: true } : {}),
+    ...(d.portraitFlipY === true ? { portraitFlipY: true } : {}),
+    ...(portraitCrop ? { portraitCrop } : {}),
+    ...(expressions ? { expressions } : {}),
+    ...(avatarLook ? { avatarLook } : {})
   }
 }
 
@@ -166,7 +193,12 @@ function savePageSheet(input: SaveSheetInput): CharacterSheet {
       save: current.save,
       story,
       mind: input.mind === undefined ? current.mind : input.mind,
-      relationships: input.relationships === undefined ? current.relationships : input.relationships
+      relationships: input.relationships === undefined ? current.relationships : input.relationships,
+      portraitFlipX: input.portraitFlipX === undefined ? current.portraitFlipX : input.portraitFlipX,
+      portraitFlipY: input.portraitFlipY === undefined ? current.portraitFlipY : input.portraitFlipY,
+      portraitCrop: input.portraitCrop === undefined ? current.portraitCrop : input.portraitCrop,
+      expressions: input.expressions === undefined ? current.expressions : input.expressions,
+      avatarLook: input.avatarLook === undefined ? current.avatarLook : input.avatarLook
     })
     if (title !== page.title) data.pages.write({ ref: page.id, title })
     data.pages.setData(page.id, value)
@@ -182,7 +214,12 @@ function savePageSheet(input: SaveSheetInput): CharacterSheet {
     faction: input.faction ?? null,
     story: input.story,
     mind: input.mind ?? null,
-    relationships: input.relationships
+    relationships: input.relationships,
+    portraitFlipX: input.portraitFlipX,
+    portraitFlipY: input.portraitFlipY,
+    portraitCrop: input.portraitCrop,
+    expressions: input.expressions,
+    avatarLook: input.avatarLook
   })
   const page = data.pages.create({ title, type: SHEET_TYPE, data: value })
   return getPageSheet(page.id)

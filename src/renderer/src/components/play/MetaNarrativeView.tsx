@@ -34,6 +34,8 @@ import { useWorldEvent } from '../worldEvents/useWorldEvents'
 import { messageText } from '../worldEvents/messageText'
 import { seatsOf, type TableSeat } from '../worldEvents/seats'
 import { CONTINUE_PROMPT, aftermathPrompt, beginPrompt } from '../worldEvents/metaPrompts'
+import type { VisualEffectInstance } from '@shared/visualEffects'
+import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import { CharacterStandee, StageBackdrop, openArtMenu } from './stageVisuals'
 
 const DIRECTOR_CUES: { label: string; text: string }[] = [
@@ -147,6 +149,7 @@ export function MetaNarrativeView({
   playerName = null,
   playerGame = null,
   catalog = null,
+  atmosphere = null,
   onInspectSheet,
   onClose
 }: {
@@ -157,9 +160,16 @@ export function MetaNarrativeView({
   playerName?: string | null
   playerGame?: EntityRecord | null
   catalog?: Catalog | null
+  atmosphere?: {
+    effects?: readonly VisualEffectInstance[]
+    weather?: string | null
+    moodPreset?: string | null
+    moodStrength?: number
+  } | null
   onInspectSheet: (sheet: string) => void
   onClose: () => void
 }) {
+  const stageRef = useRef<HTMLDivElement>(null)
   const ev = useWorldEvent(eventId, worldId)
   const factions = useLive(() => engine('factions.list', { world: worldId, layer: 'play' }), 'factions.changed', [worldId]) ?? []
   const scene = useMetaScene(worldId, eventId, sessionId)
@@ -261,12 +271,25 @@ export function MetaNarrativeView({
   }
 
   return (
-    <div className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-bg font-ui text-ink">
+    <div ref={stageRef} className="relative flex h-full min-h-0 w-full flex-col overflow-hidden bg-bg font-ui text-ink">
       {/* 1. FULL-BLEED DRAMATIC PAINTED SCENE BACKDROP */}
       <StageBackdrop
         backdropImage={backdropArt}
         dayPhase="dusk"
         darken="medium"
+      />
+
+      {/* SPLIT-PASS MULTI-EFFECT VISUAL STACK: Lighting z-[1], Atmosphere/Lens z-[18] over standees z-15 & under plaque z-25, Impact z-[45] */}
+      <VisualEffectsLayer
+        effects={atmosphere?.effects}
+        weather={atmosphere?.weather}
+        moodPreset={atmosphere?.moodPreset}
+        moodStrength={atmosphere?.moodStrength}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[18]"
+        impactZ="z-[45]"
+        targetRef={stageRef}
+        busScope="play"
       />
 
       {/* 2. TOP DRAMATIC EVENT HEADER (FLOATING CLEANLY OVER ART — ZERO DARK BAR!) */}

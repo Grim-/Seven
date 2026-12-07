@@ -8,8 +8,7 @@ import { LinkTextarea } from '../data/LinkTextarea'
 import { EntryPicker } from '../library/EntryPicker'
 import { failed } from '../../lib/notify'
 import { CharacterRow } from './CharacterRow'
-import { PlayList } from '../play/PlayList'
-import { placePlay } from '../play/playHolder'
+import { PlaceStoryboardsSection } from '../worlds/PlaceStoryboardsSection'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { Facts } from '../entries/EntryCard'
 import { LinkFaceList } from '../entries/LinkFaces'
@@ -98,7 +97,13 @@ export function PlaceCard({ world, placeKey, places, changes, here, actions, onS
           <LinkTextarea rolls={false} rows={2} value={draft.Files} placeholder="@page:the_den @sheet:mara" onValue={(Files) => change({ ...draft, Files })} />
         </div>
         <LinkFaceList text={draft.Files} />
-        <PlayList play={placePlay(world, placeKey, place, player, here.flatMap((v) => (v.agent ? [v.agent] : [])))} />
+        <PlaceStoryboardsSection
+          world={world}
+          placeKey={placeKey}
+          placeName={String(place.Name || placeKey)}
+          mode="play"
+          player={player}
+        />
         {extra.length > 0 && <Facts rows={extra.map(([k, v]) => [k.replace(/_/g, ' '), Array.isArray(v) ? v.join(', ') : String(v)])} />}
         {inside.length > 0 && (
           <div className="flex flex-col gap-1.5">

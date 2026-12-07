@@ -347,6 +347,28 @@ option:hover, option:focus, option:checked {
   padding: 1px 6px 1px 3px;
 }
 
+.seven-var-brace {
+  font-family: var(--font-data);
+  font-size: 0.78em;
+  font-weight: 700;
+  color: var(--color-accent);
+  background: color-mix(in srgb, var(--color-accent) 18%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  padding: 1px 2px;
+}
+
+.seven-var {
+  font-family: var(--font-data);
+  font-size: 0.84em;
+  font-weight: 600;
+  color: var(--color-ink);
+  background: color-mix(in srgb, var(--color-accent) 12%, transparent);
+  border-top: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  border-bottom: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  padding: 1px 4px;
+}
+
 
 .seven-md-editor .ProseMirror {
   outline: none;
@@ -545,6 +567,12 @@ html[data-mode='overlay'] .boot-splash {
 .stage-cam-drift_up {
   animation: stage-cam-drift-up 34s linear both;
 }
+.stage-cam-drift_down {
+  animation: stage-cam-drift-down 34s linear both;
+}
+.stage-cam-handheld {
+  animation: stage-cam-handheld 9s ease-in-out infinite;
+}
 
 @keyframes stage-cam-zoom-in {
   from {
@@ -584,6 +612,29 @@ html[data-mode='overlay'] .boot-splash {
   }
   to {
     transform: scale(1.16) translateY(-3.5%);
+  }
+}
+@keyframes stage-cam-drift-down {
+  from {
+    transform: scale(1.16) translateY(-3.5%);
+  }
+  to {
+    transform: scale(1.16) translateY(3.5%);
+  }
+}
+@keyframes stage-cam-handheld {
+  0%,
+  100% {
+    transform: scale(1.06) translate3d(0%, 0%, 0) rotate(0deg);
+  }
+  25% {
+    transform: scale(1.065) translate3d(0.75%, -0.5%, 0) rotate(0.35deg);
+  }
+  50% {
+    transform: scale(1.055) translate3d(-0.6%, 0.45%, 0) rotate(-0.3deg);
+  }
+  75% {
+    transform: scale(1.07) translate3d(-0.35%, -0.4%, 0) rotate(0.2deg);
   }
 }
 

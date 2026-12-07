@@ -1,7 +1,7 @@
 import { blankStoredFaction, splitFactionRef, type StoredFaction } from '@shared/game/factions'
 import { engine } from '../../lib/ipc'
 import type { KindScreenProps } from '../../registries/kinds'
-import { StoredScreen } from '../decisions/StoredScreen'
+import { StoredScreen } from '../data/StoredScreen'
 import { StoredFactionEditor } from './StoredFactionEditor'
 
 export function FactionScreen(props: KindScreenProps) {

@@ -1,143 +1,103 @@
+import {
+  BookOpen,
+  Check,
+  Compass,
+  Crown,
+  Flame,
+  Globe,
+  KeyRound,
+  Layers,
+  MapPin,
+  Package,
+  Radio,
+  Shield,
+  Skull,
+  Zap
+} from 'lucide-react'
 import type { StoryNodeData } from '@shared/game/storyboards'
-import { BrowsePick, SliderNumber } from '../../../ui'
+import { cn } from '../../../../lib/cn'
+import { useKindEntries } from '../../../../views/data/useKindEntries'
+import { Segmented, SliderNumber } from '../../../ui'
+import { StoryboardSelect } from '../../../game/StoryboardSelect'
 import { WorldMutationListEditor } from '../../StoryNodeMutationEditor'
-import { LinkInlineEdit } from '../../../data/LinkInlineEdit'
-import { MarkdownEditor } from '../../../data/MarkdownEditor'
-import { FormulaEdit } from '../../../game/effects/tokens/FormulaToken'
-import type { ParamSpec } from '@shared/game/core/params'
+import {
+  VarKeyPicker,
+  VisualActorPicker,
+  VisualEntityPicker,
+  VisualMultiItemPicker
+} from '../pickers'
 import { registerNodeInspector } from '../registry'
-import { Field, REST_OPTIONS, TXT } from '../shared'
+import { Field, STANCE_FILTER_OPTIONS, TXT } from '../shared'
 
-// ── HEADLESS TRIGGER EFFECT LEAFS ──
+const CLOCK_PRESETS: readonly { label: string; mins: number }[] = [
+  { label: '+15m', mins: 15 },
+  { label: '+1h', mins: 60 },
+  { label: '+4h', mins: 240 },
+  { label: '+8h', mins: 480 }
+]
+import { StoryLinkInput, StoryMarkdownInput } from '../StoryLinkInput'
 
-const DAMAGE_SPEC: ParamSpec = { kind: 'formula', default: '10', description: 'Damage dealt to the triggering actor.' }
-const HEAL_SPEC: ParamSpec = { kind: 'formula', default: '25', description: 'Health restored to the triggering actor.' }
-
-registerNodeInspector('trigger_damage', function TriggerDamageEditor({ node, opts, onPatchData }) {
+registerNodeInspector('trigger_loot', function TriggerLootEditor({ node, opts, onPatchData }) {
   const d = node.data
   return (
-    <div className="grid grid-cols-[100px_1fr] gap-1.5">
-      <Field label="Damage">
-        <FormulaEdit
-          spec={DAMAGE_SPEC}
-          value={d.damageAmount ?? '10'}
-          onChange={(v) => onPatchData({ damageAmount: typeof v === 'string' ? v : String(v ?? '') })}
+    <div className="flex flex-col gap-2.5">
+      <Field label="Loot Table">
+        <VisualEntityPicker
+          value={d.lootTableId || null}
+          options={opts.lootTables}
+          icon={<Package className="h-3.5 w-3.5 text-ok" />}
+          allowCustom
+          placeholder="Pick Loot Table…"
+          onChange={(v) => onPatchData({ lootTableId: v })}
         />
       </Field>
-      <Field label="Damage Type">
-        <BrowsePick
-          value={d.damageType || 'piercing'}
-          options={opts.damageTypes}
-          allowCustom
-          placeholder="piercing"
-          onChange={(v) => onPatchData({ damageType: v ?? '' })}
+      <Field label="Recipient Actor" hint="default = Player">
+        <VisualActorPicker
+          value={d.actorRef || null}
+          options={opts.actors}
+          allowMultiParty
+          placeholder="Player (Live)"
+          onChange={(v) => onPatchData({ actorRef: v || undefined })}
         />
       </Field>
     </div>
-  )
-})
-
-registerNodeInspector('trigger_heal', function TriggerHealEditor({ node, onPatchData }) {
-  return (
-    <Field label="Heal Amount / Dice">
-      <FormulaEdit
-        spec={HEAL_SPEC}
-        value={node.data.healAmount ?? '25'}
-        onChange={(v) => onPatchData({ healAmount: typeof v === 'string' ? v : String(v ?? '') })}
-      />
-    </Field>
-  )
-})
-
-registerNodeInspector('trigger_buff', function TriggerBuffEditor({ node, opts, onPatchData }) {
-  return (
-    <Field label="Catalog Buff">
-      <BrowsePick
-        value={node.data.buffId || null}
-        options={opts.buffs}
-        allowCustom
-        placeholder="Pick Buff…"
-        onChange={(v) => onPatchData({ buffId: v ?? '' })}
-      />
-    </Field>
-  )
-})
-
-registerNodeInspector('trigger_loot', function TriggerLootEditor({ node, opts, onPatchData }) {
-  return (
-    <Field label="Loot Table">
-      <BrowsePick
-        value={node.data.lootTableId || null}
-        options={opts.lootTables}
-        allowCustom
-        placeholder="Pick Loot Table…"
-        onChange={(v) => onPatchData({ lootTableId: v ?? '' })}
-      />
-    </Field>
   )
 })
 
 registerNodeInspector('trigger_combat', function TriggerCombatEditor({ node, opts, onPatchData }) {
   return (
-    <Field label="Enemy / Creature" hint="blank = nearby">
-      <BrowsePick
+    <Field label="Enemy Creature / Blueprint" hint="optional">
+      <VisualEntityPicker
         value={node.data.monsterId || null}
         options={opts.monsters}
+        refPrefix="monster"
+        icon={<Skull className="h-3.5 w-3.5 text-alert" />}
         allowCustom
-        placeholder="Nearby hostile"
-        onChange={(v) => onPatchData({ monsterId: v ?? '' })}
+        placeholder="Current encounter / pick enemy…"
+        onChange={(v) => onPatchData({ monsterId: v })}
       />
     </Field>
-  )
-})
-
-// ── WORLD / META-EVENT LEAFS ──
-
-registerNodeInspector('move_actor', function MoveActorEditor({ node, opts, onPatchData }) {
-  const d = node.data
-  return (
-    <div className="grid grid-cols-2 gap-1.5">
-      <Field label="Actor / NPC">
-        <BrowsePick
-          value={d.actorRef || null}
-          options={opts.npcs}
-          allowCustom
-          placeholder="Pick NPC…"
-          onChange={(v) => onPatchData({ actorRef: v ?? '' })}
-        />
-      </Field>
-      <Field label="Destination Place">
-        <BrowsePick
-          value={d.placeKey || null}
-          options={opts.places}
-          allowCustom
-          placeholder="Pick Place…"
-          onChange={(v) => onPatchData({ placeKey: v ?? '' })}
-        />
-      </Field>
-    </div>
   )
 })
 
 registerNodeInspector('dialogue', function DialogueEditor({ node, opts, onPatchData }) {
   const d = node.data
   return (
-    <div className="flex flex-col gap-2">
-      <Field label="Speaker NPC">
-        <BrowsePick
+    <div className="flex flex-col gap-2.5">
+      <Field label="Speaker (NPC / Character)">
+        <VisualActorPicker
           value={d.speakerRef || null}
-          options={opts.npcs}
-          allowCustom
-          placeholder="Pick NPC or Sheet…"
-          onChange={(v) => onPatchData({ speakerRef: v ?? '' })}
+          options={opts.actors}
+          placeholder="Pick Speaker…"
+          onChange={(v) => onPatchData({ speakerRef: v })}
         />
       </Field>
-      <Field label="Opening Line" hint="optional">
-        <MarkdownEditor
+      <Field label="Opening Line" hint="supports @links & {{var}}">
+        <StoryMarkdownInput
           compact
           value={d.openingLine ?? ''}
           onValue={(openingLine) => onPatchData({ openingLine })}
-          placeholder="First line spoken…"
+          placeholder="First line spoken by this character…"
           className={`${TXT} font-serif`}
         />
       </Field>
@@ -146,158 +106,158 @@ registerNodeInspector('dialogue', function DialogueEditor({ node, opts, onPatchD
 })
 
 registerNodeInspector('meta_event', function MetaEventEditor({ node, opts, onPatchData }) {
+  const d = node.data
   return (
-    <Field label="World Event">
-      <BrowsePick
-        value={node.data.eventId || null}
-        options={opts.events}
-        allowCustom
-        placeholder="Pick World Event…"
-        onChange={(v) => onPatchData({ eventId: v ?? '' })}
-      />
-    </Field>
+    <div className="flex flex-col gap-2">
+      <Field label="World Meta-Event">
+        <VisualEntityPicker
+          value={d.eventId || null}
+          options={opts.events}
+          icon={<Flame className="h-3.5 w-3.5 text-alert" />}
+          allowCustom
+          placeholder="Pick Meta-Event…"
+          onChange={(v) => onPatchData({ eventId: v })}
+        />
+      </Field>
+      <button
+        type="button"
+        onClick={() => onPatchData({ autoBegin: d.autoBegin === false })}
+        className={cn(
+          'inline-flex items-center gap-1.5 self-start border px-2.5 py-1 font-ui text-[10.5px] font-semibold cursor-pointer',
+          d.autoBegin !== false
+            ? 'border-accent bg-accent/15 text-accent'
+            : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+        )}
+      >
+        {d.autoBegin !== false && <Check className="h-3 w-3" />}
+        Auto-begin confrontation
+      </button>
+    </div>
   )
 })
 
 registerNodeInspector('travel_map', function TravelMapEditor({ node, opts, onPatchData }) {
   const d = node.data
   return (
-    <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-2 gap-1.5">
-        <Field label="Target Place">
-          <BrowsePick
-            value={d.placeKey || null}
-            options={opts.places}
-            allowCustom
-            placeholder="Pick Place…"
-            onChange={(v) => onPatchData({ placeKey: v ?? '' })}
-          />
-        </Field>
-        <Field label="Target Map" hint="optional">
-          <BrowsePick
-            value={d.mapId || null}
-            options={opts.maps}
-            allowCustom
-            placeholder="Current Map"
-            onChange={(v) => onPatchData({ mapId: v ?? '' })}
+    <div className="flex flex-col gap-2.5">
+      <Field label="Target World" hint="blank = current">
+        <VisualEntityPicker
+          value={d.targetWorldId || null}
+          options={opts.worlds}
+          refPrefix="world"
+          icon={<Globe className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Current World"
+          onChange={(v) => onPatchData({ targetWorldId: v })}
+        />
+      </Field>
+      <Field label="Destination Place">
+        <VisualEntityPicker
+          value={d.placeKey || null}
+          options={opts.places}
+          icon={<MapPin className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Place…"
+          onChange={(v) => onPatchData({ placeKey: v })}
+        />
+      </Field>
+      <Field label="Destination Map" hint="optional">
+        <VisualEntityPicker
+          value={d.mapId || null}
+          options={opts.maps}
+          refPrefix="map"
+          icon={<Compass className="h-3.5 w-3.5 text-tint-cyan" />}
+          allowCustom
+          placeholder="Auto from Place"
+          onChange={(v) => onPatchData({ mapId: v })}
+        />
+      </Field>
+      <div className="w-28">
+        <Field label="Travel Time (min)">
+          <SliderNumber
+            value={d.travelMinutes ?? 0}
+            min={0}
+            max={480}
+            openMax
+            onChange={(v) => onPatchData({ travelMinutes: Math.max(0, v) })}
+            className="w-full"
           />
         </Field>
       </div>
-      <Field label="Travel Time (minutes)">
-        <SliderNumber
-          value={d.travelMinutes ?? 0}
-          min={0}
-          max={240}
-          openMax
-          onChange={(v) => onPatchData({ travelMinutes: Math.max(0, v) })}
-          className="w-full"
-        />
-      </Field>
     </div>
   )
 })
 
 registerNodeInspector('advance_clock', function AdvanceClockEditor({ node, onPatchData }) {
   const d = node.data
-  return (
-    <div className="grid grid-cols-[1fr_92px] gap-1.5">
-      <Field label="Rest Mode">
-        <BrowsePick
-          value={d.restKind ?? 'none'}
-          options={REST_OPTIONS}
-          placeholder="Mode"
-          clearable={false}
-          onChange={(v) => v && onPatchData({ restKind: v as StoryNodeData['restKind'] })}
-        />
-      </Field>
-      {(d.restKind ?? 'none') === 'none' && (
-        <Field label="Minutes">
-          <SliderNumber
-            value={d.clockAdvanceMinutes ?? 60}
-            min={1}
-            max={480}
-            openMax
-            onChange={(v) => onPatchData({ clockAdvanceMinutes: Math.max(1, v) })}
-            className="w-full"
-          />
-        </Field>
-      )}
-    </div>
-  )
-})
-
-registerNodeInspector('grant_reward', function GrantRewardEditor({ node, opts, onPatchData }) {
-  const d = node.data
+  const mode = d.restKind ?? 'none'
+  const mins = d.clockAdvanceMinutes ?? 60
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-[1fr_56px] gap-1.5">
-        <Field label="Catalog Item" hint="optional">
-          <BrowsePick
-            value={d.itemId || null}
-            options={opts.items}
-            allowCustom
-            placeholder="None"
-            onChange={(v) => onPatchData({ itemId: v ?? '' })}
-          />
-        </Field>
-        <Field label="Qty">
-          <SliderNumber
-            value={d.quantity ?? 1}
-            min={1}
-            max={20}
-            openMax
-            onChange={(v) => onPatchData({ quantity: v })}
-            className="w-full"
-          />
-        </Field>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5">
-        <Field label="Gold">
-          <SliderNumber
-            value={d.gold ?? 0}
-            min={0}
-            max={500}
-            openMax
-            onChange={(v) => onPatchData({ gold: v })}
-            className="w-full"
-          />
-        </Field>
-        <Field label="XP">
-          <SliderNumber
-            value={d.xp ?? 0}
-            min={0}
-            max={1000}
-            openMax
-            onChange={(v) => onPatchData({ xp: v })}
-            className="w-full"
-          />
-        </Field>
-      </div>
-      <Field label="Banner Note">
-        <LinkInlineEdit
-          value={d.reason ?? ''}
-          onSave={(reason) => onPatchData({ reason })}
-          placeholder="Reward toast message…"
+      <Field label="Rest Mode">
+        <Segmented
+          value={mode}
+          options={[
+            { value: 'none', label: 'Advance Clock' },
+            { value: 'short', label: 'Short Rest' },
+            { value: 'long', label: 'Long Rest' }
+          ]}
+          onChange={(restKind) => onPatchData({ restKind: restKind as StoryNodeData['restKind'] })}
         />
       </Field>
+      {mode === 'none' && (
+        <div className="flex flex-wrap items-end gap-2">
+          <div className="w-28">
+            <Field label="Minutes">
+              <SliderNumber
+                value={mins}
+                min={1}
+                max={480}
+                openMax
+                onChange={(v) => onPatchData({ clockAdvanceMinutes: Math.max(1, v) })}
+                className="w-full"
+              />
+            </Field>
+          </div>
+          <div className="flex flex-wrap gap-1 pb-0.5">
+            {CLOCK_PRESETS.map((p) => (
+              <button
+                key={p.mins}
+                type="button"
+                onClick={() => onPatchData({ clockAdvanceMinutes: p.mins })}
+                className={cn(
+                  'h-7 border px-2 font-data text-[10.5px] font-semibold cursor-pointer',
+                  mins === p.mins
+                    ? 'border-accent bg-accent/15 text-accent'
+                    : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+                )}
+              >
+                {p.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   )
 })
 
 registerNodeInspector('faction_shift', function FactionShiftEditor({ node, opts, onPatchData }) {
   const d = node.data
+  const stance = d.stance ?? ''
   return (
-    <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-[1fr_76px] gap-1.5">
-        <Field label="Faction">
-          <BrowsePick
-            value={d.factionId || null}
-            options={opts.factions}
-            allowCustom
-            placeholder="Pick Faction…"
-            onChange={(v) => onPatchData({ factionId: v ?? '' })}
-          />
-        </Field>
+    <div className="flex flex-col gap-2.5">
+      <Field label="Faction">
+        <VisualEntityPicker
+          value={d.factionId || null}
+          options={opts.factions}
+          icon={<Shield className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Faction…"
+          onChange={(v) => onPatchData({ factionId: v })}
+        />
+      </Field>
+      <div className="w-28">
         <Field label="± Power">
           <SliderNumber
             value={d.powerDelta ?? 5}
@@ -308,8 +268,27 @@ registerNodeInspector('faction_shift', function FactionShiftEditor({ node, opts,
           />
         </Field>
       </div>
-      <Field label="Board Notice" hint="optional">
-        <MarkdownEditor
+      <Field label="Set Stance" hint="optional">
+        <div className="flex flex-wrap gap-1">
+          {STANCE_FILTER_OPTIONS.map((opt) => (
+            <button
+              key={opt.value || 'keep'}
+              type="button"
+              onClick={() => onPatchData({ stance: opt.value || undefined })}
+              className={cn(
+                'border px-2 py-0.5 font-ui text-[10.5px] font-semibold cursor-pointer',
+                stance === opt.value
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+              )}
+            >
+              {opt.value ? opt.label : 'Unchanged'}
+            </button>
+          ))}
+        </div>
+      </Field>
+      <Field label="Board Notice" hint="supports @links & {{var}}">
+        <StoryMarkdownInput
           compact
           value={d.boardMessage ?? ''}
           onValue={(boardMessage) => onPatchData({ boardMessage })}
@@ -317,6 +296,66 @@ registerNodeInspector('faction_shift', function FactionShiftEditor({ node, opts,
           className={TXT}
         />
       </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('faction_authority', function FactionAuthorityEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  const action = d.authorityAction ?? 'grant'
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="Action">
+        <Segmented
+          value={action}
+          options={[
+            { value: 'grant', label: 'Grant Authority' },
+            { value: 'revoke', label: 'Revoke Authority' }
+          ]}
+          onChange={(authorityAction) => onPatchData({ authorityAction })}
+        />
+      </Field>
+      <Field label="Faction">
+        <VisualEntityPicker
+          value={d.factionId || null}
+          options={opts.factions}
+          icon={<Crown className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Faction…"
+          onChange={(v) => onPatchData({ factionId: v })}
+        />
+      </Field>
+      <Field label="Target Character">
+        <VisualActorPicker
+          value={d.actorRef || '@player'}
+          options={opts.actors}
+          placeholder="Player"
+          onChange={(v) => onPatchData({ actorRef: v || '@player' })}
+        />
+      </Field>
+      {action === 'grant' && (
+        <>
+          <Field label="Authority Title">
+            <StoryLinkInput
+              value={d.authorityTitle ?? 'Commander'}
+              onValue={(authorityTitle) => onPatchData({ authorityTitle })}
+              placeholder="Commander / Steward / Envoy…"
+            />
+          </Field>
+          <Field label="Rank">
+            <Segmented
+              value={d.authorityRank ?? 'officer'}
+              options={[
+                { value: 'envoy', label: 'Envoy' },
+                { value: 'officer', label: 'Officer' },
+                { value: 'steward', label: 'Steward' },
+                { value: 'leader', label: 'Leader' }
+              ]}
+              onChange={(authorityRank) => onPatchData({ authorityRank })}
+            />
+          </Field>
+        </>
+      )}
     </div>
   )
 })
@@ -329,16 +368,15 @@ registerNodeInspector('unlock_knowledge', function UnlockKnowledgeEditor({ node,
   return (
     <div className="flex flex-col gap-2">
       <Field label="Knowledge / Lore Key">
-        <BrowsePick
+        <VarKeyPicker
           value={d.knowledgeKey || null}
           options={knownKeys}
-          allowCustom
           placeholder="lore_key"
-          onChange={(v) => onPatchData({ knowledgeKey: v ?? '' })}
+          onChange={(v) => onPatchData({ knowledgeKey: v })}
         />
       </Field>
-      <Field label="Codex Toast">
-        <MarkdownEditor
+      <Field label="Codex Toast" hint="supports @links & {{var}}">
+        <StoryMarkdownInput
           compact
           value={d.text ?? ''}
           onValue={(text) => onPatchData({ text })}
@@ -350,18 +388,302 @@ registerNodeInspector('unlock_knowledge', function UnlockKnowledgeEditor({ node,
   )
 })
 
-registerNodeInspector('spawn_entity', function SpawnEntityEditor({ node, opts, onPatchData }) {
+registerNodeInspector('log_almanac', function LogAlmanacEditor({ node, onPatchData }) {
+  return (
+    <Field label="Almanac Entry" hint="recorded to World Board & Chronicle">
+      <StoryMarkdownInput
+        compact
+        value={node.data.text ?? ''}
+        onValue={(text) => onPatchData({ text })}
+        placeholder="The bells of the Sunken Citadel tolled at dusk…"
+        className={`${TXT} font-serif`}
+      />
+    </Field>
+  )
+})
+
+registerNodeInspector('update_place', function UpdatePlaceEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="World Place">
+        <VisualEntityPicker
+          value={d.placeKey || null}
+          options={opts.places}
+          icon={<MapPin className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Place…"
+          onChange={(v) => onPatchData({ placeKey: v })}
+        />
+      </Field>
+      <Field label="Current State (Now)" hint="optional">
+        <StoryMarkdownInput
+          compact
+          value={d.placeNow ?? ''}
+          onValue={(placeNow) => onPatchData({ placeNow })}
+          placeholder="What is happening here right now…"
+          className={TXT}
+        />
+      </Field>
+      <Field label="Appearance (Looks)" hint="optional">
+        <StoryMarkdownInput
+          compact
+          value={d.placeLooks ?? ''}
+          onValue={(placeLooks) => onPatchData({ placeLooks })}
+          placeholder="Updated visual description…"
+          className={TXT}
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('update_region', function UpdateRegionEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="World Region">
+        <VisualEntityPicker
+          value={d.regionKey || null}
+          options={opts.regions}
+          icon={<Globe className="h-3.5 w-3.5 text-tint-cyan" />}
+          allowCustom
+          placeholder="Pick Region…"
+          onChange={(v) => onPatchData({ regionKey: v })}
+        />
+      </Field>
+      <Field label="Updated Region Summary">
+        <StoryMarkdownInput
+          compact
+          value={d.regionSummary ?? ''}
+          onValue={(regionSummary) => onPatchData({ regionSummary })}
+          placeholder="New state, control, or situation across the region…"
+          className={TXT}
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('set_object_flag', function SetObjectFlagEditor({ node, opts, onPatchData }) {
   const d = node.data
   return (
     <div className="flex flex-col gap-2">
-      <div className="grid grid-cols-[1fr_56px] gap-1.5">
-        <Field label="Creature / NPC">
-          <BrowsePick
-            value={d.monsterId || null}
-            options={opts.monsters}
+      <Field label="Map">
+        <VisualEntityPicker
+          value={d.mapId || null}
+          options={opts.maps}
+          refPrefix="map"
+          icon={<Compass className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Map…"
+          onChange={(v) => onPatchData({ mapId: v })}
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Field label="Object ID">
+          <StoryLinkInput
+            value={d.objectId ?? ''}
+            onValue={(objectId) => onPatchData({ objectId })}
+            placeholder="gate_lever_1"
+          />
+        </Field>
+        <Field label="Flag Key">
+          <StoryLinkInput
+            value={d.flag ?? 'opened'}
+            onValue={(flag) => onPatchData({ flag })}
+            placeholder="opened / locked"
+          />
+        </Field>
+      </div>
+      <Field label="Value">
+        <StoryLinkInput
+          value={d.varValue ?? 'true'}
+          onValue={(varValue) => onPatchData({ varValue })}
+          placeholder="true / false / number / text"
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('toggle_map_layer', function ToggleMapLayerEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="Map">
+        <VisualEntityPicker
+          value={d.mapId || null}
+          options={opts.maps}
+          refPrefix="map"
+          icon={<Layers className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Map…"
+          onChange={(v) => onPatchData({ mapId: v })}
+        />
+      </Field>
+      <Field label="Layer ID / Name">
+        <StoryLinkInput
+          value={d.layerId ?? ''}
+          onValue={(layerId) => onPatchData({ layerId })}
+          placeholder="secret_bridge / hidden_door"
+        />
+      </Field>
+      <div className="flex flex-wrap gap-2">
+        <Field label="Visibility">
+          <Segmented
+            value={d.layerVisible !== false ? 'show' : 'hide'}
+            options={[
+              { value: 'show', label: 'Show Layer' },
+              { value: 'hide', label: 'Hide Layer' }
+            ]}
+            onChange={(v) => onPatchData({ layerVisible: v === 'show' })}
+          />
+        </Field>
+        <Field label="Collision">
+          <Segmented
+            value={d.layerSolid === undefined ? 'keep' : d.layerSolid ? 'solid' : 'pass'}
+            options={[
+              { value: 'keep', label: 'Keep' },
+              { value: 'solid', label: 'Solid' },
+              { value: 'pass', label: 'Passable' }
+            ]}
+            onChange={(v) => onPatchData({ layerSolid: v === 'keep' ? undefined : v === 'solid' })}
+          />
+        </Field>
+      </div>
+    </div>
+  )
+})
+
+registerNodeInspector('run_trigger_action', function RunTriggerActionEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  const actions = useKindEntries('trigger_action') ?? []
+  const actionOptions = actions.map((a) => ({ value: a.id, label: a.title, group: 'Trigger Actions' }))
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="Stored Trigger Action">
+        <VisualEntityPicker
+          value={d.triggerActionId || null}
+          options={actionOptions}
+          icon={<Zap className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Pick Trigger Action…"
+          onChange={(v) => onPatchData({ triggerActionId: v })}
+        />
+      </Field>
+      <Field label="Target Actor">
+        <VisualActorPicker
+          value={d.actorRef || '@player'}
+          options={opts.actors}
+          allowMultiParty
+          placeholder="Player"
+          onChange={(v) => onPatchData({ actorRef: v || '@player' })}
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('fire_event', function FireEventEditor({ node, opts, onPatchData }) {
+  return (
+    <Field label="World Meta-Event to Activate">
+      <VisualEntityPicker
+        value={node.data.eventId || null}
+        options={opts.events}
+        icon={<Flame className="h-3.5 w-3.5 text-alert" />}
+        allowCustom
+        placeholder="Pick World Event…"
+        onChange={(v) => onPatchData({ eventId: v })}
+      />
+    </Field>
+  )
+})
+
+registerNodeInspector('emit_event', function EmitEventEditor({ node, onPatchData }) {
+  const d = node.data
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Signal / Event Name">
+        <StoryLinkInput
+          value={d.emitEventName ?? ''}
+          onValue={(emitEventName) => onPatchData({ emitEventName })}
+          placeholder="bridge_collapsed / alarm_sounded"
+        />
+      </Field>
+      <Field label="Payload / Note" hint="optional">
+        <StoryLinkInput
+          value={d.emitEventPayload ?? ''}
+          onValue={(emitEventPayload) => onPatchData({ emitEventPayload })}
+          placeholder="Optional detail or {{var}}…"
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('control_spawner', function ControlSpawnerEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="Spawner Action">
+        <Segmented
+          value={d.spawnerAction ?? 'trigger'}
+          options={[
+            { value: 'trigger', label: 'Trigger' },
+            { value: 'enable', label: 'Enable' },
+            { value: 'disable', label: 'Disable' },
+            { value: 'reset', label: 'Reset' }
+          ]}
+          onChange={(spawnerAction) => onPatchData({ spawnerAction })}
+        />
+      </Field>
+      <Field label="Map" hint="optional">
+        <VisualEntityPicker
+          value={d.mapId || null}
+          options={opts.maps}
+          refPrefix="map"
+          icon={<Compass className="h-3.5 w-3.5 text-dim" />}
+          allowCustom
+          placeholder="Active Map"
+          onChange={(v) => onPatchData({ mapId: v })}
+        />
+      </Field>
+      <Field label="Spawner ID">
+        <StoryLinkInput
+          value={d.spawnerId ?? ''}
+          onValue={(spawnerId) => onPatchData({ spawnerId })}
+          placeholder="ambush_spawner_1"
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('spawn_entity', function SpawnEntityEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="Creature / NPC">
+        <VisualEntityPicker
+          value={d.monsterId || null}
+          options={opts.monsters}
+          refPrefix="monster"
+          icon={<Skull className="h-3.5 w-3.5 text-alert" />}
+          allowCustom
+          placeholder="Pick entity…"
+          onChange={(v) => onPatchData({ monsterId: v })}
+        />
+      </Field>
+      <div className="grid grid-cols-[1fr_72px] gap-2">
+        <Field label="Spawn Place">
+          <VisualEntityPicker
+            value={d.placeKey || null}
+            options={opts.places}
+            icon={<MapPin className="h-3.5 w-3.5 text-accent" />}
             allowCustom
-            placeholder="Pick entity…"
-            onChange={(v) => onPatchData({ monsterId: v ?? '' })}
+            placeholder="Pick Place…"
+            onChange={(v) => onPatchData({ placeKey: v })}
           />
         </Field>
         <Field label="Count">
@@ -374,15 +696,6 @@ registerNodeInspector('spawn_entity', function SpawnEntityEditor({ node, opts, o
           />
         </Field>
       </div>
-      <Field label="Spawn Place">
-        <BrowsePick
-          value={d.placeKey || null}
-          options={opts.places}
-          allowCustom
-          placeholder="Pick Place…"
-          onChange={(v) => onPatchData({ placeKey: v ?? '' })}
-        />
-      </Field>
     </div>
   )
 })
@@ -396,3 +709,80 @@ registerNodeInspector('world_mutation', function WorldMutationEditor({ node, opt
     />
   )
 })
+
+registerNodeInspector('open_shop', function OpenShopEditor({ node, opts, onPatchData }) {
+  const d = node.data
+  const stock = (d.shopStock ?? []).filter(Boolean)
+  return (
+    <div className="flex flex-col gap-2.5">
+      <Field label="Stock Loot Table" hint="optional">
+        <VisualEntityPicker
+          value={d.shopTableId || null}
+          options={opts.lootTables}
+          icon={<Package className="h-3.5 w-3.5 text-ok" />}
+          allowCustom
+          placeholder="None (use static items below)"
+          onChange={(v) => onPatchData({ shopTableId: v })}
+        />
+      </Field>
+      <Field label={`Static Items (${stock.length})`}>
+        <VisualMultiItemPicker
+          values={stock}
+          options={opts.items}
+          onChange={(shopStock) => onPatchData({ shopStock })}
+        />
+      </Field>
+      <div className="grid grid-cols-2 gap-1.5">
+        <Field label="Buy Price ×">
+          <SliderNumber
+            value={d.buyRate ?? 1}
+            min={0}
+            max={4}
+            step={0.1}
+            openMax
+            onChange={(v) => onPatchData({ buyRate: Math.max(0, v) })}
+            className="w-full"
+          />
+        </Field>
+        <Field label="Sell Price ×">
+          <SliderNumber
+            value={d.sellRate ?? 0.5}
+            min={0}
+            max={2}
+            step={0.1}
+            openMax
+            onChange={(v) => onPatchData({ sellRate: Math.max(0, v) })}
+            className="w-full"
+          />
+        </Field>
+      </div>
+      <Field label="Shopkeeper Intro" hint="optional">
+        <StoryMarkdownInput
+          compact
+          value={d.text ?? ''}
+          onValue={(text) => onPatchData({ text })}
+          placeholder="What the merchant says when opening the shop…"
+          className={TXT}
+        />
+      </Field>
+    </div>
+  )
+})
+
+registerNodeInspector('open_stage', function OpenStageEditor({ node, worldId, onPatchData }) {
+  return (
+    <div className="flex flex-col gap-2">
+      <Field label="Storyboard to Open on Stage">
+        <StoryboardSelect
+          worldId={worldId}
+          context="world"
+          value={node.data.storyboardId || null}
+          onChange={(v) => onPatchData({ storyboardId: v ?? '' })}
+          placeholder="Pick a Storyboard to play on the illustrated Stage…"
+        />
+      </Field>
+    </div>
+  )
+})
+
+export { BookOpen, KeyRound, Radio }

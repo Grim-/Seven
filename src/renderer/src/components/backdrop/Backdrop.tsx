@@ -1,11 +1,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ImageIcon } from 'lucide-react'
+import { hasStageAudioPatch, type StageAudioPatch } from '@shared/audio'
 import type { Backdrop } from '@shared/types'
-import { ZONE_MOOD_PRESETS, type ZoneMoodPreset } from '@shared/game/components'
-import { BUILTIN_WEATHER_DEFS, resolveWeatherDef } from '@shared/game/weather'
+import { resolveWeatherDef } from '@shared/game/weather'
+import { isDefaultStageCamera, type StageCamera } from '@shared/stageCamera'
+import { resolveActiveEffects, type VisualEffectInstance } from '@shared/visualEffects'
 import { useAsset, useData, assetUrl } from '../../store/data'
 import { useBackdrops } from '../../store/backdrops'
 import { useApp } from '../../store/app'
+import { applyStageAudio, clearPlayAudio } from '../../store/audio'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
 import { Button, Modal, Select, Slider, ShellTabs } from '../ui'
@@ -13,9 +16,11 @@ import { showName } from '@shared/ids'
 import { SlideshowPlayer } from '../slideshow/SlideshowPlayer'
 import { useSlideshows } from '../slideshow/useSlideshow'
 import { PictureGrid } from '../pictures/PictureGrid'
-import { MoodGlow } from '../shell/MoodGlow'
-import { WeatherCanvasLayer } from '../play/hud/WeatherCanvasLayer'
-import { zoneMoodLight } from '../play/hud/RegionBanner'
+import { AudioCuePanel } from '../shell/AudioCuePanel'
+import { CameraDirectorPanel } from './CameraDirectorPanel'
+import { StageCameraRig } from './StageCameraRig'
+import { VisualEffectsLayer, triggerStageEffect } from './VisualEffectsLayer'
+import { VisualEffectsPicker } from './VisualEffectsPicker'
 import { BACKDROP_DIM, BACKDROP_SCOPES, clearAllBackdrops, setBackdrop, type BackdropScope, type SurfaceBackdropTarget } from './backdropActions'
 import { setBoardSurfaceBackdrop, useBoardSurfaces } from '../chat/tabletopStore'
 import { cn } from '../../lib/cn'
@@ -35,25 +40,26 @@ function ImageLayer({ id }: { id: string }) {
 }
 
 export function BackdropLayer({ backdrop, className, skipAtmosphere = false }: { backdrop: Backdrop; className?: string; skipAtmosphere?: boolean }) {
-  const weatherDef = skipAtmosphere ? null : resolveWeatherDef(backdrop.weather)
-  const moodPreset = (skipAtmosphere
-    ? 'none'
-    : ((backdrop.moodPreset && backdrop.moodPreset !== 'none'
-        ? backdrop.moodPreset
-        : weatherDef?.moodPreset) ?? 'none')) as ZoneMoodPreset
-  const moodStrength =
-    backdrop.moodStrength ??
-    (backdrop.moodPreset && backdrop.moodPreset !== 'none' ? 0.35 : (weatherDef?.moodStrength ?? 0.35))
-  const moodLight = useMemo(() => (skipAtmosphere ? null : zoneMoodLight(moodPreset, moodStrength)), [skipAtmosphere, moodPreset, moodStrength])
-
   return (
     <div className={cn('pointer-events-none absolute inset-0 isolate overflow-hidden', className)} style={{ animation: 'reveal-fade 0.8s ease-out both' }}>
-      {backdrop.colors.length > 0 && <GradientLayer fill={linearFill(backdrop.colors)} />}
-      {backdrop.image && <ImageLayer id={backdrop.image} />}
-      {backdrop.slideshow && <SlideshowPlayer id={backdrop.slideshow} controls={false} className="absolute inset-0" />}
+      <StageCameraRig camera={backdrop.camera}>
+        {backdrop.colors.length > 0 && <GradientLayer fill={linearFill(backdrop.colors)} />}
+        {backdrop.image && <ImageLayer id={backdrop.image} />}
+        {backdrop.slideshow && <SlideshowPlayer id={backdrop.slideshow} controls={false} className="absolute inset-0" />}
+      </StageCameraRig>
       {backdrop.dim > 0 && <div className="absolute inset-0 bg-scrim" style={{ opacity: backdrop.dim }} />}
-      {!skipAtmosphere && <MoodGlow light={moodLight} />}
-      {!skipAtmosphere && <WeatherCanvasLayer weatherId={backdrop.weather} />}
+      {!skipAtmosphere && (
+        <VisualEffectsLayer
+          effects={backdrop.effects}
+          weather={backdrop.weather}
+          moodPreset={backdrop.moodPreset}
+          moodStrength={backdrop.moodStrength}
+          lightingZ="z-[1]"
+          atmosphereZ="z-[2]"
+          impactZ={null}
+          listenBus={false}
+        />
+      )}
     </div>
   )
 }
@@ -95,6 +101,8 @@ export interface ResolvedChatAtmosphere {
   weather: string | null
   moodPreset: string | null
   moodStrength: number
+  effects: VisualEffectInstance[]
+  audio: StageAudioPatch | null
   source: 'timed' | 'chat' | 'chats' | 'app' | null
 }
 
@@ -120,7 +128,8 @@ export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedCha
   const timed = state?.timed && state.timed.until > Date.now() ? state.timed.backdrop : null
   const chat = state?.chat ?? null
 
-  const pick = (b: Backdrop | null): boolean => Boolean(b && (b.weather || b.moodPreset))
+  const pick = (b: Backdrop | null): boolean =>
+    Boolean(b && (b.weather || b.moodPreset || b.effects?.length || hasStageAudioPatch(b.audio)))
   const chosen: { b: Backdrop | null; source: ResolvedChatAtmosphere['source'] } = pick(timed)
     ? { b: timed, source: 'timed' }
     : pick(chat)
@@ -135,36 +144,62 @@ export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedCha
   const moodPreset = chosen.b?.moodPreset && chosen.b.moodPreset !== 'none' ? chosen.b.moodPreset : null
   const weatherDef = resolveWeatherDef(weather)
   const moodStrength = chosen.b?.moodStrength ?? (moodPreset ? 0.35 : (weatherDef?.moodStrength ?? 0.35))
-  return { weather, moodPreset, moodStrength, source: chosen.source }
+  const effects = useMemo(() => chosen.b?.effects ?? [], [chosen.b?.effects])
+  const audio = chosen.b?.audio ?? null
+  return { weather, moodPreset, moodStrength, effects, audio, source: chosen.source }
 }
 
 /**
- * Unified live weather & mood lighting overlay for ALL Chat Views (Default, Tabletop, Cinema).
- * Sits cleanly above all static backdrop/look/surface layers and behind interactive chat content.
+ * Unified split-pass visual effects overlay for ALL Chat Views (Default, Tabletop, Cinema).
+ * Mounts directly inside the Chat container at verified z-bands so Lighting stays behind prose,
+ * Atmosphere & Lens float visibly above backdrops/portraits, and Impact FX stay below composer/modals.
  */
-export function ChatAtmosphereOverlay({ sessionId, className }: { sessionId: string | null; className?: string }) {
-  const { weather, moodPreset, moodStrength } = useResolvedChatAtmosphere(sessionId)
-  const moodLight = useMemo(() => {
-    const weatherDef = resolveWeatherDef(weather)
-    const preset = ((moodPreset && moodPreset !== 'none' ? moodPreset : weatherDef?.moodPreset) ?? 'none') as ZoneMoodPreset
-    return zoneMoodLight(preset, moodStrength)
-  }, [weather, moodPreset, moodStrength])
+export function ChatAtmosphereOverlay({
+  sessionId,
+  lightingZ = 'z-[2]',
+  atmosphereZ = 'z-[25]',
+  impactZ = 'z-[35]'
+}: {
+  sessionId: string | null
+  className?: string
+  lightingZ?: string | null
+  atmosphereZ?: string | null
+  impactZ?: string | null
+}) {
+  const { weather, moodPreset, moodStrength, effects, audio } = useResolvedChatAtmosphere(sessionId)
 
-  if (!weather && !moodPreset) return null
+  useEffect(() => {
+    if (!hasStageAudioPatch(audio)) return
+    const stopSfx = applyStageAudio(audio)
+    return () => {
+      stopSfx()
+      clearPlayAudio()
+    }
+  }, [audio])
+
+  if (!weather && !moodPreset && !effects.length) {
+    return (
+      <VisualEffectsLayer
+        effects={effects}
+        lightingZ={null}
+        atmosphereZ={null}
+        impactZ={impactZ}
+        busScope="chat"
+      />
+    )
+  }
 
   return (
-    <>
-      {moodLight && (
-        <div className={cn('pointer-events-none absolute inset-0 overflow-hidden', className)}>
-          <MoodGlow light={moodLight} />
-        </div>
-      )}
-      {weather && (
-        <div className={cn('pointer-events-none absolute inset-0 z-30 overflow-hidden', className)}>
-          <WeatherCanvasLayer weatherId={weather} />
-        </div>
-      )}
-    </>
+    <VisualEffectsLayer
+      effects={effects}
+      weather={weather}
+      moodPreset={moodPreset}
+      moodStrength={moodStrength}
+      lightingZ={lightingZ}
+      atmosphereZ={atmosphereZ}
+      impactZ={impactZ}
+      busScope="chat"
+    />
   )
 }
 
@@ -191,7 +226,13 @@ export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: strin
     const nextImage = imageMissing ? null : rawBackdrop.image
     const nextSlideshow = slideshowMissing ? null : rawBackdrop.slideshow
     const next: Backdrop | null =
-      rawBackdrop.colors.length || nextImage || nextSlideshow || rawBackdrop.weather || rawBackdrop.moodPreset
+      rawBackdrop.colors.length ||
+      nextImage ||
+      nextSlideshow ||
+      rawBackdrop.weather ||
+      rawBackdrop.moodPreset ||
+      rawBackdrop.effects?.length ||
+      rawBackdrop.camera
         ? { ...rawBackdrop, image: nextImage, slideshow: nextSlideshow }
         : null
     setBoardSurfaceBackdrop(dashboardId, surfaceId, next)
@@ -203,7 +244,9 @@ export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: strin
     (!imageMissing && rawBackdrop.image) ||
     (!slideshowMissing && rawBackdrop.slideshow) ||
     rawBackdrop.weather ||
-    rawBackdrop.moodPreset
+    rawBackdrop.moodPreset ||
+    rawBackdrop.effects?.length ||
+    rawBackdrop.camera
       ? {
           ...rawBackdrop,
           image: imageMissing ? null : rawBackdrop.image,
@@ -211,7 +254,7 @@ export function SurfaceBackdrop({ dashboardId, surfaceId }: { dashboardId: strin
         }
       : null
   if (!active) return null
-  return <BackdropLayer backdrop={active} />
+  return <BackdropLayer backdrop={active} skipAtmosphere />
 }
 
 
@@ -271,9 +314,18 @@ export function BackdropPicker({
   const [colors, setColors] = useState<string[]>(() => initialValue?.colors ?? [])
   const [image, setImage] = useState<string | null>(() => initialValue?.image ?? null)
   const [slideshow, setSlideshow] = useState<string | null>(() => initialValue?.slideshow ?? null)
-  const [weather, setWeather] = useState<string>(() => initialValue?.weather ?? 'clear')
-  const [moodPreset, setMoodPreset] = useState<ZoneMoodPreset>(() => (initialValue?.moodPreset as ZoneMoodPreset | undefined) ?? 'none')
-  const [moodStrength, setMoodStrength] = useState<number>(() => initialValue?.moodStrength ?? 0.35)
+  const [effects, setEffects] = useState<VisualEffectInstance[]>(() =>
+    initialValue
+      ? resolveActiveEffects({
+          weather: initialValue.weather,
+          moodPreset: initialValue.moodPreset,
+          moodStrength: initialValue.moodStrength,
+          effects: initialValue.effects
+        })
+      : []
+  )
+  const [camera, setCamera] = useState<StageCamera | undefined>(() => initialValue?.camera)
+  const [audio, setAudio] = useState<StageAudioPatch | undefined>(() => initialValue?.audio)
   const slideshows = useSlideshows()
   const [dim, setDim] = useState<number>(() => initialValue?.dim ?? BACKDROP_DIM)
   const [minutes, setMinutes] = useState(10)
@@ -284,25 +336,35 @@ export function BackdropPicker({
     setColors(cur?.colors ?? [])
     setImage(cur?.image ?? null)
     setSlideshow(cur?.slideshow ?? null)
-    setWeather(cur?.weather ?? 'clear')
-    setMoodPreset((cur?.moodPreset as ZoneMoodPreset | undefined) ?? 'none')
-    setMoodStrength(cur?.moodStrength ?? 0.35)
+    setEffects(
+      cur
+        ? resolveActiveEffects({
+            weather: cur.weather,
+            moodPreset: cur.moodPreset,
+            moodStrength: cur.moodStrength,
+            effects: cur.effects
+          })
+        : []
+    )
+    setCamera(cur?.camera)
+    setAudio(cur?.audio)
     setDim(cur?.dim ?? BACKDROP_DIM)
   }
 
   const currentSaved = backdropForScope(scope)
   const hasAnyActive = availableScopes.some((s) => Boolean(backdropForScope(s)))
-  const cleanWeather = weather && weather !== 'clear' ? weather : null
-  const cleanMood = moodPreset && moodPreset !== 'none' ? moodPreset : null
+  const activeCamera = camera && !isDefaultStageCamera(camera) ? camera : undefined
+  const activeAudio = hasStageAudioPatch(audio) ? audio : undefined
   const backdrop: Backdrop | null =
-    colors.length || image || slideshow || cleanWeather || cleanMood
+    colors.length || image || slideshow || effects.length || activeCamera || activeAudio
       ? {
           colors,
           image,
           slideshow,
           dim,
-          ...(cleanWeather ? { weather: cleanWeather } : {}),
-          ...(cleanMood ? { moodPreset: cleanMood, moodStrength } : {})
+          ...(effects.length ? { effects } : {}),
+          ...(activeCamera ? { camera: activeCamera } : {}),
+          ...(activeAudio ? { audio: activeAudio } : {})
         }
       : null
   const toggleColor = (c: string) => setColors(colors.includes(c) ? colors.filter((x) => x !== c) : [...colors, c].slice(-4))
@@ -394,35 +456,21 @@ export function BackdropPicker({
           )}
         </div>
         <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
-          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Atmosphere &amp; Weather</div>
-          <div className="grid grid-cols-2 gap-3">
-            <label className="flex flex-col gap-1 text-[11.5px] text-dim">
-              Weather Particles
-              <Select
-                value={weather}
-                options={BUILTIN_WEATHER_DEFS.map((w) => ({ value: w.id, label: w.label }))}
-                onChange={(v) => setWeather(v || 'clear')}
-              />
-            </label>
-            <label className="flex flex-col gap-1 text-[11.5px] text-dim">
-              Mood Glow
-              <Select
-                value={moodPreset}
-                options={ZONE_MOOD_PRESETS.map((m) => ({
-                  value: m,
-                  label: m === 'none' ? 'None (Weather Default)' : m[0].toUpperCase() + m.slice(1)
-                }))}
-                onChange={(v) => setMoodPreset((v || 'none') as ZoneMoodPreset)}
-              />
-            </label>
-          </div>
-          {cleanMood && (
-            <label className="flex items-center gap-3 text-[12px] text-dim">
-              Mood Glow
-              <Slider value={Math.round(moodStrength * 100)} onChange={(v) => setMoodStrength(v / 100)} min={5} max={100} />
-              <span className="w-8 font-ui text-ink">{Math.round(moodStrength * 100)}%</span>
-            </label>
-          )}
+          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Visual Effects Stack</div>
+          <VisualEffectsPicker
+            effects={effects}
+            compact
+            onChange={setEffects}
+            onPreviewImpact={(inst) => triggerStageEffect(inst, 'chat')}
+          />
+        </div>
+        <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
+          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Camera &amp; Motion</div>
+          <CameraDirectorPanel value={camera} backdropImage={image} compact onChange={setCamera} />
+        </div>
+        <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
+          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Soundscape Audio</div>
+          <AudioCuePanel value={audio} onChange={setAudio} showSfx={false} />
         </div>
         <label className="flex items-center gap-3 text-[12.5px] text-dim">
           Darken

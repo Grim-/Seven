@@ -1,6 +1,7 @@
 import './changeMap'
 import './changeWorld'
 import './openShop'
+import './openStoryboard'
 import './spawn'
 import './startCombat'
 import './rest'

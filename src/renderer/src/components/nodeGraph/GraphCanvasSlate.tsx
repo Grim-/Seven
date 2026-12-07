@@ -1,0 +1,898 @@
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
+import { PanelBottom, PanelLeft, PanelRight, Square, Ungroup } from 'lucide-react'
+import { cn } from '../../lib/cn'
+import { useEscapeLayer } from '../../lib/escape'
+import { noteFailure } from '../../store/problems'
+import { SlateContainer, type SlateResizeEdge, type SlateStackTab } from '../entries/EntrySlate'
+
+interface RegisteredGraphSlate {
+  id: string
+  title: string
+  getRect: () => DOMRect | null
+  applyLayout: (layout: PersistedLayout, expanded: boolean) => void
+  getLayout: () => { layout: PersistedLayout; expanded: boolean }
+}
+
+interface GraphSlateStackContextValue {
+  register: (entry: RegisteredGraphSlate) => () => void
+  focus: (id: string) => void
+  zOffsetOf: (id: string) => number
+  stackTabsFor: (id: string) => SlateStackTab[] | undefined
+  isHiddenInStack: (id: string) => boolean
+  selectStackTab: (id: string, tabId: string, popOut: boolean) => void
+  unstack: (id: string) => void
+  findStackTarget: (draggingId: string, clientX: number, clientY: number) => string | null
+  setDropTarget: (targetId: string | null) => void
+  dropTargetId: string | null
+  stackOnto: (draggingId: string, targetId: string) => void
+  syncStackLayout: (leaderId: string, layout: PersistedLayout, expanded: boolean) => void
+}
+
+const GraphSlateStackContext = createContext<GraphSlateStackContextValue | null>(null)
+
+/**
+ * Optional provider that enables Tabletop-grade drag-to-stack tabbed Slate groups
+ * and click-to-front focus ordering across sibling `GraphCanvasSlate` windows.
+ */
+export function GraphSlateStackProvider({ children }: { children: ReactNode }) {
+  const regRef = useRef(new Map<string, RegisteredGraphSlate>())
+  const [regTick, setRegTick] = useState(0)
+  const [stacks, setStacks] = useState<Record<string, { members: string[]; activeId: string }>>({})
+  const [zOrder, setZOrder] = useState<string[]>([])
+  const [dropTargetId, setDropTargetId] = useState<string | null>(null)
+  const stacksRef = useRef(stacks)
+  stacksRef.current = stacks
+
+  const register = useCallback((entry: RegisteredGraphSlate) => {
+    regRef.current.set(entry.id, entry)
+    setRegTick((t) => t + 1)
+    return () => {
+      regRef.current.delete(entry.id)
+      setRegTick((t) => t + 1)
+    }
+  }, [])
+
+  const focus = useCallback((id: string) => {
+    setZOrder((prev) => (prev[prev.length - 1] === id ? prev : [...prev.filter((x) => x !== id), id]))
+  }, [])
+
+  const zOffsetOf = useCallback(
+    (id: string) => {
+      const idx = zOrder.indexOf(id)
+      return idx >= 0 ? idx + 1 : 0
+    },
+    [zOrder]
+  )
+
+  const findStackOf = (id: string): [string, { members: string[]; activeId: string }] | null => {
+    for (const [sid, st] of Object.entries(stacksRef.current)) {
+      if (st.members.includes(id)) return [sid, st]
+    }
+    return null
+  }
+
+  const stackTabsFor = useCallback(
+    (id: string): SlateStackTab[] | undefined => {
+      void regTick
+      const entry = Object.values(stacks).find((st) => st.members.includes(id))
+      if (!entry) return undefined
+      const openMembers = entry.members.filter((m) => regRef.current.has(m))
+      if (openMembers.length <= 1) return undefined
+      const effectiveActive = openMembers.includes(entry.activeId) ? entry.activeId : openMembers[0]
+      return openMembers.map((m) => ({
+        id: m,
+        title: regRef.current.get(m)?.title ?? m,
+        active: m === effectiveActive
+      }))
+    },
+    [stacks, regTick]
+  )
+
+  const isHiddenInStack = useCallback(
+    (id: string): boolean => {
+      void regTick
+      const entry = Object.values(stacks).find((st) => st.members.includes(id))
+      if (!entry) return false
+      const openMembers = entry.members.filter((m) => regRef.current.has(m))
+      if (openMembers.length <= 1) return false
+      const effectiveActive = openMembers.includes(entry.activeId) ? entry.activeId : openMembers[0]
+      return effectiveActive !== id
+    },
+    [stacks, regTick]
+  )
+
+  const unstack = useCallback((id: string) => {
+    const found = findStackOf(id)
+    if (!found) return
+    const [sid, st] = found
+    const remaining = st.members.filter((m) => m !== id)
+    setStacks((prev) => {
+      const copy = { ...prev }
+      if (remaining.length <= 1) delete copy[sid]
+      else copy[sid] = { members: remaining, activeId: remaining.includes(st.activeId) ? st.activeId : remaining[0] }
+      return copy
+    })
+    const popped = regRef.current.get(id)
+    if (popped) {
+      const cur = popped.getLayout()
+      popped.applyLayout(
+        {
+          ...cur.layout,
+          dock: 'float',
+          rect: { ...cur.layout.rect, x: cur.layout.rect.x + 28, y: cur.layout.rect.y + 28 }
+        },
+        true
+      )
+    }
+    focus(id)
+  }, [focus])
+
+  const selectStackTab = useCallback(
+    (id: string, tabId: string, popOut: boolean) => {
+      if (popOut) {
+        unstack(tabId)
+        return
+      }
+      const found = findStackOf(id)
+      if (!found) return
+      const [sid, st] = found
+      const leader = regRef.current.get(id)
+      const nextTab = regRef.current.get(tabId)
+      if (leader && nextTab) {
+        const cur = leader.getLayout()
+        nextTab.applyLayout(cur.layout, cur.expanded)
+      }
+      setStacks((prev) => ({ ...prev, [sid]: { ...st, activeId: tabId } }))
+      focus(tabId)
+    },
+    [focus, unstack]
+  )
+
+  const findStackTarget = useCallback((draggingId: string, clientX: number, clientY: number): string | null => {
+    const draggingStack = findStackOf(draggingId)?.[1].members ?? [draggingId]
+    for (const [otherId, entry] of regRef.current.entries()) {
+      if (draggingStack.includes(otherId)) continue
+      const rect = entry.getRect()
+      if (!rect || rect.width < 40 || rect.height < 20) continue
+      const headerHitBottom = rect.top + Math.min(rect.height, 56)
+      if (clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= headerHitBottom) {
+        return otherId
+      }
+    }
+    return null
+  }, [])
+
+  const stackOnto = useCallback(
+    (draggingId: string, targetId: string) => {
+      if (draggingId === targetId) return
+      const targetEntry = regRef.current.get(targetId)
+      if (!targetEntry) return
+      const targetState = targetEntry.getLayout()
+
+      const dragFound = findStackOf(draggingId)
+      const targetFound = findStackOf(targetId)
+      const dragMembers = dragFound ? dragFound[1].members : [draggingId]
+      const targetMembers = targetFound ? targetFound[1].members : [targetId]
+      const merged = [...new Set([...targetMembers, ...dragMembers])]
+      const nextSid = targetFound ? targetFound[0] : `gstack_${targetId}`
+
+      setStacks((prev) => {
+        const copy = { ...prev }
+        if (dragFound && dragFound[0] !== nextSid) delete copy[dragFound[0]]
+        copy[nextSid] = { members: merged, activeId: draggingId }
+        return copy
+      })
+
+      for (const m of merged) {
+        regRef.current.get(m)?.applyLayout(targetState.layout, targetState.expanded)
+      }
+      focus(draggingId)
+    },
+    [focus]
+  )
+
+  const syncStackLayout = useCallback((leaderId: string, layout: PersistedLayout, expanded: boolean) => {
+    const found = findStackOf(leaderId)
+    if (!found) return
+    for (const m of found[1].members) {
+      if (m !== leaderId) regRef.current.get(m)?.applyLayout(layout, expanded)
+    }
+  }, [])
+
+  const value = useMemo<GraphSlateStackContextValue>(
+    () => ({
+      register,
+      focus,
+      zOffsetOf,
+      stackTabsFor,
+      isHiddenInStack,
+      selectStackTab,
+      unstack,
+      findStackTarget,
+      setDropTarget: setDropTargetId,
+      dropTargetId,
+      stackOnto,
+      syncStackLayout
+    }),
+    [register, focus, zOffsetOf, stackTabsFor, isHiddenInStack, selectStackTab, unstack, findStackTarget, dropTargetId, stackOnto, syncStackLayout]
+  )
+
+  return <GraphSlateStackContext.Provider value={value}>{children}</GraphSlateStackContext.Provider>
+}
+
+export type GraphSlateDock = 'float' | 'left' | 'right' | 'bottom' | 'top'
+
+interface SlateRect {
+  x: number
+  y: number
+  w: number
+  h: number
+}
+
+interface PersistedLayout {
+  dock: GraphSlateDock
+  rect: SlateRect
+  dockSize: { left: number; right: number; bottom: number; top: number }
+}
+
+const PAD = 10
+const MIN_W = 320
+const MIN_H = 220
+const SNAP_EDGE_PX = 40
+
+const RESIZE_AXIS: Record<SlateResizeEdge, { dx: number; dw: number; dh: number }> = {
+  l: { dx: 1, dw: -1, dh: 0 },
+  r: { dx: 0, dw: 1, dh: 0 },
+  b: { dx: 0, dw: 0, dh: 1 },
+  bl: { dx: 1, dw: -1, dh: 1 },
+  br: { dx: 0, dw: 1, dh: 1 }
+}
+
+const DOCK_LABEL: Record<Exclude<GraphSlateDock, 'float'>, string> = {
+  left: 'DOCK LEFT',
+  right: 'DOCK RIGHT',
+  bottom: 'DOCK BOTTOM',
+  top: 'DOCK TOP'
+}
+
+function hostBounds(host: HTMLElement | null): { vw: number; vh: number; left: number; top: number } {
+  if (host) {
+    const r = host.getBoundingClientRect()
+    if (r.width > 120 && r.height > 120) return { vw: r.width, vh: r.height, left: r.left, top: r.top }
+  }
+  return {
+    vw: typeof window === 'undefined' ? 1280 : window.innerWidth,
+    vh: typeof window === 'undefined' ? 800 : window.innerHeight,
+    left: 0,
+    top: 0
+  }
+}
+
+function clampFloat(r: SlateRect, vw: number, vh: number, minW = MIN_W, minH = MIN_H): SlateRect {
+  const maxW = Math.max(280, vw - PAD * 2)
+  const maxH = Math.max(200, vh - PAD * 2)
+  const w = Math.min(maxW, Math.max(Math.min(minW, maxW), Math.round(r.w)))
+  const h = Math.min(maxH, Math.max(Math.min(minH, maxH), Math.round(r.h)))
+  const x = Math.max(PAD, Math.min(Math.max(PAD, vw - w - PAD), Math.round(r.x)))
+  const y = Math.max(PAD, Math.min(Math.max(PAD, vh - 44), Math.round(r.y)))
+  return { x, y, w, h }
+}
+
+function defaultDockSizes(defaultWidth: number): { left: number; right: number; bottom: number; top: number } {
+  const side = Math.min(620, Math.max(380, defaultWidth))
+  return { left: side, right: side, bottom: 340, top: 300 }
+}
+
+function initialFloatRect(
+  vw: number,
+  vh: number,
+  defaultWidth: number,
+  defaultHeight: number,
+  anchor: 'right' | 'center' | 'left'
+): SlateRect {
+  const w = Math.min(defaultWidth, Math.max(320, vw - PAD * 2))
+  const h = Math.min(defaultHeight, Math.max(240, vh - PAD * 2 - 48))
+  const x =
+    anchor === 'left'
+      ? PAD
+      : anchor === 'center'
+        ? Math.round((vw - w) / 2)
+        : Math.max(PAD, vw - w - PAD)
+  const y = Math.max(PAD, Math.min(54, Math.round((vh - h) / 2)))
+  return clampFloat({ x, y, w, h }, vw, vh)
+}
+
+function loadLayout(
+  storageKey: string | undefined,
+  defaultDock: GraphSlateDock,
+  defaultWidth: number,
+  defaultHeight: number,
+  anchor: 'right' | 'center' | 'left'
+): PersistedLayout {
+  const fallback: PersistedLayout = {
+    dock: defaultDock,
+    rect: initialFloatRect(1280, 760, defaultWidth, defaultHeight, anchor),
+    dockSize: defaultDockSizes(defaultWidth)
+  }
+  if (!storageKey) return fallback
+  try {
+    const raw = localStorage.getItem(storageKey)
+    if (!raw) return fallback
+    const parsed = JSON.parse(raw) as Partial<PersistedLayout>
+    const validDock: GraphSlateDock =
+      parsed.dock === 'left' ||
+      parsed.dock === 'right' ||
+      parsed.dock === 'bottom' ||
+      parsed.dock === 'top' ||
+      parsed.dock === 'float'
+        ? parsed.dock
+        : defaultDock
+    const rect =
+      parsed.rect &&
+      typeof parsed.rect.x === 'number' &&
+      typeof parsed.rect.y === 'number' &&
+      typeof parsed.rect.w === 'number' &&
+      typeof parsed.rect.h === 'number'
+        ? parsed.rect
+        : fallback.rect
+    const ds = parsed.dockSize
+    const dockSize = {
+      left: typeof ds?.left === 'number' ? ds.left : fallback.dockSize.left,
+      right: typeof ds?.right === 'number' ? ds.right : fallback.dockSize.right,
+      bottom: typeof ds?.bottom === 'number' ? ds.bottom : fallback.dockSize.bottom,
+      top: typeof ds?.top === 'number' ? ds.top : fallback.dockSize.top
+    }
+    return { dock: validDock, rect, dockSize }
+  } catch (err) {
+    noteFailure('storyboard', 'Could not restore graph slate layout')(err)
+    return fallback
+  }
+}
+
+function saveLayout(storageKey: string | undefined, layout: PersistedLayout): void {
+  if (!storageKey) return
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(layout))
+  } catch (err) {
+    noteFailure('storyboard', 'Could not save graph slate layout')(err)
+  }
+}
+
+function detectSnapEdge(
+  clientX: number,
+  clientY: number,
+  host: { left: number; top: number; vw: number; vh: number }
+): Exclude<GraphSlateDock, 'float'> | null {
+  const relX = clientX - host.left
+  const relY = clientY - host.top
+  if (relY >= host.vh - SNAP_EDGE_PX) return 'bottom'
+  if (relX <= SNAP_EDGE_PX) return 'left'
+  if (relX >= host.vw - SNAP_EDGE_PX) return 'right'
+  if (relY <= SNAP_EDGE_PX) return 'top'
+  return null
+}
+
+function dockedBoxStyle(
+  dock: Exclude<GraphSlateDock, 'float'>,
+  dockSize: PersistedLayout['dockSize'],
+  vw: number,
+  vh: number,
+  expanded: boolean
+): React.CSSProperties {
+  if (!expanded) {
+    const collapsedH = 32
+    if (dock === 'bottom') {
+      return { left: PAD, right: PAD, bottom: PAD, height: collapsedH }
+    }
+    if (dock === 'top') {
+      return { left: PAD, right: PAD, top: PAD, height: collapsedH }
+    }
+    if (dock === 'left') {
+      return { left: PAD, top: PAD, width: 288, height: collapsedH }
+    }
+    return { right: PAD, top: PAD, width: 288, height: collapsedH }
+  }
+
+  const maxSideW = Math.max(320, Math.round(vw * 0.72))
+  const maxVertH = Math.max(220, Math.round(vh * 0.72))
+  if (dock === 'left') {
+    const w = Math.min(maxSideW, Math.max(MIN_W, Math.round(dockSize.left)))
+    return { left: PAD, top: PAD, bottom: PAD, width: w }
+  }
+  if (dock === 'right') {
+    const w = Math.min(maxSideW, Math.max(MIN_W, Math.round(dockSize.right)))
+    return { right: PAD, top: PAD, bottom: PAD, width: w }
+  }
+  if (dock === 'bottom') {
+    const h = Math.min(maxVertH, Math.max(MIN_H, Math.round(dockSize.bottom)))
+    return { left: PAD, right: PAD, bottom: PAD, height: h }
+  }
+  const h = Math.min(maxVertH, Math.max(MIN_H, Math.round(dockSize.top)))
+  return { left: PAD, right: PAD, top: PAD, height: h }
+}
+
+/**
+ * Full-featured Dockable & Floating `SlateContainer` for `NodeGraphEditor`.
+ * - Drag header near Left / Right / Bottom / Top edge to magnetically dock with live snap preview!
+ * - 1-click Dock Left / Dock Bottom / Dock Right / Float buttons right in the Slate header!
+ * - Drag inner border to resize when docked, or any of 5 edges/corners when floating!
+ * - Click header to collapse/expand cleanly, maximize cleanly (`fillCell`), and persist layout in `localStorage`.
+ */
+export function GraphCanvasSlate({
+  open,
+  title,
+  shortTitle,
+  tag = 'NODE',
+  storageKey,
+  defaultDock = 'right',
+  defaultWidth = 480,
+  defaultHeight = 600,
+  minWidth = MIN_W,
+  anchor = 'right',
+  zIndex = 40,
+  actions,
+  onClose,
+  children
+}: {
+  open: boolean
+  title: ReactNode
+  shortTitle?: string
+  tag?: string
+  storageKey?: string
+  defaultDock?: GraphSlateDock
+  defaultWidth?: number
+  defaultHeight?: number
+  minWidth?: number
+  anchor?: 'right' | 'center' | 'left'
+  zIndex?: number
+  actions?: ReactNode
+  onClose: () => void
+  children: ReactNode
+}) {
+  const autoId = useId()
+  const slateId = storageKey || autoId
+  const stackCtx = useContext(GraphSlateStackContext)
+  const wrapRef = useRef<HTMLDivElement>(null)
+  const [layout, setLayout] = useState<PersistedLayout>(() =>
+    loadLayout(storageKey, defaultDock, defaultWidth, defaultHeight, anchor)
+  )
+  const [hostSize, setHostSize] = useState({ vw: 1280, vh: 760 })
+  const [expanded, setExpanded] = useState(true)
+  const [maximized, setMaximized] = useState(false)
+  const [interacting, setInteracting] = useState(false)
+  const [snapPreview, setSnapPreview] = useState<Exclude<GraphSlateDock, 'float'> | null>(null)
+  const layoutRef = useRef(layout)
+  layoutRef.current = layout
+  const expandedRef = useRef(expanded)
+  expandedRef.current = expanded
+
+  const tabLabel = shortTitle ?? (typeof title === 'string' ? title : tag)
+  const registerSlate = stackCtx?.register
+  const hiddenInStack = Boolean(stackCtx?.isHiddenInStack(slateId))
+  const stackTabs = stackCtx?.stackTabsFor(slateId)
+  const stackHighlight = stackCtx?.dropTargetId === slateId
+  const effectiveZ = zIndex + (stackCtx?.zOffsetOf(slateId) ?? 0)
+
+  useEffect(() => {
+    if (!open || !registerSlate) return
+    return registerSlate({
+      id: slateId,
+      title: tabLabel,
+      getRect: () => wrapRef.current?.getBoundingClientRect() ?? null,
+      applyLayout: (nextLayout, nextExpanded) => {
+        layoutRef.current = nextLayout
+        setLayout(nextLayout)
+        setExpanded(nextExpanded)
+        saveLayout(storageKey, nextLayout)
+      },
+      getLayout: () => ({ layout: layoutRef.current, expanded: expandedRef.current })
+    })
+  }, [open, registerSlate, slateId, tabLabel, storageKey])
+
+  useEscapeLayer(open, () => {
+    if (maximized) setMaximized(false)
+    else onClose()
+  })
+
+  useEffect(() => {
+    if (!open) {
+      setMaximized(false)
+      setSnapPreview(null)
+      return
+    }
+    const syncHost = () => {
+      const host = wrapRef.current?.parentElement ?? null
+      const b = hostBounds(host)
+      setHostSize((prev) => (prev.vw === b.vw && prev.vh === b.vh ? prev : { vw: b.vw, vh: b.vh }))
+      setLayout((prev) => {
+        const clamped = clampFloat(prev.rect, b.vw, b.vh, minWidth)
+        if (
+          clamped.x === prev.rect.x &&
+          clamped.y === prev.rect.y &&
+          clamped.w === prev.rect.w &&
+          clamped.h === prev.rect.h
+        ) {
+          return prev
+        }
+        const next = { ...prev, rect: clamped }
+        layoutRef.current = next
+        return next
+      })
+    }
+    syncHost()
+    const host = wrapRef.current?.parentElement ?? null
+    if (!host) return
+    const ro = new ResizeObserver(syncHost)
+    ro.observe(host)
+    return () => ro.disconnect()
+  }, [open, minWidth])
+
+  if (!open || hiddenInStack) return null
+
+  const commitLayout = (next: PersistedLayout, nextExpanded = expandedRef.current) => {
+    layoutRef.current = next
+    setLayout(next)
+    saveLayout(storageKey, next)
+    stackCtx?.syncStackLayout(slateId, next, nextExpanded)
+  }
+
+  const setDockMode = (nextDock: GraphSlateDock) => {
+    setMaximized(false)
+    setExpanded(true)
+    const host = hostBounds(wrapRef.current?.parentElement ?? null)
+    const nextRect =
+      nextDock === 'float'
+        ? clampFloat(layoutRef.current.rect, host.vw, host.vh, minWidth)
+        : layoutRef.current.rect
+    commitLayout({ ...layoutRef.current, dock: nextDock, rect: nextRect })
+  }
+
+  const startDrag = (e: React.PointerEvent) => {
+    if (e.button !== 0 || maximized) return
+    if ((e.target as HTMLElement).closest('button, [role="button"], a, input, select')) return
+    e.preventDefault()
+    e.stopPropagation()
+
+    const startX = e.clientX
+    const startY = e.clientY
+    const host = hostBounds(wrapRef.current?.parentElement ?? null)
+    const originLayout = layoutRef.current
+    const startBox = wrapRef.current?.getBoundingClientRect()
+    const floatOrigin: SlateRect =
+      originLayout.dock === 'float'
+        ? originLayout.rect
+        : clampFloat(
+            {
+              x: startBox ? startBox.left - host.left : Math.round((host.vw - defaultWidth) / 2),
+              y: startBox ? startBox.top - host.top : PAD,
+              w: originLayout.rect.w || defaultWidth,
+              h: originLayout.rect.h || defaultHeight
+            },
+            host.vw,
+            host.vh,
+            minWidth
+          )
+
+    let moved = false
+    let latestSnap: Exclude<GraphSlateDock, 'float'> | null = null
+    let latestStackTarget: string | null = null
+    setInteracting(true)
+    stackCtx?.focus(slateId)
+
+    const onMove = (ev: PointerEvent) => {
+      const dx = ev.clientX - startX
+      const dy = ev.clientY - startY
+      if (!moved && Math.hypot(dx, dy) < 5) return
+      moved = true
+
+      const stackHit = stackCtx?.findStackTarget(slateId, ev.clientX, ev.clientY) ?? null
+      latestStackTarget = stackHit
+      stackCtx?.setDropTarget(stackHit)
+
+      const h = hostBounds(wrapRef.current?.parentElement ?? null)
+      const zone = stackHit ? null : detectSnapEdge(ev.clientX, ev.clientY, h)
+      latestSnap = zone
+      setSnapPreview(zone)
+
+      const nextRect = clampFloat(
+        {
+          ...floatOrigin,
+          x: floatOrigin.x + dx,
+          y: floatOrigin.y + dy
+        },
+        h.vw,
+        h.vh,
+        minWidth
+      )
+      const next: PersistedLayout = { ...layoutRef.current, dock: 'float', rect: nextRect }
+      layoutRef.current = next
+      setLayout(next)
+    }
+
+    const onUp = () => {
+      setInteracting(false)
+      setSnapPreview(null)
+      stackCtx?.setDropTarget(null)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      if (!moved) {
+        const nextExp = !expandedRef.current
+        setExpanded(nextExp)
+        stackCtx?.syncStackLayout(slateId, layoutRef.current, nextExp)
+        return
+      }
+      if (latestStackTarget && stackCtx) {
+        stackCtx.stackOnto(slateId, latestStackTarget)
+        return
+      }
+      if (latestSnap) {
+        setExpanded(true)
+        commitLayout({ ...layoutRef.current, dock: latestSnap }, true)
+      } else {
+        commitLayout(layoutRef.current)
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const startFloatResize = (e: React.PointerEvent, edge: SlateResizeEdge) => {
+    if (e.button !== 0 || maximized || !expanded || layoutRef.current.dock !== 'float') return
+    e.preventDefault()
+    e.stopPropagation()
+    const axis = RESIZE_AXIS[edge]
+    const startX = e.clientX
+    const startY = e.clientY
+    const origin = layoutRef.current.rect
+    setInteracting(true)
+
+    const onMove = (ev: PointerEvent) => {
+      const h = hostBounds(wrapRef.current?.parentElement ?? null)
+      const maxW = Math.max(280, h.vw - PAD * 2)
+      const maxH = Math.max(200, h.vh - PAD * 2)
+      const effMinW = Math.min(minWidth, maxW)
+      const effMinH = Math.min(MIN_H, maxH)
+
+      const dX = ev.clientX - startX
+      const dY = ev.clientY - startY
+      const clampedW = Math.min(maxW, Math.max(effMinW, origin.w + axis.dw * dX))
+      const actualDw = clampedW - origin.w
+      const nextX = axis.dx ? origin.x - actualDw : origin.x
+      const clampedH = Math.min(maxH, Math.max(effMinH, origin.h + axis.dh * dY))
+
+      const nextRect = clampFloat({ x: nextX, y: origin.y, w: clampedW, h: clampedH }, h.vw, h.vh, minWidth)
+      const next = { ...layoutRef.current, rect: nextRect }
+      layoutRef.current = next
+      setLayout(next)
+    }
+
+    const onUp = () => {
+      setInteracting(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      saveLayout(storageKey, layoutRef.current)
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const startDockResize = (e: React.PointerEvent, dock: Exclude<GraphSlateDock, 'float'>) => {
+    if (e.button !== 0 || maximized || !expanded) return
+    e.preventDefault()
+    e.stopPropagation()
+    const startX = e.clientX
+    const startY = e.clientY
+    const originSize = layoutRef.current.dockSize[dock]
+    setInteracting(true)
+
+    const onMove = (ev: PointerEvent) => {
+      const h = hostBounds(wrapRef.current?.parentElement ?? null)
+      const delta =
+        dock === 'left'
+          ? ev.clientX - startX
+          : dock === 'right'
+            ? startX - ev.clientX
+            : dock === 'top'
+              ? ev.clientY - startY
+              : startY - ev.clientY
+      const limit =
+        dock === 'left' || dock === 'right'
+          ? { lo: MIN_W, hi: Math.max(MIN_W, Math.round(h.vw * 0.78)) }
+          : { lo: MIN_H, hi: Math.max(MIN_H, Math.round(h.vh * 0.78)) }
+      const clamped = Math.max(limit.lo, Math.min(limit.hi, Math.round(originSize + delta)))
+      const next: PersistedLayout = {
+        ...layoutRef.current,
+        dockSize: { ...layoutRef.current.dockSize, [dock]: clamped }
+      }
+      layoutRef.current = next
+      setLayout(next)
+    }
+
+    const onUp = () => {
+      setInteracting(false)
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      saveLayout(storageKey, layoutRef.current)
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const isDocked = layout.dock !== 'float'
+  const fillMode = maximized || (isDocked && expanded)
+
+  const wrapperStyle: React.CSSProperties = maximized
+    ? { position: 'absolute', inset: PAD, zIndex: effectiveZ + 20 }
+    : isDocked
+      ? {
+          position: 'absolute',
+          ...dockedBoxStyle(layout.dock as Exclude<GraphSlateDock, 'float'>, layout.dockSize, hostSize.vw, hostSize.vh, expanded),
+          zIndex: effectiveZ
+        }
+      : {
+          position: 'absolute',
+          left: layout.rect.x,
+          top: layout.rect.y,
+          zIndex: effectiveZ
+        }
+
+  const dockButtons = (
+    <span className="inline-flex items-center gap-0.5">
+      {actions}
+      {stackTabs && stackTabs.length > 1 && stackCtx && (
+        <button
+          type="button"
+          title="Unstack this Slate into its own window"
+          onClick={(e) => {
+            e.stopPropagation()
+            stackCtx.unstack(slateId)
+          }}
+          className="p-0.5 text-dim hover:text-accent cursor-pointer"
+        >
+          <Ungroup className="h-3 w-3" />
+        </button>
+      )}
+      <button
+        type="button"
+        title="Dock Left"
+        onClick={() => setDockMode('left')}
+        className={cn(
+          'p-0.5 transition-colors cursor-pointer',
+          layout.dock === 'left' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
+        )}
+      >
+        <PanelLeft className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        title="Dock Bottom"
+        onClick={() => setDockMode('bottom')}
+        className={cn(
+          'p-0.5 transition-colors cursor-pointer',
+          layout.dock === 'bottom' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
+        )}
+      >
+        <PanelBottom className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        title="Dock Right"
+        onClick={() => setDockMode('right')}
+        className={cn(
+          'p-0.5 transition-colors cursor-pointer',
+          layout.dock === 'right' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
+        )}
+      >
+        <PanelRight className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        title="Float Window"
+        onClick={() => setDockMode('float')}
+        className={cn(
+          'p-0.5 transition-colors cursor-pointer',
+          layout.dock === 'float' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
+        )}
+      >
+        <Square className="h-2.5 w-2.5" />
+      </button>
+    </span>
+  )
+
+  return (
+    <>
+      {/* Glowing Magnetic Snap Preview Overlay while dragging near Left / Right / Bottom / Top edge */}
+      {snapPreview && (
+        <div
+          aria-hidden
+          style={{
+            position: 'absolute',
+            ...dockedBoxStyle(snapPreview, layout.dockSize, hostSize.vw, hostSize.vh, true),
+            zIndex: zIndex - 1
+          }}
+          className="pointer-events-none flex items-center justify-center border-2 border-dashed border-accent bg-accent/12 backdrop-blur-xs"
+        >
+          <span className="border border-accent tone-panel-95 px-2.5 py-1 font-label text-[10px] font-bold caps-12 text-accent shadow-lg">
+            {DOCK_LABEL[snapPreview]}
+          </span>
+        </div>
+      )}
+
+      <div
+        ref={wrapRef}
+        data-canvas-ui
+        onPointerDown={(e) => {
+          e.stopPropagation()
+          stackCtx?.focus(slateId)
+        }}
+        onWheel={(e) => e.stopPropagation()}
+        onContextMenu={(e) => e.stopPropagation()}
+        style={wrapperStyle}
+        className="pointer-events-auto"
+      >
+        <SlateContainer
+          title={title}
+          tag={tag}
+          expanded={expanded}
+          maximized={false}
+          fillCell={fillMode}
+          flush
+          stackHighlight={stackHighlight}
+          stackTabs={stackTabs}
+          onSelectStackTab={
+            stackCtx ? (tabId, shiftKey) => stackCtx.selectStackTab(slateId, tabId, shiftKey) : undefined
+          }
+          width={fillMode ? undefined : layout.rect.w}
+          height={fillMode ? undefined : layout.rect.h}
+          interacting={interacting}
+          onToggleExpand={() => {
+            const nextExp = !expandedRef.current
+            setExpanded(nextExp)
+            stackCtx?.syncStackLayout(slateId, layoutRef.current, nextExp)
+          }}
+          onToggleMaximize={() => setMaximized((v) => !v)}
+          onHeaderPointerDown={startDrag}
+          onResizePointerDown={isDocked ? undefined : startFloatResize}
+          onRemove={onClose}
+          actions={dockButtons}
+          className={fillMode ? 'h-full w-full' : undefined}
+        >
+          <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+            {children}
+          </div>
+        </SlateContainer>
+
+        {/* Direct Inner-Edge Resize Handle when Docked (Bottom / Left / Right / Top) */}
+        {isDocked && expanded && !maximized && (
+          <div
+            title="Drag edge to resize docked slate"
+            onPointerDown={(e) => startDockResize(e, layout.dock as Exclude<GraphSlateDock, 'float'>)}
+            className={cn(
+              'group/drh absolute z-30 flex items-center justify-center touch-none',
+              layout.dock === 'bottom' && 'inset-x-3 -top-1.5 h-3 cursor-ns-resize',
+              layout.dock === 'top' && 'inset-x-3 -bottom-1.5 h-3 cursor-ns-resize',
+              layout.dock === 'left' && 'inset-y-3 -right-1.5 w-3 cursor-ew-resize',
+              layout.dock === 'right' && 'inset-y-3 -left-1.5 w-3 cursor-ew-resize'
+            )}
+          >
+            <span
+              className={cn(
+                'rounded-full bg-accent/35 transition-colors group-hover/drh:bg-accent',
+                layout.dock === 'bottom' || layout.dock === 'top' ? 'h-1 w-14' : 'h-14 w-1'
+              )}
+            />
+          </div>
+        )}
+      </div>
+    </>
+  )
+}

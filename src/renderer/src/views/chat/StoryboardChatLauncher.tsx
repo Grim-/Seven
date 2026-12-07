@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react'
 import { Film, MessageSquarePlus, Pencil, Play, Plus, Search, X } from 'lucide-react'
-import type { Storyboard, StoryboardStarterKind } from '@shared/game/storyboards'
+import type { Storyboard, StoryboardKind } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
 import { openEntry } from '../../lib/library'
-import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { useChatStoryboards } from '../../store/chatStoryboards'
-import { toast } from '../../store/toasts'
+import { openCreateStoryboardModal } from '../../components/worlds/storyboardEditor/CreateStoryboardModal'
 
 /**
  * Fast searchable Storyboard Picker Popover anchored directly above the Chat Composer
@@ -39,15 +38,13 @@ export function StoryboardComposerPopover({
     )
   }, [boards, query])
 
-  const createQuick = async (starter: StoryboardStarterKind) => {
-    try {
-      const created = await engine('storyboards.createStarter', { world: '', starter })
-      onClose()
-      openEntry('storyboard', created.id)
-      toast.success('Storyboard Created', `Opened "${created.title}" in the Graph Editor.`)
-    } catch (err) {
-      failed('Could not create storyboard')(err)
-    }
+  const createQuick = (initialKind?: StoryboardKind) => {
+    onClose()
+    openCreateStoryboardModal({
+      worldId: '',
+      initialKind,
+      onCreated: (created) => openEntry('storyboard', created.id)
+    })
   }
 
   return (
@@ -98,7 +95,7 @@ export function StoryboardComposerPopover({
         </div>
         <button
           type="button"
-          onClick={() => void createQuick('decision')}
+          onClick={() => createQuick()}
           className="shell-slate flex h-7 items-center gap-1 px-2 text-[11px] font-semibold text-ink hover:text-accent cursor-pointer"
         >
           <Plus className="h-3 w-3 text-accent" />
@@ -113,24 +110,10 @@ export function StoryboardComposerPopover({
             <div className="flex flex-wrap justify-center gap-1.5">
               <button
                 type="button"
-                onClick={() => void createQuick('prelude')}
+                onClick={() => createQuick('story')}
                 className="shell-slate px-2.5 py-1 text-[11px] font-semibold text-accent hover:brightness-110 cursor-pointer"
               >
-                + Chat Prelude
-              </button>
-              <button
-                type="button"
-                onClick={() => void createQuick('decision')}
-                className="shell-slate px-2.5 py-1 text-[11px] font-semibold text-ink hover:text-accent cursor-pointer"
-              >
-                + Quick Decision
-              </button>
-              <button
-                type="button"
-                onClick={() => void createQuick('action')}
-                className="shell-slate px-2.5 py-1 text-[11px] font-semibold text-ink hover:text-accent cursor-pointer"
-              >
-                + Action Check
+                + New Storyboard
               </button>
             </div>
           </div>

@@ -4,10 +4,11 @@ import type { MapData, ObjectLayerData, PropCollision } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import { newObject } from '@shared/maps'
 import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
+import type { StoryboardBinding } from '@shared/game/storyboards'
 import type { StoredMapObject } from '@shared/game/mapObjects'
 import { Button, Modal, Segmented } from '../ui'
 import { pickMapPicture } from './addImageLayer'
-import { ObjectPlayManager } from './ObjectPlayManager'
+import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { FlagSelect } from '../game/FlagSelect'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { engine } from '../../lib/ipc'
@@ -28,8 +29,7 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
   const [selectedTemplate, setSelectedTemplate] = useState<PredefinedObject | StoredMapObject>(PREDEFINED_OBJECTS[0])
   const [name, setName] = useState(PREDEFINED_OBJECTS[0].name)
   const [collision, setCollision] = useState<PropCollision>(PREDEFINED_OBJECTS[0].collision)
-  const [actions, setActions] = useState(PREDEFINED_OBJECTS[0].actions)
-  const [decisions, setDecisions] = useState(PREDEFINED_OBJECTS[0].decisions)
+  const [binding, setBinding] = useState<StoryboardBinding>({})
   const [needsFlag, setNeedsFlag] = useState('')
   const [hiddenIfFlag, setHiddenIfFlag] = useState('')
   const [category, setCategory] = useState<string>('All')
@@ -48,15 +48,21 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
     setSelectedTemplate(tmpl)
     setName(tmpl.name)
     setCollision(tmpl.collision)
-    setActions(tmpl.actions)
-    setDecisions(tmpl.decisions)
+    setBinding(
+      'storyboardId' in tmpl || 'graph' in tmpl
+        ? { storyboardId: tmpl.storyboardId, subInputs: tmpl.subInputs, graph: tmpl.graph }
+        : {}
+    )
   }
 
   const handlePlacePredefined = () => {
     const object = newObject(name.trim() || selectedTemplate.name, selectedTemplate.image, selectedTemplate.size, at)
     object.collision = collision
-    object.actions = actions.trim()
-    object.decisions = decisions.trim()
+    if (selectedTemplate.comps?.length) object.comps = [...selectedTemplate.comps]
+    if ('entry' in selectedTemplate && selectedTemplate.entry) object.entry = selectedTemplate.entry
+    if (binding.storyboardId) object.storyboardId = binding.storyboardId
+    if (binding.subInputs) object.subInputs = binding.subInputs
+    if (binding.graph) object.graph = binding.graph
 
     const gating = needsFlag.trim() || hiddenIfFlag.trim()
       ? { needsFlag: needsFlag.trim() || undefined, hiddenIfFlag: hiddenIfFlag.trim() || undefined }
@@ -195,14 +201,16 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
                 />
               </div>
 
-              {/* STRUCTURED ACTIONS & DECISIONS BUILDER */}
-              <ObjectPlayManager
-                actionsText={actions}
-                decisionsText={decisions}
-                onChangeActions={setActions}
-                onChangeDecisions={setDecisions}
-                world={world}
-              />
+              {/* OPTIONAL STORYBOARD */}
+              <div className="border-t border-line/40 pt-2">
+                <StoryboardBindingEditor
+                  worldId={world}
+                  title={name || selectedTemplate.name}
+                  context="trigger"
+                  value={binding}
+                  onChange={setBinding}
+                />
+              </div>
 
               {/* CONDITION GATING */}
               <div className="grid grid-cols-2 gap-2 border-t border-line/40 pt-2">

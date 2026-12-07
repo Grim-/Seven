@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { LayoutGrid, Minus, Play, Plus, Search, Trash2, Unlink, X } from 'lucide-react'
+import { ClipboardPaste, Copy, LayoutGrid, Minus, Play, Plus, Redo2, SlidersHorizontal, Trash2, Undo2, Unlink, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { openMenu, type MenuItem } from '../ui'
 import {
@@ -9,6 +9,7 @@ import {
   pickEntities2D,
   pickEntitiesInBox2D,
   useCanvasEditor,
+  type Camera2D,
   type CanvasCommandDef,
   type CanvasEntity,
   type CanvasHistory,
@@ -30,6 +31,7 @@ import {
   NODE_PORT_ROW_HEIGHT,
   outputPortPoint
 } from './layout'
+import { NodeSpawnMenu, type QuickSpawnMenuState } from './NodeSpawnMenu'
 import type { GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPortTone } from './types'
 
 const TONE_BORDER: Record<GraphPortTone, string> = {
@@ -72,15 +74,6 @@ interface WireDraft {
   currentWorld: Point2D
 }
 
-interface QuickSpawnMenuState {
-  screenX: number
-  screenY: number
-  worldPt: Point2D
-  connectFrom?: { nodeId: string; portId: string; existingEdgeId?: string }
-  /** When set, picking a node creates a brand-new dynamic output port on `nodeId` AND spawns + wires the new node! */
-  addDynamicFrom?: { nodeId: string }
-}
-
 export interface NodeGraphEditorProps<TData = unknown> {
   editorId: string
   nodes: readonly GraphNodeItem<TData>[]
@@ -106,8 +99,23 @@ export interface NodeGraphEditorProps<TData = unknown> {
   /** Called when the user clicks the remove button on a removable dynamic output port. */
   onRemoveDynamicOutput?: (nodeId: string, portId: string) => void
   onDeleteNodes: (ids: readonly string[]) => void
+  /** Initial saved camera viewport restored when opening this graph. */
+  initialCamera?: Camera2D | null
+  /** Fired (debounced) whenever the user pans or zooms the graph camera. */
+  onCameraChange?: (camera: Camera2D) => void
+  /** Copy 1 or more selected nodes (and their internal connections) to clipboard. */
+  onCopyNodes?: (ids: readonly string[]) => void
+  /** Paste copied nodes at the given world point (or offset if omitted); returns newly created IDs to select. */
+  onPasteNodes?: (atWorld?: Point2D | null) => readonly string[] | void
+  /** Duplicate 1 or more selected nodes (and their internal connections) in place; returns newly created IDs. */
+  onDuplicateNodes?: (ids: readonly string[]) => readonly string[] | void
+  /** Whether a copied node/group payload is currently available to paste. */
+  canPaste?: boolean
   onNodeDoubleClick?: (node: GraphNodeItem<TData>) => void
+  onEditNode?: (node: GraphNodeItem<TData>) => void
   extraNodeMenuItems?: (node: GraphNodeItem<TData>, selection: readonly string[]) => MenuItem[]
+  renderNodeHeaderExtra?: (node: GraphNodeItem<TData>, isSelected: boolean) => ReactNode
+  renderNodeAttachedOverlay?: (node: GraphNodeItem<TData>) => ReactNode
   renderNodeBody?: (node: GraphNodeItem<TData>) => ReactNode
   renderNodeFooter?: (node: GraphNodeItem<TData>) => ReactNode
   leftTitle?: string
@@ -117,6 +125,7 @@ export interface NodeGraphEditorProps<TData = unknown> {
   rightPanel?: ReactNode
   rightHeaderExtra?: ReactNode
   toolbarExtra?: ReactNode
+  canvasOverlayExtra?: ReactNode
   history?: CanvasHistory
   className?: string
 }
@@ -129,7 +138,16 @@ export interface NodeGraphEditorProps<TData = unknown> {
  * and filled vs. hollow connection sockets.
  */
 export function NodeGraphEditor<TData = unknown>(props: NodeGraphEditorProps<TData>) {
-  const store = useMemo(() => createCanvasStore({ editorId: props.editorId }), [props.editorId])
+  const initialCamRef = useRef(props.initialCamera)
+  initialCamRef.current = props.initialCamera
+  const store = useMemo(
+    () =>
+      createCanvasStore({
+        editorId: props.editorId,
+        initialCamera: initialCamRef.current ?? undefined
+      }),
+    [props.editorId]
+  )
   return <NodeGraphEditorInner {...props} store={store} />
 }
 
@@ -151,8 +169,17 @@ function NodeGraphEditorInner<TData>({
   onConnectNewDynamicOutput,
   onRemoveDynamicOutput,
   onDeleteNodes,
+  initialCamera,
+  onCameraChange,
+  onCopyNodes,
+  onPasteNodes,
+  onDuplicateNodes,
+  canPaste = false,
   onNodeDoubleClick,
+  onEditNode,
   extraNodeMenuItems,
+  renderNodeHeaderExtra,
+  renderNodeAttachedOverlay,
   renderNodeBody,
   renderNodeFooter,
   leftTitle = 'Nodes',
@@ -162,6 +189,7 @@ function NodeGraphEditorInner<TData>({
   rightPanel,
   rightHeaderExtra,
   toolbarExtra,
+  canvasOverlayExtra,
   history,
   className
 }: NodeGraphEditorProps<TData> & { store: ReturnType<typeof createCanvasStore> }) {
@@ -170,8 +198,6 @@ function NodeGraphEditorInner<TData>({
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null)
   const [hoveredEdgeId, setHoveredEdgeId] = useState<string | null>(null)
   const [hoveredTargetNodeId, setHoveredTargetNodeId] = useState<string | null>(null)
-  const [paletteGroup, setPaletteGroup] = useState<string>('All')
-  const [paletteQuery, setPaletteQuery] = useState('')
   const [spawnMenu, setSpawnMenu] = useState<QuickSpawnMenuState | null>(null)
   const cursorRef = useRef<{ x: number; y: number } | null>(null)
   const [selectionCount, setSelectionCount] = useState(0)
@@ -179,8 +205,47 @@ function NodeGraphEditorInner<TData>({
   const lastEmittedPrimaryRef = useRef<string | null>(selectedNodeId)
   const onSelectNodeRef = useRef(onSelectNode)
   const onSelectNodesRef = useRef(onSelectNodes)
+  const onCameraChangeRef = useRef(onCameraChange)
+  const onCopyNodesRef = useRef(onCopyNodes)
+  const onPasteNodesRef = useRef(onPasteNodes)
+  const onDuplicateNodesRef = useRef(onDuplicateNodes)
   onSelectNodeRef.current = onSelectNode
   onSelectNodesRef.current = onSelectNodes
+  onCameraChangeRef.current = onCameraChange
+  onCopyNodesRef.current = onCopyNodes
+  onPasteNodesRef.current = onPasteNodes
+  onDuplicateNodesRef.current = onDuplicateNodes
+
+  // Restore saved camera when switching boards if store wasn't recreated or initialCamera arrived async
+  const appliedCameraForRef = useRef<string>('')
+  useEffect(() => {
+    if (!initialCamera) return
+    const sig = `${editorId}`
+    if (appliedCameraForRef.current === sig) return
+    appliedCameraForRef.current = sig
+    store.getState().setCamera(initialCamera)
+  }, [editorId, initialCamera, store])
+
+  // Debounced camera persistence callback
+  useEffect(() => {
+    let timer: number | null = null
+    const unsub = store.subscribe((state, prev) => {
+      if (state.camera === prev.camera) return
+      if (timer !== null) window.clearTimeout(timer)
+      const cam = state.camera
+      timer = window.setTimeout(() => {
+        timer = null
+        onCameraChangeRef.current?.(cam)
+      }, 320)
+    })
+    return () => {
+      unsub()
+      if (timer !== null) {
+        window.clearTimeout(timer)
+        onCameraChangeRef.current?.(store.getState().camera)
+      }
+    }
+  }, [store])
 
   // Sync external selectedNodeId -> CanvasEditorStore ONLY when the parent genuinely changed it
   // (never clobber multi-node marquee or Shift+Click selections initiated on the canvas!).
@@ -479,6 +544,48 @@ function NodeGraphEditorInner<TData>({
       const activeSelection = args.selection.includes(hitId) ? args.selection : [hitId]
       const customItems = node && extraNodeMenuItems ? extraNodeMenuItems(node, activeSelection) : []
       const items: MenuItem[] = [
+        ...(node && onEditNode
+          ? [
+              {
+                label: 'Edit Properties',
+                icon: <SlidersHorizontal className="h-3.5 w-3.5 text-accent" />,
+                onSelect: () => onEditNode(node)
+              }
+            ]
+          : []),
+        ...(onCopyNodes
+          ? [
+              {
+                label: activeSelection.length > 1 ? `Copy ${activeSelection.length} Nodes (Ctrl+C)` : 'Copy Node (Ctrl+C)',
+                icon: <Copy className="h-3.5 w-3.5 text-accent" />,
+                onSelect: () => onCopyNodes(activeSelection)
+              }
+            ]
+          : []),
+        ...(onDuplicateNodes
+          ? [
+              {
+                label: activeSelection.length > 1 ? `Duplicate ${activeSelection.length} Nodes (Ctrl+D)` : 'Duplicate Node (Ctrl+D)',
+                icon: <Copy className="h-3.5 w-3.5 text-dim" />,
+                onSelect: () => {
+                  const created = onDuplicateNodes(activeSelection)
+                  if (created?.length) store.getState().setSelection([...created])
+                }
+              }
+            ]
+          : []),
+        ...(canPaste && onPasteNodes
+          ? [
+              {
+                label: 'Paste Here (Ctrl+V)',
+                icon: <ClipboardPaste className="h-3.5 w-3.5 text-tint-cyan" />,
+                onSelect: () => {
+                  const created = onPasteNodes({ x: Math.round(args.worldPt.x + 32), y: Math.round(args.worldPt.y + 32) })
+                  if (created?.length) store.getState().setSelection([...created])
+                }
+              }
+            ]
+          : []),
         ...customItems,
         ...(connectedEdges.length > 0
           ? [
@@ -512,20 +619,71 @@ function NodeGraphEditorInner<TData>({
     })
   }
 
-  // Space opens the node list at the cursor.
+  // Space opens the node list at the cursor; Ctrl+C / Ctrl+V / Ctrl+D handle node & group copy/paste/duplicate.
   useEffect(() => {
+    const isEditableTarget = (el: HTMLElement | null): boolean =>
+      Boolean(
+        el &&
+          (el.isContentEditable ||
+            el.tagName === 'INPUT' ||
+            el.tagName === 'TEXTAREA' ||
+            el.tagName === 'SELECT' ||
+            el.closest('.cm-editor'))
+      )
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       const focused = document.activeElement as HTMLElement | null
-      if (
-        focused &&
-        (focused.isContentEditable ||
-          focused.tagName === 'INPUT' ||
-          focused.tagName === 'TEXTAREA' ||
-          focused.tagName === 'SELECT')
-      ) {
-        return
+      if (isEditableTarget(focused)) return
+
+      const mod = e.ctrlKey || e.metaKey
+      if (mod && !e.altKey && !e.repeat) {
+        const key = e.key.toLowerCase()
+        if (key === 'c' && onCopyNodesRef.current) {
+          const sel = store.getState().selection
+          if (sel.length > 0) {
+            e.preventDefault()
+            onCopyNodesRef.current(sel)
+          }
+          return
+        }
+        if (key === 'v' && onPasteNodesRef.current) {
+          const rect = stageWrapRef.current?.getBoundingClientRect()
+          const cursor = cursorRef.current
+          let atWorld: Point2D | null = null
+          if (
+            rect &&
+            cursor &&
+            cursor.x >= rect.left &&
+            cursor.x <= rect.right &&
+            cursor.y >= rect.top &&
+            cursor.y <= rect.bottom
+          ) {
+            const cam = store.getState().camera
+            const zoom = Math.max(0.05, cam.zoom)
+            atWorld = {
+              x: Math.round((cursor.x - rect.left - cam.x) / zoom),
+              y: Math.round((cursor.y - rect.top - cam.y) / zoom)
+            }
+          }
+          const created = onPasteNodesRef.current(atWorld)
+          if (created && created.length > 0) {
+            e.preventDefault()
+            store.getState().setSelection([...created])
+          }
+          return
+        }
+        if (key === 'd' && onDuplicateNodesRef.current) {
+          const sel = store.getState().selection
+          if (sel.length > 0) {
+            e.preventDefault()
+            const created = onDuplicateNodesRef.current(sel)
+            if (created && created.length > 0) store.getState().setSelection([...created])
+          }
+          return
+        }
       }
+
+      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
       const rect = stageWrapRef.current?.getBoundingClientRect()
       if (!rect) return
       const cursor = cursorRef.current
@@ -548,121 +706,18 @@ function NodeGraphEditorInner<TData>({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [store])
 
-  const templateGroups = useMemo(() => {
-    const seen: string[] = []
-    for (const tpl of templates) {
-      if (tpl.group && !seen.includes(tpl.group)) seen.push(tpl.group)
-    }
-    return seen
-  }, [templates])
-
-  const filteredTemplates = useMemo(() => {
-    const q = paletteQuery.trim().toLowerCase()
-    const activeG = paletteGroup !== 'All' && templateGroups.includes(paletteGroup) ? paletteGroup : 'All'
-    return templates.filter((tpl) => {
-      if (activeG !== 'All' && tpl.group !== activeG) return false
-      if (!q) return true
-      return (
-        tpl.label.toLowerCase().includes(q) ||
-        (tpl.description?.toLowerCase().includes(q) ?? false) ||
-        (tpl.group?.toLowerCase().includes(q) ?? false)
-      )
-    })
-  }, [templates, templateGroups, paletteGroup, paletteQuery])
-
-  const spawnTemplateAtCenter = (kind: string) => {
+  const openAddMenuNearToolbar = () => {
     const cam = store.getState().camera
     const rect = stageWrapRef.current?.getBoundingClientRect()
-    const cx = rect ? (rect.width / 2 - cam.x) / Math.max(0.1, cam.zoom) - 120 : 160 + nodes.length * 40
-    const cy = rect ? (rect.height / 2 - cam.y) / Math.max(0.1, cam.zoom) - 60 : 120 + (nodes.length % 4) * 30
-    onAddNode(kind, { x: Math.round(cx), y: Math.round(cy) })
+    const zoom = Math.max(0.1, cam.zoom)
+    const cx = rect ? (rect.width / 2 - cam.x) / zoom - 120 : 160 + nodes.length * 40
+    const cy = rect ? (rect.height / 2 - cam.y) / zoom - 60 : 120 + (nodes.length % 4) * 30
+    setSpawnMenu({
+      screenX: 14,
+      screenY: 48,
+      worldPt: { x: Math.round(cx), y: Math.round(cy) }
+    })
   }
-
-  const defaultLeftPalette = (
-    <div className="flex h-full min-h-0 flex-col">
-      {/* Compact Search + Group Filter Chips */}
-      <div className="flex shrink-0 flex-col gap-1.5 border-b border-line/40 tone-well-40 p-2">
-        <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-2 h-3 w-3 text-faint" />
-          <input
-            value={paletteQuery}
-            onChange={(e) => setPaletteQuery(e.target.value)}
-            placeholder="Filter nodes…"
-            className="h-7 w-full border border-line/55 tone-panel-80 pl-6 pr-6 font-ui text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-          {paletteQuery && (
-            <button
-              type="button"
-              onClick={() => setPaletteQuery('')}
-              className="absolute right-1.5 text-faint hover:text-ink cursor-pointer"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-        {templateGroups.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {['All', ...templateGroups].map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setPaletteGroup(g)}
-                className={cn(
-                  'border px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 transition-colors cursor-pointer',
-                  paletteGroup === g
-                    ? 'border-accent bg-accent/18 text-ink'
-                    : 'border-line/40 tone-panel-50 text-dim hover:text-ink'
-                )}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        )}
-      </div>
-
-      {/* Scrollable Grouped Node List */}
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2">
-        {(templateGroups.length > 1 ? templateGroups : ['All']).map((groupName) => {
-          const items =
-            groupName === 'All'
-              ? filteredTemplates
-              : filteredTemplates.filter((t) => t.group === groupName)
-          if (!items.length) return null
-          return (
-            <div key={groupName} className="flex flex-col gap-1">
-              {groupName !== 'All' && (
-                <div className="flex items-center justify-between px-0.5 font-label text-[9.5px] font-bold caps-10 text-faint">
-                  <span>{groupName}</span>
-                  <span className="font-data text-[9px]">{items.length}</span>
-                </div>
-              )}
-              {items.map((tpl) => (
-                <button
-                  key={tpl.kind}
-                  type="button"
-                  onClick={() => spawnTemplateAtCenter(tpl.kind)}
-                  className={cn(
-                    'shell-slate flex items-start gap-2 border-l-2 px-2 py-1.5 text-left transition-all hover:-translate-y-0.5 hover:border-accent cursor-pointer',
-                    TONE_BORDER[tpl.tone ?? 'default']
-                  )}
-                >
-                  <span className="mt-0.5 shrink-0 text-accent">{tpl.icon ?? <Plus className="h-3.5 w-3.5" />}</span>
-                  <span className="flex min-w-0 flex-col">
-                    <span className="truncate font-display text-[11.5px] font-bold text-ink">{tpl.label}</span>
-                    {tpl.description && <span className="line-clamp-2 text-[10px] leading-snug text-dim">{tpl.description}</span>}
-                  </span>
-                </button>
-              ))}
-            </div>
-          )
-        })}
-        {filteredTemplates.length === 0 && (
-          <div className="py-6 text-center text-[11px] text-faint">No matching nodes.</div>
-        )}
-      </div>
-    </div>
-  )
 
   return (
     <CanvasEditorShell
@@ -671,7 +726,7 @@ function NodeGraphEditorInner<TData>({
       commands={commands}
       history={history}
       leftTitle={leftTitle}
-      leftPanel={leftPanel ?? defaultLeftPalette}
+      leftPanel={leftPanel}
       leftHeaderExtra={leftHeaderExtra}
       rightTitle={rightTitle}
       rightPanel={rightPanel}
@@ -693,6 +748,11 @@ function NodeGraphEditorInner<TData>({
         <CanvasStage2D
           contentBounds={contentBounds}
           picker={picker}
+          onDoubleClickHit={(hit) => {
+            if (!onNodeDoubleClick) return
+            const target = nodeMap.get(hit.entityId)
+            if (target) onNodeDoubleClick(target)
+          }}
           onOpenContextMenu={openCanvasMenu}
           onDragPreview={(ids, delta) => {
             if (spawnMenu) setSpawnMenu(null)
@@ -710,36 +770,70 @@ function NodeGraphEditorInner<TData>({
             if (Object.keys(next).length) onMoveNodes(next)
           }}
           overlay={
-            <div data-canvas-ui className="pointer-events-auto absolute left-3 top-3 z-20 flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={runAutoLayout}
-                title="Arrange nodes cleanly left-to-right"
-                className="shell-slate flex h-8 items-center gap-1.5 px-2.5 font-ui text-[11.5px] font-semibold text-ink hover:text-accent cursor-pointer"
-              >
-                <LayoutGrid className="h-3.5 w-3.5 text-accent" />
-                Auto Layout
-              </button>
-              {selectionCount > 1 && (
-                <span className="shell-slate flex h-8 items-center border-l-2 border-l-accent px-2.5 font-data text-[11px] font-semibold text-accent">
-                  {selectionCount} selected
-                </span>
-              )}
-              {selectedEdgeId && (
+            <>
+              <div data-canvas-ui className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
-                  onClick={() => {
-                    onDisconnect(selectedEdgeId)
-                    setSelectedEdgeId(null)
-                  }}
-                  className="shell-slate flex h-8 items-center gap-1.5 border-l-2 border-l-alert px-2.5 font-ui text-[11.5px] font-semibold text-alert hover:brightness-110 cursor-pointer"
+                  onClick={openAddMenuNearToolbar}
+                  title="Add a node (or right-click canvas / press Space)"
+                  className="shell-slate flex h-8 items-center gap-1.5 border-l-2 border-l-accent px-2.5 font-ui text-[11.5px] font-semibold text-ink hover:text-accent cursor-pointer"
                 >
-                  <Unlink className="h-3.5 w-3.5" />
-                  Disconnect Wire
+                  <Plus className="h-3.5 w-3.5 text-accent" />
+                  Add Node
                 </button>
-              )}
-              {toolbarExtra}
-            </div>
+                <button
+                  type="button"
+                  onClick={runAutoLayout}
+                  title="Arrange nodes cleanly left-to-right"
+                  className="shell-slate flex h-8 items-center gap-1.5 px-2.5 font-ui text-[11.5px] font-semibold text-ink hover:text-accent cursor-pointer"
+                >
+                  <LayoutGrid className="h-3.5 w-3.5 text-accent" />
+                  Auto Layout
+                </button>
+                {history && (
+                  <div className="shell-slate flex h-8 items-center divide-x divide-line/40">
+                    <button
+                      type="button"
+                      disabled={!history.canUndo}
+                      onClick={() => history.undo()}
+                      title={history.undoLabel ? `Undo: ${history.undoLabel} (Ctrl+Z)` : 'Undo (Ctrl+Z)'}
+                      className="flex h-8 w-8 items-center justify-center text-ink hover:text-accent disabled:opacity-35 disabled:cursor-default cursor-pointer"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      disabled={!history.canRedo}
+                      onClick={() => history.redo()}
+                      title={history.redoLabel ? `Redo: ${history.redoLabel} (Ctrl+Y)` : 'Redo (Ctrl+Y)'}
+                      className="flex h-8 w-8 items-center justify-center text-ink hover:text-accent disabled:opacity-35 disabled:cursor-default cursor-pointer"
+                    >
+                      <Redo2 className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+                {selectionCount > 1 && (
+                  <span className="shell-slate flex h-8 items-center border-l-2 border-l-accent px-2.5 font-data text-[11px] font-semibold text-accent">
+                    {selectionCount} selected
+                  </span>
+                )}
+                {selectedEdgeId && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onDisconnect(selectedEdgeId)
+                      setSelectedEdgeId(null)
+                    }}
+                    className="shell-slate flex h-8 items-center gap-1.5 border-l-2 border-l-alert px-2.5 font-ui text-[11.5px] font-semibold text-alert hover:brightness-110 cursor-pointer"
+                  >
+                    <Unlink className="h-3.5 w-3.5" />
+                    Disconnect Wire
+                  </button>
+                )}
+                {toolbarExtra}
+              </div>
+              {canvasOverlayExtra}
+            </>
           }
         >
           <NodeGraphCanvasLayers
@@ -766,18 +860,20 @@ function NodeGraphEditorInner<TData>({
             onStartAddOutput={onAddDynamicOutput ? startAddOutputWire : undefined}
             onRemoveDynamicOutput={onRemoveDynamicOutput}
             onNodeDoubleClick={onNodeDoubleClick}
+            onEditNode={onEditNode}
+            renderNodeHeaderExtra={renderNodeHeaderExtra}
+            renderNodeAttachedOverlay={renderNodeAttachedOverlay}
             renderNodeBody={renderNodeBody}
             renderNodeFooter={renderNodeFooter}
           />
         </CanvasStage2D>
 
-        {/* Cursor-Anchored Searchable Quick-Add Node Menu (Right-click, wire-drop, OR `+` dynamic output socket!) */}
+        {/* Cursor-Anchored Hierarchical Auto-Focused Node Menu (Right-click, Space, wire-drop, or Add Node button) */}
         {spawnMenu && (
-          <SearchableNodeSpawnMenu
+          <NodeSpawnMenu
             state={spawnMenu}
             stageRef={stageWrapRef}
             templates={templates}
-            groups={templateGroups}
             onDisconnectExisting={
               spawnMenu.connectFrom?.existingEdgeId
                 ? () => {
@@ -817,185 +913,6 @@ function NodeGraphEditorInner<TData>({
   )
 }
 
-function SearchableNodeSpawnMenu({
-  state,
-  stageRef,
-  templates,
-  groups,
-  onDisconnectExisting,
-  onAddEmptyPin,
-  onPick,
-  onClose
-}: {
-  state: QuickSpawnMenuState
-  stageRef: React.RefObject<HTMLDivElement | null>
-  templates: readonly GraphNodeTemplate[]
-  groups: readonly string[]
-  onDisconnectExisting?: () => void
-  onAddEmptyPin?: () => void
-  onPick: (kind: string) => void
-  onClose: () => void
-}) {
-  const [query, setQuery] = useState('')
-  const [group, setGroup] = useState('All')
-  const [activeIdx, setActiveIdx] = useState(0)
-  const inputRef = useRef<HTMLInputElement>(null)
-
-  useEffect(() => {
-    inputRef.current?.focus()
-  }, [])
-
-  const matches = useMemo(() => {
-    const q = query.trim().toLowerCase()
-    const g = group !== 'All' && groups.includes(group) ? group : 'All'
-    return templates.filter((tpl) => {
-      if (g !== 'All' && tpl.group !== g) return false
-      if (!q) return true
-      return (
-        tpl.label.toLowerCase().includes(q) ||
-        tpl.kind.toLowerCase().includes(q) ||
-        (tpl.description?.toLowerCase().includes(q) ?? false) ||
-        (tpl.group?.toLowerCase().includes(q) ?? false)
-      )
-    })
-  }, [templates, groups, query, group])
-
-  useEffect(() => {
-    setActiveIdx(0)
-  }, [query, group])
-
-  const menuW = 300
-  const menuMaxH = 380
-  const rect = stageRef.current?.getBoundingClientRect()
-  const maxX = Math.max(8, (rect?.width ?? 900) - menuW - 12)
-  const maxY = Math.max(8, (rect?.height ?? 600) - menuMaxH - 12)
-  const left = Math.max(8, Math.min(state.screenX, maxX))
-  const top = Math.max(8, Math.min(state.screenY, maxY))
-
-  return (
-    <div
-      data-canvas-ui
-      style={{ left, top, width: menuW, maxHeight: menuMaxH }}
-      onPointerDown={(e) => e.stopPropagation()}
-      onWheel={(e) => e.stopPropagation()}
-      onKeyDown={(e) => {
-        if (e.key === 'Escape') {
-          e.preventDefault()
-          onClose()
-        } else if (e.key === 'ArrowDown') {
-          e.preventDefault()
-          setActiveIdx((i) => (matches.length ? (i + 1) % matches.length : 0))
-        } else if (e.key === 'ArrowUp') {
-          e.preventDefault()
-          setActiveIdx((i) => (matches.length ? (i - 1 + matches.length) % matches.length : 0))
-        } else if (e.key === 'Enter' && matches[activeIdx]) {
-          e.preventDefault()
-          onPick(matches[activeIdx].kind)
-        }
-      }}
-      className="shell-slate absolute z-50 flex flex-col overflow-hidden border border-accent/50 shadow-2xl"
-    >
-      <div className="flex flex-col gap-1.5 border-b border-line/40 tone-well-80 p-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-label text-[9.5px] font-bold caps-8 text-accent">
-            {state.addDynamicFrom
-              ? 'Add Output & Connect New Node'
-              : state.connectFrom
-                ? 'Connect to New Node'
-                : 'Add Node'}
-          </span>
-          <button type="button" onClick={onClose} className="text-faint hover:text-ink cursor-pointer">
-            <X className="h-3.5 w-3.5" />
-          </button>
-        </div>
-
-        <div className="relative flex items-center">
-          <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-faint" />
-          <input
-            ref={inputRef}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search nodes… (Enter to add)"
-            className="h-8 w-full border border-line/60 tone-panel-90 pl-7 pr-7 font-ui text-[11.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-          />
-          {query && (
-            <button type="button" onClick={() => setQuery('')} className="absolute right-2 text-faint hover:text-ink cursor-pointer">
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
-
-        {groups.length > 1 && (
-          <div className="flex flex-wrap gap-1">
-            {['All', ...groups].map((g) => (
-              <button
-                key={g}
-                type="button"
-                onClick={() => setGroup(g)}
-                className={cn(
-                  'border px-1.5 py-0.5 font-label text-[9px] font-bold caps-5 cursor-pointer',
-                  group === g ? 'border-accent bg-accent/18 text-ink' : 'border-line/40 tone-panel-50 text-dim hover:text-ink'
-                )}
-              >
-                {g}
-              </button>
-            ))}
-          </div>
-        )}
-
-        {onDisconnectExisting && (
-          <button
-            type="button"
-            onClick={onDisconnectExisting}
-            className="flex h-7 items-center justify-center gap-1.5 border border-alert/50 bg-alert/12 font-ui text-[11px] font-semibold text-alert hover:bg-alert/20 cursor-pointer"
-          >
-            <Unlink className="h-3 w-3" />
-            Disconnect existing wire
-          </button>
-        )}
-        {onAddEmptyPin && (
-          <button
-            type="button"
-            onClick={onAddEmptyPin}
-            className="flex h-7 items-center justify-center gap-1.5 border border-tint-cyan/50 bg-tint-cyan/12 font-ui text-[11px] font-semibold text-tint-cyan hover:bg-tint-cyan/20 cursor-pointer"
-          >
-            <Plus className="h-3 w-3" />
-            Add empty output pin only
-          </button>
-        )}
-      </div>
-
-      <div className="flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto p-1.5">
-        {matches.map((tpl, idx) => (
-          <button
-            key={tpl.kind}
-            type="button"
-            onMouseEnter={() => setActiveIdx(idx)}
-            onClick={() => onPick(tpl.kind)}
-            className={cn(
-              'flex items-start gap-2 border-l-2 px-2 py-1.5 text-left transition-colors cursor-pointer',
-              TONE_BORDER[tpl.tone ?? 'default'],
-              idx === activeIdx ? 'bg-accent/18 text-ink' : 'hover:bg-ink/5 text-ink/90'
-            )}
-          >
-            <span className="mt-0.5 shrink-0 text-accent">{tpl.icon ?? <Plus className="h-3.5 w-3.5" />}</span>
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="flex items-center justify-between gap-2">
-                <span className="truncate font-display text-[11.5px] font-bold text-ink">{tpl.label}</span>
-                {tpl.group && <span className="shrink-0 font-label text-[8.5px] caps-6 text-faint">{tpl.group}</span>}
-              </span>
-              {tpl.description && <span className="line-clamp-1 text-[10px] text-dim">{tpl.description}</span>}
-            </span>
-          </button>
-        ))}
-        {matches.length === 0 && (
-          <div className="py-5 text-center text-[11px] text-faint">No matching nodes.</div>
-        )}
-      </div>
-    </div>
-  )
-}
-
 function NodeGraphCanvasLayers<TData>({
   nodes,
   edges,
@@ -1013,6 +930,9 @@ function NodeGraphCanvasLayers<TData>({
   onStartAddOutput,
   onRemoveDynamicOutput,
   onNodeDoubleClick,
+  onEditNode,
+  renderNodeHeaderExtra,
+  renderNodeAttachedOverlay,
   renderNodeBody,
   renderNodeFooter
 }: {
@@ -1032,6 +952,9 @@ function NodeGraphCanvasLayers<TData>({
   onStartAddOutput?: (e: React.PointerEvent, node: GraphNodeItem<TData>) => void
   onRemoveDynamicOutput?: (nodeId: string, portId: string) => void
   onNodeDoubleClick?: (node: GraphNodeItem<TData>) => void
+  onEditNode?: (node: GraphNodeItem<TData>) => void
+  renderNodeHeaderExtra?: (node: GraphNodeItem<TData>, isSelected: boolean) => ReactNode
+  renderNodeAttachedOverlay?: (node: GraphNodeItem<TData>) => ReactNode
   renderNodeBody?: (node: GraphNodeItem<TData>) => ReactNode
   renderNodeFooter?: (node: GraphNodeItem<TData>) => ReactNode
 }) {
@@ -1196,7 +1119,7 @@ function NodeGraphCanvasLayers<TData>({
               e.stopPropagation()
               onNodeDoubleClick(node)
             }}
-            className="absolute overflow-visible select-none"
+            className="group/node absolute overflow-visible select-none"
           >
             {/* Inner visual card */}
             <div
@@ -1210,7 +1133,7 @@ function NodeGraphCanvasLayers<TData>({
               {/* Header */}
               <div
                 style={{ height: NODE_HEADER_HEIGHT }}
-                className="flex shrink-0 items-center justify-between gap-2 border-b border-line/35 px-3"
+                className="flex shrink-0 items-center justify-between gap-1.5 border-b border-line/35 px-3"
               >
                 <div className="flex min-w-0 items-center gap-1.5">
                   {isEntry && (
@@ -1220,9 +1143,30 @@ function NodeGraphCanvasLayers<TData>({
                   )}
                   <span className="truncate font-display text-[12.5px] font-bold text-ink">{node.title}</span>
                 </div>
-                {node.badge && (
-                  <span className="shrink-0 font-data text-[9.5px] font-bold text-dim">{node.badge}</span>
-                )}
+                <div className="pointer-events-auto flex shrink-0 items-center gap-1">
+                  {node.badge && (
+                    <span className="font-data text-[9.5px] font-bold text-dim">{node.badge}</span>
+                  )}
+                  {renderNodeHeaderExtra?.(node, isSelected)}
+                  {onEditNode && (
+                    <button
+                      type="button"
+                      data-canvas-ui
+                      title="Edit node properties"
+                      onPointerDown={(e) => e.stopPropagation()}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        onEditNode(node)
+                      }}
+                      className={cn(
+                        'flex h-5 w-5 items-center justify-center text-dim transition-opacity hover:text-accent cursor-pointer',
+                        isSelected ? 'opacity-100' : 'opacity-0 group-hover/node:opacity-100'
+                      )}
+                    >
+                      <SlidersHorizontal className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               </div>
 
               {/* Domain Body Preview (hidden cleanly when bodyHeight === 0; edge-to-edge when bodyFlush is true!) */}
@@ -1429,6 +1373,19 @@ function NodeGraphCanvasLayers<TData>({
                 <Plus className="h-2.5 w-2.5 stroke-[3]" />
               </button>
             )}
+            {/* Attached World-Space Node Overlay (e.g. live Scene Preview attached to node) */}
+            {renderNodeAttachedOverlay && (() => {
+              const overlayEl = renderNodeAttachedOverlay(node)
+              if (!overlayEl) return null
+              return (
+                <div
+                  style={{ left: w + 12, top: 0 }}
+                  className="pointer-events-auto absolute z-40"
+                >
+                  {overlayEl}
+                </div>
+              )
+            })()}
           </div>
         )
       })}

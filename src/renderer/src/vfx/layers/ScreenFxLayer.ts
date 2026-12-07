@@ -1,0 +1,44 @@
+import type { VfxLayerDef } from '@shared/vfx'
+import { triggerStageEffect } from '../../components/backdrop/VisualEffectsLayer'
+import {
+  registerLayerFactory,
+  type LayerFactory,
+  type LayerRuntime,
+  type LayerUpdateContext
+} from './registry'
+
+class ScreenFxRuntime implements LayerRuntime {
+  private fired = false
+
+  constructor(private readonly def: VfxLayerDef) {}
+
+  update(u: LayerUpdateContext): void {
+    if (this.fired || !this.def.screenImpactId) return
+    const startDelay = this.def.startDelayMs ?? 0
+    if (u.elapsedMs >= startDelay) {
+      this.fired = true
+      triggerStageEffect({
+        id: this.def.screenImpactId,
+        intensity: (this.def.screenIntensity ?? 0.7) * Math.min(1, u.intensity),
+        ...(this.def.durationMs ? { durationMs: this.def.durationMs } : {})
+      })
+    }
+  }
+
+  hasAliveWork(): boolean {
+    return false
+  }
+
+  dispose(): void {
+    this.fired = true
+  }
+}
+
+export class ScreenFxLayerFactory implements LayerFactory {
+  readonly kind = 'screen_fx'
+  create(def: VfxLayerDef): LayerRuntime {
+    return new ScreenFxRuntime(def)
+  }
+}
+
+registerLayerFactory(new ScreenFxLayerFactory())

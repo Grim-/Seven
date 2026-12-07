@@ -4,7 +4,7 @@ import { TitleBar } from './components/shell/TitleBar'
 import { Taskbar } from './components/shell/Taskbar'
 import { ThemeStage } from './components/shell/ThemeStage'
 import { AudioHost } from './components/shell/Audio'
-import { ContextMenuHost, DecodeText, LoadingScreen, TooltipHost, Toaster, DropOverlay } from './components/ui'
+import { ContextMenuHost, DecodeText, ErrorBoundary, LoadingScreen, TooltipHost, Toaster, DropOverlay } from './components/ui'
 import { UnlockDialog, useLocked } from './components/vault/Vault'
 import { LockScreen } from './components/vault/LockScreen'
 import { ReminderAlarms } from './components/reminders/Reminders'
@@ -26,6 +26,8 @@ import { PortabilityHost } from './components/portability/PortabilityHost'
 import { DropPicturesHost } from './components/files/DropPictures'
 import { SaveLocationHost } from './components/files/SaveLocationModal'
 import { DataConversionHost } from './components/conversions/DataConversionModal'
+import { CreateStoryboardModalHost } from './components/worlds/storyboardEditor/CreateStoryboardModal'
+import { VfxStudioHost } from './components/vfx/VfxStudioView'
 import { StageOverlay } from './registries/presentations'
 import { WelcomeModalHost } from './components/shell/WelcomeModal'
 import { useCinema, useCinemaKey } from './lib/cinema'
@@ -74,17 +76,20 @@ export function App() {
       <ThemeStage />
       <AudioHost />
       {!cinema && <TitleBar />}
-      <main className="relative z-10 min-h-0 flex-1" {...fileDrop.props}>
+      <main id="seven-main-workspace" className="relative z-10 min-h-0 flex-1 overflow-hidden" {...fileDrop.props}>
         <DropOverlay show={fileDrop.over} label="Drop files to add them to Files" className="z-[300]" />
         {!bootDone || (!locked && !startup.ready) ? (
           <StartupScreen />
         ) : showWorkspace ? (
           <motion.div key={view} className="h-full" initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2, ease: 'easeOut' }} onPointerDownCapture={() => useWindows.getState().focus(view)}>
             <WindowProvider id={view} app={app ?? 'view'} focused>
-              <View />
+              <ErrorBoundary scope="view" label={view} resetKey={view}>
+                <View />
+              </ErrorBoundary>
             </WindowProvider>
           </motion.div>
         ) : null}
+        {showWorkspace && <VfxStudioHost />}
       </main>
       {showWorkspace && !cinema && <Taskbar />}
       <LockScreen />
@@ -100,6 +105,7 @@ export function App() {
       <DropPicturesHost />
       <SaveLocationHost />
       <DataConversionHost />
+      <CreateStoryboardModalHost />
       <TooltipHost />
       <StageOverlay />
       <WelcomeModalHost />

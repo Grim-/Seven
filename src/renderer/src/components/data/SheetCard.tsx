@@ -48,7 +48,9 @@ export function SheetCard({ id, part }: { id: string; part?: string | null }) {
   }, [id])
   if (sheet === undefined) return <div className="font-ui text-[11px] text-dim">Loading…</div>
   if (!sheet) return <div className="font-ui text-[11px] text-dim">This character sheet no longer exists.</div>
-  const filled = sheet.fields.filter((f) => sheet.values[f]?.trim())
+  const fields = Array.isArray(sheet.fields) ? sheet.fields : []
+  const values = sheet.values && typeof sheet.values === 'object' ? sheet.values : {}
+  const filled = fields.filter((f) => typeof values[f] === 'string' && values[f].trim())
   const entry = actorEntry(sheet.id)
   const isWorldNpc = splitNpcRef(sheet.id) !== null
 
@@ -67,7 +69,7 @@ export function SheetCard({ id, part }: { id: string; part?: string | null }) {
     <SlateContainer
       title={sheet.title}
       tag={isWorldNpc ? 'World NPC' : 'Character'}
-      subtitle={`${filled.length} of ${sheet.fields.length} fields`}
+      subtitle={`${filled.length} of ${fields.length} fields`}
       thumb={<SheetPortrait image={sheet.image} className="h-full w-full" />}
       entryKey={`${entry.kind}/${entry.id}`}
       onPin={() => void pinToChatTable(entry.kind, entry.id, sheet.title)}

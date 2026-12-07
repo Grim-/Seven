@@ -43,6 +43,8 @@ export function DataWindow() {
   const { sections: found } = useLibrary(q, 20, skip, null, Boolean(q))
   useEffect(() => {
     checkConversions('decisions-storyboards')
+    checkConversions('trigger-actions-storyboards')
+    checkConversions('inline-play-storyboards')
   }, [])
   useEffect(() => {
     if (sections) rememberSections(sections)

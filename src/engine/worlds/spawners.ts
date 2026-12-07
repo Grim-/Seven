@@ -83,8 +83,6 @@ function place(save: GameSave, map: string, spawner: CreatureSpawner, target: Re
     lootTableId: spawner.lootTableId ?? null,
     map,
     at: spawner.at,
-    actions: spawner.actions ?? '',
-    decisions: spawner.decisions ?? '',
     isSpawnerCreature: true
   })
   return {

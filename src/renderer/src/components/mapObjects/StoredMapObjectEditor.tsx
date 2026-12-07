@@ -3,7 +3,8 @@ import type { StoredMapObject } from '@shared/game/mapObjects'
 import { Field, Input, Segmented, TagInput } from '../ui'
 import { MapObjectGraphicPicker } from '../game/MapObjectGraphicPicker'
 import { EntrySelect } from '../game/EntrySelect'
-import { ObjectPlayManager } from '../maps/ObjectPlayManager'
+import { ZoneCompsEditor } from '../maps/ZoneCompsEditor'
+import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { mapObjectImageContext, useRegisterImageContext } from '../../lib/imagePromptContext'
 import { LinkTextarea } from '../data/LinkTextarea'
 
@@ -68,13 +69,40 @@ export function StoredMapObjectEditor({ value, onChange }: Props) {
         />
       </Field>
 
-      {/* INTERACTIVE ACTIONS & DECISIONS */}
+      {/* STORYBOARD INTERACTION */}
       <div className="border border-line/40 tone-panel-30 p-3">
-        <ObjectPlayManager
-          actionsText={value.actions}
-          decisionsText={value.decisions}
-          onChangeActions={(actions) => onChange({ ...value, actions })}
-          onChangeDecisions={(decisions) => onChange({ ...value, decisions })}
+        <div className="mb-2 font-label text-[10px] font-bold caps-5 text-secondary-ink">
+          STORYBOARD
+        </div>
+        <StoryboardBindingEditor
+          worldId=""
+          title={value.name || 'Map Object'}
+          context="trigger"
+          value={{
+            storyboardId: value.storyboardId,
+            subInputs: value.subInputs,
+            graph: value.graph
+          }}
+          onChange={(binding) =>
+            onChange({
+              ...value,
+              storyboardId: binding.storyboardId,
+              subInputs: binding.subInputs,
+              graph: binding.graph
+            })
+          }
+        />
+      </div>
+
+      {/* ECS COMPONENTS */}
+      <div className="border border-line/40 tone-panel-30 p-3">
+        <div className="mb-2 font-label text-[10px] font-bold caps-5 text-secondary-ink">
+          ECS COMPONENTS
+        </div>
+        <ZoneCompsEditor
+          scope="object"
+          comps={value.comps ?? []}
+          onChange={(comps) => onChange({ ...value, comps })}
         />
       </div>
 

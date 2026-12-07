@@ -1,69 +1,157 @@
-import type { ReactNode } from 'react'
-import type { StoryNode } from '@shared/game/storyboards'
+import { useMemo, useRef, type ReactNode } from 'react'
+import type { StageProp, StoryNode } from '@shared/game/storyboards'
+import type { StageCamera } from '@shared/stageCamera'
+import type { VisualEffectInstance } from '@shared/visualEffects'
+import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../../pictures/AssetMedia'
-import { MoodGlow } from '../../shell/MoodGlow'
-import { zoneMoodLight } from '../hud/RegionBanner'
 import { StageBackdrop, type StageDayPhase } from '../stageVisuals'
+import { StagePropsLayer } from './StagePropsLayer'
 import type { MoodScopeState } from './types'
 
+/**
+ * Shared Storyboard stage shell with verified z-band ordering:
+ *   StageBackdrop (z-0) → Lighting (z-[1]) → Standees (z-[2]) → overlayImage (z-[3]) →
+ *   frameImage (z-[4]) → letterbox (z-[5], semantic `bg-bg`) → Dialogue/Choice Plaque (z-10) →
+ *   Atmosphere & Lens (z-[15]) → Impact FX (z-[65], below StageFxHost transition cover z-[70]).
+ */
 export function StageShell({
-                             node,
-                             dayPhase,
-                             activeMoodScope,
-                             ambientImage = null,
-                             backdropImage = null,
-                             darken = 'deep',
-                             className,
-                             onClick,
-                             children
-                           }: {
+  node,
+  dayPhase,
+  activeMoodScope,
+  activeWeather = null,
+  ambientImage = null,
+  backdropImage = null,
+  camera = null,
+  effects = null,
+  replaceEffects = false,
+  props: stageProps = null,
+  replaceProps = false,
+  flags,
+  onInteractProp,
+  sceneLayer = null,
+  triggerKey,
+  listenBus = true,
+  darken = 'deep',
+  className,
+  onClick,
+  children
+}: {
   node: StoryNode
   dayPhase: StageDayPhase
   activeMoodScope: MoodScopeState | null
+  activeWeather?: string | null
   ambientImage?: string | null
   backdropImage?: string | null
+  /** Optional per-beat/per-line camera override; falls back to `node.data.camera`. */
+  camera?: StageCamera | null
+  /** Optional per-beat/per-line visual effects stacked onto `node.data.effects`. */
+  effects?: readonly VisualEffectInstance[] | null
+  /** When true, `effects` is already fully resolved (including Beat persistence & removals) and replaces `node.data.effects` / legacy weather & mood props. */
+  replaceEffects?: boolean
+  /** Optional resolved free-placed stage props (images, text signs, animated gags, clickable image choices). */
+  props?: readonly StageProp[] | null
+  /** When true, `props` replaces `node.data.props` (used by `scene_line` after Beat carryover resolution). */
+  replaceProps?: boolean
+  /** Live story flags/vars used for prop gating and `{{var}}` text interpolation. */
+  flags?: Record<string, string | number | boolean>
+  /** Click callback for interactive Stage Props (`branch`, `trigger_fx`, `agent_action`). */
+  onInteractProp?: (prop: StageProp) => void
+  /** Optional scene-space stage actors / standees rendered inside `StageCameraRig` so camera zooms frame characters directly. */
+  sceneLayer?: ReactNode
+  /** Changing this key replays one-shot impact effects for the current beat/line. */
+  triggerKey?: string | number
+  /** Disable global bus listening on isolated editor preview cards. */
+  listenBus?: boolean
   darken?: 'medium' | 'deep'
   className: string
   onClick?: () => void
   children: ReactNode
 }) {
-  const scopedMood = zoneMoodLight(
-    node.data.moodPreset ?? activeMoodScope?.preset,
-    node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35
-  )
+  const shellRef = useRef<HTMLDivElement>(null)
+  const mergedEffects = useMemo(() => {
+    if (replaceEffects) return effects ?? []
+    const base = node.data.effects ?? []
+    const extra = effects ?? []
+    if (!base.length) return extra
+    if (!extra.length) return base
+    const byId = new Map<string, VisualEffectInstance>()
+    for (const e of base) byId.set(e.id, e)
+    for (const e of extra) byId.set(e.id, e)
+    return [...byId.values()]
+  }, [replaceEffects, node.data.effects, effects])
+
+  const effectiveWeather = replaceEffects ? null : (node.data.weather ?? activeWeather ?? null)
+  const resolvedProps = replaceProps ? (stageProps ?? []) : (stageProps ?? node.data.props ?? [])
+  const propTrigger = triggerKey ?? node.id
+
   return (
-    <div onClick={onClick} className={className}>
+    <div ref={shellRef} onClick={onClick} className={className}>
       <StageBackdrop
         backdropImage={backdropImage ?? node.data.image ?? null}
         ambientImage={ambientImage}
         dayPhase={dayPhase}
         darken={darken}
+        camera={camera ?? node.data.camera ?? null}
         cameraMove={node.data.cameraMove}
-      />
-      {scopedMood && (
-        <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-          <MoodGlow light={scopedMood} />
-        </div>
-      )}
+      >
+        <StagePropsLayer
+          props={resolvedProps}
+          zBand="behind_cast"
+          triggerKey={propTrigger}
+          flags={flags}
+          onInteract={onInteractProp}
+          className="z-[1]"
+        />
+        {sceneLayer}
+        <StagePropsLayer
+          props={resolvedProps}
+          zBand="over_cast"
+          triggerKey={propTrigger}
+          flags={flags}
+          onInteract={onInteractProp}
+          className="z-[6]"
+        />
+      </StageBackdrop>
       {node.data.overlayImage && (
         <AssetMedia
           id={node.data.overlayImage}
-          className="pointer-events-none absolute inset-0 z-[2] h-full w-full object-cover"
+          className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-cover"
         />
       )}
       {node.data.frameImage && (
         <AssetMedia
           id={node.data.frameImage}
-          className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-fill"
+          className="pointer-events-none absolute inset-0 z-[4] h-full w-full object-fill"
         />
       )}
       {node.data.letterbox && (
         <>
-          <div className="pointer-events-none absolute inset-x-0 top-0 z-[4] h-[9%] bg-black" />
-          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[4] h-[9%] bg-black" />
+          <div className="pointer-events-none absolute inset-x-0 top-0 z-[5] h-[9%] bg-bg" />
+          <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[5] h-[9%] bg-bg" />
         </>
       )}
       {children}
+      <StagePropsLayer
+        props={resolvedProps}
+        zBand="over_ui"
+        triggerKey={propTrigger}
+        flags={flags}
+        onInteract={onInteractProp}
+        className="z-[12]"
+      />
+      <VisualEffectsLayer
+        effects={mergedEffects}
+        weather={effectiveWeather}
+        moodPreset={replaceEffects ? undefined : (node.data.moodPreset ?? activeMoodScope?.preset)}
+        moodStrength={replaceEffects ? undefined : (node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35)}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[15]"
+        impactZ="z-[65]"
+        targetRef={shellRef}
+        triggerKey={triggerKey ?? node.id}
+        busScope="storyboard"
+        listenBus={listenBus}
+      />
     </div>
   )
 }

@@ -47,6 +47,7 @@ export interface GraphEdgeItem {
 export interface GraphNodeTemplate {
   kind: string
   group?: string
+  subgroup?: string
   label: string
   description?: string
   tone?: GraphPortTone

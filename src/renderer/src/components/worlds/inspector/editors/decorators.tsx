@@ -1,9 +1,12 @@
-import type { ZoneMoodPreset } from '@shared/game/components'
-import type { StoryCompareOp } from '@shared/game/storyboards'
-import { BrowsePick, DraftInput, SliderNumber } from '../../../ui'
-import { LinkInlineEdit } from '../../../data/LinkInlineEdit'
+import { resolveLegacyAudioPatch } from '@shared/audio'
+import { resolveActiveEffects } from '@shared/visualEffects'
+import { VisualEffectsPicker } from '../../../backdrop/VisualEffectsPicker'
+import { AudioCuePanel } from '../../../shell/AudioCuePanel'
+import { Segmented, SliderNumber } from '../../../ui'
+import { VarKeyPicker, VisualChipPicker } from '../pickers'
 import { registerNodeInspector } from '../registry'
-import { COMPARE_OP_OPTIONS, Field, INP, MOOD_OPTIONS } from '../shared'
+import { CompareOpBar, Field } from '../shared'
+import { StoryLinkInput } from '../StoryLinkInput'
 
 registerNodeInspector('gate', function GateEditor({ node, opts, onPatchData }) {
   const d = node.data
@@ -11,40 +14,36 @@ registerNodeInspector('gate', function GateEditor({ node, opts, onPatchData }) {
   return (
     <div className="flex flex-col gap-2">
       <Field label="Flag or Variable">
-        <BrowsePick
+        <VarKeyPicker
           value={d.flag || null}
           options={opts.flags}
-          allowCustom
           placeholder="Pick or type key…"
-          onChange={(v) => onPatchData({ flag: v ?? '' })}
+          onChange={(v) => onPatchData({ flag: v })}
         />
       </Field>
-      <div className={needsValue ? 'grid grid-cols-2 gap-1.5' : ''}>
+      <div className="flex flex-wrap items-end gap-2">
         <Field label="Condition">
-          <BrowsePick
-            value={d.op ?? 'is_set'}
-            options={COMPARE_OP_OPTIONS}
-            placeholder="Op"
-            clearable={false}
-            onChange={(v) => v && onPatchData({ op: v as StoryCompareOp })}
-          />
+          <CompareOpBar value={d.op ?? 'is_set'} onChange={(op) => onPatchData({ op })} />
         </Field>
         {needsValue && (
-          <Field label="Expected">
-            <DraftInput
-              value={d.expected ?? ''}
-              onValue={(next) => onPatchData({ expected: next })} placeholder="Value" className={INP}
-            />
-          </Field>
+          <div className="min-w-[120px] flex-1">
+            <Field label="Expected">
+              <StoryLinkInput
+                value={d.expected ?? ''}
+                onValue={(next) => onPatchData({ expected: next })}
+                placeholder="Value or {{var}}"
+              />
+            </Field>
+          </div>
         )}
       </div>
       <Field label="Require ECS Component" hint="optional">
-        <BrowsePick
+        <VisualChipPicker
           value={d.requireComponent || null}
           options={opts.components}
           allowCustom
           placeholder="Any (none required)"
-          onChange={(v) => onPatchData({ requireComponent: v ?? '' })}
+          onChange={(v) => onPatchData({ requireComponent: v })}
         />
       </Field>
     </div>
@@ -58,12 +57,11 @@ registerNodeInspector('inverter', function InverterEditor() {
 registerNodeInspector('once', function OnceEditor({ node, opts, onPatchData }) {
   return (
     <Field label="Once Key" hint="blank = node ID">
-      <BrowsePick
+      <VarKeyPicker
         value={node.data.onceKey || null}
         options={opts.flags}
-        allowCustom
         placeholder={node.id}
-        onChange={(v) => onPatchData({ onceKey: v ?? '' })}
+        onChange={(v) => onPatchData({ onceKey: v })}
       />
     </Field>
   )
@@ -83,12 +81,11 @@ registerNodeInspector('repeater', function RepeaterEditor({ node, opts, onPatchD
         />
       </Field>
       <Field label="While Flag Truthy" hint="optional">
-        <BrowsePick
+        <VarKeyPicker
           value={d.whileFlag || null}
           options={opts.flags}
-          allowCustom
           placeholder="Fixed count"
-          onChange={(v) => onPatchData({ whileFlag: v ?? '' })}
+          onChange={(v) => onPatchData({ whileFlag: v })}
         />
       </Field>
     </div>
@@ -126,9 +123,9 @@ registerNodeInspector('delay', function DelayEditor({ node, onPatchData }) {
         />
       </Field>
       <Field label="Caption" hint="optional">
-        <LinkInlineEdit
+        <StoryLinkInput
           value={d.caption ?? ''}
-          onSave={(caption) => onPatchData({ caption })}
+          onValue={(caption) => onPatchData({ caption })}
           placeholder="Beat caption…"
         />
       </Field>
@@ -139,42 +136,56 @@ registerNodeInspector('delay', function DelayEditor({ node, onPatchData }) {
 registerNodeInspector('force_result', function ForceResultEditor({ node, onPatchData }) {
   return (
     <Field label="Forced Return Status">
-      <BrowsePick
+      <Segmented
         value={node.data.forceStatus ?? 'pass'}
         options={[
-          { value: 'pass', label: 'Always Succeed (Pass)', group: 'Force' },
-          { value: 'fail', label: 'Always Fail (Fail)', group: 'Force' }
+          { value: 'pass', label: 'Always Pass' },
+          { value: 'fail', label: 'Always Fail' }
         ]}
-        placeholder="Status"
-        clearable={false}
-        onChange={(v) => v && onPatchData({ forceStatus: v as 'pass' | 'fail' })}
+        onChange={(forceStatus) => onPatchData({ forceStatus })}
       />
     </Field>
   )
 })
 
-registerNodeInspector('mood_scope', function MoodScopeEditor({ node, opts, onPatchData }) {
+registerNodeInspector('mood_scope', function MoodScopeEditor({ node, onPatchData }) {
   const d = node.data
+  const activeEffects = resolveActiveEffects({
+    weather: d.weather,
+    moodPreset: d.moodPreset,
+    moodStrength: d.moodStrength,
+    effects: d.effects
+  })
+  const audioValue = resolveLegacyAudioPatch(d.audio, d.ambientTrack)
   return (
-    <div className="grid grid-cols-2 gap-1.5">
-      <Field label="Mood Glow">
-        <BrowsePick
-          value={d.moodPreset ?? 'hearth'}
-          options={MOOD_OPTIONS}
-          placeholder="Mood"
-          clearable={false}
-          onChange={(v) => v && onPatchData({ moodPreset: v as ZoneMoodPreset })}
+    <div className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Scoped Visual Effects</span>
+        <VisualEffectsPicker
+          effects={activeEffects}
+          compact
+          onChange={(effects) =>
+            onPatchData({
+              effects: effects.length ? effects : undefined,
+              weather: undefined,
+              moodPreset: undefined,
+              moodStrength: undefined
+            })
+          }
         />
-      </Field>
-      <Field label="Ambient Track">
-        <BrowsePick
-          value={d.ambientTrack || null}
-          options={opts.audio}
-          allowCustom
-          placeholder="Optional…"
-          onChange={(v) => onPatchData({ ambientTrack: v ?? '' })}
+      </div>
+      <div className="flex flex-col gap-1 border-t border-line/40 pt-2.5">
+        <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Scoped Soundscape</span>
+        <AudioCuePanel
+          value={audioValue}
+          onChange={(audio) =>
+            onPatchData({
+              audio,
+              ambientTrack: undefined
+            })
+          }
         />
-      </Field>
+      </div>
     </div>
   )
 })
@@ -184,12 +195,11 @@ registerNodeInspector('cooldown', function CooldownEditor({ node, opts, onPatchD
   return (
     <div className="grid grid-cols-[1fr_84px] gap-1.5">
       <Field label="Cooldown Key">
-        <BrowsePick
+        <VarKeyPicker
           value={d.cooldownKey || null}
           options={opts.flags}
-          allowCustom
           placeholder={node.id}
-          onChange={(v) => onPatchData({ cooldownKey: v ?? '' })}
+          onChange={(v) => onPatchData({ cooldownKey: v })}
         />
       </Field>
       <Field label="Minutes">

@@ -1,6 +1,11 @@
 import { GameEntity, test as testCondition } from '@shared/game/core'
 import { conditionLeafMetas, makeConditionContext } from '@shared/game/rules/conditions'
-import { evaluateStoryCompare, interpolateStoryVars, type StoryNode } from '@shared/game/storyboards'
+import {
+  evaluateStoryCompare,
+  interpolateStoryVars,
+  resolveDynamicActorSheet,
+  type StoryNode
+} from '@shared/game/storyboards'
 import { engine } from '../../../../lib/ipc'
 import { noteFailure } from '../../../../store/problems'
 import { registerStoryNode } from '../registry'
@@ -161,7 +166,14 @@ registerStoryNode({
   kind: 'actor_status_check',
   execute(node, ctx, step) {
     const { save, playerSheet } = ctx.host
-    const ref = node.data.actorRef?.trim() || ''
+    const rawRef = node.data.actorRef?.trim() || ''
+    const ref =
+      resolveDynamicActorSheet(rawRef, {
+        playerSheet,
+        party: save?.party,
+        flags: ctx.getMergedFlags(),
+        seed: node.id
+      }) || ''
     const check = ACTOR_STATUS_CHECKS.get(node.data.actorStatus ?? 'alive')
     const playerWhere = playerSheet ? save?.characters?.[playerSheet]?.where : ''
     const actorWhere = ref ? save?.characters?.[ref]?.where : ''
@@ -169,8 +181,8 @@ registerStoryNode({
       ? check({
         ref,
         isDead: Boolean(ref ? save?.npcs?.[ref]?.dead : false),
-        inParty: Boolean(ref && save?.party?.includes(ref)),
-        samePlace: Boolean(playerWhere && actorWhere && playerWhere === actorWhere)
+        inParty: Boolean(ref && (save?.party?.includes(ref) || ref === playerSheet)),
+        samePlace: Boolean(ref && (ref === playerSheet || (playerWhere && actorWhere && playerWhere === actorWhere)))
       })
       : false
     advanceBool(step, matched)

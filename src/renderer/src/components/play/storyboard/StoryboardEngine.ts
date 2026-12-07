@@ -1,11 +1,13 @@
 import type { WorldMutation } from '@shared/game/mutations'
 import {
+  buildActorStoryVars,
   interpolateStoryVars,
   nextNodeForPort,
   type Storyboard,
   type StoryboardRunResult,
   type StoryNode
 } from '@shared/game/storyboards'
+import { referencesIn } from '@shared/text'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { noteFailure } from '../../../store/problems'
@@ -39,7 +41,9 @@ export class StoryboardEngine {
   private shuffleBags: Record<string, string[]> = {}
   private autoSteps = 0
   private chatContext: ChatContextState = { attachRefs: [], directorNotes: [] }
+  private referencedRefs = new Set<string>()
   private latestAtmosphere: StoryboardRunResult['atmosphere'] = undefined
+  private activeSessionId: string | null
   private disposed = false
   private runGen = 0
   private listeners = new Set<() => void>()
@@ -49,11 +53,31 @@ export class StoryboardEngine {
     this.host = host
     this.localFlags = { ...(initialVars ?? {}) }
     this.activeWeather = host.save?.atmosphere?.weather ?? null
+    this.activeSessionId = host.sessionId ?? null
     this.snapshot = this.buildSnapshot()
   }
 
+  get liveSessionId(): string | null {
+    return this.activeSessionId ?? this.host.sessionId ?? null
+  }
+
+  get activeAgentId(): string | undefined {
+    return this.chatContext.agentId
+  }
+
+  setLiveSessionId = (sessionId: string | null): void => {
+    this.activeSessionId = sessionId
+  }
+
+  get effectiveWorld(): string {
+    if (this.board?.targetWorldMode === 'specific' && this.board.targetWorldId?.trim()) {
+      return this.board.targetWorldId.trim()
+    }
+    return this.host.world.trim()
+  }
+
   get isStandalone(): boolean {
-    return !this.host.world.trim()
+    return !this.effectiveWorld
   }
 
   updateHost(nextHost: HostState): void {
@@ -76,7 +100,9 @@ export class StoryboardEngine {
   async start(): Promise<void> {
     const gen = ++this.runGen
     try {
-      const loaded = await engine('storyboards.get', { world: this.host.world, id: this.host.storyboardId })
+      const loaded = this.host.board
+        ? this.host.board
+        : await engine('storyboards.get', { world: this.host.world, id: this.host.storyboardId })
       if (this.disposed || this.runGen !== gen) return
       if (!loaded || !loaded.nodes.length) {
         this.host.onFinish()
@@ -93,10 +119,18 @@ export class StoryboardEngine {
     }
   }
 
-  getMergedFlags = (): Record<string, string | number | boolean> => ({
-    ...(this.host.save?.flags ?? {}),
-    ...this.localFlags
-  })
+  getMergedFlags = (): Record<string, string | number | boolean> => {
+    const raw = {
+      ...(this.host.save?.flags ?? {}),
+      ...this.localFlags
+    }
+    const actorVars = buildActorStoryVars({
+      playerSheet: this.host.playerSheet,
+      party: this.host.save?.party,
+      flags: raw
+    })
+    return { ...actorVars, ...raw }
+  }
 
   setFlagValue = (key: string, value: string | number | boolean | null): void => {
     const next = { ...this.localFlags }
@@ -106,7 +140,7 @@ export class StoryboardEngine {
     if (!this.isStandalone && key) {
       const mut: WorldMutation = value === null ? { kind: 'clear_flag', flag: key } : { kind: 'set_flag', flag: key, value }
       void engine('worlds.applyMutations', {
-        world: this.host.world,
+        world: this.effectiveWorld,
         mutations: [mut],
         actorSheet: this.host.playerSheet
       }).catch(noteFailure('storyboard', `Could not update flag "${key}"`))
@@ -114,9 +148,64 @@ export class StoryboardEngine {
     this.emit()
   }
 
+  addEntityRef = (rawRef: string): void => {
+    const clean = rawRef.trim()
+    if (!clean || !clean.startsWith('@')) return
+    this.referencedRefs.add(clean)
+  }
+
+  private harvestTextRefs(text?: string | null): void {
+    if (!text) return
+    for (const r of referencesIn(text)) {
+      this.referencedRefs.add(`@${r.kind}:${r.ref}`)
+    }
+  }
+
+  private harvestNodeRefs(node: StoryNode): void {
+    const d = node.data
+    const addTyped = (kind: string, id?: string) => {
+      const clean = id?.trim()
+      if (!clean || clean.startsWith('{{')) return
+      if (clean.startsWith('@')) {
+        if (clean.includes(':')) this.referencedRefs.add(clean)
+        return
+      }
+      this.referencedRefs.add(`@${kind}:${clean}`)
+    }
+    addTyped('sheet', d.speakerSheet)
+    addTyped('sheet', d.speakerRef)
+    addTyped('sheet', d.actorRef)
+    addTyped('place', d.placeKey)
+    addTyped('region', d.regionKey)
+    addTyped('item', d.itemId)
+    addTyped('faction', d.factionId)
+    addTyped('monster', d.monsterId)
+    addTyped('world', d.targetWorldId)
+    for (const c of d.cast ?? []) addTyped('sheet', c.sheetId)
+    for (const l of d.lines ?? []) {
+      addTyped('sheet', l.speakerSheet)
+      this.harvestTextRefs(l.text)
+    }
+    for (const m of d.mutations ?? []) {
+      if ('npcId' in m && m.npcId) addTyped('sheet', m.npcId)
+      if ('placeKey' in m && m.placeKey) addTyped('place', m.placeKey)
+      if ('regionKey' in m && m.regionKey) addTyped('region', m.regionKey)
+      if ('factionId' in m && m.factionId) addTyped('faction', m.factionId)
+      if ('itemId' in m && m.itemId) addTyped('item', m.itemId)
+    }
+    this.harvestTextRefs(d.text)
+    this.harvestTextRefs(d.caption)
+    this.harvestTextRefs(d.openingPrompt)
+    this.harvestTextRefs(d.directorNote)
+    this.harvestTextRefs(d.boardMessage)
+  }
+
   recordBeat = (line: string): void => {
     const clean = line.trim()
-    if (clean) this.chronicle.push(clean)
+    if (clean) {
+      this.harvestTextRefs(clean)
+      this.chronicle.push(clean)
+    }
   }
 
   advanceFromStage = (fromNode: StoryNode, portId: string, branchStatus: BranchStatus = 'pass'): void => {
@@ -132,6 +221,10 @@ export class StoryboardEngine {
     }
     this.board = nextBoard
     this.emit()
+    if (this.host.board) {
+      this.host.onSaveBoard?.(nextBoard)
+      return
+    }
     void engine('storyboards.save', { world: this.host.world, storyboard: nextBoard, previousId: nextBoard.id }).catch(
       failed('Could not save scroll illustration')
     )
@@ -150,7 +243,7 @@ export class StoryboardEngine {
    * would otherwise re-trigger itself off a save that had not heard about it yet.
    */
   private markCompleted(): Promise<void> {
-    if (this.isStandalone) return Promise.resolve()
+    if (this.isStandalone || this.host.board || !this.host.storyboardId) return Promise.resolve()
     return engine('storyboards.markCompleted', { world: this.host.world, id: this.host.storyboardId })
       .then(() => undefined)
       .catch(noteFailure('storyboard', 'Could not mark storyboard completed'))
@@ -164,6 +257,11 @@ export class StoryboardEngine {
     void this.markCompleted().then(() => this.host.onFinish())
   }
 
+  completeForHandoff = (): void => {
+    this.handedOff = true
+    void this.markCompleted()
+  }
+
   fireChatHandoff = (node?: StoryNode): void => {
     if (this.handedOff) return
     this.handedOff = true
@@ -172,21 +270,42 @@ export class StoryboardEngine {
     let deliver: (() => void) | null = null
     if (this.board) {
       const rawPrompt = node?.data.openingPrompt ? interpolateStoryVars(node.data.openingPrompt, vars) : undefined
+      const mergedAttachRefs = [...new Set([...ctx.attachRefs, ...this.referencedRefs])]
+      const chronicleWithLinks = [...this.chronicle]
+      if (mergedAttachRefs.length) {
+        const joinedChronicle = chronicleWithLinks.join('\n')
+        const missingLinks = mergedAttachRefs.filter((ref) => !joinedChronicle.includes(ref))
+        if (missingLinks.length) {
+          chronicleWithLinks.push(`**Referenced Entities:** ${missingLinks.join(' ')}`)
+        }
+      }
+      const rawPlayerSheet = node?.data.playerSheetRef
+        ? interpolateStoryVars(node.data.playerSheetRef, vars).trim().replace(/^@sheet:/i, '')
+        : ''
+      const rawAgentSheet = node?.data.agentSheetRef
+        ? interpolateStoryVars(node.data.agentSheetRef, vars).trim().replace(/^@sheet:/i, '')
+        : ''
       const result: StoryboardRunResult = {
         storyboardId: this.board.id,
         title: this.board.title,
-        chronicle: [...this.chronicle],
+        chronicle: chronicleWithLinks,
         vars: { ...this.localFlags },
         directive: rawPrompt,
         includeChronicle: node?.data.includeChronicle !== false,
         agentId: node?.data.agentId || ctx.agentId || undefined,
         style: ctx.style || undefined,
-        attachRefs: ctx.attachRefs.length ? [...ctx.attachRefs] : undefined,
+        attachRefs: mergedAttachRefs.length ? mergedAttachRefs : undefined,
         directorNotes: ctx.directorNotes.length ? [...ctx.directorNotes] : undefined,
+        ...(this.liveSessionId ? { sessionId: this.liveSessionId } : {}),
         ...(node?.data.newSession !== undefined ? { newSession: node.data.newSession } : {}),
         ...(node?.data.targetView ? { targetView: node.data.targetView } : {}),
-        ...(node?.data.targetWorldId || this.host.world ? { targetWorldId: node?.data.targetWorldId || this.host.world } : {}),
+        ...(node?.data.targetWorldId || this.effectiveWorld ? { targetWorldId: node?.data.targetWorldId || this.effectiveWorld } : {}),
         ...(node?.data.placeKey ? { targetPlaceKey: node.data.placeKey } : {}),
+        ...(node?.data.playHandoffMode ? { playHandoffMode: node.data.playHandoffMode } : {}),
+        ...(node?.data.userCharacterMode ? { userCharacterMode: node.data.userCharacterMode } : {}),
+        ...(rawPlayerSheet ? { playerSheetId: rawPlayerSheet } : {}),
+        ...(node?.data.agentCharacterMode ? { agentCharacterMode: node.data.agentCharacterMode } : {}),
+        ...(rawAgentSheet ? { agentSheetId: rawAgentSheet } : {}),
         ...(node?.data.handoffSendMode ? { handoffSendMode: node.data.handoffSendMode } : {}),
         ...(this.latestAtmosphere ? { atmosphere: { ...this.latestAtmosphere } } : {})
       }
@@ -227,6 +346,7 @@ export class StoryboardEngine {
         this.emit()
         return
       }
+      this.harvestNodeRefs(node)
 
       const def = getStoryNode(node.kind)
       if (!def || def.Stage) {
@@ -332,6 +452,9 @@ export class StoryboardEngine {
       get host() {
         return self.host
       },
+      get effectiveWorld() {
+        return self.effectiveWorld
+      },
       get isStandalone() {
         return self.isStandalone
       },
@@ -375,8 +498,10 @@ export class StoryboardEngine {
         self.activeWeather = next
       },
       recordBeat: (line) => self.recordBeat(line),
+      addEntityRef: (ref) => self.addEntityRef(ref),
       fireChatHandoff: (node) => self.fireChatHandoff(node),
       completeAndExit: () => self.completeAndExit(),
+      completeForHandoff: () => self.completeForHandoff(),
       runSideEffect: async (node) => {
         const def = getStoryNode(node.kind)
         if (!def?.runEffect) return

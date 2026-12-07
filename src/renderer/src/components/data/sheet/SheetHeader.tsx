@@ -1,4 +1,4 @@
-import { Aperture, ArrowUpRight, Copy, Download, Eye, ImagePlus, Link, PanelRight, Plus, Save, Sparkles, UserRound, X } from 'lucide-react'
+import { Aperture, ArrowUpRight, Copy, Download, Eye, FlipHorizontal2, FlipVertical2, ImagePlus, Link, PanelRight, Plus, Save, Smile, Sparkles, UserRound, X } from 'lucide-react'
 import { showName } from '@shared/ids'
 import { actorEntry, actorLink, splitNpcRef } from '@shared/worldNpcs'
 import { Button, InlineTitle, SaveState, openMenu, type MenuItem, type SaveStatus } from '../../ui'
@@ -15,6 +15,9 @@ export function SheetHeader({
   id,
   title,
   image,
+  portraitFlipX,
+  portraitFlipY,
+  expressionCount = 0,
   fields,
   wornBy,
   status,
@@ -24,12 +27,18 @@ export function SheetHeader({
   onPortrait,
   onClearPortrait,
   onGeneratePortrait,
+  onToggleFlipX,
+  onToggleFlipY,
+  onOpenExpressions,
   onAddField,
   onPreview
 }: {
   id: string
   title: string
   image: string | null
+  portraitFlipX?: boolean
+  portraitFlipY?: boolean
+  expressionCount?: number
   fields: number
   wornBy: string[]
   status: SaveStatus
@@ -39,6 +48,9 @@ export function SheetHeader({
   onPortrait: () => void
   onClearPortrait?: () => void
   onGeneratePortrait?: () => void
+  onToggleFlipX?: () => void
+  onToggleFlipY?: () => void
+  onOpenExpressions?: () => void
   onAddField: () => void
   onPreview: () => void
 }) {
@@ -141,7 +153,11 @@ export function SheetHeader({
       <div className="group/portrait relative h-40 w-40 shrink-0 overflow-hidden border border-line-strong tone-panel-60">
         <button title={image ? 'Change portrait' : 'Add a portrait'} onClick={onPortrait} className="h-full w-full cursor-pointer">
           {image ? (
-            <AssetMedia id={image} className="h-full w-full object-cover" />
+            <AssetMedia
+              id={image}
+              autoPlay
+              className={`h-full w-full object-cover ${portraitFlipX ? '-scale-x-100' : ''} ${portraitFlipY ? '-scale-y-100' : ''}`}
+            />
           ) : (
             <span className="flex h-full w-full flex-col items-center justify-center gap-2 text-faint group-hover/portrait:text-accent">
               <UserRound className="h-12 w-12" />
@@ -154,6 +170,44 @@ export function SheetHeader({
             </span>
           )}
         </button>
+        {image && (onToggleFlipX || onToggleFlipY) && (
+          <div className="absolute left-1 top-1 flex items-center gap-0.5 opacity-0 group-hover/portrait:opacity-100 transition-opacity">
+            {onToggleFlipX && (
+              <button
+                type="button"
+                title="Mirror portrait horizontally"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggleFlipX()
+                }}
+                className={`flex h-6 w-6 items-center justify-center border cursor-pointer ${
+                  portraitFlipX
+                    ? 'border-accent bg-accent text-on-accent'
+                    : 'border-line/60 tone-well-80 text-dim hover:border-accent hover:text-accent'
+                }`}
+              >
+                <FlipHorizontal2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+            {onToggleFlipY && (
+              <button
+                type="button"
+                title="Flip portrait vertically"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  onToggleFlipY()
+                }}
+                className={`flex h-6 w-6 items-center justify-center border cursor-pointer ${
+                  portraitFlipY
+                    ? 'border-accent bg-accent text-on-accent'
+                    : 'border-line/60 tone-well-80 text-dim hover:border-accent hover:text-accent'
+                }`}
+              >
+                <FlipVertical2 className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        )}
         {image && onClearPortrait && (
           <button
             type="button"
@@ -184,6 +238,11 @@ export function SheetHeader({
           {onGeneratePortrait && (
             <Button size="sm" variant="secondary" icon={<Aperture />} onClick={onGeneratePortrait}>
               Generate portrait
+            </Button>
+          )}
+          {onOpenExpressions && (
+            <Button size="sm" variant="secondary" icon={<Smile />} onClick={onOpenExpressions}>
+              Expressions{expressionCount > 0 ? ` (${expressionCount})` : ''}
             </Button>
           )}
           {image && onClearPortrait && (

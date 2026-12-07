@@ -95,7 +95,7 @@ export function applyWorldMutations(
             }
             nextStand[targetUse.map] = {
               ...(nextStand[targetUse.map] ?? {}),
-              [actorId]: { at: pt, actions: '', decisions: '' }
+              [actorId]: { at: pt }
             }
           }
           return {

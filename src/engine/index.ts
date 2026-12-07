@@ -124,6 +124,9 @@ import { navigatePlace } from './worlds/placeNav'
 import { hitMapObjectWithAbility, openContainerState, transferContainerLoot, unlockContainerState } from './worlds/objects'
 import { applyWorldMutations } from './worlds/mutations'
 import { rollStoryScrollCheck, storyboards } from './worlds/storyboards'
+import { artPresets } from './worlds/artPresets'
+import { vfxStore } from './vfx/store'
+import { runHeadlessStoryboard } from './worlds/runStoryboard'
 import { conveneDiplomaticSummit, decrees, enactCouncilDecree } from './worlds/commandTable'
 import {
   copyNpcToSheet,
@@ -180,14 +183,12 @@ import { wakeMapSpawners } from './worlds/spawners'
 import { blueprintSources, searchBlueprints, spawnBlueprint } from './worlds/blueprints'
 import { saveInPlay } from './worlds/playLayer'
 import { addPartyMember, adoptOldPlay, bring, copyWorldSave, createNewWorldSave, removePartyMember, removeSave, removeWorldSaves, setParty, takeOut, travel, travelParty } from './worlds/party'
-import { decisions, storyActions } from '../modules/decisions/store'
 import { factions } from './factions/store'
 import { grantKnowledge, knowledge, worldsOfSheet } from './worlds/knowledge'
 import { campaignHold, saveHold } from './library/holds'
 import { cleanHold } from '@shared/characterHold'
 import { splitKnowledgeRef } from '@shared/worldKnowledge'
 import { mapObjectsStore } from './mapObjects/store'
-import { triggerActionsStore } from './triggerActions/store'
 import { runEffects } from './effects/run'
 import { lootTablesStore } from './lootTables/store'
 import { almanacs } from './almanac/store'
@@ -479,16 +480,15 @@ compendium.on('changed', () => emit('dnd.changed', {}))
 gameDefs.on('changed', () => emit('game.changed', {}))
 saves.on('changed', (world: string) => emit('saves.changed', { world }))
 saves.on('changed', (world: string) => worldEvents.checkTriggers(world))
-decisions.on('changed', () => emit('decisions.changed', {}))
-storyActions.on('changed', () => emit('storyActions.changed', {}))
 factions.on('changed', () => emit('factions.changed', {}))
 storyboards.on('changed', () => emit('storyboards.changed', {}))
+artPresets.on('changed', () => emit('artPresets.changed', {}))
+vfxStore.on('changed', () => emit('vfx.changed', {}))
 decrees.on('changed', () => emit('decrees.changed', {}))
 npcs.on('changed', (world: string) => emit('npcs.changed', { world }))
 knowledge.on('changed', (world: string) => emit('knowledge.changed', { world }))
 worldEvents.on('changed', () => emit('worldEvents.changed', {}))
 mapObjectsStore.on('changed', () => emit('mapObjects.changed', {}))
-triggerActionsStore.on('changed', () => emit('triggerActions.changed', {}))
 lootTablesStore.on('changed', () => emit('lootTables.changed', {}))
 almanacs.onChange(() => emit('almanacs.changed', {}))
 board.setNames((id) => agents.list().find((a) => a.id === id)?.name ?? 'an agent')
@@ -900,10 +900,19 @@ const handlers: Handlers = {
   'storyboards.list': ({ world }) => storyboards.list(world),
   'storyboards.get': ({ world, id }) => storyboards.get(world, id),
   'storyboards.save': ({ world, storyboard, previousId }) => storyboards.save(world, storyboard, previousId ?? null),
-  'storyboards.createStarter': ({ world, title, starter }) => storyboards.createStarter(world, title, starter),
+  'storyboards.saveViewport': ({ world, id, viewport }) => storyboards.saveViewport(world, id, viewport),
+  'storyboards.createStarter': (req) => storyboards.createStarter(req.world, req.title, req.starter, req),
   'storyboards.delete': ({ world, id }) => storyboards.remove(world, id),
   'storyboards.markCompleted': ({ world, id }) => storyboards.markCompleted(world, id),
   'storyboards.rollCheck': (req) => rollStoryScrollCheck(req),
+  'storyboards.runHeadless': (req) => runHeadlessStoryboard(req),
+  'artPresets.list': () => artPresets.list(),
+  'artPresets.save': ({ preset, previousId }) => artPresets.save(preset, previousId ?? null),
+  'artPresets.delete': ({ id }) => artPresets.remove(id),
+  'vfx.list': () => vfxStore.list(),
+  'vfx.get': ({ id }) => vfxStore.get(id),
+  'vfx.save': ({ prefab, previousId }) => vfxStore.save(prefab, previousId ?? null),
+  'vfx.delete': ({ id }) => vfxStore.remove(id),
   'worlds.applyMutations': ({ world, mutations, actorSheet }) => applyWorldMutations(world, mutations, { actorSheet }),
   'decrees.list': ({ world, factionId }) => decrees.list(world, factionId ?? null),
   'decrees.save': ({ world, decree, previousId }) => decrees.save(world, decree, previousId ?? null),
@@ -976,10 +985,6 @@ const handlers: Handlers = {
   'mapObjects.get': ({ id }) => mapObjectsStore.get(id),
   'mapObjects.save': ({ object, previousId }) => mapObjectsStore.save(object, previousId ?? null),
   'mapObjects.delete': ({ id }) => { mapObjectsStore.remove(id); return true },
-  'triggerActions.list': () => triggerActionsStore.list(),
-  'triggerActions.get': ({ id }) => triggerActionsStore.get(id),
-  'triggerActions.save': ({ action, previousId }) => triggerActionsStore.save(action, previousId ?? null),
-  'triggerActions.delete': ({ id }) => { triggerActionsStore.remove(id); return true },
   'lootTables.list': () => lootTablesStore.list(),
   'lootTables.get': ({ id }) => lootTablesStore.find(id) ?? null,
   'lootTables.save': ({ table, previousId }) => lootTablesStore.save(table, previousId ?? null),
@@ -1412,12 +1417,6 @@ const handlers: Handlers = {
     syncAlmanacs(saved)
     return saved
   },
-  'decisions.get': ({ id }) => decisions.get(id),
-  'decisions.save': ({ decision, previousId }) => decisions.save(decision, previousId),
-  'storyActions.get': ({ id }) => storyActions.get(id),
-  'storyActions.list': () => storyActions.list(),
-  'decisions.list': () => decisions.list(),
-  'storyActions.save': ({ action, previousId }) => storyActions.save(action, previousId),
   'dnd.import': ({ kind, json, apply }) => {
     let raw: unknown
     try {

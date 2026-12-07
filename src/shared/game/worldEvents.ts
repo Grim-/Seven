@@ -1,7 +1,5 @@
 import { toId } from '../ids'
 import { worldLink } from '../world'
-import { cleanComponents } from './core/params'
-import type { ComponentDef } from './core/registry'
 import type { StoredFaction } from './factions'
 import { cleanWorldMutations, type WorldMutation } from './mutations'
 import { cleanStoryboard, type Storyboard } from './storyboards'
@@ -54,10 +52,10 @@ export interface WorldEventOutcome {
   winnerFactionId?: string | null
   factors: WorldEventScoreFactor[]
   varianceDie?: number
-  triggerActionIds: string[]
-  effects: ComponentDef[]
   mutations?: WorldMutation[]
-  /** Optional branching Meta-Event Outcome Node Graph (`context="meta_event"`). */
+  /** Optional linked World or Global Storyboard executed when this outcome wins. */
+  storyboardId?: string
+  /** Optional inline Meta-Event Outcome Storyboard (`context="meta_event"`). */
   graph?: Storyboard | null
 }
 
@@ -272,11 +270,10 @@ export function cleanWorldEvent(raw: unknown): WorldEvent | null {
             winnerFactionId: str(item.winnerFactionId) || null,
             factors,
             ...(typeof item.varianceDie === 'number' && item.varianceDie > 0 ? { varianceDie: Math.floor(item.varianceDie) } : {}),
-            triggerActionIds: Array.isArray(item.triggerActionIds) ? item.triggerActionIds.map(str).filter(Boolean) : [],
-            effects: cleanComponents(item.effects),
             ...(Array.isArray(item.mutations) && cleanWorldMutations(item.mutations).length
               ? { mutations: cleanWorldMutations(item.mutations) }
               : {}),
+            ...(str(item.storyboardId) ? { storyboardId: str(item.storyboardId) } : {}),
             ...(item.graph ? { graph: cleanStoryboard(item.graph, str(v.worldId), `outcome_${i + 1}`) } : {})
           }
         })

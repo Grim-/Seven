@@ -1,9 +1,10 @@
 import { Plus, Trash2 } from 'lucide-react'
-import type { StoryCompareOp } from '@shared/game/storyboards'
-import { BrowsePick, DraftInput } from '../../../ui'
+import { DraftInput, SliderNumber } from '../../../ui'
 import { SubGraphCallInspector } from '../../SubGraphCallInspector'
+import { VarKeyPicker } from '../pickers'
 import { registerNodeInspector } from '../registry'
-import { COMPARE_OP_OPTIONS, Field, INP, type NodeInspectorProps } from '../shared'
+import { CompareOpBar, Field, type NodeInspectorProps } from '../shared'
+import { StoryLinkInput } from '../StoryLinkInput'
 
 function makeBranchCountEditor(maxN: number) {
   return function BranchCountEditor({ node, onPatchData }: NodeInspectorProps) {
@@ -57,12 +58,11 @@ registerNodeInspector('switch_var', function SwitchVarEditor({ node, opts, onPat
   return (
     <div className="flex flex-col gap-2">
       <Field label="Switch Variable / Flag">
-        <BrowsePick
+        <VarKeyPicker
           value={d.flag || null}
           options={opts.flags}
-          allowCustom
           placeholder="Pick or type key…"
-          onChange={(v) => onPatchData({ flag: v ?? '' })}
+          onChange={(v) => onPatchData({ flag: v })}
         />
       </Field>
       <div className="flex items-center justify-between pt-0.5">
@@ -82,11 +82,10 @@ registerNodeInspector('switch_var', function SwitchVarEditor({ node, opts, onPat
       {cases.map((c, idx) => (
         <div key={c.id} className="flex flex-col gap-1 border-l-2 border-l-accent/55 tone-well-50 p-1.5">
           <div className="flex items-center gap-1">
-            <DraftInput
+            <StoryLinkInput
               value={c.label}
               onValue={(next) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, label: next } : x)) })}
               placeholder="Port label"
-              className={`${INP} flex-1`}
             />
             <button
               type="button"
@@ -96,23 +95,17 @@ registerNodeInspector('switch_var', function SwitchVarEditor({ node, opts, onPat
               <Trash2 className="h-3 w-3" />
             </button>
           </div>
-          <div className="grid grid-cols-2 gap-1">
-            <BrowsePick
+          <div className="flex flex-wrap items-center gap-1.5">
+            <CompareOpBar
               value={c.op}
-              options={COMPARE_OP_OPTIONS}
-              placeholder="Op"
-              clearable={false}
-              onChange={(v) => v && onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, op: v as StoryCompareOp } : x)) })}
+              onChange={(op) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, op } : x)) })}
             />
-            {c.op !== 'is_set' && c.op !== 'is_unset' ? (
-              <DraftInput
+            {c.op !== 'is_set' && c.op !== 'is_unset' && (
+              <StoryLinkInput
                 value={c.value}
                 onValue={(next) => onPatchData({ cases: cases.map((x, i) => (i === idx ? { ...x, value: next } : x)) })}
-                placeholder="Match value"
-                className={INP}
+                placeholder="Match value or {{var}}"
               />
-            ) : (
-              <span className="flex items-center px-1.5 text-[10px] italic text-faint">no value</span>
             )}
           </div>
         </div>
@@ -159,25 +152,28 @@ function makePathOptionsEditor({
         {optsList.map((o, idx) => {
           const pct = totalWeight > 0 ? Math.round((Math.max(1, o.weight) / totalWeight) * 100) : 0
           return (
-            <div key={o.id} className="flex items-center gap-1">
-              <DraftInput
+            <div key={o.id} className="flex items-center gap-1.5">
+              <StoryLinkInput
                 value={o.label}
                 onValue={(next) => onPatchData({ options: optsList.map((x, i) => (i === idx ? { ...x, label: next } : x)) })}
                 placeholder="Label"
-                className={`${INP} flex-1`}
               />
               {weighted && (
                 <>
-                  <DraftInput
-                    value={o.weight}
-                    onValue={(next) => onPatchData({
-                        options: optsList.map((x, i) => (i === idx ? { ...x, weight: Math.max(1, Number(next) || 1) } : x))
-                      })}
-                    type="number"
-                    min={1}
-                    title="Relative weight"
-                    className="h-7 w-12 border border-line/55 tone-well-70 px-1 text-right font-data text-[11px] text-ink"
-                  />
+                  <div className="w-16 shrink-0">
+                    <SliderNumber
+                      value={o.weight}
+                      min={1}
+                      max={100}
+                      openMax
+                      onChange={(v) =>
+                        onPatchData({
+                          options: optsList.map((x, i) => (i === idx ? { ...x, weight: Math.max(1, v) } : x))
+                        })
+                      }
+                      className="w-full"
+                    />
+                  </div>
                   <span className="w-8 shrink-0 text-right font-data text-[10px] text-faint">{pct}%</span>
                 </>
               )}
@@ -205,12 +201,25 @@ registerNodeInspector(
   makePathOptionsEditor({ heading: 'Deck Paths', itemPrefix: 'Path', weighted: false, defaultWeight: 1 })
 )
 
-registerNodeInspector('sub_storyboard', function SubStoryboardEditor({ node, targetSubBoard, allBoardOptions, onPatchData }) {
+registerNodeInspector('sub_storyboard', function SubStoryboardEditor({
+  worldId,
+  board,
+  node,
+  boardTitle,
+  targetSubBoard,
+  allBoardOptions,
+  opts,
+  onPatchData
+}) {
   return (
     <SubGraphCallInspector
+      worldId={worldId}
+      parentBoard={board}
+      boardTitle={boardTitle}
       node={node}
       targetBoard={targetSubBoard}
       allBoardOptions={allBoardOptions}
+      opts={opts}
       onPatchData={onPatchData}
     />
   )

@@ -361,7 +361,7 @@ export function AtlasBuildPalette({
         id: 'trig-add',
         label: 'Place Trigger',
         badge: 'ZONE',
-        description: 'Click anywhere on the World Atlas to create a spatial proximity or flag trigger.',
+        description: 'Click anywhere on the World Atlas to drop a Storyboard trigger zone (portal, trap, shop, check, or linked Storyboard).',
         active: activeTool === 'trigger',
         art: <Zap className="h-7 w-7 text-accent" />,
         onPick: () => onSelectTool('trigger')

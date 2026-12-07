@@ -1,10 +1,10 @@
+import { useEffect, useRef } from 'react'
 import { CheckCircle2, ImagePlus, Sparkles, XCircle } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { Markdown } from '../chat/Markdown'
-import { MoodGlow } from '../shell/MoodGlow'
 import { StageBackdrop, openArtMenu } from './stageVisuals'
-import { zoneMoodLight } from './hud/RegionBanner'
 import { ChoiceRow } from './storyboard/layouts/ChoiceRow'
 import { OwnWordsRow } from './storyboard/layouts/OwnWordsRow'
 import { useStoryScroll, type StoryScrollViewProps } from './storyboard/layouts/useStoryScroll'
@@ -17,20 +17,63 @@ export type { StoryScrollRollFeedback, StoryScrollViewProps } from './storyboard
  * with live skill/attribute checks, component-gated choices, and optional DM improvisation on the right.
  */
 export function StoryScrollView(props: StoryScrollViewProps) {
-  const { node, dayPhase = 'day', onImprovise, onUpdateImage, onClose, onPickPort } = props
+  const { node, dayPhase = 'day', activeMoodScope = null, activeWeather = null, onImprovise, onUpdateImage, onClose, onPickPort } = props
   const { busy, rollBanner, outcomeNote, pendingPort, visibleChoices, handleChoice, commitPending } =
     useStoryScroll(props)
-  const moodLight = zoneMoodLight(node.data.moodPreset, 0.35)
+  const shellRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      if (busy) return
+      if (pendingPort && (e.code === 'Space' || e.key === 'Enter')) {
+        e.preventDefault()
+        void commitPending()
+        return
+      }
+      if (!pendingPort) {
+        const n = Number(e.key)
+        if (Number.isInteger(n) && n >= 1 && n <= visibleChoices.length) {
+          e.preventDefault()
+          void handleChoice(visibleChoices[n - 1])
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, pendingPort, visibleChoices, handleChoice, commitPending])
 
   return (
-    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-5 md:p-8 select-none">
+    <div ref={shellRef} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-5 md:p-8 select-none">
       {/* Ambient full-viewport backdrop echo */}
-      <StageBackdrop backdropImage={node.data.image ?? null} dayPhase={dayPhase} darken="deep" blurBackdrop />
-      {moodLight && (
-        <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-          <MoodGlow light={moodLight} />
-        </div>
+      <StageBackdrop
+        backdropImage={node.data.image ?? null}
+        dayPhase={dayPhase}
+        darken="deep"
+        blurBackdrop
+        camera={node.data.camera ?? null}
+        cameraMove={node.data.cameraMove}
+      />
+      {node.data.overlayImage && (
+        <AssetMedia
+          id={node.data.overlayImage}
+          className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-cover"
+        />
       )}
+      <VisualEffectsLayer
+        effects={node.data.effects}
+        weather={node.data.weather ?? activeWeather}
+        moodPreset={node.data.moodPreset ?? activeMoodScope?.preset}
+        moodStrength={node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35}
+        letterbox={Boolean(node.data.letterbox)}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[15]"
+        impactZ="z-[65]"
+        targetRef={shellRef}
+        triggerKey={node.id}
+        busScope="storyboard"
+      />
 
       {/* Split Illustrated Folio Book */}
       <div
@@ -144,7 +187,7 @@ export function StoryScrollView(props: StoryScrollViewProps) {
 
             {outcomeNote && (
               <div className="border-l-2 border-l-accent/70 bg-accent/8 px-3.5 py-2.5 font-serif text-[14px] italic leading-relaxed text-ink/90">
-                {outcomeNote}
+                <Markdown text={outcomeNote} />
               </div>
             )}
           </div>

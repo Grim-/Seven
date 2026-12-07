@@ -69,4 +69,5 @@ export { recordHealth, recordStat, resourcesOf, type ResourceView } from './reso
 export { DEFAULT_CHARACTER_COMPONENTS, ensureCharacterDefaults } from './defaults'
 export { UseTriggerAction } from './action/UseTriggerAction'
 export { storedPiece, USE_TRIGGER_ACTION } from './action/storedPiece'
+export { VfxEmitter, type VfxTriggerMode } from './vfx/VfxEmitter'
 export * from './world'

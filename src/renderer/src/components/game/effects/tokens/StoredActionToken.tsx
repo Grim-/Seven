@@ -1,15 +1,15 @@
 import { BrowseList } from '../../../ui/BrowsePick'
-import { useTriggerActionOptions } from '../../TriggerActionSelect'
+import { useStoryboardOptions } from '../../StoryboardSelect'
 import { registerEffectToken, type TokenEditProps, type TokenProps } from './registry'
 
 function Text({ value }: TokenProps) {
-  const { actions } = useTriggerActionOptions()
+  const { boards } = useStoryboardOptions()
   const id = typeof value === 'string' ? value : ''
-  return <>{actions.find((a) => a.id === id)?.name ?? id}</>
+  return <>{boards.find((b) => b.id === id)?.title ?? id}</>
 }
 
 function Edit({ value, onChange, close }: TokenEditProps) {
-  const { options } = useTriggerActionOptions()
+  const { options } = useStoryboardOptions()
   return (
     <BrowseList
       options={options}

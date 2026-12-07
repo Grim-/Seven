@@ -1,10 +1,9 @@
 import { useState } from 'react'
-import { Users, Shield, Flag, Dices, BookOpen, Lightbulb } from 'lucide-react'
+import { Users, Shield, Flag, BookOpen, Lightbulb } from 'lucide-react'
 import type { WorldMeta, WorldSchema } from '@shared/world'
 import { WorldCharacters } from './WorldCharacters'
 import { WorldFactions } from './WorldFactions'
 import { WorldFlags } from './WorldFlags'
-import { WorldActions } from './WorldActions'
 import { WorldRecords } from './Records'
 import { CodexButton } from './CodexButton'
 import { WorldKnowledgeList } from './WorldKnowledgeList'
@@ -17,7 +16,7 @@ interface Props {
 }
 
 export function WorldEntities({ world, schema, initialType, initialKey }: Props) {
-  const [category, setCategory] = useState<'characters' | 'factions' | 'knowledge' | 'flags' | 'actions' | 'records'>(
+  const [category, setCategory] = useState<'characters' | 'factions' | 'knowledge' | 'flags' | 'records'>(
     initialType ? 'records' : 'characters'
   )
 
@@ -38,7 +37,6 @@ export function WorldEntities({ world, schema, initialType, initialKey }: Props)
           <CodexButton active={category === 'factions'} onClick={() => setCategory('factions')} icon={Shield} label="Factions & Standing" />
           <CodexButton active={category === 'knowledge'} onClick={() => setCategory('knowledge')} icon={Lightbulb} label="World Knowledge" />
           <CodexButton active={category === 'flags'} onClick={() => setCategory('flags')} icon={Flag} label="World Flags" tone="secondary" />
-          <CodexButton active={category === 'actions'} onClick={() => setCategory('actions')} icon={Dices} label="Trigger Actions" />
 
           {schemaTypes.length > 0 && (
             <div className="mt-2 border-t border-line/30 pt-2">
@@ -57,7 +55,6 @@ export function WorldEntities({ world, schema, initialType, initialKey }: Props)
         {category === 'factions' && <WorldFactions key={world.id} world={world} />}
         {category === 'knowledge' && <WorldKnowledgeList key={world.id} world={world} />}
         {category === 'flags' && <WorldFlags key={world.id} world={world} />}
-        {category === 'actions' && <WorldActions key={world.id} world={world} />}
         {category === 'records' && schema && (
           <WorldRecords
             key={world.id}

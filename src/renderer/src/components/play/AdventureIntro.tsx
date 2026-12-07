@@ -23,6 +23,8 @@ interface Props {
   world: WorldMeta
   latestSave: SaveMeta | null
   saveCount: number
+  initialPlayerId?: string | null
+  initialPremise?: string | null
   onContinueSave: (saveId: string) => void
   onStarted: (saveId: string) => void
 }
@@ -43,16 +45,31 @@ function listTemplates(catalog: ReturnType<typeof useGameCatalog>, kind: string)
     .sort((a, b) => a.label.localeCompare(b.label))
 }
 
-export function AdventureIntro({ world, latestSave, saveCount, onContinueSave, onStarted }: Props) {
+export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, initialPremise, onContinueSave, onStarted }: Props) {
   const launch = useMemo(() => cleanWorldLaunch(world.launch), [world.launch])
   const catalog = useGameCatalog()
   const sheets = useKindEntries('sheet') ?? []
   const places = useLive(() => engine('worlds.records', { id: world.id, type: PLACE_TYPE_KEY }), 'worlds.changed') ?? {}
   const mapUses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed') ?? []
-  const triggerActions = useLive(() => engine('triggerActions.list'), 'triggerActions.changed') ?? []
+  const worldStoryboards = useLive(() => engine('storyboards.list', { world: world.id }), 'storyboards.changed', [world.id]) ?? []
+  const globalStoryboards = useLive(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? []
+  const storyboardsList = useMemo(() => {
+    const seen = new Set<string>()
+    const merged: typeof worldStoryboards = []
+    for (const b of [...worldStoryboards, ...globalStoryboards]) {
+      if (seen.has(b.id)) continue
+      seen.add(b.id)
+      merged.push(b)
+    }
+    return merged
+  }, [worldStoryboards, globalStoryboards])
 
   const [saveName, setSaveName] = useState(`Save ${saveCount + 1}`)
-  const [playerId, setPlayerId] = useState<string | null>(world.player ?? sheets[0]?.id ?? null)
+  const [playerId, setPlayerId] = useState<string | null>(initialPlayerId || world.player || sheets[0]?.id || null)
+
+  useEffect(() => {
+    if (initialPlayerId) setPlayerId(initialPlayerId)
+  }, [initialPlayerId])
 
   useEffect(() => {
     if (!sheets.length) return
@@ -64,8 +81,8 @@ export function AdventureIntro({ world, latestSave, saveCount, onContinueSave, o
   const [startingPlace, setStartingPlace] = useState<string | null>(launch.startingPlace)
   const [startingMap, setStartingMap] = useState<string | null>(launch.startingMap ?? mapUses[0]?.map ?? null)
   const [startingTime, setStartingTime] = useState<number>(launch.startingTime)
-  const [premise, setPremise] = useState<string>(launch.incitingIncident || launch.premise)
-  const [openingActionIds, setOpeningActionIds] = useState<string[]>(launch.openingActionIds)
+  const [premise, setPremise] = useState<string>(initialPremise || launch.incitingIncident || launch.premise)
+  const [openingStoryboardIds, setOpeningStoryboardIds] = useState<string[]>(launch.openingStoryboardIds)
   const [loadout, setLoadout] = useState<Record<string, SaveLoadoutOverride>>({})
   const [openDrawer, setOpenDrawer] = useState<Record<string, boolean>>({})
   const [editingOpening, setEditingOpening] = useState(false)
@@ -139,7 +156,7 @@ export function AdventureIntro({ world, latestSave, saveCount, onContinueSave, o
         premise,
         incitingIncident: premise,
         tone: launch.tone,
-        openingActionIds,
+        openingStoryboardIds,
         loadout
       }
       const created = await engine('saves.create', { world: world.id, name: saveName.trim() || `Save ${saveCount + 1}`, copy: false, options })
@@ -294,7 +311,9 @@ export function AdventureIntro({ world, latestSave, saveCount, onContinueSave, o
     world: world.name
   }
   const resolvedPremise = renderSentenceTemplate(premise, openingVars)
-  const triggerLabels = openingActionIds.map((id) => triggerActions.find((a) => a.id === id)?.name ?? id)
+  const openingBoardLabels = openingStoryboardIds.map(
+    (id) => storyboardsList.find((b) => b.id === id)?.title ?? id
+  )
 
   return (
     <div className="flex min-h-0 flex-1 overflow-y-auto bg-bg p-5">
@@ -393,39 +412,39 @@ export function AdventureIntro({ world, latestSave, saveCount, onContinueSave, o
             ) : null}
 
             <span className="inline-flex items-center gap-1.5 text-[10.5px] caps-8 text-faint">
-              OPENING TRIGGER
+              OPENING STORYBOARD
               <Popover
                 align="start"
                 trigger={
                   <span
                     className={cn(
                       'inline-block border px-2 py-0.5 text-[11px] normal-case',
-                      triggerLabels.length ? 'border-tint-purple-ink/45 bg-tint-purple/10 text-tint-purple-ink' : 'border-line-strong bg-card text-dim'
+                      openingBoardLabels.length ? 'border-tint-purple-ink/45 bg-tint-purple/10 text-tint-purple-ink' : 'border-line-strong bg-card text-dim'
                     )}
                   >
-                    {triggerLabels.length ? triggerLabels.join(', ') : 'none'}
+                    {openingBoardLabels.length ? openingBoardLabels.join(', ') : 'none'}
                   </span>
                 }
                 className="max-h-56 w-64 overflow-y-auto p-1.5"
               >
-                {!triggerActions.length ? (
-                  <div className="p-2 text-[11px] text-faint">No Trigger Actions defined yet.</div>
+                {!storyboardsList.length ? (
+                  <div className="p-2 text-[11px] text-faint">No Storyboards defined yet.</div>
                 ) : (
-                  triggerActions.map((a) => {
-                    const active = openingActionIds.includes(a.id)
+                  storyboardsList.map((b) => {
+                    const active = openingStoryboardIds.includes(b.id)
                     return (
                       <button
-                        key={a.id}
+                        key={b.id}
                         type="button"
                         onClick={() =>
-                          setOpeningActionIds((prev) => (prev.includes(a.id) ? prev.filter((x) => x !== a.id) : [...prev, a.id]))
+                          setOpeningStoryboardIds((prev) => (prev.includes(b.id) ? prev.filter((x) => x !== b.id) : [...prev, b.id]))
                         }
                         className={cn(
                           'flex w-full items-center justify-between px-2 py-1 text-left text-[11px]',
                           active ? 'bg-accent/15 text-accent' : 'text-dim hover:text-ink'
                         )}
                       >
-                        <span className="truncate">{a.name}</span>
+                        <span className="truncate">{b.title || b.id}</span>
                         {active && <span>✓</span>}
                       </button>
                     )
@@ -554,12 +573,12 @@ export function AdventureIntro({ world, latestSave, saveCount, onContinueSave, o
                 Clock begins at <span className="font-ui text-[11.5px] text-accent">{formatAlmanacClock(startingTime)}</span> (<strong>Session 1</strong>).
               </div>
               <div>
-                {triggerLabels.length ? (
+                {openingBoardLabels.length ? (
                   <>
-                    Opening trigger <span className="font-ui text-[11.5px] text-tint-purple-ink">{triggerLabels.join(', ')}</span> is queued on start.
+                    Opening storyboard <span className="font-ui text-[11.5px] text-tint-purple-ink">{openingBoardLabels.join(', ')}</span> is queued on start.
                   </>
                 ) : (
-                  'No opening trigger fires.'
+                  'No opening storyboard fires.'
                 )}
               </div>
             </div>

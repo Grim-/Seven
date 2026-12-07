@@ -99,8 +99,12 @@ function filled(text: string, vars: Record<string, string>): string {
 }
 
 function userCharacterSection(agent: AgentProfile, scene?: SessionSceneBinding | null): string {
+  if (scene?.playerSheetMode === 'unset') return ''
   const world = chatWorld(scene, agent).world
-  const sheet = scene?.playerSheet || chatPlayer(agent, world && worlds.exists(world) ? worlds.meta(world).player : null)
+  const sheet =
+    scene?.playerSheetMode === 'set'
+      ? (scene.playerSheet || null)
+      : (scene?.playerSheet || chatPlayer(agent, world && worlds.exists(world) ? worlds.meta(world).player : null))
   if (!sheet) return ''
   let name = ''
   try {
@@ -112,10 +116,14 @@ function userCharacterSection(agent: AgentProfile, scene?: SessionSceneBinding |
 }
 
 function characterOf(agent: AgentProfile, scene?: SessionSceneBinding | null): string {
+  if (scene?.agentSheetMode === 'unset') return ''
   const sceneSheets = (scene?.characters ?? [])
     .map((c) => stripRef(c).replace(/^sheet:/i, '').trim())
     .filter(Boolean)
-  const sheets = [...new Set([...agentSheets(agent), ...sceneSheets])]
+  const sheets =
+    scene?.agentSheetMode === 'set'
+      ? (scene.agentSheet ? [stripRef(scene.agentSheet).replace(/^sheet:/i, '').trim()].filter(Boolean) : [])
+      : [...new Set([...agentSheets(agent), ...sceneSheets])]
   if (!sheets.length) return ''
   const campaign = scene?.almanacId || null
   try {
@@ -405,8 +413,9 @@ function almanacSceneSection(scene: SessionSceneBinding | null | undefined, worl
 const DM_TOOL_RULES: { tool: string; rule: string }[] = [
   { tool: 'advance_time', rule: 'Talking takes no time. Call advance_time only when in-world time passes: travel, searching, waiting.' },
   { tool: 'short_rest', rule: 'Call short_rest or long_rest when the party rests.' },
-  { tool: 'action_check', rule: 'When an outcome is uncertain, roll it with action_check and narrate the result.' },
-  { tool: 'create_decisions', rule: 'Offer the player real choices with create_decisions.' },
+  { tool: 'roll', rule: 'When an outcome is uncertain, roll dice for real with roll(dice) and narrate the result.' },
+  { tool: 'run_storyboard', rule: 'Launch authored branching scenes, skill checks, or choices with run_storyboard.' },
+  { tool: 'ask_user', rule: 'Offer the player real multiple-choice decisions with ask_user.' },
   { tool: 'almanac_log', rule: 'Record milestones and the outcome of each scene with almanac_log.' }
 ]
 

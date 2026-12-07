@@ -1,7 +1,7 @@
+import { useEffect, useRef } from 'react'
+import { VisualEffectsLayer } from '../../../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../../../pictures/AssetMedia'
 import { Markdown } from '../../../chat/Markdown'
-import { MoodGlow } from '../../../shell/MoodGlow'
-import { zoneMoodLight } from '../../hud/RegionBanner'
 import { StageBackdrop } from '../../stageVisuals'
 import { registerStageLayout } from '../layouts'
 import { ChoiceRow } from './ChoiceRow'
@@ -13,20 +13,63 @@ import { useStoryScroll, type StoryScrollViewProps } from './useStoryScroll'
  * and each option is a line in the book rather than a button on a panel.
  */
 function StoryScrollStorybook(props: StoryScrollViewProps) {
-  const { node, dayPhase = 'day', onImprovise, onClose } = props
+  const { node, dayPhase = 'day', activeMoodScope = null, activeWeather = null, onImprovise, onClose } = props
   const { busy, rollBanner, outcomeNote, pendingPort, visibleChoices, handleChoice, commitPending } =
     useStoryScroll(props)
-  const moodLight = zoneMoodLight(node.data.moodPreset, 0.35)
   const framed = Boolean(node.data.frameImage)
+  const shellRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      if (busy) return
+      if (pendingPort && (e.code === 'Space' || e.key === 'Enter')) {
+        e.preventDefault()
+        void commitPending()
+        return
+      }
+      if (!pendingPort) {
+        const n = Number(e.key)
+        if (Number.isInteger(n) && n >= 1 && n <= visibleChoices.length) {
+          e.preventDefault()
+          void handleChoice(visibleChoices[n - 1])
+        }
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [busy, pendingPort, visibleChoices, handleChoice, commitPending])
 
   return (
-    <div className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-5 md:p-10 select-none">
-      <StageBackdrop backdropImage={node.data.image ?? null} dayPhase={dayPhase} darken="deep" blurBackdrop />
-      {moodLight && (
-        <div className="pointer-events-none absolute inset-0 z-[1] overflow-hidden">
-          <MoodGlow light={moodLight} />
-        </div>
+    <div ref={shellRef} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-5 md:p-10 select-none">
+      <StageBackdrop
+        backdropImage={node.data.image ?? null}
+        dayPhase={dayPhase}
+        darken="deep"
+        blurBackdrop
+        camera={node.data.camera ?? null}
+        cameraMove={node.data.cameraMove}
+      />
+      {node.data.overlayImage && (
+        <AssetMedia
+          id={node.data.overlayImage}
+          className="pointer-events-none absolute inset-0 z-[3] h-full w-full object-cover"
+        />
       )}
+      <VisualEffectsLayer
+        effects={node.data.effects}
+        weather={node.data.weather ?? activeWeather}
+        moodPreset={node.data.moodPreset ?? activeMoodScope?.preset}
+        moodStrength={node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35}
+        letterbox={Boolean(node.data.letterbox)}
+        lightingZ="z-[1]"
+        atmosphereZ="z-[15]"
+        impactZ="z-[65]"
+        targetRef={shellRef}
+        triggerKey={node.id}
+        busScope="storyboard"
+      />
 
       <div className="relative z-10 flex h-full max-h-[720px] w-full max-w-[760px] items-center justify-center">
         {framed && (

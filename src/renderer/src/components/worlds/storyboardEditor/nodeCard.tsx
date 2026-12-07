@@ -1,8 +1,9 @@
-import { ArrowUpRight, Plus } from 'lucide-react'
+import { ArrowUpRight, Clapperboard, Plus } from 'lucide-react'
 import {
   handoffTarget,
   resolveVarOps,
   STORY_NODE_BY_KIND,
+  storyActorDisplayLabel,
   type Storyboard,
   type StoryNode
 } from '@shared/game/storyboards'
@@ -100,13 +101,16 @@ export function NodeCardBody({
     )
   }
   if (n.kind === 'trigger_damage') {
-    return <div className="font-data text-[11px] text-alert">Deal {d.damageAmount || '10'} {d.damageType || 'damage'}</div>
+    const who = d.actorRef ? ` → ${storyActorDisplayLabel(d.actorRef)}` : ''
+    return <div className="font-data text-[11px] text-alert">Deal {d.damageAmount || '10'} {d.damageType || 'damage'}{who}</div>
   }
   if (n.kind === 'trigger_heal') {
-    return <div className="font-data text-[11px] text-ok">Heal {d.healAmount || '25'} HP</div>
+    const who = d.actorRef ? ` → ${storyActorDisplayLabel(d.actorRef)}` : ''
+    return <div className="font-data text-[11px] text-ok">Heal {d.healAmount || '25'} HP{who}</div>
   }
   if (n.kind === 'trigger_buff') {
-    return <div className="font-data text-[10.5px] text-accent">Apply buff: {d.buffId || '(unset)'}</div>
+    const who = d.actorRef ? ` → ${storyActorDisplayLabel(d.actorRef)}` : ''
+    return <div className="font-data text-[10.5px] text-accent">Apply buff: {d.buffId || '(unset)'}{who}</div>
   }
   if (n.kind === 'trigger_loot') {
     return <div className="font-data text-[10.5px] text-ok">Roll loot: {d.lootTableId || '(unset)'}</div>
@@ -174,13 +178,29 @@ export function NodeCardFooter({
   node: n,
   boardById,
   openSubGraph,
-  createAndLinkSubGraph
+  createAndLinkSubGraph,
+  openSceneDirector
 }: {
   node: StoryNode
   boardById: Map<string, Storyboard>
   openSubGraph: (targetBoardId: string) => void
   createAndLinkSubGraph: (node: StoryNode) => Promise<void>
+  openSceneDirector?: (nodeId: string) => void
 }) {
+
+  if (n.kind === 'scene_line' && openSceneDirector) {
+    return (
+      <button
+        type="button"
+        onPointerDown={(e) => e.stopPropagation()}
+        onClick={() => openSceneDirector(n.id)}
+        className="flex w-full items-center justify-center gap-1 font-ui text-[10.5px] font-semibold text-accent hover:text-ink cursor-pointer"
+      >
+        <Clapperboard className="h-3 w-3" />
+        Open Scene Director ↗
+      </button>
+    )
+  }
 
   if (n.kind !== 'sub_storyboard') return null
   const linked = Boolean(n.data.storyboardId && boardById.has(n.data.storyboardId))

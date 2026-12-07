@@ -1,5 +1,5 @@
 import { createElement, useMemo, type ComponentType, type ReactNode } from 'react'
-import { Blocks, BookOpen, Bot, Clapperboard, Cpu, Database, Download, FolderOpen, Gamepad2, Gauge, Image as ImageIcon, LayoutDashboard, MessageSquare, NotebookPen, Server, Settings, Wrench } from 'lucide-react'
+import { Blocks, BookOpen, Bot, Clapperboard, Cpu, Database, Download, FolderOpen, Gamepad2, Gauge, Image as ImageIcon, Images, LayoutDashboard, MessageSquare, NotebookPen, Server, Settings, Sparkles, UserRound, Wrench } from 'lucide-react'
 import type { ViewId } from '@shared/types'
 import type { WindowApp } from '../store/windows'
 import { useApp } from '../store/app'
@@ -23,6 +23,9 @@ import { SpeedView } from './SpeedView'
 import { HardwareView } from './HardwareView'
 import { ServerView } from './ServerView'
 import { StoryboardsView } from './StoryboardsView'
+import { VfxView } from './VfxView'
+import { CharacterStudioPage } from './CharacterStudioPage'
+import { SpriteLibraryPage } from './SpriteLibraryPage'
 
 export interface MainViewMenuItem {
   label: string
@@ -81,7 +84,20 @@ export const MAIN_VIEWS: MainView[] = [
   },
   { id: 'play', label: 'Play', icon: icon(Gamepad2), Component: PlayView, nav: 'tabs', module: 'play' },
   { id: 'dashboards', label: 'Dashboards', icon: icon(LayoutDashboard), Component: DashboardsView, nav: 'tabs' },
-  { id: 'data', label: 'Data', icon: icon(Database), Component: DataView, nav: 'tabs', app: 'data' },
+  {
+    id: 'data',
+    label: 'Data',
+    icon: icon(Database),
+    Component: DataView,
+    nav: 'tabs',
+    app: 'data',
+    menu: [
+      { label: 'Character Studio', icon: icon(UserRound), view: 'character_studio' },
+      { label: 'VFX Studio', icon: icon(Sparkles), view: 'vfx' },
+      { label: 'Sprite Library', icon: icon(Images), view: 'sprites' },
+      { label: 'Storyboards', icon: icon(Clapperboard), view: 'storyboards' }
+    ]
+  },
   { id: 'pages', label: 'Files', icon: icon(FolderOpen), Component: FilesView, nav: 'tabs' },
   { id: 'composer', label: 'Composer', icon: icon(NotebookPen), Component: ComposerView, nav: 'tabs' },
   { id: 'image', label: 'Image', icon: icon(ImageIcon), Component: ImageView, nav: 'tabs', module: 'image' },
@@ -108,6 +124,9 @@ export const MAIN_VIEWS: MainView[] = [
   { id: 'server', label: 'Servers', icon: icon(Server), Component: ServerView, nav: null },
   { id: 'kinds', label: 'Kinds', icon: icon(Blocks), Component: KindsView, nav: null },
   { id: 'storyboards', label: 'Storyboards', icon: icon(Clapperboard), Component: StoryboardsView, nav: null },
+  { id: 'character_studio', label: 'Character Studio', icon: icon(UserRound), Component: CharacterStudioPage, nav: null },
+  { id: 'vfx', label: 'VFX Studio', icon: icon(Sparkles), Component: VfxView, nav: null },
+  { id: 'sprites', label: 'Sprite Library', icon: icon(Images), Component: SpriteLibraryPage, nav: null },
   { id: 'guides', label: 'Guides', icon: icon(BookOpen), Component: GuidesView, nav: 'settings' },
   { id: 'settings', label: 'Settings', icon: icon(Settings), Component: SettingsView, nav: 'settings' }
 ]

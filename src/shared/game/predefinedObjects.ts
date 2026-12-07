@@ -1,5 +1,6 @@
 import type { PropCollision } from '../maps'
 import type { Size } from '../shapes'
+import type { ComponentDef } from './core'
 
 export interface PredefinedObject {
   id: string
@@ -8,8 +9,7 @@ export interface PredefinedObject {
   collision: PropCollision
   size: Size
   image: string
-  actions: string
-  decisions: string
+  comps: ComponentDef[]
   description: string
 }
 
@@ -118,20 +118,10 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     collision: 'solid',
     size: { w: 48, h: 48 },
     image: CHEST_SVG,
-    actions: `Lockpick the chest (any)
-- Thieves' tools 14: pass The lock clicks open smoothly | fail The pick jams in the tumbler
-- Athletics 16: pass You force the iron latch open | fail The metal latch holds firm
-pass: The heavy iron latch springs free.
-fail: The chest remains sealed shut.
-
-Inspect for traps (any)
-- Investigation 13: pass You identify a spring-needle mechanism | fail You find no obvious traps
-pass: You carefully dismantle the trap mechanism.
-fail: You cannot detect any hidden dangers.`,
-    decisions: `What do you do with the chest? (you decide)
-- Search the contents inside
-- Inspect the lock for traps
-- Leave the chest undisturbed`,
+    comps: [
+      { type: 'container', capacity: 16 },
+      { type: 'lockable', locked: true, dc: 13 }
+    ],
     description: 'An ironbound wooden trunk with a heavy brass clasp.'
   },
   {
@@ -141,20 +131,7 @@ fail: You cannot detect any hidden dangers.`,
     collision: 'solid',
     size: { w: 48, h: 64 },
     image: DOOR_SVG,
-    actions: `Force open the door (any)
-- Athletics 15: pass The heavy door groans and bursts inward | fail The door does not budge
-- Thieves' tools 13: pass The tumblers align and the deadbolt slides back | fail The lock resists your tool
-pass: The portal swings open, unbarring the passage.
-fail: The door remains securely shut.
-
-Listen at the door (any)
-- Perception 11: pass You hear faint scraping sounds on the other side | fail Complete silence
-pass: You gain insight into what awaits beyond.
-fail: You cannot hear anything through the thick timber.`,
-    decisions: `Approach the ironbound door (you decide)
-- Push the heavy door open
-- Knock firmly on the timber
-- Step away and reconsider`,
+    comps: [{ type: 'lockable', locked: true, dc: 14 }],
     description: 'A reinforced dungeon portal barring entry.'
   },
   {
@@ -164,18 +141,7 @@ fail: You cannot hear anything through the thick timber.`,
     collision: 'solid',
     size: { w: 32, h: 48 },
     image: LEVER_SVG,
-    actions: `Inspect the lever mechanism (any)
-- Investigation 12: pass You trace the gears to a hidden door | fail The mechanics are too obscured
-pass: You understand what this lever controls.
-fail: The contraption remains a mystery.
-
-Throw the heavy lever (any)
-- Athletics 10: pass The iron lever throws with a heavy thud | fail The rusted hinge is seized
-pass: Gears grind and a mechanism activates in the distance.
-fail: The lever refuses to move.`,
-    decisions: `Pull the mechanical switch? (you decide)
-- Pull the lever downwards
-- Leave the lever in upright position`,
+    comps: [],
     description: 'A mechanical iron switch connected to hidden mechanisms.'
   },
   {
@@ -185,15 +151,7 @@ fail: The lever refuses to move.`,
     collision: 'solid',
     size: { w: 64, h: 48 },
     image: SHRINE_SVG,
-    actions: `Decipher ancient runes (any)
-- Religion 13: pass You recognize prayers to the Dawn Father | fail The archaic dialect eludes you
-- Arcana 13: pass You identify protective abjuration wards | fail The arcane glyphs are illegible
-pass: The meaning of the shrine reveals itself.
-fail: The script remains undeciphered.`,
-    decisions: `Interact with the ancient shrine (you decide)
-- Kneel and offer a prayer for blessing
-- Touch the glowing runic altar
-- Step back reverently`,
+    comps: [],
     description: 'A weathered stone altar humming with residual arcane power.'
   },
   {
@@ -203,15 +161,7 @@ fail: The script remains undeciphered.`,
     collision: 'solid',
     size: { w: 48, h: 64 },
     image: SIGNPOST_SVG,
-    actions: `Search notices for rumors (any)
-- Investigation 10: pass You find a freshly posted monster bounty | fail Only mundane local announcements
-- Perception 14: pass You spot a hidden thieves' cant marking | fail Nothing out of the ordinary
-pass: You learn valuable local intelligence.
-fail: You find no extraordinary information.`,
-    decisions: `Read the posted notices (you decide)
-- Study the bounty postings
-- Read the missing travelers report
-- Continue along your journey`,
+    comps: [],
     description: 'A wooden signpost cluttered with news, warnings, and bounties.'
   },
   {
@@ -221,13 +171,7 @@ fail: You find no extraordinary information.`,
     collision: 'passable',
     size: { w: 64, h: 64 },
     image: PORTAL_SVG,
-    actions: `Attune to the planar rift (any)
-- Arcana 14: pass You identify the planar coordinates | fail The vortex disrupts your senses
-pass: The destination of the gateway becomes clear.
-fail: The destination remains unknown.`,
-    decisions: `The swirling rift hums with energy (you decide)
-- Step bravely into the portal vortex
-- Back away from the rift cautiously`,
+    comps: [],
     description: 'A vertical vortex of planar energy linking distant realms.'
   },
   {
@@ -237,15 +181,8 @@ fail: The destination remains unknown.`,
     collision: 'passable',
     size: { w: 48, h: 48 },
     image: CAMPFIRE_SVG,
-    actions: `Tend the fire and camp (any)
-- Survival 10: pass The embers blaze warm and safe | fail The damp wood smothers in smoke
-pass: A cozy camp is established against the chill.
-fail: The fire struggles to stay lit.`,
-    decisions: `Rest by the campfire (you decide)
-- Take a Short Rest (Spend Hit Dice to recover HP)
-- Take a Long Rest (Recover full HP, spell slots, and hit dice)
-- Extinguish the fire and move on`,
-    description: 'A warm haven to bind wounds, cook rations, and recover spell slots.'
+    comps: [{ type: 'camp_site', safeForRest: true, setsRespawn: true, allowLongRest: true }],
+    description: 'A warm haven to bind wounds, cook rations, and recover.'
   },
   {
     id: 'fallen_boulder',
@@ -254,14 +191,7 @@ fail: The fire struggles to stay lit.`,
     collision: 'solid',
     size: { w: 64, h: 48 },
     image: BOULDER_SVG,
-    actions: `Heave boulder aside (any)
-- Athletics 16: pass You roll the stone away, clearing the path | fail The rock is too heavy
-pass: The passage is cleared.
-fail: The stone remains firmly lodged.`,
-    decisions: `Navigate the fallen boulder (you decide)
-- Climb over the top for a vantage point
-- Use the boulder as defensive cover
-- Turn back`,
+    comps: [],
     description: 'A massive chunk of fractured stone blocking the passage.'
   },
   {
@@ -271,15 +201,7 @@ fail: The stone remains firmly lodged.`,
     collision: 'passable',
     size: { w: 64, h: 32 },
     image: BRIDGE_SVG,
-    actions: `Inspect the rope bridge (any)
-- Investigation 10: pass The guide ropes and planks are sturdy | fail The footing looks precarious
-- Acrobatics 12: pass You cross with nimble grace | fail A plank snaps underfoot
-pass: Safe transit is assured.
-fail: Crossing is hazardous.`,
-    decisions: `Cross the wooden bridge (you decide)
-- Cross carefully one by one
-- Rush across with haste
-- Search for an alternate crossing`,
+    comps: [],
     description: 'Rope and weathered planks providing passage over chasms.'
   }
 ]

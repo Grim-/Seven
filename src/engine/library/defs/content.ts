@@ -1,5 +1,5 @@
 import { FOLDER_TYPE, ROOT_FOLDER, toId } from '@shared/ids'
-import { describeStoryboardForAgent } from '@shared/game/storyboards'
+import { cleanStoryboard, describeStoryboardForAgent, type Storyboard } from '@shared/game/storyboards'
 import { SLIDESHOW_TYPE } from '@shared/slideshow'
 import { pageKindOf, type AssetMeta, type CharacterSheet, type Dashboard, type WidgetSource } from '@shared/types'
 import { attachedText, isTextAsset } from '../../../modules/core/files'
@@ -8,7 +8,7 @@ import type { PageTree } from '../../data/pages'
 import { modules } from '../../modules/registry'
 import { PAGE_HAND_TO } from '../../exporting/pages'
 import { SHEET_HAND_TO } from '../../exporting/sheets'
-import { cardRefsFor, sheetRefs } from '../../portability/kindPackers'
+import { cardRefsFor, collectStoryboardRefs, sheetRefs, swapStoryboardRefs } from '../../portability/kindPackers'
 import { ToolError } from '../../tools/types'
 import { noteFailure } from '../../util/report'
 import { cleanExercise, cleanWorkout, EXERCISE, WORKOUT, workout } from '../../workout/store'
@@ -625,6 +625,16 @@ function addonKinds(): OwnedKind[] {
   })
 }
 
+function parseStoryboardRef(ref: string): { world: string; id: string } {
+  const cut = ref.indexOf('/')
+  return cut < 0 ? { world: '', id: ref } : { world: ref.slice(0, cut), id: ref.slice(cut + 1) }
+}
+
+function getStoryboardByRef(ref: string): Storyboard | null {
+  const { world, id } = parseStoryboardRef(ref)
+  return storyboards.get(world, id)
+}
+
 export const chatStoryboardKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Yours',
@@ -634,21 +644,23 @@ export const chatStoryboardKind: Kind = {
   plural: 'Storyboards',
   exportable: true,
   icon: 'film',
-  description: 'interactive node-graph scenes, preludes, branching decisions, skill checks, and card draws — run by users (new chat or mid-chat) or triggered by agents via run_storyboard',
+  description: 'interactive node-graph scenes, preludes, branching decisions, skill checks, triggers, and card draws — run by users or triggered by agents via run_storyboard',
   parts: ['storyboard'],
   actions: ['run_storyboard'],
   available: () => true,
-  title: (id) => storyboards.get('', id)?.title ?? id,
+  title: (id) => getStoryboardByRef(id)?.title ?? id,
   rename: (id, name) => {
-    const existing = storyboards.get('', id)
+    const { world, id: boardId } = parseStoryboardRef(id)
+    const existing = storyboards.get(world, boardId)
     if (!existing) throw new ToolError(`No storyboard "${id}".`)
-    storyboards.save('', { ...existing, title: name.trim() || existing.title }, id)
+    storyboards.save(world, { ...existing, title: name.trim() || existing.title }, boardId)
   },
   remove: (id) => {
-    storyboards.remove('', id)
+    const { world, id: boardId } = parseStoryboardRef(id)
+    storyboards.remove(world, boardId)
   },
   export(id) {
-    const found = storyboards.get('', id)
+    const found = getStoryboardByRef(id)
     if (!found) throw new ToolError(`No storyboard "${id}".`)
     return withJson(this, id, found)
   },
@@ -668,18 +680,22 @@ export const chatStoryboardKind: Kind = {
       .map((b) => ({ kind: 'storyboard', id: b.id, title: b.title, at: b.updatedAt }))
   },
   resolve(ref) {
+    if (ref.includes('/')) {
+      const { world, id } = parseStoryboardRef(ref)
+      return storyboards.get(world, id) ? ref : null
+    }
     const q = ref.trim().toLowerCase()
     const found = storyboards.list('').find((b) => b.id === ref || b.id.toLowerCase() === q || b.title.toLowerCase() === q)
     return found?.id ?? null
   },
   line(id) {
-    const b = storyboards.get('', id)
+    const b = getStoryboardByRef(id)
     if (!b) return 'Storyboard'
     const tagText = b.tags?.length ? ` · ${b.tags.map((tg) => `#${tg}`).join(' ')}` : ''
     return `${b.nodes.length} node${b.nodes.length === 1 ? '' : 's'}${b.description ? ` · ${b.description}` : ''}${tagText}`
   },
   fields(id) {
-    const b = storyboards.get('', id)
+    const b = getStoryboardByRef(id)
     if (!b) return []
     return [
       { name: 'Purpose', text: b.description || '' },
@@ -688,22 +704,47 @@ export const chatStoryboardKind: Kind = {
     ]
   },
   brief(id) {
-    const b = storyboards.get('', id)
+    const b = getStoryboardByRef(id)
     if (!b) return { title: id, text: 'Storyboard' }
     return {
       title: b.title,
-      text: `${b.description || 'Interactive storyboard graph.'} (${b.nodes.length} nodes · run with run_storyboard("${b.id}"))`
+      text: `${b.description || 'Interactive storyboard graph.'} (${b.nodes.length} nodes · run with run_storyboard("${id}"))`
     }
   },
   card(id) {
-    const b = storyboards.get('', id)
+    const b = getStoryboardByRef(id)
     if (!b) throw new ToolError(`No storyboard "${id}".`)
     return describeStoryboardForAgent(b)
   },
   full(id) {
-    const b = storyboards.get('', id)
+    const b = getStoryboardByRef(id)
     if (!b) throw new ToolError(`No storyboard "${id}".`)
     return describeStoryboardForAgent(b)
+  },
+  pack(ref) {
+    const board = getStoryboardByRef(ref)
+    if (!board) throw new ToolError(`No storyboard "${ref}".`)
+    return { ...board, worldId: undefined, updatedAt: undefined }
+  },
+  uses(ref) {
+    const board = getStoryboardByRef(ref)
+    if (!board) return []
+    const out: EntryRef[] = []
+    const seen = new Set<string>()
+    collectStoryboardRefs(board, out, seen)
+    return out
+  },
+  unpack(value, how) {
+    const replace = how.replace ? parseStoryboardRef(how.replace) : null
+    const world = replace ? replace.world : (how.targetWorld ?? '')
+    const raw = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+    if (!raw) throw new ToolError('The storyboard in this picture is damaged')
+    const cleaned = cleanStoryboard({ ...raw, worldId: world }, world, typeof raw.id === 'string' ? raw.id : undefined)
+    if (!cleaned) throw new ToolError('The storyboard in this picture is damaged')
+    const swapped = swapStoryboardRefs(cleaned, how.entry)
+    const id = replace ? replace.id : storyboards.freeId(world, swapped.id || swapped.title)
+    const saved = storyboards.save(world, { ...swapped, id }, replace ? replace.id : null)
+    return saved.worldId ? `${saved.worldId}/${saved.id}` : saved.id
   }
 }
 

@@ -54,6 +54,7 @@ import { ReminderList } from '../reminders/Reminders'
 import { WebLog } from '../web/WebLog'
 import { WorldsPanel } from '../worlds/Worlds'
 import { StoryboardGraphEditor } from '../worlds/StoryboardGraphEditor'
+import { openCreateStoryboardModal } from '../worlds/storyboardEditor/CreateStoryboardModal'
 import { StoryboardChatCard } from '../play/StoryboardChatCard'
 import { StoryboardUiRequestCard } from '../play/StoryboardUiRequestCard'
 import { registerUiRequest } from '../../registries/ui-requests'
@@ -88,13 +89,13 @@ import './sheet/relations/facet'
 import './sheet/knowledge/facet'
 import './sheet/dnd/status'
 import '../play/roleplayCard'
-import { registerDecisions } from '../decisions/register'
+import { DecideCard } from '../play/DecideCard'
+import { HistoricalDecisionCard, LegacyStoryboardRedirectScreen } from '../play/LegacyStoryboardRedirect'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { SlideshowScreen, askNewSlideshow } from '../slideshow/SlideshowScreen'
 import { SlideshowPart, SlideshowThumb } from '../slideshow/SlideshowPlayer'
 import { BoardView } from '../board/BoardView'
 import { MapObjectScreen } from '../mapObjects/MapObjectScreen'
-import { TriggerActionScreen } from '../triggerActions/TriggerActionScreen'
 import { LootTableScreen } from '../lootTables/LootTableScreen'
 import { AlmanacScreen, askNewAlmanac } from '../almanac/AlmanacScreen'
 import { failed } from '../../lib/notify'
@@ -432,7 +433,13 @@ registerKindUi('world', {
 })
 registerKindUi('almanac', { present: { Screen: AlmanacScreen }, addLabel: 'New almanac', add: (_k, select) => () => askNewAlmanac(select) })
 registerKindUi('map_object', { present: { Screen: MapObjectScreen }, addLabel: 'New map object', add: (kind, select) => () => select({ kind, id: '__new' }) })
-registerKindUi('trigger_action', { present: { Screen: TriggerActionScreen }, addLabel: 'New trigger action', add: (kind, select) => () => select({ kind, id: '__new' }) })
+for (const legacyKind of ['story_decision', 'story_action', 'trigger_action'] as const) {
+  registerKindUi(legacyKind, {
+    railUnder: { kind: 'storyboard', count: false },
+    whole: true,
+    present: { Screen: LegacyStoryboardRedirectScreen }
+  })
+}
 registerKindUi('loot_table', { present: { Screen: LootTableScreen }, addLabel: 'New loot table', add: (kind, select) => () => select({ kind, id: '__new' }) })
 registerKindUi('skill', { present: { Screen: panelScreen(SkillsPanel), Chat: SkillChat, Stage: SkillStage, Widget: entryWidget(SkillWidget) }, whole: true })
 registerKindUi('script', { present: { Screen: panelScreen(PythonPanel), Chat: ScriptPart, Stage: ScriptPart, Widget: entryWidget(ScriptPart) }, whole: true, addLabel: 'New script', add: (_k, select) => () => select({ kind: 'script', id: '_new' }) })
@@ -495,10 +502,14 @@ registerKindUi('board', {
 function StoryboardScreen({ id }: KindScreenProps) {
   useEffect(() => {
     checkConversions('decisions-storyboards')
+    checkConversions('trigger-actions-storyboards')
   }, [])
+  const slash = id ? id.indexOf('/') : -1
+  const worldId = slash > 0 && id ? id.slice(0, slash) : ''
+  const boardId = slash > 0 && id ? id.slice(slash + 1) : id
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden border border-line">
-      <StoryboardGraphEditor worldId="" initialBoardId={id} />
+      <StoryboardGraphEditor worldId={worldId} initialBoardId={boardId} />
     </div>
   )
 }
@@ -513,13 +524,15 @@ registerKindUi('storyboard', {
   whole: true,
   addLabel: 'New storyboard',
   add: (_k, select) => () =>
-    askText('New Storyboard', 'Title', '', async (title) => {
-      const created = await engine('storyboards.createStarter', { world: '', title: title.trim() || undefined })
-      select({ kind: 'storyboard', id: created.id })
+    openCreateStoryboardModal({
+      worldId: '',
+      onCreated: (created) => select({ kind: 'storyboard', id: created.id })
     })
 })
 
 registerStoryteller()
 registerCards()
-registerDecisions()
 registerUiRequest('storyboard', StoryboardUiRequestCard)
+registerUiRequest('decide', DecideCard)
+registerUiRequest('rolled', HistoricalDecisionCard)
+registerUiRequest('opposed', HistoricalDecisionCard)

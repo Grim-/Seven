@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import {
   CloudFog,
   CloudLightning,
@@ -7,7 +7,9 @@ import {
   Flame,
   Flower2,
   Moon,
+  Plus,
   RotateCcw,
+  SlidersHorizontal,
   Snowflake,
   Sparkles,
   Sun
@@ -19,9 +21,11 @@ import { useFocusedConversation } from '../../lib/conversation'
 import { failed } from '../../lib/notify'
 import { useApp } from '../../store/app'
 import { useBackdrops } from '../../store/backdrops'
+import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../../store/vfxPrefabs'
 import { useResolvedChatAtmosphere } from '../backdrop/Backdrop'
 import { applyAllChatsAtmosphere, applyChatAtmosphere, type AtmospherePatch } from '../backdrop/backdropActions'
-import { Slider } from '../ui'
+import { openVfxStudio } from '../vfx/VfxStudioView'
+import { BrowsePick, Slider, type BrowseOption } from '../ui'
 
 const WEATHER_ICONS: Record<string, ReactNode> = {
   clear: <Sun className="h-3.5 w-3.5" />,
@@ -52,8 +56,13 @@ export function AtmosphereButton() {
   const [open, setOpen] = useState(false)
   const box = useRef<HTMLDivElement>(null)
   const conv = useFocusedConversation()
-  const sessionId = conv?.sessionId ?? 'no id';
+  const sessionId = conv?.sessionId ?? null
   const resolved = useResolvedChatAtmosphere(sessionId)
+  const prefabs = useVfxPrefabStore((s) => s.prefabs)
+
+  useEffect(() => {
+    if (open) ensureVfxPrefabStoreLoaded()
+  }, [open])
 
   const [scope, setScope] = useState<AtmosphereScope>(sessionId ? 'chat' : 'chats')
   useEffect(() => {
@@ -63,7 +72,9 @@ export function AtmosphereButton() {
   useEffect(() => {
     if (!open) return
     const close = (e: MouseEvent) => {
-      if (!box.current?.contains(e.target as Node)) setOpen(false)
+      const target = e.target as HTMLElement | null
+      if (target?.closest('[data-layer]')) return
+      if (!box.current?.contains(target)) setOpen(false)
     }
     const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     window.addEventListener('mousedown', close)
@@ -79,8 +90,24 @@ export function AtmosphereButton() {
 
   const targetBackdrop = scope === 'chat' && sessionId ? chatBackdrop : allChatsBackdrop
   const currentWeather = targetBackdrop?.weather ?? 'clear'
+  const currentCustomVfxId = currentWeather.startsWith('vfx:') ? currentWeather.slice(4) : null
   const currentMood = (targetBackdrop?.moodPreset ?? 'none') as ZoneMoodPreset
   const currentStrength = targetBackdrop?.moodStrength ?? 0.35
+
+  const customAtmosphereOptions = useMemo<BrowseOption[]>(() => {
+    const builtinWeatherPrefabIds = new Set(
+      BUILTIN_WEATHER_DEFS.map((w) => w.vfxPrefabId).filter(Boolean)
+    )
+    return prefabs
+      .filter((p) => !p.builtin || p.category === 'weather' || p.category === 'ambient' || !builtinWeatherPrefabIds.has(p.id))
+      .map((p) => ({
+        value: p.id,
+        label: p.name,
+        group: p.builtin ? `Built-in · ${p.category}` : 'Custom VFX',
+        note: `${p.space} · ${p.layers.length} layer${p.layers.length === 1 ? '' : 's'}`,
+        leading: <Sparkles className="h-3.5 w-3.5 text-accent" />
+      }))
+  }, [prefabs])
 
   const apply = (patch: AtmospherePatch) => {
     if (scope === 'chat' && sessionId) {
@@ -92,18 +119,25 @@ export function AtmosphereButton() {
 
   const clearScope = () => apply({ weather: 'clear', moodPreset: 'none' })
 
-  const activeWeatherDef = resolveWeatherDef(resolved.weather)
+  const activeWeatherDef =
+    resolved.weather && !resolved.weather.startsWith('vfx:') ? resolveWeatherDef(resolved.weather) : null
+  const activeCustomVfxName =
+    resolved.weather?.startsWith('vfx:')
+      ? (prefabs.find((p) => p.id === resolved.weather!.slice(4))?.name ?? resolved.weather.slice(4))
+      : null
 
   const isActive = Boolean(resolved.weather || resolved.moodPreset)
   const triggerIcon = resolved.weather
-    ? (WEATHER_ICONS[resolved.weather] ?? <CloudRain className="h-3.5 w-3.5" />)
+    ? (resolved.weather.startsWith('vfx:')
+        ? <Sparkles className="h-3.5 w-3.5" />
+        : (WEATHER_ICONS[resolved.weather] ?? <CloudRain className="h-3.5 w-3.5" />))
     : resolved.moodPreset
       ? <Sparkles className="h-3.5 w-3.5" />
       : <CloudSun className="h-3.5 w-3.5" />
 
   const tooltipParts = [
     'Atmosphere',
-    activeWeatherDef && activeWeatherDef.id !== 'clear' ? activeWeatherDef.label : null,
+    activeCustomVfxName ?? (activeWeatherDef && activeWeatherDef.id !== 'clear' ? activeWeatherDef.label : null),
     resolved.moodPreset ? MOOD_LABELS[resolved.moodPreset as ZoneMoodPreset] ?? resolved.moodPreset : null
   ].filter(Boolean)
 
@@ -185,6 +219,54 @@ export function AtmosphereButton() {
                   </button>
                 )
               })}
+            </div>
+          </div>
+
+          <div className="flex flex-col gap-1">
+            <div className="flex items-center justify-between gap-1">
+              <span className="font-label text-[9.5px] font-semibold caps-10 text-dim">Custom Atmosphere VFX</span>
+              <button
+                type="button"
+                title="Create a new atmospheric VFX effect in VFX Studio"
+                onClick={() => {
+                  setOpen(false)
+                  openVfxStudio({
+                    onSelectSaved: (id) => apply({ weather: `vfx:${id}` })
+                  })
+                }}
+                className="inline-flex items-center gap-0.5 border border-line/50 tone-well-60 px-1.5 py-0.5 font-ui text-[10px] font-medium text-accent hover:border-accent hover:bg-accent/10 cursor-pointer"
+              >
+                <Plus className="h-2.5 w-2.5" /> New VFX
+              </button>
+            </div>
+            <div className="flex items-center gap-1">
+              <div className="min-w-0 flex-1">
+                <BrowsePick
+                  value={currentCustomVfxId}
+                  options={customAtmosphereOptions}
+                  placeholder="Pick custom VFX effect…"
+                  clearable={Boolean(currentCustomVfxId)}
+                  onChange={(id) => apply({ weather: id ? `vfx:${id}` : 'clear' })}
+                  className="w-full"
+                  popoverClassName="w-[min(22rem,90vw)] p-2"
+                />
+              </div>
+              {currentCustomVfxId && (
+                <button
+                  type="button"
+                  title="Edit selected VFX in VFX Studio"
+                  onClick={() => {
+                    setOpen(false)
+                    openVfxStudio({
+                      initialPrefabId: currentCustomVfxId,
+                      onSelectSaved: (id) => apply({ weather: `vfx:${id}` })
+                    })
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center border border-line/50 tone-well-60 text-dim hover:border-accent hover:text-accent cursor-pointer"
+                >
+                  <SlidersHorizontal className="h-3 w-3" />
+                </button>
+              )}
             </div>
           </div>
 

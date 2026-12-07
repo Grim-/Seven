@@ -37,7 +37,7 @@ export const LinkTextarea = forwardRef<HTMLTextAreaElement | null, Props>(functi
   const current = Math.min(pick, Math.max(0, hints.length - 1))
 
   const roll = useRolls(rolls, value, onValue)
-  const showChips = !editing && referencesIn(value).length > 0
+  const showChips = !editing && (referencesIn(value).length > 0 || /\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/.test(value))
 
   const edit = () => {
     if (rest.disabled || rest.readOnly) return

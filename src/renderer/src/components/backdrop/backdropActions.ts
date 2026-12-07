@@ -1,4 +1,6 @@
+import type { StageAudioPatch } from '@shared/audio'
 import type { Backdrop } from '@shared/types'
+import type { VisualEffectInstance } from '@shared/visualEffects'
 import { engine } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 import { useBackdrops } from '../../store/backdrops'
@@ -49,19 +51,24 @@ export interface AtmospherePatch {
   weather?: string | null
   moodPreset?: string | null
   moodStrength?: number
+  effects?: VisualEffectInstance[]
+  audio?: StageAudioPatch
 }
 
 function mergeAtmosphereIntoBackdrop(existing: Backdrop | null, patch: AtmospherePatch): Backdrop | null {
   const nextWeather = patch.weather !== undefined ? (patch.weather && patch.weather !== 'clear' ? patch.weather : null) : (existing?.weather ?? null)
   const nextMood = patch.moodPreset !== undefined ? (patch.moodPreset && patch.moodPreset !== 'none' ? patch.moodPreset : null) : (existing?.moodPreset ?? null)
   const nextStrength = patch.moodStrength !== undefined ? patch.moodStrength : existing?.moodStrength
+  const nextEffects = patch.effects !== undefined ? patch.effects : (existing?.effects ?? [])
+  const nextAudio = patch.audio !== undefined ? patch.audio : existing?.audio
+  const nextCamera = existing?.camera
 
   const colors = existing?.colors ?? []
   const image = existing?.image ?? null
   const slideshow = existing?.slideshow ?? null
   const dim = existing?.dim ?? 0
 
-  return colors.length || image || slideshow || nextWeather || nextMood
+  return colors.length || image || slideshow || nextWeather || nextMood || nextEffects.length || nextCamera || nextAudio
     ? {
         colors,
         image,
@@ -69,7 +76,10 @@ function mergeAtmosphereIntoBackdrop(existing: Backdrop | null, patch: Atmospher
         dim,
         ...(nextWeather ? { weather: nextWeather } : {}),
         ...(nextMood ? { moodPreset: nextMood } : {}),
-        ...(nextStrength !== undefined ? { moodStrength: nextStrength } : {})
+        ...(nextStrength !== undefined ? { moodStrength: nextStrength } : {}),
+        ...(nextEffects.length ? { effects: nextEffects } : {}),
+        ...(nextCamera ? { camera: nextCamera } : {}),
+        ...(nextAudio ? { audio: nextAudio } : {})
       }
     : null
 }

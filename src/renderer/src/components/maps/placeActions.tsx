@@ -11,7 +11,6 @@ import { openEntry } from '../../lib/library'
 import { startChatItems } from '../../views/data/entryMenu'
 import { startDmChatWith } from '../../lib/conversation'
 import { placeName } from './placeShapes'
-import { newPlayItems, placePlay } from '../play/playHolder'
 
 export function deletePlace(id: string, title: string, after?: () => void): void {
   confirmDelete(`Delete ${showName(title)}?`, 'Places inside it move up a level, and it comes off every map it is drawn on.', () => engine('library.remove', { entry: `place/${id}` }), after)
@@ -129,7 +128,6 @@ export function placeItems(c: PlaceItemsContext): MenuItem[] {
     ...(c.onStart ? [{ label: 'Start here', icon: <Play />, onSelect: c.onStart }] : []),
     { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(`@world:${c.world}/place/${c.placeKey}`, c.here.flatMap((v) => (v.agent ? [v.agent] : []))) },
     { label: 'Start DM chat here', icon: <Dices />, children: startChatItems(`@world:${c.world}/place/${c.placeKey}`, c.here.flatMap((v) => (v.agent ? [v.agent] : [])), startDmChatWith) },
-    ...newPlayItems(placePlay(c.world, c.placeKey, c.places[c.placeKey] ?? {}, c.player, c.here.flatMap((v) => (v.agent ? [v.agent] : [])))),
     { label: 'New place inside', icon: <Plus />, onSelect: c.onNewInside },
     { label: c.shaped ? 'Redraw zone' : 'Draw zone', icon: <PenLine />, onSelect: c.onDraw },
     {

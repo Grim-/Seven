@@ -5,6 +5,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'gate',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Guards & Limits',
     contexts: ALL_CTX,
     label: 'Gate / Guard',
     badge: 'GATE',
@@ -15,6 +17,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'inverter',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Result Modifiers',
     contexts: ALL_CTX,
     label: 'Inverter',
     badge: 'NOT',
@@ -25,6 +29,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'once',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Guards & Limits',
     contexts: ALL_CTX,
     label: 'Once (One-Shot)',
     badge: 'ONCE',
@@ -35,6 +41,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'repeater',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Guards & Limits',
     contexts: ALL_CTX,
     label: 'Repeater / Loop',
     badge: 'LOOP',
@@ -45,6 +53,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'chance',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Guards & Limits',
     contexts: ALL_CTX,
     label: 'Chance %',
     badge: '%',
@@ -55,6 +65,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'delay',
     category: 'decorator',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Stage & Audio',
     stage: true,
     contexts: ALL_CTX,
     label: 'Delay / Hold',
@@ -66,6 +78,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'force_result',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Result Modifiers',
     contexts: ALL_CTX,
     label: 'Force Result',
     badge: 'FORCE',
@@ -76,6 +90,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'mood_scope',
     category: 'decorator',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Stage & Audio',
     contexts: ALL_CTX,
     label: 'Mood / Audio Scope',
     badge: 'SCOPE',
@@ -86,6 +102,8 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'cooldown',
     category: 'decorator',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Guards & Limits',
     contexts: WORLD_META_CTX,
     label: 'Cooldown',
     badge: 'CD',

@@ -9,7 +9,6 @@ import {
   Shield,
   Sliders,
   Skull,
-  Swords,
   Trash2,
   X
 } from 'lucide-react'
@@ -27,7 +26,6 @@ import { ActionBar, BrowsePick, NumberField, Segmented, Select, SliderNumber, ty
 import { LinkTextarea } from '../data/LinkTextarea'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { FlagSelect } from '../game/FlagSelect'
-import { ObjectPlayManager } from './ObjectPlayManager'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { cn } from '../../lib/cn'
@@ -63,7 +61,7 @@ const RESET_WHEN_OPTIONS: { value: SpawnerResetMode; label: string }[] = [
   { value: 'on_map_enter', label: 'Every Map Entry' }
 ]
 
-type SpawnerTab = 'config' | 'rewards' | 'logic'
+type SpawnerTab = 'config' | 'rewards'
 
 export function SpawnerInspector({
   spawner,
@@ -166,19 +164,7 @@ export function SpawnerInspector({
               : 'border-transparent text-dim hover:text-ink hover:bg-ink/5'
           )}
         >
-          <Gem className="h-3 w-3" /> Drops & Loot
-        </button>
-        <button
-          type="button"
-          onClick={() => setActiveTab('logic')}
-          className={cn(
-            'flex-1 flex items-center justify-center gap-1.5 py-1 text-[11px] font-bold caps-5 transition-colors border',
-            activeTab === 'logic'
-              ? 'border-secondary-ink/60 bg-secondary-ink/15 text-secondary-ink'
-              : 'border-transparent text-dim hover:text-ink hover:bg-ink/5'
-          )}
-        >
-          <Swords className="h-3 w-3" /> Checks & Dialogue
+          <Gem className="h-3 w-3" /> Drops &amp; Loot
         </button>
       </div>
 
@@ -369,22 +355,6 @@ export function SpawnerInspector({
                 className="h-8 text-[11.5px] mt-1"
               />
             </div>
-          </div>
-        )}
-
-        {/* TAB 3: CHECKS & DIALOGUE */}
-        {activeTab === 'logic' && (
-          <div className="flex flex-col gap-3">
-            <div className="border border-secondary-ink/30 bg-secondary-ink/5 p-2 text-[11px] text-secondary-ink leading-relaxed">
-              Interactive checks (bribes, intimidation, pickpocketing) and decisions configured here are saved directly with this spawner.
-            </div>
-            <ObjectPlayManager
-              actionsText={spawner.actions ?? ''}
-              decisionsText={spawner.decisions ?? ''}
-              onChangeActions={(actions) => onChange({ ...spawner, actions })}
-              onChangeDecisions={(decisions) => onChange({ ...spawner, decisions })}
-              world={world}
-            />
           </div>
         )}
       </div>

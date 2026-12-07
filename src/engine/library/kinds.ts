@@ -42,7 +42,6 @@ export {
 
 export {
   factionKind,
-  triggerActionKind,
   rollLootTable
 } from './defs/worlds'
 

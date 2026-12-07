@@ -20,7 +20,8 @@ export function WorldOpening({ world }: Props) {
   const launch = useMemo(() => cleanWorldLaunch(world.launch), [world.launch])
   const mapUses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed', [world.id]) ?? []
   const mapList = useLive(() => engine('maps.list'), 'maps.changed') ?? []
-  const triggerActions = useLive(() => engine('triggerActions.list'), 'triggerActions.changed') ?? []
+  const worldStoryboards = useLive(() => engine('storyboards.list', { world: world.id }), 'storyboards.changed', [world.id]) ?? []
+  const globalStoryboards = useLive(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? []
 
   const mapOptions = useMemo(
     () =>
@@ -33,17 +34,30 @@ export function WorldOpening({ world }: Props) {
     [mapUses, mapList]
   )
 
-  const availableActionOptions = useMemo(
+  const worldBoardIds = useMemo(() => new Set(worldStoryboards.map((b) => b.id)), [worldStoryboards])
+
+  const allStoryboards = useMemo(() => {
+    const seen = new Set<string>()
+    const merged: typeof worldStoryboards = []
+    for (const b of [...worldStoryboards, ...globalStoryboards]) {
+      if (seen.has(b.id)) continue
+      seen.add(b.id)
+      merged.push(b)
+    }
+    return merged
+  }, [worldStoryboards, globalStoryboards])
+
+  const availableStoryboardOptions = useMemo(
     () =>
-      triggerActions
-        .filter((a) => !launch.openingActionIds.includes(a.id))
-        .map((a) => ({
-          value: a.id,
-          label: a.name,
-          group: 'Trigger Actions',
-          note: a.description || undefined
+      allStoryboards
+        .filter((b) => !launch.openingStoryboardIds.includes(b.id))
+        .map((b) => ({
+          value: b.id,
+          label: b.title || b.id,
+          group: worldBoardIds.has(b.id) ? 'World Storyboards' : 'Global Storyboards',
+          note: b.description || undefined
         })),
-    [triggerActions, launch.openingActionIds]
+    [allStoryboards, worldBoardIds, launch.openingStoryboardIds]
   )
 
   const totalMinutes = Math.floor(launch.startingTime / 60)
@@ -220,34 +234,36 @@ export function WorldOpening({ world }: Props) {
             </Field>
           </div>
 
-          {/* OPENING TRIGGER ACTIONS */}
+          {/* OPENING STORYBOARDS */}
           <div className="flex flex-col gap-3 border border-line/60 tone-surface-60 p-4">
-            <Eyebrow>On New Save · Trigger Actions</Eyebrow>
-            {launch.openingActionIds.length > 0 ? (
+            <Eyebrow>On New Save · Storyboards</Eyebrow>
+            {launch.openingStoryboardIds.length > 0 ? (
               <div className="flex flex-wrap gap-1.5">
-                {launch.openingActionIds.map((actionId) => (
+                {launch.openingStoryboardIds.map((storyboardId) => (
                   <Chip
-                    key={actionId}
-                    kind="triggerAction"
-                    refText={actionId}
+                    key={storyboardId}
+                    kind="storyboard"
+                    refText={worldBoardIds.has(storyboardId) ? `${world.id}/${storyboardId}` : storyboardId}
                     onRemove={() =>
-                      saveLaunch({ openingActionIds: launch.openingActionIds.filter((id) => id !== actionId) })
+                      saveLaunch({
+                        openingStoryboardIds: launch.openingStoryboardIds.filter((id) => id !== storyboardId)
+                      })
                     }
                   />
                 ))}
               </div>
             ) : (
               <p className="text-[12px] text-faint">
-                Fire flags, starter items, or buffs automatically when a new save begins.
+                Run Storyboards automatically when a new save begins to set flags, grant starter items, or apply buffs.
               </p>
             )}
             <BrowsePick
               value={null}
-              options={availableActionOptions}
-              placeholder={triggerActions.length ? 'Add opening trigger action…' : 'No trigger actions created yet'}
-              onChange={(actionId) => {
-                if (actionId && !launch.openingActionIds.includes(actionId)) {
-                  saveLaunch({ openingActionIds: [...launch.openingActionIds, actionId] })
+              options={availableStoryboardOptions}
+              placeholder={allStoryboards.length ? 'Add opening storyboard…' : 'No storyboards created yet'}
+              onChange={(storyboardId) => {
+                if (storyboardId && !launch.openingStoryboardIds.includes(storyboardId)) {
+                  saveLaunch({ openingStoryboardIds: [...launch.openingStoryboardIds, storyboardId] })
                 }
               }}
             />

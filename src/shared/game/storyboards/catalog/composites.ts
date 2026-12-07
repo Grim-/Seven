@@ -5,6 +5,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'sequence',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Branching & Routing',
     contexts: ALL_CTX,
     label: 'Sequence',
     badge: 'SEQ',
@@ -15,6 +17,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'selector',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Branching & Routing',
     contexts: ALL_CTX,
     label: 'Selector (Fallback)',
     badge: 'SEL',
@@ -25,6 +29,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'switch_var',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Branching & Routing',
     contexts: ALL_CTX,
     label: 'Switch / Router',
     badge: 'SWITCH',
@@ -41,6 +47,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'random_branch',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Random & Parallel',
     contexts: ALL_CTX,
     label: 'Random Selector',
     badge: 'RAND',
@@ -56,6 +64,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'shuffle_bag',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Random & Parallel',
     contexts: ALL_CTX,
     label: 'Shuffle Bag',
     badge: 'BAG',
@@ -72,6 +82,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'parallel',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Random & Parallel',
     contexts: ALL_CTX,
     label: 'Parallel',
     badge: 'PAR',
@@ -82,6 +94,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'sub_storyboard',
     category: 'composite',
+    menuGroup: 'Flow & Logic',
+    menuSubgroup: 'Modular Graphs',
     contexts: ALL_CTX,
     label: 'Sub-Graph',
     badge: 'SUB',

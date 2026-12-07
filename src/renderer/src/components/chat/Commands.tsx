@@ -20,6 +20,7 @@ import { toId } from '@shared/ids'
 import { useKeepInView } from '../../lib/useKeepInView'
 import { noteFailure } from '../../store/problems'
 import { useLibraryFind } from '../../lib/useLibraryFind'
+import { useStoryVarEntries } from '../worlds/storyboardEditor/storyVarContext'
 
 export interface Hint {
   key: string
@@ -148,8 +149,16 @@ function parseReferenceAtEnd(text: string): ParsedReference | null {
   return { before, token: plain[2], partBase: null, partQuery: '', actionRef: null }
 }
 
+function parseVarAtEnd(text: string): { before: string; query: string } | null {
+  const m = /\{\{([a-zA-Z0-9_.-]*)$/.exec(text)
+  if (!m) return null
+  return { before: text.slice(0, m.index ?? 0), query: m[1].toLowerCase() }
+}
+
 export function useReferenceHints(text: string, setText: (t: string) => void): Hint[] {
-  const parsed = parseReferenceAtEnd(text)
+  const varEntries = useStoryVarEntries()
+  const varMatch = parseVarAtEnd(text)
+  const parsed = varMatch ? null : parseReferenceAtEnd(text)
   const token = parsed?.token ?? null
   const typedPart = Boolean(parsed?.partBase)
   const colon = token ? token.indexOf(':') : -1
@@ -184,6 +193,28 @@ export function useReferenceHints(text: string, setText: (t: string) => void): H
       live = false
     }
   }, [kind, parent])
+
+  if (varMatch) {
+    const q = varMatch.query
+    const matches = varEntries.filter(
+      (v) => !q || v.key.toLowerCase().includes(q) || v.label.toLowerCase().includes(q)
+    )
+    const hints: Hint[] = matches.slice(0, 20).map((v) => ({
+      key: `var:${v.key}`,
+      label: `{{${v.key}}}`,
+      detail: `${v.source} · ${v.detail || v.label}`,
+      apply: () => setText(`${varMatch.before}{{${v.key}}}`)
+    }))
+    if (q && !matches.some((v) => v.key.toLowerCase() === q)) {
+      hints.push({
+        key: `var:custom:${q}`,
+        label: `{{${q}}}`,
+        detail: 'Insert custom variable',
+        apply: () => setText(`${varMatch.before}{{${q}}}`)
+      })
+    }
+    return hints
+  }
 
   if (token === null) return []
   if (typedPart) return fieldHints

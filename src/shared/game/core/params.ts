@@ -1,4 +1,5 @@
 import { componentClass, type ComponentDef } from './registry'
+import { cleanVisualEffects } from '../../visualEffects/types'
 
 export type ParamKind =
   | 'number'
@@ -25,6 +26,7 @@ export type ParamKind =
   | 'worldSpawner'
   | 'mapLayer'
   | 'image'
+  | 'visualEffects'
 
 export interface ParamSpec {
   kind: ParamKind
@@ -61,6 +63,7 @@ function clean(spec: ParamSpec, raw: unknown): unknown {
   if (spec.kind === 'clutchTriggers') return Array.isArray(raw) ? raw.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : spec.default
   if (spec.kind === 'values') return raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : spec.default
   if (spec.kind === 'choice') return typeof raw === 'string' && spec.choices?.includes(raw) ? raw : spec.default
+  if (spec.kind === 'visualEffects') return cleanVisualEffects(raw)
   if (spec.kind === 'list') return Array.isArray(raw) ? raw.map((item) => (spec.of ? clean(spec.of, item) : item)) : spec.default
   return typeof raw === 'string' ? raw : spec.default
 }

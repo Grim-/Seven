@@ -72,12 +72,46 @@ registerEffectNode('world.startCombat', {
   data: (p) => ({ monsterId: String(p.creature ?? '') })
 })
 
-/** A stored trigger action is itself a graph (`tg_<id>`), so using one is a sub-graph call. */
+registerEffectNode('world.changeMap', {
+  kind: 'travel_map',
+  title: (p) => `Travel to ${String(p.place || p.map || 'Map')}`,
+  data: (p) => ({
+    mapId: String(p.map ?? ''),
+    placeKey: String(p.place ?? ''),
+    travelMinutes: Math.max(0, Math.round(num(p.seconds, 0) / 60))
+  })
+})
+
+registerEffectNode('world.changeWorld', {
+  kind: 'travel_map',
+  title: (p) => `Travel to ${String(p.world || 'World')}`,
+  data: (p) => ({
+    targetWorldId: String(p.world ?? ''),
+    mapId: String(p.map ?? ''),
+    placeKey: String(p.place ?? '')
+  })
+})
+
+registerEffectNode('world.openShop', {
+  kind: 'open_shop',
+  title: (p) => String(p.title || 'Shop'),
+  data: (p) => ({
+    shopTableId: String(p.table ?? ''),
+    buyRate: num(p.buyRate, 1),
+    sellRate: num(p.sellRate, 0.5)
+  })
+})
+
+/** A stored trigger action is itself a Storyboard, so using one is a sub-graph call. */
 registerEffectNode(USE_TRIGGER_ACTION, {
   kind: 'sub_storyboard',
-  title: (p) => `Trigger Action: ${String(p.action ?? '')}`,
-  data: (p) => ({ storyboardId: `tg_${toId(String(p.action ?? ''))}` })
+  title: (p) => `Run Storyboard: ${String(p.action ?? '')}`,
+  data: (p) => ({ storyboardId: toId(String(p.action ?? '')) })
 })
+
+export function effectToStoryNode(eff: ComponentDef, id: string, x: number, y: number): StoryNode {
+  return effectNode(eff, id, x, y)
+}
 
 function effectNode(eff: ComponentDef, id: string, x: number, y: number): StoryNode {
   const spec = EFFECT_NODES.get(eff.type)
@@ -437,8 +471,23 @@ export function convertActionToStoryboard(a: StoredAction): Storyboard {
   })
 }
 
-/** Converts a flat legacy `StoredTriggerAction` (`effects: ComponentDef[]`) into a headless Trigger Node Graph. */
-export function convertTriggerActionToGraph(a: StoredTriggerAction): Storyboard {
+/** Converts a legacy `StoredTriggerAction` into a Storyboard (keeping its existing `.graph` if present, else chaining its flat `.effects`). */
+export function convertTriggerActionToGraph(a: StoredTriggerAction, explicitId?: string): Storyboard {
+  const id = explicitId || toId(a.id || a.name) || 'trigger'
+  const tags = [...new Set(['trigger', ...a.tags])]
+
+  if (a.graph && a.graph.nodes.length > 0) {
+    return {
+      ...a.graph,
+      id,
+      worldId: '',
+      title: a.name || a.graph.title || 'Trigger Storyboard',
+      description: a.description || a.graph.description || '',
+      tags,
+      updatedAt: Date.now()
+    }
+  }
+
   const b = new Build()
   const effects = triggerActionEffects(a)
 
@@ -452,11 +501,108 @@ export function convertTriggerActionToGraph(a: StoredTriggerAction): Storyboard 
   }
 
   return board({
-    id: `tg_${toId(a.id || a.name) || 'trigger'}`,
-    title: a.name || 'Trigger Graph',
+    id,
+    title: a.name || 'Trigger Storyboard',
     description: a.description || '',
-    tags: a.tags.length ? [...a.tags] : [],
+    tags,
     entryNodeId: b.nodes[0].id,
     build: b
   })
+}
+
+/**
+ * Folds legacy World Event outcome `effects[]` + `triggerActionIds[]` into an Outcome Storyboard.
+ * If an `existingGraph` is already present, chains converted effects first and existing graph second via a `sequence` node.
+ */
+export function convertEventOutcomeEffectsToGraph(opts: {
+  worldId: string
+  outcomeId: string
+  outcomeLabel: string
+  effects: ComponentDef[]
+  triggerActionIds: string[]
+  existingGraph?: Storyboard | null
+  idMap?: ReadonlyMap<string, string>
+}): Storyboard {
+  const { worldId, outcomeId, outcomeLabel, effects, triggerActionIds, existingGraph, idMap } = opts
+  const b = new Build()
+
+  const allEffects: ComponentDef[] = [
+    ...effects,
+    ...triggerActionIds.map((rawId): ComponentDef => ({
+      type: USE_TRIGGER_ACTION,
+      action: idMap?.get(rawId) ?? rawId
+    }))
+  ]
+
+  let firstConvertedId: string | null = null
+  let prevId: string | null = null
+  allEffects.forEach((eff, idx) => {
+    const node = b.add(effectNode(eff, `leg_eff_${idx + 1}`, 80 + idx * 320, 120))
+    if (!firstConvertedId) firstConvertedId = node.id
+    if (prevId) b.link({ id: prevId, port: 'next' }, node.id)
+    prevId = node.id
+  })
+
+  if (existingGraph && existingGraph.nodes.length > 0 && firstConvertedId) {
+    const seq = b.add({
+      id: 'leg_seq_root',
+      kind: 'sequence',
+      title: 'Outcome Fallout',
+      x: 40,
+      y: 120,
+      data: { branchCount: 2 }
+    })
+    const prefix = 'prev_'
+    for (const n of existingGraph.nodes) {
+      b.add({ ...n, id: `${prefix}${n.id}`, x: n.x + 360, y: n.y + 240 })
+    }
+    for (const e of existingGraph.edges) {
+      b.edges.push({
+        ...e,
+        id: `prev_${e.id}_${b.edges.length + 1}`,
+        fromNodeId: `${prefix}${e.fromNodeId}`,
+        toNodeId: `${prefix}${e.toNodeId}`
+      })
+    }
+    const existingEntry = `${prefix}${existingGraph.entryNodeId || existingGraph.nodes[0].id}`
+    b.link({ id: seq.id, port: 'step_1' }, firstConvertedId)
+    b.link({ id: seq.id, port: 'step_2' }, existingEntry)
+    return {
+      ...existingGraph,
+      id: existingGraph.id || `outcome_${toId(outcomeId) || '1'}`,
+      worldId,
+      title: existingGraph.title || `${outcomeLabel || 'Outcome'} Fallout`,
+      entryNodeId: seq.id,
+      nodes: b.nodes,
+      edges: b.edges,
+      updatedAt: Date.now()
+    }
+  }
+
+  if (existingGraph && existingGraph.nodes.length > 0) {
+    return existingGraph
+  }
+
+  if (!b.nodes.length) {
+    b.add({
+      id: 'note_1',
+      kind: 'chronicle_note',
+      title: 'Outcome Triggered',
+      x: 120,
+      y: 120,
+      data: { text: `${outcomeLabel || 'Outcome'} took effect.` }
+    })
+  }
+
+  return {
+    id: `outcome_${toId(outcomeId) || '1'}`,
+    worldId,
+    title: `${outcomeLabel || 'Outcome'} Fallout`,
+    description: '',
+    trigger: { on: 'manual', once: false },
+    entryNodeId: b.nodes[0].id,
+    nodes: b.nodes,
+    edges: b.edges,
+    updatedAt: Date.now()
+  }
 }

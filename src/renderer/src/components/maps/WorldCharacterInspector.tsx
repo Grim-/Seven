@@ -1,7 +1,9 @@
+import { useEffect, useState } from 'react'
 import {
   Crosshair,
   ExternalLink,
   Flag,
+  GitBranch,
   Heart,
   Maximize2,
   Minimize2,
@@ -19,6 +21,7 @@ import type { StoredFaction } from '@shared/game/factions'
 import { recordHealth, recordStat } from '@shared/game/components'
 import { getFactionStance, STANCE_BADGE } from '@shared/game/factions'
 import { showName } from '@shared/ids'
+import { splitNpcRef } from '@shared/worldNpcs'
 import { BrowsePick, Button, type BrowseOption } from '../ui'
 import { SheetPortrait } from '../data/SheetPortrait'
 import { useGameCatalog } from '../game/useGameCatalog'
@@ -26,10 +29,13 @@ import { buffChips } from '../play/battle/buffChips'
 import { placeName } from './placeShapes'
 import { openSevenLink } from '../../lib/links'
 import { engine } from '../../lib/ipc'
+import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { cn } from '../../lib/cn'
 import { FactionSelect } from '../factions/FactionSelect'
 import { NpcRolesEditor } from '../play/NpcRolesEditor'
+import type { StoryboardBinding } from '@shared/game/storyboards'
+import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 
 interface Props {
   visitor: PlaceVisitor
@@ -69,6 +75,28 @@ export function WorldCharacterInspector({
   onClose
 }: Props) {
   const catalog = useGameCatalog()
+  const npcRef = splitNpcRef(visitor.sheet)
+  const worldNpc = useLive(
+    () => (npcRef ? engine('npcs.get', { id: npcRef.id, world: npcRef.world || world, layer: 'template' }).catch(() => null) : Promise.resolve(null)),
+    'npcs.changed',
+    [npcRef?.id, npcRef?.world, world]
+  )
+  const [optimisticBinding, setOptimisticBinding] = useState<{ npcId: string; at: number; binding: StoryboardBinding } | null>(null)
+  useEffect(() => {
+    setOptimisticBinding((prev) => {
+      if (!prev || !worldNpc || prev.npcId !== worldNpc.id) return null
+      if (worldNpc.updatedAt >= prev.at) return null
+      return prev
+    })
+  }, [worldNpc?.id, worldNpc?.updatedAt])
+  const liveBinding: StoryboardBinding =
+    optimisticBinding && worldNpc && optimisticBinding.npcId === worldNpc.id
+      ? optimisticBinding.binding
+      : {
+          storyboardId: worldNpc?.storyboardId,
+          subInputs: worldNpc?.subInputs,
+          graph: worldNpc?.graph
+        }
   const factions: StoredFaction[] = useLive(() => engine('factions.list'), 'factions.changed') ?? []
   const playerFactionId = isPlayer ? (visitor.faction || 'player_party') : 'player_party'
   const targetFactionId = visitor.faction || (isPlayer ? 'player_party' : 'monsters')
@@ -247,6 +275,36 @@ export function WorldCharacterInspector({
             catalog={catalog}
             isCreature={'source' in visitor && (visitor as { source?: string }).source === 'creature'}
           />
+        )}
+
+        {/* INTERACTION STORYBOARD GRAPH (Runs on Talk / Interact in Play View) */}
+        {!isPlayer && worldNpc && npcRef && (
+          <div className="flex flex-col gap-2 border border-line/40 tone-sidebar-20 p-2.5">
+            <div className="flex items-center gap-1.5 text-[10px] font-bold caps-5 text-accent">
+              <GitBranch className="h-3 w-3" />
+              <span>Interaction Storyboard</span>
+            </div>
+            <StoryboardBindingEditor
+              worldId={npcRef.world || world}
+              title={worldNpc.title}
+              context="world"
+              value={liveBinding}
+              onChange={(binding) => {
+                const stamped = Date.now()
+                setOptimisticBinding({ npcId: worldNpc.id, at: stamped, binding })
+                void engine('npcs.save', {
+                  world: npcRef.world || world,
+                  previousId: worldNpc.id,
+                  npc: {
+                    ...worldNpc,
+                    storyboardId: binding.storyboardId,
+                    subInputs: binding.subInputs,
+                    graph: binding.graph
+                  }
+                }).catch(failed('Could not save NPC Storyboard'))
+              }}
+            />
+          </div>
         )}
 
         {/* CURRENT SPATIAL LOCATION & QUICK TELEPORT */}

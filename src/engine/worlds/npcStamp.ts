@@ -250,7 +250,7 @@ export function stampIntoSaveState(
           ...save.stand,
           [resolvedMap]: {
             ...(save.stand[resolvedMap] ?? {}),
-            [actorId]: { at: resolvedAt, actions: opts.actions ?? '', decisions: opts.decisions ?? '' }
+            [actorId]: { at: resolvedAt }
           }
         }
       : save.stand

@@ -1,11 +1,14 @@
-import { useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
 import { OwnWordsRow } from '../../layouts/OwnWordsRow'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
+import { useStagePropHandler } from '../../StagePropsLayer'
 import type { StageProps } from '../../types'
 
-function PlayerInputStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope }: StageProps) {
+function PlayerInputStage(stageProps: StageProps) {
+  const { node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather } = stageProps
+  const onInteractProp = useStagePropHandler(stageProps)
   const min = node.data.min ?? 1
   const max = node.data.max ?? 10
   const [inputText, setInputText] = useState('')
@@ -16,17 +19,39 @@ function PlayerInputStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodS
   const inputMode = node.data.inputMode ?? 'choices'
   const varName = node.data.varName?.trim() || 'player_choice'
 
-  const commit = (val: string | number) => {
-    vm.setFlagValue(varName, val)
-    vm.recordBeat(`**${title}:** ${String(val)}`)
-    vm.advanceFromStage(node, 'next')
-  }
+  const commit = useCallback(
+    (val: string | number) => {
+      vm.setFlagValue(varName, val)
+      vm.recordBeat(`**${title}:** ${String(val)}`)
+      vm.advanceFromStage(node, 'next')
+    },
+    [vm, varName, title, node]
+  )
+
+  const choices = node.data.choiceOptions ?? []
+  useEffect(() => {
+    if (inputMode !== 'choices' || !choices.length) return
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
+      const n = Number(e.key)
+      if (Number.isInteger(n) && n >= 1 && n <= choices.length) {
+        e.preventDefault()
+        commit(interpolateStoryVars(choices[n - 1], mergedFlags))
+      }
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [inputMode, choices, mergedFlags, commit])
 
   return (
     <StageShell
       node={node}
       dayPhase={dayPhase}
       activeMoodScope={activeMoodScope}
+      activeWeather={activeWeather}
+      flags={mergedFlags}
+      onInteractProp={onInteractProp}
       className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-6 select-none"
     >
       <div className="shell-slate relative z-10 flex w-full max-w-xl flex-col gap-4 border-t-2 border-t-accent p-7 shadow-2xl">
@@ -64,6 +89,17 @@ function PlayerInputStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodS
                 }
                 onSend={(text) => commit(text)}
               />
+            )}
+            {choices.length === 0 && node.data.allowDmImprov === false && (
+              <div className="flex justify-end pt-1">
+                <button
+                  type="button"
+                  onClick={() => vm.advanceFromStage(node, 'next')}
+                  className="shell-slate flex h-9 items-center gap-2 border-l-2 border-l-accent px-5 font-display text-[12.5px] font-bold text-ink hover:text-accent cursor-pointer"
+                >
+                  Continue →
+                </button>
+              </div>
             )}
           </div>
         )}

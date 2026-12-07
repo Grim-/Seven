@@ -1,28 +1,30 @@
+import { Compass, Flame, Globe, Layers, MapPin } from 'lucide-react'
 import type { ZoneMoodPreset } from '@shared/game/components'
-import { BrowsePick } from '../../../ui'
+import { Segmented } from '../../../ui'
+import { VarKeyPicker, VisualChipPicker, VisualEntityPicker } from '../../inspector/pickers'
+import { StoryLinkInput } from '../../inspector/StoryLinkInput'
 import { registerMutationEditor } from '../registry'
-import { COMPACT_INPUT, MOOD_OPTS, MutField, parseFlagVal, WEATHER_OPTS } from '../shared'
+import { MOOD_OPTS, MutField, parseFlagVal, WEATHER_OPTS } from '../shared'
 
 registerMutationEditor({
   kind: 'set_flag',
   createDefault: () => ({ kind: 'set_flag', flag: 'story_flag', value: true }),
   Component: ({ mut, options, onChange }) => (
-    <div className="grid grid-cols-[1fr_92px] gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <MutField label="Flag">
-        <BrowsePick
+        <VarKeyPicker
           value={mut.flag || null}
           options={options.flags}
-          allowCustom
           placeholder="flag_key"
-          onChange={(v) => onChange({ ...mut, flag: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, flag: v })}
         />
       </MutField>
       <MutField label="Value">
-        <input
+        <StoryLinkInput
           value={String(mut.value)}
-          onChange={(e) => onChange({ ...mut, value: parseFlagVal(e.target.value) })}
+          onValue={(next) => onChange({ ...mut, value: parseFlagVal(next) })}
           placeholder="true"
-          className={`${COMPACT_INPUT} font-data`}
+          className="font-data"
         />
       </MutField>
     </div>
@@ -34,12 +36,11 @@ registerMutationEditor({
   createDefault: () => ({ kind: 'clear_flag', flag: 'story_flag' }),
   Component: ({ mut, options, onChange }) => (
     <MutField label="Flag">
-      <BrowsePick
+      <VarKeyPicker
         value={mut.flag || null}
         options={options.flags}
-        allowCustom
         placeholder="flag_key"
-        onChange={(v) => onChange({ ...mut, flag: v ?? '' })}
+        onChange={(v) => onChange({ ...mut, flag: v })}
       />
     </MutField>
   )
@@ -50,43 +51,43 @@ registerMutationEditor({
   createDefault: () => ({ kind: 'set_object_flag', mapId: '', objectId: '', flag: 'opened', value: true }),
   Component: ({ mut, options, onChange }) => (
     <div className="flex flex-col gap-1.5">
+      <MutField label="Map">
+        <VisualEntityPicker
+          value={mut.mapId || null}
+          options={options.maps}
+          refPrefix="map"
+          icon={<Compass className="h-3.5 w-3.5 text-accent" />}
+          allowCustom
+          placeholder="Map ID"
+          onChange={(v) => onChange({ ...mut, mapId: v })}
+        />
+      </MutField>
       <div className="grid grid-cols-2 gap-1.5">
-        <MutField label="Map">
-          <BrowsePick
-            value={mut.mapId || null}
-            options={options.maps}
-            allowCustom
-            placeholder="Map ID"
-            onChange={(v) => onChange({ ...mut, mapId: v ?? '' })}
-          />
-        </MutField>
         <MutField label="Object ID">
-          <input
+          <StoryLinkInput
             value={mut.objectId}
-            onChange={(e) => onChange({ ...mut, objectId: e.target.value })}
+            onValue={(objectId) => onChange({ ...mut, objectId })}
             placeholder="object_id"
-            className={`${COMPACT_INPUT} font-data`}
+            className="font-data"
           />
         </MutField>
-      </div>
-      <div className="grid grid-cols-[1fr_90px] gap-1.5">
         <MutField label="Flag">
-          <input
+          <StoryLinkInput
             value={mut.flag}
-            onChange={(e) => onChange({ ...mut, flag: e.target.value })}
+            onValue={(flag) => onChange({ ...mut, flag })}
             placeholder="opened"
-            className={`${COMPACT_INPUT} font-data`}
-          />
-        </MutField>
-        <MutField label="Value">
-          <input
-            value={String(mut.value)}
-            onChange={(e) => onChange({ ...mut, value: parseFlagVal(e.target.value) })}
-            placeholder="true"
-            className={`${COMPACT_INPUT} font-data`}
+            className="font-data"
           />
         </MutField>
       </div>
+      <MutField label="Value">
+        <StoryLinkInput
+          value={String(mut.value)}
+          onValue={(next) => onChange({ ...mut, value: parseFlagVal(next) })}
+          placeholder="true"
+          className="font-data"
+        />
+      </MutField>
     </div>
   )
 })
@@ -95,33 +96,35 @@ registerMutationEditor({
   kind: 'toggle_map_layer',
   createDefault: () => ({ kind: 'toggle_map_layer', mapId: '', layerId: '', visible: true }),
   Component: ({ mut, options, onChange }) => (
-    <div className="grid grid-cols-[1fr_1fr_auto] items-end gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <MutField label="Map">
-        <BrowsePick
+        <VisualEntityPicker
           value={mut.mapId || null}
           options={options.maps}
+          refPrefix="map"
+          icon={<Layers className="h-3.5 w-3.5 text-accent" />}
           allowCustom
           placeholder="Map"
-          onChange={(v) => onChange({ ...mut, mapId: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, mapId: v })}
         />
       </MutField>
-      <MutField label="Layer ID">
-        <input
-          value={mut.layerId}
-          onChange={(e) => onChange({ ...mut, layerId: e.target.value })}
-          placeholder="layer_id"
-          className={COMPACT_INPUT}
+      <div className="grid grid-cols-[1fr_auto] items-end gap-1.5">
+        <MutField label="Layer ID">
+          <StoryLinkInput
+            value={mut.layerId}
+            onValue={(layerId) => onChange({ ...mut, layerId })}
+            placeholder="layer_id"
+          />
+        </MutField>
+        <Segmented
+          value={mut.visible ? 'show' : 'hide'}
+          options={[
+            { value: 'show', label: 'Show' },
+            { value: 'hide', label: 'Hide' }
+          ]}
+          onChange={(v) => onChange({ ...mut, visible: v === 'show' })}
         />
-      </MutField>
-      <button
-        type="button"
-        onClick={() => onChange({ ...mut, visible: !mut.visible })}
-        className={`h-7 border px-2 text-[10.5px] font-semibold cursor-pointer ${
-          mut.visible ? 'border-ok/60 bg-ok/15 text-ok' : 'border-line/50 tone-panel-60 text-dim'
-        }`}
-      >
-        {mut.visible ? 'Show' : 'Hide'}
-      </button>
+      </div>
     </div>
   )
 })
@@ -132,20 +135,20 @@ registerMutationEditor({
   Component: ({ mut, options, onChange }) => (
     <div className="flex flex-col gap-1.5">
       <MutField label="Place">
-        <BrowsePick
+        <VisualEntityPicker
           value={mut.placeKey || null}
           options={options.places}
+          icon={<MapPin className="h-3.5 w-3.5 text-accent" />}
           allowCustom
           placeholder="Pick Place…"
-          onChange={(v) => onChange({ ...mut, placeKey: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, placeKey: v })}
         />
       </MutField>
       <MutField label="Current State (Now)">
-        <input
+        <StoryLinkInput
           value={mut.now ?? ''}
-          onChange={(e) => onChange({ ...mut, now: e.target.value })}
+          onValue={(now) => onChange({ ...mut, now })}
           placeholder="What changed here…"
-          className={COMPACT_INPUT}
         />
       </MutField>
     </div>
@@ -158,20 +161,20 @@ registerMutationEditor({
   Component: ({ mut, options, onChange }) => (
     <div className="flex flex-col gap-1.5">
       <MutField label="Region">
-        <BrowsePick
+        <VisualEntityPicker
           value={mut.regionKey || null}
           options={options.regions}
+          icon={<Globe className="h-3.5 w-3.5 text-tint-cyan" />}
           allowCustom
           placeholder="Pick Region…"
-          onChange={(v) => onChange({ ...mut, regionKey: v ?? '' })}
+          onChange={(v) => onChange({ ...mut, regionKey: v })}
         />
       </MutField>
       <MutField label="Summary">
-        <input
+        <StoryLinkInput
           value={mut.summary ?? ''}
-          onChange={(e) => onChange({ ...mut, summary: e.target.value })}
+          onValue={(summary) => onChange({ ...mut, summary })}
           placeholder="Updated region summary…"
-          className={COMPACT_INPUT}
         />
       </MutField>
     </div>
@@ -182,21 +185,19 @@ registerMutationEditor({
   kind: 'set_atmosphere',
   createDefault: () => ({ kind: 'set_atmosphere', weather: 'storm', moodPreset: 'storm', moodStrength: 0.4 }),
   Component: ({ mut, onChange }) => (
-    <div className="grid grid-cols-2 gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <MutField label="Weather">
-        <BrowsePick
+        <VisualChipPicker
           value={mut.weather}
           options={WEATHER_OPTS}
-          placeholder="Weather"
           clearable={false}
           onChange={(v) => v && onChange({ ...mut, weather: v })}
         />
       </MutField>
       <MutField label="Mood">
-        <BrowsePick
+        <VisualChipPicker
           value={mut.moodPreset ?? 'none'}
           options={MOOD_OPTS}
-          placeholder="Mood"
           clearable={false}
           onChange={(v) => v && onChange({ ...mut, moodPreset: v as ZoneMoodPreset })}
         />
@@ -210,12 +211,13 @@ registerMutationEditor({
   createDefault: () => ({ kind: 'activate_event', eventId: '' }),
   Component: ({ mut, options, onChange }) => (
     <MutField label="World Event">
-      <BrowsePick
+      <VisualEntityPicker
         value={mut.eventId || null}
         options={options.events}
+        icon={<Flame className="h-3.5 w-3.5 text-alert" />}
         allowCustom
         placeholder="Pick World Event…"
-        onChange={(v) => onChange({ ...mut, eventId: v ?? '' })}
+        onChange={(v) => onChange({ ...mut, eventId: v })}
       />
     </MutField>
   )

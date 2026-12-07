@@ -1,6 +1,7 @@
+import { referencesIn } from '../../text'
 import { STORY_NODE_BY_KIND } from './catalog'
 import type { StoryEdge, StoryNode, Storyboard } from './types'
-import { resolveNarrationBeats, resolveSceneLines, resolveVarOps } from './vars'
+import { resolveSceneLines, resolveVarOps } from './vars'
 
 /**
  * Extracts all variables/flags read or written by a Storyboard graph so agents & editors
@@ -27,14 +28,30 @@ export function extractStoryboardVars(board: Storyboard): { reads: string[]; wri
     scanTemplate(d.openingPrompt)
     scanTemplate(d.directorNote)
     scanTemplate(d.boardMessage)
-    for (const b of d.beats ?? []) scanTemplate(b.text)
+    scanTemplate(d.passNote)
+    scanTemplate(d.failNote)
     for (const l of d.lines ?? []) {
       scanTemplate(l.speakerName)
       scanTemplate(l.text)
+      for (const p of l.props ?? []) {
+        scanTemplate(p.text)
+        scanTemplate(p.interaction?.hoverCaption)
+        scanTemplate(p.interaction?.actionText)
+        if (p.requireFlag) reads.add(p.requireFlag)
+        if (p.hiddenIfFlag) reads.add(p.hiddenIfFlag)
+      }
+    }
+    for (const p of d.props ?? []) {
+      scanTemplate(p.text)
+      scanTemplate(p.interaction?.hoverCaption)
+      scanTemplate(p.interaction?.actionText)
+      if (p.requireFlag) reads.add(p.requireFlag)
+      if (p.hiddenIfFlag) reads.add(p.hiddenIfFlag)
     }
     for (const c of d.choices ?? []) {
       scanTemplate(c.label)
       scanTemplate(c.outcomeText)
+      scanTemplate(c.failOutcomeText)
       if (c.requireFlag) reads.add(c.requireFlag)
     }
     if (d.flag?.trim()) reads.add(d.flag.trim())
@@ -44,6 +61,9 @@ export function extractStoryboardVars(board: Storyboard): { reads: string[]; wri
     }
     if (n.kind === 'player_input' || n.kind === 'card_draw') {
       if (d.varName?.trim()) writes.add(d.varName.trim())
+    }
+    if ((n.kind === 'scene_line' && d.allowDmImprov) || (n.kind === 'story_scroll' && d.allowDmImprov !== false)) {
+      writes.add(d.varName?.trim() || 'own_words')
     }
     if (n.kind === 'set_var') {
       for (const op of resolveVarOps(d)) {
@@ -59,12 +79,73 @@ export function extractStoryboardVars(board: Storyboard): { reads: string[]; wri
 }
 
 /**
+ * Extracts canonical Seven entity links (`@sheet:...`, `@place:...`, `@region:...`,
+ * `@item:...`, `@faction:...`, `@monster:...`, `@world:...`) referenced anywhere in a Storyboard.
+ */
+export function extractStoryboardEntityRefs(board: Storyboard): string[] {
+  const refs = new Set<string>()
+  const addTyped = (kind: string, id?: string) => {
+    const clean = id?.trim()
+    if (!clean || clean.startsWith('{{')) return
+    if (clean.startsWith('@')) {
+      if (clean.includes(':')) refs.add(clean)
+      return
+    }
+    refs.add(`@${kind}:${clean}`)
+  }
+  const scanText = (text?: string) => {
+    if (!text) return
+    for (const r of referencesIn(text)) refs.add(`@${r.kind}:${r.ref}`)
+  }
+
+  if (board.targetWorldId) addTyped('world', board.targetWorldId)
+  scanText(board.description)
+
+  for (const n of board.nodes) {
+    const d = n.data
+    addTyped('sheet', d.speakerSheet)
+    addTyped('sheet', d.speakerRef)
+    addTyped('sheet', d.actorRef)
+    addTyped('place', d.placeKey)
+    addTyped('region', d.regionKey)
+    addTyped('item', d.itemId)
+    addTyped('faction', d.factionId)
+    addTyped('monster', d.monsterId)
+    addTyped('world', d.targetWorldId)
+    for (const s of d.presetSheets ?? []) addTyped('sheet', s)
+    for (const c of d.cast ?? []) addTyped('sheet', c.sheetId)
+    for (const l of d.lines ?? []) {
+      addTyped('sheet', l.speakerSheet)
+      scanText(l.text)
+    }
+    for (const m of d.mutations ?? []) {
+      if ('npcId' in m && m.npcId) addTyped('sheet', m.npcId)
+      if ('placeKey' in m && m.placeKey) addTyped('place', m.placeKey)
+      if ('regionKey' in m && m.regionKey) addTyped('region', m.regionKey)
+      if ('factionId' in m && m.factionId) addTyped('faction', m.factionId)
+      if ('itemId' in m && m.itemId) addTyped('item', m.itemId)
+    }
+    for (const r of d.attachRefs ?? []) {
+      if (r.trim().startsWith('@')) refs.add(r.trim())
+    }
+    scanText(d.text)
+    scanText(d.caption)
+    scanText(d.openingPrompt)
+    scanText(d.directorNote)
+    scanText(d.boardMessage)
+  }
+
+  return [...refs].sort()
+}
+
+/**
  * Produces a rich, self-describing agent specification for any `@storyboard:<id>` entry:
  * purpose, presentation, tags, input/output variables, full edge-connected graph walkthrough,
  * and invocation instructions (`run_storyboard`).
  */
 export function describeStoryboardForAgent(board: Storyboard): string {
   const { reads, writes } = extractStoryboardVars(board)
+  const entityRefs = extractStoryboardEntityRefs(board)
   const nodeById = new Map(board.nodes.map((n) => [n.id, n]))
   const edgesByFrom = new Map<string, StoryEdge[]>()
   for (const e of board.edges) {
@@ -91,6 +172,12 @@ export function describeStoryboardForAgent(board: Storyboard): string {
     lines.push('## Variables')
     if (reads.length) lines.push(`- **Inputs / Read:** ${reads.map((v) => `\`{{${v}}}\``).join(', ')}`)
     if (writes.length) lines.push(`- **Outputs / Written:** ${writes.map((v) => `\`{{${v}}}\``).join(', ')}`)
+  }
+
+  if (entityRefs.length) {
+    lines.push('')
+    lines.push('## Referenced Entities')
+    lines.push(entityRefs.join(' · '))
   }
 
   lines.push('')
@@ -122,14 +209,32 @@ export function describeStoryboardForAgent(board: Storyboard): string {
     if (n.kind === 'scene_line') {
       const script = resolveSceneLines(d)
       detail = `${script.length} dialogue line(s): ${script.slice(0, 2).map((l) => `${l.speakerName || 'Speaker'}: "${l.text.slice(0, 60)}"`).join(' / ')}`
-    } else if (n.kind === 'narration') {
-      const beats = resolveNarrationBeats(d)
-      detail = `${beats.length} beat(s): "${(beats[0]?.text ?? '').slice(0, 100)}"`
     } else if (n.kind === 'story_scroll') {
-      const ch = (d.choices ?? []).map((c) => `${c.label}${c.checkId ? ` (${c.checkId} DC ${c.dc ?? 12})` : ''}`).join(' | ')
+      const ch = (d.choices ?? [])
+        .map((c) => {
+          const roll = c.checkId
+            ? ` (${c.checkId} DC ${c.dc ?? 12})`
+            : c.chancePercent
+              ? ` (${c.chancePercent}% chance)`
+              : ''
+          return `${c.label}${roll}`
+        })
+        .join(' | ')
       detail = `"${(d.text || '').slice(0, 90)}" · Choices: ${ch || 'Continue'}`
     } else if (n.kind === 'skill_check') {
-      detail = `Roll ${d.checkId || 'd20'} vs DC ${d.dc ?? 12}`
+      const target =
+        d.againstMode === 'creature' && d.creatureId
+          ? `vs ${d.creatureId}${d.creatureCheckId ? ` (${d.creatureCheckId})` : ''}`
+          : `vs DC ${d.dc ?? 12}`
+      detail = `Roll ${d.checkId || 'd20'} ${target}`
+    } else if (n.kind === 'open_shop') {
+      const stockInfo = d.shopTableId ? `table ${d.shopTableId}` : `${(d.shopStock ?? []).length} item(s)`
+      detail = `Open shop (${stockInfo}, buy ×${d.buyRate ?? 1}, sell ×${d.sellRate ?? 0.5})`
+    } else if (n.kind === 'travel_map') {
+      const dest = [d.targetWorldId ? `world ${d.targetWorldId}` : '', d.mapId ? `map ${d.mapId}` : '', d.placeKey ? `place ${d.placeKey}` : '']
+        .filter(Boolean)
+        .join(' / ')
+      detail = `Travel to ${dest || 'destination'}`
     } else if (n.kind === 'player_input') {
       detail = `Ask (${d.inputMode ?? 'choices'}) → \`${d.varName || 'answer'}\`: "${(d.text || '').slice(0, 80)}"`
     } else if (n.kind === 'set_var') {

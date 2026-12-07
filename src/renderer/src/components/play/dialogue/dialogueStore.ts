@@ -69,7 +69,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
       ...(speakerSheet !== undefined ? { activeTree: null, activeNode: null } : {})
     }))
     const mode = usePlayMode.getState().mode
-    if (mode.kind === 'explore' || mode.kind === 'conversation') {
+    if (mode.kind === 'explore' || mode.kind === 'conversation' || mode.kind === 'storyboard') {
       usePlayMode.getState().enterConversation(
         speakerSheet !== undefined ? speakerSheet : get().speakerSheet,
         speakerName !== undefined ? speakerName : get().speakerName

@@ -1,6 +1,8 @@
+import { useEffect, useState } from 'react'
 import { isStageNode, type Storyboard, type StoryNode, type StoryNodeData } from '@shared/game/storyboards'
 import { getNodeInspector } from './inspector/registry'
-import { StagePresentationFields } from './inspector/StagePresentationFields'
+import { SceneStudioShell } from './inspector/SceneStudioShell'
+import { StoryVarProvider } from './storyboardEditor/storyVarContext'
 import { useStoryboardLiveOptions } from './StoryNodeMutationEditor'
 
 // Auto-discover every self-registering inspector module
@@ -26,23 +28,52 @@ export function StoryNodeInspectorFields({
   const opts = useStoryboardLiveOptions(worldId, board)
   const Editor = getNodeInspector(node.kind)
   const staged = isStageNode(node.kind)
+  const [focusIndex, setFocusIndex] = useState(0)
+  const [impactReplayTick, setImpactReplayTick] = useState(0)
+
+  useEffect(() => {
+    setFocusIndex(0)
+  }, [node.id])
+
   if (!Editor && !staged) return null
 
-  return (
-    <div className="flex flex-col gap-2.5">
-      {Editor && (
-        <Editor
-          worldId={worldId}
-          board={board}
+  const triggerImpactReplay = () => setImpactReplayTick((t) => t + 1)
+
+  const editorContent = Editor ? (
+    <Editor
+      worldId={worldId}
+      board={board}
+      node={node}
+      boardTitle={boardTitle}
+      allBoardOptions={allBoardOptions}
+      targetSubBoard={targetSubBoard}
+      opts={opts}
+      onPatchData={onPatchData}
+      focusIndex={focusIndex}
+      onFocusIndex={setFocusIndex}
+      onPreviewImpact={triggerImpactReplay}
+    />
+  ) : null
+
+  if (staged) {
+    return (
+      <StoryVarProvider board={board} flagOptions={opts.flags}>
+        <SceneStudioShell
           node={node}
           boardTitle={boardTitle}
-          allBoardOptions={allBoardOptions}
-          targetSubBoard={targetSubBoard}
-          opts={opts}
+          focusIndex={focusIndex}
+          impactReplayTick={impactReplayTick}
+          onTriggerImpactReplay={triggerImpactReplay}
           onPatchData={onPatchData}
+          contentSlot={editorContent}
         />
-      )}
-      {staged && <StagePresentationFields node={node} boardTitle={boardTitle} onPatchData={onPatchData} />}
-    </div>
+      </StoryVarProvider>
+    )
+  }
+
+  return (
+    <StoryVarProvider board={board} flagOptions={opts.flags}>
+      <div className="flex flex-col gap-2.5">{editorContent}</div>
+    </StoryVarProvider>
   )
 }

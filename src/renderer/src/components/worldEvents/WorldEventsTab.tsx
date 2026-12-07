@@ -6,7 +6,7 @@ import { engine } from '../../lib/ipc'
 import { cn } from '../../lib/cn'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import { Button, Eyebrow } from '../ui'
-import { NEW_ENTRY, StoredScreen } from '../decisions/StoredScreen'
+import { NEW_ENTRY, StoredScreen } from '../data/StoredScreen'
 import { WorldEventEditor, type EditableWorldEvent } from './WorldEventEditor'
 import { useWorldEvents } from './useWorldEvents'
 

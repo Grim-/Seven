@@ -2,6 +2,7 @@ import {
   ArrowUpRight,
   ChevronDown,
   ChevronRight,
+  Clapperboard,
   Copy,
   Pin,
   Plus,
@@ -11,6 +12,7 @@ import {
 } from 'lucide-react'
 import {
   exposableFieldsForNode,
+  isStageNode,
   type Storyboard,
   type StoryEdge,
   type StoryNode,
@@ -37,6 +39,7 @@ export function NodeSettingsTab({
   duplicateNode,
   openSubGraph,
   createAndLinkSubGraph,
+  openSceneDirector,
   setSelectedNodeId,
   setSelectedNodeIds
 }: {
@@ -54,6 +57,7 @@ export function NodeSettingsTab({
   duplicateNode: (node: StoryNode) => void
   openSubGraph: (targetBoardId: string) => void
   createAndLinkSubGraph: (node: StoryNode) => Promise<void>
+  openSceneDirector?: (nodeId: string) => void
   setSelectedNodeId: (id: string | null) => void
   setSelectedNodeIds: (next: string[]) => void
 }) {
@@ -67,13 +71,51 @@ export function NodeSettingsTab({
         </p>
       </div>
     ) : (
-      <div className="flex flex-col gap-2.5">
-        {/* Compact 1-Row Node Type + Quick Actions Bar */}
-        <div className="flex items-center justify-between gap-1 border-b border-line/40 pb-2">
-          <span className="flex min-w-0 items-center gap-1.5 font-label text-[10px] font-bold caps-8 text-accent">
-            <span className="shrink-0">{NODE_ICONS[selectedNode.kind]}</span>
-            <span className="truncate">{selectedMeta.label}</span>
-          </span>
+      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-hidden">
+        {/* Single Compact Header Row: Icon + Compact Inline Title + Sub-Graph Action + Entry/Copy/Unlink/Delete (NO triple title repetition or full-width stretched input!) */}
+        <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/40 pb-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="shrink-0 text-accent" title={selectedMeta.label}>
+              {NODE_ICONS[selectedNode.kind]}
+            </span>
+            <DraftInput
+              value={selectedNode.title}
+              onValue={(next) => updateSelectedNode({ title: next })}
+              placeholder={selectedMeta.label}
+              className="h-7 w-56 max-w-[45vw] border border-line/50 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
+            />
+            {selectedNode.kind === 'scene_line' && openSceneDirector && (
+              <Button
+                size="sm"
+                variant="primary"
+                icon={<Clapperboard className="h-3.5 w-3.5" />}
+                onClick={() => openSceneDirector(selectedNode.id)}
+              >
+                Scene Director ↗
+              </Button>
+            )}
+            {selectedNode.kind === 'sub_storyboard' && (
+              selectedNode.data.storyboardId && boardById.has(selectedNode.data.storyboardId) ? (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<ArrowUpRight className="h-3.5 w-3.5" />}
+                  onClick={() => openSubGraph(selectedNode.data.storyboardId!)}
+                >
+                  Open
+                </Button>
+              ) : (
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon={<Plus className="h-3.5 w-3.5" />}
+                  onClick={() => void createAndLinkSubGraph(selectedNode)}
+                >
+                  New
+                </Button>
+              )
+            )}
+          </div>
           <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
@@ -133,42 +175,8 @@ export function NodeSettingsTab({
           </div>
         </div>
 
-        {/* Compact Labeled Node Title + Direct Sub-Graph Action */}
-        <div className="flex items-end gap-1.5">
-          <label className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Label</span>
-            <DraftInput
-              value={selectedNode.title}
-              onValue={(next) => updateSelectedNode({ title: next })}
-              placeholder="Node title"
-              className="h-7 border border-line/55 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
-            />
-          </label>
-          {selectedNode.kind === 'sub_storyboard' && (
-            selectedNode.data.storyboardId && boardById.has(selectedNode.data.storyboardId) ? (
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<ArrowUpRight className="h-3.5 w-3.5" />}
-                onClick={() => openSubGraph(selectedNode.data.storyboardId!)}
-              >
-                Open
-              </Button>
-            ) : (
-              <Button
-                size="sm"
-                variant="primary"
-                icon={<Plus className="h-3.5 w-3.5" />}
-                onClick={() => void createAndLinkSubGraph(selectedNode)}
-              >
-                New
-              </Button>
-            )
-          )}
-        </div>
-
-        {/* Live WYSIWYG Stage Preview for visual display nodes (shows exact backdrop, standee, prose & choices!) */}
-        {isVisualDisplayNode(selectedNode.kind) && (
+        {/* Live WYSIWYG Preview ONLY for non-stage visual display nodes (stage nodes render inside split-pane SceneStudioShell!) */}
+        {isVisualDisplayNode(selectedNode.kind) && !isStageNode(selectedNode.kind) && (
           <div className="h-32 w-full overflow-hidden border border-line/55">
             <StoryNodeVisualPreview
               node={selectedNode}
@@ -181,24 +189,27 @@ export function NodeSettingsTab({
                   onPicked: (assetId) => updateSelectedNode({}, { image: assetId || undefined })
                 })
               }
+              onClearArt={() => updateSelectedNode({}, { image: undefined })}
             />
           </div>
         )}
 
-        {/* Full Typed Live-Picker Node Controls */}
-        <StoryNodeInspectorFields
-          worldId={worldId}
-          board={activeBoard}
-          node={selectedNode}
-          boardTitle={activeBoard.title}
-          allBoardOptions={allBoardOptions.filter((o) => o.value !== activeBoard.id)}
-          targetSubBoard={
-            selectedNode.kind === 'sub_storyboard' && selectedNode.data.storyboardId
-              ? (boardById.get(selectedNode.data.storyboardId) ?? null)
-              : null
-          }
-          onPatchData={(patch) => updateSelectedNode({}, patch)}
-        />
+        {/* Full Typed Live-Picker Node Controls (Stage nodes get full-height split studio; non-stage nodes scroll cleanly) */}
+        <div className={isStageNode(selectedNode.kind) ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1'}>
+          <StoryNodeInspectorFields
+            worldId={worldId}
+            board={activeBoard}
+            node={selectedNode}
+            boardTitle={activeBoard.title}
+            allBoardOptions={allBoardOptions.filter((o) => o.value !== activeBoard.id)}
+            targetSubBoard={
+              selectedNode.kind === 'sub_storyboard' && selectedNode.data.storyboardId
+                ? (boardById.get(selectedNode.data.storyboardId) ?? null)
+                : null
+            }
+            onPatchData={(patch) => updateSelectedNode({}, patch)}
+          />
+        </div>
 
         {/* Compact Collapsible Sub-Graph Field Exposure Fold (collapsed by default unless pinned!) */}
         {selectedNode.kind !== 'sub_storyboard' && (() => {
@@ -207,7 +218,7 @@ export function NodeSettingsTab({
           const pinnedCount = (selectedNode.exposedFields ?? []).length
           const isOpen = exposeOpen || pinnedCount > 0
           return (
-            <div className="border-t border-line/35 pt-2">
+            <div className="shrink-0 border-t border-line/35 pt-2">
               <button
                 type="button"
                 onClick={() => setExposeOpen((v) => !v)}

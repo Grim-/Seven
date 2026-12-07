@@ -6,17 +6,15 @@ import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { failed } from '../../lib/notify'
 import { Button, EmptyState, Eyebrow, Field, Input, Popover, Select, confirmDelete, openMenu } from '../ui'
-import { PlayList } from '../play/PlayList'
-import { placePlay } from '../play/playHolder'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { CharacterRow } from '../maps/CharacterRow'
 import { characterItems, setWhere } from '../maps/placeActions'
 import { usePresence } from '../maps/usePresence'
 import { usePlaceRecords, useRegionRecords } from '../maps/usePlaceRecords'
-import { ObjectPlayManager } from '../maps/ObjectPlayManager'
 import { EntryPicker } from '../library/EntryPicker'
 import { LinkTextarea } from '../data/LinkTextarea'
 import { PlaceEvents } from '../worldEvents/PlaceEvents'
+import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
 import { ZoneMapCanvas, centerOfForm } from './ZoneMapStage'
 
 function normalizeExits(raw: unknown): WorldEntry[] {
@@ -354,14 +352,12 @@ export function PlaceEditor({
         />
       </Field>
 
-      <PlayList play={placePlay(world, placeKey, active, player, here.flatMap((v) => (v.agent ? [v.agent] : [])))} />
-      <ObjectPlayManager
+      <PlaceStoryboardsSection
         world={world}
-        character={player}
-        actionsText={String(active.Actions ?? '')}
-        decisionsText={String(active.Decisions ?? '')}
-        onChangeActions={(Actions) => updateField(placeKey, { Actions })}
-        onChangeDecisions={(Decisions) => updateField(placeKey, { Decisions })}
+        placeKey={placeKey}
+        placeName={String(active.Name || placeKey)}
+        mode="editor"
+        player={player}
       />
     </div>
   )

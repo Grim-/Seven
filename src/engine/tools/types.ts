@@ -3,8 +3,6 @@ import type { JsonObjectSchema } from './schema'
 import type { AvatarState, ConfirmProps, FormProps, GatherProps, HydratedRef, QuestionProps, StoryboardRequestProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
 import type { PermissionContext } from '../permissions/gate'
 import type { PickDecisionProps } from '@shared/pickDecision'
-import type { RolledDecisionProps } from '@shared/rolledDecision'
-import type { OpposedProps } from '@shared/opposedCheck'
 import type { ChatElement } from '@shared/chatElements'
 import type { ViewEvent } from '@shared/effects'
 import { t } from '@shared/lang'
@@ -15,8 +13,6 @@ export interface UiAccess {
   ask(kind: 'form', props: FormProps): Promise<unknown>
   ask(kind: 'gather', props: GatherProps): Promise<unknown>
   ask(kind: 'decide', props: PickDecisionProps): Promise<unknown>
-  ask(kind: 'rolled', props: RolledDecisionProps): Promise<unknown>
-  ask(kind: 'opposed', props: OpposedProps): Promise<unknown>
   ask(kind: 'storyboard', props: StoryboardRequestProps): Promise<unknown>
   notify(title: string, message: string): void
 }
@@ -67,6 +63,7 @@ export interface ToolDef {
   needsWorkspace: boolean
   needsCharacter?: boolean
   maxRepeats?: number
+  terminal?: boolean
   activity?: (params: Record<string, unknown>) => string
   always?: boolean
   fitsItself?: boolean

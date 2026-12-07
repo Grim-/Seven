@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { StoryboardPresentation } from '@shared/game/storyboards'
-import { WeatherCanvasLayer } from './hud/WeatherCanvasLayer'
+import { buildActorStoryVars, type StoryboardPresentation } from '@shared/game/storyboards'
 import { getStoryNode } from './storyboard/registry'
 import { StageFxHost } from './storyboard/StageFx'
 import { StoryboardEngine } from './storyboard/StoryboardEngine'
@@ -11,6 +10,8 @@ export type { ChatStoryboardHandoff } from './storyboard/types'
 export function StoryboardRunner({
                                    world,
                                    storyboardId,
+                                   board = null,
+                                   onSaveBoard,
                                    sessionId = null,
                                    save,
                                    playerSheet,
@@ -28,6 +29,8 @@ export function StoryboardRunner({
   const host: HostState = {
     world,
     storyboardId,
+    board,
+    onSaveBoard,
     sessionId,
     save,
     playerSheet,
@@ -54,10 +57,18 @@ export function StoryboardRunner({
     setVm(instance)
     void instance.start()
     return () => instance.dispose()
-  }, [world, storyboardId])
+  }, [world, storyboardId, board?.id])
 
   const snap = useSyncExternalStore(vm.subscribe, vm.getSnapshot)
-  const mergedFlags = useMemo(() => ({ ...(save?.flags ?? {}), ...snap.localFlags }), [save?.flags, snap.localFlags])
+  const mergedFlags = useMemo(() => {
+    const raw = { ...(save?.flags ?? {}), ...snap.localFlags }
+    const actorVars = buildActorStoryVars({
+      playerSheet,
+      party: save?.party,
+      flags: raw
+    })
+    return { ...actorVars, ...raw }
+  }, [save?.flags, save?.party, playerSheet, snap.localFlags])
 
   if (!snap.board || !snap.currentNode) return null
   if (!getStoryNode(snap.currentNode.kind)?.Stage) return null
@@ -67,24 +78,22 @@ export function StoryboardRunner({
     <StageFxHost node={snap.currentNode} tick={snap.stepTick}>
       {(shown, shownKey) => {
         const Stage = getStoryNode(shown.kind)?.Stage
-        const weather = shown.data.weather ?? snap.activeWeather
         return Stage ? (
-          <>
-            <Stage
-              key={shownKey}
-              node={shown}
-              engine={vm}
-              world={world}
-              isStandalone={!world.trim()}
-              playerSheet={playerSheet}
-              playerGame={playerGame}
-              catalog={catalog}
-              dayPhase={dayPhase}
-              mergedFlags={mergedFlags}
-              activeMoodScope={snap.activeMoodScope}
-            />
-            {weather && <WeatherCanvasLayer weatherId={weather} />}
-          </>
+          <Stage
+            key={shownKey}
+            node={shown}
+            engine={vm}
+            world={world}
+            isStandalone={!world.trim()}
+            save={save}
+            playerSheet={playerSheet}
+            playerGame={playerGame}
+            catalog={catalog}
+            dayPhase={dayPhase}
+            mergedFlags={mergedFlags}
+            activeMoodScope={snap.activeMoodScope}
+            activeWeather={snap.activeWeather}
+          />
         ) : null
       }}
     </StageFxHost>

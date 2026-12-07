@@ -13,11 +13,11 @@ import { getSheet, setGame, setSheetSave, sheetIds, storedGame } from '../librar
 import { defaultCharacterGameRecord } from './defaultGame'
 import { almanacs } from '../almanac/store'
 import { gameDefs } from '../../modules/game/store'
-import { triggerActionsStore } from '../triggerActions/store'
-import { triggerActionEffects } from '@shared/game/triggerActions'
 import { npcs } from './npcs'
+import { runHeadlessStoryboard } from './runStoryboard'
 import { saves } from './saves'
 import { WorldError, worlds } from './store'
+import { storyboards } from './storyboards'
 import { wakeMapSpawners } from './spawners'
 import { assertOutOfCombat } from './battleGate'
 
@@ -271,7 +271,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
       if (!alreadyPlaced || startingPlace) {
         stood[startingMap] = {
           ...(stood[startingMap] ?? {}),
-          [sheetId]: { at: spawnPointFor(startingMap, startingPlace, idx), actions: '', decisions: '' }
+          [sheetId]: { at: spawnPointFor(startingMap, startingPlace, idx) }
         }
       }
     })
@@ -288,7 +288,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
     if (!mapUse) continue
     stood[mapUse.map] = {
       ...(stood[mapUse.map] ?? {}),
-      [npcId]: { at: spawnPointFor(mapUse.map, placeKey, 0), actions: '', decisions: '' }
+      [npcId]: { at: spawnPointFor(mapUse.map, placeKey, 0) }
     }
   }
 
@@ -379,7 +379,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
         timePeriod: launch?.timePeriod ?? '',
         startingMap: startingMap ?? '',
         startingPlace: startingPlace ?? '',
-        openingActionIds: options?.openingActionIds ?? launch?.openingActionIds ?? []
+        openingStoryboardIds: options?.openingStoryboardIds ?? launch?.openingStoryboardIds ?? []
       },
       updatedAt: Date.now()
     })
@@ -396,10 +396,10 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
     stand: { ...stood }
   }))
 
-  // Execute opening trigger actions onto the new save and player
-  const openingActionIds = options?.openingActionIds ?? launch?.openingActionIds ?? []
-  if (openingActionIds.length) {
-    applyOpeningTriggerActions(saved.id, player ?? null, openingActionIds)
+  // Execute headless opening storyboards onto the new save and player
+  const openingStoryboardIds = options?.openingStoryboardIds ?? launch?.openingStoryboardIds ?? []
+  if (openingStoryboardIds.length) {
+    applyOpeningStoryboards(world, saved.id, player ?? null, openingStoryboardIds)
   }
 
   for (const use of uses) {
@@ -413,61 +413,16 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   return saves.get(saved.id)
 }
 
-function applyOpeningTriggerActions(saveId: string, playerId: string | null, actionIds: string[]): void {
-  const catalog = catalogFrom(gameDefs.catalog())
-  for (const actionId of actionIds) {
-    const action = triggerActionsStore.get(actionId)
-    if (!action) continue
-    for (const effect of triggerActionEffects(action)) {
-      const e = effect as Record<string, unknown>
-      if (e.type === 'world.setFlag' && typeof e.flag === 'string' && e.flag.trim()) {
-        const rawVal = e.value
-        const val = rawVal === 'true' ? true : rawVal === 'false' ? false : Number.isFinite(Number(rawVal)) && rawVal !== '' ? Number(rawVal) : String(rawVal ?? true)
-        saves.change(saveId, (s) => ({ ...s, flags: { ...s.flags, [e.flag as string]: val } }))
-      } else if (e.type === 'action.giveItem' && playerId) {
-        const save = saves.read(saveId)
-        const held = save?.characters[playerId]
-        if (!held) continue
-        const entity = loadOrInitCharacterEntity(playerId, held.game, catalog)
-        let inv = entity.comp(Inventory)
-        if (!inv) {
-          inv = createComponent({ type: 'inventory' }) as Inventory
-          entity.add(inv)
-        }
-        const gold = Number(e.gold ?? 0)
-        if (Number.isFinite(gold) && gold > 0) inv.params.gold = Number(inv.params.gold ?? 0) + gold
-        const itemId = typeof e.item === 'string' ? e.item.trim() : ''
-        const count = Math.max(1, Math.floor(Number(e.count ?? 1)))
-        if (itemId) {
-          const tpl = catalog.template(ITEM_TEMPLATES, itemId)
-          const def = tpl ? { ...(tpl as Record<string, unknown>), type: 'item', id: itemId } : { type: 'item', id: itemId }
-          inv.give(def as Parameters<typeof inv.give>[0], count)
-        }
-        saves.change(saveId, (s) => ({
-          ...s,
-          characters: { ...s.characters, [playerId]: { ...s.characters[playerId], game: entity.toRecord() } }
-        }))
-      } else if (e.type === 'action.applyBuff' && playerId && typeof e.buff === 'string' && e.buff.trim()) {
-        const save = saves.read(saveId)
-        const held = save?.characters[playerId]
-        if (!held) continue
-        const entity = loadOrInitCharacterEntity(playerId, held.game, catalog)
-        let buffs = entity.comp(Buffs)
-        if (!buffs) {
-          buffs = createComponent({ type: 'buffs' }) as Buffs
-          entity.add(buffs)
-        }
-        const buffId = e.buff.trim()
-        const tpl = catalog.template(BUFF_TEMPLATES, buffId)
-        const def = tpl ? { ...(tpl as Record<string, unknown>), type: 'buff', id: buffId } : { type: 'buff', id: buffId }
-        buffs.apply(def as Parameters<typeof buffs.apply>[0], entity, `opening:${actionId}`)
-        saves.change(saveId, (s) => ({
-          ...s,
-          characters: { ...s.characters, [playerId]: { ...s.characters[playerId], game: entity.toRecord() } }
-        }))
-      }
+function applyOpeningStoryboards(world: string, saveId: string, playerId: string | null, storyboardIds: string[]): void {
+  for (const storyboardId of storyboardIds) {
+    const board = storyboards.get(world, storyboardId) ?? storyboards.get('', storyboardId)
+    if (!board || board.presentation !== 'background') continue
+    try {
+      runHeadlessStoryboard({ world, board, actorSheet: playerId })
+      saves.markUsed(saveId, `opening:${storyboardId}`, '')
+    } catch (err) {
+      noteFailure(err, 'storyboard', `Could not run opening storyboard "${storyboardId}"`)
     }
-    saves.markUsed(saveId, `opening:${actionId}`, '')
   }
 }
 
@@ -605,7 +560,7 @@ export function standAt(sheet: string, id: string, map: string, place: string): 
           ...v.npcs,
           [npc.id]: { ...prevObj, story: { ...cur.story, where } }
         },
-        stand: { ...stand, [use.map]: { ...(stand[use.map] ?? {}), [actorId]: { at, actions: '', decisions: '' } } }
+        stand: { ...stand, [use.map]: { ...(stand[use.map] ?? {}), [actorId]: { at } } }
       }
     })
     saves.select(save.world, id)
@@ -620,7 +575,7 @@ export function standAt(sheet: string, id: string, map: string, place: string): 
     return {
       ...v,
       characters: { ...v.characters, [s.id]: { ...v.characters[s.id], where } },
-      stand: { ...stand, [use.map]: { ...(stand[use.map] ?? {}), [s.id]: { at, actions: '', decisions: '' } } }
+      stand: { ...stand, [use.map]: { ...(stand[use.map] ?? {}), [s.id]: { at } } }
     }
   })
   saves.select(save.world, id)

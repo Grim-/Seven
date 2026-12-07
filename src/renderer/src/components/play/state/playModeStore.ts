@@ -1,4 +1,5 @@
 import { create } from 'zustand'
+import type { Storyboard } from '@shared/game/storyboards'
 import type { Point } from '@shared/shapes'
 
 export interface ShopModePayload {
@@ -27,7 +28,13 @@ export interface CommandTablePayload {
 export type PlayMode =
   | { kind: 'explore' }
   | { kind: 'place'; placeKey: string }
-  | { kind: 'storyboard'; storyboardId: string }
+  | {
+      kind: 'storyboard'
+      storyboardId: string
+      board?: Storyboard | null
+      initialVars?: Record<string, string | number | boolean> | null
+      onSaveBoard?: (next: Storyboard) => void
+    }
   | { kind: 'command_table'; table: CommandTablePayload }
   | { kind: 'battle'; battleId: string }
   | { kind: 'conversation'; speakerSheet: string | null; speakerName: string | null; returnTo?: 'explore' | 'shop' | 'place' }
@@ -82,7 +89,17 @@ interface PlayModeStore {
 
   setExplore: () => void
   enterPlace: (placeKey: string) => void
-  enterStoryboard: (storyboardId: string) => void
+  enterStoryboard: (
+    storyboardId: string,
+    opts?: { initialVars?: Record<string, string | number | boolean> | null }
+  ) => void
+  enterInlineStoryboard: (
+    board: Storyboard,
+    opts?: {
+      initialVars?: Record<string, string | number | boolean> | null
+      onSaveBoard?: (next: Storyboard) => void
+    }
+  ) => void
   enterCommandTable: (table: CommandTablePayload) => void
   enterBattle: (battleId: string) => void
   enterConversation: (speakerSheet: string | null, speakerName: string | null, returnTo?: 'explore' | 'shop' | 'place') => void
@@ -117,9 +134,22 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
       lorePlate: null,
       lootModal: null
     }),
-  enterStoryboard: (storyboardId) =>
+  enterStoryboard: (storyboardId, opts) =>
     set({
-      mode: { kind: 'storyboard', storyboardId },
+      mode: { kind: 'storyboard', storyboardId, initialVars: opts?.initialVars ?? null },
+      restModal: null,
+      lorePlate: null,
+      lootModal: null
+    }),
+  enterInlineStoryboard: (board, opts) =>
+    set({
+      mode: {
+        kind: 'storyboard',
+        storyboardId: board.id,
+        board,
+        initialVars: opts?.initialVars ?? null,
+        onSaveBoard: opts?.onSaveBoard
+      },
       restModal: null,
       lorePlate: null,
       lootModal: null

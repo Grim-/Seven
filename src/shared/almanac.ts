@@ -54,7 +54,7 @@ export interface AlmanacOpening {
   timePeriod?: string
   startingMap?: string
   startingPlace?: string
-  openingActionIds?: string[]
+  openingStoryboardIds?: string[]
 }
 
 export interface BroadsheetDispatch {
@@ -111,6 +111,11 @@ export interface SessionSceneBinding {
   mapId?: string | null
   placeKey?: string | null
   playerSheet?: string | null
+  /** Explicit per-session override for who the user plays ('unset' clears inherited agent/world player sheet). */
+  playerSheetMode?: 'default' | 'set' | 'unset'
+  /** Explicit per-session override for who the agent plays ('set' replaces agent's default sheet; 'unset' clears it). */
+  agentSheetMode?: 'default' | 'set' | 'unset'
+  agentSheet?: string | null
   where: string
   characters: string[]
   worldTime?: number | null
@@ -362,7 +367,7 @@ export function cleanAlmanac(raw: unknown, fallbackId?: string): Almanac | null 
     ? r.threads.map(cleanThread).filter((t): t is StoryThread => t !== null)
     : []
   const rawOpening = rec(r.opening)
-  const openingActionIds = strList(rawOpening.openingActionIds)
+  const openingStoryboardIds = strList(rawOpening.openingStoryboardIds)
   const opening: AlmanacOpening | undefined =
     str(rawOpening.premise) ||
     str(rawOpening.incitingIncident) ||
@@ -372,7 +377,7 @@ export function cleanAlmanac(raw: unknown, fallbackId?: string): Almanac | null 
     str(rawOpening.timePeriod) ||
     str(rawOpening.startingPlace) ||
     str(rawOpening.startingMap) ||
-    openingActionIds.length ||
+    openingStoryboardIds.length ||
     typeof rawOpening.startingTime === 'number'
       ? {
           premise: str(rawOpening.premise),
@@ -387,7 +392,7 @@ export function cleanAlmanac(raw: unknown, fallbackId?: string): Almanac | null 
           ...(str(rawOpening.timePeriod) ? { timePeriod: str(rawOpening.timePeriod) } : {}),
           ...(str(rawOpening.startingMap) ? { startingMap: str(rawOpening.startingMap) } : {}),
           ...(str(rawOpening.startingPlace) ? { startingPlace: str(rawOpening.startingPlace) } : {}),
-          ...(openingActionIds.length ? { openingActionIds } : {})
+          ...(openingStoryboardIds.length ? { openingStoryboardIds } : {})
         }
       : undefined
   const editions = Array.isArray(r.editions)
@@ -414,7 +419,12 @@ export function cleanSessionScene(raw: unknown): SessionSceneBinding | null {
   const r = rec(raw)
   const almanacId = str(r.almanacId)
   const worldId = str(r.worldId) || null
-  if (!almanacId && !worldId) return null
+  const playerSheetMode =
+    r.playerSheetMode === 'set' || r.playerSheetMode === 'unset' ? r.playerSheetMode : undefined
+  const agentSheetMode =
+    r.agentSheetMode === 'set' || r.agentSheetMode === 'unset' ? r.agentSheetMode : undefined
+  const agentSheet = str(r.agentSheet) || null
+  if (!almanacId && !worldId && !playerSheetMode && !agentSheetMode) return null
   const mode: SessionSceneMode | undefined = r.mode === 'meta' ? 'meta' : r.mode === 'gameplay' ? 'gameplay' : undefined
   return {
     almanacId,
@@ -423,7 +433,10 @@ export function cleanSessionScene(raw: unknown): SessionSceneBinding | null {
     saveId: str(r.saveId) || null,
     mapId: str(r.mapId) || null,
     placeKey: str(r.placeKey) || null,
-    playerSheet: str(r.playerSheet) || null,
+    playerSheet: playerSheetMode === 'unset' ? null : (str(r.playerSheet) || null),
+    ...(playerSheetMode ? { playerSheetMode } : {}),
+    ...(agentSheetMode ? { agentSheetMode } : {}),
+    ...(agentSheetMode === 'set' && agentSheet ? { agentSheet } : agentSheetMode === 'unset' ? { agentSheet: null } : {}),
     where: str(r.where),
     characters: strList(r.characters),
     worldTime: typeof r.worldTime === 'number' && Number.isFinite(r.worldTime) ? Math.max(0, Math.floor(r.worldTime)) : null,

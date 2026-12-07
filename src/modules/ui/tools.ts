@@ -3,6 +3,8 @@ import type { StoryboardRunResult } from '@shared/game/storyboards'
 import { ToolError, str, type ToolDef } from '../../engine/tools/types'
 import { presentationTool } from '../../engine/present/define'
 import { allSources, sourceFor } from '../../engine/sources/registry'
+import { runHeadlessStoryboard } from '../../engine/worlds/runStoryboard'
+import { sessionWorld } from '../../engine/worlds/chatWorld'
 import { storyboards } from '../../engine/worlds/storyboards'
 
 const choices = presentationTool({
@@ -92,14 +94,14 @@ const gather: ToolDef = {
   params: {
     type: 'object',
     properties: {
-      purpose: { type: 'string', description: 'What you will do with it, e.g. "build a persona of Mara from your chats with her"' },
+      purpose: { type: 'string', description: 'What you will do with it, e.g. "build a persona of this character from your chats with them"' },
       wants: { type: ['string', 'null'], description: 'What would help most, or null' },
       sources: { oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'string' } }], description: 'Which sources to offer; null offers all' }
     }
   },
   async execute(params, ctx) {
     const purpose = str(params, 'purpose').trim()
-    if (!purpose) throw new ToolError('Give purpose: what you will do with the data, e.g. "build a persona of Mara from your chats with her".')
+    if (!purpose) throw new ToolError('Give purpose: what you will do with the data, e.g. "build a persona of this character from your chats with them".')
     const available = allSources()
     const asked = Array.isArray(params.sources) ? params.sources.map((x) => String(x).trim().toLowerCase()).filter(Boolean) : []
     const unknown = asked.filter((k) => !sourceFor(k))
@@ -132,15 +134,14 @@ const suggest = presentationTool({
   type: 'suggest',
   group: 'ui',
   fixed: true,
+  terminal: true,
   description: 'Replies the user can send with one tap, offered as jumping off points once your reply ends.',
   fields: {
-    replies: { type: 'array', items: { type: 'string' }, minItems: 2, maxItems: 4, description: '2 to 4 short replies in the user\'s voice, a few words each' }
-  },
-  check: (f) => {
-    const replies = Array.isArray(f.replies) ? f.replies.filter((r): r is string => typeof r === 'string' && r.trim() !== '') : []
-    if (replies.length < 2)
-      throw new ToolError('Give replies: 2 to 4 short replies the user might send, e.g. ["Log it", "Show me the plan"].')
-
+    replies: {
+      type: 'array',
+      items: { type: 'string' },
+      description: 'short and varied plain-text suggestions.'
+    }
   },
   title: () => 'Suggestions',
   result: (f) => `The ${(Array.isArray(f.replies) ? f.replies : []).length} replies will be shown to the user as buttons when your reply ends. Don't call suggest again in this reply.`
@@ -158,7 +159,8 @@ const runStoryboard: ToolDef = {
     type: 'object',
     required: ['storyboard'],
     properties: {
-      storyboard: { type: 'string', description: 'Storyboard ID, title, or @storyboard:<id> link' },
+      storyboard: { type: 'string', description: 'Storyboard ID, title, <world>/<id>, or @storyboard:<id> link' },
+      world: { type: ['string', 'null'], description: 'Optional world ID to search (defaults to this chat\'s bound world, then global storyboards)' },
       vars: {
         type: ['object', 'null'],
         description: 'Optional initial {{var}} key/value pairs passed into the storyboard (strings, numbers, or booleans)'
@@ -172,14 +174,38 @@ const runStoryboard: ToolDef = {
   },
   async execute(params, ctx) {
     const rawRef = str(params, 'storyboard').trim().replace(/^@storyboard:/i, '')
-    if (!rawRef) throw new ToolError('Give storyboard: an ID, title, or @storyboard:<id>.')
-    const all = storyboards.list('')
-    const q = rawRef.toLowerCase()
-    const found = all.find((b) => b.id === rawRef || b.id.toLowerCase() === q || b.title.toLowerCase() === q)
-    if (!found) {
-      const names = all.slice(0, 10).map((b) => `${b.title} (${b.id})`).join(', ')
-      throw new ToolError(`No storyboard "${rawRef}".${names ? ` Available: ${names}` : ''}`)
+    if (!rawRef) throw new ToolError('Give storyboard: an ID, title, <world>/<id>, or @storyboard:<id>.')
+    const explicitWorld = typeof params.world === 'string' ? params.world.trim() : ''
+    const slashIdx = rawRef.indexOf('/')
+    const refWorld = slashIdx > 0 ? rawRef.slice(0, slashIdx).trim() : ''
+    const refKey = slashIdx > 0 ? rawRef.slice(slashIdx + 1).trim() : rawRef
+    const boundWorld = sessionWorld(ctx.sessionId, ctx.agentId) ?? ''
+    const scopes = refWorld
+      ? [refWorld]
+      : explicitWorld
+        ? [explicitWorld, '']
+        : boundWorld
+          ? [boundWorld, '']
+          : ['']
+    const q = refKey.toLowerCase()
+    const matchIn = (scope: string) => {
+      const list = storyboards.list(scope)
+      const hit = list.find((b) => b.id === refKey || b.id.toLowerCase() === q || b.title.toLowerCase() === q)
+      return hit ? { world: scope, board: hit } : null
     }
+    let resolved: { world: string; board: ReturnType<typeof storyboards.list>[number] } | null = null
+    for (const scope of scopes) {
+      resolved = matchIn(scope)
+      if (resolved) break
+    }
+    if (!resolved) {
+      const available = scopes
+        .flatMap((scope) => storyboards.list(scope).map((b) => (scope ? `${b.title} (${scope}/${b.id})` : `${b.title} (${b.id})`)))
+        .slice(0, 12)
+        .join(', ')
+      throw new ToolError(`No storyboard "${rawRef}".${available ? ` Available: ${available}` : ''}`)
+    }
+    const { world: resolvedWorld, board: found } = resolved
     const rawVars = params.vars && typeof params.vars === 'object' && !Array.isArray(params.vars)
       ? (params.vars as Record<string, unknown>)
       : null
@@ -190,12 +216,22 @@ const runStoryboard: ToolDef = {
       }
     }
     const presRaw = typeof params.presentation === 'string' ? params.presentation : undefined
-    const presentation = presRaw === 'inline' || presRaw === 'stage' ? presRaw : (found.presentation ?? 'inline')
+    if (!presRaw && found.presentation === 'background') {
+      const done = runHeadlessStoryboard({ world: resolvedWorld, board: found, initialVars })
+      const lines = [...done.lines, ...done.mutationsLog, ...done.log].filter(Boolean)
+      return `[STORYBOARD COMPLETED — ${found.title}]${lines.length ? `\n${lines.join('\n')}` : ''}`
+    }
+    const presentation: 'inline' | 'stage' =
+      presRaw === 'inline' || presRaw === 'stage'
+        ? presRaw
+        : found.presentation === 'stage'
+          ? 'stage'
+          : 'inline'
 
     const result = (await ctx.ui.ask('storyboard', {
       storyboardId: found.id,
       title: found.title,
-      world: '',
+      world: resolvedWorld,
       presentation,
       ...(Object.keys(initialVars).length ? { initialVars } : {})
     })) as Partial<StoryboardRunResult> | null

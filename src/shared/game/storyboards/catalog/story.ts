@@ -5,6 +5,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'curtain',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Scenes & Prose',
     stage: true,
     contexts: STORY_CTX,
     label: 'Curtain',
@@ -16,6 +18,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'title_card',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Scenes & Prose',
     stage: true,
     contexts: STORY_CTX,
     label: 'Title Card',
@@ -25,19 +29,10 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
     defaultData: () => ({ subtitle: 'Act I', caption: '' })
   },
   {
-    kind: 'narration',
-    category: 'leaf',
-    stage: true,
-    contexts: STORY_CTX,
-    label: 'Narration',
-    badge: 'STORY',
-    description: 'Illustrated multi-beat narration pages over a shared backdrop (supports {{var}}).',
-    tone: 'accent',
-    defaultData: () => ({ text: '', beats: [{ id: 'beat_1', text: '' }], moodPreset: 'none' })
-  },
-  {
     kind: 'scene_line',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Scenes & Prose',
     stage: true,
     contexts: STORY_CTX,
     label: 'Visual Novel Scene',
@@ -49,6 +44,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'story_scroll',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Scenes & Prose',
     stage: true,
     contexts: STORY_CTX,
     label: 'Story Scroll',
@@ -63,8 +60,84 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
     })
   },
   {
+    kind: 'character_card',
+    category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Comic & Visuals',
+    stage: true,
+    contexts: STORY_CTX,
+    label: 'Character Splash Card',
+    badge: 'SPLASH',
+    description: 'Full-bleed Hades / Borderlands / Manga character introduction card pulled live from a Character Sheet, NPC, or Player.',
+    tone: 'accent',
+    defaultData: () => ({
+      splashStyle: 'hades',
+      epithet: '',
+      caption: '',
+      traitChips: []
+    })
+  },
+  {
+    kind: 'comic_panel',
+    category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Comic & Visuals',
+    stage: true,
+    contexts: STORY_CTX,
+    label: 'Comic / Manga Page',
+    badge: 'COMIC',
+    description: 'Multi-panel illustrated comic/manga page with speech/shout/thought bubbles, SFX stamps, and panel-by-panel reveal.',
+    tone: 'accent',
+    defaultData: () => ({
+      comicLayout: 'strip_3',
+      revealMode: 'sequential',
+      comicPanels: [
+        { id: 'p1', bubbleStyle: 'narration', text: '' },
+        { id: 'p2', bubbleStyle: 'speech', text: '' },
+        { id: 'p3', bubbleStyle: 'shout', text: '', sfxStamp: 'SLASH!' }
+      ]
+    })
+  },
+  {
+    kind: 'location_banner',
+    category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Comic & Visuals',
+    stage: true,
+    contexts: STORY_CTX,
+    label: 'Location / Chapter Stamp',
+    badge: 'LOC',
+    description: 'Cinematic Souls / Persona / Storybook establishing-shot location or chapter title stamp.',
+    tone: 'accent',
+    defaultData: () => ({
+      bannerStyle: 'souls',
+      subtitle: '',
+      stampMeta: '',
+      caption: ''
+    })
+  },
+  {
+    kind: 'item_spotlight',
+    category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Comic & Visuals',
+    stage: true,
+    contexts: STORY_CTX,
+    label: 'Item / Relic Reveal',
+    badge: 'RELIC',
+    description: 'Illustrated Zelda / BG3-style artifact discovery showcase pulled live from a Catalog Item (with optional grant).',
+    tone: 'accent',
+    defaultData: () => ({
+      subtitle: 'Relic Acquired',
+      caption: '',
+      grantItemOnView: false
+    })
+  },
+  {
     kind: 'player_input',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Player & Cards',
     stage: true,
     contexts: STORY_CTX,
     label: 'Question / Input',
@@ -83,21 +156,43 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'character_setup',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Player & Cards',
     stage: true,
     contexts: CHAT_WORLD_CTX,
-    label: 'Character Setup',
-    badge: 'HERO',
-    description: 'Pick a preset hero or describe your persona for the opening.',
+    label: 'Character Picker',
+    badge: 'PICK',
+    description: 'Pick a Character Sheet (assign as Player, Party Member, or any {{var}} like rival/starter) or forge a custom persona.',
     tone: 'accent',
     defaultData: () => ({
       allowPresets: true,
       allowAgentSynthesis: true,
+      allowSheetWalkthrough: false,
+      assignTarget: 'player',
       promptPlaceholder: 'Describe who you are, your calling, or the role you want to play…'
+    })
+  },
+  {
+    kind: 'character_creator',
+    category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Player & Cards',
+    stage: true,
+    contexts: CHAT_WORLD_CTX,
+    label: 'Character Sheet Walkthrough',
+    badge: 'FORGE',
+    description: 'Guided step-by-step Character Sheet creation walkthrough (Identity & Portrait, Calling, Stats, Gear) that saves a real sheet.',
+    tone: 'accent',
+    defaultData: () => ({
+      assignTarget: 'player',
+      creatorSteps: ['identity', 'calling', 'stats', 'gear']
     })
   },
   {
     kind: 'card_draw',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Player & Cards',
     stage: true,
     contexts: STORY_CTX,
     label: 'Card / Repo Draw',
@@ -109,6 +204,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'card_swap',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Player & Cards',
     contexts: CHAT_WORLD_CTX,
     label: 'Card Swap (Give / Take)',
     badge: 'SWAP',
@@ -119,6 +216,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'set_var',
     category: 'leaf',
+    menuGroup: 'Data & Chat',
+    menuSubgroup: 'Variables & Chronicle',
     contexts: ALL_CTX,
     label: 'Set Variables',
     badge: 'VAR',
@@ -129,6 +228,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'audio_cue',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Stage & Audio',
     contexts: STORY_CTX,
     label: 'Audio / Music Cue',
     badge: 'AUDIO',
@@ -139,6 +240,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'atmosphere',
     category: 'leaf',
+    menuGroup: 'Story & Stage',
+    menuSubgroup: 'Stage & Audio',
     contexts: STORY_CTX,
     label: 'Atmosphere',
     badge: 'MOOD',
@@ -149,6 +252,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'chronicle_note',
     category: 'leaf',
+    menuGroup: 'Data & Chat',
+    menuSubgroup: 'Variables & Chronicle',
     contexts: ALL_CTX,
     label: 'Chronicle Note',
     badge: 'LOG',
@@ -157,8 +262,51 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
     defaultData: () => ({ text: '' })
   },
   {
+    kind: 'ensure_model',
+    category: 'leaf',
+    menuGroup: 'Data & Chat',
+    menuSubgroup: 'Agent & Model',
+    stage: true,
+    contexts: CHAT_WORLD_CTX,
+    label: 'Model Spool-Up Gate',
+    badge: 'MODEL',
+    description: 'Checks that the target agent/local model is loaded and ready — shows a live model loader gate and waits until ready before advancing.',
+    tone: 'cyan',
+    defaultData: () => ({
+      agentId: '',
+      autoLoadModel: true,
+      skipIfReady: true,
+      autoContinue: true,
+      caption: 'Preparing the AI model before the scene begins…'
+    })
+  },
+  {
+    kind: 'agent_turn',
+    category: 'leaf',
+    menuGroup: 'Data & Chat',
+    menuSubgroup: 'Agent & Model',
+    stage: true,
+    contexts: CHAT_WORLD_CTX,
+    label: 'Live Agent Turn',
+    badge: 'AGENT',
+    description: 'Sends a prompt (with {{var}} and @refs) to the agent in a live session, streams their reply and tool calls (e.g. sheet_write), captures outputs into variables, and continues the graph.',
+    tone: 'cyan',
+    defaultData: () => ({
+      agentId: '',
+      prompt: 'Respond to the player based on {{char_concept}}.',
+      outputVar: 'agent_reply',
+      outputSheetVar: 'created_sheet',
+      autoLoadModel: true,
+      autoContinue: false,
+      allowFollowUp: true,
+      recordToChronicle: true
+    })
+  },
+  {
     kind: 'chat_context',
     category: 'leaf',
+    menuGroup: 'Data & Chat',
+    menuSubgroup: 'Chat Handoff',
     contexts: CHAT_WORLD_CTX,
     label: 'Chat Context',
     badge: 'CTX',
@@ -169,6 +317,8 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'chat_handoff',
     category: 'leaf',
+    menuGroup: 'Data & Chat',
+    menuSubgroup: 'Chat Handoff',
     contexts: ALL_CTX,
     label: 'Launch Chat / View',
     badge: 'GO',

@@ -11,7 +11,7 @@ import { Facts, InsideSlateContext } from './EntryCard'
 import { Markdown } from '../chat/Markdown'
 import { showInData } from '../../lib/library'
 import { showInPanel, slateSurfaceMenuItems } from '../data/showInPanel'
-import { openMenu, Popover } from '../ui'
+import { ErrorBoundary, openMenu, Popover } from '../ui'
 import { pinToChatTable, type SlateChromeMode } from '../chat/tabletopStore'
 import { useEscapeLayer } from '../../lib/escape'
 import { isTypingTarget, matchesKeybind, useKeybindLabel } from '../../store/keybinds'
@@ -233,9 +233,25 @@ export function SlateContainer({
   const [justUpdated, setJustUpdated] = useState(false)
   const [returnEcho, setReturnEcho] = useState<SlateRect | null>(null)
   const boxRef = useRef<HTMLDivElement | null>(null)
+  const headerRef = useRef<HTMLDivElement | null>(null)
   const originRectRef = useRef<SlateRect | null>(null)
   const wasMaximizedRef = useRef(false)
   const maximized = controlledMaximized ?? localMaximized
+
+  const stepStackRef = useRef<((delta: 1 | -1) => void) | null>(null)
+
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el || !stackTabs || stackTabs.length <= 1 || maximized) return
+    const onWheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaY) < 4) return
+      e.preventDefault()
+      e.stopPropagation()
+      stepStackRef.current?.(e.deltaY > 0 ? 1 : -1)
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [stackTabs?.length, maximized])
 
   const captureOriginRect = () => {
     if (!boxRef.current) return
@@ -361,6 +377,7 @@ export function SlateContainer({
     const next = stackTabs[(activeTabIdx + dir + stackTabs.length) % stackTabs.length]
     if (next) onSelectStackTab(next.id, false)
   }
+  stepStackRef.current = stepStack
 
   const handleMoreMenu = (e: React.MouseEvent) => {
     e.stopPropagation()
@@ -486,6 +503,7 @@ export function SlateContainer({
       >
         {/* Header: clean single title + compact leaf-through stack pager + hover reveal in ghost mode */}
         <div
+          ref={headerRef}
           onPointerDown={
             !maximized
               ? (e) => {
@@ -502,16 +520,6 @@ export function SlateContainer({
           onPointerMove={!maximized ? onHeaderPointerMove : undefined}
           onPointerUp={!maximized ? onHeaderPointerUp : undefined}
           onPointerCancel={!maximized ? onHeaderPointerCancel : undefined}
-          onWheel={
-            hasStack && !maximized
-              ? (e) => {
-                  if (Math.abs(e.deltaY) < 4) return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  stepStack(e.deltaY > 0 ? 1 : -1)
-                }
-              : undefined
-          }
           onClick={
             maximized
               ? toggleMaximize
@@ -826,10 +834,19 @@ export function EntrySlate({
   const cardBody = preview && !('missing' in preview) ? preview.card.trim() : ''
   const hasCustomChat = Boolean(Chat && Chat !== EntrySlate)
 
-  const content =
-    hasCustomChat && Chat ? (
+  const isMissing = Boolean(preview && 'missing' in preview)
+  const content = isMissing ? (
+    <div className="flex flex-col gap-1.5 py-2 font-ui text-[11.5px] text-dim">
+      <span>This {kind} no longer exists.</span>
+      {preview && 'missing' in preview && preview.missing && (
+        <span className="text-[10.5px] text-faint">{preview.missing}</span>
+      )}
+    </div>
+  ) : hasCustomChat && Chat ? (
+    <ErrorBoundary scope="slate" label={title} resetKey={`${resolvedKind}:${resolvedId}:${part ?? ''}`} onRemove={onRemove}>
       <Chat kind={resolvedKind} id={resolvedId} part={part} />
-    ) : (
+    </ErrorBoundary>
+  ) : (
       <>
         {preview && !('missing' in preview) && preview.image && (
           <div className="max-h-64 overflow-hidden border border-line/50 tone-panel-50">

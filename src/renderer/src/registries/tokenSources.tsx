@@ -1,9 +1,8 @@
 import type { Standing, WorldMapUse } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
-import type { MenuEvent, MenuItem } from '../components/ui'
 import type { MapToken } from '../components/maps/TokenLayer'
-import type { PlayHolder } from '../components/play/playHolder'
+import type { MenuEvent, MenuItem } from '../components/ui'
 
 export interface TokenContext {
   token: MapToken
@@ -14,7 +13,6 @@ export interface TokenContext {
   player: string | null
   editing: boolean
   standing: Standing
-  holder: PlayHolder
   setStanding: (token: string, next: Standing | null) => void
   approach: (cb: () => void) => void
   openMenu: (e: MenuEvent) => void

@@ -1,12 +1,11 @@
 import { MessageSquarePlus, Pencil, Play, Plus } from 'lucide-react'
-import type { Storyboard, StoryboardStarterKind } from '@shared/game/storyboards'
+import type { Storyboard, StoryboardKind } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
-import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { useConversation } from '../../lib/conversation'
 import { useChatStoryboards } from '../../store/chatStoryboards'
-import { toast } from '../../store/toasts'
 import { Button, EmptyState, Modal } from '../../components/ui'
+import { openCreateStoryboardModal } from '../../components/worlds/storyboardEditor/CreateStoryboardModal'
 import { openStoryboardEditor } from '../StoryboardsView'
 
 /**
@@ -31,14 +30,13 @@ export function ChatStoryboardModal() {
 
   const hasActiveChat = Boolean(conv.sessionId)
 
-  const createNew = async (starter: StoryboardStarterKind = 'prelude') => {
-    try {
-      const created = await engine('storyboards.createStarter', { world: '', starter })
-      toast.success('Storyboard Created', `"${created.title}" is ready to edit or run.`)
-      openStoryboardEditor(created.id)
-    } catch (err) {
-      failed('Could not create storyboard')(err)
-    }
+  const createNew = (initialKind?: StoryboardKind) => {
+    setOpen(false)
+    openCreateStoryboardModal({
+      worldId: '',
+      initialKind,
+      onCreated: (created) => openStoryboardEditor(created.id)
+    })
   }
 
   return (
@@ -58,14 +56,8 @@ export function ChatStoryboardModal() {
             >
               Graph Editor
             </Button>
-            <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('decision')}>
-              Decision
-            </Button>
-            <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('action')}>
-              Action Check
-            </Button>
-            <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('prelude')}>
-              Chat Prelude
+            <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => createNew()}>
+              New Storyboard
             </Button>
           </div>
         </div>
@@ -74,14 +66,8 @@ export function ChatStoryboardModal() {
           <EmptyState title="No storyboards yet">
             Build interactive branching preludes, quick inline decisions, visual novel scenes, or skill checks with the visual Node Graph Editor.
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('prelude')}>
-                Create Chat Prelude
-              </Button>
-              <Button size="sm" variant="secondary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('decision')}>
-                Create Quick Decision
-              </Button>
-              <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => void createNew('blank')}>
-                Blank Graph
+              <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => createNew('story')}>
+                New Storyboard
               </Button>
             </div>
           </EmptyState>

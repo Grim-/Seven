@@ -1,9 +1,13 @@
 import { useMemo } from 'react'
 import { componentTypes } from '@shared/game/core'
-import type { CatalogData } from '@shared/game/defs'
+import { BUFF_TEMPLATES, ITEM_TEMPLATES, type CatalogData } from '@shared/game/defs'
 import type { StoredFaction } from '@shared/game/factions'
 import type { StoredLootTable } from '@shared/game/lootTables'
-import { extractStoryboardVars, type Storyboard } from '@shared/game/storyboards'
+import {
+  DYNAMIC_ACTOR_DEFS,
+  extractStoryboardVars,
+  type Storyboard
+} from '@shared/game/storyboards'
 import { showName } from '@shared/ids'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldEntity } from '@shared/world'
 import type { WorldNpc } from '@shared/worldNpcs'
@@ -11,6 +15,7 @@ import { engine } from '../../../lib/ipc'
 import { useLive } from '../../../lib/useLive'
 import { useData } from '../../../store/data'
 import { noteFailure } from '../../../store/problems'
+import { useKindEntries } from '../../../views/data/useKindEntries'
 import { useCompendiumList } from '../../dnd/useCompendiumList'
 import type { BrowseOption } from '../../ui'
 
@@ -25,12 +30,16 @@ export interface StoryboardLiveOptions {
   places: BrowseOption[]
   regions: BrowseOption[]
   maps: BrowseOption[]
+  worlds: BrowseOption[]
   npcs: BrowseOption[]
+  actors: BrowseOption[]
+  actorsMulti: BrowseOption[]
   factions: BrowseOption[]
   events: BrowseOption[]
   lootTables: BrowseOption[]
   monsters: BrowseOption[]
   repos: BrowseOption[]
+  decks: BrowseOption[]
   audio: BrowseOption[]
 }
 
@@ -53,6 +62,8 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       []
     ) ?? null
   const assets = useData((s) => s.assets)
+  const pages = useData((s) => s.pages)
+  const kindSheets = useKindEntries('sheet') ?? []
   const { refs: monsters } = useCompendiumList('monster')
 
   const worldFlags =
@@ -87,6 +98,13 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       () => (worldId ? loadOr(engine('worlds.maps', { id: worldId }), 'Could not load world maps', []) : Promise.resolve([])),
       'worlds.changed',
       [worldId]
+    ) ?? []
+
+  const allWorlds =
+    useLive(
+      () => loadOr(engine('worlds.list'), 'Could not load worlds', []),
+      'worlds.changed',
+      []
     ) ?? []
 
   const worldNpcs =
@@ -139,6 +157,16 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
     for (const k of Object.keys(worldFlags)) {
       flagMap.set(k, { value: k, label: k, group: 'World Flags', note: String(worldFlags[k]) })
     }
+    const builtinActorVars: BrowseOption[] = [
+      { value: 'player.name', label: 'Player Name (Live)', group: 'Player & Party (Live)', note: '{{player.name}}' },
+      { value: 'party.companion.name', label: 'First Companion Name (Live)', group: 'Player & Party (Live)', note: '{{party.companion.name}}' },
+      { value: 'party.1.name', label: 'Party Slot 1 Name (Live)', group: 'Player & Party (Live)', note: '{{party.1.name}}' },
+      { value: 'party.2.name', label: 'Party Slot 2 Name (Live)', group: 'Player & Party (Live)', note: '{{party.2.name}}' },
+      { value: 'party.count', label: 'Party Size (Live)', group: 'Player & Party (Live)', note: '{{party.count}}' }
+    ]
+    for (const bv of builtinActorVars) {
+      if (!flagMap.has(bv.value)) flagMap.set(bv.value, bv)
+    }
 
     const checks: BrowseOption[] = Object.values(catalogData?.checks ?? {}).map((c) => ({
       value: c.id,
@@ -147,18 +175,18 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       note: c.id
     }))
 
-    const items: BrowseOption[] = Object.entries(catalogData?.templates?.item ?? {}).map(([id, def]) => ({
+    const items: BrowseOption[] = Object.entries(catalogData?.templates?.[ITEM_TEMPLATES] ?? {}).map(([id, def]) => ({
       value: id,
       label: typeof def.name === 'string' && def.name.trim() ? def.name : id,
       group: 'Catalog Items',
       note: id
     }))
 
-    const buffs: BrowseOption[] = Object.entries(catalogData?.templates?.buff ?? {}).map(([id, def]) => ({
+    const buffs: BrowseOption[] = Object.entries(catalogData?.templates?.[BUFF_TEMPLATES] ?? {}).map(([id, def]) => ({
       value: id,
       label: typeof def.name === 'string' && def.name.trim() ? def.name : id,
       group: 'Catalog Buffs',
-      note: id
+      note: typeof def.description === 'string' && def.description.trim() ? def.description.trim() : id
     }))
 
     const damageTypes: BrowseOption[] = Object.values(catalogData?.damageTypes ?? {}).map((dt) => ({
@@ -210,12 +238,59 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       group: 'World Maps'
     }))
 
+    const worldsOpts: BrowseOption[] = allWorlds.map((w) => ({
+      value: w.id,
+      label: w.name,
+      group: 'Worlds',
+      note: w.id
+    }))
+
     const npcs: BrowseOption[] = worldNpcs.map((n) => ({
       value: n.id,
       label: showName(n.title),
       group: n.archetype ? 'Archetypes' : 'World NPCs',
       note: n.id
     }))
+
+    const seenSheets = new Set<string>()
+    const sheetActors: BrowseOption[] = []
+    for (const s of kindSheets) {
+      if (seenSheets.has(s.id)) continue
+      seenSheets.add(s.id)
+      sheetActors.push({
+        value: s.id,
+        label: showName(s.title),
+        group: 'Characters',
+        note: s.id
+      })
+    }
+    for (const p of pages) {
+      if (p.type !== 'sheet' || seenSheets.has(p.id)) continue
+      seenSheets.add(p.id)
+      sheetActors.push({
+        value: p.id,
+        label: showName(p.title),
+        group: 'Characters',
+        note: p.id
+      })
+    }
+
+    const dynamicSingleActors: BrowseOption[] = DYNAMIC_ACTOR_DEFS.filter((d) => !d.multiTarget).map((d) => ({
+      value: d.token,
+      label: d.label,
+      group: 'Player & Party (Live)',
+      note: d.hint
+    }))
+
+    const dynamicAllActors: BrowseOption[] = DYNAMIC_ACTOR_DEFS.map((d) => ({
+      value: d.token,
+      label: d.label,
+      group: 'Player & Party (Live)',
+      note: d.hint
+    }))
+
+    const actors: BrowseOption[] = [...dynamicSingleActors, ...npcs, ...sheetActors]
+    const actorsMulti: BrowseOption[] = [...dynamicAllActors, ...npcs, ...sheetActors]
 
     const factionOpts: BrowseOption[] = factions.map((f) => ({
       value: f.id,
@@ -255,6 +330,15 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       note: r.id
     }))
 
+    const deckOpts: BrowseOption[] = pages
+      .filter((p) => p.type === 'deck')
+      .map((p) => ({
+        value: p.id,
+        label: showName(p.title),
+        group: 'Card Decks',
+        note: p.id
+      }))
+
     const audioOpts: BrowseOption[] = assets
       .filter((a) => a.kind === 'audio')
       .map((a) => ({ value: a.id, label: a.name, group: 'Audio Assets', note: a.id }))
@@ -270,12 +354,16 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       places,
       regions,
       maps,
+      worlds: worldsOpts,
       npcs,
+      actors,
+      actorsMulti,
       factions: factionOpts,
       events: eventOpts,
       lootTables: lootOpts,
       monsters: monsterOpts,
       repos: repoOpts,
+      decks: deckOpts,
       audio: audioOpts
     }
   }, [
@@ -286,12 +374,15 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
     placesRec,
     regionsRec,
     worldMaps,
+    allWorlds,
     worldNpcs,
     factions,
     worldEvents,
     lootTables,
     monsters,
     repos,
-    assets
+    assets,
+    pages,
+    kindSheets
   ])
 }

@@ -1,11 +1,13 @@
-import { useState } from 'react'
-import { ChevronDown, ChevronRight, Plus, ScrollText, Trash2 } from 'lucide-react'
+import { useEffect, useState } from 'react'
+import { ChevronDown, ChevronRight, GitBranch, Plus, ScrollText, Trash2 } from 'lucide-react'
 import type { DialogueChoice, NpcQuestScript, NpcScriptBeat } from '@shared/game/dialogue'
+import { hasStoryboardBinding, type StoryboardBinding } from '@shared/game/storyboards'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { useLive } from '../../../lib/useLive'
 import { toast } from '../../../store/toasts'
 import { cn } from '../../../lib/cn'
+import { StoryboardBindingEditor } from '../StoryboardBindingEditor'
 
 const EMPTY_SCRIPT: NpcQuestScript = {
   isQuestNpc: false,
@@ -21,13 +23,37 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
   )
   const [open, setOpen] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [optimisticBinding, setOptimisticBinding] = useState<{ npcId: string; at: number; binding: StoryboardBinding } | null>(null)
+
+  useEffect(() => {
+    setOptimisticBinding((prev) => {
+      if (!prev || !npc || prev.npcId !== npc.id) return null
+      if (npc.updatedAt >= prev.at) return null
+      return prev
+    })
+  }, [npc?.id, npc?.updatedAt])
 
   if (!npc) return null
+
+  const liveBinding: StoryboardBinding =
+    optimisticBinding && optimisticBinding.npcId === npc.id
+      ? optimisticBinding.binding
+      : {
+          storyboardId: npc.storyboardId,
+          subInputs: npc.subInputs,
+          graph: npc.graph
+        }
 
   const script: NpcQuestScript = npc.script ?? EMPTY_SCRIPT
   const options: DialogueChoice[] = npc.dialogueOptions ?? []
 
-  const persist = async (patch: { script?: NpcQuestScript | null; dialogueOptions?: DialogueChoice[] }) => {
+  const persist = async (
+    patch: {
+      script?: NpcQuestScript | null
+      dialogueOptions?: DialogueChoice[]
+    } & Partial<StoryboardBinding>,
+    quiet = false
+  ) => {
     setSaving(true)
     try {
       await engine('npcs.save', {
@@ -35,7 +61,7 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
         previousId: npc.id,
         npc: { ...npc, ...patch }
       })
-      toast.success('Saved', 'Updated NPC script & dialogue options.')
+      if (!quiet) toast.success('Saved', 'Updated NPC script & dialogue options.')
     } catch (err) {
       failed('Could not save NPC script')(err)
     } finally {
@@ -95,8 +121,13 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
           {open ? <ChevronDown className="h-3.5 w-3.5 text-dim" /> : <ChevronRight className="h-3.5 w-3.5 text-dim" />}
           <ScrollText className="h-3.5 w-3.5 text-accent" />
           <span className="font-label text-[10px] font-bold caps-8 text-accent">
-            DM QUEST SCRIPT & QUICK ACTIONS
+            INTERACTION STORYBOARD, QUEST SCRIPT &amp; QUICK ACTIONS
           </span>
+          {hasStoryboardBinding(npc) && (
+            <span className="border border-tint-cyan/50 bg-tint-cyan/15 px-1.5 py-px font-label text-[8.5px] caps text-tint-cyan">
+              Storyboard
+            </span>
+          )}
           {script.isQuestNpc && (
             <span className="border border-accent/50 bg-accent/15 px-1.5 py-px font-label text-[8.5px] caps text-accent">
               Quest NPC · {script.beats.length} beat{script.beats.length === 1 ? '' : 's'}
@@ -113,6 +144,31 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
 
       {open && (
         <div className="flex flex-col gap-3 border-t border-line/45 p-3 text-[11.5px]">
+          {/* Interaction Storyboard Graph */}
+          <div className="flex flex-col gap-1.5 border-b border-line/35 pb-3">
+            <div className="flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-8 text-tint-cyan">
+              <GitBranch className="h-3 w-3" />
+              <span>Interaction Storyboard (Runs When Talking To This NPC)</span>
+            </div>
+            <StoryboardBindingEditor
+              worldId={worldId}
+              title={npc.title}
+              context="world"
+              value={liveBinding}
+              onChange={(binding) => {
+                setOptimisticBinding({ npcId: npc.id, at: Date.now(), binding })
+                void persist(
+                  {
+                    storyboardId: binding.storyboardId,
+                    subInputs: binding.subInputs,
+                    graph: binding.graph
+                  },
+                  true
+                )
+              }}
+            />
+          </div>
+
           {/* Quest NPC Script */}
           <div className="flex flex-col gap-2">
             <label className="flex items-center gap-2 cursor-pointer">

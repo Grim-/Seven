@@ -5,7 +5,7 @@ import { ACTION_LANES, BASE, CHANCE, MIDDLE, NEEDS_LABEL, actionEffects, actionT
 import { Effects } from '@shared/game/components'
 import { Button, Eyebrow, Input, NumberField, Segmented } from '../ui'
 import { SheetSelect } from '../data/sheet/SheetSelect'
-import { SkillSelect } from '../decisions/SkillSelect'
+import { SkillSelect } from './SkillSelect'
 import { RollerField } from './roll/RollerField'
 import { rollAction } from './play'
 import { useCheckTargets } from './useCheckTargets'

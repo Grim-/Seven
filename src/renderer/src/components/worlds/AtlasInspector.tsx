@@ -48,13 +48,11 @@ import { LinkTextarea } from '../data/LinkTextarea'
 import { LinkFaceList } from '../entries/LinkFaces'
 import { EntryPicker } from '../library/EntryPicker'
 import { CharacterRow } from '../maps/CharacterRow'
-import { ObjectPlayManager } from '../maps/ObjectPlayManager'
 import { ZoneCompsEditor } from '../maps/ZoneCompsEditor'
 import { characterItems, setWhere } from '../maps/placeActions'
 import { placeName } from '../maps/placeShapes'
-import { PlayList } from '../play/PlayList'
-import { placePlay } from '../play/playHolder'
 import { PlaceEvents } from '../worldEvents/PlaceEvents'
+import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
 import { CreateOrBringCastModal } from './cast/CreateOrBringCastModal'
 import { WorldPlacePick } from './WorldPlacePick'
 import { WorldRegionPick } from './WorldRegionPick'
@@ -732,19 +730,15 @@ function PlaceInspectorBody({
     },
     {
       value: 'actions',
-      label: 'Actions',
+      label: 'Storyboards',
       render: () => (
-        <div className="flex flex-col gap-3">
-          <PlayList play={placePlay(world, placeKey, active, player, visitors.flatMap((v) => (v.agent ? [v.agent] : [])))} />
-          <ObjectPlayManager
-            world={world}
-            character={player}
-            actionsText={String(active.Actions ?? '')}
-            decisionsText={String(active.Decisions ?? '')}
-            onChangeActions={(Actions) => updateField({ Actions })}
-            onChangeDecisions={(Decisions) => updateField({ Decisions })}
-          />
-        </div>
+        <PlaceStoryboardsSection
+          world={world}
+          placeKey={placeKey}
+          placeName={String(active.Name || placeKey)}
+          mode="editor"
+          player={player}
+        />
       )
     },
     {

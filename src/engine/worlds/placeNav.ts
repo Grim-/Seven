@@ -78,8 +78,7 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
       saves.change(save.id, (s) => {
         const nextMapStand = { ...(s.stand[targetMapId] ?? {}) }
         for (const actorId of partySheets) {
-          const prev = nextMapStand[actorId]
-          nextMapStand[actorId] = { actions: prev?.actions ?? '', decisions: prev?.decisions ?? '', at: pt }
+          nextMapStand[actorId] = { at: pt }
         }
         return {
           ...s,
@@ -124,8 +123,7 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
     if (mapUse && targetPt) {
       const mapStand = { ...(nextStand[mapUse.map] ?? {}) }
       for (const actorId of partySheets) {
-        const prev = mapStand[actorId]
-        mapStand[actorId] = { actions: prev?.actions ?? '', decisions: prev?.decisions ?? '', at: targetPt }
+        mapStand[actorId] = { at: targetPt }
       }
       nextStand[mapUse.map] = mapStand
     }

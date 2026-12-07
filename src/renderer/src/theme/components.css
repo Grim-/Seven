@@ -836,6 +836,33 @@
     color: var(--color-alert);
   }
 
+  .seven-var-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin: 0 0.125rem;
+    padding: 0.1rem 0.35rem;
+    border: 1px solid color-mix(in srgb, var(--color-cyan) 42%, transparent);
+    background: color-mix(in srgb, var(--color-cyan) 12%, transparent);
+    font-family: var(--font-data);
+    font-size: 10.5px;
+    font-weight: 600;
+    color: color-mix(in srgb, var(--color-ink) 95%, transparent);
+    vertical-align: baseline;
+    user-select: none;
+  }
+
+  .seven-var-chip-tag {
+    padding: 0 0.2rem;
+    background: color-mix(in srgb, var(--color-cyan) 22%, transparent);
+    font-family: var(--font-label);
+    font-size: 8.5px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--color-cyan);
+  }
+
   /* Inside cards: keep links inline with surrounding copy and reveal the kind badge on hover without reflow. */
   .shell-face .seven-chip {
     position: relative;

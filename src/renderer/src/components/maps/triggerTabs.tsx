@@ -1,13 +1,11 @@
-import { Flag, SlidersHorizontal, Zap } from 'lucide-react'
-import { triggerType, type TriggerDef, type TriggerFires } from '@shared/game/triggers'
+import { Flag, GitBranch, Zap } from 'lucide-react'
+import type { TriggerDef, TriggerFires } from '@shared/game/triggers'
 import { shapeBounds, type ShapeForm } from '@shared/shapes'
-import { Field, NumberField, Segmented, Toggle } from '../ui'
-import { ParamFields } from '../game/ParamFields'
 import { FlagSelect } from '../game/FlagSelect'
 import { ItemSelect } from '../game/ItemSelect'
-import { triggerUi } from '../play/triggers/registry'
-import { ObjectPlayManager } from './ObjectPlayManager'
+import { Field, NumberField, Segmented, Toggle } from '../ui'
 import type { InspectorTab } from './InspectorShell'
+import { TriggerStoryboardTab } from './TriggerStoryboardTab'
 
 const FIRES: { value: TriggerFires; label: string }[] = [
   { value: 'enter', label: 'Step in' },
@@ -27,31 +25,23 @@ function resized(shape: ShapeForm, w: number, h: number): ShapeForm {
   return { kind: 'box', x: Math.round(b.x + b.w / 2 - w / 2), y: Math.round(b.y + b.h / 2 - h / 2), w, h }
 }
 
-function TypeSettings({ trigger, world, onChange }: { trigger: TriggerDef; world: string; onChange: (next: TriggerDef) => void }) {
-  const type = triggerType(trigger.type)
-  const ui = triggerUi(trigger.type)
-  const values = (v: Record<string, unknown>) => onChange({ ...trigger, values: v })
-  if (!type) return null
-  if (ui?.Editor) return <ui.Editor trigger={trigger} world={world} map="" onValues={values} />
-  if (type.type === 'play')
-    return (
-      <ObjectPlayManager
-        actionsText={String(trigger.values.actions ?? '')}
-        decisionsText={String(trigger.values.decisions ?? '')}
-        onChangeActions={(actions) => values({ ...trigger.values, actions })}
-        onChangeDecisions={(decisions) => values({ ...trigger.values, decisions })}
-        world={world}
-      />
-    )
-  return <ParamFields dense schema={type.params} values={trigger.values} onChange={values} />
-}
-
-export function triggerTabs(trigger: TriggerDef, world: string, onChange: (next: TriggerDef) => void): InspectorTab[] {
-  const type = triggerType(trigger.type)
+export function triggerTabs(
+  trigger: TriggerDef,
+  world: string,
+  onChange: (next: TriggerDef) => void,
+  onFlush?: () => void
+): InspectorTab[] {
   const b = shapeBounds(trigger.shape)
   const set = (patch: Partial<TriggerDef>) => onChange({ ...trigger, ...patch })
   const rules = [trigger.needsFlag, trigger.hiddenIfFlag, trigger.setsFlag, trigger.needsItem].filter(Boolean).length
+
   return [
+    {
+      id: 'storyboard',
+      label: 'Storyboard',
+      icon: <GitBranch />,
+      body: <TriggerStoryboardTab trigger={trigger} world={world} onChange={onChange} onFlush={onFlush} />
+    },
     {
       id: 'trigger',
       label: 'Trigger',
@@ -63,23 +53,46 @@ export function triggerTabs(trigger: TriggerDef, world: string, onChange: (next:
           </Field>
           <div className="grid grid-cols-2 gap-2">
             <Field label="X">
-              <NumberField value={Math.round(b.x)} min={0} step={16} onChange={(x) => x !== undefined && set({ shape: movedTo(trigger.shape, Math.round(x), Math.round(b.y)) })} className="h-7 text-[12px]" />
+              <NumberField
+                value={Math.round(b.x)}
+                min={0}
+                step={16}
+                onChange={(x) => x !== undefined && set({ shape: movedTo(trigger.shape, Math.round(x), Math.round(b.y)) })}
+                className="h-7 text-[12px]"
+              />
             </Field>
             <Field label="Y">
-              <NumberField value={Math.round(b.y)} min={0} step={16} onChange={(y) => y !== undefined && set({ shape: movedTo(trigger.shape, Math.round(b.x), Math.round(y)) })} className="h-7 text-[12px]" />
+              <NumberField
+                value={Math.round(b.y)}
+                min={0}
+                step={16}
+                onChange={(y) => y !== undefined && set({ shape: movedTo(trigger.shape, Math.round(b.x), Math.round(y)) })}
+                className="h-7 text-[12px]"
+              />
             </Field>
             <Field label="Width">
-              <NumberField value={Math.round(b.w)} min={16} step={16} onChange={(w) => w && set({ shape: resized(trigger.shape, w, Math.round(b.h)) })} className="h-7 text-[12px]" />
+              <NumberField
+                value={Math.round(b.w)}
+                min={16}
+                step={16}
+                onChange={(w) => w && set({ shape: resized(trigger.shape, w, Math.round(b.h)) })}
+                className="h-7 text-[12px]"
+              />
             </Field>
             <Field label="Height">
-              <NumberField value={Math.round(b.h)} min={16} step={16} onChange={(h) => h && set({ shape: resized(trigger.shape, Math.round(b.w), h) })} className="h-7 text-[12px]" />
+              <NumberField
+                value={Math.round(b.h)}
+                min={16}
+                step={16}
+                onChange={(h) => h && set({ shape: resized(trigger.shape, Math.round(b.w), h) })}
+                className="h-7 text-[12px]"
+              />
             </Field>
           </div>
           <Toggle checked={trigger.once} onChange={(once) => set({ once })} label="Once per save" />
         </div>
       )
     },
-    ...(type ? [{ id: 'settings', label: type.label, icon: <SlidersHorizontal />, body: <TypeSettings trigger={trigger} world={world} onChange={onChange} /> }] : []),
     {
       id: 'rules',
       label: 'Rules',
