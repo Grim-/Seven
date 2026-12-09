@@ -26,6 +26,7 @@ lib-cov
 coverage
 *.lcov
 
+claude_outputs
 
 # nyc test coverage
 .nyc_output
