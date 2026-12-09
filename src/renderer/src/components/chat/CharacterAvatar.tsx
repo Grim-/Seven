@@ -1,10 +1,16 @@
-import type { CSSProperties, MouseEvent } from 'react'
+import { useMemo, type CSSProperties, type MouseEvent } from 'react'
 import { showName } from '@shared/ids'
+import type { AvatarPose } from '@shared/moods'
+import { stackBleed } from '@shared/avatars'
 import { actorEntry, actorLink } from '@shared/worldNpcs'
 import { cn } from '../../lib/cn'
+import { openEntry } from '../../lib/library'
+import { AvatarArt } from '../avatars/AvatarArt'
 import { useEntryPreview } from '../entries/entryPreview'
 import { AssetMedia } from '../pictures/AssetMedia'
-import { openEntry } from '../../lib/library'
+import { sheetToAvatar } from '../data/sheet/sheetAvatar'
+import { useSheetCharacter } from '../data/sheet/useSheetVisuals'
+import { VfxFrame } from '../vfx'
 
 export function CharacterAvatar({
   sheetId,
@@ -13,7 +19,10 @@ export function CharacterAvatar({
   title,
   onClick,
   onContextMenu,
-  openOnClick = false
+  openOnClick = false,
+  pose,
+  sessionId,
+  expression
 }: {
   sheetId?: string | null
   size?: number
@@ -22,10 +31,23 @@ export function CharacterAvatar({
   onClick?: () => void
   onContextMenu?: (e: MouseEvent) => void
   openOnClick?: boolean
+  /** Live motion the same way an agent avatar takes it (talking, thinking, idle). */
+  pose?: AvatarPose
+  sessionId?: string | null
+  /** A mood or expression key from the sheet's Character Studio, shown in place of the base portrait. */
+  expression?: string | null
 }) {
   const preview = useEntryPreview(sheetId ? actorLink(sheetId) : '')
   const valid = preview && !('missing' in preview) ? preview : null
+  const sheet = useSheetCharacter(sheetId)
   const style: CSSProperties = { width: size, height: size }
+
+  // A character's portrait is an avatar in its own right: the same renderer, poses, treatments and
+  // VFX targeting an agent's avatar gets, so the two cannot drift apart.
+  const avatar = useMemo(
+    () => (sheet && (sheet.image || Object.keys(sheet.expressions ?? {}).length) ? sheetToAvatar(sheet, expression ?? null) : null),
+    [sheet, expression]
+  )
 
   const defaultTitle = sheetId
     ? (title ?? (valid ? showName(valid.title) : sheetId))
@@ -56,6 +78,29 @@ export function CharacterAvatar({
       >
         <span>+</span>
       </span>
+    )
+  }
+
+  if (avatar) {
+    return (
+      <VfxFrame
+        as="span"
+        target={[`sheet:${sheetId}`, sessionId ? `avatar:${sessionId}` : null]}
+        style={style}
+        title={defaultTitle}
+        onClick={handleClick}
+        onContextMenu={onContextMenu}
+        className={cn(
+          'relative inline-block shrink-0 border border-accent/60 bg-panel transition-colors select-none',
+          stackBleed(avatar.treatments) > 0 ? 'overflow-visible' : 'overflow-hidden',
+          (onClick || openOnClick) && 'cursor-pointer hover:border-accent hover:opacity-90',
+          className
+        )}
+      >
+        <span className="absolute inset-0 overflow-hidden">
+          <AvatarArt avatar={avatar} sessionId={sessionId ?? null} pose={pose} />
+        </span>
+      </VfxFrame>
     )
   }
 

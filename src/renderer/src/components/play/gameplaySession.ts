@@ -1,5 +1,6 @@
 import type { SessionMeta } from '@shared/types'
 import { isGameplayScene } from '@shared/almanac'
+import { worldLink } from '@shared/text'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useAgents } from '../../store/agents'
@@ -139,8 +140,8 @@ export async function startGameplaySession(opts: StartGameplayOptions): Promise<
 
   const where = opts.placeKey
     ? opts.placeName
-      ? `${opts.placeName} (@world:${opts.worldId}/place/${opts.placeKey})`
-      : `@world:${opts.worldId}/place/${opts.placeKey}`
+      ? `${opts.placeName} (${worldLink(opts.worldId, 'place', opts.placeKey)})`
+      : worldLink(opts.worldId, 'place', opts.placeKey)
     : null
   const who = opts.playerSheet
     ? `${opts.playerName ?? opts.playerSheet} (@sheet:${opts.playerSheet})`

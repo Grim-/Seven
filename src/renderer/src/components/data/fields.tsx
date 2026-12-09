@@ -1,5 +1,5 @@
 import { Check, ExternalLink, FileIcon } from 'lucide-react'
-import type { Page, FieldDef, FieldValue } from '@shared/types'
+import type { CollectionRecord, Page, FieldDef, FieldValue } from '@shared/types'
 import { ChipInput, Input, Select, Toggle } from '../ui'
 import { assetUrl, useAsset } from '../../store/data'
 import { cn } from '../../lib/cn'
@@ -18,6 +18,21 @@ export function Chip({ children, tone }: { children: React.ReactNode; tone?: str
 
 export function primaryField(page: Page): FieldDef {
   return page.fields.find((f) => f.type === 'text' && f.required) ?? page.fields.find((f) => f.type === 'text') ?? page.fields[0]
+}
+
+/**
+ * A kind's first-class picture: the asset field an entry is shown by. The one marked required wins,
+ * otherwise the first asset field the kind has. Used for previews wherever entries are listed.
+ */
+export function pictureField(page: Page): FieldDef | undefined {
+  return page.fields.find((f) => f.type === 'asset' && f.required) ?? page.fields.find((f) => f.type === 'asset')
+}
+
+/** The asset id an entry previews with, from its kind's picture field. */
+export function recordPicture(page: Page, record: Pick<CollectionRecord, 'values'>): string | null {
+  const field = pictureField(page)
+  const value = field ? record.values[field.name] : null
+  return typeof value === 'string' && value.trim() ? value.trim() : null
 }
 
 const DONE = /^(done|complete|completed|finished|closed)$/i

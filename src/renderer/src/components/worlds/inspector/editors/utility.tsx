@@ -15,6 +15,7 @@ import { isRunnable, sortModels, useModels } from '../../../../store/models'
 import { VisualEffectsPicker } from '../../../backdrop/VisualEffectsPicker'
 import { SheetSelect } from '../../../data/sheet/SheetSelect'
 import { AudioCuePanel } from '../../../shell/AudioCuePanel'
+import { CardSection } from '../../../cards/CardSection'
 import { ChipInput, Segmented } from '../../../ui'
 import { VarKeyPicker, VisualEntityPicker } from '../pickers'
 import { registerNodeInspector } from '../registry'
@@ -267,8 +268,11 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
   const d = node.data
   const target = handoffTarget(d.targetView)
   const activeAgent = d.agentId ?? ''
+  const promptMode = d.promptMode ?? 'append'
   return (
     <div className="flex flex-col gap-2.5">
+      <CardSection label="Destination" open>
+      <div className="flex flex-col gap-2">
       <Field label="Send To" hint={target.description}>
         <div className="flex flex-wrap gap-1">
           {STORYBOARD_HANDOFF_TARGETS.map((t) => (
@@ -325,31 +329,25 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
           </div>
         </>
       )}
-      <div className="flex flex-wrap items-end justify-between gap-2">
-        <Field label="On Arrival">
-          <Segmented
-            value={d.handoffSendMode ?? 'send'}
-            options={STORYBOARD_SEND_MODES.map((m) => ({ value: m.value, label: m.label }))}
-            onChange={(handoffSendMode) =>
-              onPatchData({ handoffSendMode: handoffSendMode as StoryNodeData['handoffSendMode'] })
-            }
-          />
-        </Field>
-        <button
-          type="button"
-          onClick={() => onPatchData({ newSession: d.newSession === false })}
-          className={cn(
-            'inline-flex h-7 items-center gap-1.5 border px-2 font-ui text-[10.5px] font-semibold cursor-pointer',
-            d.newSession !== false
-              ? 'border-accent bg-accent/15 text-accent'
-              : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-          )}
-        >
-          {d.newSession !== false && <Check className="h-3 w-3" />}
-          New session
-        </button>
       </div>
-      <Field label="Agent Hint" hint="for new chats">
+      </CardSection>
+      {!target.needsWorld && (
+        <CardSection label="Session" open>
+          <Field label="Chat" hint={d.newSession !== false ? 'always opens a brand-new chat' : 'the chat this board ran in'}>
+            <Segmented
+              value={d.newSession !== false ? 'new' : 'continue'}
+              options={[
+                { value: 'new', label: 'New chat' },
+                { value: 'continue', label: 'Continue current chat' }
+              ]}
+              onChange={(v) => onPatchData({ newSession: v === 'new' })}
+            />
+          </Field>
+        </CardSection>
+      )}
+      <CardSection label="Agent & Prompt" open>
+      <div className="flex flex-col gap-2">
+      <Field label="Agent" hint="for new chats">
         <div className="flex flex-wrap gap-1">
           {[{ id: '', name: 'Active / Caller' }, ...agents].map((a) => (
             <button
@@ -369,7 +367,47 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
         </div>
       </Field>
       {!target.needsWorld && (
-        <div className="grid grid-cols-1 gap-2 border-y border-line/40 py-2 sm:grid-cols-2">
+        <>
+          <Field label="Agent Prompt Override" hint="applied to the agent's system prompt">
+            <Segmented
+              value={promptMode}
+              options={[
+                { value: 'append', label: 'Append' },
+                { value: 'prepend', label: 'Prepend' },
+                { value: 'replace', label: 'Replace' }
+              ]}
+              onChange={(mode) => onPatchData({ promptMode: mode as StoryNodeData['promptMode'] })}
+            />
+          </Field>
+          <Field label="Prompt Text" hint="supports @links & {{var}}">
+            <StoryMarkdownInput
+              compact
+              value={d.agentPrompt ?? ''}
+              onValue={(agentPrompt) => onPatchData({ agentPrompt: agentPrompt || undefined })}
+              placeholder={
+                promptMode === 'replace'
+                  ? "Replaces the agent's whole system prompt for this chat…"
+                  : `Text ${promptMode === 'prepend' ? 'placed before' : 'added after'} the agent's system prompt…`
+              }
+              className={TXT}
+            />
+          </Field>
+        </>
+      )}
+      <Field label="Return Directive" hint={target.needsWorld ? 'sent into Play' : `goes into the agent prompt (${promptMode})`}>
+        <StoryMarkdownInput
+          compact
+          value={d.openingPrompt ?? ''}
+          onValue={(openingPrompt) => onPatchData({ openingPrompt })}
+          placeholder="Outcome & instructions handed to the agent…"
+          className={`${TXT} font-serif`}
+        />
+      </Field>
+      </div>
+      </CardSection>
+      {!target.needsWorld && (
+        <CardSection label="Characters" open={Boolean(d.agentCharacterMode || d.userCharacterMode || d.agentSheetRef || d.playerSheetRef)}>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           <Field label="Agent Character" hint="session persona override">
             <div className="flex flex-col gap-1.5">
               <Segmented
@@ -455,29 +493,45 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
             </div>
           </Field>
         </div>
+        </CardSection>
       )}
-      <Field label="Return Directive" hint="supports @links & {{var}}">
-        <StoryMarkdownInput
-          compact
-          value={d.openingPrompt ?? ''}
-          onValue={(openingPrompt) => onPatchData({ openingPrompt })}
-          placeholder="Outcome & instructions handed back to the caller…"
-          className={`${TXT} font-serif`}
-        />
-      </Field>
-      <button
-        type="button"
-        onClick={() => onPatchData({ includeChronicle: d.includeChronicle === false })}
-        className={cn(
-          'inline-flex items-center gap-1.5 self-start border px-2.5 py-1 font-ui text-[10.5px] font-semibold cursor-pointer',
-          d.includeChronicle !== false
-            ? 'border-accent bg-accent/15 text-accent'
-            : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-        )}
-      >
-        {d.includeChronicle !== false && <Check className="h-3 w-3" />}
-        Include Chronicle &amp; auto-collected @entity links
-      </button>
+      <CardSection label="First Message" open>
+        <div className="flex flex-col gap-2">
+          <Field label="On Arrival">
+            <Segmented
+              value={d.handoffSendMode ?? 'send'}
+              options={STORYBOARD_SEND_MODES.map((m) => ({ value: m.value, label: m.label }))}
+              onChange={(handoffSendMode) =>
+                onPatchData({ handoffSendMode: handoffSendMode as StoryNodeData['handoffSendMode'] })
+              }
+            />
+          </Field>
+          {!target.needsWorld && (d.handoffSendMode ?? 'send') !== 'open_only' && (
+            <Field label="Message" hint="sent as you · supports {{var}}">
+              <StoryLinkInput
+                value={d.openingMessage ?? ''}
+                onValue={(openingMessage) => onPatchData({ openingMessage: openingMessage || undefined })}
+                placeholder="Empty = the chat opens and waits for you"
+              />
+            </Field>
+          )}
+        </div>
+      </CardSection>
+      <CardSection label="Context">
+        <button
+          type="button"
+          onClick={() => onPatchData({ includeChronicle: d.includeChronicle === false })}
+          className={cn(
+            'inline-flex items-center gap-1.5 self-start border px-2.5 py-1 font-ui text-[10.5px] font-semibold cursor-pointer',
+            d.includeChronicle !== false
+              ? 'border-accent bg-accent/15 text-accent'
+              : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+          )}
+        >
+          {d.includeChronicle !== false && <Check className="h-3 w-3" />}
+          Add Chronicle &amp; @entity links to the agent prompt
+        </button>
+      </CardSection>
     </div>
   )
 })

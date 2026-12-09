@@ -1,6 +1,7 @@
 import { resolveParams, type ParamSchema } from './params'
 import { SignalBus, type SignalHandler } from './signals'
 import type { GameEntity } from './GameEntity'
+import type { Verb } from './verbs'
 
 export interface ComponentRecord {
   uid: string
@@ -188,6 +189,10 @@ export abstract class Component implements SignalSource {
   }
 
   tooltipRows(): TooltipRow[] {
+    return []
+  }
+
+  affordances(): Verb[] {
     return []
   }
 }

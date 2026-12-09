@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { LinkTextarea } from '../../../../data/LinkTextarea'
 import { Check, ChevronLeft, ChevronRight, Eye, Pin, Sparkles, UserPlus, Wand2 } from 'lucide-react'
 import { showName } from '@shared/ids'
 import { interpolateStoryVars, type StoryNode } from '@shared/game/storyboards'
@@ -670,15 +671,16 @@ function CharacterSetupStage({
               />
               <span className="font-ui text-[11px] text-faint">Custom Origin</span>
             </div>
-            <textarea
+            <LinkTextarea
               rows={2}
               value={synthPrompt}
-              onChange={(e) => setSynthPrompt(e.target.value)}
+              onValue={setSynthPrompt}
+              roomyLabel="Describe your character"
               placeholder={
                 interpolateStoryVars(node.data.promptPlaceholder ?? '', mergedFlags) ||
                 'Describe the character, calling, and past…'
               }
-              className="resize-none border border-line/60 tone-well-80 p-2.5 font-serif text-[14px] leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              className="resize-none p-2.5 font-serif text-[14px] leading-relaxed"
             />
             <div className="flex justify-end">
               <button

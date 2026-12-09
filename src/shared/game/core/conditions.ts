@@ -1,5 +1,6 @@
 import type { GameEntity } from './GameEntity'
 import { roll } from './rng'
+import type { ConditionScope } from './scope'
 
 export interface ConditionDef {
   type: string
@@ -12,6 +13,7 @@ export interface ConditionContext {
   seed: string
   stat: (who: GameEntity, id: string) => number
   flags?: Record<string, unknown>
+  scope?: ConditionScope
 }
 
 type Check = (def: ConditionDef, ctx: ConditionContext) => boolean

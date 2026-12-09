@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { LinkTextarea } from '../../data/LinkTextarea'
 import { ArrowLeft, ArrowRight, Check, Dices, ImagePlus, Sparkles, UserRound, X } from 'lucide-react'
 import { ABILITY_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES } from '@shared/game/defs'
 import type { Catalog } from '@shared/game/core'
@@ -307,12 +308,13 @@ export function CharacterCreationWalkthrough({
               </label>
               <label className="flex flex-1 flex-col gap-1">
                 <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Concept &amp; Story</span>
-                <textarea
+                <LinkTextarea
                   rows={4}
                   value={bio}
-                  onChange={(e) => setBio(e.target.value)}
+                  onValue={setBio}
                   placeholder="Personality, quirks, goals, or past ties…"
-                  className="flex-1 resize-none border border-line/60 tone-well-80 p-3 font-serif text-[13.5px] leading-relaxed text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  roomyLabel="Concept & Story"
+                  className="flex-1 resize-none p-3 font-serif text-[13.5px] leading-relaxed"
                 />
               </label>
             </div>

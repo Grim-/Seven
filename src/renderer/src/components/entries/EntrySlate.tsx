@@ -152,6 +152,8 @@ export interface SlateStackTab {
   active: boolean
 }
 
+const SLATE_SIZE_TRANSITION = 'width 200ms cubic-bezier(0.16, 1, 0.3, 1), height 200ms cubic-bezier(0.16, 1, 0.3, 1)'
+
 export function SlateContainer({
   title,
   tag,
@@ -169,6 +171,7 @@ export function SlateContainer({
   height,
   fillCell = false,
   interacting = false,
+  animateSize = false,
   slateRef,
   onToggleExpand,
   onToggleMaximize,
@@ -206,6 +209,8 @@ export function SlateContainer({
   height?: number
   fillCell?: boolean
   interacting?: boolean
+  /** Smoothly animate width/height on expand, collapse and size changes (fixed collapsed height). */
+  animateSize?: boolean
   slateRef?: Ref<HTMLDivElement>
   onToggleExpand?: () => void
   onToggleMaximize?: () => void
@@ -355,15 +360,21 @@ export function SlateContainer({
   const isCollapsed = !showBody
   const hasFixedHeight = maximized || fillCell || (expanded && typeof height === 'number')
 
+  const sizeTransition = animateSize && !interacting ? SLATE_SIZE_TRANSITION : undefined
   const sizeStyle =
     maximized || fillCell
       ? undefined
       : expanded
         ? {
             width: typeof width === 'number' ? width : 420,
-            ...(typeof height === 'number' ? { height } : {})
+            ...(typeof height === 'number' ? { height } : {}),
+            transition: sizeTransition
           }
-        : { width: 288 }
+        : {
+            width: 288,
+            ...(animateSize ? { height: (headerRef.current?.offsetHeight ?? 32) + 2 } : {}),
+            transition: sizeTransition
+          }
 
   const isGhost = chrome === 'ghost' && !maximized && !fillCell && showBody
   const hasStack = Boolean(stackTabs && stackTabs.length > 1)
@@ -412,7 +423,7 @@ export function SlateContainer({
       onPointerEnter={() => {
         if (!maximized) captureOriginRect()
       }}
-      layout={!maximized && !onResizePointerDown && !fillCell}
+      layout={!animateSize && !maximized && !onResizePointerDown && !fillCell}
       initial={
         maximized
           ? { opacity: 0.72, ...focusFlipFromRect(originRectRef.current) }
@@ -504,6 +515,7 @@ export function SlateContainer({
         {/* Header: clean single title + compact leaf-through stack pager + hover reveal in ghost mode */}
         <div
           ref={headerRef}
+          data-slate-header
           onPointerDown={
             !maximized
               ? (e) => {
@@ -755,7 +767,7 @@ export function SlateContainer({
         onClick={(e) => {
           if (e.target === e.currentTarget) toggleMaximize()
         }}
-        className="pointer-events-auto fixed inset-0 z-[200] flex items-center justify-center bg-scrim/90 p-3 backdrop-blur-[calc(var(--panel-blur)*1.5)]"
+        className="pointer-events-auto fixed inset-0 z-[95] flex items-center justify-center bg-scrim/90 p-3 backdrop-blur-[calc(var(--panel-blur)*1.5)]"
       >
         <div className="relative h-full w-full">
           {slateBody}

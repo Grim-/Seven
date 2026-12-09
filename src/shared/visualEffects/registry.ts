@@ -1,5 +1,6 @@
 import type { ZoneMoodPreset } from '../game/components/zone/ZoneAtmosphere'
 import { resolveWeatherDef } from '../game/weather'
+import { visualEffectSourceOf } from './sources'
 import type { VisualEffectDef, VisualEffectGroup, VisualEffectInstance } from './types'
 
 const defs = new Map<string, VisualEffectDef>()
@@ -19,6 +20,22 @@ export function visualEffectDefs(): VisualEffectDef[] {
 
 export function visualEffectsByGroup(group: VisualEffectGroup): VisualEffectDef[] {
   return [...defs.values()].filter((d) => d.group === group)
+}
+
+/** Which group an effect instance belongs to; library-store effects (`vfx:`, `light:`) take their source's group. */
+export function visualEffectGroupOf(id: string): VisualEffectGroup | null {
+  const sourced = visualEffectSourceOf(id)
+  if (sourced) return sourced.source.group
+  return visualEffectDef(id)?.group ?? null
+}
+
+/** An effect parameter's value on an instance, clamped to the def's range, else its default. */
+export function effectParam(def: VisualEffectDef, inst: VisualEffectInstance | null | undefined, key: string): number {
+  const spec = def.params?.find((p) => p.key === key)
+  if (!spec) return 0
+  const raw = inst?.params?.[key]
+  if (typeof raw !== 'number' || !Number.isFinite(raw)) return spec.default
+  return Math.max(spec.min, Math.min(spec.max, raw))
 }
 
 const MOOD_PRESET_TO_EFFECT_ID: Record<Exclude<ZoneMoodPreset, 'none'>, string> = {
@@ -76,12 +93,13 @@ export function resolveActiveEffects(input: {
 
   if (input.effects) {
     for (const inst of input.effects) {
-      if (inst.id.startsWith('vfx:') && inst.id.length > 4) {
+      if (visualEffectSourceOf(inst.id)) {
         byId.set(inst.id, {
           id: inst.id,
           intensity: inst.intensity ?? 1,
           ...(inst.durationMs !== undefined ? { durationMs: inst.durationMs } : {}),
-          ...(inst.delayMs !== undefined ? { delayMs: inst.delayMs } : {})
+          ...(inst.delayMs !== undefined ? { delayMs: inst.delayMs } : {}),
+          ...(inst.params ? { params: inst.params } : {})
         })
         continue
       }
@@ -91,7 +109,8 @@ export function resolveActiveEffects(input: {
         id: def.id,
         intensity: inst.intensity ?? def.defaultIntensity,
         ...(inst.durationMs !== undefined ? { durationMs: inst.durationMs } : {}),
-        ...(inst.delayMs !== undefined ? { delayMs: inst.delayMs } : {})
+        ...(inst.delayMs !== undefined ? { delayMs: inst.delayMs } : {}),
+        ...(inst.params ? { params: inst.params } : {})
       })
     }
   }

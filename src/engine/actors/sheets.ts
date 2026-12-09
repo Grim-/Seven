@@ -15,6 +15,7 @@ export interface SaveSheetInput {
   title: string
   fields: string[]
   values: Record<string, string>
+  offPrompt?: string[]
   dnd?: DndStats | null
   game?: EntityRecord | null
   gameRules?: string

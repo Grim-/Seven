@@ -18,7 +18,6 @@ import {
   starterShopStoryboard,
   starterTrapStoryboard,
   type Storyboard,
-  type StoryboardKind,
   type StoryboardPresentation,
   type StoryboardStarterKind,
   type StoryboardViewport,
@@ -27,6 +26,7 @@ import {
 import { gameCatalog } from '../../modules/game/characters'
 import { findSheet, getSheet } from '../library/sheets'
 import { ToolError } from '../tools/types'
+import { DirIndex } from '../util/dirIndex'
 import { readJson, writeJson } from '../util/fs'
 import { paths } from '../util/paths'
 import { saveInPlay } from './playLayer'
@@ -60,15 +60,27 @@ class StoryboardStore extends EventEmitter {
     if (!standalone && !worlds.exists(worldId)) return []
     const dir = this.dir(worldId)
     if (!fs.existsSync(dir)) return []
-    const out: Storyboard[] = []
-    for (const entry of fs.readdirSync(dir)) {
-      if (!entry.endsWith('.json')) continue
-      const fallbackId = entry.slice(0, -5)
-      const raw = readJson<unknown>(path.join(dir, entry), null)
-      const cleaned = cleanStoryboard(raw, standalone ? '' : worldId, fallbackId)
-      if (cleaned) out.push(cleaned)
-    }
+    // Parsed and cleaned boards are kept per file until the file changes, so listing doesn't re-read every board.
+    const out = this.indexFor(dir, standalone ? '' : worldId)
+      .values()
+      .map((item) => item.value)
     return out.sort((a, b) => b.updatedAt - a.updatedAt)
+  }
+
+  private indexes = new Map<string, DirIndex<Storyboard>>()
+
+  private indexFor(dir: string, worldId: string): DirIndex<Storyboard> {
+    let index = this.indexes.get(dir)
+    if (!index) {
+      index = new DirIndex<Storyboard>(
+        'storyboards',
+        dir,
+        (name, isDir) => (!isDir && name.endsWith('.json') ? path.join(dir, name) : null),
+        (file) => cleanStoryboard(readJson<unknown>(file, null), worldId, path.basename(file, '.json'))
+      )
+      this.indexes.set(dir, index)
+    }
+    return index
   }
 
   get(worldId: string, id: string): Storyboard | null {
@@ -102,7 +114,6 @@ class StoryboardStore extends EventEmitter {
     title?: string,
     starterKind?: StoryboardStarterKind,
     opts?: {
-      boardKind?: StoryboardKind
       targetWorldMode?: TargetWorldMode
       targetWorldId?: string
       presentation?: StoryboardPresentation
@@ -140,7 +151,6 @@ class StoryboardStore extends EventEmitter {
     const starter = BUILDERS[kind]()
     if (label) starter.title = label
     if (opts?.description?.trim()) starter.description = opts.description.trim()
-    if (opts?.boardKind) starter.boardKind = opts.boardKind
     if (opts?.targetWorldMode) starter.targetWorldMode = opts.targetWorldMode
     if (opts?.targetWorldId?.trim()) starter.targetWorldId = opts.targetWorldId.trim()
     if (opts?.presentation) starter.presentation = opts.presentation
@@ -192,13 +202,17 @@ class StoryboardStore extends EventEmitter {
     if (this.isStandalone(worldId)) return true
     const save = saveInPlay(worldId, true)
     if (!save) return false
-    const prev = save.completedStoryboards ?? []
-    if (prev.includes(storyboardId)) return true
-    saves.change(save.id, (s) => ({
+    this.markCompletedIn(save.id, storyboardId)
+    return true
+  }
+
+  /** Records a board as completed in one save (for boards that play once per save). */
+  markCompletedIn(saveId: string, storyboardId: string): void {
+    if (saves.get(saveId).completedStoryboards?.includes(storyboardId)) return
+    saves.change(saveId, (s) => ({
       ...s,
       completedStoryboards: [...new Set([...(s.completedStoryboards ?? []), storyboardId])]
     }))
-    return true
   }
 }
 

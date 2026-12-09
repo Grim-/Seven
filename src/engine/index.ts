@@ -28,6 +28,8 @@ import { ModelRoutes } from './model/server/modelRoutes'
 import { memoryServer } from './mind/embedder'
 import { notFound } from '@shared/errors'
 import { AgentRegistry } from './agents/registry'
+import { importStCard, importStPreset } from './sillytavern/import'
+import { fetchImage } from './web/image'
 import { agentPreset, agentPresets } from './agents/presets'
 import { SessionStore, sliceOwner } from './sessions/store'
 import { ChatRunner } from './chat/runner'
@@ -70,7 +72,7 @@ import { contextPrefs } from './chat/prefs'
 import { modules } from './modules/registry'
 import { setAgentAccess } from './agents/access'
 import { setToolsFolderCheck } from './tools/workspace'
-import { setPrivateKey, vaultEvents } from './util/secure'
+import { secure, setPrivateKey, vaultEvents } from './util/secure'
 import { installStarterPacks } from './portability/starterPacks'
 import { clearIndexes } from './util/dirIndex'
 import { checkFiles, migrate, vaultStatus } from './vault'
@@ -124,9 +126,14 @@ import { navigatePlace } from './worlds/placeNav'
 import { hitMapObjectWithAbility, openContainerState, transferContainerLoot, unlockContainerState } from './worlds/objects'
 import { applyWorldMutations } from './worlds/mutations'
 import { rollStoryScrollCheck, storyboards } from './worlds/storyboards'
-import { artPresets } from './worlds/artPresets'
+import type { StoryboardRunResult } from '@shared/game/storyboards'
+import type { StoryboardRunState } from '@shared/game/storyboards/run'
+import { storyboardRunApi } from './storyboards/api'
+import { reaskWaitingRuns, setAskAgentHost } from './storyboards/askAgent'
+import { setModelReadyHost } from './storyboards/nodes/agent'
+import { storyboardRuns } from './storyboards/runs'
+import { artPresets, dialoguePresets, lightRigs } from './worlds/artPresets'
 import { vfxStore } from './vfx/store'
-import { runHeadlessStoryboard } from './worlds/runStoryboard'
 import { conveneDiplomaticSummit, decrees, enactCouncilDecree } from './worlds/commandTable'
 import {
   copyNpcToSheet,
@@ -159,6 +166,7 @@ import { compendium } from '../modules/dnd/compendium'
 import { gameDefs } from '../modules/game/store'
 import { awardCharacterXp, changeCreatureHealth, changeHealth as changeGameHealth, characterMisfits, giveItem, takeItem, joinCharacter, leaveCharacter, onEntityMoved, saveCharacter, triggerStoryMoment } from '../modules/game/characters'
 import { saves } from './worlds/saves'
+import { changeForm } from './worlds/forms'
 import { advanceWorldTime, longRest, performRest, shortRest, syncAlmanacs } from './worlds/time'
 import {
   acceptBattleDefeat,
@@ -481,8 +489,28 @@ gameDefs.on('changed', () => emit('game.changed', {}))
 saves.on('changed', (world: string) => emit('saves.changed', { world }))
 saves.on('changed', (world: string) => worldEvents.checkTriggers(world))
 factions.on('changed', () => emit('factions.changed', {}))
+setAskAgentHost({
+  send: (sessionId, text, modelText, elements) => runner.send(sessionId, text, [], modelText, elements),
+  onTurnFinished: (fn) => void runner.on('finished', fn),
+  sessions: () => sessions.list(),
+  newSession: (agentId) => sessions.create(agents.getOrDefault(agentId).id),
+  agentName: (agentId) => agents.getOrDefault(agentId ?? '').name,
+  agentId: (wanted) => agents.getOrDefault(wanted).id
+})
+setModelReadyHost({
+  modelFor: (agentId, wanted) => wanted?.trim() || agents.getOrDefault(agentId).modelId || null,
+  isRemote: (modelId) => models.isRemote(modelId),
+  isLoaded: (modelId) => host.isLoaded && host.loadedId === modelId,
+  load: (modelId) => host.load(models.get(modelId), models.getConfig(modelId))
+})
 storyboards.on('changed', () => emit('storyboards.changed', {}))
+storyboardRuns.on('changed', (run: StoryboardRunState) => emit('storyboards.runChanged', { run }))
+storyboardRuns.on('ended', (run: StoryboardRunState, result: StoryboardRunResult | null) =>
+  emit('storyboards.runEnded', { run, result })
+)
 artPresets.on('changed', () => emit('artPresets.changed', {}))
+dialoguePresets.on('changed', () => emit('dialoguePresets.changed', {}))
+lightRigs.on('changed', () => emit('lightRigs.changed', {}))
 vfxStore.on('changed', () => emit('vfx.changed', {}))
 decrees.on('changed', () => emit('decrees.changed', {}))
 npcs.on('changed', (world: string) => emit('npcs.changed', { world }))
@@ -601,11 +629,16 @@ const runStarterPacks = (): void => {
   })
 }
 
+/** Chat runs that were waiting on an agent when the app closed ask again; the lost generation is not the run. */
+const reaskRuns = (): void => reaskWaitingRuns(storyboardRuns.unbound())
+
 vaultEvents.on('unlocked', () => {
   setTimeout(warmIndexes, 0)
   setTimeout(runStarterPacks, 50)
+  setTimeout(reaskRuns, 0)
 })
 setTimeout(runStarterPacks, 100)
+if (!secure.locked) setTimeout(reaskRuns, 0)
 
 const handlers: Handlers = {
   ping: () => ({ pid: process.pid, at: Date.now() }),
@@ -789,7 +822,9 @@ const handlers: Handlers = {
     return removed
   },
   'sessions.list': () => sessions.list(),
-  'sessions.create': ({ agentId }) => sessions.create(agents.getOrDefault(agentId).id),
+  'sessions.create': ({ agentId, incognito }) =>
+    sessions.create(agents.getOrDefault(agentId).id, { ...(incognito === undefined ? {} : { incognito }) }),
+  'sessions.setIncognito': ({ id, incognito }) => sessions.setIncognito(id, incognito),
   'sessions.open': ({ id }) => ({
     meta: sessions.get(id),
     messages: runner.snapshot(id),
@@ -872,7 +907,11 @@ const handlers: Handlers = {
   'places.visitors': ({ sheets }) => visitorsOf(sheets),
   'places.tokens': ({ world, tokens }) => resolveTokens(tokens, saveInPlay(world, false), world),
   'worlds.delete': ({ id }) => {
-    removeWorldSaves(id)
+    try {
+      removeWorldSaves(id)
+    } catch (err) {
+      noteFailure(err, 'worlds', 'Could not clear the saves of a world being deleted')
+    }
     return worlds.delete(id)
   },
   'worlds.schema': ({ id }) => worlds.schema(id),
@@ -905,10 +944,28 @@ const handlers: Handlers = {
   'storyboards.delete': ({ world, id }) => storyboards.remove(world, id),
   'storyboards.markCompleted': ({ world, id }) => storyboards.markCompleted(world, id),
   'storyboards.rollCheck': (req) => rollStoryScrollCheck(req),
-  'storyboards.runHeadless': (req) => runHeadlessStoryboard(req),
+  'storyboards.runs.start': (req) => storyboardRunApi.start(req),
+  'storyboards.runs.get': (req) => storyboardRunApi.get(req),
+  'storyboards.runs.waiting': (req) => storyboardRunApi.waiting(req),
+  'storyboards.runs.all': () => storyboardRunApi.all(),
+  'storyboards.runs.resume': (req) => storyboardRunApi.resume(req),
+  'storyboards.runs.finishHere': (req) => storyboardRunApi.finishHere(req),
+  'storyboards.runs.cancel': (req) => storyboardRunApi.cancel(req),
+  'storyboards.runs.beat': (req) => storyboardRunApi.beat(req),
+  'storyboards.runs.setVar': (req) => storyboardRunApi.setVar(req),
+  'storyboards.runs.addRef': (req) => storyboardRunApi.addRef(req),
+  'storyboards.runs.setSession': (req) => storyboardRunApi.setSession(req),
+  'storyboards.runs.patchImage': (req) => storyboardRunApi.patchImage(req),
+  'storyboards.runs.ackCues': (req) => storyboardRunApi.ackCues(req),
   'artPresets.list': () => artPresets.list(),
   'artPresets.save': ({ preset, previousId }) => artPresets.save(preset, previousId ?? null),
   'artPresets.delete': ({ id }) => artPresets.remove(id),
+  'dialoguePresets.list': () => dialoguePresets.list(),
+  'dialoguePresets.save': ({ preset, previousId }) => dialoguePresets.save(preset, previousId ?? null),
+  'dialoguePresets.delete': ({ id }) => dialoguePresets.remove(id),
+  'lightRigs.list': () => lightRigs.list(),
+  'lightRigs.save': ({ rig, previousId }) => lightRigs.save(rig, previousId ?? null),
+  'lightRigs.delete': ({ id }) => lightRigs.remove(id),
   'vfx.list': () => vfxStore.list(),
   'vfx.get': ({ id }) => vfxStore.get(id),
   'vfx.save': ({ prefab, previousId }) => vfxStore.save(prefab, previousId ?? null),
@@ -1300,6 +1357,14 @@ const handlers: Handlers = {
   'contextPrefs.get': () => contextPrefs.get(),
   'contextPrefs.set': (patch) => contextPrefs.set(patch),
   'sessions.refreshInstructions': ({ id }) => runner.refreshInstructions(id),
+  'sessions.setPromptOverride': ({ id, override }) => {
+    const text = override?.text.trim() ?? ''
+    const updated = sessions.update(id, {
+      promptOverride: override && text ? { mode: override.mode === 'prepend' || override.mode === 'replace' ? override.mode : 'append', text } : null
+    })
+    if (!runner.isRunning(id) && !runner.isCompacting(id)) runner.refreshInstructions(id)
+    return updated
+  },
   'sessions.saveCache': ({ id }) => runner.saveCache(id),
   'sessions.warmCache': ({ id, save }) => runner.warmCache(id, save === true),
   'sessions.restoreCache': ({ id }) => runner.restoreCache(id),
@@ -1314,6 +1379,7 @@ const handlers: Handlers = {
   'agents.contextUsage': ({ agentId }) => runner.draftUsage(agentId),
   'sessions.prompt': ({ id, agentId }) => runner.promptView(id, agentId),
   'agents.promptCost': ({ draft }) => runner.promptCost(draft),
+  'agents.promptTokens': ({ agentIds }) => runner.promptTokens(agentIds),
   'sessions.send': ({ id, text, attachments, elements }) => runner.send(id, text, attachments ?? [], undefined, cleanElements(elements)),
   'sessions.abort': ({ id }) => runner.abort(id),
   'sessions.rename': ({ id, title }) => sessions.update(id, { title: title.trim() || 'Untitled' }),
@@ -1412,6 +1478,12 @@ const handlers: Handlers = {
   'game.storyTrigger': ({ sheet, tag, summary, detail, flags }) => triggerStoryMoment(sheet, { tag, summary, detail, flags }),
   'saves.markUsed': ({ id, trigger, flag }) => saves.markUsed(id, trigger, flag),
   'saves.setFlag': ({ id, flag }) => saves.setFlag(id, flag),
+  'beings.list': ({ save }) => saves.beings(save),
+  'beings.get': ({ save, uid }) => saves.being(save, uid),
+  'beings.put': ({ save, being }) => saves.putBeing(save, being),
+  'beings.move': ({ save, uid, presence }) => saves.moveBeing(save, uid, presence),
+  'beings.remove': ({ save, uid }) => saves.removeBeing(save, uid),
+  'forms.change': ({ world, body, form }) => changeForm(world, body, form ?? null),
   'saves.writeClock': ({ id, clockId, clock }) => {
     const saved = saves.writeClock(id, clockId, clock)
     syncAlmanacs(saved)
@@ -1489,6 +1561,15 @@ const handlers: Handlers = {
   'sheets.save': (input) => saveSheet(input),
   'sheets.setFaction': ({ id, faction }) => setSheetFaction(id, faction),
   'sheets.setImage': ({ id, image }) => setSheetImage(id, image),
+  'st.importPreset': (input) =>
+    importStPreset(input, {
+      setModelConfig: (id, patch) => void afterModelChange(id, models.setConfig(id, patch)),
+      setModelTemplate: (id, choice) => void afterModelChange(id, models.setTemplate(id, choice)),
+      getAgent: (id) => agents.get(id),
+      saveAgent: (draft) => agents.save(draft)
+    }),
+  'st.importCard': (input) => importStCard(input),
+  'st.fetchCardImage': ({ url }) => fetchImage(url),
   'relations.backs': ({ owner, refs }) => relationBacks(owner, refs),
   'relations.put': ({ holder, entry }) => putRelation(holder, entry),
   'library.remove': ({ entry }) => (removeEntry(entry), true),

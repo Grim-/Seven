@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { Check, DoorOpen, Layers, LogIn, LogOut, Plus, Trash2 } from 'lucide-react'
+import { Check, Layers, LogIn, LogOut, Plus, Trash2 } from 'lucide-react'
 import type { CharacterSheet } from '@shared/types'
 import { CHARACTER_TEMPLATES } from '@shared/game/defs'
 import { Resource, ensureCharacterDefaults } from '@shared/game/components'
@@ -8,12 +8,12 @@ import { Button, EmptyState, ListRow, Modal, Select, StatusBadge, askConfirm } f
 import { VitalsPanel } from '../../../game/ui'
 import { engine } from '../../../lib/ipc'
 import { useBusy } from '../../../lib/useBusy'
-import { useLive } from '../../../lib/useLive'
 import { failed } from '../../../lib/notify'
 import { useGameDefs } from '../useGameDefs'
 import { useGameCatalog } from '../useGameCatalog'
 import { GenericPanel } from './GenericPanel'
 import { panelFor } from './panels'
+import { InSave } from './InSave'
 
 const MANAGEABLE_COMPONENTS: Array<{ type: string; label: string; note: string }> = [
   { type: 'progression', label: 'Level & XP', note: 'Character level, XP bar, and XP cascading to classes' },
@@ -63,33 +63,9 @@ export function CharacterGameTab({ sheet }: { sheet: CharacterSheet }) {
   const [record, setRecord] = useState<EntityRecord | null>(sheet.game ?? null)
   return (
     <>
-      {sheet.save && <InSave sheet={sheet} />}
+      {sheet.save && <InSave sheet={sheet} className="mx-auto mt-3 w-full max-w-[1360px]" />}
       {record ? <InGame sheet={sheet} record={record} setRecord={setRecord} /> : <Join sheet={sheet} onJoined={setRecord} />}
     </>
-  )
-}
-
-function InSave({ sheet }: { sheet: CharacterSheet }) {
-  const save = useLive(() => engine('saves.get', { id: sheet.save ?? '' }), 'saves.changed')
-  const worlds = useLive(() => engine('worlds.list'), 'worlds.changed')
-  const world = worlds?.find((w) => w.id === save?.world)
-  const takeOut = () =>
-    askConfirm(
-      `Take ${sheet.title} out of ${save?.name ?? 'the save'}?`,
-      'Their game state comes with them onto this sheet, and they leave that world.',
-      'Take out',
-      () => void engine('saves.takeOut', { sheet: sheet.id }).catch(failed('Could not take them out'))
-    )
-  return (
-    <div className="mx-auto mt-3 flex w-full max-w-[1360px] items-center gap-2 border border-tint-purple/40 bg-tint-purple/[0.05] px-4 py-2 text-[13px]">
-      <span className="text-dim">Playing in</span>
-      <span className="font-semibold text-ink">{save?.name ?? sheet.save}</span>
-      {world && <span className="text-dim">· {world.name}</span>}
-      <span className="flex-1" />
-      <Button size="sm" variant="ghost" icon={<DoorOpen />} onClick={takeOut}>
-        Take out of this save
-      </Button>
-    </div>
   )
 }
 

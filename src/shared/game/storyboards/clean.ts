@@ -6,8 +6,13 @@ import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import { cleanWorldMutations } from '../mutations'
 import { STORY_NODE_BY_KIND, STORY_NODE_CATALOG } from './catalog'
 import { STORYBOARD_HANDOFF_TARGETS, STORYBOARD_SEND_MODES } from './handoff'
+import { storyboardEntryNodeId } from './ports'
+import { cleanStageTextReveal } from './linePacing'
 import { cleanStageProps, cleanStageTextLayout } from './stageElements'
 import type {
+  AgentWantField,
+  AgentWantFieldKind,
+  AgentWantsBack,
   CharacterSplashStyle,
   ComicBubbleStyle,
   ComicLayoutKind,
@@ -23,12 +28,12 @@ import type {
   StoryNodeKind,
   StoryNodeOverridePatch,
   StoryScrollChoice,
+  StorySelectOption,
   StoryVarOp,
   StoryVarOpKind,
   Storyboard,
   StoryboardInputParam,
   StoryboardInputParamKind,
-  StoryboardKind,
   StoryboardPresentation,
   StoryboardTrigger,
   StoryboardTriggerMode,
@@ -49,6 +54,23 @@ const isStageSlot = (v: unknown): v is 'left' | 'center' | 'right' | 'back_left'
 const VALID_CAMERA_MOVES = new Set<string>(['none', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'drift_up', 'drift_down', 'handheld'])
 
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
+const WANTS_BACK: readonly AgentWantsBack[] = ['text', 'choices', 'fields', 'create', 'task']
+const WANT_FIELD_KINDS: readonly AgentWantFieldKind[] = ['text', 'number', 'boolean', 'entry']
+
+/** The named values an `agent_turn` asks for, keeping only those with a usable key and kind. */
+function cleanWantFields(raw: unknown): AgentWantField[] {
+  if (!Array.isArray(raw)) return []
+  return raw
+    .map((f) => (f && typeof f === 'object' ? (f as Record<string, unknown>) : {}))
+    .map((f) => ({
+      key: str(f.key).trim(),
+      kind: (WANT_FIELD_KINDS.find((k) => k === f.kind) ?? 'text') as AgentWantFieldKind,
+      ...(str(f.label).trim() ? { label: str(f.label).trim() } : {}),
+      ...(str(f.entryKind).trim() ? { entryKind: str(f.entryKind).trim() } : {})
+    }))
+    .filter((f) => Boolean(f.key))
+}
+
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 
 function cleanOp(raw: unknown): StoryCompareOp {
@@ -84,7 +106,24 @@ function cleanChoice(raw: unknown, idx: number): StoryScrollChoice | null {
     ...(requireComponent ? { requireComponent } : {}),
     ...(mutations.length ? { mutations } : {}),
     ...(outcomeText ? { outcomeText } : {}),
-    ...(failOutcomeText ? { failOutcomeText } : {})
+    ...(failOutcomeText ? { failOutcomeText } : {}),
+    ...(str(v.outValue).trim() ? { outValue: str(v.outValue).trim() } : {}),
+    ...(str(v.outVar).trim() ? { outVar: str(v.outVar).trim() } : {})
+  }
+}
+
+function cleanSelectOption(raw: unknown, idx: number): StorySelectOption | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const v = raw as Record<string, unknown>
+  const image = str(v.image).trim()
+  const description = str(v.description).trim()
+  const value = str(v.value).trim()
+  return {
+    id: str(v.id).trim() || `opt_${idx + 1}`,
+    label: str(v.label).trim() || `Option ${idx + 1}`,
+    ...(image ? { image } : {}),
+    ...(description ? { description } : {}),
+    ...(value ? { value } : {})
   }
 }
 
@@ -204,12 +243,23 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
           const lSfx = cleanSfxCues(l.sfx)
           const lAudio = cleanStageAudioPatch(l.audio)
           const lTextLayout = cleanStageTextLayout(l.textLayout)
+          const lReveal = cleanStageTextReveal(l.reveal)
           const lProps = cleanStageProps(l.props)
           const lRemoveProps = Array.isArray(l.removePropIds)
             ? Array.from(new Set(l.removePropIds.map((x) => String(x).trim()).filter(Boolean)))
             : []
           const exitSlots = Array.isArray(l.exitSlots)
             ? Array.from(new Set(l.exitSlots.filter(isStageSlot)))
+            : []
+          const stageEnters = Array.isArray(l.stageEnters)
+            ? l.stageEnters.flatMap((e: unknown) => {
+                if (!e || typeof e !== 'object') return []
+                const v = e as Record<string, unknown>
+                const castId = typeof v.castId === 'string' ? v.castId.trim() : ''
+                if (!castId || !isStageSlot(v.side)) return []
+                const expression = typeof v.expression === 'string' ? v.expression.trim() : ''
+                return [{ castId, side: v.side, ...(expression ? { expression } : {}) }]
+              })
             : []
           return {
             id: str(l.id).trim() || `line_${li + 1}`,
@@ -232,6 +282,7 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
               ? { cueHoldMs: Math.round(l.cueHoldMs) }
               : {}),
             ...(exitSlots.length ? { exitSlots } : {}),
+            ...(stageEnters.length ? { stageEnters } : {}),
             ...(l.clearStage === true ? { clearStage: true } : {}),
             ...(typeof l.image === 'string' && l.image.trim() ? { image: l.image.trim() } : {}),
             ...(lCam ? { camera: lCam } : {}),
@@ -242,6 +293,16 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
             ...(lSfx.length ? { sfx: lSfx } : {}),
             ...(lAudio ? { audio: lAudio } : {}),
             ...(lTextLayout ? { textLayout: lTextLayout } : {}),
+            ...(lReveal ? { reveal: lReveal } : {}),
+            ...(typeof l.pauseBeforeMs === 'number' && Number.isFinite(l.pauseBeforeMs) && l.pauseBeforeMs > 0
+              ? { pauseBeforeMs: Math.round(Math.min(10000, l.pauseBeforeMs)) }
+              : {}),
+            ...(typeof l.autoAdvanceMs === 'number' && Number.isFinite(l.autoAdvanceMs) && l.autoAdvanceMs >= 0
+              ? { autoAdvanceMs: Math.round(Math.min(60000, l.autoAdvanceMs)) }
+              : {}),
+            ...(typeof l.interruptAtPct === 'number' && l.interruptAtPct >= 1 && l.interruptAtPct <= 99
+              ? { interruptAtPct: Math.round(l.interruptAtPct) }
+              : {}),
             ...(lProps?.length ? { props: lProps } : {}),
             ...(lRemoveProps.length ? { removePropIds: lRemoveProps } : {}),
             text: str(l.text)
@@ -349,6 +410,7 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(cleanStageTextLayout(d.textLayout) ? { textLayout: cleanStageTextLayout(d.textLayout) } : {}),
     ...(cleanStageProps(d.props) ? { props: cleanStageProps(d.props) } : {}),
     ...(typeof d.autoAdvanceMs === 'number' ? { autoAdvanceMs: Math.max(0, Math.round(d.autoAdvanceMs)) } : {}),
+    ...(cleanStageTextReveal(d.reveal) ? { reveal: cleanStageTextReveal(d.reveal) } : {}),
     ...(typeof d.typewriter === 'boolean' ? { typewriter: d.typewriter } : {}),
     ...(typeof d.typeSpeedMs === 'number' ? { typeSpeedMs: Math.max(4, Math.min(200, Math.round(d.typeSpeedMs))) } : {}),
     ...(str(d.moodPreset) ? { moodPreset: str(d.moodPreset) as ZoneMoodPreset } : {}),
@@ -483,6 +545,12 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.prompt === 'string' ? { prompt: d.prompt } : {}),
     ...(str(d.outputVar).trim() ? { outputVar: str(d.outputVar).trim() } : {}),
     ...(str(d.outputSheetVar).trim() ? { outputSheetVar: str(d.outputSheetVar).trim() } : {}),
+    ...(WANTS_BACK.includes(d.wantsBack as AgentWantsBack) ? { wantsBack: d.wantsBack as AgentWantsBack } : {}),
+    ...(cleanWantFields(d.wantFields).length ? { wantFields: cleanWantFields(d.wantFields) } : {}),
+    ...(str(d.wantCreateKind).trim() ? { wantCreateKind: str(d.wantCreateKind).trim() } : {}),
+    ...(typeof d.wantChoiceCount === 'number' && Number.isFinite(d.wantChoiceCount)
+      ? { wantChoiceCount: Math.max(2, Math.min(8, Math.floor(d.wantChoiceCount))) }
+      : {}),
     ...(typeof d.recordToChronicle === 'boolean' ? { recordToChronicle: d.recordToChronicle } : {}),
     ...(str(d.style) ? { style: str(d.style) } : {}),
     ...(attachRefs?.length ? { attachRefs } : {}),
@@ -508,6 +576,28 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       ? { handoffSendMode: str(d.handoffSendMode) as StoryNodeData['handoffSendMode'] }
       : {}),
     ...(typeof d.newSession === 'boolean' ? { newSession: d.newSession } : {}),
+    ...(d.promptMode === 'append' || d.promptMode === 'prepend' || d.promptMode === 'replace'
+      ? { promptMode: d.promptMode }
+      : {}),
+    ...(typeof d.agentPrompt === 'string' && d.agentPrompt.trim() ? { agentPrompt: d.agentPrompt } : {}),
+    ...(typeof d.openingMessage === 'string' && d.openingMessage.trim() ? { openingMessage: d.openingMessage } : {}),
+    ...(str(d.choiceVar).trim() ? { choiceVar: str(d.choiceVar).trim() } : {}),
+    ...(Array.isArray(d.selectOptions)
+      ? {
+          selectOptions: d.selectOptions
+            .map((o, oi) => cleanSelectOption(o, oi))
+            .filter((o): o is StorySelectOption => o !== null)
+        }
+      : {}),
+    ...(typeof d.branchPerOption === 'boolean' ? { branchPerOption: d.branchPerOption } : {}),
+    ...(str(d.pickKind).trim() ? { pickKind: str(d.pickKind).trim() } : {}),
+    ...(Array.isArray(d.pickTags) && d.pickTags.length
+      ? { pickTags: d.pickTags.map((t) => str(t).trim().toLowerCase()).filter(Boolean) }
+      : {}),
+    ...(Array.isArray(d.pickExclude) && d.pickExclude.length
+      ? { pickExclude: d.pickExclude.map((t) => str(t).trim()).filter(Boolean) }
+      : {}),
+    ...(typeof d.pickLimit === 'number' && d.pickLimit > 0 ? { pickLimit: Math.floor(d.pickLimit) } : {}),
     ...(Array.isArray(d.presetSheets)
       ? { presetSheets: d.presetSheets.map((s) => String(s).trim()).filter(Boolean) }
       : {}),
@@ -610,16 +700,13 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
     ...(str(trigObj.refId).trim() ? { refId: str(trigObj.refId).trim() } : {}),
     once: trigObj.once !== false
   }
-  const entryRaw = str(v.entryNodeId).trim()
-  const entryNodeId = nodeIds.has(entryRaw) ? entryRaw : (nodes[0]?.id ?? '')
+  const entryNodeId = storyboardEntryNodeId({ nodes, edges })
 
   const tags = Array.isArray(v.tags)
     ? v.tags.map((t) => String(t).trim()).filter(Boolean)
     : undefined
   const presentation: StoryboardPresentation | undefined =
-    v.presentation === 'inline' || v.presentation === 'stage' || v.presentation === 'background'
-      ? v.presentation
-      : undefined
+    v.presentation === 'inline' || v.presentation === 'stage' ? v.presentation : undefined
   const VALID_INPUT_KINDS = new Set<string>(['text', 'number', 'boolean', 'art', 'actor', 'item', 'place', 'region', 'faction'])
   const inputs: StoryboardInputParam[] | undefined = Array.isArray(v.inputs)
     ? v.inputs
@@ -640,13 +727,6 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
         .filter((p) => Boolean(p.key))
     : undefined
 
-  const boardKind: StoryboardKind | undefined =
-    v.boardKind === 'story' ||
-    v.boardKind === 'world_reaction' ||
-    v.boardKind === 'decision' ||
-    v.boardKind === 'trigger_action'
-      ? v.boardKind
-      : undefined
   const targetWorldMode: TargetWorldMode | undefined =
     v.targetWorldMode === 'running' || v.targetWorldMode === 'specific' ? v.targetWorldMode : undefined
   const targetWorldId = str(v.targetWorldId).trim() || undefined
@@ -677,7 +757,6 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
     description: str(v.description),
     ...(tags?.length ? { tags } : {}),
     ...(presentation ? { presentation } : {}),
-    ...(boardKind ? { boardKind } : {}),
     ...(targetWorldMode ? { targetWorldMode } : {}),
     ...(targetWorldId ? { targetWorldId } : {}),
     ...(viewport ? { viewport } : {}),

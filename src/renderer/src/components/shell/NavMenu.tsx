@@ -50,7 +50,14 @@ export function NavMenu() {
   const tabViews = useViewsIn('tabs')
   const settingsViews = useViewsIn('settings')
   const views = useMemo(() => [...tabViews, ...settingsViews], [tabViews, settingsViews])
-  const links = useMemo(() => tabViews.flatMap((t) => t.menu ?? []), [tabViews])
+  const modules = useTools((s) => s.list)
+  const links = useMemo(
+    () =>
+      tabViews
+        .flatMap((t) => t.menu ?? [])
+        .filter((l) => !l.module || modules.some((m) => m.id === l.module && m.state === 'on')),
+    [tabViews, modules]
+  )
   const favourites = useFavourites()
   const track = usePlayer((s) => s.queue[s.index])
   const browserOn = useTools((s) => s.list.some((m) => m.id === 'web' && m.state === 'on'))

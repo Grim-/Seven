@@ -6,6 +6,7 @@ import { ReasoningStylePicker } from './ReasoningStylePicker'
 import { ThinkingPicker } from './ThinkingPicker'
 import { ToolChoicePicker } from './ToolChoicePicker'
 import { PermissionModePicker } from './PermissionModePicker'
+import { IncognitoPicker } from './IncognitoPicker'
 import { ToolsetPicker } from './ToolsetPicker'
 import { CharacterPicker } from './CharacterPicker'
 import { AgentAvatar } from '../agents/look'
@@ -38,7 +39,7 @@ export function ChatSettings({
 
   return (
     <Popover
-      title="Agent chat settings (thinking, reasoning style, permissions, toolset, character, portrait size)"
+      title="Agent chat settings (thinking, reasoning style, permissions, incognito, toolset, character, portrait size)"
       className="w-80 gap-3 p-3 font-ui"
       side={side}
       align={align}
@@ -71,6 +72,7 @@ export function ChatSettings({
       <ReasoningStylePicker />
       <ToolChoicePicker />
       <PermissionModePicker labelled />
+      <IncognitoPicker labelled />
       <ToolsetPicker agent={agent} />
       <CharacterPicker agent={agent} />
     </Popover>

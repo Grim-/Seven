@@ -1,4 +1,6 @@
 import { MessageSquare } from 'lucide-react'
+import { agentSheets } from '@shared/types'
+import { CharacterPicker } from '../chat/CharacterPicker'
 import { Markdown } from '../chat/Markdown'
 import { Button, EmptyState, TraitChips } from '../ui'
 import { useAgents } from '../../store/agents'
@@ -51,6 +53,7 @@ export function AgentChat({ id }: EntrySurfaceProps) {
           <span className="font-ui text-[11px] text-faint">{model}</span>
         </div>
       </div>
+      <CharacterPicker agent={agent} />
     </EntryCard>
   )
 }
@@ -65,6 +68,16 @@ function Profile({ id, large }: { id: string; large: boolean }) {
         {large && <span className="text-[40px] font-semibold text-ink">{agent.name}</span>}
         {large && agent.description && <Markdown text={agent.description} className="max-w-xl text-[16px] text-dim" />}
         {large && <TraitChips traits={modules} />}
+        {large && (
+          <div className="w-full max-w-xl">
+            <CharacterPicker agent={agent} />
+          </div>
+        )}
+        {!large && agentSheets(agent).length > 0 && (
+          <span className="font-ui text-[10px] text-faint">
+            {agentSheets(agent).length} character{agentSheets(agent).length === 1 ? '' : 's'}
+          </span>
+        )}
         <span className={cn(large && 'self-start')}>
           <ChatButton id={id} />
         </span>

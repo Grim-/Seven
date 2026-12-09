@@ -77,7 +77,6 @@ export function StoredMapObjectEditor({ value, onChange }: Props) {
         <StoryboardBindingEditor
           worldId=""
           title={value.name || 'Map Object'}
-          context="trigger"
           value={{
             storyboardId: value.storyboardId,
             subInputs: value.subInputs,

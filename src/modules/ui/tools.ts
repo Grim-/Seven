@@ -3,7 +3,8 @@ import type { StoryboardRunResult } from '@shared/game/storyboards'
 import { ToolError, str, type ToolDef } from '../../engine/tools/types'
 import { presentationTool } from '../../engine/present/define'
 import { allSources, sourceFor } from '../../engine/sources/registry'
-import { runHeadlessStoryboard } from '../../engine/worlds/runStoryboard'
+import { runLines } from '../../engine/storyboards/cues'
+import { startRun } from '../../engine/storyboards/runner'
 import { sessionWorld } from '../../engine/worlds/chatWorld'
 import { storyboards } from '../../engine/worlds/storyboards'
 
@@ -216,11 +217,6 @@ const runStoryboard: ToolDef = {
       }
     }
     const presRaw = typeof params.presentation === 'string' ? params.presentation : undefined
-    if (!presRaw && found.presentation === 'background') {
-      const done = runHeadlessStoryboard({ world: resolvedWorld, board: found, initialVars })
-      const lines = [...done.lines, ...done.mutationsLog, ...done.log].filter(Boolean)
-      return `[STORYBOARD COMPLETED — ${found.title}]${lines.length ? `\n${lines.join('\n')}` : ''}`
-    }
     const presentation: 'inline' | 'stage' =
       presRaw === 'inline' || presRaw === 'stage'
         ? presRaw
@@ -228,7 +224,20 @@ const runStoryboard: ToolDef = {
           ? 'stage'
           : 'inline'
 
+    const outcome = startRun({
+      world: resolvedWorld,
+      storyboardId: found.id,
+      caller: { kind: 'agent_tool', ref: ctx.sessionId ?? '' },
+      sessionId: ctx.sessionId ?? null,
+      initialVars
+    })
+    if (outcome.run.status !== 'waiting') {
+      const lines = runLines(outcome.run)
+      return `[STORYBOARD COMPLETED — ${outcome.result?.title || found.title}]${lines.length ? `\n${lines.join('\n')}` : ''}`
+    }
+
     const result = (await ctx.ui.ask('storyboard', {
+      run: { id: outcome.run.id, saveId: outcome.run.saveId },
       storyboardId: found.id,
       title: found.title,
       world: resolvedWorld,

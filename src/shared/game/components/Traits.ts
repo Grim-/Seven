@@ -42,7 +42,10 @@ export class Trait extends Action implements PassiveHost {
     potency: { kind: 'number' as const, default: 1, description: 'Strength passed to passive buff pieces inside this trait.' },
     tags: { kind: 'list' as const, default: [], description: 'Keyword tags granted while this trait is active.' },
     sourceClass: { kind: 'template' as const, templateKind: 'game_class', default: '', description: 'Class id that granted this trait, if any.' },
-    permanent: { kind: 'flag' as const, default: false, description: 'Keep this trait even if its granting class is lost.' }
+    permanent: { kind: 'flag' as const, default: false, description: 'Keep this trait even if its granting class is lost.' },
+    exclusiveGroup: { kind: 'text' as const, default: '', description: 'Only one trait of this group at a time: gaining one replaces the other.' },
+    grantedBy: { kind: 'text' as const, default: '', description: 'Id of the item, ability or trait that granted this.', more: true },
+    grantedByLabel: { kind: 'text' as const, default: '', description: 'Name of what granted this, shown on the sheet.', more: true }
   }
   static readonly LANES: EffectLane[] = [{ event: 'OnUse', label: 'When triggered' }]
 
@@ -66,6 +69,20 @@ export class Trait extends Action implements PassiveHost {
     return Boolean(this.params.permanent)
   }
 
+  get exclusiveGroup(): string {
+    return String(this.params.exclusiveGroup || '').trim()
+  }
+
+  get grantedBy(): string {
+    return String(this.params.grantedBy || '')
+  }
+
+  get sourceLabel(): string {
+    const by = String(this.params.grantedByLabel || this.params.grantedBy || '')
+    if (by) return `granted by ${by}`
+    return this.sourceClass ? `class: ${this.sourceClass}` : ''
+  }
+
   canApply(host: Component | GameEntity): true | string {
     return host instanceof Traits || 'catalog' in host ? true : 'a trait belongs in Traits or on an entity'
   }
@@ -81,6 +98,7 @@ export class Trait extends Action implements PassiveHost {
       self,
       payload: {},
       seed: `${self.uid}:${this.id}`,
+      scope: self.scope ?? undefined,
       stat: (who: GameEntity, statId: string) => who.comp(Stats)?.value(statId) ?? 0
     }
     return activeWhen.every((cond) => test(cond, ctx))
@@ -204,6 +222,7 @@ export class Trait extends Action implements PassiveHost {
     } else if (String(this.params.signal || '')) {
       rows.push({ label: 'Trigger', value: String(this.params.signal) })
     }
+    if (this.params.grantedBy) rows.push({ label: 'Granted by', value: String(this.params.grantedByLabel || this.params.grantedBy) })
     return rows
   }
 }
@@ -235,7 +254,7 @@ export class Traits extends Component {
     return this.held.find((t) => t.id === id) ?? null
   }
 
-  grant(def: ComponentDef, opts: { sourceClass?: string; permanent?: boolean; key?: string } = {}): Trait | null {
+  grant(def: ComponentDef, opts: { sourceClass?: string; permanent?: boolean; key?: string; grantedBy?: { id: string; label: string } } = {}): Trait | null {
     const traitId = String(def.id ?? '')
     const existing = traitId ? this.byId(traitId) : null
     if (existing) {
@@ -246,9 +265,12 @@ export class Traits extends Component {
       ...def,
       type: Trait.type,
       ...(opts.sourceClass ? { sourceClass: opts.sourceClass } : {}),
-      ...(opts.permanent !== undefined ? { permanent: opts.permanent } : {})
+      ...(opts.permanent !== undefined ? { permanent: opts.permanent } : {}),
+      ...(opts.grantedBy ? { grantedBy: opts.grantedBy.id, grantedByLabel: opts.grantedBy.label } : {})
     })
     if (!(made instanceof Trait)) return null
+    const group = made.exclusiveGroup
+    if (group) for (const other of this.held.filter((t) => t.exclusiveGroup === group)) this.removeTrait(other, `replaced by ${made.title}`)
     made.key = opts.key ?? (opts.sourceClass ? `class:${opts.sourceClass}` : null)
     if (!this.add(made)) return null
     this.entity?.emit('OnTraitGained', { trait: made.id, label: made.title, sourceClass: opts.sourceClass ?? '' })
@@ -259,6 +281,10 @@ export class Traits extends Component {
     if (!this.remove(trait)) return false
     this.entity?.emit('OnTraitLost', { trait: trait.id, label: trait.title, reason })
     return true
+  }
+
+  revokeFrom(grantedBy: string): Trait[] {
+    return this.held.filter((t) => t.grantedBy === grantedBy).filter((t) => this.removeTrait(t, 'revoked'))
   }
 
   removeById(id: string, reason = 'removed'): boolean {
@@ -279,7 +305,7 @@ export class Traits extends Component {
   tooltipRows(): TooltipRow[] {
     return this.held.map((t) => ({
       label: t.title,
-      value: t.isActive() ? (t.sourceClass ? `class: ${t.sourceClass}` : 'active') : 'inactive'
+      value: t.isActive() ? t.sourceLabel || 'active' : 'inactive'
     }))
   }
 }

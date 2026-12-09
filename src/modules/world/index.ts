@@ -23,7 +23,7 @@ import { formatAlmanacClock, formatAlmanacTime } from '@shared/almanac'
 import { npcActorId } from '@shared/worldNpcs'
 import { FACTION_STANCES, type FactionStance } from '@shared/game/factions'
 import { toId } from '@shared/ids'
-import { linkFor } from '@shared/text'
+import { linkFor, worldLink } from '@shared/text'
 import { STARTER_SCHEMA } from '@shared/world'
 import type { JsonObjectSchema } from '../../engine/tools/schema'
 import './cardVariation'
@@ -639,7 +639,7 @@ const tools: ToolDef[] = [
       const placeKey = optStr(p, 'place')?.replace(/^@world:[^/]+\/place\//i, '').trim() || null
       const where =
         placeKey !== null
-          ? `@world:${worldId}/place/${placeKey}`
+          ? worldLink(worldId, 'place', placeKey)
           : (existing?.story.where ?? '')
       const saved = guard(() =>
         npcs.saveTemplate(

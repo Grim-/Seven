@@ -5,12 +5,24 @@ import { THINKING_OVERRIDE, useChatOverride } from '../../lib/chatOverride'
 import { THINKING_HINTS, thinkingLabel } from '../../lib/thinking'
 import { BrowseList, Popover, type BrowseOption } from '../ui'
 import { cn } from '../../lib/cn'
+import { useModels, modelReasons } from '../../store/models'
 import { ThinkingSelect } from './ThinkingSelect'
 
 export function ThinkingPicker() {
   const { agent, value, ready, set } = useChatOverride(THINKING_OVERRIDE)
+  const model = useModels((s) => s.list.find((m) => m.id === agent?.modelId))
   if (!agent || !ready) return null
-  return <ThinkingSelect value={value} fallback={agent.thinking ? thinkingLabel(agent.thinking) : "the model's setting"} onChange={set} />
+  const reasons = modelReasons(model)
+  return (
+    <ThinkingSelect
+      value={value}
+      fallback={agent.thinking ? thinkingLabel(agent.thinking) : "the model's setting"}
+      {...(reasons === false
+        ? { hint: `${model?.name ?? 'This model'} does not reason, so a thinking level changes nothing here.` }
+        : {})}
+      onChange={set}
+    />
+  )
 }
 
 /** Compact inline header button for switching thinking level (Off / Minimal / Low / Medium / High / XHigh / Max) right from any chat view. */

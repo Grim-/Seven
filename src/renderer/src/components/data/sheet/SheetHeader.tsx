@@ -1,4 +1,6 @@
-import { Aperture, ArrowUpRight, Copy, Download, Eye, FlipHorizontal2, FlipVertical2, ImagePlus, Link, PanelRight, Plus, Save, Smile, Sparkles, UserRound, X } from 'lucide-react'
+import { Activity, Aperture, ArrowUpRight, Copy, Download, Eye, FlipHorizontal2, FlipVertical2, ImagePlus, Link, PanelRight, Plus, Save, Sparkles, UserRound, X } from 'lucide-react'
+import type { ReactNode } from 'react'
+import type { CharacterSheet } from '@shared/types'
 import { showName } from '@shared/ids'
 import { actorEntry, actorLink, splitNpcRef } from '@shared/worldNpcs'
 import { Button, InlineTitle, SaveState, openMenu, type MenuItem, type SaveStatus } from '../../ui'
@@ -10,14 +12,16 @@ import { copyText, failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
 import { Whereabouts } from '../../worlds/Whereabouts'
 import { useWhereabouts } from '../../worlds/useWhereabouts'
+import { InSave } from '../../game/character/InSave'
 
 export function SheetHeader({
   id,
+  sheet,
   title,
   image,
   portraitFlipX,
   portraitFlipY,
-  expressionCount = 0,
+  live = false,
   fields,
   wornBy,
   status,
@@ -29,16 +33,16 @@ export function SheetHeader({
   onGeneratePortrait,
   onToggleFlipX,
   onToggleFlipY,
-  onOpenExpressions,
   onAddField,
   onPreview
 }: {
   id: string
+  sheet: CharacterSheet
   title: string
   image: string | null
   portraitFlipX?: boolean
   portraitFlipY?: boolean
-  expressionCount?: number
+  live?: boolean
   fields: number
   wornBy: string[]
   status: SaveStatus
@@ -50,7 +54,6 @@ export function SheetHeader({
   onGeneratePortrait?: () => void
   onToggleFlipX?: () => void
   onToggleFlipY?: () => void
-  onOpenExpressions?: () => void
   onAddField: () => void
   onPreview: () => void
 }) {
@@ -148,64 +151,44 @@ export function SheetHeader({
         ]
       : []
 
+  const flipButton = (on: boolean | undefined, title: string, icon: ReactNode, toggle: () => void) => (
+    <button
+      type="button"
+      title={title}
+      onClick={(e) => {
+        e.stopPropagation()
+        toggle()
+      }}
+      className={`flex h-5 w-5 items-center justify-center border cursor-pointer ${
+        on ? 'border-accent bg-accent text-on-accent' : 'border-line/60 tone-well-80 text-dim hover:border-accent hover:text-accent'
+      }`}
+    >
+      {icon}
+    </button>
+  )
+
   return (
-    <div className="flex flex-wrap items-start gap-5 border-b border-line/50 bg-gradient-to-b from-accent/[0.06] to-transparent p-5">
-      <div className="group/portrait relative h-40 w-40 shrink-0 overflow-hidden border border-line-strong tone-panel-60">
+    <div className="flex shrink-0 flex-wrap items-start gap-3 border-b border-line/50 tone-panel-60 px-3 py-2.5">
+      <div className="group/portrait relative h-[88px] w-[88px] shrink-0 overflow-hidden border border-line-strong tone-well-60">
         <button title={image ? 'Change portrait' : 'Add a portrait'} onClick={onPortrait} className="h-full w-full cursor-pointer">
           {image ? (
-            <AssetMedia
-              id={image}
-              autoPlay
-              className={`h-full w-full object-cover ${portraitFlipX ? '-scale-x-100' : ''} ${portraitFlipY ? '-scale-y-100' : ''}`}
-            />
+            <AssetMedia id={image} autoPlay className={`h-full w-full object-cover ${portraitFlipX ? '-scale-x-100' : ''} ${portraitFlipY ? '-scale-y-100' : ''}`} />
           ) : (
-            <span className="flex h-full w-full flex-col items-center justify-center gap-2 text-faint group-hover/portrait:text-accent">
-              <UserRound className="h-12 w-12" />
-              <span className="font-label text-[10px] caps-16 ">Add portrait</span>
+            <span className="flex h-full w-full flex-col items-center justify-center gap-1 text-faint group-hover/portrait:text-accent">
+              <UserRound className="h-8 w-8" />
+              <span className="font-label text-[9px] caps-16">Add portrait</span>
             </span>
           )}
           {image && (
-            <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 tone-panel-70 py-1 font-label text-[10px] caps-5 text-accent opacity-0 group-hover/portrait:opacity-100">
+            <span className="absolute inset-x-0 bottom-0 flex items-center justify-center gap-1 tone-panel-70 py-0.5 font-label text-[9px] caps-5 text-accent opacity-0 group-hover/portrait:opacity-100">
               <ImagePlus className="h-3 w-3" /> Change
             </span>
           )}
         </button>
         {image && (onToggleFlipX || onToggleFlipY) && (
-          <div className="absolute left-1 top-1 flex items-center gap-0.5 opacity-0 group-hover/portrait:opacity-100 transition-opacity">
-            {onToggleFlipX && (
-              <button
-                type="button"
-                title="Mirror portrait horizontally"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleFlipX()
-                }}
-                className={`flex h-6 w-6 items-center justify-center border cursor-pointer ${
-                  portraitFlipX
-                    ? 'border-accent bg-accent text-on-accent'
-                    : 'border-line/60 tone-well-80 text-dim hover:border-accent hover:text-accent'
-                }`}
-              >
-                <FlipHorizontal2 className="h-3.5 w-3.5" />
-              </button>
-            )}
-            {onToggleFlipY && (
-              <button
-                type="button"
-                title="Flip portrait vertically"
-                onClick={(e) => {
-                  e.stopPropagation()
-                  onToggleFlipY()
-                }}
-                className={`flex h-6 w-6 items-center justify-center border cursor-pointer ${
-                  portraitFlipY
-                    ? 'border-accent bg-accent text-on-accent'
-                    : 'border-line/60 tone-well-80 text-dim hover:border-accent hover:text-accent'
-                }`}
-              >
-                <FlipVertical2 className="h-3.5 w-3.5" />
-              </button>
-            )}
+          <div className="absolute left-1 top-1 flex items-center gap-0.5 opacity-0 transition-opacity group-hover/portrait:opacity-100">
+            {onToggleFlipX && flipButton(portraitFlipX, 'Mirror portrait horizontally', <FlipHorizontal2 className="h-3 w-3" />, onToggleFlipX)}
+            {onToggleFlipY && flipButton(portraitFlipY, 'Flip portrait vertically', <FlipVertical2 className="h-3 w-3" />, onToggleFlipY)}
           </div>
         )}
         {image && onClearPortrait && (
@@ -216,22 +199,33 @@ export function SheetHeader({
               e.stopPropagation()
               onClearPortrait()
             }}
-            className="absolute right-1 top-1 flex h-6 w-6 items-center justify-center border border-line/60 tone-well-80 text-dim hover:border-alert hover:text-alert cursor-pointer"
+            className="absolute right-1 top-1 flex h-5 w-5 items-center justify-center border border-line/60 tone-well-80 text-dim opacity-0 hover:border-alert hover:text-alert group-hover/portrait:opacity-100 cursor-pointer"
           >
-            <X className="h-3.5 w-3.5" />
+            <X className="h-3 w-3" />
           </button>
         )}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-2">
-        <span className="font-label text-[10.5px] caps-20 text-accent-soft">{isWorldNpc ? 'World NPC' : 'Character'}</span>
-        <InlineTitle value={title} onSave={onRename} className="text-[30px] font-bold leading-tight tracking-wide" />
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-dim">
-          <span>{fields} fields</span>
-          <span>{wornBy.length ? `Worn by ${wornBy.join(', ')}` : isWorldNpc ? 'Bound to world' : 'No agent wears it yet (pick it under Character in an agent)'}</span>
+      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-0.5">
+          <span className="font-label text-[9.5px] caps-20 text-accent-soft">{isWorldNpc ? 'World NPC' : 'Character'}</span>
+          <InlineTitle value={title} onSave={onRename} className="text-[20px] font-bold leading-tight tracking-wide" />
+          {live && (
+            <span className="flex items-center gap-1 border border-accent bg-accent/20 px-1.5 py-px font-label text-[8.5px] font-bold caps-14 text-accent animate-pulse">
+              <Activity className="h-2.5 w-2.5" />
+              LIVE EDIT
+            </span>
+          )}
+          <span className="font-ui text-[11px] text-dim">{fields} fields</span>
+          <span className="font-ui text-[11px] text-dim">
+            {wornBy.length ? `Worn by ${wornBy.join(', ')}` : isWorldNpc ? 'Bound to world' : 'No agent wears it yet (pick it under Character in an agent)'}
+          </span>
           <SaveState status={status} error={error} />
         </div>
-        <Whereabouts sheet={id} className="max-w-xl" />
-        <div className="mt-1 flex flex-wrap gap-2">
+        <div className="flex min-w-0 flex-wrap items-stretch gap-2">
+          <Whereabouts sheet={id} className="min-w-[14rem] max-w-md flex-1" />
+          {sheet.save && <InSave sheet={sheet} className="min-w-[16rem] max-w-lg flex-1" />}
+        </div>
+        <div className="flex flex-wrap gap-1.5">
           <Button size="sm" variant="primary" icon={<Plus />} onClick={onAddField}>
             Add field
           </Button>
@@ -240,23 +234,13 @@ export function SheetHeader({
               Generate portrait
             </Button>
           )}
-          {onOpenExpressions && (
-            <Button size="sm" variant="secondary" icon={<Smile />} onClick={onOpenExpressions}>
-              Expressions{expressionCount > 0 ? ` (${expressionCount})` : ''}
-            </Button>
-          )}
           {image && onClearPortrait && (
             <Button size="sm" variant="ghost" icon={<X />} onClick={onClearPortrait}>
               Clear portrait
             </Button>
           )}
           {lifecycleItems.length > 0 && (
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<ArrowUpRight />}
-              onClick={(e) => openMenu(e, showName(title), lifecycleItems)}
-            >
+            <Button size="sm" variant="secondary" icon={<ArrowUpRight />} onClick={(e) => openMenu(e, showName(title), lifecycleItems)}>
               {isWorldNpc ? 'World / Character…' : 'Copy into World…'}
             </Button>
           )}

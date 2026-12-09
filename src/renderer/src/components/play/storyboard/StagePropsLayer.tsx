@@ -5,13 +5,20 @@ import {
   type StageProp,
   type StagePropCueAnim,
   type StagePropEnterAnim,
+  type StagePropFillTone,
+  type StagePropFontWeight,
   type StagePropIdleAnim,
+  type StagePropTextFormat,
   type StagePropTextStyle,
   type StagePropZBand,
-  type StageTextLayout
+  type StageTextBorderSides,
+  type StageTextBoxStyle,
+  type StageTextLayout,
+  type StageTextTone
 } from '@shared/game/storyboards'
 import { cn } from '../../../lib/cn'
 import { engine } from '../../../lib/ipc'
+import { fitSvg, sanitizeSvg } from '../../../lib/safeSvg'
 import { failed } from '../../../lib/notify'
 import { playSfx } from '../../../store/audio'
 import { PixiVfxHost, type VfxHostHandle, type VfxLoopingSpec } from '../../../vfx'
@@ -116,6 +123,109 @@ export function resolveTextToneClass(tone?: StageTextLayout['textTone'], fallbac
   if (tone === 'ok') return 'text-ok'
   if (tone === 'amber') return 'text-tint-amber'
   return fallback
+}
+
+// ── Fine-grained Dialogue Box Styling (StageTextLayout.box) — shared by SceneLineStage & InteractiveVnStage ──
+
+const BOX_TONE_VARS: Record<StageTextTone | 'bg', string> = {
+  accent: '--color-accent',
+  ink: '--color-ink',
+  cyan: '--color-tint-cyan',
+  alert: '--color-alert',
+  ok: '--color-ok',
+  amber: '--color-tint-amber',
+  bg: '--color-bg'
+}
+const BOX_WEIGHTS = { normal: 400, bold: 700, black: 900 } as const
+
+function toneMix(tone: StageTextTone | 'bg', opacity: number): string {
+  return opacity <= 0 ? 'transparent' : `color-mix(in srgb, var(${BOX_TONE_VARS[tone]}) ${Math.round(opacity * 100)}%, transparent)`
+}
+
+function sideWidths(sides: StageTextBorderSides, px: number): string {
+  const w = `${px}px`
+  const map: Record<StageTextBorderSides, string> = {
+    all: w,
+    top: `${w} 0 0 0`,
+    bottom: `0 0 ${w} 0`,
+    y: `${w} 0`,
+    x: `0 ${w}`,
+    left: `0 0 0 ${w}`,
+    none: '0'
+  }
+  return map[sides]
+}
+
+export interface ResolvedTextBoxStyle {
+  /** Outer positioned container (max width override). */
+  container: CSSProperties
+  /** Main prose box. */
+  plaque: CSSProperties
+  /** Body text element. */
+  body: CSSProperties
+  /** Body font size/line-height set explicitly — callers should drop their preset size classes. */
+  bodySized: boolean
+  /** Name plate wrapper. */
+  namePlate: CSSProperties
+  /** Name text. */
+  name: CSSProperties
+  nameFontCls?: string
+  namePlateMode: 'tab' | 'plain' | 'hidden'
+}
+
+export function resolveTextBoxStyle(box?: StageTextBoxStyle | null): ResolvedTextBoxStyle {
+  const b = box ?? {}
+  const container: CSSProperties = b.maxWidthPx ? { maxWidth: `${b.maxWidthPx}px` } : {}
+  const plaque: CSSProperties = {}
+  if (b.fillTone || b.fillOpacity !== undefined) plaque.background = toneMix(b.fillTone ?? 'bg', b.fillOpacity ?? 0.85)
+  if (b.blurPx !== undefined) plaque.backdropFilter = b.blurPx > 0 ? `blur(${b.blurPx}px)` : 'none'
+  if (b.borderPx !== undefined || b.borderTone || b.borderSides) {
+    const sides = b.borderSides ?? 'all'
+    const px = b.borderPx ?? 2
+    plaque.borderStyle = sides === 'none' || px <= 0 ? 'none' : 'solid'
+    plaque.borderWidth = sideWidths(sides, px)
+    plaque.borderColor = `var(${BOX_TONE_VARS[b.borderTone ?? 'accent']})`
+  }
+  if (b.radiusPx !== undefined) plaque.borderRadius = `${b.radiusPx}px`
+  if (b.padXPx !== undefined) {
+    plaque.paddingLeft = `${b.padXPx}px`
+    plaque.paddingRight = `${b.padXPx}px`
+  }
+  if (b.padYPx !== undefined) {
+    plaque.paddingTop = `${b.padYPx}px`
+    plaque.paddingBottom = `${b.padYPx}px`
+  }
+  if (b.minHeightPx !== undefined) plaque.minHeight = `${b.minHeightPx}px`
+  if (b.shadow === false) plaque.boxShadow = 'none'
+
+  const body: CSSProperties = {}
+  if (b.textSizePx) body.fontSize = `${b.textSizePx}px`
+  if (b.lineHeight) body.lineHeight = b.lineHeight
+  if (b.letterSpacingPx !== undefined) body.letterSpacing = `${b.letterSpacingPx}px`
+  if (b.textWeight) body.fontWeight = BOX_WEIGHTS[b.textWeight]
+  if (b.italic !== undefined) body.fontStyle = b.italic ? 'italic' : 'normal'
+
+  const namePlate: CSSProperties = {}
+  if (b.namePlateTone || b.namePlateOpacity !== undefined) {
+    namePlate.background = toneMix(b.namePlateTone ?? 'bg', b.namePlateOpacity ?? 0.85)
+  }
+  if (b.namePlateBorderTone) namePlate.borderTopColor = `var(${BOX_TONE_VARS[b.namePlateBorderTone]})`
+  if (b.radiusPx !== undefined) namePlate.borderRadius = `${Math.min(b.radiusPx, 16)}px ${Math.min(b.radiusPx, 16)}px 0 0`
+  const name: CSSProperties = {}
+  if (b.nameSizePx) name.fontSize = `${b.nameSizePx}px`
+  if (b.nameWeight) name.fontWeight = BOX_WEIGHTS[b.nameWeight]
+  if (b.nameLetterSpacingPx !== undefined) name.letterSpacing = `${b.nameLetterSpacingPx}px`
+
+  return {
+    container,
+    plaque,
+    body,
+    bodySized: Boolean(b.textSizePx || b.lineHeight),
+    namePlate,
+    name,
+    nameFontCls: b.nameFont ? resolveTextFontClass(b.nameFont) : undefined,
+    namePlateMode: b.namePlate ?? 'tab'
+  }
 }
 
 // ── WAAPI Prop Animation Tables (zero CSS bloat, 100% cleanly cancelled on unmount) ──
@@ -249,12 +359,77 @@ const CUE_SPECS: Record<Exclude<StagePropCueAnim, 'none'>, { frames: Keyframe[];
   }
 }
 
-const PROP_TEXT_CLASSES: Record<StagePropTextStyle, string> = {
-  signpost: 'shell-slate border-2 border-accent/65 px-4 py-2.5 text-center font-display text-[15px] font-bold tracking-wide text-ink shadow-2xl',
-  comic_shout: 'border-2 border-accent bg-accent text-on-accent px-4 py-2 text-center font-display text-[17px] font-black uppercase tracking-wider shadow-2xl -rotate-2',
-  plaque: 'shell-slate border-l-2 border-l-accent px-4 py-2.5 font-serif text-[14px] leading-snug text-ink shadow-xl',
-  floating: 'px-2 py-1 text-center font-display text-[18px] font-bold text-ink drop-shadow-lg',
-  handwritten: 'shell-slate border border-line/60 px-4 py-2.5 font-serif italic text-[14.5px] leading-relaxed text-ink/95 shadow-xl'
+/** Preset box/look per text style. Font family is kept separate so `format.font` can replace it cleanly. */
+const PROP_TEXT_CLASSES: Record<StagePropTextStyle, { box: string; font: string }> = {
+  signpost: { box: 'shell-slate border-2 border-accent/65 px-4 py-2.5 text-center text-[15px] font-bold tracking-wide text-ink shadow-2xl', font: 'font-display' },
+  comic_shout: { box: 'border-2 border-accent bg-accent text-on-accent px-4 py-2 text-center text-[17px] font-black uppercase tracking-wider shadow-2xl -rotate-2', font: 'font-display' },
+  plaque: { box: 'shell-slate border-l-2 border-l-accent px-4 py-2.5 text-[14px] leading-snug text-ink shadow-xl', font: 'font-serif' },
+  floating: { box: 'px-2 py-1 text-center text-[18px] font-bold text-ink drop-shadow-lg', font: 'font-display' },
+  handwritten: { box: 'shell-slate border border-line/60 px-4 py-2.5 italic text-[14.5px] leading-relaxed text-ink/95 shadow-xl', font: 'font-serif' },
+  plain: { box: 'text-center text-[18px] font-bold leading-tight text-ink', font: 'font-display' }
+}
+
+const PROP_TONE_VARS: Record<StagePropFillTone, string> = {
+  accent: '--color-accent',
+  ink: '--color-ink',
+  cyan: '--color-tint-cyan',
+  alert: '--color-alert',
+  ok: '--color-ok',
+  amber: '--color-tint-amber',
+  bg: '--color-bg'
+}
+
+const PROP_WEIGHTS: Record<StagePropFontWeight, number> = { normal: 400, bold: 700, black: 900 }
+
+/** Inline overrides from a prop's editable `format` (theme tone vars only — never raw colors). */
+export function stagePropFormatStyle(f?: StagePropTextFormat): CSSProperties {
+  if (!f) return {}
+  const s: CSSProperties = {}
+  if (f.sizePx) s.fontSize = `${f.sizePx}px`
+  if (f.weight) s.fontWeight = PROP_WEIGHTS[f.weight]
+  if (f.italic !== undefined) s.fontStyle = f.italic ? 'italic' : 'normal'
+  if (f.caps !== undefined) s.textTransform = f.caps ? 'uppercase' : 'none'
+  if (f.align) s.textAlign = f.align
+  if (f.tone) s.color = `var(${PROP_TONE_VARS[f.tone]})`
+  if (f.fillTone || f.fillOpacity !== undefined) {
+    const op = f.fillOpacity ?? 0.85
+    s.background =
+      op <= 0 ? 'transparent' : `color-mix(in srgb, var(${PROP_TONE_VARS[f.fillTone ?? 'bg']}) ${Math.round(op * 100)}%, transparent)`
+  }
+  if (f.borderPx !== undefined || f.borderTone) {
+    const w = f.borderPx ?? 2
+    s.borderStyle = w > 0 ? 'solid' : 'none'
+    s.borderWidth = `${w}px`
+    s.borderColor = `var(${PROP_TONE_VARS[f.borderTone ?? 'accent']})`
+  }
+  if (f.padPx !== undefined) s.padding = `${f.padPx}px`
+  if (f.radiusPx !== undefined) s.borderRadius = `${f.radiusPx}px`
+  if (f.shadow === false) {
+    s.boxShadow = 'none'
+    s.filter = 'none'
+  } else if (f.shadow === true) {
+    s.filter = 'drop-shadow(0 2px 6px color-mix(in srgb, var(--color-bg) 85%, transparent))'
+  }
+  return s
+}
+
+/** Sanitized inline SVG (DOMPurify via `safeSvg`) scaled to its container width; `currentColor` follows the prop tone. */
+function StagePropSvg({ markup }: { markup: string }) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const host = hostRef.current
+    if (!host) return
+    const frag = fitSvg(sanitizeSvg(markup))
+    const svgEl = frag.querySelector('svg')
+    if (svgEl) {
+      svgEl.removeAttribute('height')
+      svgEl.setAttribute('width', '100%')
+      svgEl.style.display = 'block'
+      svgEl.style.height = 'auto'
+    }
+    host.replaceChildren(frag)
+  }, [markup])
+  return <div ref={hostRef} className="w-full" />
 }
 
 const HOVER_CLASSES: Record<string, string> = {
@@ -433,10 +608,28 @@ function PropItemView({
     onInteract?.(prop)
   }
 
+  const textPreset = PROP_TEXT_CLASSES[prop.textStyle ?? 'signpost']
+  const formatStyle = stagePropFormatStyle(prop.format)
   const content =
     prop.kind === 'text' ? (
-      <div className={cn('w-full', PROP_TEXT_CLASSES[prop.textStyle ?? 'signpost'])}>
-        <Markdown text={displayText || prop.label || 'Text'} />
+      <div
+        style={formatStyle}
+        className={cn('w-full', textPreset.box, prop.format?.font ? resolveTextFontClass(prop.format.font) : textPreset.font)}
+      >
+        <Markdown
+          text={displayText || prop.label || 'Text'}
+          className={prop.format?.sizePx ? '[font-size:inherit] [line-height:1.2]' : undefined}
+        />
+      </div>
+    ) : prop.kind === 'svg' ? (
+      <div style={formatStyle} className={cn('w-full', !prop.format?.tone && 'text-accent')}>
+        {prop.svg ? (
+          <StagePropSvg markup={prop.svg} />
+        ) : (
+          <div className="flex aspect-square w-full items-center justify-center border border-dashed border-accent/60 font-label text-[9.5px] caps-8 text-accent">
+            SVG
+          </div>
+        )}
       </div>
     ) : (
       <div className="relative flex w-full flex-col items-center">
@@ -470,7 +663,9 @@ function PropItemView({
         top: `${prop.y}%`,
         width: `${prop.widthPct}%`,
         opacity: prop.opacity ?? 1,
-        transform: `translate(-50%, -50%)${prop.rotationDeg ? ` rotate(${prop.rotationDeg}deg)` : ''}`
+        transform: `translate(-50%, -50%)${prop.rotationDeg ? ` rotate(${prop.rotationDeg}deg)` : ''}${
+          prop.flipX || prop.flipY ? ` scale(${prop.flipX ? -1 : 1}, ${prop.flipY ? -1 : 1})` : ''
+        }`
       }}
       onPointerDown={editorMode ? startDrag : undefined}
       onContextMenu={editorMode && onContextMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onContextMenu(e, prop) } : undefined}
@@ -581,6 +776,8 @@ export function StagePropsLayer({
         .map((p) => ({
           key: `prop:${p.id}:${p.vfxPrefabId}`,
           prefabId: p.vfxPrefabId!,
+          intensity: p.vfxIntensity ?? 1,
+          scale: p.vfxScale ?? 1,
           normX: p.x / 100,
           normY: p.y / 100
         })),
@@ -597,7 +794,9 @@ export function StagePropsLayer({
     for (const p of visible) {
       if (!p.cueVfxId) continue
       host.playPrefab(p.cueVfxId, {
-        origin: { x: (p.x / 100) * width, y: (p.y / 100) * height }
+        origin: { x: (p.x / 100) * width, y: (p.y / 100) * height },
+        scale: p.vfxScale ?? 1,
+        intensity: p.vfxIntensity ?? 1
       })
     }
   }, [triggerKey])
@@ -607,7 +806,9 @@ export function StagePropsLayer({
       if (prop.interaction?.clickVfxId && vfxHostRef.current) {
         const { width, height } = vfxHostRef.current.getSize()
         vfxHostRef.current.playPrefab(prop.interaction.clickVfxId, {
-          origin: { x: (prop.x / 100) * width, y: (prop.y / 100) * height }
+          origin: { x: (prop.x / 100) * width, y: (prop.y / 100) * height },
+          scale: prop.vfxScale ?? 1,
+          intensity: prop.vfxIntensity ?? 1
         })
       }
       onInteract?.(prop)

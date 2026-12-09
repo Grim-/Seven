@@ -1,0 +1,5 @@
+export { registerManifestType, manifestTypes, type ManifestType } from './manifests'
+export { registerPresence, presenceOf, presenceTypes, type Presence, type PresenceRecord, type PresenceType } from './presence'
+export { nowhere, onMap, onRoster } from './presences'
+export { cleanBeing, cleanBeings, type BeingRecord } from './being'
+export { BeingError, beingOf, allBeings, beingsIn, putBeing, moveBeing, removeBeing } from './beings'

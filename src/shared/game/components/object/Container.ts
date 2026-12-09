@@ -1,4 +1,4 @@
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 
 /**
  * Pure data-defined ECS component turning any Map Object (chest, crate, desk, shelf)
@@ -71,6 +71,10 @@ export class Container extends Component {
 
   get openedFlag(): string {
     return String(this.params.openedFlag || '').trim()
+  }
+
+  affordances(): Verb[] {
+    return [{ id: 'open', label: 'Open {name}', rank: 10, subject: this.title }]
   }
 
   tooltipRows(): TooltipRow[] {

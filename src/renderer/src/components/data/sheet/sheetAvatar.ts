@@ -3,14 +3,13 @@ import { PICTURE_RENDERER, type Avatar } from '@shared/avatars'
 import type { SettingValues } from '@shared/settingSpec'
 import type { CharacterAvatarLook, CharacterPortraitCrop, CharacterSheet } from '@shared/types'
 import { showName } from '@shared/ids'
+import { LEAN_SETTING, MOTION_SETTING, SCAN_SETTING, TINT_SETTING } from '@shared/avatars/lookSettings'
 
-const DEFAULT_PICTURE_SETTINGS: SettingValues = {
-  picture: '',
-  motion: 1,
-  lean: 2,
-  tint: 0.4,
-  scan: 0
-}
+export const SHEET_LOOK_DEFAULTS: SettingValues = Object.fromEntries(
+  [MOTION_SETTING, LEAN_SETTING, TINT_SETTING, SCAN_SETTING].map((spec) => [spec.name, spec.default])
+)
+
+const DEFAULT_PICTURE_SETTINGS: SettingValues = { picture: '', ...SHEET_LOOK_DEFAULTS }
 
 /**
  * Projects a `CharacterSheet` (base portrait, expressions, flips, non-destructive crops,

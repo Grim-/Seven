@@ -59,6 +59,8 @@ export interface ExploreEvents {
   trigger: { id: string; sheet: string }
   object: { object: ObjectLayerData; hit: PointerHit }
   objectMenu: { object: ObjectLayerData; hit: PointerHit }
+  objectHover: { object: ObjectLayerData | null }
+  placeHover: { key: string | null }
   blankMenu: { hit: PointerHit }
   camera: View
 }
@@ -106,6 +108,7 @@ export class ExploreScene implements Scene {
   private aim: string | null = null
   private leaderTrail: Point[] = []
   private lastPartyMode: 'crest' | 'group' | null = null
+  private hoverPlace: string | null = null
 
   constructor(
     private data: ExploreData,
@@ -140,7 +143,11 @@ export class ExploreScene implements Scene {
         const key = world && !trigger ? smallestAt(this.data.shapes, world) : null
         this.areas?.hover(key)
         this.triggerAreas?.hover(trigger?.id ?? null)
-        this.label?.show(trigger ? trigger.name : key ? (this.data.names[key] ?? key) : null, world)
+        this.label?.show(trigger ? trigger.name : null, world)
+        if (key !== this.hoverPlace) {
+          this.hoverPlace = key
+          this.events.emit('placeHover', { key })
+        }
       }
     }
     this.drawMap(true)
@@ -171,7 +178,8 @@ export class ExploreScene implements Scene {
           } else {
             this.events.emit('objectMenu', { object, hit })
           }
-        }
+        },
+        hover: (over) => this.events.emit('objectHover', { object: over ? object : null })
       })
     ).then((view) => {
       if (this.gone || this.data.map !== map) return view.destroy()

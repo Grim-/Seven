@@ -1,11 +1,6 @@
 import { useState } from 'react'
 import { ArrowUpRight, ChevronDown, GitBranch, Layers, Trash2 } from 'lucide-react'
-import {
-  STORY_NODE_BY_KIND,
-  type Storyboard,
-  type StoryboardBinding,
-  type StoryNodeContext
-} from '@shared/game/storyboards'
+import { STORY_NODE_BY_KIND, type Storyboard, type StoryboardBinding } from '@shared/game/storyboards'
 import { TRIGGER_STARTERS, type TriggerStarter } from '@shared/game/triggers'
 import { toId } from '@shared/ids'
 import { engine } from '../../lib/ipc'
@@ -25,8 +20,7 @@ const MODE_OPTIONS: { value: BindingMode; label: string }[] = [
 
 const PRESENTATION_LABEL: Record<NonNullable<Storyboard['presentation']>, string> = {
   stage: 'Stage',
-  inline: 'Inline',
-  background: 'Background'
+  inline: 'Inline'
 }
 
 interface Props {
@@ -36,7 +30,6 @@ interface Props {
   worldId: string
   /** Display name used as default title when seeding/promoting an inline Storyboard. */
   title: string
-  context?: StoryNodeContext
   /** Optional atomic callback when a starter template is picked (receives the new binding so callers commit both in one update). */
   onStarterPicked?: (starter: TriggerStarter, binding: StoryboardBinding) => void
   /** Optional flush callback invoked when closing the floating inline editor so debounced parent drafts commit immediately. */
@@ -48,7 +41,6 @@ export function StoryboardBindingEditor({
   onChange,
   worldId,
   title,
-  context = 'trigger',
   onStarterPicked,
   onFlush
 }: Props) {
@@ -145,7 +137,6 @@ export function StoryboardBindingEditor({
           <Field label="Storyboard">
             <StoryboardSelect
               worldId={worldId}
-              context={context}
               value={value.storyboardId ?? null}
               onChange={(id) =>
                 onChange({
@@ -319,7 +310,6 @@ export function StoryboardBindingEditor({
           title={title || value.graph.title || 'Inline Storyboard'}
           tag="INLINE STORYBOARD"
           worldId={worldId}
-          context={context}
           board={value.graph}
           initialNodeId={focusNodeId}
           focusSignal={focusSignal}

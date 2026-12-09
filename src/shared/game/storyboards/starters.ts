@@ -120,13 +120,15 @@ export function starterChatStoryboard(id = 'chat_prelude'): Storyboard {
       {
         id: 'handoff',
         kind: 'chat_handoff',
-        title: 'Launch Chat Session',
+        title: 'Launch Chat',
         x: 1080,
         y: 140,
         data: {
-          openingPrompt: 'Begin the scene immediately based on the Opening Chronicle above. Match the tone, honor every choice and roll outcome, and respond in-character.',
+          openingPrompt: 'Begin the scene immediately based on the Opening Chronicle. Match the tone, honor every choice and roll outcome, and respond in-character.',
           includeChronicle: true,
-          newSession: true
+          newSession: true,
+          promptMode: 'append',
+          openingMessage: 'Begin.'
         }
       }
     ],
@@ -246,7 +248,6 @@ export function starterTriggerGraph(id = 'trigger_graph', title = 'Trigger Story
     worldId: '',
     title,
     description: 'Background gameplay logic storyboard.',
-    presentation: 'background',
     trigger: { on: 'manual', once: false },
     entryNodeId: 'eff_1',
     nodes: [
@@ -270,7 +271,6 @@ export function starterPortalStoryboard(worldId: string, id = 'portal', title = 
     worldId,
     title,
     description: 'Travel the party to another map, place, or world.',
-    presentation: 'background',
     trigger: { on: 'manual', once: false },
     entryNodeId: 'portal_1',
     nodes: [
@@ -294,7 +294,6 @@ export function starterTrapStoryboard(worldId: string, id = 'trap', title = 'Tra
     worldId,
     title,
     description: 'Springs a hazard that deals damage (chain a skill check or flag gate ahead of it).',
-    presentation: 'background',
     trigger: { on: 'manual', once: false },
     entryNodeId: 'trap_dmg',
     nodes: [
@@ -318,7 +317,6 @@ export function starterShopStoryboard(worldId: string, id = 'shop', title = 'Mer
     worldId,
     title,
     description: 'Opens a shop stocked from catalog items or a loot table.',
-    presentation: 'background',
     trigger: { on: 'manual', once: false },
     entryNodeId: 'shop_1',
     nodes: [
@@ -342,7 +340,6 @@ export function starterOutcomeStoryboard(worldId: string, id = 'event_outcome', 
     worldId,
     title,
     description: 'World mutations, faction shifts, and chronicle notes fired when an event outcome takes effect.',
-    presentation: 'background',
     trigger: { on: 'manual', once: false },
     entryNodeId: 'note_1',
     nodes: [
@@ -379,7 +376,6 @@ export function starterAgentCharForgeStoryboard(
     title,
     description:
       'End-to-end live test: spools up the model, asks the player for a character concept, has the agent create a real character sheet via sheet_write, displays the created sheet inside the board, and branches to Chat or Play View setup.',
-    boardKind: 'story',
     presentation: 'stage',
     trigger: { on: 'manual', once: false },
     entryNodeId: 'model_gate',

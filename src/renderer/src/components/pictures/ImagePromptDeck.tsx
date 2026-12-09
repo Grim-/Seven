@@ -6,8 +6,6 @@ import {
   Image as ImageIcon,
   Layers,
   Loader2,
-  Maximize2,
-  Minimize2,
   Plus,
   RotateCcw,
   Sparkles,
@@ -95,8 +93,6 @@ export function ImagePromptDeck({
 }: ImagePromptDeckProps) {
   const [showNegative, setShowNegative] = useState(() => Boolean(negativePrompt.trim()))
   const [showLoras, setShowLoras] = useState(() => activeLoras.length > 0)
-  const [promptExpanded, setPromptExpanded] = useState(false)
-  const [negativeExpanded, setNegativeExpanded] = useState(false)
   const [expanding, setExpanding] = useState<'prompt' | 'negative' | null>(null)
   const [undoPrompt, setUndoPrompt] = useState<string | null>(null)
   const [undoNegative, setUndoNegative] = useState<string | null>(null)
@@ -208,14 +204,6 @@ export function ImagePromptDeck({
               {expanding === 'prompt' ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Sparkles className="h-2.5 w-2.5" />}
               <span>Expand</span>
             </button>
-            <button
-              type="button"
-              title={promptExpanded ? 'Collapse prompt height' : 'Expand prompt box'}
-              onClick={() => setPromptExpanded((v) => !v)}
-              className="flex h-5 w-5 items-center justify-center text-faint hover:text-ink cursor-pointer"
-            >
-              {promptExpanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-            </button>
           </div>
         </div>
 
@@ -226,7 +214,8 @@ export function ImagePromptDeck({
             onPromptChange(v)
             if (undoPrompt !== null) setUndoPrompt(null)
           }}
-          rows={promptExpanded ? 10 : 4}
+          rows={4}
+          roomyLabel="Prompt"
           placeholder="Describe the image, or type @page:style @sheet:hero#Appearance…"
           className="border-0 bg-transparent focus:ring-0"
         />
@@ -334,14 +323,6 @@ export function ImagePromptDeck({
                 {expanding === 'negative' ? <Loader2 className="h-2.5 w-2.5 animate-spin" /> : <Sparkles className="h-2.5 w-2.5" />}
                 <span>Expand</span>
               </button>
-              <button
-                type="button"
-                title={negativeExpanded ? 'Collapse negative prompt' : 'Expand negative prompt box'}
-                onClick={() => setNegativeExpanded((v) => !v)}
-                className="flex h-5 w-5 items-center justify-center text-faint hover:text-ink cursor-pointer"
-              >
-                {negativeExpanded ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
-              </button>
               {negativePrompt.trim() && (
                 <button
                   type="button"
@@ -361,7 +342,8 @@ export function ImagePromptDeck({
               onNegativePromptChange(v)
               if (undoNegative !== null) setUndoNegative(null)
             }}
-            rows={negativeExpanded ? 6 : 2}
+            rows={2}
+            roomyLabel="Negative prompt"
             placeholder="Elements to avoid, or @page:negatives…"
             className="border-0 bg-transparent text-[12px] focus:ring-0"
           />

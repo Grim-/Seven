@@ -1,12 +1,12 @@
 import { MessageSquarePlus, Pencil, Play, Plus } from 'lucide-react'
-import type { Storyboard, StoryboardKind } from '@shared/game/storyboards'
+import type { Storyboard, StoryboardStarterKind } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { useConversation } from '../../lib/conversation'
 import { useChatStoryboards } from '../../store/chatStoryboards'
 import { Button, EmptyState, Modal } from '../../components/ui'
 import { openCreateStoryboardModal } from '../../components/worlds/storyboardEditor/CreateStoryboardModal'
-import { openStoryboardEditor } from '../StoryboardsView'
+import { openStoryboardEditor } from '../../lib/openStoryboard'
 
 /**
  * Storyboard picker launched from Chat View (`/storyboard`, Composer, or sidebar).
@@ -30,11 +30,11 @@ export function ChatStoryboardModal() {
 
   const hasActiveChat = Boolean(conv.sessionId)
 
-  const createNew = (initialKind?: StoryboardKind) => {
+  const createNew = (initialStarter?: StoryboardStarterKind) => {
     setOpen(false)
     openCreateStoryboardModal({
       worldId: '',
-      initialKind,
+      ...(initialStarter ? { initialStarter } : {}),
       onCreated: (created) => openStoryboardEditor(created.id)
     })
   }
@@ -66,7 +66,7 @@ export function ChatStoryboardModal() {
           <EmptyState title="No storyboards yet">
             Build interactive branching preludes, quick inline decisions, visual novel scenes, or skill checks with the visual Node Graph Editor.
             <div className="mt-4 flex flex-wrap justify-center gap-2">
-              <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => createNew('story')}>
+              <Button size="sm" variant="primary" icon={<Plus className="h-3.5 w-3.5" />} onClick={() => createNew('prelude')}>
                 New Storyboard
               </Button>
             </div>

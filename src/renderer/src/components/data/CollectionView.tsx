@@ -12,7 +12,8 @@ import { VIEW_LABELS } from '@shared/widgets'
 import { applyOptions } from '@shared/records'
 import { CalendarBody } from './CalendarView'
 import { ChartBody } from './ChartView'
-import { Chip, FieldInput, FieldValueView, checkField, chipColor, isDone, isEmpty, isTickField, primaryField, toggled } from './fields'
+import { AssetMedia } from '../pictures/AssetMedia'
+import { Chip, FieldInput, FieldValueView, checkField, chipColor, isDone, isEmpty, isTickField, primaryField, recordPicture, toggled } from './fields'
 import { failed, copyText } from '../../lib/notify'
 import { useBusy } from '../../lib/useBusy'
 
@@ -389,6 +390,11 @@ function CardsBody({ page, records, fields, compact, onOpen }: BodyProps) {
     <div className={cn('grid gap-2', compact ? 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(220px,1fr))]')}>
       {records.map((r) => (
         <div key={r.id} data-record={r.id} onClick={() => onOpen(r)} className="notch-sm group cursor-pointer border border-line/60 tone-well-50 p-2.5 hover:border-accent">
+          {recordPicture(page, r) && (
+            <div className="mb-2 aspect-[4/3] w-full overflow-hidden border border-line/45 tone-well-70">
+              <AssetMedia id={recordPicture(page, r)!} className="h-full w-full object-cover" />
+            </div>
+          )}
           <div className="mb-1.5 flex items-start gap-2">
             {check && <Tick checked={isDone(check, r.values[check.name])} onClick={() => void update(page.id, r.id, { [check.name]: toggled(check, r.values[check.name]) })} />}
             <div className="min-w-0 flex-1 text-[13.5px] font-semibold text-ink">

@@ -60,6 +60,7 @@ export function CollapsibleSearch({
       <input
         ref={inputRef}
         type="text"
+        data-roomy="off"
         value={value}
         onChange={(e) => onChange(e.target.value)}
         onBlur={() => {

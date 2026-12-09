@@ -5,7 +5,11 @@ import { Progression } from '../components/Progression'
 import { Stats } from '../components/Stats'
 import { entityHasTag } from '../components/Tags'
 import { Traits } from '../components/Traits'
-import { registerCondition, test, type Component, type ConditionContext, type ConditionDef, type GameEntity } from '../core'
+import { registerCondition, test, type Component, type ConditionContext, type ConditionDef, type ConditionScope, type GameEntity } from '../core'
+import { registeredConditionKind, registeredConditionKinds, type ConditionKindMeta } from './conditionKinds'
+import './scoped'
+
+export type { ConditionKindMeta } from './conditionKinds'
 
 interface ClassQuery {
   hasClass(id: string, opts?: { minLevel?: number; activeOnly?: boolean }): boolean
@@ -14,12 +18,6 @@ interface ClassQuery {
 
 function classComp(entity: GameEntity): (Component & Partial<ClassQuery>) | undefined {
   return entity.comps.find((c) => c.type === 'classes') as (Component & Partial<ClassQuery>) | undefined
-}
-
-export interface ConditionKindMeta {
-  kind: string
-  label: string
-  description: string
 }
 
 const KINDS = [
@@ -43,7 +41,9 @@ export type ConditionKind = (typeof KINDS)[number]['kind']
 export type ConditionGroupKind = 'all' | 'any' | 'not'
 export type ConditionLeafKind = Exclude<ConditionKind, ConditionGroupKind>
 
-export const CONDITION_KINDS: ConditionKindMeta[] = [...KINDS]
+const REGISTERED: ConditionKindMeta[] = registeredConditionKinds().map(({ kind, label, description }) => ({ kind, label, description }))
+
+export const CONDITION_KINDS: ConditionKindMeta[] = [...KINDS.slice(0, -3), ...REGISTERED, ...KINDS.slice(-3)]
 
 export const CONDITION_LEAF_KINDS: readonly ConditionLeafKind[] = KINDS.map((k) => k.kind).filter(
   (k): k is ConditionLeafKind => k !== 'all' && k !== 'any' && k !== 'not'
@@ -67,7 +67,7 @@ const CONDITION_DEFAULTS: Record<string, () => ConditionDef> = {
 }
 
 export function defaultCondition(kind: string): ConditionDef {
-  return CONDITION_DEFAULTS[kind]?.() ?? { type: kind }
+  return CONDITION_DEFAULTS[kind]?.() ?? registeredConditionKind(kind)?.make() ?? { type: kind }
 }
 
 export function conditionLeafMetas(): ConditionKindMeta[] {
@@ -76,13 +76,14 @@ export function conditionLeafMetas(): ConditionKindMeta[] {
 
 export function makeConditionContext(
   self: GameEntity,
-  opts: { payload?: Record<string, unknown>; flags?: Record<string, unknown>; seed?: string } = {}
+  opts: { payload?: Record<string, unknown>; flags?: Record<string, unknown>; seed?: string; scope?: ConditionScope } = {}
 ): ConditionContext {
   return {
     self,
     payload: opts.payload ?? {},
     flags: opts.flags,
     seed: opts.seed ?? self.uid,
+    scope: opts.scope ?? self.scope ?? undefined,
     stat: (who, id) => who.comp(Stats)?.value(id) ?? 0
   }
 }
@@ -211,7 +212,7 @@ const EXPLAINERS: Record<string, (def: ConditionDef) => string> = {
 }
 
 export function explainOne(def: ConditionDef): string {
-  const fn = EXPLAINERS[def.type]
+  const fn = EXPLAINERS[def.type] ?? registeredConditionKind(def.type)?.explain
   return fn ? fn(def) : def.type
 }
 

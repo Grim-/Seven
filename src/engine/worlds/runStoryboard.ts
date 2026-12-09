@@ -1,5 +1,5 @@
 import type { EffectOutcome, EffectResult, EffectTargetRef } from '@shared/effects'
-import { GameEntity } from '@shared/game/core'
+import { dayPhaseFromSeconds, GameEntity } from '@shared/game/core'
 import { evaluateHeadlessGraph } from '@shared/game/headlessGraph'
 import { cleanStoryboard, type Storyboard } from '@shared/game/storyboards'
 import { gameCatalog } from '../../modules/game/characters'
@@ -42,14 +42,6 @@ function resolveBoard(world: string, id?: string, rawBoard?: Storyboard | null):
     if (inWorld) return inWorld
   }
   return storyboards.get('', key)
-}
-
-function dayPhaseFromSeconds(seconds: number): 'dawn' | 'day' | 'dusk' | 'night' {
-  const hour = Math.floor((seconds % 86400) / 3600)
-  if (hour >= 5 && hour < 8) return 'dawn'
-  if (hour >= 8 && hour < 18) return 'day'
-  if (hour >= 18 && hour < 21) return 'dusk'
-  return 'night'
 }
 
 function loadSelfEntity(world: string, actorSheet: string | null): GameEntity | undefined {

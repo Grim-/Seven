@@ -19,7 +19,7 @@ import {
   Zap
 } from 'lucide-react'
 import { hasStageAudioPatch, resolveLegacyAudioPatch } from '@shared/audio'
-import type { StoryNode, StoryNodeData } from '@shared/game/storyboards'
+import { sceneReveal, sceneRevealPatch, type StoryNode, type StoryNodeData } from '@shared/game/storyboards'
 import { isDefaultStageCamera, resolveStageCamera } from '@shared/stageCamera'
 import { resolveActiveEffects, visualEffectDef } from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
@@ -31,7 +31,7 @@ import { AssetMedia } from '../../pictures/AssetMedia'
 import { openArtMenu } from '../../play/stageVisuals'
 import { DEFAULT_ENTER_FX, enterFxOf, fxDuration } from '../../play/storyboard/fx/registry'
 import '../../play/storyboard/fx/all'
-import { stageLayouts } from '../../play/storyboard/layouts'
+import { activeStageLayoutId, stageLayouts } from '../../play/storyboard/layouts'
 import '../../play/storyboard/layouts/all'
 import { AudioCuePanel } from '../../shell/AudioCuePanel'
 import {
@@ -44,6 +44,7 @@ import {
   type NodeSectionKey
 } from '../storyboardEditor/stageClipboard'
 import { applyArtPresetToPatch, useArtLayerPresets } from '../storyboardEditor/useArtLayerPresets'
+import { RevealPacingEditor } from './RevealPacingEditor'
 import { StagePropsEditorPanel } from './StagePropsEditorPanel'
 import { VisualTransitionPicker } from './VisualTransitionPicker'
 
@@ -58,19 +59,6 @@ const ART_SLOTS: readonly {
   { key: 'image', label: 'Backdrop', hint: 'Main scene illustration' },
   { key: 'overlayImage', label: 'Overlay', hint: 'Foreground glass, fog, or crest' },
   { key: 'frameImage', label: 'Frame', hint: 'Decorative stage border' }
-]
-
-const AUTO_ADVANCE_PRESETS: readonly { label: string; ms: number }[] = [
-  { label: 'Wait', ms: 0 },
-  { label: '2s', ms: 2000 },
-  { label: '4s', ms: 4000 },
-  { label: '8s', ms: 8000 }
-]
-
-const TYPE_SPEED_PRESETS: readonly { label: string; ms: number }[] = [
-  { label: 'Fast', ms: 10 },
-  { label: 'Normal', ms: 18 },
-  { label: 'Slow', ms: 38 }
 ]
 
 function SectionCopyPasteControls({
@@ -205,7 +193,7 @@ export function SceneStudioShell({
   const artCount = (d.image ? 1 : 0) + (d.overlayImage ? 1 : 0) + (d.frameImage ? 1 : 0)
   const propCount = d.props?.length ?? 0
   const cameraActive = Boolean(resolvedCamera && !isDefaultStageCamera(resolvedCamera))
-  const transActive = Boolean(d.enterFx || d.exitFx || d.letterbox || d.typewriter || d.autoAdvanceMs)
+  const transActive = Boolean(d.enterFx || d.exitFx || d.letterbox || d.reveal || d.typewriter || d.autoAdvanceMs)
   const stageBadgeCount =
     activeEffects.length +
     propCount +
@@ -602,7 +590,7 @@ export function SceneStudioShell({
                       <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Layout Style</span>
                       <div className="grid grid-cols-2 gap-1.5">
                         {layouts.map((l) => {
-                          const active = (d.layout || layouts[0].id) === l.id
+                          const active = activeStageLayoutId(node.kind, d) === l.id
                           return (
                             <button
                               key={l.id}
@@ -727,59 +715,11 @@ export function SceneStudioShell({
                       >
                         Letterbox Bars
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => onPatchData({ typewriter: !d.typewriter })}
-                        className={cn(
-                          'border px-2.5 py-1 font-ui text-[11px] font-semibold cursor-pointer',
-                          d.typewriter
-                            ? 'border-accent bg-accent/15 text-ink'
-                            : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                        )}
-                      >
-                        Typewriter Text
-                      </button>
-                      {d.typewriter && (
-                        <div className="inline-flex items-center gap-1 pl-1">
-                          {TYPE_SPEED_PRESETS.map((p) => (
-                            <button
-                              key={p.label}
-                              type="button"
-                              onClick={() => onPatchData({ typeSpeedMs: p.ms })}
-                              className={cn(
-                                'border px-1.5 py-0.5 font-ui text-[10px] font-semibold cursor-pointer',
-                                (d.typeSpeedMs ?? 18) === p.ms
-                                  ? 'border-accent bg-accent/15 text-accent'
-                                  : 'border-line/45 text-dim hover:text-ink'
-                              )}
-                            >
-                              {p.label}
-                            </button>
-                          ))}
-                        </div>
-                      )}
                     </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-ui text-[10.5px] text-dim">Auto-advance</span>
-                      <div className="inline-flex items-center gap-1">
-                        {AUTO_ADVANCE_PRESETS.map((p) => (
-                          <button
-                            key={p.label}
-                            type="button"
-                            onClick={() => onPatchData({ autoAdvanceMs: p.ms || undefined })}
-                            className={cn(
-                              'border px-2 py-0.5 font-ui text-[10.5px] font-semibold cursor-pointer',
-                              (d.autoAdvanceMs ?? 0) === p.ms
-                                ? 'border-accent bg-accent/15 text-accent'
-                                : 'border-line/45 text-dim hover:text-ink'
-                            )}
-                          >
-                            {p.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
+                    <RevealPacingEditor
+                      value={{ reveal: d.reveal ?? (d.typewriter ? sceneReveal(d) : undefined), autoAdvanceMs: d.autoAdvanceMs }}
+                      onPatch={(p) => onPatchData(sceneRevealPatch(p))}
+                    />
                   </div>
                 </div>
               )}

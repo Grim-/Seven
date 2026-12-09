@@ -10,6 +10,8 @@ import { cleanSaveFactionState, type SaveFactionState } from './factions'
 import { cleanWorldEventRuntime, type WorldEventRuntime } from './worldEvents'
 import { cleanSaveAtmosphere, type SaveAtmosphereState } from './weather'
 import { cleanEnactedDecrees, type EnactedDecreeRecord } from './commandTable'
+import { cleanStoryboardRun, type StoryboardRunState } from './storyboards/run'
+import { cleanBeings, type BeingRecord } from './beings/being'
 
 export interface SaveRespawnPoint {
   map: string
@@ -108,8 +110,12 @@ export interface GameSave {
   atmosphere?: SaveAtmosphereState | null
   /** Storyboard IDs already completed in this save (for `once: true` triggers). */
   completedStoryboards?: string[]
+  /** Storyboard runs that belong to this save and are paused or running, keyed by run id. */
+  storyboardRuns?: Record<string, StoryboardRunState>
   /** Enacted Command Table decrees keyed by decree ID. */
   enactedDecrees?: Record<string, EnactedDecreeRecord>
+  /** Unique things in this save (one record each) and where each one is, keyed by entity uid. */
+  beings?: Record<string, BeingRecord>
 }
 
 export interface SaveMeta {
@@ -231,6 +237,13 @@ export function cleanSave(raw: unknown, id: string): GameSave {
   const objects = cleanSaveObjects(v.objects)
   const atmosphere = cleanSaveAtmosphere(v.atmosphere)
   const enactedDecrees = cleanEnactedDecrees(v.enactedDecrees)
+  const beings = cleanBeings(v.beings)
+  const storyboardRuns = Object.fromEntries(
+    Object.values(obj(v.storyboardRuns))
+      .map(cleanStoryboardRun)
+      .filter((r): r is StoryboardRunState => r !== null)
+      .map((r) => [r.id, r] as const)
+  )
   const completedStoryboards = Array.isArray(v.completedStoryboards)
     ? [...new Set(v.completedStoryboards.filter((s): s is string => typeof s === 'string' && Boolean(s.trim())))]
     : []
@@ -274,7 +287,9 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     ...(objects ? { objects } : {}),
     ...(atmosphere ? { atmosphere } : {}),
     ...(completedStoryboards.length ? { completedStoryboards } : {}),
+    ...(Object.keys(storyboardRuns).length ? { storyboardRuns } : {}),
     ...(enactedDecrees ? { enactedDecrees } : {}),
+    ...(beings ? { beings } : {}),
     npcs: cleanSaveNpcs(v.npcs),
     flags,
     used: Array.isArray(v.used) ? v.used.filter((u): u is string => typeof u === 'string') : [],

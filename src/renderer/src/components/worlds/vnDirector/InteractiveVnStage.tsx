@@ -1,8 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
 import {
-  AlignCenter,
-  AlignLeft,
-  AlignRight,
   BookOpen,
   Camera,
   Check,
@@ -20,7 +17,9 @@ import {
   Palette,
   Plus,
   RotateCcw,
+  Scissors,
   Search,
+  Timer,
   UserCheck,
   Users,
   X,
@@ -31,19 +30,17 @@ import {
   DYNAMIC_ACTOR_DEFS,
   formatSpeakerDisplayName,
   isDynamicActorRef,
+  resolveLinePacing,
   resolveStageStateAtLine,
+  sceneReveal,
+  STAGE_REVEAL_MODES,
+  stageRevealMode,
   type DynamicActorDef,
   type SceneCastMember,
-  type StageNameCase,
   type StageProp,
   type StageSlotActor,
   type StageSlotSide,
-  type StageTextAlign,
-  type StageTextFont,
   type StageTextLayout,
-  type StageTextPreset,
-  type StageTextStyle,
-  type StageTextTone,
   type StoryDialogueLine,
   type StoryNodeData
 } from '@shared/game/storyboards'
@@ -53,18 +50,27 @@ import { cn } from '../../../lib/cn'
 import { findPage, useData, usePage } from '../../../store/data'
 import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { CharacterAvatar } from '../../chat/CharacterAvatar'
+import { Markdown } from '../../chat/Markdown'
+import { useTextReveal } from '../../play/storyboard/stagePacing'
 import { portraitCropInnerStyle } from '../../data/sheet/sheetAvatar'
 import { resolveExpressionVisual, useSheetVisuals } from '../../data/sheet/useSheetVisuals'
+import { useExpressionAvatar } from '../../data/sheet/useExpressionAvatar'
+import { AvatarArt } from '../../avatars/AvatarArt'
+import { STAGE_ENTER_STYLE, STAGE_EXIT_STYLE, useLeavingActors } from '../../play/storyboard/stagePresence'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { openArtMenu, StageBackdrop } from '../../play/stageVisuals'
 import {
+  resolveTextBoxStyle,
   resolveTextContainerPosition,
   resolveTextFontClass,
   resolveTextPlaqueClass,
   resolveTextToneClass,
   StagePropsLayer
 } from '../../play/storyboard/StagePropsLayer'
-import { DraftTextarea, openMenu, Popover } from '../../ui'
+import { openMenu, Popover } from '../../ui'
+import { MarkdownEditor } from '../../data/MarkdownEditor'
+import { DialogueBoxStyleEditor } from '../inspector/DialogueBoxStyleEditor'
+import { RevealPacingEditor, type RevealPacingValue } from '../inspector/RevealPacingEditor'
 import type { DirectorCharacterChoice } from './VnDirectorDock'
 import { StageSlotGridPicker } from './StageSlotGridPicker'
 
@@ -80,48 +86,9 @@ const SLOT_LABEL: Record<StageSlotSide, string> = {
 }
 const SPEAKABLE_DYNAMIC = DYNAMIC_ACTOR_DEFS.filter((d) => d.canSpeak)
 
-const TEXT_PRESET_OPTS: readonly { value: StageTextPreset; label: string }[] = [
-  { value: 'bottom', label: 'Bottom' },
-  { value: 'top', label: 'Top' },
-  { value: 'center', label: 'Center' },
-  { value: 'left', label: 'Left' },
-  { value: 'right', label: 'Right' },
-  { value: 'free', label: 'Free' },
-  { value: 'hidden', label: 'Hide' }
-]
-const TEXT_STYLE_OPTS: readonly { value: StageTextStyle; label: string }[] = [
-  { value: 'plaque', label: 'Plaque' },
-  { value: 'subtle', label: 'Subtle' },
-  { value: 'dramatic', label: 'Dramatic' },
-  { value: 'bubble', label: 'Bubble' },
-  { value: 'banner', label: 'Banner' },
-  { value: 'minimal', label: 'Minimal' }
-]
-const TEXT_FONT_OPTS: readonly { value: StageTextFont; label: string }[] = [
-  { value: 'serif', label: 'Serif' },
-  { value: 'display', label: 'Display' },
-  { value: 'ui', label: 'Sans' },
-  { value: 'mono', label: 'Mono' }
-]
-const NAME_CASE_OPTS: readonly { value: StageNameCase; label: string }[] = [
-  { value: 'default', label: 'As Typed' },
-  { value: 'title', label: 'Title' },
-  { value: 'upper', label: 'UPPER' },
-  { value: 'lower', label: 'lower' }
-]
-const TONE_SWATCHES: readonly { value: StageTextTone; label: string; dot: string }[] = [
-  { value: 'accent', label: 'Accent', dot: 'bg-accent' },
-  { value: 'ink', label: 'Ink', dot: 'bg-ink' },
-  { value: 'cyan', label: 'Cyan', dot: 'bg-tint-cyan' },
-  { value: 'alert', label: 'Alert', dot: 'bg-alert' },
-  { value: 'ok', label: 'Ok', dot: 'bg-ok' },
-  { value: 'amber', label: 'Amber', dot: 'bg-tint-amber' }
-]
-const ALIGN_OPTS: readonly { value: StageTextAlign; icon: typeof AlignLeft }[] = [
-  { value: 'left', icon: AlignLeft },
-  { value: 'center', icon: AlignCenter },
-  { value: 'right', icon: AlignRight }
-]
+
+/** Who to put on stage from an empty slot: someone already in the scene's cast, a character sheet or NPC, or a live actor. */
+export type StageCastPick = { member: SceneCastMember } | { character: DirectorCharacterChoice } | { dynamic: DynamicActorDef }
 
 function SlotSpeakerPopover({
   slot,
@@ -132,7 +99,8 @@ function SlotSpeakerPopover({
   onMoveCurrentHere,
   onAssignCastAtSlot,
   onAssignDynamicAtSlot,
-  onAssignCharacterAtSlot
+  onAssignCharacterAtSlot,
+  onEnterAtSlot
 }: {
   slot: StageSlotSide
   cast: readonly SceneCastMember[]
@@ -143,10 +111,18 @@ function SlotSpeakerPopover({
   onAssignCastAtSlot?: (member: SceneCastMember, side: StageSlotSide) => void
   onAssignDynamicAtSlot?: (actor: DynamicActorDef, side: StageSlotSide) => void
   onAssignCharacterAtSlot?: (ch: DirectorCharacterChoice, side: StageSlotSide) => void
+  onEnterAtSlot?: (pick: StageCastPick, side: StageSlotSide) => void
 }) {
   const [q, setQ] = useState('')
+  const [entering, setEntering] = useState(Boolean(onEnterAtSlot) && hasActiveSpeaker)
   const filtered = characters.filter((c) => !q.trim() || c.name.toLowerCase().includes(q.trim().toLowerCase())).slice(0, 12)
   const isBack = slot.startsWith('back_')
+  const pickDynamic = (act: DynamicActorDef) =>
+    entering && onEnterAtSlot ? onEnterAtSlot({ dynamic: act }, slot) : onAssignDynamicAtSlot?.(act, slot)
+  const pickMember = (m: SceneCastMember) =>
+    entering && onEnterAtSlot ? onEnterAtSlot({ member: m }, slot) : onAssignCastAtSlot?.(m, slot)
+  const pickCharacter = (ch: DirectorCharacterChoice) =>
+    entering && onEnterAtSlot ? onEnterAtSlot({ character: ch }, slot) : onAssignCharacterAtSlot?.(ch, slot)
 
   return (
     <Popover
@@ -155,7 +131,7 @@ function SlotSpeakerPopover({
       className="w-64 p-2"
       trigger={
         <span
-          title={`Click to place or move a speaker to ${SLOT_LABEL[slot]}`}
+          title={`Click to bring a character on at ${SLOT_LABEL[slot]}, or make the speaker stand here`}
           className={cn(
             'inline-flex items-center gap-1 border border-dashed px-2.5 py-1 font-ui text-[10px] font-semibold transition-all cursor-pointer',
             isBack
@@ -188,15 +164,37 @@ function SlotSpeakerPopover({
             )}
           </div>
 
+          {onEnterAtSlot && (
+            <div className="grid grid-cols-2 gap-1">
+              {[
+                { on: true, label: 'Enters', hint: 'Stage direction: steps on here on this line without speaking' },
+                { on: false, label: 'Speaks', hint: 'Becomes the speaker of this line, standing here' }
+              ].map((m) => (
+                <button
+                  key={m.label}
+                  type="button"
+                  title={m.hint}
+                  onClick={() => setEntering(m.on)}
+                  className={cn(
+                    'h-6 border text-[10px] font-semibold cursor-pointer',
+                    entering === m.on ? 'border-accent bg-accent/15 text-accent' : 'border-line/45 text-dim hover:text-ink'
+                  )}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+          )}
+
           {/* Dynamic live actors + existing cast */}
           <div className="flex flex-wrap gap-1">
-            {onAssignDynamicAtSlot &&
+            {(onAssignDynamicAtSlot || onEnterAtSlot) &&
               SPEAKABLE_DYNAMIC.slice(0, 2).map((act) => (
                 <button
                   key={act.token}
                   type="button"
                   onClick={() => {
-                    onAssignDynamicAtSlot(act, slot)
+                    pickDynamic(act)
                     close()
                   }}
                   className="inline-flex items-center gap-1 border border-tint-cyan/50 bg-tint-cyan/10 px-2 py-0.5 text-[10px] font-semibold text-tint-cyan hover:bg-tint-cyan/25 cursor-pointer"
@@ -205,13 +203,13 @@ function SlotSpeakerPopover({
                   {act.shortLabel}
                 </button>
               ))}
-            {onAssignCastAtSlot &&
+            {(onAssignCastAtSlot || onEnterAtSlot) &&
               cast.slice(0, 6).map((m) => (
                 <button
                   key={m.id}
                   type="button"
                   onClick={() => {
-                    onAssignCastAtSlot(m, slot)
+                    pickMember(m)
                     close()
                   }}
                   className="inline-flex items-center gap-1 border border-line/55 tone-well-70 px-2 py-0.5 text-[10px] font-semibold text-ink hover:border-accent hover:text-accent cursor-pointer"
@@ -222,7 +220,7 @@ function SlotSpeakerPopover({
           </div>
 
           {/* Search all characters */}
-          {onAssignCharacterAtSlot && (
+          {(onAssignCharacterAtSlot || onEnterAtSlot) && (
             <>
               <div className="flex items-center gap-1.5 border border-line/50 tone-well-80 px-2 py-1">
                 <Search className="h-3 w-3 shrink-0 text-dim" />
@@ -240,7 +238,7 @@ function SlotSpeakerPopover({
                     key={ch.id}
                     type="button"
                     onClick={() => {
-                      onAssignCharacterAtSlot(ch, slot)
+                      pickCharacter(ch)
                       close()
                     }}
                     className="flex items-center gap-1.5 border border-line/40 tone-panel-80 p-1 text-left hover:border-accent cursor-pointer"
@@ -303,6 +301,7 @@ function DirectorStandeeSlot({
     flipY: actor.speakerFlipY,
     fallbackImage: sheetPortrait
   })
+  const poseAvatar = useExpressionAvatar(staticSheet || null, actor.speakerExpression, resolved)
   const portrait = resolved.assetId
   const label = actor.speakerName || dyn?.shortLabel || page?.title || meta?.title || 'Narrator'
 
@@ -339,7 +338,11 @@ function DirectorStandeeSlot({
             : 'brightness-[0.55] saturate-[0.7] hover:brightness-75'
         )}
       >
-        {portrait ? (
+        {portrait && poseAvatar ? (
+          <div className="relative h-full w-full [mask-image:linear-gradient(to_bottom,currentColor_72%,transparent_100%)]">
+            <AvatarArt avatar={poseAvatar} />
+          </div>
+        ) : portrait ? (
           <div
             className="h-full w-full"
             style={{
@@ -473,6 +476,11 @@ function DirectorStandeeSlot({
  * direct portrait swapping & silent-listener dismissal, AND inline WYSIWYG dialogue editing right
  * inside the VN dialogue plaque!
  */
+/** True for events bubbling up through React from a portalled popover or menu, which sits outside the stage on screen. */
+function isFromFloatingLayer(e: { target: EventTarget; currentTarget: EventTarget }): boolean {
+  return !(e.currentTarget instanceof Node && e.target instanceof Node && e.currentTarget.contains(e.target))
+}
+
 export function InteractiveVnStage({
   nodeTitle,
   nodeData,
@@ -505,6 +513,7 @@ export function InteractiveVnStage({
   onAssignCastAtSlot,
   onAssignDynamicAtSlot,
   onAssignCharacterAtSlot,
+  onEnterAtSlot,
   onPickNarrator,
   onToggleSpeakerFlipX,
   onToggleSpeakerFlipY,
@@ -518,7 +527,9 @@ export function InteractiveVnStage({
   onCopyCurrentBeat,
   onPasteCurrentBeat,
   hasCopiedBeat = false,
-  floatingToolsSlot
+  floatingToolsSlot,
+  revealPreviewTick = 0,
+  onPatchLinePacing
 }: {
   nodeTitle: string
   nodeData: StoryNodeData
@@ -551,6 +562,8 @@ export function InteractiveVnStage({
   onAssignCastAtSlot?: (member: SceneCastMember, side: StageSlotSide) => void
   onAssignDynamicAtSlot?: (actor: DynamicActorDef, side: StageSlotSide) => void
   onAssignCharacterAtSlot?: (ch: DirectorCharacterChoice, side: StageSlotSide) => void
+  /** Stage direction: bring someone on at a slot on the focused line without them speaking. */
+  onEnterAtSlot?: (pick: StageCastPick, side: StageSlotSide) => void
   onPickNarrator?: () => void
   onToggleSpeakerFlipX?: (currentFlipX?: boolean) => void
   onToggleSpeakerFlipY?: (currentFlipY?: boolean) => void
@@ -566,6 +579,10 @@ export function InteractiveVnStage({
   hasCopiedBeat?: boolean
   /** Minimal floating tool buttons rendered right on the stage HUD bar (opening on-demand Slates). */
   floatingToolsSlot?: ReactNode
+  /** Bump to replay the focused line's text reveal on the stage while editing. */
+  revealPreviewTick?: number
+  /** Edit the focused line's reveal and pacing (on-stage Pacing pop-out and right-click menu). */
+  onPatchLinePacing?: (patch: RevealPacingValue) => void
 }) {
   const stageRef = useRef<HTMLDivElement>(null)
   const didCamDragRef = useRef(false)
@@ -611,6 +628,7 @@ export function InteractiveVnStage({
     [resolvedLines, safeIdx, nodeData.camera, baseSceneEffects, nodeData.props, nodeData.textLayout]
   )
   const textPos = resolveTextContainerPosition(stageState.textLayout)
+  const boxStyle = resolveTextBoxStyle(stageState.textLayout?.box)
   const textAlignCls =
     stageState.textLayout?.align === 'center'
       ? 'text-center'
@@ -625,6 +643,8 @@ export function InteractiveVnStage({
   const hasBackOccupant = Boolean(
     stageState.slots.back_left || stageState.slots.back_center || stageState.slots.back_right
   )
+  const leavingActors = useLeavingActors(stageState.slots.occupied)
+  const leavingAt = (side: StageSlotSide) => leavingActors.find((a) => a.slot === side)
   const baseEffectiveCamera = useMemo(
     () => resolveStageCamera(stageState.camera, nodeData.cameraMove),
     [stageState.camera, nodeData.cameraMove]
@@ -649,13 +669,13 @@ export function InteractiveVnStage({
   }
 
   const startCameraPan = (e: ReactPointerEvent<HTMLDivElement>) => {
-    if (playing) return
+    if (playing || isFromFloatingLayer(e)) return
     const target = e.target as HTMLElement | null
     const isMiddle = e.button === 1
     const isAltDrag = e.button === 0 && e.altKey
     const isBackdropDrag =
       e.button === 0 &&
-      !target?.closest('button, input, textarea, select, [role="button"], [data-popover-body], [data-vn-ui]')
+      !target?.closest('button, input, textarea, select, [contenteditable="true"], [role="button"], [role="slider"], [data-popover-body], [data-vn-ui]')
     if (!isMiddle && !isAltDrag && !isBackdropDrag) return
     const rect = stageRef.current?.getBoundingClientRect()
     if (!rect || rect.width <= 0 || rect.height <= 0) return
@@ -698,9 +718,9 @@ export function InteractiveVnStage({
   }
 
   const handleStageWheel = (e: React.WheelEvent<HTMLDivElement>) => {
-    if (playing) return
+    if (playing || isFromFloatingLayer(e)) return
     const target = e.target as HTMLElement | null
-    if (target?.closest('textarea, input, [data-popover-body]')) return
+    if (target?.closest('textarea, input, [contenteditable="true"], [role="slider"], [data-popover-body]')) return
     e.preventDefault()
     const cur = currentCamBase()
     if (e.shiftKey) {
@@ -878,15 +898,59 @@ export function InteractiveVnStage({
     ''
   const activeSide: StageSlotSide = activeLine?.standeeSide ?? 'left'
 
-  // Live playback advance for timed/instant cues when `playing` is true (-1 = wait for click!)
+  const hasNextLine = safeIdx < resolvedLines.length - 1
+  const [previewTick, setPreviewTick] = useState(0)
   useEffect(() => {
-    if (!playing || !isCueOnly || cueHold < 0) return
-    const delay = cueHold === 0 ? 60 : Math.max(150, cueHold)
-    const timer = window.setTimeout(() => {
-      if (safeIdx < resolvedLines.length - 1) onFocusIndex(safeIdx + 1)
-    }, delay)
+    if (revealPreviewTick) setPreviewTick(revealPreviewTick)
+  }, [revealPreviewTick])
+  useEffect(() => {
+    setPreviewTick(0)
+  }, [focusIndex])
+  const previewing = !playing && previewTick > 0 && !isOverview
+  const pacing = resolveLinePacing(nodeData, rawLine)
+  const reveal = useTextReveal(rawLine?.text ?? '', pacing.reveal, {
+    runKey: `${safeIdx}:${rawLine?.id ?? ''}:${playing ? 'play' : `preview${previewTick}`}`,
+    enabled: (playing || previewing) && !isCueOnly,
+    pauseBeforeMs: pacing.pauseBeforeMs,
+    interruptAtPct: hasNextLine ? pacing.interruptAtPct : null
+  })
+  const showReveal = playing || previewing
+
+  useEffect(() => {
+    if (!previewing || !reveal.done) return
+    const timer = window.setTimeout(() => setPreviewTick(0), 1200)
     return () => window.clearTimeout(timer)
-  }, [playing, isCueOnly, cueHold, safeIdx, resolvedLines.length, onFocusIndex])
+  }, [previewing, reveal.done])
+
+  useEffect(() => {
+    if (!playing || !hasNextLine) return
+    const delay = isCueOnly
+      ? cueHold < 0
+        ? 0
+        : cueHold === 0
+          ? 60
+          : Math.max(150, cueHold)
+      : !reveal.done
+        ? 0
+        : reveal.interrupted
+          ? 150
+          : pacing.autoAdvanceMs
+    if (delay <= 0) return
+    const timer = window.setTimeout(() => onFocusIndex(safeIdx + 1), delay)
+    return () => window.clearTimeout(timer)
+  }, [playing, hasNextLine, isCueOnly, cueHold, reveal.done, reveal.interrupted, pacing.autoAdvanceMs, safeIdx, onFocusIndex])
+
+  useEffect(() => {
+    if (!playing) return
+    const onKey = (e: KeyboardEvent): void => {
+      if (reveal.done || !(e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight')) return
+      e.preventDefault()
+      e.stopImmediatePropagation()
+      reveal.finish()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [playing, reveal])
 
   return (
     <div
@@ -894,22 +958,18 @@ export function InteractiveVnStage({
       onWheel={handleStageWheel}
       onClick={(e) => {
         if (playing) {
-          if (safeIdx < resolvedLines.length - 1) onFocusIndex(safeIdx + 1)
+          if (!reveal.done) reveal.finish()
+          else if (hasNextLine) onFocusIndex(safeIdx + 1)
           return
         }
         if (didCamDragRef.current) {
           didCamDragRef.current = false
           return
         }
+        if (isFromFloatingLayer(e)) return
         const target = e.target as HTMLElement | null
-        if (target?.closest('[data-vn-ui], button, input, textarea, [role="button"], [data-popover-body]')) return
-        if (selectedPropId) {
-          onSelectProp?.(null)
-          return
-        }
-        if (!isOverview) {
-          onFocusIndex(null)
-        }
+        if (target?.closest('[data-vn-ui], button, input, textarea, [contenteditable="true"], [role="button"], [data-popover-body]')) return
+        if (selectedPropId) onSelectProp?.(null)
       }}
       className={cn(
         'relative flex min-h-0 flex-1 items-center justify-center overflow-hidden bg-well select-none',
@@ -946,7 +1006,7 @@ export function InteractiveVnStage({
               const occupant = stageSlots[side]
               if (occupant) {
                 return (
-                  <div key={`${side}:${occupant.actorKey}`} className="pointer-events-auto scale-[0.82] origin-bottom">
+                  <div key={`${side}:${occupant.actorKey}`} style={STAGE_ENTER_STYLE} className="pointer-events-auto scale-[0.82] origin-bottom">
                     <DirectorStandeeSlot
                       actor={occupant}
                       hasPortraitOverride={occupant.speaking && hasPortraitOverride}
@@ -958,6 +1018,14 @@ export function InteractiveVnStage({
                       onToggleFlipY={occupant.speaking ? onToggleSpeakerFlipY : undefined}
                       onExitSlot={!occupant.speaking ? () => onExitSlot(side) : undefined}
                     />
+                  </div>
+                )
+              }
+              const ghost = leavingAt(side)
+              if (ghost) {
+                return (
+                  <div key={`leaving:${side}:${ghost.actorKey}`} style={STAGE_EXIT_STYLE} className="scale-[0.82] origin-bottom">
+                    <DirectorStandeeSlot actor={{ ...ghost, speaking: false }} hasPortraitOverride={false} playing />
                   </div>
                 )
               }
@@ -974,6 +1042,7 @@ export function InteractiveVnStage({
                       onAssignCastAtSlot={onAssignCastAtSlot}
                       onAssignDynamicAtSlot={onAssignDynamicAtSlot}
                       onAssignCharacterAtSlot={onAssignCharacterAtSlot}
+                      onEnterAtSlot={onEnterAtSlot}
                     />
                   )}
                 </div>
@@ -987,7 +1056,7 @@ export function InteractiveVnStage({
             const occupant = stageSlots[side]
             if (occupant) {
               return (
-                <div key={`${side}:${occupant.actorKey}`} className="pointer-events-auto h-full">
+                <div key={`${side}:${occupant.actorKey}`} style={STAGE_ENTER_STYLE} className="pointer-events-auto h-full">
                   <DirectorStandeeSlot
                     actor={occupant}
                     hasPortraitOverride={occupant.speaking && hasPortraitOverride}
@@ -1003,6 +1072,14 @@ export function InteractiveVnStage({
               )
             }
 
+            const ghost = leavingAt(side)
+            if (ghost) {
+              return (
+                <div key={`leaving:${side}:${ghost.actorKey}`} style={STAGE_EXIT_STYLE} className="h-full">
+                  <DirectorStandeeSlot actor={{ ...ghost, speaking: false }} hasPortraitOverride={false} playing />
+                </div>
+              )
+            }
             return (
               <div key={side} className="pointer-events-auto flex items-center justify-center">
                 {!playing && (
@@ -1016,6 +1093,7 @@ export function InteractiveVnStage({
                     onAssignCastAtSlot={onAssignCastAtSlot}
                     onAssignDynamicAtSlot={onAssignDynamicAtSlot}
                     onAssignCharacterAtSlot={onAssignCharacterAtSlot}
+                    onEnterAtSlot={onEnterAtSlot}
                   />
                 )}
               </div>
@@ -1159,10 +1237,33 @@ export function InteractiveVnStage({
             { label: 'Style: Bubble', onSelect: () => patchTextLayout({ style: 'bubble' }) },
             { label: 'Style: Banner', onSelect: () => patchTextLayout({ style: 'banner' }) },
             { label: 'Hide Dialogue Box on This Line', onSelect: () => patchTextLayout({ preset: 'hidden' }) },
-            { label: 'Reset Box Style to Default', onSelect: () => onChangeTextLayout(undefined) }
+            { label: 'Reset Box Style to Default', onSelect: () => onChangeTextLayout(undefined) },
+            ...(onPatchLinePacing
+              ? [
+                  { separator: true, label: '' },
+                  {
+                    label: 'Text Reveal',
+                    icon: <Timer className="h-3.5 w-3.5" />,
+                    children: [
+                      ...(pacing.revealIsOwn ? [{ label: 'Follow Scene', onSelect: () => onPatchLinePacing({ reveal: undefined }) }] : []),
+                      ...STAGE_REVEAL_MODES.map((m) => ({
+                        label: m.label,
+                        hint: m.tip,
+                        onSelect: () => onPatchLinePacing({ reveal: { mode: m.id } })
+                      }))
+                    ]
+                  },
+                  {
+                    label: pacing.interruptAtPct ? 'Remove Cut-in' : 'Cut-in: Next Line Interrupts',
+                    icon: <Scissors className="h-3.5 w-3.5" />,
+                    onSelect: () => onPatchLinePacing({ interruptAtPct: pacing.interruptAtPct ? undefined : 60 })
+                  },
+                  { label: 'Preview Reveal', icon: <Timer className="h-3.5 w-3.5" />, onSelect: () => setPreviewTick((t) => t + 1) }
+                ]
+              : [])
           ])
         }}
-        style={textPos.style}
+        style={{ ...textPos.style, ...boxStyle.container }}
         className={cn(textPos.className, 'group/vnbox z-20 flex flex-col')}
       >
         {isCueOnly ? (
@@ -1193,8 +1294,26 @@ export function InteractiveVnStage({
             {/* Detached Top-Left VN Nameplate Tab + Hover-Revealed On-Stage Styling & Placement Toolbar */}
             <div className="flex items-end justify-between gap-2 pl-1">
               {speakerLabel || rawLine?.speakerImage ? (
-                <div className="shell-slate inline-flex items-center gap-2 border-b-0 border-t-2 border-t-accent px-4 py-1 shadow-lg">
-                  <span className={cn('font-display font-bold tracking-wide', isDramatic ? 'text-[17px]' : isSubtle ? 'text-[13px]' : 'text-[15px]', nameToneCls)}>
+                <div
+                  style={boxStyle.namePlateMode === 'tab' ? boxStyle.namePlate : undefined}
+                  className={cn(
+                    'inline-flex items-center gap-2',
+                    boxStyle.namePlateMode === 'tab'
+                      ? 'shell-slate border-b-0 border-t-2 border-t-accent px-4 py-1 shadow-lg'
+                      : 'px-1 pb-1',
+                    boxStyle.namePlateMode === 'hidden' && 'opacity-45'
+                  )}
+                  title={boxStyle.namePlateMode === 'hidden' ? 'Name plate hidden in Play (shown faded here for editing)' : undefined}
+                >
+                  <span
+                    style={boxStyle.name}
+                    className={cn(
+                      'font-display font-bold tracking-wide',
+                      boxStyle.nameFontCls,
+                      isDramatic ? 'text-[17px]' : isSubtle ? 'text-[13px]' : 'text-[15px]',
+                      nameToneCls
+                    )}
+                  >
                     {formatSpeakerDisplayName(speakerLabel || 'Narrator', stageState.textLayout?.nameCase)}
                   </span>
                   {!playing && (
@@ -1272,10 +1391,10 @@ export function InteractiveVnStage({
                   <Popover
                     side="top"
                     align="end"
-                    className="w-80 p-2.5"
+                    className="max-h-[72vh] w-[26rem] overflow-y-auto p-3"
                     trigger={
                       <span
-                        title="Style dialogue box (position, subtle/dramatic, font, name casing, colors)"
+                        title="Style dialogue box (placement, box fill/border/corners/padding, text size & spacing, name plate)"
                         className="shell-slate inline-flex h-5 items-center gap-1 border-b-0 px-2 font-label text-[8.5px] caps-8 text-dim hover:text-accent cursor-pointer"
                       >
                         <Palette className="h-3 w-3" />
@@ -1283,173 +1402,47 @@ export function InteractiveVnStage({
                       </span>
                     }
                   >
-                    <div className="flex flex-col gap-2.5 font-ui text-[10.5px]" onClick={(e) => e.stopPropagation()}>
-                      <div className="flex items-center justify-between">
-                        <span className="font-label text-[9.5px] font-bold caps-8 text-accent">
-                          Line #{safeIdx + 1} Text Style
-                        </span>
-                        {stageState.textLayout && (
-                          <button
-                            type="button"
-                            onClick={() => onChangeTextLayout(undefined)}
-                            className="text-[10px] font-semibold text-dim hover:text-accent cursor-pointer"
-                          >
-                            Reset
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <span className="font-label text-[9px] caps-8 text-dim">Position</span>
-                        <div className="flex flex-wrap gap-1">
-                          {TEXT_PRESET_OPTS.map((pr) => (
-                            <button
-                              key={pr.value}
-                              type="button"
-                              onClick={() =>
-                                patchTextLayout({
-                                  preset: pr.value,
-                                  ...(pr.value === 'free' && stageState.textLayout?.x === undefined ? { x: 50, y: 78 } : {})
-                                })
-                              }
-                              className={cn(
-                                'h-6 border px-2 text-[10px] font-semibold cursor-pointer',
-                                (stageState.textLayout?.preset ?? 'bottom') === pr.value
-                                  ? 'border-accent bg-accent/18 text-accent'
-                                  : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                              )}
-                            >
-                              {pr.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col gap-1">
-                        <span className="font-label text-[9px] caps-8 text-dim">Box Feel</span>
-                        <div className="flex flex-wrap gap-1">
-                          {TEXT_STYLE_OPTS.map((st) => (
-                            <button
-                              key={st.value}
-                              type="button"
-                              onClick={() => patchTextLayout({ style: st.value === 'plaque' ? undefined : st.value })}
-                              className={cn(
-                                'h-6 border px-2 text-[10px] font-semibold cursor-pointer',
-                                (stageState.textLayout?.style ?? 'plaque') === st.value
-                                  ? 'border-tint-cyan bg-tint-cyan/15 text-tint-cyan'
-                                  : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                              )}
-                            >
-                              {st.label}
-                            </button>
-                          ))}
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="flex flex-col gap-1">
-                          <span className="font-label text-[9px] caps-8 text-dim">Font</span>
-                          <div className="flex flex-wrap gap-1">
-                            {TEXT_FONT_OPTS.map((ft) => (
-                              <button
-                                key={ft.value}
-                                type="button"
-                                onClick={() => patchTextLayout({ font: ft.value === 'serif' ? undefined : ft.value })}
-                                className={cn(
-                                  'h-5 border px-1.5 text-[9.5px] font-semibold cursor-pointer',
-                                  (stageState.textLayout?.font ?? 'serif') === ft.value
-                                    ? 'border-accent bg-accent/15 text-accent'
-                                    : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                                )}
-                              >
-                                {ft.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="font-label text-[9px] caps-8 text-dim">Name Case</span>
-                          <div className="flex flex-wrap gap-1">
-                            {NAME_CASE_OPTS.map((nc) => (
-                              <button
-                                key={nc.value}
-                                type="button"
-                                onClick={() => patchTextLayout({ nameCase: nc.value === 'default' ? undefined : nc.value })}
-                                className={cn(
-                                  'h-5 border px-1.5 text-[9.5px] font-semibold cursor-pointer',
-                                  (stageState.textLayout?.nameCase ?? 'default') === nc.value
-                                    ? 'border-accent bg-accent/15 text-accent'
-                                    : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                                )}
-                              >
-                                {nc.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-2">
-                        <div className="flex flex-col gap-1">
-                          <span className="font-label text-[9px] caps-8 text-dim">Name Color</span>
-                          <div className="flex items-center gap-1">
-                            {TONE_SWATCHES.map((sw) => (
-                              <button
-                                key={sw.value}
-                                type="button"
-                                title={sw.label}
-                                onClick={() => patchTextLayout({ nameTone: sw.value === 'accent' ? undefined : sw.value })}
-                                className={cn(
-                                  'h-5 w-5 border flex items-center justify-center cursor-pointer',
-                                  (stageState.textLayout?.nameTone ?? 'accent') === sw.value
-                                    ? 'border-ink scale-110'
-                                    : 'border-line/50 opacity-75 hover:opacity-100'
-                                )}
-                              >
-                                <span className={cn('h-3 w-3', sw.dot)} />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        <div className="flex flex-col gap-1">
-                          <span className="font-label text-[9px] caps-8 text-dim">Body Color &amp; Align</span>
-                          <div className="flex items-center gap-1">
-                            {TONE_SWATCHES.slice(0, 4).map((sw) => (
-                              <button
-                                key={sw.value}
-                                type="button"
-                                title={sw.label}
-                                onClick={() => patchTextLayout({ textTone: sw.value === 'ink' ? undefined : sw.value })}
-                                className={cn(
-                                  'h-5 w-5 border flex items-center justify-center cursor-pointer',
-                                  (stageState.textLayout?.textTone ?? 'ink') === sw.value
-                                    ? 'border-ink scale-110'
-                                    : 'border-line/50 opacity-75 hover:opacity-100'
-                                )}
-                              >
-                                <span className={cn('h-3 w-3', sw.dot)} />
-                              </button>
-                            ))}
-                            <div className="ml-auto inline-flex border border-line/45">
-                              {ALIGN_OPTS.map(({ value, icon: Icon }) => (
-                                <button
-                                  key={value}
-                                  type="button"
-                                  onClick={() => patchTextLayout({ align: value === 'left' ? undefined : value })}
-                                  className={cn(
-                                    'flex h-5 w-5 items-center justify-center cursor-pointer',
-                                    (stageState.textLayout?.align ?? 'left') === value ? 'bg-accent/20 text-accent' : 'text-dim hover:text-ink'
-                                  )}
-                                >
-                                  <Icon className="h-3 w-3" />
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                        </div>
-                      </div>
+                    <div onClick={(e) => e.stopPropagation()}>
+                      <DialogueBoxStyleEditor
+                        heading={`Line #${safeIdx + 1} Dialogue Box`}
+                        value={stageState.textLayout}
+                        onChange={onChangeTextLayout}
+                      />
                     </div>
                   </Popover>
+                  {onPatchLinePacing && rawLine && (
+                    <Popover
+                      side="top"
+                      align="end"
+                      className="max-h-[72vh] w-[24rem] overflow-y-auto p-3"
+                      trigger={
+                        <span
+                          title="Line pacing: text reveal, dramatic pause, auto-advance, cut-in"
+                          className={cn(
+                            'shell-slate inline-flex h-5 items-center gap-1 border-b-0 px-2 font-label text-[8.5px] caps-8 cursor-pointer hover:text-accent',
+                            pacing.revealIsOwn || pacing.autoAdvanceIsOwn || pacing.pauseBeforeMs || pacing.interruptAtPct
+                              ? 'text-accent'
+                              : 'text-dim'
+                          )}
+                        >
+                          <Timer className="h-3 w-3" />
+                          <span>{stageRevealMode(pacing.reveal.mode).label}</span>
+                          {pacing.pauseBeforeMs > 0 && <span className="font-data normal-case">+{pacing.pauseBeforeMs}ms</span>}
+                          {pacing.interruptAtPct && <Scissors className="h-2.5 w-2.5" />}
+                        </span>
+                      }
+                    >
+                      <div onClick={(e) => e.stopPropagation()}>
+                        <RevealPacingEditor
+                          value={rawLine}
+                          lineControls
+                          inherited={{ reveal: sceneReveal(nodeData), autoAdvanceMs: nodeData.autoAdvanceMs ?? 0 }}
+                          onPatch={onPatchLinePacing}
+                          onPreview={() => setPreviewTick((t) => t + 1)}
+                        />
+                      </div>
+                    </Popover>
+                  )}
                   <button
                     type="button"
                     title="Hide dialogue box on this line (pure visual/props beat)"
@@ -1464,50 +1457,69 @@ export function InteractiveVnStage({
 
             {/* Live Inline Dialogue Box */}
             <div
+              style={boxStyle.plaque}
               className={cn(
                 'flex flex-col gap-1.5',
                 resolveTextPlaqueClass(stageState.textLayout?.style, Boolean(speakerLabel))
               )}
             >
-              {playing ? (
-                <p
+              {showReveal ? (
+                <div
+                  key={reveal.animKey}
+                  style={{ ...boxStyle.body, ...reveal.animStyle }}
+                  onClick={(e) => {
+                    if (playing) return
+                    e.stopPropagation()
+                    setPreviewTick(0)
+                  }}
                   className={cn(
                     isSubtle ? 'min-h-[36px] text-[14.5px]' : isDramatic ? 'min-h-[56px] text-[18.5px] font-semibold' : 'min-h-[48px] text-[16px]',
                     'leading-relaxed',
                     textFontCls,
                     bodyToneCls,
                     !speakerLabel && 'italic',
-                    textAlignCls
+                    textAlignCls,
+                    reveal.soft && 'opacity-75 tracking-wide',
+                    previewing && 'cursor-pointer'
                   )}
                 >
-                  {rawLine?.text || '…'}
-                </p>
+                  {isCueOnly ? (
+                    rawLine?.text || '…'
+                  ) : (
+                    <Markdown text={reveal.shown || (reveal.pausing ? '' : '…')} className="[font-size:inherit] [line-height:inherit]" />
+                  )}
+                </div>
               ) : (
-                <DraftTextarea
+                <div
                   key={rawLine?.id ?? safeIdx}
-                  value={rawLine?.text ?? ''}
-                  onValue={onChangeText}
-                  rows={2}
-                  onKeyDown={(e) => {
+                  style={boxStyle.body}
+                  onKeyDownCapture={(e) => {
                     if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
                       e.preventDefault()
+                      e.stopPropagation()
                       onCtrlEnterNextLine()
                     }
                   }}
-                  placeholder={
-                    speakerLabel
-                      ? `Type ${speakerLabel}'s line directly here… (Ctrl+Enter for next line)`
-                      : 'Type narration or stage direction directly here… (Ctrl+Enter for next line)'
-                  }
-                  className={cn(
-                    'w-full resize-none bg-transparent leading-relaxed placeholder:text-faint focus:outline-none',
-                    isDramatic ? 'text-[18.5px] font-semibold' : isSubtle ? 'text-[14.5px]' : 'text-[16px]',
-                    textFontCls,
-                    bodyToneCls,
-                    !speakerLabel && 'italic',
-                    textAlignCls
-                  )}
-                />
+                >
+                  <MarkdownEditor
+                    compact
+                    value={rawLine?.text ?? ''}
+                    onValue={onChangeText}
+                    placeholder={
+                      speakerLabel
+                        ? `Type ${speakerLabel}'s line directly here… (Ctrl+Enter for next line)`
+                        : 'Type narration or stage direction directly here… (Ctrl+Enter for next line)'
+                    }
+                    className={cn(
+                      'w-full leading-relaxed',
+                      isDramatic ? 'text-[18.5px] font-semibold' : isSubtle ? 'text-[14.5px]' : 'text-[16px]',
+                      textFontCls,
+                      bodyToneCls,
+                      !speakerLabel && 'italic',
+                      textAlignCls
+                    )}
+                  />
+                </div>
               )}
               {!playing && (
                 <div className="flex items-center justify-between text-[9.5px] text-faint">
@@ -1525,6 +1537,7 @@ export function InteractiveVnStage({
       {/* Screen-Anchored Top Floating HUD Strip (never scales when zooming stage!) */}
       {!playing && (
         <div
+          data-slate-avoid="top"
           onClick={(e) => e.stopPropagation()}
           className="pointer-events-none absolute left-3 right-3 top-2.5 z-40 flex flex-wrap items-center justify-between gap-2"
         >
@@ -1554,17 +1567,6 @@ export function InteractiveVnStage({
             >
               <ChevronRight className="h-3.5 w-3.5" />
             </button>
-            {!isOverview && (
-              <button
-                type="button"
-                title="Unselect Beat/Line to view full unobstructed Scene Overview (or click empty backdrop)"
-                onClick={() => onFocusIndex(null)}
-                className="inline-flex h-6 items-center gap-1 border border-line/55 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-dim hover:border-tint-cyan hover:text-tint-cyan cursor-pointer"
-              >
-                <X className="h-3 w-3" />
-                <span>Unselect</span>
-              </button>
-            )}
             <button
               type="button"
               title="Toggle background/crowd speaker row (6 stage positions)"

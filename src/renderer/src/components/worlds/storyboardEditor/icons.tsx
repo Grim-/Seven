@@ -136,6 +136,7 @@ export const NODE_ICONS: Record<StoryNodeKind, ReactNode> = {
   agent_turn: <Bot className="h-3.5 w-3.5" />,
   chat_context: <MessageSquare className="h-3.5 w-3.5" />,
   chat_handoff: <MessageSquare className="h-3.5 w-3.5" />,
+  option_select: <Boxes className="h-3.5 w-3.5" />,
   // World, Meta-Event & Trigger Leafs
   move_actor: <Footprints className="h-3.5 w-3.5" />,
   dialogue: <MessageCircle className="h-3.5 w-3.5" />,

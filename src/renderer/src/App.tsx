@@ -2,9 +2,10 @@ import { useEffect } from 'react'
 import { MotionConfig, motion } from 'motion/react'
 import { TitleBar } from './components/shell/TitleBar'
 import { Taskbar } from './components/shell/Taskbar'
+import { ScreenSlates } from './components/shell/ScreenSlates'
 import { ThemeStage } from './components/shell/ThemeStage'
 import { AudioHost } from './components/shell/Audio'
-import { ContextMenuHost, DecodeText, ErrorBoundary, LoadingScreen, TooltipHost, Toaster, DropOverlay } from './components/ui'
+import { ContextMenuHost, DecodeText, ErrorBoundary, FieldRoomHost, LoadingScreen, TooltipHost, Toaster, DropOverlay } from './components/ui'
 import { UnlockDialog, useLocked } from './components/vault/Vault'
 import { LockScreen } from './components/vault/LockScreen'
 import { ReminderAlarms } from './components/reminders/Reminders'
@@ -92,6 +93,7 @@ export function App() {
         {showWorkspace && <VfxStudioHost />}
       </main>
       {showWorkspace && !cinema && <Taskbar />}
+      {showWorkspace && <ScreenSlates />}
       <LockScreen />
       <Toaster />
       <ContextMenuHost />
@@ -107,6 +109,7 @@ export function App() {
       <DataConversionHost />
       <CreateStoryboardModalHost />
       <TooltipHost />
+      {showWorkspace && <FieldRoomHost />}
       <StageOverlay />
       <WelcomeModalHost />
       <UnlockDialog />

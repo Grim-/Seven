@@ -486,12 +486,27 @@ export class PageStore {
     return this.metaWith(data, this.parentOf(data))
   }
 
+  /**
+   * A kind's first-class picture: the asset field its entries are shown by (the required one, else
+   * the first). An entry with no picture of its own previews with what that field holds.
+   */
+  private pictureOf(data: Page): string | null {
+    if (data.image) return data.image
+    const field = data.fields.find((f) => f.type === 'asset' && f.required) ?? data.fields.find((f) => f.type === 'asset')
+    if (!field) return null
+    for (const record of data.records) {
+      const value = record.values[field.name]
+      if (typeof value === 'string' && value.trim()) return value.trim()
+    }
+    return null
+  }
+
   private metaWith(data: Page, parent: string | null): PageMeta {
     return {
       id: data.id,
       title: data.title,
       type: data.type ?? null,
-      image: data.image ?? null,
+      image: this.pictureOf(data),
       voice: data.voice ?? null,
       summary: summaryOf(data.body),
       fields: data.fields,

@@ -2,7 +2,7 @@ import { test as testCondition } from '../core'
 import type { ComponentDef } from '../core/registry'
 import type { WorldMutation } from '../mutations'
 import { makeConditionContext } from '../rules/conditions'
-import { nextNodeForPort, STORY_NODE_BY_KIND, type Storyboard, type StoryNode } from '../storyboards'
+import { nextNodeForPort, STORY_NODE_BY_KIND, storyboardEntryNodeId, type Storyboard, type StoryNode } from '../storyboards'
 import { getHeadlessLeaf, getHeadlessStep } from './registry'
 import type {
   BranchStatus,
@@ -130,7 +130,7 @@ export function evaluateHeadlessGraph(
     }
   }
 
-  let cur: StoryNode | null = nodeMap.get(board.entryNodeId) ?? board.nodes[0] ?? null
+  let cur: StoryNode | null = nodeMap.get(storyboardEntryNodeId(board)) ?? null
   let steps = 0
 
   while (cur && steps < MAX_STEPS) {

@@ -8,17 +8,37 @@ export {
   VISUAL_EFFECT_GROUPS,
   type VisualEffectDef,
   type VisualEffectGroup,
+  type VisualEffectGroupInfo,
   type VisualEffectInstance,
   type VisualEffectMode,
-  type VisualImpactKind,
-  type VisualLensKind
+  type VisualEffectParamDef
 } from './types'
 
 export {
+  registerVisualEffectSource,
+  sourcedEffectId,
+  visualEffectSourceOf,
+  visualEffectSourcesInGroup,
+  type VisualEffectSource
+} from './sources'
+
+export {
+  BUILTIN_LIGHT_RIGS,
+  cleanLightRig,
+  isBuiltinLightId,
+  LIGHT_RIG_TONES,
+  lightRigToneVar,
+  type LightRig,
+  type LightRigTone
+} from './lightRigs'
+
+export {
+  effectParam,
   moodPresetToEffectId,
   registerVisualEffect,
   resolveActiveEffects,
   visualEffectDef,
   visualEffectDefs,
+  visualEffectGroupOf,
   visualEffectsByGroup
 } from './registry'

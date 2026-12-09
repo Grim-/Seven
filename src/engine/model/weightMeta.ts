@@ -33,6 +33,7 @@ function emptyInfo(kind: ModelKind, name: string | null, architecture: string | 
     mtpLayers: null,
     slidingWindow: null,
     recurrent: null,
+    reasoning: null,
     quant: null,
     split: null,
     sizeBytes

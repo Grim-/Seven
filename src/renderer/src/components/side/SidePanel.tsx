@@ -493,9 +493,13 @@ export function OutputTray() {
       <div className={cn('pointer-events-none absolute inset-x-2 bottom-full overflow-hidden transition-[height] duration-300', expanded ? 'h-[78vh]' : 'h-[44vh]')}>
         <section
           className={cn(
-            'panel-box pointer-events-auto absolute inset-0 flex flex-col overflow-hidden border-b-0 shadow-[0_-12px_30px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] transition-transform duration-300 ease-out',
-            current ? 'translate-y-0' : 'translate-y-full'
+            'panel-box absolute inset-0 flex flex-col overflow-hidden border-b-0 shadow-[0_-12px_30px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] transition-transform duration-300 ease-out',
+            // A tucked-away tray never takes the pointer, even mid-slide, so it cannot swallow clicks
+            // meant for the chat or a slate above it.
+            current ? 'pointer-events-auto translate-y-0' : 'pointer-events-none translate-y-full'
           )}
+          aria-hidden={!current}
+          inert={!current}
         >
           {shown && (
             <>

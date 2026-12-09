@@ -1,10 +1,9 @@
-import { useMemo, type ReactNode } from 'react'
-import { BookOpen, Check, ChevronDown, ChevronRight, GitBranch, Globe, Plus, Trash2, Zap } from 'lucide-react'
+import { useMemo } from 'react'
+import { Check, ChevronDown, ChevronRight, Globe, Plus, Trash2 } from 'lucide-react'
 import type {
   Storyboard,
   StoryboardInputParam,
   StoryboardInputParamKind,
-  StoryboardKind,
   StoryboardTriggerMode
 } from '@shared/game/storyboards'
 import { cn } from '../../../lib/cn'
@@ -13,13 +12,7 @@ import { useLive } from '../../../lib/useLive'
 import { ChipInput, Segmented } from '../../ui'
 import { VisualEntityPicker } from '../inspector/pickers'
 import { StoryLinkInput, StoryMarkdownInput } from '../inspector/StoryLinkInput'
-
-const BOARD_KINDS: readonly { id: StoryboardKind; label: string; hint: string; icon: ReactNode }[] = [
-  { id: 'story', label: 'Story / Scene', hint: 'Visual novel, comic, prose & stage craft', icon: <BookOpen className="h-3.5 w-3.5" /> },
-  { id: 'world_reaction', label: 'World Reaction', hint: 'React to & mutate a target World', icon: <Globe className="h-3.5 w-3.5" /> },
-  { id: 'decision', label: 'Decision Tree', hint: 'Branching checks, conditions & outcomes', icon: <GitBranch className="h-3.5 w-3.5" /> },
-  { id: 'trigger_action', label: 'Trigger Action', hint: 'Headless trigger & character action graph', icon: <Zap className="h-3.5 w-3.5" /> }
-]
+import { BoardVariablesPanel } from './BoardVariablesPanel'
 
 const TRIGGER_OPTIONS: readonly { value: StoryboardTriggerMode; label: string }[] = [
   { value: 'manual', label: 'Manual' },
@@ -46,13 +39,16 @@ export function BoardSettingsTab({
   isStandalone,
   inputsOpen,
   setInputsOpen,
-  persistBoard
+  persistBoard,
+  onSelectNode
 }: {
   activeBoard: Storyboard
   isStandalone: boolean
   inputsOpen: boolean
   setInputsOpen: (next: boolean | ((prev: boolean) => boolean)) => void
   persistBoard: (next: Storyboard) => void
+  /** Opens a node from the Variables list. */
+  onSelectNode?: (nodeId: string) => void
 }) {
   const worlds =
     useLive<{ id: string; title?: string; name?: string }[]>(
@@ -71,40 +67,10 @@ export function BoardSettingsTab({
     [worlds]
   )
 
-  const boardKind: StoryboardKind = activeBoard.boardKind ?? 'story'
   const targetMode = activeBoard.targetWorldMode ?? 'running'
 
   return (
     <div className="flex flex-col gap-3">
-      {/* Board Type Selector */}
-      <div className="flex flex-col gap-1">
-        <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Storyboard Type</span>
-        <div className="grid grid-cols-2 gap-1.5">
-          {BOARD_KINDS.map((bk) => {
-            const active = boardKind === bk.id
-            return (
-              <button
-                key={bk.id}
-                type="button"
-                onClick={() => persistBoard({ ...activeBoard, boardKind: bk.id })}
-                className={cn(
-                  'flex items-start gap-2 border p-2 text-left transition-colors cursor-pointer',
-                  active
-                    ? 'border-accent bg-accent/15 text-ink'
-                    : 'border-line/45 tone-well-60 text-dim hover:border-line hover:text-ink'
-                )}
-              >
-                <span className={cn('mt-0.5 shrink-0', active ? 'text-accent' : 'text-dim')}>{bk.icon}</span>
-                <div className="flex min-w-0 flex-col">
-                  <span className="font-display text-[11px] font-bold text-ink">{bk.label}</span>
-                  <span className="line-clamp-1 font-ui text-[9.5px] text-faint">{bk.hint}</span>
-                </div>
-              </button>
-            )
-          })}
-        </div>
-      </div>
-
       {/* Target World Binding (Running World vs Specific World) */}
       <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2">
         <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Target World</span>
@@ -322,6 +288,7 @@ export function BoardSettingsTab({
           </div>
         )}
       </div>
+      <BoardVariablesPanel board={activeBoard} onSelectNode={onSelectNode} />
     </div>
   )
 }

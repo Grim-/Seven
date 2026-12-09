@@ -26,7 +26,7 @@ function CurtainStage(stageProps: StageProps) {
   }, [caption, vm, node])
 
   const autoMs = node.data.autoAdvanceMs && node.data.autoAdvanceMs > 0 ? node.data.autoAdvanceMs : 0
-  useAutoAdvance(settled ? autoMs : 0, advance)
+  useAutoAdvance(settled ? autoMs : 0, advance, settled)
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {

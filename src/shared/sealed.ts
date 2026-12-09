@@ -246,7 +246,8 @@ export class SecureFs {
     this.pending.clear()
   }
 
-  private get locked(): boolean {
+  /** A vault is set up and its key is not in yet: nothing sealed can be read. */
+  get locked(): boolean {
     return !!this._keys && !this._keys.privateKey
   }
 

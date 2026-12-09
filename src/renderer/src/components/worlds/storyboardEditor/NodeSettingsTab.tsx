@@ -6,7 +6,6 @@ import {
   Copy,
   Pin,
   Plus,
-  Star,
   Trash2,
   Unlink
 } from 'lucide-react'
@@ -119,19 +118,6 @@ export function NodeSettingsTab({
           <div className="flex shrink-0 items-center gap-0.5">
             <button
               type="button"
-              title={activeBoard.entryNodeId === selectedNode.id ? 'Entry Node' : 'Set as Entry Node'}
-              onClick={() => persistBoard({ ...activeBoard, entryNodeId: selectedNode.id })}
-              className={`flex h-6 items-center gap-1 border px-1.5 text-[10px] font-semibold cursor-pointer ${
-                activeBoard.entryNodeId === selectedNode.id
-                  ? 'border-ok/50 bg-ok/15 text-ok'
-                  : 'border-transparent text-dim hover:border-line/50 hover:text-ok'
-              }`}
-            >
-              <Star className={`h-3 w-3 ${activeBoard.entryNodeId === selectedNode.id ? 'fill-current' : ''}`} />
-              <span>Entry</span>
-            </button>
-            <button
-              type="button"
               title="Duplicate node"
               onClick={() => duplicateNode(selectedNode)}
               className="flex h-6 w-6 items-center justify-center text-dim hover:text-ink cursor-pointer"
@@ -162,8 +148,7 @@ export function NodeSettingsTab({
                 persistBoard({
                   ...activeBoard,
                   nodes: nextNodes,
-                  edges: nextEdges,
-                  entryNodeId: activeBoard.entryNodeId === selectedNode.id ? (nextNodes[0]?.id ?? '') : activeBoard.entryNodeId
+                  edges: nextEdges
                 })
                 setSelectedNodeId(null)
                 setSelectedNodeIds([])

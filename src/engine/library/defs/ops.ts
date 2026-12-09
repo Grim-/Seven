@@ -13,6 +13,7 @@ import { noteFailure } from '../../util/report'
 import { contextPrefs } from '../../chat/prefs'
 import { alreadyHeld, type ContextMemory, type HydrationRecord } from '../hydrated'
 import { fieldText, resolveIncludes } from '../includes'
+import { bindNamesFor } from '../nameTokens'
 import { ownedKinds, type OwnedKind } from '../kindRegistry'
 import { moduleOnForAgent } from '../../modules/isOn'
 import { matchesWhere, scoreDoc } from '../query'
@@ -169,7 +170,14 @@ export function clearKind(kindName: string): { removed: number; failed: number }
 export function removeEntry(entry: string): void {
   const { kind, id } = resolveEntry(entry, null, USER)
   if (!kind.remove) throw new ToolError(`${kind.plural} can't be deleted here`)
-  kind.remove(id, USER)
+  try {
+    kind.remove(id, USER)
+  } catch (err) {
+    // Something it pointed at is already gone. That is no reason to keep this: if the entry itself
+    // went anyway, the delete stands, and only a still-present entry is a real failure.
+    if (!isNotFound(err) || entryExists(kind.kind, id)) throw err
+    noteFailure(err, 'library', `Deleted ${kind.kind} ${id} even though part of it was already missing`)
+  }
   timeline.forget(kind.kind, id)
 }
 
@@ -651,7 +659,7 @@ export function hydrateForAgent(text: string, ctx: KindContext = USER, mentions 
 
 export function hydrateAllForAgent(texts: { text: string; depth: number }[], ctx: KindContext = USER, mentions = true, seen: Set<string> = new Set(), hold: HydrateHold = {}): string[] {
   const top = topEntries(texts.filter((t) => t.depth === 0).map((t) => t.text), mentions)
-  return texts.map((t) => rollText(resolveIncludes(inlineLinks(t.text, t.depth, seen, mentions, ctx, top, 0, hold), ctx, true), ctx, 0, true).text)
+  return texts.map((t) => bindNamesFor(rollText(resolveIncludes(inlineLinks(t.text, t.depth, seen, mentions, ctx, top, 0, hold), ctx, true), ctx, 0, true).text, ctx))
 }
 
 export function hydrateReferences(prompt: string, ctx: KindContext, limit: number, hold: HydrateHold = {}): { text: string; skipped: string[] } {

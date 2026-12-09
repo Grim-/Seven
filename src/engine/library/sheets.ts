@@ -41,6 +41,7 @@ const OLD_DND_TYPE = 'dnd:character'
 interface SheetData {
   fields: string[]
   values: Record<string, string>
+  offPrompt?: string[]
   dnd: DndStats | null
   game: EntityRecord | null
   gameRules: string
@@ -60,6 +61,7 @@ function clean(raw: unknown): SheetData {
   const d = (raw && typeof raw === 'object' ? raw : {}) as {
     fields?: unknown
     values?: unknown
+    offPrompt?: unknown
     dnd?: unknown
     game?: unknown
     gameRules?: unknown
@@ -82,6 +84,7 @@ function clean(raw: unknown): SheetData {
     }
   }
   const faction = typeof d.faction === 'string' ? d.faction.trim() || null : null
+  const offPrompt = Array.isArray(d.offPrompt) ? [...new Set(d.offPrompt.filter((f): f is string => typeof f === 'string' && fields.includes(f)))] : []
   const relationships = cleanRelationships(d.relationships)
   const portraitCrop = cleanCharacterPortraitCrop(d.portraitCrop)
   const expressions = cleanCharacterExpressions(d.expressions)
@@ -89,6 +92,7 @@ function clean(raw: unknown): SheetData {
   return {
     fields,
     values,
+    ...(offPrompt.length ? { offPrompt } : {}),
     dnd: d.dnd ? cleanDnd(d.dnd) : null,
     game: cleanEntityRecord(d.game),
     gameRules: typeof d.gameRules === 'string' ? d.gameRules : '',
@@ -186,6 +190,7 @@ function savePageSheet(input: SaveSheetInput): CharacterSheet {
     const value = clean({
       fields: input.fields,
       values: input.values,
+      offPrompt: input.offPrompt === undefined ? current.offPrompt : input.offPrompt,
       dnd: input.dnd === undefined ? current.dnd : input.dnd,
       game: live || input.game === undefined ? current.game : input.game,
       gameRules: live ? current.gameRules : (input.gameRules ?? current.gameRules),
@@ -208,6 +213,7 @@ function savePageSheet(input: SaveSheetInput): CharacterSheet {
   const value = clean({
     fields: input.fields.length ? input.fields : SHEET_FIELDS,
     values: input.values,
+    offPrompt: input.offPrompt,
     dnd: input.dnd ?? null,
     game: input.game ?? null,
     gameRules: input.gameRules ?? '',
@@ -380,7 +386,9 @@ export function sheetMarkdownOf(s: CharacterSheet, roleplay = false): string {
   const parts = [`# ${s.title}`]
   if (s.faction) parts.push(`## Faction\nAllegiance: @faction:${s.faction}`)
   if (s.dnd) parts.push(roleplay ? `## Who\n${dndRoleplay(s.dnd)}` : `## D&D\n${dndText(s.dnd)}`)
+  const off = new Set(s.offPrompt ?? [])
   for (const field of s.fields) {
+    if (off.has(field)) continue
     const text = (s.values[field] ?? '').trim()
     if (text) parts.push(`## ${field}\n${text}`)
   }

@@ -1,5 +1,4 @@
 import type { StoryNodeCatalogEntry } from '../types'
-import { ALL_CTX } from './contexts'
 
 export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
@@ -7,7 +6,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Branching & Routing',
-    contexts: ALL_CTX,
     label: 'Sequence',
     badge: 'SEQ',
     description: 'Run child branches in order (Step 1 → Step 2 → …); stops on failure.',
@@ -19,7 +17,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Branching & Routing',
-    contexts: ALL_CTX,
     label: 'Selector (Fallback)',
     badge: 'SEL',
     description: 'Try child branches in priority order until the first succeeds.',
@@ -31,7 +28,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Branching & Routing',
-    contexts: ALL_CTX,
     label: 'Switch / Router',
     badge: 'SWITCH',
     description: 'Route to N named outputs by comparing a variable or flag.',
@@ -49,7 +45,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Random & Parallel',
-    contexts: ALL_CTX,
     label: 'Random Selector',
     badge: 'RAND',
     description: 'Pick one of N weighted branches at random.',
@@ -66,7 +61,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Random & Parallel',
-    contexts: ALL_CTX,
     label: 'Shuffle Bag',
     badge: 'BAG',
     description: 'Pick branches randomly without repeating until all are visited.',
@@ -84,7 +78,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Random & Parallel',
-    contexts: ALL_CTX,
     label: 'Parallel',
     badge: 'PAR',
     description: 'Fire multiple non-blocking branches simultaneously, then continue.',
@@ -96,7 +89,6 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'composite',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Modular Graphs',
-    contexts: ALL_CTX,
     label: 'Sub-Graph',
     badge: 'SUB',
     description: 'Chain into another Storyboard by ID to keep graphs modular.',

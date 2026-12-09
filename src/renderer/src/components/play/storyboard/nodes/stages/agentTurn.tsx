@@ -3,7 +3,6 @@ import {
   AlertTriangle,
   Bot,
   CheckCircle2,
-  ChevronRight,
   Cpu,
   CornerDownLeft,
   Loader2,
@@ -11,11 +10,9 @@ import {
   RotateCcw,
   Sparkles,
   Square,
-  UserSquare2,
   Wrench
 } from 'lucide-react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
-import { referencesIn } from '@shared/text'
 import type { ChatMessage, ToolPart } from '@shared/types'
 import { cn } from '../../../../../lib/cn'
 import { engine } from '../../../../../lib/ipc'
@@ -44,33 +41,12 @@ function toolPartsOf(m: ChatMessage | null): ToolPart[] {
   return m.parts.filter((p): p is ToolPart => p.type === 'tool')
 }
 
-function extractSheetIdFromTurn(m: ChatMessage | null): string | null {
-  if (!m) return null
-  // 1. Prefer sheet IDs explicitly returned by `sheet_write` tool calls
-  for (const part of toolPartsOf(m)) {
-    if (part.result) {
-      for (const ref of referencesIn(part.result)) {
-        if (ref.kind === 'sheet' && ref.ref) return ref.ref
-      }
-      const match = part.result.match(/@sheet:([a-zA-Z0-9_./-]+)/)
-      if (match?.[1]) return match[1]
-    }
-  }
-  // 2. Fall back to any `@sheet:` reference in the assistant's reply text
-  const text = messageTextOf(m)
-  for (const ref of referencesIn(text)) {
-    if (ref.kind === 'sheet' && ref.ref) return ref.ref
-  }
-  const textMatch = text.match(/@sheet:([a-zA-Z0-9_./-]+)/)
-  return textMatch?.[1] ?? null
-}
-
 /**
  * Live Mid-Board Agent Turn Stage (`agent_turn`).
- * - Ensures the target agent's model is loaded (showing inline spool-up & auto-load if unloaded)
- * - Creates or reuses a real live Chat session (`vm.liveSessionId`) so downstream turns & Chat Handoff share one continuous conversation
- * - Streams live agent prose and real tool execution (e.g. `sheet_write`) right inside the board
- * - Captures reply text into `outputVar` and created/referenced sheet ID into `outputSheetVar`
+ * - Shows the model spooling up, the agent's live prose and its real tool calls (e.g. `sheet_write`)
+ * - The run itself asks the agent and keeps the answer, so this stage drives nothing: it shows the
+ *   turn, and the run carries on by itself the moment the agent has answered
+ * - Follow-up and Retry still send into the same chat
  */
 function AgentTurnStage({
   node,
@@ -95,18 +71,12 @@ function AgentTurnStage({
     loadModel
   } = useAgentModelReadiness(targetAgentId, d.modelId)
 
-  const [sessionId, setSessionId] = useState<string | null>(() => vm.liveSessionId)
-  const [phase, setPhase] = useState<'waiting_model' | 'starting' | 'streaming' | 'done' | 'error'>('waiting_model')
+  const sessionId = vm.liveSessionId
   const [errorText, setErrorText] = useState<string | null>(null)
   const [followUp, setFollowUp] = useState('')
-  const [capturedSheetId, setCapturedSheetId] = useState<string | null>(null)
   const [pickedModelId, setPickedModelId] = useState('')
 
-  const startedRef = useRef(false)
-  const autoLoadRef = useRef(false)
   const baselineMsgCountRef = useRef(0)
-  const capturedMsgIdRef = useRef<string | null>(null)
-  const advancedRef = useRef(false)
 
   const messages = useSessions((s) => (sessionId ? (s.messages[sessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES))
   const sessionRunning = useSessions((s) => (sessionId ? Boolean(s.running[sessionId]) : false))
@@ -130,97 +100,40 @@ function AgentTurnStage({
   )
   const caption = interpolateStoryVars(d.caption || '', mergedFlags)
   const outputVar = d.outputVar?.trim() || 'agent_reply'
-  const outputSheetVar = d.outputSheetVar?.trim() || 'created_sheet'
 
+  /** The run asks the agent; this only sends the player's own follow-up or a retry into the same chat. */
   const sendTurn = useCallback(
     async (promptText: string) => {
-      if (!promptText.trim()) return
+      if (!promptText.trim() || !sessionId) return
       setErrorText(null)
-      setPhase('starting')
       try {
-        let sid = sessionId ?? vm.liveSessionId
-        if (!sid) {
-          const created = await engine('sessions.create', { agentId: resolvedAgentId })
-          sid = created.id
-          vm.setLiveSessionId(sid)
-          useSessions.setState((s) => ({
-            list: [created, ...s.list.filter((x) => x.id !== created.id)],
-            messages: { ...s.messages, [created.id]: [] }
-          }))
-          setSessionId(sid)
-        }
-        const existingMsgs = useSessions.getState().messages[sid] ?? []
-        baselineMsgCountRef.current = existingMsgs.length
-        capturedMsgIdRef.current = null
-        useSessions.setState((s) => ({
-          running: { ...s.running, [sid!]: true }
-        }))
-        setPhase('streaming')
-        await engine('sessions.send', { id: sid, text: promptText, attachments: [], elements: [] })
+        baselineMsgCountRef.current = (useSessions.getState().messages[sessionId] ?? []).length
+        await engine('sessions.send', { id: sessionId, text: promptText, attachments: [], elements: [] })
       } catch (err) {
-        setPhase('error')
         setErrorText(err instanceof Error ? err.message : String(err))
       }
     },
-    [sessionId, vm, resolvedAgentId]
+    [sessionId]
   )
 
-  // Auto-load local model if unloaded and `autoLoadModel !== false`
+  // Load the model by hand when the node says not to do it automatically
   useEffect(() => {
-    if (autoLoadRef.current || ready || modelLoading || isRemote) return
+    if (ready || modelLoading || isRemote) return
     if (d.autoLoadModel === false || !selectedModelId) return
-    autoLoadRef.current = true
     void loadModel(selectedModelId).catch(failed('Could not load model'))
   }, [ready, modelLoading, isRemote, d.autoLoadModel, selectedModelId, loadModel])
 
-  // Start the agent turn automatically once the model is ready
-  useEffect(() => {
-    if (!ready || startedRef.current) return
-    startedRef.current = true
-    void sendTurn(resolvedPrompt)
-  }, [ready, resolvedPrompt, sendTurn])
-
-  const advance = useCallback(() => {
-    if (advancedRef.current) return
-    advancedRef.current = true
-    if (d.recordToChronicle !== false && assistantText) {
-      vm.recordBeat(`**${agent?.name ?? 'Agent'}:** ${assistantText}`)
-    }
-    vm.advanceFromStage(node, 'next')
-  }, [advancedRef, d.recordToChronicle, assistantText, agent?.name, vm, node])
-
-  // Detect turn completion & extract reply text + created/referenced sheet ID
-  useEffect(() => {
-    if (phase !== 'streaming' || !sessionId || sessionRunning) return
-    if (!latestAssistant || latestAssistant.status === 'running') return
-    if (capturedMsgIdRef.current === latestAssistant.id) return
-    capturedMsgIdRef.current = latestAssistant.id
-
-    if (latestAssistant.status === 'error') {
-      setPhase('error')
-      setErrorText('The agent turn stopped with an error.')
-      return
-    }
-
-    const reply = messageTextOf(latestAssistant)
-    if (reply) vm.setFlagValue(outputVar, reply)
-
-    const detected = extractSheetIdFromTurn(latestAssistant)
-    if (detected) {
-      setCapturedSheetId(detected)
-      vm.setFlagValue(outputSheetVar, detected)
-      vm.addEntityRef(`@sheet:${detected}`)
-    }
-
-    setPhase('done')
-    if (d.autoContinue) {
-      window.setTimeout(() => advance(), 250)
-    }
-  }, [phase, sessionId, sessionRunning, latestAssistant, outputVar, outputSheetVar, vm, d.autoContinue, advance])
+  const phase: 'waiting_model' | 'streaming' | 'done' | 'error' = !ready
+    ? 'waiting_model'
+    : errorText || latestAssistant?.status === 'error'
+      ? 'error'
+      : sessionRunning || latestAssistant?.status === 'running'
+        ? 'streaming'
+        : 'done'
 
   const handleFollowUp = () => {
     const clean = followUp.trim()
-    if (!clean || phase === 'streaming' || phase === 'starting') return
+    if (!clean || phase === 'streaming') return
     setFollowUp('')
     void sendTurn(clean)
   }
@@ -273,7 +186,7 @@ function AgentTurnStage({
                 {activeLabel}
               </span>
             )}
-            {(phase === 'streaming' || phase === 'starting') && sessionId && (
+            {phase === 'streaming' && sessionId && (
               <Button
                 size="sm"
                 variant="ghost"
@@ -373,25 +286,12 @@ function AgentTurnStage({
             </div>
           )}
 
-          {/* Captured Sheet Confirmation Pill */}
-          {capturedSheetId && (
-            <div className="flex items-center justify-between gap-2 border border-ok/55 bg-ok/12 px-3 py-2 text-[12px] text-ink">
-              <span className="inline-flex items-center gap-2 font-semibold">
-                <UserSquare2 className="h-4 w-4 text-ok" />
-                <span>
-                  Character Sheet Created &amp; Captured into <code className="font-data text-ok">{`{{${outputSheetVar}}}`}</code>
-                </span>
-              </span>
-              <span className="font-data text-[11px] text-ok">@sheet:{capturedSheetId}</span>
-            </div>
-          )}
-
           {/* Streaming / Completed Agent Reply */}
           {ready && (
             <div className="min-h-[120px] border border-line/45 tone-well-60 p-3.5 text-[13px] leading-relaxed text-ink">
               {assistantText ? (
                 <Markdown text={assistantText} />
-              ) : phase === 'streaming' || phase === 'starting' ? (
+              ) : phase === 'streaming' ? (
                 <div className="flex items-center gap-2 text-dim">
                   <Loader2 className="h-4 w-4 animate-spin text-tint-cyan" />
                   <span>{agent?.name ?? 'Agent'} is thinking and working…</span>
@@ -408,7 +308,7 @@ function AgentTurnStage({
           )}
 
           {/* Optional Follow-up Input before advancing */}
-          {phase === 'done' && d.allowFollowUp !== false && (
+          {phase === 'done' && d.allowFollowUp !== false && sessionId && (
             <div className="flex items-center gap-1.5">
               <input
                 type="text"
@@ -441,10 +341,10 @@ function AgentTurnStage({
           <span className="inline-flex items-center gap-1.5 text-[11px] text-dim">
             <Sparkles className="h-3.5 w-3.5 text-tint-cyan" />
             {phase === 'done'
-              ? `Saved to {{${outputVar}}}${capturedSheetId ? ` & {{${outputSheetVar}}}` : ''}`
+              ? `Answer kept in {{${outputVar}}}; the board carries on by itself`
               : phase === 'streaming'
                 ? 'Streaming live from agent session…'
-                : 'Ready to run live agent step'}
+                : 'Waiting for the model to spool up'}
           </span>
           <div className="flex items-center gap-2">
             {phase === 'error' && (
@@ -457,15 +357,6 @@ function AgentTurnStage({
                 Retry
               </Button>
             )}
-            <Button
-              size="sm"
-              variant="primary"
-              disabled={phase !== 'done' && phase !== 'error'}
-              icon={<ChevronRight className="h-3.5 w-3.5" />}
-              onClick={advance}
-            >
-              Continue
-            </Button>
           </div>
         </div>
       </div>

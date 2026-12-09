@@ -15,6 +15,7 @@ export function LinkInlineEdit(props: Omit<ComponentProps<typeof InlineEdit>, 'e
         <LinkTextarea
           autoFocus
           rolls={false}
+          roomy="grow"
           rows={1}
           value={draft}
           onValue={setDraft}

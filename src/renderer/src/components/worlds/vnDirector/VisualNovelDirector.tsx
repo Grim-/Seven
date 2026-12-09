@@ -1,18 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
   ArrowLeft,
-  Camera,
   ChevronRight,
   Clapperboard,
-  MousePointerClick,
-  Music,
   Play,
   Redo2,
-  Sparkles,
   Square,
-  Undo2,
-  Users,
-  Zap
+  Undo2
 } from 'lucide-react'
 import { hasStageAudioPatch, resolveLegacyAudioPatch } from '@shared/audio'
 import { showName } from '@shared/ids'
@@ -22,7 +16,9 @@ import {
   moveBeatGroup,
   moveLineToBeatPosition,
   resolveSceneLines,
+  resolveSceneStageInfo,
   resolveStageStateAtLine,
+  sceneRevealPatch,
   type DynamicActorDef,
   type SceneCastMember,
   type StageProp,
@@ -34,7 +30,7 @@ import {
   type StoryNodeData
 } from '@shared/game/storyboards'
 import { isDefaultStageCamera, resolveStageCamera } from '@shared/stageCamera'
-import { resolveActiveEffects } from '@shared/visualEffects'
+import { resolveActiveEffects, visualEffectGroupOf, type VisualEffectGroup } from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
 import { isEditableKeyboardTarget } from '../../../lib/commandHistory'
 import { useEscapeLayer } from '../../../lib/escape'
@@ -42,6 +38,7 @@ import { useData } from '../../../store/data'
 import { useKindEntries } from '../../../views/data/useKindEntries'
 import type { CanvasHistory } from '../../canvasEditor'
 import { openArtMenu } from '../../play/stageVisuals'
+import type { DialogueLookAction } from '../inspector/DialogueLookActions'
 import { StoryLinkInput } from '../inspector/StoryLinkInput'
 import { useStoryboardLiveOptions } from '../mutations/useStoryboardLiveOptions'
 import { StoryVarProvider } from '../storyboardEditor/storyVarContext'
@@ -53,9 +50,12 @@ import {
   setCopiedBeatBuffer,
   setCopiedLineBuffer
 } from './BeatOutlinerRail'
-import { InteractiveVnStage } from './InteractiveVnStage'
+import { InteractiveVnStage, type StageCastPick } from './InteractiveVnStage'
+import { SceneTimelineScrubber } from './SceneTimelineScrubber'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../../nodeGraph'
-import { VnDirectorDock, type DirectorCharacterChoice, type VnDirectorToolModal } from './VnDirectorDock'
+import { VnDirectorDock, type DirectorCharacterChoice } from './VnDirectorDock'
+import { VN_DIRECTOR_TOOLS, vnDirectorTool, vnDirectorToolForKey, type VnDirectorToolModal } from './directorTools'
+import { NamedIcon } from '../../ui'
 import { toast } from '../../../store/toasts'
 
 function deriveCast(
@@ -95,7 +95,7 @@ function deriveCast(
  * Owns 100% of the Storyboard workspace when editing a `scene_line` node:
  * - Left: Beat Storyboard Outliner (`[Beat 1]`, `[Beat 2]`, `[Beat 3]` with smart stage reset & inline FX cues)
  * - Top-Right: Live 16:9 Interactive VN Stage (persistent Left/Center/Right standees, dimming, inline dialogue editing, live Play walkthrough)
- * - Bottom-Right: Visual Director Dock (1-click Cast & Portrait Grid, Expressions, Line FX/Camera, Scene Stage/FX, 3-Channel Audio)
+ * - Bottom-Right: Visual Director Dock (single-concern Slates: Cast, Props, Line FX, Camera, Scene Stage, Audio — no duplicated sub-tab trees)
  */
 export function VisualNovelDirector({
   worldId,
@@ -126,6 +126,7 @@ export function VisualNovelDirector({
   const [selectedPropId, setSelectedPropId] = useState<string | null>(null)
   const [openTools, setOpenTools] = useState<VnDirectorToolModal[]>([])
   const [clipboardTick, setClipboardTick] = useState(0)
+  const [revealPreviewTick, setRevealPreviewTick] = useState(0)
 
   const toggleToolSlate = (tool: VnDirectorToolModal, _e?: React.MouseEvent<HTMLElement>) => {
     setOpenTools((prev) => (prev.includes(tool) ? prev.filter((t) => t !== tool) : [...prev, tool]))
@@ -191,6 +192,7 @@ export function VisualNovelDirector({
   const cast = useMemo(() => deriveCast(d.cast, rawLines, nameBySheetId), [d.cast, rawLines, nameBySheetId])
   const castById = useMemo(() => new Map(cast.map((m) => [m.id, m])), [cast])
   const resolvedLines = useMemo(() => resolveSceneLines(d), [d])
+  const stageInfo = useMemo(() => resolveSceneStageInfo({ ...d, cast }), [d, cast])
   const beatGroups = useMemo(() => groupLinesIntoBeats(rawLines), [rawLines])
   const selectedBeat = useMemo(() => {
     if (selectedBeatIndex === null) return null
@@ -339,6 +341,46 @@ export function VisualNovelDirector({
     )
   }
 
+  const applyDialogueLook = (action: DialogueLookAction) => {
+    const beat = beatGroups.find((g) => g.lineIndices.includes(safeFocus))
+    const inBeat = new Set(beat?.lineIndices ?? [safeFocus])
+    const cleared = { textLayout: undefined, reveal: undefined, autoAdvanceMs: undefined }
+    const own = {
+      textLayout: activeLine?.textLayout ? structuredClone(activeLine.textLayout) : undefined,
+      reveal: activeLine?.reveal ? { ...activeLine.reveal } : undefined,
+      autoAdvanceMs: activeLine?.autoAdvanceMs
+    }
+    if (action === 'line_to_scene') {
+      onPatchNode(
+        {},
+        {
+          ...sceneRevealPatch({
+            ...(own.textLayout ? { textLayout: own.textLayout } : {}),
+            ...(own.reveal ? { reveal: own.reveal } : {}),
+            ...(own.autoAdvanceMs !== undefined ? { autoAdvanceMs: own.autoAdvanceMs } : {})
+          }),
+          lines: rawLines.map((l, li) => (li === safeFocus ? { ...l, ...cleared } : l))
+        },
+        { label: `Make line #${safeFocus + 1} look the scene default` }
+      )
+      return
+    }
+    const touch = (li: number) => action === 'clear_scene' || inBeat.has(li)
+    const patch = action === 'line_to_beat' ? own : cleared
+    commit(
+      cast,
+      rawLines.map((l, li) => (touch(li) ? { ...l, ...patch } : l)),
+      {
+        label:
+          action === 'line_to_beat'
+            ? `Use line #${safeFocus + 1} look on beat`
+            : action === 'clear_beat'
+              ? 'Clear beat dialogue overrides'
+              : 'Clear all line dialogue overrides'
+      }
+    )
+  }
+
   const clearPortraitAt = (idx: number) => {
     const target = rawLines[idx]
     const m = target ? lineCastMember(target) : null
@@ -363,15 +405,42 @@ export function VisualNovelDirector({
     })
   }
 
-  const assignCharacterAt = (idx: number, ch: DirectorCharacterChoice, side?: StageSlotSide) => {
-    const existing = cast.find((c) => c.sheetId === ch.id)
-    const member: SceneCastMember = existing ?? {
+  /** The scene cast member for a pick, adding a new one to the cast when the character or live actor is not in it yet. */
+  const castMemberFor = (pick: StageCastPick, side?: StageSlotSide): { member: SceneCastMember; nextCast: SceneCastMember[] } => {
+    if ('member' in pick) return { member: pick.member, nextCast: cast }
+    const sheetId = 'character' in pick ? pick.character.id : pick.dynamic.token
+    const existing = cast.find((c) => c.sheetId === sheetId)
+    if (existing) return { member: existing, nextCast: cast }
+    const member: SceneCastMember = {
       id: `cast_${Date.now().toString(36)}`,
-      sheetId: ch.id,
-      name: ch.name,
-      defaultSide: side ?? (cast.length % 2 === 0 ? 'left' : 'right')
+      sheetId,
+      name: 'character' in pick ? pick.character.name : pick.dynamic.shortLabel,
+      defaultSide:
+        side ?? ('dynamic' in pick ? (pick.dynamic.token === '@player' ? 'left' : 'right') : cast.length % 2 === 0 ? 'left' : 'right')
     }
-    const nextCast = existing ? cast : [...cast, member]
+    return { member, nextCast: [...cast, member] }
+  }
+
+  /** Stage direction: the picked character steps onto `side` on line `idx` without speaking. */
+  const enterAt = (idx: number, pick: StageCastPick, side: StageSlotSide) => {
+    const { member, nextCast } = castMemberFor(pick, side)
+    commit(
+      nextCast,
+      rawLines.map((l, li) =>
+        li === idx
+          ? {
+              ...l,
+              stageEnters: [...(l.stageEnters ?? []).filter((e) => e.castId !== member.id && e.side !== side), { castId: member.id, side }],
+              exitSlots: l.exitSlots?.filter((s) => s !== side).length ? l.exitSlots.filter((s) => s !== side) : undefined
+            }
+          : l
+      ),
+      { label: `${member.name} enters on line #${idx + 1}` }
+    )
+  }
+
+  const assignCharacterAt = (idx: number, ch: DirectorCharacterChoice, side?: StageSlotSide) => {
+    const { member, nextCast } = castMemberFor({ character: ch }, side)
     commit(
       nextCast,
       rawLines.map((l, li) =>
@@ -390,14 +459,7 @@ export function VisualNovelDirector({
   }
 
   const assignDynamicAt = (idx: number, actor: DynamicActorDef, side?: StageSlotSide) => {
-    const existing = cast.find((c) => c.sheetId === actor.token)
-    const member: SceneCastMember = existing ?? {
-      id: `cast_${Date.now().toString(36)}`,
-      sheetId: actor.token,
-      name: actor.shortLabel,
-      defaultSide: side ?? (actor.token === '@player' ? 'left' : 'right')
-    }
-    const nextCast = existing ? cast : [...cast, member]
+    const { member, nextCast } = castMemberFor({ dynamic: actor }, side)
     commit(
       nextCast,
       rawLines.map((l, li) =>
@@ -544,6 +606,33 @@ export function VisualNovelDirector({
       if (e.altKey && e.key === 'ArrowDown') {
         e.preventDefault()
         setFocusIndex((i) => Math.min(rawLines.length - 1, (i ?? -1) + 1))
+        return
+      }
+      if (e.altKey || e.ctrlKey || e.metaKey) return
+      const last = rawLines.length - 1
+      const here = focusIndex === null && selectedBeat === null ? null : safeFocus
+      const step = (to: number) => {
+        e.preventDefault()
+        handleSelectLine(Math.max(0, Math.min(last, to)))
+      }
+      const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp'
+      if (back || e.key === 'ArrowRight' || e.key === 'ArrowDown') {
+        if (e.shiftKey) {
+          const beatPos = beatGroups.findIndex((g) => g.lineIndices.includes(safeFocus))
+          const target = beatGroups[Math.max(0, Math.min(beatGroups.length - 1, beatPos + (back ? -1 : 1)))]
+          if (target) step(back && here !== null && safeFocus > beatGroups[beatPos].startIndex ? beatGroups[beatPos].startIndex : target.startIndex)
+          return
+        }
+        step(here === null ? (back ? last : 0) : here + (back ? -1 : 1))
+        return
+      }
+      if (e.key === 'Home') return step(0)
+      if (e.key === 'End') return step(last)
+      if (e.shiftKey || e.repeat) return
+      const tool = vnDirectorToolForKey(e.key)
+      if (tool && (tool.id !== 'cue' || activeLine?.cueOnly)) {
+        e.preventDefault()
+        toggleToolSlate(tool.id)
       }
     }
     window.addEventListener('keydown', onShortcut)
@@ -587,7 +676,14 @@ export function VisualNovelDirector({
     if (focusIndex !== null && focusIndex >= nextLines.length) setFocusIndex(Math.max(0, nextLines.length - 1))
   }
 
+  /** Exit the character in `side` on line `idx`; someone who only entered on this very line just has that entrance taken back. */
   const toggleExitSlot = (idx: number, side: StageSlotSide) => {
+    const enters = rawLines[idx]?.stageEnters ?? []
+    if (enters.some((e) => e.side === side)) {
+      const rest = enters.filter((e) => e.side !== side)
+      updateLineAt(idx, { stageEnters: rest.length ? rest : undefined })
+      return
+    }
     const cur = rawLines[idx]?.exitSlots ?? []
     const next = cur.includes(side) ? cur.filter((s) => s !== side) : [...cur, side]
     updateLineAt(idx, { exitSlots: next.length ? next : undefined })
@@ -676,19 +772,9 @@ export function VisualNovelDirector({
     [d.audio, d.ambientTrack, d.audioAction]
   )
   const sceneCameraResolved = useMemo(() => resolveStageCamera(d.camera, d.cameraMove), [d.camera, d.cameraMove])
-  const lineFxBadge =
-    (activeLine?.effects?.length ?? 0) +
-    (activeLine?.sfx?.length ?? 0) +
-    (activeLine?.removeEffects?.length ?? 0) +
-    (activeLine?.clearEffects ? 1 : 0)
   const propsBadge = stageState.props.length
-  const sceneFxBadge =
-    baseSceneEffects.length +
-    (d.overlayImage ? 1 : 0) +
-    (d.frameImage ? 1 : 0) +
-    (d.letterbox ? 1 : 0) +
-    (d.enterFx ? 1 : 0) +
-    (d.exitFx ? 1 : 0)
+  const effectIdsHere = [...(activeLine?.effects ?? []), ...baseSceneEffects].map((e) => e.id)
+  const groupBadge = (group: VisualEffectGroup) => effectIdsHere.filter((id) => visualEffectGroupOf(id) === group).length
   const cameraActive = Boolean(
     activeLine?.cameraReset ||
       (stageState.camera && !isDefaultStageCamera(stageState.camera)) ||
@@ -696,121 +782,68 @@ export function VisualNovelDirector({
   )
   const audioActive = hasStageAudioPatch(sceneAudio)
 
-  const TOOL_SLATE_META: Record<
-    VnDirectorToolModal,
-    { title: string; shortTitle: string; tag: string; width: number; height: number }
-  > = {
-    cast: { title: `Cast & Portraits — Line #${safeFocus + 1}`, shortTitle: 'Cast', tag: 'CAST', width: 620, height: 460 },
-    props: { title: `Stage Props & Choices — Line #${safeFocus + 1}`, shortTitle: 'Props', tag: 'PROPS', width: 500, height: 500 },
-    line_fx: { title: `Line FX & Cues — Line #${safeFocus + 1}`, shortTitle: 'Line FX', tag: 'LINE FX', width: 520, height: 460 },
-    scene_fx: { title: `Scene Stage, Art & FX`, shortTitle: 'Scene FX', tag: 'SCENE FX', width: 540, height: 500 },
-    camera: { title: `Camera & Shot Framing — Line #${safeFocus + 1}`, shortTitle: 'Camera', tag: 'CAMERA', width: 460, height: 440 },
-    audio: { title: `Scene Audio & Music`, shortTitle: 'Audio', tag: 'AUDIO', width: 480, height: 420 }
+  const lineLabelNow = `${activeLine?.cueOnly ? 'Cue' : 'Line'} #${safeFocus + 1}`
+  const slateTitle = (tool: VnDirectorToolModal) => vnDirectorTool(tool).title.replace('{line}', lineLabelNow)
+
+  /** What each toolbar button shows as set: a count, or `true` for a plain dot. */
+  const TOOL_STATE: Record<VnDirectorToolModal, number | boolean> = {
+    cast: cast.length,
+    text_box: Boolean(
+      activeLine?.textLayout ||
+        d.textLayout ||
+        activeLine?.reveal ||
+        activeLine?.autoAdvanceMs !== undefined ||
+        activeLine?.pauseBeforeMs ||
+        activeLine?.interruptAtPct
+    ),
+    props: propsBadge,
+    camera: cameraActive,
+    backdrop: (activeLine?.image ? 1 : 0) + (d.image ? 1 : 0) + (d.overlayImage ? 1 : 0) + (d.frameImage ? 1 : 0),
+    atmosphere: groupBadge('atmosphere'),
+    lighting: groupBadge('lighting'),
+    lens: groupBadge('lens') + (d.letterbox ? 1 : 0),
+    impact: groupBadge('impact'),
+    sfx: activeLine?.sfx?.length ?? 0,
+    cue: activeLine?.cueHoldMs !== undefined,
+    scene: (d.enterFx ? 1 : 0) + (d.exitFx ? 1 : 0) + (d.reveal || d.typewriter ? 1 : 0) + (d.autoAdvanceMs ? 1 : 0) + (d.allowDmImprov ? 1 : 0),
+    audio: audioActive
   }
 
   const isToolOpen = (tool: VnDirectorToolModal) => openTools.includes(tool)
 
   const floatingToolsSlot = (
     <>
-      <button
-        type="button"
-        title="Toggle Cast, Speakers & Portraits floating Slate"
-        onClick={(e) => toggleToolSlate('cast', e)}
-        className={cn(
-          'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-          isToolOpen('cast')
-            ? 'border-accent bg-accent text-on-accent'
-            : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-        )}
-      >
-        <Users className={cn('h-3 w-3', !isToolOpen('cast') && 'text-accent')} />
-        <span>Cast</span>
-        {cast.length > 0 && <span className="font-data text-[9px]">{cast.length}</span>}
-      </button>
-      <button
-        type="button"
-        title="Toggle Stage Props & Clickable Image Choices floating Slate"
-        onClick={(e) => toggleToolSlate('props', e)}
-        className={cn(
-          'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-          isToolOpen('props')
-            ? 'border-accent bg-accent text-on-accent'
-            : propsBadge > 0
-              ? 'border-accent/60 tone-panel-90 text-accent hover:border-accent'
-              : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-        )}
-      >
-        <MousePointerClick className={cn('h-3 w-3', !isToolOpen('props') && 'text-accent')} />
-        <span>Props</span>
-        {propsBadge > 0 && <span className="font-data text-[9px]">{propsBadge}</span>}
-      </button>
-      <button
-        type="button"
-        title="Toggle Per-Line Visual FX, SFX & Overrides floating Slate"
-        onClick={(e) => toggleToolSlate('line_fx', e)}
-        className={cn(
-          'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-          isToolOpen('line_fx')
-            ? 'border-accent bg-accent text-on-accent'
-            : lineFxBadge > 0
-              ? 'border-accent/60 tone-panel-90 text-accent hover:border-accent'
-              : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-        )}
-      >
-        <Zap className={cn('h-3 w-3', !isToolOpen('line_fx') && 'text-accent')} />
-        <span>Line FX</span>
-        {lineFxBadge > 0 && <span className="font-data text-[9px]">{lineFxBadge}</span>}
-      </button>
-      <button
-        type="button"
-        title="Toggle Camera & Shot Framing floating Slate"
-        onClick={(e) => toggleToolSlate('camera', e)}
-        className={cn(
-          'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-          isToolOpen('camera')
-            ? 'border-tint-cyan bg-tint-cyan text-on-accent'
-            : cameraActive
-              ? 'border-tint-cyan/60 tone-panel-90 text-tint-cyan hover:border-tint-cyan'
-              : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-        )}
-      >
-        <Camera className="h-3 w-3" />
-        <span>Camera</span>
-      </button>
-      <button
-        type="button"
-        title="Toggle Scene-Wide Art, FX, Transitions & Custom Response floating Slate"
-        onClick={(e) => toggleToolSlate('scene_fx', e)}
-        className={cn(
-          'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-          isToolOpen('scene_fx')
-            ? 'border-accent bg-accent text-on-accent'
-            : sceneFxBadge > 0
-              ? 'border-accent/60 tone-panel-90 text-accent hover:border-accent'
-              : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-        )}
-      >
-        <Sparkles className={cn('h-3 w-3', !isToolOpen('scene_fx') && 'text-accent')} />
-        <span>Scene FX</span>
-        {sceneFxBadge > 0 && <span className="font-data text-[9px]">{sceneFxBadge}</span>}
-      </button>
-      <button
-        type="button"
-        title="Toggle Scene Audio & Music floating Slate"
-        onClick={(e) => toggleToolSlate('audio', e)}
-        className={cn(
-          'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-          isToolOpen('audio')
-            ? 'border-accent bg-accent text-on-accent'
-            : audioActive
-              ? 'border-accent/60 tone-panel-90 text-accent hover:border-accent'
-              : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-        )}
-      >
-        <Music className={cn('h-3 w-3', !isToolOpen('audio') && 'text-accent')} />
-        <span>Audio</span>
-        {audioActive && <span className={cn('h-1.5 w-1.5 rounded-full', isToolOpen('audio') ? 'bg-on-accent' : 'bg-accent')} />}
-      </button>
+      {VN_DIRECTOR_TOOLS.filter((t) => t.id !== 'cue' || activeLine?.cueOnly).map((t) => {
+        const open = isToolOpen(t.id)
+        const state = TOOL_STATE[t.id]
+        const set = state === true || (typeof state === 'number' && state > 0)
+        const cyan = t.tone === 'cyan'
+        return (
+          <button
+            key={t.id}
+            type="button"
+            title={`${t.label} (${t.hotkey}): ${t.tip}`}
+            onClick={(e) => toggleToolSlate(t.id, e)}
+            className={cn(
+              'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
+              open
+                ? cyan
+                  ? 'border-tint-cyan bg-tint-cyan text-on-accent'
+                  : 'border-accent bg-accent text-on-accent'
+                : set
+                  ? cyan
+                    ? 'border-tint-cyan/60 tone-panel-90 text-tint-cyan hover:border-tint-cyan'
+                    : 'border-accent/60 tone-panel-90 text-accent hover:border-accent'
+                  : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
+            )}
+          >
+            <NamedIcon name={t.icon} className={cn('h-3 w-3', !open && (cyan ? 'text-tint-cyan' : 'text-accent'))} />
+            <span>{t.label}</span>
+            {typeof state === 'number' && state > 0 && <span className="font-data text-[9px]">{state}</span>}
+            {state === true && <span className={cn('h-1.5 w-1.5 rounded-full', open ? 'bg-on-accent' : cyan ? 'bg-tint-cyan' : 'bg-accent')} />}
+          </button>
+        )
+      })}
     </>
   )
 
@@ -869,6 +902,19 @@ export function VisualNovelDirector({
           </div>
         </div>
 
+        <div className="flex min-w-[220px] max-w-[720px] flex-1 items-center px-2">
+          <SceneTimelineScrubber
+            lines={rawLines}
+            index={playing || focusIndex !== null || selectedBeat !== null ? safeFocus : null}
+            lineLabel={(l, i) =>
+              l.cueOnly
+                ? `Cue: ${l.text.trim() || 'FX / camera / SFX'}`
+                : `${resolvedLines[i]?.speakerName?.trim() || 'Narrator'}: ${l.text.trim().slice(0, 80) || '…'}`
+            }
+            onIndex={handleSelectLine}
+          />
+        </div>
+
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -922,6 +968,7 @@ export function VisualNovelDirector({
             onDropBeat={handleDropBeat}
             onDeleteLine={deleteLine}
             onDeleteBeat={deleteBeatRange}
+            stageInfo={stageInfo}
           />
         )}
 
@@ -973,6 +1020,7 @@ export function VisualNovelDirector({
             onAssignCastAtSlot={(member, side) => assignCastAt(safeFocus, member, side)}
             onAssignDynamicAtSlot={(actor, side) => assignDynamicAt(safeFocus, actor, side)}
             onAssignCharacterAtSlot={(ch, side) => assignCharacterAt(safeFocus, ch, side)}
+            onEnterAtSlot={(pick, side) => enterAt(safeFocus, pick, side)}
             onPickNarrator={() => assignCastAt(safeFocus, null)}
             onToggleSpeakerFlipX={(cur) =>
               updateLineAt(safeFocus, { speakerFlipX: !(cur ?? activeLine?.speakerFlipX) })
@@ -1022,21 +1070,23 @@ export function VisualNovelDirector({
             }}
             hasCopiedBeat={clipboardTick >= 0 && Boolean(getCopiedBeatBuffer()?.length)}
             floatingToolsSlot={floatingToolsSlot}
+            revealPreviewTick={revealPreviewTick}
+            onPatchLinePacing={(patch) => updateLineAt(safeFocus, patch)}
           />
 
           {/* Tabletop-Parity Dockable, Edge-Snapping, Stackable, Collapsible & Fullscreenable Slates */}
           {!playing && activeLine && openTools.length > 0 && (
             <GraphSlateStackProvider>
               {openTools.map((tool, idx) => {
-                const meta = TOOL_SLATE_META[tool]
+                const meta = vnDirectorTool(tool)
                 return (
                   <GraphCanvasSlate
                     key={tool}
                     open
                     storageKey={`seven.vnDirector.slate.${tool}.v1`}
                     defaultDock="float"
-                    title={meta.title}
-                    shortTitle={meta.shortTitle}
+                    title={slateTitle(tool)}
+                    shortTitle={meta.label}
                     tag={meta.tag}
                     defaultWidth={meta.width}
                     defaultHeight={meta.height}
@@ -1080,6 +1130,12 @@ export function VisualNovelDirector({
                         onClearPortrait={() => clearPortraitAt(safeFocus)}
                         onToggleExitSlot={(side) => toggleExitSlot(safeFocus, side)}
                         onTriggerImpactReplay={() => setImpactTick((t) => t + 1)}
+                        onApplyLook={applyDialogueLook}
+                        lineStageInfo={stageInfo[safeFocus] ?? null}
+                        onPreviewReveal={() => {
+                          if (focusIndex === null) handleSelectLine(safeFocus)
+                          setRevealPreviewTick((t) => t + 1)
+                        }}
                       />
                     </div>
                   </GraphCanvasSlate>

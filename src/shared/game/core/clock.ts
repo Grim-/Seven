@@ -54,3 +54,14 @@ export function dawnsBetween(config: ClockConfig, dawnHour: number, from: number
   const dawn = dawnHour * config.hourSeconds
   return Math.max(0, Math.floor((to - dawn) / day) - Math.floor((from - dawn) / day))
 }
+
+export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night'
+
+/** Part of day for a world clock time in seconds (24-hour days). */
+export function dayPhaseFromSeconds(seconds: number): DayPhase {
+  const hour = Math.floor((seconds % 86400) / 3600)
+  if (hour >= 5 && hour < 8) return 'dawn'
+  if (hour >= 8 && hour < 18) return 'day'
+  if (hour >= 18 && hour < 21) return 'dusk'
+  return 'night'
+}

@@ -17,9 +17,9 @@ export const STORYBOARD_HANDOFF_TARGETS: readonly StoryboardHandoffTargetMeta[] 
 ]
 
 export const STORYBOARD_SEND_MODES: readonly { value: StoryboardHandoffSendMode; label: string }[] = [
-  { value: 'send', label: 'Send the directive' },
+  { value: 'send', label: 'Send it' },
   { value: 'draft', label: 'Leave it as a draft' },
-  { value: 'open_only', label: 'Just open, send nothing' }
+  { value: 'open_only', label: 'Just open' }
 ]
 
 export function handoffTarget(target?: StoryboardHandoffTarget | null): StoryboardHandoffTargetMeta {

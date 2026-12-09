@@ -1,8 +1,6 @@
 import { useMemo } from 'react'
 import { Import, LayoutDashboard, Plus, Sparkles } from 'lucide-react'
-import { widgetUiOf } from '../../registries/widgets'
-import { useWidgetInfo } from '../../store/widgetInfo'
-import { useTools } from '../../store/tools'
+import { useWidgetChoices } from './useWidgetChoices'
 import type { AssetMeta, Dashboard, Widget } from '@shared/types'
 import { showName } from '@shared/ids'
 import { Button, KindShell, Modal, type ShellAdd, type ShellItem } from '../ui'
@@ -82,42 +80,20 @@ function WidgetProviderTab({
   clickToPlace: boolean
   onAdded: () => void
 }) {
-  const modules = useTools((s) => s.list)
-  const providers = useWidgetInfo((s) => s.providers)
   const setPending = usePendingBoardPlacement((s) => s.setPending)
   const [, run] = useBusy()
+  const { choices, creates } = useWidgetChoices(only)
 
-  const scoped = useMemo(
-    () => providers.filter((p) => (only === 'glances' ? p.kind === 'tool' : p.kind !== 'tool')),
-    [providers, only]
+  const items: ShellItem[] = useMemo(
+    () => choices.map((c) => ({ key: c.key, title: c.title, subtitle: c.heading, tag: c.tag, icon: c.icon })),
+    [choices]
   )
 
-  const items: ShellItem[] = useMemo(() => {
-    const out: ShellItem[] = []
-    for (const p of scoped) {
-      const ui = widgetUiOf(p.kind)?.choices
-      if (!ui) continue
-      const list = (p.choices ?? []).filter((c) => !c.module || modules.some((m) => m.id === c.module && m.state === 'on'))
-      for (const c of list) {
-        out.push({
-          key: `${p.kind}:${c.id}`,
-          title: c.label,
-          subtitle: ui.heading,
-          tag: ui.meta.toUpperCase(),
-          icon: ui.icon
-        })
-      }
-    }
-    return out
-  }, [scoped, modules])
-
-  const adds: ShellAdd[] = scoped
-    .filter((p) => p.create)
-    .map((p) => ({
-      label: p.create as string,
-      icon: widgetUiOf(p.kind)?.createIcon ?? <Plus />,
+  const adds: ShellAdd[] = creates.map((p) => ({
+      label: p.label,
+      icon: p.icon ?? <Plus />,
       onClick: () => {
-        const label = p.create as string
+        const label = p.label
         const commit = async (pt?: { x: number; y: number }, canvas?: { w: number; h: number } | null) => {
           const updated = await engine('widgets.create', { dashboardId: dashboard.id, kind: p.kind })
           useDashboards.getState().onChanged(updated.id, updated)
@@ -141,11 +117,7 @@ function WidgetProviderTab({
       items={items}
       adds={adds}
       onOpen={(item) => {
-        const colon = item.key.indexOf(':')
-        if (colon < 0) return
-        const kind = item.key.slice(0, colon)
-        const id = item.key.slice(colon + 1)
-        const source = widgetUiOf(kind)?.choices?.source(id)
+        const source = choices.find((c) => c.key === item.key)?.source()
         if (!source) return
         const commit = async (pt?: { x: number; y: number }, canvas?: { w: number; h: number } | null) => {
           const updated = await engine('widgets.add', { dashboardId: dashboard.id, title: null, source, view: null, options: null })

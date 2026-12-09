@@ -39,6 +39,10 @@ export function createComponent(def: ComponentDef): Component | null {
   return comp
 }
 
+export function createComponents(defs: readonly ComponentDef[] | null | undefined): Component[] {
+  return (defs ?? []).map((def) => createComponent(def)).filter((c): c is Component => c !== null)
+}
+
 export function restoreComponent(record: ComponentRecord): Component | null {
   const Class = componentClass(record.type)
   if (!Class) return null

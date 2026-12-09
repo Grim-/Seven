@@ -122,7 +122,7 @@ export interface VfxMotionConfig {
 }
 
 export interface VfxSpawnShapeDef {
-  /** Open string ID matching a registered SpawnShape (e.g. 'point', 'circle_ring', 'box', 'line', 'screen_edge', 'viewport_fill'). */
+  /** Open string ID matching a registered SpawnShape (e.g. 'point', 'circle_ring', 'box', 'line', 'screen_edge', 'viewport_fill', 'spiral', 'cone', 'polygon_perimeter'). */
   kind: string
   radius?: number
   innerRadius?: number
@@ -130,8 +130,15 @@ export interface VfxSpawnShapeDef {
   height?: number
   /** Edge for 'screen_edge': 'top' | 'bottom' | 'left' | 'right' */
   edge?: 'top' | 'bottom' | 'left' | 'right'
+  turns?: number
+  arms?: number
+  spread?: number
+  length?: number
+  angle?: number
+  direction?: number
+  sides?: number
+  rotation?: number
 }
-
 export interface VfxBehaviorDef {
   /** Open string ID matching a registered ParticleBehavior (e.g. 'velocity', 'gravity', 'drag', 'wind_sway', 'turbulence', 'size_curve', 'alpha_curve', 'color_curve', 'spin', 'align_velocity'). */
   kind: string
@@ -264,7 +271,29 @@ function cleanColorValue(raw: unknown, fb: VfxColorValue = 'accent'): VfxColorVa
   if (HEX_COLOR_RE.test(s)) return s.toLowerCase() as `#${string}`
   return fb
 }
+function cleanSpawnShape(raw: unknown): VfxSpawnShapeDef | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const s = raw as Record<string, unknown>
+  const kind = str(s.kind)
+  if (!kind) return undefined
 
+  return {
+    kind,
+    ...(typeof s.radius === 'number' ? { radius: s.radius } : {}),
+    ...(typeof s.innerRadius === 'number' ? { innerRadius: s.innerRadius } : {}),
+    ...(typeof s.width === 'number' ? { width: s.width } : {}),
+    ...(typeof s.height === 'number' ? { height: s.height } : {}),
+    ...(s.edge === 'top' || s.edge === 'bottom' || s.edge === 'left' || s.edge === 'right' ? { edge: s.edge } : {}),
+    ...(typeof s.turns === 'number' ? { turns: s.turns } : {}),
+    ...(typeof s.arms === 'number' ? { arms: s.arms } : {}),
+    ...(typeof s.spread === 'number' ? { spread: s.spread } : {}),
+    ...(typeof s.length === 'number' ? { length: s.length } : {}),
+    ...(typeof s.angle === 'number' ? { angle: s.angle } : {}),
+    ...(typeof s.direction === 'number' ? { direction: s.direction } : {}),
+    ...(typeof s.sides === 'number' ? { sides: s.sides } : {}),
+    ...(typeof s.rotation === 'number' ? { rotation: s.rotation } : {}),
+  }
+}
 function cleanColorStops(raw: unknown): VfxColorStop[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const out = raw
@@ -296,19 +325,8 @@ function cleanLayer(raw: unknown, idx: number): VfxLayerDef | null {
   const kind = str(r.kind) || 'particle_emitter'
   const id = str(r.id) || `layer_${idx + 1}`
   const name = str(r.name) || `Layer ${idx + 1}`
-  const shapeRaw = r.shape && typeof r.shape === 'object' ? (r.shape as Record<string, unknown>) : null
-  const shape: VfxSpawnShapeDef | undefined = shapeRaw
-    ? {
-        kind: str(shapeRaw.kind) || 'point',
-        ...(typeof shapeRaw.radius === 'number' ? { radius: clamp(shapeRaw.radius, 0, 2000) } : {}),
-        ...(typeof shapeRaw.innerRadius === 'number' ? { innerRadius: clamp(shapeRaw.innerRadius, 0, 2000) } : {}),
-        ...(typeof shapeRaw.width === 'number' ? { width: clamp(shapeRaw.width, 0, 4000) } : {}),
-        ...(typeof shapeRaw.height === 'number' ? { height: clamp(shapeRaw.height, 0, 4000) } : {}),
-        ...(shapeRaw.edge === 'top' || shapeRaw.edge === 'bottom' || shapeRaw.edge === 'left' || shapeRaw.edge === 'right'
-          ? { edge: shapeRaw.edge }
-          : {})
-      }
-    : undefined
+  //const shapeRaw = r.shape && typeof r.shape === 'object' ? (r.shape as Record<string, unknown>) : null
+  const shape = cleanSpawnShape(r.shape)
 
   const behaviors: VfxBehaviorDef[] | undefined = Array.isArray(r.behaviors)
     ? r.behaviors

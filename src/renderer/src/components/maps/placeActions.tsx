@@ -1,5 +1,6 @@
 import { Dices, ExternalLink, FolderOpen, MapPin, MessageSquarePlus, PenLine, Pencil, Play, Plus, Trash2, X } from 'lucide-react'
 import { showName } from '@shared/ids'
+import { worldLink } from '@shared/text'
 import { placeId, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
 import { smallestAt, type Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, type WorldEntity } from '@shared/world'
@@ -36,9 +37,9 @@ export async function syncTokenLocation(
   const placeKey = smallestAt(use.shapes, at)
   const regionKey = !placeKey ? smallestAt(use.regionShapes ?? {}, at) : null
   const where = placeKey
-    ? `@world:${worldId}/place/${placeKey}`
+    ? worldLink(worldId, 'place', placeKey)
     : regionKey
-      ? `@world:${worldId}/region/${regionKey}`
+      ? worldLink(worldId, 'region', regionKey)
       : 'Wilderness'
 
   const npc = splitNpcRef(sheetId)
@@ -71,7 +72,7 @@ export async function setWhere(sheetId: string, placeKey: string | null, worldId
   const npc = splitNpcRef(sheetId)
   if (npc) {
     const resolvedWorld = worldId ?? npc.world
-    const where = placeKey ? `@world:${resolvedWorld}/place/${placeKey}` : 'Wilderness'
+    const where = placeKey ? worldLink(resolvedWorld, 'place', placeKey) : 'Wilderness'
     const existing = await engine('npcs.get', { id: npc.id, world: resolvedWorld, layer: 'play' })
     if (existing) {
       await engine('npcs.save', {
@@ -94,7 +95,7 @@ export async function setWhere(sheetId: string, placeKey: string | null, worldId
   const resolvedWorld = worldId ?? (await engine('worlds.ofSheet', { sheet: sheetId }))
   const where = placeKey
     ? resolvedWorld
-      ? `@world:${resolvedWorld}/place/${placeKey}`
+      ? worldLink(resolvedWorld, 'place', placeKey)
       : `@place:${placeKey}`
     : 'Wilderness'
   await engine('sheets.save', { id: s.id, title: s.title, fields: s.fields, values: s.values, dnd: s.dnd, story: { ...s.story, where } })
@@ -126,8 +127,8 @@ export function placeItems(c: PlaceItemsContext): MenuItem[] {
   const name = placeName(c.places, c.placeKey)
   return [
     ...(c.onStart ? [{ label: 'Start here', icon: <Play />, onSelect: c.onStart }] : []),
-    { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(`@world:${c.world}/place/${c.placeKey}`, c.here.flatMap((v) => (v.agent ? [v.agent] : []))) },
-    { label: 'Start DM chat here', icon: <Dices />, children: startChatItems(`@world:${c.world}/place/${c.placeKey}`, c.here.flatMap((v) => (v.agent ? [v.agent] : [])), startDmChatWith) },
+    { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(worldLink(c.world, 'place', c.placeKey), c.here.flatMap((v) => (v.agent ? [v.agent] : []))) },
+    { label: 'Start DM chat here', icon: <Dices />, children: startChatItems(worldLink(c.world, 'place', c.placeKey), c.here.flatMap((v) => (v.agent ? [v.agent] : [])), startDmChatWith) },
     { label: 'New place inside', icon: <Plus />, onSelect: c.onNewInside },
     { label: c.shaped ? 'Redraw zone' : 'Draw zone', icon: <PenLine />, onSelect: c.onDraw },
     {

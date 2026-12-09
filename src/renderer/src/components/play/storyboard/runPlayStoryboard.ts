@@ -3,10 +3,8 @@ import type { Storyboard, StoryboardBinding } from '@shared/game/storyboards'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
-import { triggerOutcomeVfx } from '../../vfx'
-import { effectLines } from '../cardEffects'
 import { usePlayMode } from '../state/playModeStore'
-import { playViewEvents } from '../viewActs'
+import { playRunCues } from './cues/registry'
 
 export interface PlayStoryboardRunOpts {
   world: string
@@ -17,54 +15,44 @@ export interface PlayStoryboardRunOpts {
   onSaveInline?: (next: Storyboard) => void
 }
 
-async function resolveBoundBoard(world: string, binding: StoryboardBinding): Promise<Storyboard | null> {
-  if (binding.storyboardId) {
-    const inWorld = world
-      ? await engine('storyboards.get', { world, id: binding.storyboardId }).catch(() => null)
-      : null
-    if (inWorld) return inWorld
-    return engine('storyboards.get', { world: '', id: binding.storyboardId }).catch(() => null)
-  }
-  return binding.graph ?? null
-}
-
 /**
  * Single Play View dispatcher for running any Storyboard binding (Triggers, Map Props, or Places).
- * - Storyboards with explicit `presentation === 'background'` execute on the map without opening the Stage
- *   (and can still open the Stage on any branch via an explicit `Open Storyboard Stage` node).
- * - Storyboards with `presentation === 'stage' | 'inline'` open `StoryboardRunner` directly.
+ * The run is the engine's; a board that never stops on a node needing a screen is done when it
+ * answers, and anything it asked to be shown plays here. A run that stopped opens the Stage.
  */
 export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<boolean> {
   const { world, title, binding, actorSheet = null, caster = null, onSaveInline } = opts
+  if (!binding.storyboardId && !binding.graph) {
+    toast.info(title, 'No Storyboard is assigned yet.')
+    return false
+  }
   try {
-    const board = await resolveBoundBoard(world, binding)
-    if (!board) {
-      toast.info(title, 'No Storyboard is assigned yet.')
-      return false
-    }
-
-    if (board.presentation === 'background') {
-      const done = await engine('storyboards.runHeadless', {
-        world,
-        storyboardId: binding.storyboardId,
-        board: binding.storyboardId ? undefined : board,
+    const outcome = await engine('storyboards.runs.start', {
+      world,
+      ...(binding.storyboardId ? { storyboardId: binding.storyboardId } : { board: binding.graph }),
+      caller: {
+        kind: 'play',
+        ref: title,
         actorSheet,
         caster,
-        target: actorSheet ? { sheet: actorSheet } : undefined,
-        initialVars: binding.subInputs ?? null
-      })
-      triggerOutcomeVfx(done, [actorSheet ? `sheet:${actorSheet}` : null])
-      await playViewEvents(done.view, title, world)
-      const notes = [...effectLines(done), ...done.mutationsLog, ...done.log].filter(Boolean)
-      if (notes.length) toast.info(title, notes.join(' · '))
+        ...(actorSheet ? { target: { sheet: actorSheet } } : {})
+      },
+      initialVars: binding.subInputs ?? null,
+      adopt: true
+    })
+    await playRunCues(outcome.run, { world, title })
+    if (outcome.run.status !== 'waiting') {
+      const lines = outcome.run.chronicle.filter(Boolean)
+      if (lines.length) toast.info(title, lines.join(' · '))
       return true
     }
-
     const playMode = usePlayMode.getState()
+    const run = { id: outcome.run.id, saveId: outcome.run.saveId }
     if (binding.storyboardId) {
-      playMode.enterStoryboard(binding.storyboardId, { initialVars: binding.subInputs ?? null })
+      playMode.enterStoryboard(binding.storyboardId, { run, initialVars: binding.subInputs ?? null })
     } else {
-      playMode.enterInlineStoryboard(board, {
+      playMode.enterInlineStoryboard(outcome.run.board, {
+        run,
         initialVars: binding.subInputs ?? null,
         onSaveBoard: onSaveInline
       })

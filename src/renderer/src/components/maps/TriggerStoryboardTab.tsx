@@ -13,7 +13,6 @@ export function TriggerStoryboardTab({ trigger, world, onChange, onFlush }: Prop
     <StoryboardBindingEditor
       worldId={world}
       title={trigger.name}
-      context="trigger"
       value={{
         storyboardId: trigger.storyboardId,
         subInputs: trigger.subInputs,

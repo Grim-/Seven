@@ -183,7 +183,8 @@ export class ModelRegistry extends EventEmitter {
       experts: null,
       mtpLayers: null,
       slidingWindow: null,
-    recurrent: null,
+      recurrent: null,
+      reasoning: null,
       quant: m.quant ?? null,
       split: null,
       sizeBytes: m.sizeBytes

@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Film, MessageSquarePlus, Pencil, Play, Plus, Search, X } from 'lucide-react'
-import type { Storyboard, StoryboardKind } from '@shared/game/storyboards'
+import type { Storyboard, StoryboardStarterKind } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
 import { openEntry } from '../../lib/library'
 import { useLive } from '../../lib/useLive'
@@ -38,11 +38,11 @@ export function StoryboardComposerPopover({
     )
   }, [boards, query])
 
-  const createQuick = (initialKind?: StoryboardKind) => {
+  const createQuick = (initialStarter?: StoryboardStarterKind) => {
     onClose()
     openCreateStoryboardModal({
       worldId: '',
-      initialKind,
+      ...(initialStarter ? { initialStarter } : {}),
       onCreated: (created) => openEntry('storyboard', created.id)
     })
   }
@@ -110,7 +110,7 @@ export function StoryboardComposerPopover({
             <div className="flex flex-wrap justify-center gap-1.5">
               <button
                 type="button"
-                onClick={() => createQuick('story')}
+                onClick={() => createQuick('prelude')}
                 className="shell-slate px-2.5 py-1 text-[11px] font-semibold text-accent hover:brightness-110 cursor-pointer"
               >
                 + New Storyboard

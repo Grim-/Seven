@@ -1,0 +1,9 @@
+{
+  "id": "vfx",
+  "name": "VFX and sprites",
+  "description": "The VFX Studio and Sprite Library: visual effects for stages and scenes, and sprite sheets for maps and battles. Turn it off to hide both.",
+  "version": "1.0.0",
+  "apiVersion": 1,
+  "permission": "none",
+  "tools": false
+}

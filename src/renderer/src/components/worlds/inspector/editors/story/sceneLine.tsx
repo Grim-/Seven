@@ -54,6 +54,7 @@ import { SfxStrip } from '../../../../shell/SfxStrip'
 import { DraftInput, Popover } from '../../../../ui'
 import { VarKeyPicker } from '../../pickers'
 import { registerNodeInspector } from '../../registry'
+import { PickedVarField } from '../../OutputDataFields'
 import { Field, INP, TXT } from '../../shared'
 import { StoryLinkInput } from '../../StoryLinkInput'
 import { useBeatPointerDrag } from '../../../vnDirector/useBeatPointerDrag'
@@ -934,6 +935,14 @@ registerNodeInspector('scene_line', function SceneLineEditor({
           updateLine(safeFocus, { clearStage: !rawLines[safeFocus]?.clearStage || undefined })
         }
         onPickActivePortrait={(assetId) => updateLine(safeFocus, { speakerImage: assetId })}
+      />
+
+      {/* Clickable-prop choices: each prop's own "Sends → variable" is set on the prop; this stores whichever was clicked. */}
+      <PickedVarField
+        label="Clicked choice →"
+        value={d.choiceVar}
+        opts={opts}
+        onChange={(choiceVar) => onPatchData({ choiceVar })}
       />
 
       {/* Freeform Player Response ("Write your own") — sends player input to {{var}} / Custom Response port / Agent DM */}

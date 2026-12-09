@@ -60,7 +60,8 @@ export class Resource extends Component {
   }
 
   protected saveState(): Record<string, unknown> {
-    return { current: this.get() }
+    if (Number.isNaN(this.current)) return {}
+    return { current: this.entity ? this.get() : this.current }
   }
 
   protected loadState(state: Record<string, unknown>): void {

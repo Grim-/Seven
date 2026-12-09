@@ -438,7 +438,6 @@ export function ObjectPanel({
             <StoryboardBindingEditor
               worldId={world}
               title={object.name}
-              context="trigger"
               value={{
                 storyboardId: object.storyboardId,
                 subInputs: object.subInputs,

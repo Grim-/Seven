@@ -36,6 +36,7 @@ import {
 } from '@shared/game/components'
 import { componentClass, resolveParams, type ComponentDef, type ParamSpec } from '@shared/game/core'
 import { BrowsePick } from '../ui'
+import { LinkTextarea } from '../data/LinkTextarea'
 
 export type EcsInspectorScope = 'region' | 'place' | 'object'
 
@@ -192,12 +193,13 @@ export function ZoneCompsEditor({
       return (
         <div key={key} className="flex flex-col gap-0.5">
           <span className="text-[10.5px] text-dim">{label}</span>
-          <textarea
+          <LinkTextarea
             rows={2}
             value={String(val ?? '')}
-            onChange={(e) => updateParam(index, key, e.target.value)}
+            onValue={(text) => updateParam(index, key, text)}
             placeholder={spec.description}
-            className="resize-y border border-line/55 tone-well-80 p-1.5 text-[11.5px] text-ink focus:border-accent focus:outline-none"
+            roomyLabel={label}
+            className="text-[11.5px]"
           />
         </div>
       )

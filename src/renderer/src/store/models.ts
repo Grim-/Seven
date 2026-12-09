@@ -66,6 +66,16 @@ export function sortModels(list: ModelEntry[], loadedId: string | null): ModelEn
   return [...list].sort((a, b) => rank(a) - rank(b) || a.name.localeCompare(b.name))
 }
 
+/**
+ * Whether a model reasons: a remote model says so by its category, a local one by its own chat
+ * template. `null` means nothing we have says either way, so the choice is left open.
+ */
+export function modelReasons(m: ModelEntry | undefined): boolean | null {
+  if (!m) return null
+  if (m.remote) return m.remote.category === 'reasoning' ? true : m.remote.category ? false : null
+  return m.info?.reasoning ?? null
+}
+
 export function modelName(list: ModelEntry[], id: string | null): string {
   if (!id) return 'None'
   return list.find((m) => m.id === id)?.name ?? id

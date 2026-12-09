@@ -7,7 +7,7 @@ import { describeStoryboardForAgent } from '@shared/game/storyboards'
 import { stripRef, toId } from '@shared/ids'
 import { layerNames, localPlaceMermaid, mapObjects, placeBreadcrumbNames, placeRef, placeTree, type MapData, type ObjectLayerData, type PlaceNode } from '@shared/maps'
 import { smallestAt } from '@shared/shapes'
-import { linkFor, splitLink } from '@shared/text'
+import { linkFor, splitLink, worldLink } from '@shared/text'
 import { pageKindOf } from '@shared/types'
 import { PLACE_TYPE, PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldChange, type WorldType } from '@shared/world'
 import { actorEntry, actorLink, splitNpcRef } from '@shared/worldNpcs'
@@ -141,7 +141,7 @@ function placeSummary(places: Record<string, Record<string, unknown>>, key: stri
 }
 
 function placeLines(world: string, nodes: PlaceNode[], places: Record<string, Record<string, unknown>>, depth = 0): string[] {
-  return nodes.flatMap((n) => [`${'  '.repeat(depth)}- ${n.name} (@world:${world}/place/${n.key}) — ${n.shaped ? placeSummary(places, n.key) : `${placeSummary(places, n.key)} (no shape on this map)`}`, ...placeLines(world, n.children, places, depth + 1)])
+  return nodes.flatMap((n) => [`${'  '.repeat(depth)}- ${n.name} (${worldLink(world, 'place', n.key)}) — ${n.shaped ? placeSummary(places, n.key) : `${placeSummary(places, n.key)} (no shape on this map)`}`, ...placeLines(world, n.children, places, depth + 1)])
 }
 
 function changedText(c: WorldChange | undefined): string {
@@ -180,7 +180,7 @@ function placeCard(id: string): string {
     here.length ? `here:\n${here.join('\n')}` : 'here: nobody',
     ...(mermaid ? [`local exits (1-hop topology only):\n\`\`\`mermaid\n${mermaid}\n\`\`\``] : []),
     placeBoards.length ? `storyboards:\n${placeBoards.join('\n')}` : '',
-    inside.length ? `inside it: ${inside.map((k) => `@world:${world}/place/${k}`).join(' ')}` : '',
+    inside.length ? `inside it: ${inside.map((k) => worldLink(world, 'place', k)).join(' ')}` : '',
     drawn.length ? `on maps: ${drawn.map((u) => `@map:${u.map}`).join(' ')}` : ''
   ]
     .filter(Boolean)

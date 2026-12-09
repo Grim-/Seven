@@ -1,4 +1,4 @@
-import type { StoryNodeCatalogEntry, StoryNodeContext, StoryNodeKind } from '../types'
+import type { Storyboard, StoryNodeCatalogEntry, StoryNodeKind } from '../types'
 import { COMPOSITE_NODES } from './composites'
 import { CONDITION_NODES } from './conditions'
 import { DECORATOR_NODES } from './decorators'
@@ -24,6 +24,10 @@ export function isStageNode(kind: StoryNodeKind): boolean {
   return STORY_NODE_BY_KIND[kind]?.stage === true
 }
 
-export function storyNodesForContext(context: StoryNodeContext): StoryNodeCatalogEntry[] {
-  return STORY_NODE_CATALOG.filter((n) => n.contexts.includes(context))
+/** A board that stops for a screen is a story board; one that never does is a logic board. */
+export function isLogicBoard(board: Pick<Storyboard, 'nodes'>): boolean {
+  return !board.nodes.some((n) => isStageNode(n.kind) || WAITS_FOR_SCREEN.has(n.kind))
 }
+
+/** Nodes that are not stages but still hand over to a screen. */
+const WAITS_FOR_SCREEN = new Set<StoryNodeKind>(['dialogue', 'meta_event', 'open_shop', 'open_stage'])

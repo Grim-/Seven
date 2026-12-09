@@ -58,7 +58,6 @@ import { openCreateStoryboardModal } from '../worlds/storyboardEditor/CreateStor
 import { StoryboardChatCard } from '../play/StoryboardChatCard'
 import { StoryboardUiRequestCard } from '../play/StoryboardUiRequestCard'
 import { registerUiRequest } from '../../registries/ui-requests'
-import { checkConversions } from '../../store/conversions'
 import { MapScreen } from '../maps/MapScreen'
 import { MapImporter } from '../maps/MapImporter'
 import { MapChat, MapStage, MapThumb, MapWidget } from '../maps/MapSurfaces'
@@ -500,10 +499,6 @@ registerKindUi('board', {
   whole: true
 })
 function StoryboardScreen({ id }: KindScreenProps) {
-  useEffect(() => {
-    checkConversions('decisions-storyboards')
-    checkConversions('trigger-actions-storyboards')
-  }, [])
   const slash = id ? id.indexOf('/') : -1
   const worldId = slash > 0 && id ? id.slice(0, slash) : ''
   const boardId = slash > 0 && id ? id.slice(slash + 1) : id

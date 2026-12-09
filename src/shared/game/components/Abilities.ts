@@ -1,4 +1,4 @@
-import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
+import { Component, createComponent, registerComponent, type ComponentDef, type GameEntity, type TooltipRow } from '../core'
 import { HARM, HELP } from '../effectGroups'
 import { Resource } from './Resource'
 import { Action, ActionPiece, actionHasGroup, chainScore, type EffectLane, type UseContext } from './Action'
@@ -81,7 +81,9 @@ export class Ability extends Action {
     allowRepeat: { kind: 'flag' as const, default: false, description: 'For multi-pick abilities (like Magic Missile), allow picking the same target more than once.', section: 'Targeting' },
     areaRadius: { kind: 'number' as const, default: 10, min: 0, description: 'Splash radius in feet around the primary target in Explore view for cleave/splash abilities.', section: 'Targeting' },
     sourceClass: { kind: 'template' as const, templateKind: 'game_class', default: '', description: 'Class id that granted this ability, if any.' },
-    permanent: { kind: 'flag' as const, default: false, description: 'Keep this ability even if its granting class is lost.' }
+    permanent: { kind: 'flag' as const, default: false, description: 'Keep this ability even if its granting class is lost.' },
+    grantedBy: { kind: 'text' as const, default: '', description: 'Id of the item, ability or trait that granted this.', more: true },
+    grantedByLabel: { kind: 'text' as const, default: '', description: 'Name of what granted this, shown on the sheet.', more: true }
   }
   static readonly LANES: EffectLane[] = [{ event: 'OnUse', label: 'When used' }]
 
@@ -250,6 +252,19 @@ export class Abilities extends Component {
     return this.known.find((a) => a.id === id) ?? null
   }
 
+  grant(def: ComponentDef, grantedBy: { id: string; label: string }): Ability | null {
+    const id = String(def.id ?? '')
+    const existing = id ? this.find(id) : null
+    if (existing) return existing
+    const made = createComponent({ ...def, type: Ability.type, grantedBy: grantedBy.id, grantedByLabel: grantedBy.label })
+    return made instanceof Ability && this.add(made) ? made : null
+  }
+
+  revokeFrom(grantedBy: string): Ability[] {
+    const gone = this.known.filter((a) => String(a.params.grantedBy || '') === grantedBy)
+    return gone.filter((a) => this.remove(a))
+  }
+
   stripClassAbilities(classId: string): number {
     let removed = 0
     for (const ability of [...this.known]) {
@@ -261,7 +276,11 @@ export class Abilities extends Component {
   }
 
   tooltipRows(): TooltipRow[] {
-    return this.known.map((a) => ({ label: String(a.params.label || a.id), value: Object.entries(a.cost).map(([s, n]) => `${n} ${this.entity?.catalog.stat(s)?.label ?? s}`).join(', ') || 'free' }))
+    return this.known.map((a) => {
+      const cost = Object.entries(a.cost).map(([s, n]) => `${n} ${this.entity?.catalog.stat(s)?.label ?? s}`).join(', ') || 'free'
+      const by = String(a.params.grantedByLabel || a.params.grantedBy || '')
+      return { label: String(a.params.label || a.id), value: by ? `${cost} · granted by ${by}` : cost }
+    })
   }
 }
 

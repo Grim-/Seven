@@ -43,7 +43,8 @@ export class Health extends Resource {
     const entity = this.entity
     if (this.dead || !entity) return 0
     const before = this.get()
-    this.set(before - this.resolve(amount, hit))
+    const resolved = this.resolve(amount, hit)
+    this.set(before - resolved)
     const dealt = before - this.get()
     if (dealt > 0) {
       const payload = { amount: dealt, type: hit.type, cause: hit.cause, source: hit.source?.uid ?? null }
@@ -51,7 +52,7 @@ export class Health extends Resource {
       entity.emit('OnHurt', payload)
       hit.source?.emit('OnDamageDealt', { ...payload, target: entity.uid })
     }
-    if (this.get() <= 0) this.kill(hit.cause, hit.source)
+    if (this.get() <= 0) this.kill(hit.cause, hit.source, Math.max(0, resolved - before))
     return dealt
   }
 
@@ -72,11 +73,12 @@ export class Health extends Resource {
     return done
   }
 
-  kill(cause: string | null, source: GameEntity | null = null): void {
+  kill(cause: string | null, source: GameEntity | null = null, overflow = 0): void {
     if (this.dead) return
+    const entity = this.entity
     const payload = { cause, source: source?.uid ?? null }
-    this.entity?.emit('OnBeforeDeath', payload)
-    if (this.dead || this.get() > 0) return
+    entity?.emit('OnBeforeDeath', { ...payload, overflow })
+    if (this.dead || this.get() > 0 || (entity && this.entity !== entity)) return
     this.dead = true
     this.cause = cause
     this.set(0)

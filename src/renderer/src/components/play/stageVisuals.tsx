@@ -7,6 +7,8 @@ import type { StageCamera } from '@shared/stageCamera'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import { StageCameraRig } from '../backdrop/StageCameraRig'
 import type { CharacterPortraitCrop } from '@shared/types'
+import type { Avatar } from '@shared/avatars'
+import { AvatarArt } from '../avatars/AvatarArt'
 import { portraitCropInnerStyle } from '../data/sheet/sheetAvatar'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { generateImage } from '../pictures/GenerateImageModal'
@@ -127,8 +129,11 @@ export function CharacterStandee({
   fallbackIcon,
   onArtAction,
   artActionLabel = 'Set Portrait',
-  className
+  className,
+  avatar
 }: {
+  /** Draw this live avatar (an expression's pose look) instead of the flat picture; it carries its own picture, flips and crop. */
+  avatar?: Avatar | null
   image?: string | null
   name: string
   fallen?: boolean
@@ -160,23 +165,29 @@ export function CharacterStandee({
             maskComposite: 'intersect'
           }}
         >
-          <div
-            className="h-full w-full"
-            style={{
-              transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`
-            }}
-          >
-            <div className="h-full w-full" style={portraitCropInnerStyle(crop)}>
-              <AssetMedia
-                id={clean}
-                autoPlay
-                className={cn(
-                  'h-full w-full object-cover object-top transition-transform duration-700',
-                  align === 'center' ? 'object-center' : 'object-top'
-                )}
-              />
+          {avatar ? (
+            <div className="relative h-full w-full">
+              <AvatarArt avatar={avatar} />
             </div>
-          </div>
+          ) : (
+            <div
+              className="h-full w-full"
+              style={{
+                transform: `scale(${flipX ? -1 : 1}, ${flipY ? -1 : 1})`
+              }}
+            >
+              <div className="h-full w-full" style={portraitCropInnerStyle(crop)}>
+                <AssetMedia
+                  id={clean}
+                  autoPlay
+                  className={cn(
+                    'h-full w-full object-cover object-top transition-transform duration-700',
+                    align === 'center' ? 'object-center' : 'object-top'
+                  )}
+                />
+              </div>
+            </div>
+          )}
         </div>
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 pb-16">

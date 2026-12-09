@@ -23,5 +23,5 @@ registerAvatarRenderer({
 })
 
 export function pictureAvatar(assetId: string): Avatar {
-  return { id: `file:${assetId}`, name: 'Picture', description: '', renderer: PICTURE_RENDERER, settings: { picture: assetId, motion: 1, lean: 2, tint: 0.4, scan: 0 }, poses: { thinking: { scan: 0.45 }, tool: { scan: 0.45 } }, createdAt: 0, updatedAt: 0 }
+  return { id: `file:${assetId}`, name: 'Picture', description: '', renderer: PICTURE_RENDERER, settings: { picture: assetId, motion: 0, lean: 0, tint: 0.5, scan: 0 }, poses: {}, createdAt: 0, updatedAt: 0 }
 }

@@ -158,11 +158,40 @@ export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
   if (node.kind === 'chat_handoff') {
     return []
   }
+  if (node.kind === 'option_select') {
+    const opts = node.data.selectOptions ?? []
+    if (!node.data.branchPerOption || !opts.length) return [{ id: 'next', label: 'Next', tone: 'default' }]
+    const own = opts.map((o, idx) => ({
+      id: `pick:${o.id}`,
+      label: o.label.trim().slice(0, 22) || `Option ${idx + 1}`,
+      tone: 'accent' as const
+    }))
+    // Entries listed from a Kind share one wire.
+    return node.data.pickKind ? [...own, { id: 'next', label: 'Listed entry', tone: 'default' as const }] : own
+  }
   return [{ id: 'next', label: 'Next', tone: 'default' }, ...propPorts]
 }
 
+/**
+ * The board's entry: always its root — the first node (in creation order) that no wire leads into.
+ * A board whose every node has an incoming wire starts at its first node.
+ */
+export function storyboardEntryNodeId(board: Pick<Storyboard, 'nodes' | 'edges'>): string {
+  const targets = new Set(board.edges.map((e) => e.toNodeId))
+  return board.nodes.find((n) => !targets.has(n.id))?.id ?? board.nodes[0]?.id ?? ''
+}
+
 export function nextNodeForPort(board: Storyboard, fromNodeId: string, fromPort: string): StoryNode | null {
-  const edge = board.edges.find((e) => e.fromNodeId === fromNodeId && e.fromPort === fromPort)
+  const node = board.nodes.find((n) => n.id === fromNodeId)
+  // A Pick Gallery answers with `pick:<id>` so the pick is known; it leaves by `next` unless that option has its own wire
+  // (entries listed from a Kind, `pick:@kind:id`, always leave by `next`).
+  const port =
+    node?.kind === 'option_select' &&
+    fromPort.startsWith('pick:') &&
+    (!node.data.branchPerOption || fromPort.startsWith('pick:@'))
+      ? 'next'
+      : fromPort
+  const edge = board.edges.find((e) => e.fromNodeId === fromNodeId && e.fromPort === port)
   if (!edge) return null
   return board.nodes.find((n) => n.id === edge.toNodeId) ?? null
 }

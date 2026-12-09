@@ -1,4 +1,4 @@
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 
 /**
  * Pure data-defined ECS component locking a Map Object (chest, door, gate, cabinet)
@@ -85,6 +85,10 @@ export class Lockable extends Component {
 
   get lockedMessage(): string {
     return String(this.params.lockedMessage || 'The lock holds fast.').trim()
+  }
+
+  affordances(): Verb[] {
+    return [{ id: 'open', label: 'Open {name}', rank: 11 }]
   }
 
   tooltipRows(): TooltipRow[] {

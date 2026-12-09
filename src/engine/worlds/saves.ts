@@ -3,6 +3,8 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { cleanClockState, cleanSave, saveMeta, type GameSave, type SaveMeta, type WorldSaves } from '@shared/game/save'
 import type { ClockState } from '@shared/game/core/clock'
+import { allBeings, BeingError, beingOf, moveBeing, putBeing, removeBeing, type BeingRecord, type PresenceRecord } from '@shared/game/beings'
+import { cleanEntityRecord } from '@shared/worldNpcs'
 import { dataRoot } from '../util/paths'
 import { readJson, removePath, writeJson } from '../util/fs'
 import { WorldError } from './store'
@@ -152,6 +154,34 @@ class SaveStore extends EventEmitter {
 
   writeClock(id: string, clockId: string, clock: ClockState): GameSave {
     return this.change(id, (s) => ({ ...s, clockId, clock: cleanClockState(clock) }))
+  }
+
+  beings(id: string): BeingRecord[] {
+    return allBeings(this.get(id))
+  }
+
+  being(id: string, uid: string): BeingRecord | null {
+    return beingOf(this.get(id), uid)
+  }
+
+  putBeing(id: string, being: BeingRecord): BeingRecord {
+    const entity = cleanEntityRecord(being?.entity)
+    if (!entity) throw new BeingError('A being needs a game entity with a uid, a template and components.')
+    const saved = this.change(id, (s) => putBeing(s, { entity, presence: being.presence }))
+    return beingOf(saved, entity.uid) ?? being
+  }
+
+  moveBeing(id: string, uid: string, presence: PresenceRecord): BeingRecord {
+    const saved = this.change(id, (s) => moveBeing(s, uid, presence))
+    const moved = beingOf(saved, uid)
+    if (!moved) throw new BeingError(`There is no being "${uid}".`)
+    return moved
+  }
+
+  removeBeing(id: string, uid: string): boolean {
+    if (!beingOf(this.get(id), uid)) return false
+    this.change(id, (s) => removeBeing(s, uid))
+    return true
   }
 
   private pins(): Record<string, Record<string, string>> {

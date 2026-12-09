@@ -1,4 +1,5 @@
 import { formatQuestScriptForPrompt, type NpcQuestScript } from '@shared/game/dialogue'
+import { worldLink } from '@shared/text'
 import { chatCanAnswer } from '../../lib/sendOrQueue'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
@@ -37,7 +38,7 @@ export function sendParleyToChat(handoff: ParleyHandoff): void {
   }
 
   const npcRef = handoff.npcSheet ? `${handoff.npcName} (@sheet:${handoff.npcSheet})` : handoff.npcName
-  const whereRef = handoff.placeKey ? ` in @world:${worldId}/place/${handoff.placeKey}` : ''
+  const whereRef = handoff.placeKey ? ` in ${worldLink(worldId, 'place', handoff.placeKey)}` : ''
   const playerRef = handoff.playerSheet
     ? ` The user plays ${handoff.playerName ?? handoff.playerSheet} (@sheet:${handoff.playerSheet}).`
     : handoff.playerName

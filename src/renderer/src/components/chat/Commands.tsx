@@ -17,6 +17,7 @@ import { failed } from '../../lib/notify'
 import { useConversation } from '../../lib/conversation'
 import { useKindInfos } from '../../lib/kinds'
 import { toId } from '@shared/ids'
+import { linkRef } from '@shared/text'
 import { useKeepInView } from '../../lib/useKeepInView'
 import { noteFailure } from '../../store/problems'
 import { useLibraryFind } from '../../lib/useLibraryFind'
@@ -60,9 +61,7 @@ function useCommandHints(text: string, setText: (t: string) => void): Hint[] {
     }))
 }
 
-function quote(id: string): string {
-  return /[\s,;!?)]/.test(id) ? `"${id}"` : id
-}
+const quote = linkRef
 
 function unquote(ref: string): string {
   return ref.startsWith('"') && ref.endsWith('"') && ref.length >= 2 ? ref.slice(1, -1) : ref
@@ -236,7 +235,7 @@ export function useReferenceHints(text: string, setText: (t: string) => void): H
     return here.concat(inside
       .filter((c) => !tail || c.segment.startsWith(tail) || c.title.toLowerCase().startsWith(tail))
       .map((c) => {
-        const ref = c.path ?? `${parent}/${c.segment}`
+        const ref = linkRef(c.path ?? `${parent}/${c.segment}`)
         return { key: `${kind}:${ref}`, label: c.title, detail: `${label(c.kind)} · ${ref}`, apply: () => descend(ref) }
       }))
   }

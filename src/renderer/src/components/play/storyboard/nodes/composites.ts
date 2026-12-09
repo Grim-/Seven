@@ -4,6 +4,7 @@
   interpolateStoryVars,
   nextNodeForPort,
   resolveSubGraphCallVars,
+  storyboardEntryNodeId,
   type StoryNode
 } from '@shared/game/storyboards'
 import { engine } from '../../../../lib/ipc'
@@ -189,7 +190,7 @@ registerStoryNode({
       })
 
       ctx.setBoard(instantiated)
-      step.goto(instantiated.entryNodeId || instantiated.nodes[0].id)
+      step.goto(storyboardEntryNodeId(instantiated))
     } catch (err) {
       noteFailure('storyboard', `Could not load sub-storyboard "${targetId}"`)(err)
       step.advance('next')

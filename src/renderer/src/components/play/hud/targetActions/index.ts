@@ -1,0 +1,10 @@
+import './talk'
+import './trade'
+import './room'
+import './go'
+import './sheet'
+import './loot'
+import './fight'
+
+export { bodyTargetActions } from './body'
+export { registerTargetAction, targetActions, type ReadyTargetAction, type TargetAction, type TargetActionContext, type TargetActionHandlers, type TargetActionTone } from './registry'

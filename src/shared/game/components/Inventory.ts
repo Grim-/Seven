@@ -1,4 +1,4 @@
-import { Component, createComponent, registerComponent, type Catalog, type ComponentDef, type GameEntity, type SlotDef, type TooltipRow } from '../core'
+import { Component, createComponent, registerComponent, restoreComponent, type Catalog, type ComponentDef, type ComponentRecord, type GameEntity, type SlotDef, type TooltipRow } from '../core'
 import { defId } from '../defs/defs'
 import { Action, type UseContext } from './Action'
 import { Stats } from './Stats'
@@ -26,7 +26,28 @@ export interface EquipSlot {
   icon: string
 }
 
-export class Item extends Action {
+/**
+ * What an inventory or an equipment slot holds. Copies of one template stack together;
+ * an individual (`UniqueItem`) never stacks. Callers ask; they never check which one they hold.
+ */
+export interface Carried {
+  readonly id: string
+  readonly count: number
+  /** What it stacks under, or null when it never stacks. */
+  stackKey(): string | null
+  stacksWith(other: Carried): boolean
+  /** Takes `count` off as a separate item (state and pieces kept). All of it detaches it from where it is. */
+  split(count: number): Item | null
+  /** One individual of this: itself if it already is one, otherwise one split off and made unique in the same place. Null when there is no room. */
+  identify(): UniqueItem | null
+}
+
+/** A copy of a record with new uids throughout, so split stacks never share component uids. */
+function reissued(record: ComponentRecord, type: string = record.type): ComponentRecord {
+  return { ...record, type, uid: crypto.randomUUID(), comps: record.comps.map((c) => reissued(c)) }
+}
+
+export class Item extends Action implements Carried {
   static readonly type: string = 'item'
   static readonly LABEL: string = 'Item'
   static readonly ICON: string = 'Package'
@@ -46,7 +67,45 @@ export class Item extends Action {
   count = 1
 
   canApply(host: Component | GameEntity): true | string {
-    return host instanceof Inventory || host instanceof Equipment ? true : 'an item belongs in an inventory or equipment'
+    return host instanceof ItemHolder ? true : 'an item belongs in an inventory or equipment'
+  }
+
+  stackKey(): string | null {
+    return this.id
+  }
+
+  stacksWith(other: Carried): boolean {
+    const key = this.stackKey()
+    return key !== null && key === other.stackKey()
+  }
+
+  split(count: number): Item | null {
+    const n = Math.floor(count)
+    if (!(n > 0)) return null
+    if (n >= this.count) {
+      this.parent?.remove(this)
+      return this
+    }
+    const copy = restoreComponent(reissued(this.toJSON()))
+    if (!(copy instanceof Item)) return null
+    this.count -= n
+    copy.count = n
+    return copy
+  }
+
+  identify(): UniqueItem | null {
+    const holder = this.parent instanceof ItemHolder ? this.parent : null
+    if (holder && this.count > 1 && !holder.hasRoomBeside()) return null
+    const unique = restoreComponent(reissued(this.toJSON(), UniqueItem.type))
+    if (!(unique instanceof UniqueItem)) return null
+    if (!holder) return unique
+    if (this.count > 1) {
+      this.count -= 1
+      holder.placeBeside(this, unique)
+    } else {
+      holder.replace(this, unique)
+    }
+    return unique
   }
 
   grantsAbilities(): boolean {
@@ -66,18 +125,7 @@ export class Item extends Action {
     }
     this.fire('OnUse', ctx)
     ctx.user.emit('OnItemUsed', { item: this.id })
-    if (this.params.usedUp) {
-      if (this.parent instanceof Inventory) {
-        this.parent.take(this, 1)
-      } else if (this.parent instanceof Equipment) {
-        this.count -= 1
-        if (this.count <= 0) {
-          const slot = this.parent.slotOf(this)
-          if (slot) delete this.parent.worn[slot]
-          this.parent.remove(this)
-        }
-      }
-    }
+    if (this.params.usedUp && this.parent instanceof ItemHolder) this.parent.spend(this, 1)
     return true
   }
 
@@ -99,7 +147,40 @@ export class Item extends Action {
   }
 }
 
-export class Inventory extends Component {
+/** One particular item with its own identity: named, sentient, bonded or shape-shifting. It never stacks. */
+export class UniqueItem extends Item {
+  static readonly type: string = 'item.unique'
+  static readonly LABEL: string = 'Unique item'
+  static readonly ICON: string = 'Gem'
+  static readonly DESCRIPTION: string = 'One particular item with its own identity. It never stacks with others, even of the same kind.'
+
+  stackKey(): string | null {
+    return null
+  }
+
+  identify(): UniqueItem | null {
+    return this
+  }
+
+  protected loadState(state: Record<string, unknown>): void {
+    super.loadState(state)
+    this.count = 1
+  }
+}
+
+/** Where items are kept: an inventory or equipment. Each decides how an item leaves, is spent or is swapped in place. */
+export abstract class ItemHolder extends Component {
+  /** Uses up `count` of `item` here. */
+  abstract spend(item: Item, count: number): void
+  /** Whether one more separate item can go next to the ones here. */
+  abstract hasRoomBeside(): boolean
+  /** Puts `item` next to `beside` (used when one is split off and kept). */
+  abstract placeBeside(beside: Item, item: Item): void
+  /** Puts `next` exactly where `current` is. */
+  abstract replace(current: Item, next: Item): void
+}
+
+export class Inventory extends ItemHolder {
   static readonly type: string = 'inventory'
   static readonly LABEL: string = 'Inventory'
   static readonly ICON: string = 'Backpack'
@@ -115,25 +196,76 @@ export class Inventory extends Component {
     return this.comps.filter((c): c is Item => c instanceof Item)
   }
 
-  give(def: ComponentDef, count = 1): number {
+  private hasRoom(): boolean {
+    return this.items.length < Number(this.params.slots)
+  }
+
+  /** Tops up stacks that `incoming` stacks with; returns how many were put. */
+  private topUp(incoming: Carried, count: number): number {
     let left = count
     for (const stack of this.items) {
       if (left <= 0) break
-      if (stack.id !== def.id) continue
-      const room = Number(stack.params.maxStack) - stack.count
-      const put = Math.min(room, left)
+      if (!stack.stacksWith(incoming)) continue
+      const put = Math.max(0, Math.min(Number(stack.params.maxStack) - stack.count, left))
       stack.count += put
       left -= put
     }
-    while (left > 0 && this.items.length < Number(this.params.slots)) {
+    return count - left
+  }
+
+  give(def: ComponentDef, count = 1): number {
+    const make = (): Item | null => {
       const made = createComponent({ ...def, type: 'item' })
-      if (!(made instanceof Item)) break
+      return made instanceof Item ? made : null
+    }
+    const probe = make()
+    if (!probe) return 0
+    let left = count - this.topUp(probe, count)
+    while (left > 0 && this.hasRoom()) {
+      const made = make()
+      if (!made) break
       made.count = Math.min(Number(made.params.maxStack), left)
       if (!this.add(made)) break
       left -= made.count
     }
     if (count - left > 0) this.entity?.emit('OnItemGained', { item: def.id, count: count - left })
     return count - left
+  }
+
+  /**
+   * Moves an existing item in, keeping its uid, state and pieces: it tops up stacks it stacks with,
+   * and the rest goes in as its own stack when there is room. Returns how many went in; what did not stays on `item`.
+   */
+  put(item: Item): number {
+    item.parent?.remove(item)
+    const merged = this.topUp(item, item.count)
+    item.count -= merged
+    let placed = 0
+    if (item.count > 0 && this.hasRoom() && this.add(item)) placed = item.count
+    const total = merged + placed
+    if (total > 0) this.entity?.emit('OnItemGained', { item: item.id, count: total })
+    return total
+  }
+
+  spend(item: Item, count: number): void {
+    this.take(item, count)
+  }
+
+  hasRoomBeside(): boolean {
+    return this.hasRoom()
+  }
+
+  placeBeside(_beside: Item, item: Item): void {
+    this.add(item)
+  }
+
+  replace(current: Item, next: Item): void {
+    const at = this.comps.indexOf(current)
+    if (at < 0) return void this.add(next)
+    this.remove(current)
+    this.add(next)
+    this.comps.splice(this.comps.indexOf(next), 1)
+    this.comps.splice(at, 0, next)
   }
 
   take(item: Item, count: number): number {
@@ -164,7 +296,7 @@ export class Inventory extends Component {
   }
 }
 
-export class Equipment extends Component {
+export class Equipment extends ItemHolder {
   static readonly type: string = 'equipment'
   static readonly LABEL: string = 'Equipment'
   static readonly ICON: string = 'Shield'
@@ -176,6 +308,35 @@ export class Equipment extends Component {
 
   canApply(host: Component | GameEntity): true | string {
     return 'catalog' in host ? true : 'equipment belongs on an entity'
+  }
+
+  /** Taking an item out of equipment also frees its slot. */
+  remove(comp: Component): boolean {
+    const slot = Object.entries(this.worn).find(([, uid]) => uid === comp.uid)?.[0]
+    if (slot) delete this.worn[slot]
+    return super.remove(comp)
+  }
+
+  spend(item: Item, count: number): void {
+    item.count -= count
+    if (item.count <= 0) this.remove(item)
+  }
+
+  /** Something split off a worn stack goes to the owner's inventory. */
+  hasRoomBeside(): boolean {
+    const inventory = this.entity?.comp(Inventory)
+    return Boolean(inventory?.hasRoomBeside())
+  }
+
+  placeBeside(_beside: Item, item: Item): void {
+    this.entity?.comp(Inventory)?.put(item)
+  }
+
+  replace(current: Item, next: Item): void {
+    const slot = this.slotOf(current)
+    this.remove(current)
+    this.add(next)
+    if (slot) this.worn[slot] = next.uid
   }
 
   pruneOrphanedSlots(): void {
@@ -312,5 +473,6 @@ export abstract class Wearable extends Component {
 }
 
 registerComponent(Item)
+registerComponent(UniqueItem)
 registerComponent(Inventory)
 registerComponent(Equipment)

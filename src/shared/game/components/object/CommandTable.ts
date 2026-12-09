@@ -1,4 +1,4 @@
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
 
 /**
@@ -69,6 +69,10 @@ export class CommandTable extends Component {
 
   get requiresEquipped(): boolean {
     return Boolean(this.params.requiresEquipped)
+  }
+
+  affordances(): Verb[] {
+    return [{ id: 'command', label: 'Command from {name}', rank: 30 }]
   }
 
   tooltipRows(): TooltipRow[] {

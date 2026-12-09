@@ -25,6 +25,7 @@ import {
   dynamicActorDef,
   groupLinesIntoBeats,
   isDynamicActorRef,
+  type LineStageInfo,
   type SceneCastMember,
   type StoryDialogueLine
 } from '@shared/game/storyboards'
@@ -35,6 +36,7 @@ import { VisualEffectsPicker } from '../../backdrop/VisualEffectsPicker'
 import { CharacterAvatar } from '../../chat/CharacterAvatar'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { DraftInput, openMenu, Popover } from '../../ui'
+import { slotShort, StageCarryBadge } from './StageCarryBadge'
 import { useBeatPointerDrag } from './useBeatPointerDrag'
 
 let copiedLineBuffer: StoryDialogueLine | null = null
@@ -54,6 +56,10 @@ export function extractLineConfigPatch(line: StoryDialogueLine): Partial<StoryDi
     ...(line.sfx?.length ? { sfx: line.sfx } : {}),
     ...(line.audio ? { audio: line.audio } : {}),
     ...(line.textLayout ? { textLayout: line.textLayout } : {}),
+    ...(line.reveal ? { reveal: line.reveal } : {}),
+    ...(line.pauseBeforeMs ? { pauseBeforeMs: line.pauseBeforeMs } : {}),
+    ...(line.autoAdvanceMs !== undefined ? { autoAdvanceMs: line.autoAdvanceMs } : {}),
+    ...(line.interruptAtPct ? { interruptAtPct: line.interruptAtPct } : {}),
     ...(line.props?.length ? { props: line.props } : {})
   })
 }
@@ -142,7 +148,8 @@ export function BeatOutlinerRail({
   onDropLineToBeat,
   onDropBeat,
   onDeleteLine,
-  onDeleteBeat
+  onDeleteBeat,
+  stageInfo
 }: {
   rawLines: readonly StoryDialogueLine[]
   cast: readonly SceneCastMember[]
@@ -163,6 +170,8 @@ export function BeatOutlinerRail({
   onDropBeat: (fromBeatIdx: number, insertBeatIdx: number) => void
   onDeleteLine: (idx: number) => void
   onDeleteBeat: (startIdx: number, count: number) => void
+  /** Per-line slot/expression carry-forward, for the held-versus-changed badges. */
+  stageInfo?: readonly LineStageInfo[]
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const [savedWidth, setSavedWidth] = useViewPlace<number>('vnDirector.railWidth', 310)
@@ -730,9 +739,11 @@ export function BeatOutlinerRail({
                                   </span>
                                   <div className="flex shrink-0 items-center gap-1">
                                     {!line.cueOnly && info.hasSpeaker && (
-                                      <span className="font-label text-[8.5px] font-bold uppercase text-faint">
-                                        {info.side[0]}
-                                      </span>
+                                      stageInfo?.[idx] ? (
+                                        <StageCarryBadge info={stageInfo[idx]} />
+                                      ) : (
+                                        <span className="font-label text-[8.5px] font-bold text-faint">{slotShort(info.side)}</span>
+                                      )
                                     )}
                                     {(line.camera || line.cameraReset) && (
                                       <Camera className="h-2.5 w-2.5 text-tint-cyan" />

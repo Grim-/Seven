@@ -6,6 +6,7 @@ import { resolveZoneStack } from '@shared/game/zones'
 import { mapArea, mapInPlay, mapUseInPlay, placePath, type MapData, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
 import { showName } from '@shared/ids'
 import { placedKey } from '@shared/effects'
+import { worldLink } from '@shared/text'
 import type { MapToken } from '../maps/TokenLayer'
 import type { EffectTargetRef } from '@shared/effects'
 import { ActionBar, Button, EmptyState, Eyebrow, Modal, ShellTabs, openMenu, type MenuItem } from '../ui'
@@ -63,7 +64,7 @@ import { LootModal } from '../play/hud/LootModal'
 import { PlayerChatOverlay } from '../play/hud/PlayerChatOverlay'
 import { PlaceSceneView } from '../play/PlaceSceneView'
 import { StoryboardRunner } from '../play/StoryboardRunner'
-import { routeStoryboardHandoff } from '../play/storyboard/handoffRoutes'
+import { routeStoryboardResult } from '../play/storyboard/handoffRoutes'
 import { sendParleyToChat } from '../play/parleyBridge'
 import { CommandTableView } from '../play/CommandTableView'
 import { ShopView } from '../play/ShopView'
@@ -96,7 +97,7 @@ function PlayCard({
   const breadcrumb = placePath(places, placeKey).map((k) => placeName(places, k)).join(' › ')
   const actions: MenuItem[] = [
     { label: `Enter ${placeName(places, placeKey)}`, icon: <DoorOpen className="h-4 w-4 text-ok" />, onSelect: onEnter },
-    { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(sceneLink(`@world:${world}/place/${placeKey}`, player) ?? '', agentsOf(there)) }
+    { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(sceneLink(worldLink(world, 'place', placeKey), player) ?? '', agentsOf(there)) }
   ]
   return (
     <SlateContainer
@@ -391,7 +392,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
       ? (allTokens.find((t) => (t.visitor.token === who || t.visitor.sheet === who) && t.visitor.sheet !== player) ?? null)
       : null
   const deck = useDeckInUse(player ? { character: player } : null)
-  const where = worldWhere(at ? `@world:${world}/place/${at}` : null, at ? agentsOf(data.here[at] ?? []) : [], world, player)
+  const where = worldWhere(at ? worldLink(world, 'place', at) : null, at ? agentsOf(data.here[at] ?? []) : [], world, player)
   useEscapeLayer(shown !== null || token !== null, () => {
     pickPlace(null)
     useDialogue.getState().closeDialogue()
@@ -881,36 +882,36 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           board={playMode.board ?? null}
           onSaveBoard={playMode.onSaveBoard}
           initialVars={playMode.initialVars ?? null}
+          startNodeId={playMode.startNodeId ?? null}
+          restart={Boolean(playMode.restart)}
+          launchKey={playMode.launchKey}
           save={save}
           playerSheet={player}
           playerGame={playerTokenNow?.visitor.game ?? null}
           catalog={catalog}
           dayPhase={dayPhaseNow}
+          run={playMode.run ?? null}
           onComplete={(result) => {
-            if (
-              result.targetView === 'chat_default' ||
-              result.targetView === 'chat_tabletop' ||
-              result.targetView === 'chat_cinema'
-            ) {
-              routeStoryboardHandoff(result, world)
-              return
-            }
-            if (result.handoffSendMode === 'open_only') return
-            const directive = result.directive?.trim()
-            if (directive) {
-              sendParleyToChat({
-                npcSheet: null,
-                npcName: result.title || 'World Narrator',
-                worldId: world,
-                saveId: save?.id ?? null,
-                playerSheet: player,
-                playerName: playerTokenNow?.visitor.name ?? player ?? 'Player',
-                placeKey: activePlaceKey,
-                said: directive,
-                effectLines: result.includeChronicle ? result.chronicle : undefined,
-                flags: save?.flags
-              })
-            }
+            routeStoryboardResult(result, {
+              fallbackWorld: world,
+              here: (done) => {
+                if (done.handoffSendMode === 'open_only') return
+                const directive = done.directive?.trim()
+                if (!directive) return
+                sendParleyToChat({
+                  npcSheet: null,
+                  npcName: done.title || 'World Narrator',
+                  worldId: world,
+                  saveId: save?.id ?? null,
+                  playerSheet: player,
+                  playerName: playerTokenNow?.visitor.name ?? player ?? 'Player',
+                  placeKey: activePlaceKey,
+                  said: directive,
+                  effectLines: done.includeChronicle ? done.chronicle : undefined,
+                  flags: save?.flags
+                })
+              }
+            })
           }}
           onFinish={() => {
             // Only return to Explore if a handoff node (Shop, Dialogue, Meta, chained Storyboard) hasn't already transitioned Play mode.

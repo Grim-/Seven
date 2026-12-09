@@ -157,8 +157,21 @@ export function NodeCardBody({
             : targetAgent
               ? ` · ${targetAgent}`
               : ''}
+          {d.targetView !== 'play_view' && (d.newSession !== false ? ' · new chat' : ' · same chat')}
         </span>
         {d.openingPrompt && <span className="line-clamp-2 text-dim">{d.openingPrompt}</span>}
+      </div>
+    )
+  }
+  if (n.kind === 'option_select') {
+    const opts = d.selectOptions ?? []
+    return (
+      <div className="flex flex-col gap-0.5 text-[10.5px] leading-snug">
+        <span className="font-semibold text-accent">
+          {opts.length} option{opts.length === 1 ? '' : 's'}
+          {d.pickKind && ` + every ${d.pickKind}${d.pickTags?.length ? ` #${d.pickTags.join(' #')}` : ''}`}
+        </span>
+        {d.choiceVar && <span className="font-data text-dim">→ {`{{${d.choiceVar}}}`}</span>}
       </div>
     )
   }

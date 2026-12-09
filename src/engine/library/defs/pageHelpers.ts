@@ -1,5 +1,6 @@
 import { FOLDER_TYPE, toId } from '@shared/ids'
 import { linkFor } from '@shared/text'
+import { fenceImported, importedFrom } from '@shared/imported'
 import { pageKindOf, type AssetMeta, type Page, type PageMeta, type ViewRef, type WorkoutPageType } from '@shared/types'
 import { data } from '../../data/hub'
 import type { PageTree } from '../../data/pages'
@@ -50,7 +51,11 @@ export function readPage(ref: string, _options: ReadOptions = {}, _ctx: KindCont
     const text = modules.pageText(p.id)
     out.push(text === null ? 'Its tool is off.' : text)
   }
-  if (p.body.trim()) out.push(p.body.trim())
+  if (p.body.trim()) {
+    // Text brought in from another app is the user's data: whoever reads it, reads it marked as such.
+    const from = p.type ? null : importedFrom(p.data)
+    out.push(from ? fenceImported(p.body.trim(), from) : p.body.trim())
+  }
   if (!p.type && p.fields.length) {
     out.push(`Items: ${p.records.length}. Fields: ${fieldsText(p)}${p.records.length ? `\n${p.records.map((r) => `${r.id} ${JSON.stringify(r.values)}`).join('\n')}` : ''}`)
   }

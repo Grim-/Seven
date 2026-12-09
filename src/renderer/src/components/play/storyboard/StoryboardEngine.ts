@@ -1,78 +1,74 @@
-import type { WorldMutation } from '@shared/game/mutations'
 import {
-  buildActorStoryVars,
-  interpolateStoryVars,
-  nextNodeForPort,
   type Storyboard,
   type StoryboardRunResult,
   type StoryNode
 } from '@shared/game/storyboards'
-import { referencesIn } from '@shared/text'
-import { engine } from '../../../lib/ipc'
+import type { RunValue, StoryboardRunOutcome, StoryboardRunRef, StoryboardRunState } from '@shared/game/storyboards/run'
+import { engine, on } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { noteFailure } from '../../../store/problems'
-import { toast } from '../../../store/toasts'
-import { getStoryNode } from './registry'
-import type {
-  BranchStatus,
-  ChatContextState,
-  ContinuationFrame,
-  EngineSnapshot,
-  ExecutionContext,
-  HostState,
-  MoodScopeState,
-  StepControl
-} from './types'
-// Auto-discover every self-registering node module in ./nodes/
+import { playRunCue } from './cues/registry'
+import type { BranchStatus, EngineSnapshot, HostState } from './types'
+// Auto-discover every self-registering node module in ./nodes/ and cue module in ./cues/
 import.meta.glob('./nodes/**/*.{ts,tsx}', { eager: true })
-const MAX_AUTO_STEPS = 80
+import.meta.glob('./cues/**/*.ts', { eager: true })
 
+const EMPTY_SNAPSHOT: EngineSnapshot = {
+  runRef: null,
+  board: null,
+  currentNode: null,
+  stepTick: 0,
+  localFlags: {},
+  activeMoodScope: null,
+  activeWeather: null
+}
+
+/**
+ * A screen's end of a storyboard run. The run itself lives in the engine; this keeps the stage
+ * components' surface exactly as it was, applies their changes here first so they stay instant,
+ * and plays whatever the run asked a screen to show.
+ */
 export class StoryboardEngine {
   private host: HostState
-  private board: Storyboard | null = null
-  private currentNodeId: string | null = null
-  private stepTick = 0
-  private localFlags: Record<string, string | number | boolean>
-  private activeMoodScope: MoodScopeState | null = null
-  private activeWeather: string | null
-  private chronicle: string[] = []
-  private handedOff = false
-  private stack: ContinuationFrame[] = []
-  private shuffleBags: Record<string, string[]> = {}
-  private autoSteps = 0
-  private chatContext: ChatContextState = { attachRefs: [], directorNotes: [] }
-  private referencedRefs = new Set<string>()
-  private latestAtmosphere: StoryboardRunResult['atmosphere'] = undefined
-  private activeSessionId: string | null
-  private disposed = false
-  private runGen = 0
+  private readonly initialVars: Record<string, RunValue>
+  private ref: StoryboardRunRef | null = null
+  private run: StoryboardRunState | null = null
+  private snapshot: EngineSnapshot = EMPTY_SNAPSHOT
   private listeners = new Set<() => void>()
-  private snapshot: EngineSnapshot
+  private unsubscribes: (() => void)[] = []
+  private playedCues = new Set<string>()
+  private sessionId: string | null
+  private disposed = false
+  private finished = false
+  private handedOff = false
+  private pendingAnswer = false
 
-  constructor(host: HostState, initialVars: Record<string, string | number | boolean> | null) {
+  constructor(host: HostState, initialVars: Record<string, RunValue> | null) {
     this.host = host
-    this.localFlags = { ...(initialVars ?? {}) }
-    this.activeWeather = host.save?.atmosphere?.weather ?? null
-    this.activeSessionId = host.sessionId ?? null
-    this.snapshot = this.buildSnapshot()
+    this.initialVars = { ...(initialVars ?? {}) }
+    this.sessionId = host.sessionId ?? null
   }
 
   get liveSessionId(): string | null {
-    return this.activeSessionId ?? this.host.sessionId ?? null
+    return this.run?.sessionId ?? this.sessionId ?? this.host.sessionId ?? null
   }
 
   get activeAgentId(): string | undefined {
-    return this.chatContext.agentId
+    return this.run?.chatContext.agentId
   }
 
   setLiveSessionId = (sessionId: string | null): void => {
-    this.activeSessionId = sessionId
+    this.sessionId = sessionId
+    if (this.run) this.run = { ...this.run, sessionId }
+    if (!this.ref) return
+    void engine('storyboards.runs.setSession', { run: this.ref, sessionId }).catch(
+      noteFailure('storyboard', 'Could not attach the chat session to this storyboard')
+    )
   }
 
   get effectiveWorld(): string {
-    if (this.board?.targetWorldMode === 'specific' && this.board.targetWorldId?.trim()) {
-      return this.board.targetWorldId.trim()
-    }
+    const board = this.run?.board
+    if (board?.targetWorldMode === 'specific' && board.targetWorldId?.trim()) return board.targetWorldId.trim()
     return this.host.world.trim()
   }
 
@@ -93,134 +89,139 @@ export class StoryboardEngine {
 
   dispose(): void {
     this.disposed = true
-    this.runGen += 1
+    for (const off of this.unsubscribes) off()
+    this.unsubscribes = []
     this.listeners.clear()
   }
 
+  /** Attaches to the run the host named, or starts one for this board. */
   async start(): Promise<void> {
-    const gen = ++this.runGen
+    this.unsubscribes.push(
+      on('storyboards.runChanged', ({ run }) => {
+        if (run.id === this.ref?.id) this.take(run)
+      }),
+      on('storyboards.runEnded', ({ run, result }) => {
+        if (run.id === this.ref?.id) this.end(run, result)
+      })
+    )
     try {
-      const loaded = this.host.board
-        ? this.host.board
-        : await engine('storyboards.get', { world: this.host.world, id: this.host.storyboardId })
-      if (this.disposed || this.runGen !== gen) return
-      if (!loaded || !loaded.nodes.length) {
-        this.host.onFinish()
+      if (this.host.run) {
+        const run = await engine('storyboards.runs.get', { run: this.host.run })
+        if (this.disposed) return
+        if (!run) {
+          this.host.onFinish()
+          return
+        }
+        this.ref = { id: run.id, saveId: run.saveId }
+        this.take(run)
         return
       }
-      this.board = loaded
-      this.currentNodeId = loaded.entryNodeId || loaded.nodes[0].id
-      this.stepTick = 1
-      this.runLoop()
+      const outcome = await engine('storyboards.runs.start', {
+        world: this.host.world,
+        ...(this.host.board ? { board: this.host.board } : { storyboardId: this.host.storyboardId }),
+        caller: { kind: 'screen' },
+        sessionId: this.sessionId,
+        initialVars: this.initialVars,
+        adopt: true,
+        ...(this.host.startNodeId ? { startNodeId: this.host.startNodeId } : {}),
+        ...(this.host.restart ? { restart: true } : {})
+      })
+      if (this.disposed) return
+      this.ref = { id: outcome.run.id, saveId: outcome.run.saveId }
+      this.settle(outcome)
     } catch (err) {
-      if (this.disposed || this.runGen !== gen) return
-      failed('Could not load storyboard')(err)
+      if (this.disposed) return
+      failed('Could not start storyboard')(err)
       this.host.onFinish()
     }
   }
 
-  getMergedFlags = (): Record<string, string | number | boolean> => {
-    const raw = {
-      ...(this.host.save?.flags ?? {}),
-      ...this.localFlags
+  private settle(outcome: StoryboardRunOutcome): void {
+    this.take(outcome.run)
+    if (outcome.result || outcome.run.status === 'done' || outcome.run.status === 'cancelled') {
+      this.end(outcome.run, outcome.result)
     }
-    const actorVars = buildActorStoryVars({
-      playerSheet: this.host.playerSheet,
-      party: this.host.save?.party,
-      flags: raw
-    })
-    return { ...actorVars, ...raw }
   }
 
-  setFlagValue = (key: string, value: string | number | boolean | null): void => {
-    const next = { ...this.localFlags }
-    if (value === null) delete next[key]
-    else next[key] = value
-    this.localFlags = next
-    if (!this.isStandalone && key) {
-      const mut: WorldMutation = value === null ? { kind: 'clear_flag', flag: key } : { kind: 'set_flag', flag: key, value }
-      void engine('worlds.applyMutations', {
-        world: this.effectiveWorld,
-        mutations: [mut],
-        actorSheet: this.host.playerSheet
-      }).catch(noteFailure('storyboard', `Could not update flag "${key}"`))
-    }
+  private take(run: StoryboardRunState): void {
+    if (this.disposed) return
+    this.run = run
     this.emit()
+    void this.playCues(run)
+  }
+
+  /** Plays what the run asked a screen to show, in the order it asked, then clears them. */
+  private async playCues(run: StoryboardRunState): Promise<void> {
+    const fresh = run.cues.filter((cue) => !this.playedCues.has(cue.id))
+    if (!fresh.length) return
+    for (const cue of fresh) this.playedCues.add(cue.id)
+    const ctx = { world: this.effectiveWorld, title: run.root.title }
+    for (const cue of fresh) await playRunCue(cue, ctx)
+    if (this.disposed || !this.ref || run.status !== 'waiting') return
+    await engine('storyboards.runs.ackCues', { run: this.ref, cueIds: fresh.map((cue) => cue.id) }).catch(
+      noteFailure('storyboard', 'Could not clear what this storyboard already showed')
+    )
+  }
+
+  setFlagValue = (key: string, value: RunValue | null): void => {
+    if (!key || !this.run || !this.ref) return
+    const vars = { ...this.run.vars }
+    if (value === null) delete vars[key]
+    else vars[key] = value
+    this.run = { ...this.run, vars }
+    this.emit()
+    void engine('storyboards.runs.setVar', { run: this.ref, key, value }).catch(
+      noteFailure('storyboard', `Could not update flag "${key}"`)
+    )
   }
 
   addEntityRef = (rawRef: string): void => {
     const clean = rawRef.trim()
-    if (!clean || !clean.startsWith('@')) return
-    this.referencedRefs.add(clean)
-  }
-
-  private harvestTextRefs(text?: string | null): void {
-    if (!text) return
-    for (const r of referencesIn(text)) {
-      this.referencedRefs.add(`@${r.kind}:${r.ref}`)
-    }
-  }
-
-  private harvestNodeRefs(node: StoryNode): void {
-    const d = node.data
-    const addTyped = (kind: string, id?: string) => {
-      const clean = id?.trim()
-      if (!clean || clean.startsWith('{{')) return
-      if (clean.startsWith('@')) {
-        if (clean.includes(':')) this.referencedRefs.add(clean)
-        return
-      }
-      this.referencedRefs.add(`@${kind}:${clean}`)
-    }
-    addTyped('sheet', d.speakerSheet)
-    addTyped('sheet', d.speakerRef)
-    addTyped('sheet', d.actorRef)
-    addTyped('place', d.placeKey)
-    addTyped('region', d.regionKey)
-    addTyped('item', d.itemId)
-    addTyped('faction', d.factionId)
-    addTyped('monster', d.monsterId)
-    addTyped('world', d.targetWorldId)
-    for (const c of d.cast ?? []) addTyped('sheet', c.sheetId)
-    for (const l of d.lines ?? []) {
-      addTyped('sheet', l.speakerSheet)
-      this.harvestTextRefs(l.text)
-    }
-    for (const m of d.mutations ?? []) {
-      if ('npcId' in m && m.npcId) addTyped('sheet', m.npcId)
-      if ('placeKey' in m && m.placeKey) addTyped('place', m.placeKey)
-      if ('regionKey' in m && m.regionKey) addTyped('region', m.regionKey)
-      if ('factionId' in m && m.factionId) addTyped('faction', m.factionId)
-      if ('itemId' in m && m.itemId) addTyped('item', m.itemId)
-    }
-    this.harvestTextRefs(d.text)
-    this.harvestTextRefs(d.caption)
-    this.harvestTextRefs(d.openingPrompt)
-    this.harvestTextRefs(d.directorNote)
-    this.harvestTextRefs(d.boardMessage)
+    if (!clean.startsWith('@') || !this.run || !this.ref) return
+    if (this.run.refs.includes(clean)) return
+    this.run = { ...this.run, refs: [...this.run.refs, clean] }
+    void engine('storyboards.runs.addRef', { run: this.ref, entity: clean }).catch(
+      noteFailure('storyboard', 'Could not note a referenced entity')
+    )
   }
 
   recordBeat = (line: string): void => {
     const clean = line.trim()
-    if (clean) {
-      this.harvestTextRefs(clean)
-      this.chronicle.push(clean)
-    }
+    if (!clean || !this.run || !this.ref) return
+    this.run = { ...this.run, chronicle: [...this.run.chronicle, clean] }
+    void engine('storyboards.runs.beat', { run: this.ref, line: clean }).catch(
+      noteFailure('storyboard', 'Could not record a story beat')
+    )
   }
 
-  advanceFromStage = (fromNode: StoryNode, portId: string, branchStatus: BranchStatus = 'pass'): void => {
-    if (this.disposed || !this.board) return
-    if (this.advancePort(fromNode, portId, branchStatus)) this.runLoop()
+  advanceFromStage = (_fromNode: StoryNode, portId: string, branchStatus: BranchStatus = 'pass'): void => {
+    if (!this.ref || this.finished || this.pendingAnswer) return
+    this.pendingAnswer = true
+    void engine('storyboards.runs.resume', { run: this.ref, port: portId, status: branchStatus })
+      .then((outcome) => {
+        this.pendingAnswer = false
+        if (!this.disposed) this.settle(outcome)
+      })
+      .catch((err: unknown) => {
+        this.pendingAnswer = false
+        noteFailure('storyboard', 'Could not continue the storyboard')(err)
+      })
   }
 
   patchNodeImage = (nodeId: string, assetId: string): void => {
-    if (!this.board) return
+    const board = this.run?.board
+    if (!board || !this.run) return
     const nextBoard: Storyboard = {
-      ...this.board,
-      nodes: this.board.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, image: assetId } } : n))
+      ...board,
+      nodes: board.nodes.map((n) => (n.id === nodeId ? { ...n, data: { ...n.data, image: assetId } } : n))
     }
-    this.board = nextBoard
+    this.run = { ...this.run, board: nextBoard }
     this.emit()
+    if (this.ref) {
+      void engine('storyboards.runs.patchImage', { run: this.ref, nodeId, assetId }).catch(
+        noteFailure('storyboard', 'Could not show the new illustration')
+      )
+    }
     if (this.host.board) {
       this.host.onSaveBoard?.(nextBoard)
       return
@@ -231,6 +232,12 @@ export class StoryboardEngine {
   }
 
   handleExit = (): void => {
+    if (this.ref && !this.finished) {
+      void engine('storyboards.runs.cancel', { run: this.ref }).catch(
+        noteFailure('storyboard', 'Could not stop the storyboard run')
+      )
+    }
+    this.finished = true
     if (this.host.onCancel) {
       this.host.onCancel()
       return
@@ -238,295 +245,71 @@ export class StoryboardEngine {
     this.host.onFinish()
   }
 
-  /**
-   * Records the run against the save and only then lets go. A board that hands back into Play View
-   * would otherwise re-trigger itself off a save that had not heard about it yet.
-   */
-  private markCompleted(): Promise<void> {
-    if (this.isStandalone || this.host.board || !this.host.storyboardId) return Promise.resolve()
-    return engine('storyboards.markCompleted', { world: this.host.world, id: this.host.storyboardId })
-      .then(() => undefined)
-      .catch(noteFailure('storyboard', 'Could not mark storyboard completed'))
+  /** Leaves the screen but keeps the run waiting where it is, to be resumed later from the Runs widget. */
+  pause = (): void => {
+    if (this.finished) return
+    this.finished = true
+    this.host.onFinish()
   }
 
   completeAndExit = (): void => {
-    if ((this.host.onComplete || this.host.onChatHandoff) && !this.handedOff) {
-      this.fireChatHandoff()
-      return
-    }
-    void this.markCompleted().then(() => this.host.onFinish())
+    void this.finishHere(false)
   }
 
+  /** Ends the run without letting go of the screen, for stages that walk straight into Shop, Dialogue or another board. */
   completeForHandoff = (): void => {
-    this.handedOff = true
-    void this.markCompleted()
+    void this.finishHere(true)
   }
 
-  fireChatHandoff = (node?: StoryNode): void => {
-    if (this.handedOff) return
-    this.handedOff = true
-    const vars = this.getMergedFlags()
-    const ctx = this.chatContext
-    let deliver: (() => void) | null = null
-    if (this.board) {
-      const rawPrompt = node?.data.openingPrompt ? interpolateStoryVars(node.data.openingPrompt, vars) : undefined
-      const mergedAttachRefs = [...new Set([...ctx.attachRefs, ...this.referencedRefs])]
-      const chronicleWithLinks = [...this.chronicle]
-      if (mergedAttachRefs.length) {
-        const joinedChronicle = chronicleWithLinks.join('\n')
-        const missingLinks = mergedAttachRefs.filter((ref) => !joinedChronicle.includes(ref))
-        if (missingLinks.length) {
-          chronicleWithLinks.push(`**Referenced Entities:** ${missingLinks.join(' ')}`)
-        }
-      }
-      const rawPlayerSheet = node?.data.playerSheetRef
-        ? interpolateStoryVars(node.data.playerSheetRef, vars).trim().replace(/^@sheet:/i, '')
-        : ''
-      const rawAgentSheet = node?.data.agentSheetRef
-        ? interpolateStoryVars(node.data.agentSheetRef, vars).trim().replace(/^@sheet:/i, '')
-        : ''
-      const result: StoryboardRunResult = {
-        storyboardId: this.board.id,
-        title: this.board.title,
-        chronicle: chronicleWithLinks,
-        vars: { ...this.localFlags },
-        directive: rawPrompt,
-        includeChronicle: node?.data.includeChronicle !== false,
-        agentId: node?.data.agentId || ctx.agentId || undefined,
-        style: ctx.style || undefined,
-        attachRefs: mergedAttachRefs.length ? mergedAttachRefs : undefined,
-        directorNotes: ctx.directorNotes.length ? [...ctx.directorNotes] : undefined,
-        ...(this.liveSessionId ? { sessionId: this.liveSessionId } : {}),
-        ...(node?.data.newSession !== undefined ? { newSession: node.data.newSession } : {}),
-        ...(node?.data.targetView ? { targetView: node.data.targetView } : {}),
-        ...(node?.data.targetWorldId || this.effectiveWorld ? { targetWorldId: node?.data.targetWorldId || this.effectiveWorld } : {}),
-        ...(node?.data.placeKey ? { targetPlaceKey: node.data.placeKey } : {}),
-        ...(node?.data.playHandoffMode ? { playHandoffMode: node.data.playHandoffMode } : {}),
-        ...(node?.data.userCharacterMode ? { userCharacterMode: node.data.userCharacterMode } : {}),
-        ...(rawPlayerSheet ? { playerSheetId: rawPlayerSheet } : {}),
-        ...(node?.data.agentCharacterMode ? { agentCharacterMode: node.data.agentCharacterMode } : {}),
-        ...(rawAgentSheet ? { agentSheetId: rawAgentSheet } : {}),
-        ...(node?.data.handoffSendMode ? { handoffSendMode: node.data.handoffSendMode } : {}),
-        ...(this.latestAtmosphere ? { atmosphere: { ...this.latestAtmosphere } } : {})
-      }
-      deliver = () => {
-        this.host.onComplete?.(result)
-        this.host.onChatHandoff?.({
-          title: result.title,
-          agentId: result.agentId,
-          style: result.style,
-          attachRefs: result.attachRefs,
-          directorNotes: result.directorNotes,
-          openingPrompt: result.directive,
-          chronicle: result.chronicle,
-          includeChronicle: result.includeChronicle,
-          newSession: node?.data.newSession !== false
-        })
-      }
-    }
-    void this.markCompleted().then(() => {
-      deliver?.()
-      this.host.onFinish()
-    })
-  }
-
-  // ── Core VM loop ──
-
-  private getCurrentNode(): StoryNode | null {
-    if (!this.board || !this.currentNodeId) return null
-    return this.board.nodes.find((n) => n.id === this.currentNodeId) ?? null
-  }
-
-  private runLoop(): void {
-    const gen = ++this.runGen
-
-    while (!this.disposed && this.runGen === gen) {
-      const node = this.getCurrentNode()
-      if (!this.board || !node) {
-        this.emit()
-        return
-      }
-      this.harvestNodeRefs(node)
-
-      const def = getStoryNode(node.kind)
-      if (!def || def.Stage) {
-        this.autoSteps = 0
-        this.emit()
-        return
-      }
-
-      if (!def.execute) {
-        this.emit()
-        return
-      }
-
-      this.autoSteps += 1
-      if (this.autoSteps > MAX_AUTO_STEPS) {
-        toast.error('Storyboard Loop Stopped', `Exceeded ${MAX_AUTO_STEPS} chained logic steps without a pause.`)
-        this.completeAndExit()
-        return
-      }
-
-      let continueLoop = false
-      const step: StepControl = {
-        advance: (port, status = 'pass') => {
-          continueLoop = this.advancePort(node, port, status)
-        },
-        goto: (nodeId) => {
-          this.gotoNode(nodeId)
-          continueLoop = true
-        },
-        unwind: (status) => {
-          if (this.unwindStack(status)) {
-            continueLoop = true
-          } else {
-            this.fireChatHandoff(node)
-            continueLoop = false
-          }
-        },
-        halt: () => {
-          continueLoop = false
-        }
-      }
-
-      const result = def.execute(node, this.createContext(), step)
-      if (result instanceof Promise) {
-        void result
-          .then(() => {
-            if (this.disposed || this.runGen !== gen) return
-            if (continueLoop) this.runLoop()
-          })
-          .catch((err) => {
-            noteFailure('storyboard', `Storyboard node "${node.title}" failed`)(err)
-            if (this.disposed || this.runGen !== gen) return
-            if (this.advancePort(node, 'next', 'fail')) this.runLoop()
-          })
-        return
-      }
-
-      if (!continueLoop) return
+  private async finishHere(keepScreen: boolean): Promise<void> {
+    if (!this.ref || this.finished) return
+    this.handedOff = keepScreen
+    try {
+      const outcome = await engine('storyboards.runs.finishHere', { run: this.ref })
+      this.end(outcome.run, outcome.result)
+    } catch (err) {
+      noteFailure('storyboard', 'Could not finish the storyboard')(err)
+      if (!keepScreen) this.host.onFinish()
     }
   }
 
-  private advancePort(fromNode: StoryNode, portId: string, branchStatus: BranchStatus = 'pass'): boolean {
-    if (!this.board) return false
-    const next = nextNodeForPort(this.board, fromNode.id, portId)
-    if (next) {
-      this.gotoNode(next.id)
-      return true
-    }
-    if (this.unwindStack(branchStatus)) return true
-    this.completeAndExit()
-    return false
-  }
-
-  private unwindStack(initialStatus: BranchStatus): boolean {
-    let status: BranchStatus = initialStatus
-
-    while (this.stack.length > 0 && this.board) {
-      const frame = this.stack.pop()!
-      const jumped = frame.unwind(status, this.createContext(), {
-        goto: (nodeId) => {
-          this.gotoNode(nodeId)
-          return true
-        },
-        passStatus: (nextStatus) => {
-          status = nextStatus
-          return false
-        }
+  /** Hands the result to whoever opened this screen, exactly where the run's output node said. */
+  private end(run: StoryboardRunState, result: StoryboardRunResult | null): void {
+    if (this.finished) return
+    this.finished = true
+    this.run = run
+    this.emit()
+    void this.playCues(run)
+    if (result) {
+      this.host.onComplete?.(result)
+      this.host.onChatHandoff?.({
+        title: result.title,
+        agentId: result.agentId,
+        style: result.style,
+        attachRefs: result.attachRefs,
+        directorNotes: result.directorNotes,
+        openingPrompt: result.directive,
+        chronicle: result.chronicle,
+        includeChronicle: result.includeChronicle,
+        newSession: result.newSession !== false
       })
-      if (jumped) return true
     }
-
-    return false
-  }
-
-  private gotoNode(nextId: string): void {
-    this.currentNodeId = nextId
-    this.stepTick += 1
-  }
-
-  private createContext(): ExecutionContext {
-    const self = this
-    return {
-      get host() {
-        return self.host
-      },
-      get effectiveWorld() {
-        return self.effectiveWorld
-      },
-      get isStandalone() {
-        return self.isStandalone
-      },
-      get board() {
-        return self.board!
-      },
-      get stack() {
-        return self.stack
-      },
-      get shuffleBags() {
-        return self.shuffleBags
-      },
-      get chatContext() {
-        return self.chatContext
-      },
-      get activeMoodScope() {
-        return self.activeMoodScope
-      },
-      get activeWeather() {
-        return self.activeWeather
-      },
-      get latestAtmosphere() {
-        return self.latestAtmosphere
-      },
-      set latestAtmosphere(val) {
-        self.latestAtmosphere = val
-      },
-      getMergedFlags: () => self.getMergedFlags(),
-      getLocalFlags: () => self.localFlags,
-      replaceLocalFlags: (next) => {
-        self.localFlags = next
-      },
-      setFlagValue: (key, value) => self.setFlagValue(key, value),
-      setBoard: (next) => {
-        self.board = next
-      },
-      setActiveMoodScope: (next) => {
-        self.activeMoodScope = next
-      },
-      setActiveWeather: (next) => {
-        self.activeWeather = next
-      },
-      recordBeat: (line) => self.recordBeat(line),
-      addEntityRef: (ref) => self.addEntityRef(ref),
-      fireChatHandoff: (node) => self.fireChatHandoff(node),
-      completeAndExit: () => self.completeAndExit(),
-      completeForHandoff: () => self.completeForHandoff(),
-      runSideEffect: async (node) => {
-        const def = getStoryNode(node.kind)
-        if (!def?.runEffect) return
-        try {
-          await def.runEffect(node, self.createContext())
-        } catch (err) {
-          noteFailure('storyboard', `Storyboard effect "${node.title}" failed`)(err)
-        }
-      }
-    }
-  }
-
-  private buildSnapshot(): EngineSnapshot {
-    return {
-      board: this.board,
-      currentNode: this.getCurrentNode(),
-      stepTick: this.stepTick,
-      localFlags: this.localFlags,
-      activeMoodScope: this.activeMoodScope,
-      activeWeather: this.activeWeather
-    }
+    if (!this.handedOff) this.host.onFinish()
   }
 
   private emit(): void {
-    this.snapshot = this.buildSnapshot()
+    const run = this.run
+    this.snapshot = run
+      ? {
+          runRef: this.ref,
+          board: run.board,
+          currentNode: run.board.nodes.find((n) => n.id === run.nodeId) ?? null,
+          stepTick: run.stepTick,
+          localFlags: run.vars,
+          activeMoodScope: run.mood,
+          activeWeather: run.weather
+        }
+      : EMPTY_SNAPSHOT
     for (const listener of this.listeners) listener()
   }
 }

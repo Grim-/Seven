@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { LinkInlineEdit } from '../../data/LinkInlineEdit'
 import { ChevronDown, ChevronRight, GitBranch, Plus, ScrollText, Trash2 } from 'lucide-react'
 import type { DialogueChoice, NpcQuestScript, NpcScriptBeat } from '@shared/game/dialogue'
 import { hasStoryboardBinding, type StoryboardBinding } from '@shared/game/storyboards'
@@ -153,7 +154,6 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
             <StoryboardBindingEditor
               worldId={worldId}
               title={npc.title}
-              context="world"
               value={liveBinding}
               onChange={(binding) => {
                 setOptimisticBinding({ npcId: npc.id, at: Date.now(), binding })
@@ -181,14 +181,12 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
               <span className="font-semibold text-ink">Mark as Quest NPC (inject plot script into DM prompts)</span>
             </label>
 
-            <textarea
-              rows={2}
-              defaultValue={script.brief}
-              onBlur={(e) => {
-                if (e.target.value !== script.brief) updateScript({ ...script, brief: e.target.value })
-              }}
+            <LinkInlineEdit
+              value={script.brief}
+              title="Quest NPC brief"
+              onSave={(brief) => brief !== script.brief && updateScript({ ...script, brief })}
               placeholder="Plot role, secrets, boundaries, and instructions the DM must follow when voicing this NPC…"
-              className="w-full border border-line/50 tone-well-80 px-2.5 py-1.5 text-[11.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+              className="text-[11.5px] text-ink"
             />
 
             <div className="flex items-center justify-between">
@@ -236,12 +234,12 @@ export function NpcScriptPanel({ worldId, npcId }: { worldId: string; npcId: str
                     <Trash2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
-                <textarea
-                  rows={2}
-                  defaultValue={beat.direction}
-                  onBlur={(e) => e.target.value !== beat.direction && updateBeat(i, { direction: e.target.value })}
+                <LinkInlineEdit
+                  value={beat.direction}
+                  title="Beat direction"
+                  onSave={(direction) => direction !== beat.direction && updateBeat(i, { direction })}
                   placeholder="What the NPC must convey, ask for, or trigger on this beat…"
-                  className="w-full border border-line/40 tone-panel-80 px-2 py-1 text-[11px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
+                  className="text-[11px] text-ink"
                 />
               </div>
             ))}

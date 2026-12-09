@@ -8,6 +8,7 @@ import { registerNodeInspector } from '../../registry'
 import { AssetMedia } from '../../../../pictures/AssetMedia'
 import { openArtMenu } from '../../../../play/stageVisuals'
 import { Field, TXT } from '../../shared'
+import { OutputSendRow, PickedVarField } from '../../OutputDataFields'
 import { StoryLinkInput, StoryMarkdownInput } from '../../StoryLinkInput'
 
 registerNodeInspector('story_scroll', function StoryScrollEditor({ node, opts, onPatchData }) {
@@ -59,6 +60,7 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, opts, o
       <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2">
         <div className="flex items-center justify-between">
           <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Choices ({choices.length})</span>
+          <PickedVarField value={d.choiceVar} opts={opts} onChange={(choiceVar) => onPatchData({ choiceVar })} />
           <button
             type="button"
             onClick={() =>
@@ -150,6 +152,14 @@ registerNodeInspector('story_scroll', function StoryScrollEditor({ node, opts, o
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </div>
+
+              <OutputSendRow
+                value={ch.outValue}
+                outVar={ch.outVar}
+                fallback={ch.label}
+                opts={opts}
+                onChange={(patch) => patchChoice(idx, patch)}
+              />
 
               {/* Active Rule Chips — 1-click clear on every active condition */}
               {ruleCount > 0 && (

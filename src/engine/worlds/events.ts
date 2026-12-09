@@ -22,7 +22,7 @@ import { ToolError } from '../tools/types'
 import { almanacs } from '../almanac/store'
 import { applyWorldMutations } from './mutations'
 import { factions } from '../factions/store'
-import { runHeadlessStoryboard } from './runStoryboard'
+import { startRun } from '../storyboards/runner'
 import { saves } from './saves'
 import { worlds } from './store'
 
@@ -215,7 +215,7 @@ export class WorldEventStore extends EventEmitter {
 
     if (chosen.storyboardId) {
       try {
-        runHeadlessStoryboard({ world: targetWorld, storyboardId: chosen.storyboardId })
+        startRun({ world: targetWorld, storyboardId: chosen.storyboardId, caller: { kind: 'world_event', ref: ev.id } })
       } catch (err) {
         noteFailure(err, 'storyboard', `Could not run outcome storyboard "${chosen.storyboardId}" for ${ev.title}`)
       }
@@ -223,7 +223,7 @@ export class WorldEventStore extends EventEmitter {
 
     if (chosen.graph && chosen.graph.nodes.length > 0) {
       try {
-        runHeadlessStoryboard({ world: targetWorld, board: chosen.graph })
+        startRun({ world: targetWorld, board: chosen.graph, caller: { kind: 'world_event', ref: ev.id } })
       } catch (err) {
         noteFailure(err, 'storyboard', `Could not run inline outcome storyboard for ${ev.title}`)
       }

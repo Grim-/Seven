@@ -1,10 +1,10 @@
 import type { ComponentType } from 'react'
-import { Equipment, Inventory, Item, Progression, recordHealth, recordStat, resourcesOf } from '@shared/game/components'
 import type { ZoneMoodPreset } from '@shared/game/components/zone/ZoneAtmosphere'
-import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
+import type { Catalog, EntityRecord } from '@shared/game/core'
 import type { WorldMutation } from '@shared/game/mutations'
 import type { GameSave } from '@shared/game/save'
 import type { Storyboard, StoryboardPresentation, StoryboardRunResult, StoryNode } from '@shared/game/storyboards'
+import type { StoryboardRunRef } from '@shared/game/storyboards/run'
 import type { StageDayPhase } from '../stageVisuals'
 import type { StoryboardEngine } from './StoryboardEngine'
 
@@ -23,6 +23,8 @@ export interface ChatStoryboardHandoff {
 export interface StoryboardRunnerProps {
   world: string
   storyboardId: string
+  /** Show a run the engine already has going instead of starting one for `storyboardId`. */
+  run?: StoryboardRunRef | null
   /** Optional inline Storyboard object; when provided, runs directly without loading `storyboardId` from disk. */
   board?: Storyboard | null
   /** Optional callback when an inline board's art is updated mid-scene. */
@@ -34,6 +36,12 @@ export interface StoryboardRunnerProps {
   catalog: Catalog | null
   dayPhase?: StageDayPhase
   initialVars?: Record<string, string | number | boolean> | null
+  /** Begin at this node instead of the board's entry node (editor test runs). */
+  startNodeId?: string | null
+  /** Drop any run of this board still waiting and start fresh from the saved board (editor test runs). */
+  restart?: boolean
+  /** Changing this restarts the run even when the board stays the same (pressing Test again). */
+  launchKey?: string | number
   mode?: StoryboardPresentation
   onComplete?: (result: StoryboardRunResult) => void
   onChatHandoff?: (handoff: ChatStoryboardHandoff) => void
@@ -74,6 +82,7 @@ export interface ChatContextState {
 export interface HostState {
   world: string
   storyboardId: string
+  run?: StoryboardRunRef | null
   board?: Storyboard | null
   onSaveBoard?: (next: Storyboard) => void
   sessionId: string | null
@@ -82,6 +91,8 @@ export interface HostState {
   playerGame: EntityRecord | null
   catalog: Catalog | null
   dayPhase: StageDayPhase
+  startNodeId?: string | null
+  restart?: boolean
   onComplete?: (result: StoryboardRunResult) => void
   onChatHandoff?: (handoff: ChatStoryboardHandoff) => void
   onCancel?: () => void
@@ -157,6 +168,8 @@ export interface StoryNodeDef {
 }
 
 export interface EngineSnapshot {
+  /** The engine run this screen is showing, once it has one. */
+  runRef: StoryboardRunRef | null
   board: Storyboard | null
   currentNode: StoryNode | null
   stepTick: number
@@ -165,118 +178,7 @@ export interface EngineSnapshot {
   activeWeather: string | null
 }
 
-// ── Shared pure helpers ──
-
-export function actorHasComponentOrItem(
-  game: EntityRecord | null,
-  catalog: Catalog | null,
-  compType?: string,
-  itemId?: string
-): boolean {
-  if (!compType && !itemId) return true
-  if (!game) return false
-  const hasComp = !compType || game.comps.some((c) => c.type === compType)
-  if (!catalog) return hasComp && !itemId
-  const ent = GameEntity.fromRecord(game, catalog)
-  const bag = ent.comp(Inventory)?.items ?? []
-  const worn = ent.comp(Equipment)?.comps ?? []
-  const allItems = [...bag, ...worn]
-  const compOk = !compType || hasComp || allItems.some((item) => item.comps.some((c) => c.type === compType))
-  const itemOk = !itemId || allItems.some((item) => item instanceof Item && item.id === itemId)
-  return compOk && itemOk
-}
-
-const STAT_READERS = new Map<string, (game: EntityRecord, catalog: Catalog) => number>([
-  [
-    'hp_pct',
-    (game, catalog) => {
-      const hp = recordHealth(game, catalog)
-      return hp ? Math.round((hp.cur / Math.max(1, hp.max)) * 100) : 0
-    }
-  ],
-  ['gold', (game, catalog) => GameEntity.fromRecord(game, catalog).comp(Inventory)?.gold ?? 0],
-  ['level', (game, catalog) => GameEntity.fromRecord(game, catalog).comp(Progression)?.level ?? 1],
-  ['xp', (game, catalog) => GameEntity.fromRecord(game, catalog).comp(Progression)?.xp ?? 0]
-])
-
-export function readActorStat(game: EntityRecord | null, catalog: Catalog | null, statKey: string): number {
-  const key = statKey.trim()
-  if (!key || !game || !catalog) return 0
-  const builtin = STAT_READERS.get(key)
-  if (builtin) return builtin(game, catalog)
-  const ent = GameEntity.fromRecord(game, catalog)
-  const res = resourcesOf(ent).find((r) => r.stat === key || r.label.toLowerCase() === key.toLowerCase())
-  if (res) return res.current
-  return recordStat(game, catalog, key) ?? 0
-}
-
-type VarOpFn = (
-  copy: Record<string, string | number | boolean>,
-  key: string,
-  rawValue: string
-) => string | number | boolean | null
-
-const parseScalar = (rawValue: string): string | number | boolean => {
-  const trimmed = rawValue.trim()
-  if (trimmed === 'true') return true
-  if (trimmed === 'false') return false
-  if (trimmed !== '' && Number.isFinite(Number(trimmed))) return Number(trimmed)
-  return trimmed
-}
-
-const VAR_OPS = new Map<string, VarOpFn>([
-  [
-    'clear',
-    (copy, key) => {
-      delete copy[key]
-      return null
-    }
-  ],
-  [
-    'toggle',
-    (copy, key) => {
-      const toggled = !Boolean(copy[key])
-      copy[key] = toggled
-      return toggled
-    }
-  ],
-  [
-    'add',
-    (copy, key, raw) => {
-      const result = (Number(copy[key]) || 0) + (Number(raw) || 0)
-      copy[key] = result
-      return result
-    }
-  ],
-  [
-    'sub',
-    (copy, key, raw) => {
-      const result = (Number(copy[key]) || 0) - (Number(raw) || 0)
-      copy[key] = result
-      return result
-    }
-  ],
-  [
-    'set',
-    (copy, key, raw) => {
-      const parsed = parseScalar(raw)
-      copy[key] = parsed
-      return parsed
-    }
-  ]
-])
-
-export function applyVarOperation(
-  prev: Record<string, string | number | boolean>,
-  varName: string,
-  varOp: NonNullable<StoryNode['data']['varOp']> | undefined,
-  rawValue: string
-): { next: Record<string, string | number | boolean>; writtenValue: string | number | boolean | null } {
-  const copy = { ...prev }
-  const fn = VAR_OPS.get(varOp ?? 'set') ?? VAR_OPS.get('set')!
-  const writtenValue = fn(copy, varName, rawValue)
-  return { next: copy, writtenValue }
-}
+export { actorHasComponentOrItem, applyVarOperation, readActorStat } from '@shared/game/storyboards/actorChecks'
 
 export function applyStandaloneFlagMutations(
   mutations: WorldMutation[],

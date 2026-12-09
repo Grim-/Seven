@@ -6,7 +6,7 @@ import { failed } from '../../lib/notify'
 import { StatusLine, answer, type RequestPlace } from '../../registries/ui-requests'
 import { applyChatAtmosphere } from '../backdrop/backdropActions'
 import { AnsweringAbove } from './AnsweringAbove'
-import { routeStoryboardHandoff } from './storyboard/handoffRoutes'
+import { routeStoryboardResult } from './storyboard/handoffRoutes'
 import { StoryboardRunner } from './StoryboardRunner'
 
 function fallbackSummary(props: StoryboardRequestProps, res: StoryboardRunResult): string {
@@ -57,6 +57,7 @@ export function StoryboardUiRequestCard({ ui, place }: { ui: UiRequestState; pla
     <StoryboardRunner
       world={p.world ?? ''}
       storyboardId={p.storyboardId}
+      run={p.run ?? null}
       sessionId={sessionId}
       save={null}
       playerSheet={null}
@@ -68,7 +69,7 @@ export function StoryboardUiRequestCard({ ui, place }: { ui: UiRequestState; pla
         if (result.atmosphere && sessionId && p.world) {
           void applyChatAtmosphere(sessionId, result.atmosphere).catch(failed('Could not apply chat atmosphere'))
         }
-        routeStoryboardHandoff(result, p.world ?? '')
+        routeStoryboardResult(result, { fallbackWorld: p.world ?? '', here: () => undefined })
         void answer(ui, result, fallbackSummary(p, result))
       }}
       onCancel={() => {

@@ -10,6 +10,25 @@ export interface SessionFiles {
   writeLines(name: string, values: unknown[]): void
   exists(name: string): boolean
   remove(name: string): void
+  /** The files this chat has, so one store can hand a chat over to the other. */
+  names(): string[]
+}
+
+/** The files a chat keeps, in the shape each one is stored in. */
+export const SESSION_LINE_FILES = ['events.jsonl', 'model.jsonl'] as const
+export const SESSION_JSON_FILES = ['context.json', 'history.json', 'todos.json'] as const
+
+/** Copies a chat's files from one store to the other, for turning a chat's logging on or off. */
+export function copySessionFiles(from: SessionFiles, to: SessionFiles): void {
+  for (const name of from.names()) {
+    if (name.endsWith('.jsonl')) {
+      const lines = from.readLines(name)
+      if (lines.length) to.writeLines(name, lines)
+      continue
+    }
+    const value = from.readJson<unknown>(name, null)
+    if (value !== null) to.writeJson(name, value)
+  }
 }
 
 export function diskFiles(dir: string): SessionFiles {
@@ -21,7 +40,9 @@ export function diskFiles(dir: string): SessionFiles {
     appendLine: (name, value) => appendLine(at(name), value),
     writeLines: (name, values) => writeLines(at(name), values),
     exists: (name) => fs.existsSync(at(name)),
-    remove: (name) => removePath(at(name))
+    remove: (name) => removePath(at(name)),
+    names: () =>
+      [...SESSION_LINE_FILES, ...SESSION_JSON_FILES].filter((name) => fs.existsSync(at(name)))
   }
 }
 
@@ -54,5 +75,9 @@ export class MemoryFiles implements SessionFiles {
 
   remove(name: string): void {
     this.files.delete(name)
+  }
+
+  names(): string[] {
+    return [...this.files.keys()]
   }
 }

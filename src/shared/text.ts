@@ -50,6 +50,20 @@ export function referencesIn(text: string): TextReference[] {
   return [...seen.values()]
 }
 
+/**
+ * A ref fit to write after `@kind:`: whitespace becomes `_` (refs resolve by id, so `zone_1` finds
+ * `zone 1`); one that still holds a character that would end the link is quoted.
+ */
+export function linkRef(ref: string): string {
+  const safe = ref.replace(/^"|"$/g, '').trim().replace(/\s+/g, '_')
+  return /[,;!?)#&:]/.test(safe) ? `"${safe}"` : safe
+}
+
+/** `@world:` link to a world, or to one of its parts (`place`, `region`, `npc`, `faction`, `knowledge`…). */
+export function worldLink(world: string, part?: string, key?: string): string {
+  return `@world:${linkRef(part && key ? `${world}/${part}/${key}` : world)}`
+}
+
 export function linkFor(kind: string, name: string, part: string | null = null, action: string | null = null): string {
   return `@${kind}:${toId(name) || name}${action ? `:${action}` : ''}${part ? `#${part}` : ''}`
 }

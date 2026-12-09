@@ -3,7 +3,7 @@ import { notFound } from '@shared/errors'
 import { EventEmitter } from 'node:events'
 import type { ChatHistoryItem } from './items'
 import path from 'node:path'
-import { agentSheets, type AgentDraft, type CacheModelClass, type CacheSaveJob, type CacheSaveReason, type MessageVersion, type HydratedRef, type HydratedRow, type HydrationView, type AgentProfile, type CacheOverview, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type ToolPart } from '@shared/types'
+import { agentSheets, type AgentDraft, type CacheModelClass, type CacheSaveJob, type CacheSaveReason, type MessageVersion, type HydratedRef, type HydratedRow, type HydrationView, type AgentProfile, type CacheOverview, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type SessionPromptOverride, type ToolPart } from '@shared/types'
 import type { Events } from '@shared/protocol'
 import type { ChatElement } from '@shared/chatElements'
 import type { ModelHost } from '../model/host'
@@ -31,6 +31,7 @@ import type { CheckpointStore } from '../checkpoints/store'
 import { newGrants, type SessionGrants } from '../permissions/gate'
 import { detectShell } from '../tools/shell'
 import { promptOptions, serverSampling, thinkingLevel, withThinking } from '../model/params'
+import { extraToolsFor } from '../tools/extra'
 import { findTool, toolsFor } from '../tools/registry'
 import { HydrationRecord, USER, hydrateReferences, hydratedKey, readRefs, resolveEntry, rollText, type ContextMemory } from '../library/kinds'
 import { referencePattern } from '@shared/text'
@@ -932,23 +933,35 @@ export class ChatRunner extends EventEmitter {
   private allowedFor(sessionId: string, agent: AgentProfile): ToolDef[] {
     if (this.probeOf(sessionId)) return probeTools()
     const hasSceneChars = (this.sessions.list().find((s) => s.id === sessionId)?.scene?.characters?.length ?? 0) > 0
-    return toolsFor(agent, hasSceneChars)
+    // Tools something is waiting on this chat for (a storyboard's reply tool) come last, so they are never shadowed.
+    return [...toolsFor(agent, hasSceneChars), ...extraToolsFor(sessionId)]
   }
 
   private effectiveAgentFor(sessionId: string, agent: AgentProfile): AgentProfile {
     let chosenToolChoice: ToolChoiceMode | null = null
     let chosenStyle: string | null = null
+    let override: SessionPromptOverride | null = null
     try {
       const meta = this.sessions.get(sessionId)
       chosenToolChoice = meta.toolChoice ?? null
       chosenStyle = meta.reasoningStyle ?? null
+      override = meta.promptOverride?.text.trim() ? meta.promptOverride : null
     } catch (err) {
       noteFailure(err, 'chat', "Could not read the chat's reasoning settings")
       chosenToolChoice = null
       chosenStyle = null
     }
+    const base = agent.systemPrompt ?? ''
+    const systemPrompt = !override
+      ? base
+      : override.mode === 'replace'
+        ? override.text
+        : [override.mode === 'prepend' ? override.text : base, override.mode === 'prepend' ? base : override.text]
+            .filter((part) => part.trim())
+            .join('\n\n')
     return {
       ...agent,
+      systemPrompt,
       ...(chosenToolChoice !== null ? { toolChoice: chosenToolChoice } : {}),
       ...(chosenStyle !== null ? { reasoningStyle: chosenStyle } : {})
     }
@@ -1081,16 +1094,34 @@ export class ChatRunner extends EventEmitter {
     return this.measure(buildInstructions(agent, tools, this.memoryFor(agent)), tools, [], agent)
   }
 
+  /**
+   * What an agent's prompt costs before a chat starts: its instructions with every linked `@` entry,
+   * page and file hydrated the way a new chat would hydrate them, plus its tool definitions. An estimate
+   * unless a model is loaded to count with.
+   */
   promptCost(draft: AgentDraft): PromptCost {
     const agent = { ...draft, id: draft.id ?? 'draft' } as AgentProfile
     const tools = toolsFor(agent)
-    const systemPrompt = buildInstructions(agent, tools, this.memoryFor(agent))
+    const systemPrompt = buildHydratedInstructions(agent, tools, this.memoryFor(agent))
     const defText = (list: ToolDef[]) => list.map((t) => JSON.stringify({ name: t.name, description: toolIntent(t), params: t.params })).join('\n')
     const perModule: Record<string, number> = {}
     for (const group of new Set(modules.tools().map((t) => t.group))) perModule[group] = this.count(defText(modules.tools().filter((t) => t.group === group)))
     const sys = estimateTokens(systemPrompt)
     const defs = tools.length ? estimateTokens(defText(tools)) : 0
     return { exact: false, system: sys, tools: defs, total: sys + defs, contextSize: this.host.contextSize, modules: perModule }
+  }
+
+  /** The estimated size of each agent's whole hydrated prompt (instructions plus tool definitions), by agent id. */
+  promptTokens(agentIds?: string[]): Record<string, number> {
+    const wanted = agentIds ? new Set(agentIds) : null
+    const out: Record<string, number> = {}
+    for (const agent of this.agents.list()) {
+      if (wanted && !wanted.has(agent.id)) continue
+      const tools = toolsFor(agent)
+      const functions = tools.map((t) => JSON.stringify({ name: t.name, description: toolIntent(t), params: t.params })).join('\n')
+      out[agent.id] = estimateTokens(buildHydratedInstructions(agent, tools, this.memoryFor(agent))) + (tools.length ? estimateTokens(functions) : 0)
+    }
+    return out
   }
 
   private memoryFor(agent: AgentProfile): string {

@@ -1,4 +1,4 @@
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 
 /**
  * Pure data-defined ECS component attachable to a Map Object (campfire, hearth, bedroll)
@@ -68,6 +68,10 @@ export class CampSite extends Component {
   get costGold(): number {
     const n = Number(this.params.costGold)
     return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0
+  }
+
+  affordances(): Verb[] {
+    return [{ id: 'rest', label: 'Rest at {name}', rank: 20 }]
   }
 
   tooltipRows(): TooltipRow[] {

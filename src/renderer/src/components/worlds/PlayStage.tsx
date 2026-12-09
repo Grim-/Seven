@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MapData, PlaceVisitor } from '@shared/maps'
 import type { Point, ShapeForm } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
@@ -18,6 +18,7 @@ import type { ClockView } from '../../game/explore/WorldClock'
 import type { View } from '../../game/engine/Camera'
 import { passTime, restLong, restShort } from '../play/time'
 import { useGameCatalog } from '../game/useGameCatalog'
+import { describeObject, describePlace, describeToken, ThingHoverCard, type ThingCard } from '../play/describe'
 
 export interface ClockControls {
   pass: (seconds: number, source: string) => void
@@ -178,8 +179,23 @@ export function PlayStage({
       walkSpeedMultiplier
     ]
   )
+  const [overCard, setOverCard] = useState<ThingCard | null>(null)
+  const [placeCard, setPlaceCard] = useState<ThingCard | null>(null)
+  const overOn = useRef<unknown>(null)
+  const showOver = (thing: unknown, card: () => ThingCard | null): void => {
+    if (overOn.current === thing) return
+    overOn.current = thing
+    setOverCard(card())
+  }
+  const hideCards = (): void => {
+    overOn.current = null
+    setOverCard(null)
+    setPlaceCard(null)
+  }
   const latest = useLatest({
     data,
+    places,
+    catalog,
     world,
     onTrigger,
     onPlace,
@@ -202,6 +218,7 @@ export function PlayStage({
   }, [data])
 
   return (
+    <>
     <GameCanvas
       place={place}
       className={className}
@@ -212,13 +229,24 @@ export function PlayStage({
           if (latest.current.onTarget?.({ sheet: null, at: hit.world, label: 'there' })) return
           latest.current.onPlace(key)
         })
-        on.on('blankMenu', ({ hit }) => latest.current.onBlankMenu(hit.native, hit.world))
+        on.on('blankMenu', ({ hit }) => {
+          hideCards()
+          latest.current.onBlankMenu(hit.native, hit.world)
+        })
         on.on('token', ({ token, hit }) => {
           if (latest.current.onTarget?.({ sheet: token.visitor.sheet, token: token.visitor.token, at: token.at, label: token.visitor.name })) return
           latest.current.tokenHandlers.onPick?.(token, hit.native)
         })
-        on.on('tokenHover', ({ token }) => latest.current.onTokenHover?.(token))
-        on.on('tokenMenu', ({ token, hit }) => latest.current.tokenHandlers.onMenu?.(token, hit.native))
+        on.on('tokenHover', ({ token }) => {
+          latest.current.onTokenHover?.(token)
+          showOver(token, () => (token ? describeToken(token, latest.current.catalog) : null))
+        })
+        on.on('objectHover', ({ object }) => showOver(object, () => (object ? describeObject(object) : null)))
+        on.on('placeHover', ({ key }) => setPlaceCard(key ? describePlace(latest.current.places, key) : null))
+        on.on('tokenMenu', ({ token, hit }) => {
+          hideCards()
+          latest.current.tokenHandlers.onMenu?.(token, hit.native)
+        })
         on.on('tokenMove', ({ sheet, at }) => latest.current.tokenHandlers.onMove?.(sheet, at))
         on.on('partyFollow', ({ positions }) => latest.current.onPartyFollow?.(positions))
         on.on('arrive', ({ sheet, at, place, feet }) => {
@@ -227,7 +255,10 @@ export function PlayStage({
           latest.current.onPlace(place)
         })
         on.on('object', ({ object, hit }) => latest.current.onTarget?.({ sheet: null, objectId: object.id, at: hit.world, label: object.name }) || latest.current.objects.onPick?.(object, hit.native))
-        on.on('objectMenu', ({ object, hit }) => latest.current.objects.onMenu?.(object, hit.native))
+        on.on('objectMenu', ({ object, hit }) => {
+          hideCards()
+          latest.current.objects.onMenu?.(object, hit.native)
+        })
         on.on('time', (view) => latest.current.onTime?.(view))
         on.on('camera', (cam) => latest.current.onCamera?.(cam))
         on.on('trigger', ({ id, sheet }) => {
@@ -262,9 +293,12 @@ export function PlayStage({
           latest.current.onClock?.(null)
           latest.current.onNavigation?.(null)
           scene.current = null
+          hideCards()
           engine.scenes.clear()
         }
       }}
     />
+      <ThingHoverCard card={overCard ?? placeCard} />
+    </>
   )
 }

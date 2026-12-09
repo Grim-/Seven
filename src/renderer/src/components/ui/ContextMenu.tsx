@@ -468,7 +468,7 @@ export function ContextMenuHost() {
   const close = useMenu((s) => s.close)
   useEffect(() => {
     if (!menu) return
-    const down = (e: MouseEvent) => {
+    const down = (e: PointerEvent) => {
       if (!(e.target as HTMLElement | null)?.closest('[data-seven-menu]')) {
         if (e.button === 2) {
           e.preventDefault()
@@ -485,12 +485,12 @@ export function ContextMenuHost() {
       if (!(e.target as HTMLElement | null)?.closest('[data-seven-menu]')) close()
     }
     const blur = () => close()
-    document.addEventListener('mousedown', down, true)
+    document.addEventListener('pointerdown', down, true)
     window.addEventListener('contextmenu', onCtx, true)
     window.addEventListener('blur', blur)
     window.addEventListener('resize', blur)
     return () => {
-      document.removeEventListener('mousedown', down, true)
+      document.removeEventListener('pointerdown', down, true)
       window.removeEventListener('contextmenu', onCtx, true)
       window.removeEventListener('blur', blur)
       window.removeEventListener('resize', blur)

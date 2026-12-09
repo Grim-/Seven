@@ -65,7 +65,6 @@ export function WorldObjectInspector({ object, world = '', gating, isExpanded, o
         <StoryboardBindingEditor
           worldId={world}
           title={object.name}
-          context="trigger"
           value={{
             storyboardId: object.storyboardId,
             subInputs: object.subInputs,

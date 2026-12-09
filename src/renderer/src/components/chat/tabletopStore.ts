@@ -26,7 +26,8 @@ export interface TabletopModeState {
 }
 
 export type SlateChromeMode = 'slate' | 'ghost'
-export type SlateSnapZone = 'left' | 'right' | 'top-left' | 'bottom-left' | 'top-right' | 'bottom-right' | 'full'
+import type { SlateSnapZone } from '../../lib/slateSnap'
+export type { SlateSnapZone }
 
 export interface WidgetTokenPose {
   x: number

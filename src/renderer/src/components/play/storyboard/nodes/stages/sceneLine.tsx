@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react'
+import { STAGE_ENTER_STYLE, STAGE_EXIT_STYLE, useLeavingActors } from '../../stagePresence'
 import { ChevronRight, Eye, EyeOff, History, Play, Pause, X } from 'lucide-react'
 import { showName } from '@shared/ids'
 import {
@@ -7,6 +8,7 @@ import {
   isDynamicActorRef,
   resolveDynamicActorFallbackName,
   resolveDynamicActorSheet,
+  resolveLinePacing,
   resolveSceneLines,
   resolveStageStateAtLine,
   type StageSlotActor,
@@ -18,6 +20,7 @@ import { cn } from '../../../../../lib/cn'
 import { applyStageAudio, playSfx } from '../../../../../store/audio'
 import { Markdown } from '../../../../chat/Markdown'
 import { resolveExpressionVisual, useSheetVisuals } from '../../../../data/sheet/useSheetVisuals'
+import { useExpressionAvatar } from '../../../../data/sheet/useExpressionAvatar'
 import { useEntryPreview } from '../../../../entries/entryPreview'
 import { useDialogue } from '../../../dialogue/dialogueStore'
 import { STAGE_DIRECTION_SPEAKER } from '../../../hud/AgentNarrationStream'
@@ -25,8 +28,9 @@ import { sendParleyToChat } from '../../../parleyBridge'
 import { CharacterStandee } from '../../../stageVisuals'
 import { OwnWordsRow } from '../../layouts/OwnWordsRow'
 import { registerStoryNode } from '../../registry'
-import { useAutoAdvance, useTypewriter } from '../../stagePacing'
+import { useAutoAdvance, useTextReveal } from '../../stagePacing'
 import {
+  resolveTextBoxStyle,
   resolveTextContainerPosition,
   resolveTextFontClass,
   resolveTextPlaqueClass,
@@ -50,13 +54,16 @@ function StageSlotStandee({
   nodeId,
   saveParty,
   playerSheet,
-  mergedFlags
+  mergedFlags,
+  presence
 }: {
   actor: StageSlotActor
   nodeId: string
   saveParty?: readonly string[]
   playerSheet: string | null
   mergedFlags: Record<string, string | number | boolean>
+  /** Entrance or exit animation. */
+  presence?: CSSProperties
 }) {
   const rawSheet = actor.speakerSheet?.trim() || ''
   const resolvedSheet = rawSheet
@@ -77,6 +84,7 @@ function StageSlotStandee({
     flipY: actor.speakerFlipY,
     fallbackImage: sheetEntry?.image ?? undefined
   })
+  const poseAvatar = useExpressionAvatar(resolvedSheet, actor.speakerExpression, resolved)
   const portrait = resolved.assetId || null
   if (!portrait) return null
 
@@ -86,6 +94,7 @@ function StageSlotStandee({
   const isBack = actor.slot.startsWith('back_')
   return (
     <div
+      style={presence}
       className={cn(
         'pointer-events-none absolute top-6 origin-bottom transition-all duration-300',
         pos,
@@ -103,6 +112,8 @@ function StageSlotStandee({
         name={label || 'Speaker'}
         flipX={resolved.flipX}
         flipY={resolved.flipY}
+        crop={resolved.crop}
+        avatar={poseAvatar}
         align={actor.slot === 'center' || actor.slot === 'back_center' ? 'center' : 'left'}
       />
     </div>
@@ -152,7 +163,9 @@ function SceneLineStage(stageProps: StageProps) {
     [lines, idx, node.data.camera, baseSceneEffects, node.data.props, node.data.textLayout]
   )
   const stageSlots = stageState.slots
+  const leavingActors = useLeavingActors(stageSlots.occupied)
   const textPos = resolveTextContainerPosition(stageState.textLayout)
+  const boxStyle = resolveTextBoxStyle(stageState.textLayout?.box)
   const textAlignCls =
     stageState.textLayout?.align === 'center'
       ? 'text-center'
@@ -198,7 +211,13 @@ function SceneLineStage(stageProps: StageProps) {
   const allowCustomResponse = Boolean(node.data.allowDmImprov)
   const showCustomResponse = allowCustomResponse && !hasMore && !isCueOnly
 
-  const typed = useTypewriter(lineText, !isCueOnly && node.data.typewriter === true, node.data.typeSpeedMs)
+  const pacing = resolveLinePacing(node.data, activeLine)
+  const typed = useTextReveal(lineText, pacing.reveal, {
+    runKey: `${node.id}:${idx}:${activeLine?.id ?? ''}`,
+    enabled: !isCueOnly,
+    pauseBeforeMs: pacing.pauseBeforeMs,
+    interruptAtPct: hasMore ? pacing.interruptAtPct : null
+  })
 
   const handleCustomResponse = useCallback(
     (playerText: string) => {
@@ -280,11 +299,13 @@ function SceneLineStage(stageProps: StageProps) {
           : cueHold === 0
             ? 60
             : Math.max(150, cueHold)
-        : autoMode
-          ? Math.max(1800, 900 + lineText.length * 38)
-          : (node.data.autoAdvanceMs ?? 0)
+        : typed.interrupted
+          ? 150
+          : autoMode
+            ? Math.max(1800, 900 + lineText.length * 38)
+            : pacing.autoAdvanceMs
       : 0
-  useAutoAdvance(effectiveAutoMs, advance)
+  useAutoAdvance(effectiveAutoMs, advance, !hideUi && !historyOpen && typed.done && !showCustomResponse, idx)
 
   // Real VN keyboard ergonomics: Space/Enter advance, ArrowLeft/Backspace back, H hide UI, L history log
   useEffect(() => {
@@ -344,6 +365,18 @@ function SceneLineStage(stageProps: StageProps) {
           saveParty={save?.party}
           playerSheet={playerSheet}
           mergedFlags={mergedFlags}
+          presence={STAGE_ENTER_STYLE}
+        />
+      ))}
+      {leavingActors.map((actor) => (
+        <StageSlotStandee
+          key={`leaving:${actor.slot}:${actor.actorKey}`}
+          actor={{ ...actor, speaking: false }}
+          nodeId={node.id}
+          saveParty={save?.party}
+          playerSheet={playerSheet}
+          mergedFlags={mergedFlags}
+          presence={STAGE_EXIT_STYLE}
         />
       ))}
     </>
@@ -419,14 +452,30 @@ function SceneLineStage(stageProps: StageProps) {
               setHistoryOpen(true)
             }
           }}
-          style={textPos.style}
+          style={{ ...textPos.style, ...boxStyle.container }}
           className={cn(textPos.className, 'flex flex-col')}
         >
-          {/* Detached VN Nameplate Tab */}
-          {speaker && (
+          {/* Detached VN Nameplate Tab (or plain name / hidden, per dialogue box style) */}
+          {speaker && boxStyle.namePlateMode !== 'hidden' && (
             <div className="flex items-end pl-1">
-              <div className="shell-slate inline-flex items-center gap-2 border-b-0 border-t-2 border-t-accent px-5 py-1.5 shadow-lg">
-                <span className={cn('font-display font-bold tracking-wide', isDramatic ? 'text-[19px]' : isSubtle ? 'text-[14px]' : 'text-[17px]', nameToneCls)}>
+              <div
+                style={boxStyle.namePlateMode === 'tab' ? boxStyle.namePlate : undefined}
+                className={cn(
+                  'inline-flex items-center gap-2',
+                  boxStyle.namePlateMode === 'tab'
+                    ? 'shell-slate border-b-0 border-t-2 border-t-accent px-5 py-1.5 shadow-lg'
+                    : 'px-1 pb-1'
+                )}
+              >
+                <span
+                  style={boxStyle.name}
+                  className={cn(
+                    'font-display font-bold tracking-wide',
+                    boxStyle.nameFontCls,
+                    isDramatic ? 'text-[19px]' : isSubtle ? 'text-[14px]' : 'text-[17px]',
+                    nameToneCls
+                  )}
+                >
                   {speaker}
                 </span>
               </div>
@@ -435,19 +484,31 @@ function SceneLineStage(stageProps: StageProps) {
 
           {/* Main Spoken Prose Box */}
           <div
+            style={boxStyle.plaque}
             className={cn(
               'flex flex-col gap-3',
               resolveTextPlaqueClass(stageState.textLayout?.style, Boolean(speaker))
             )}
           >
-            <div className={cn(isSubtle ? 'min-h-[42px]' : 'min-h-[68px]', textAlignCls)}>
+            <div
+              key={typed.animKey}
+              style={{ ...boxStyle.body, ...typed.animStyle }}
+              className={cn(isSubtle ? 'min-h-[42px]' : 'min-h-[68px]', textAlignCls)}
+            >
               <Markdown
                 text={typed.shown}
                 className={cn(
                   textFontCls,
-                  isDramatic ? 'text-[19px] font-semibold leading-snug' : isSubtle ? 'text-[14.5px] leading-relaxed' : 'text-[16.5px] leading-relaxed',
+                  boxStyle.bodySized
+                    ? '[font-size:inherit] [line-height:inherit]'
+                    : isDramatic
+                      ? 'text-[19px] font-semibold leading-snug'
+                      : isSubtle
+                        ? 'text-[14.5px] leading-relaxed'
+                        : 'text-[16.5px] leading-relaxed',
                   bodyToneCls,
-                  !speaker && 'italic'
+                  !speaker && boxStyle.body.fontStyle === undefined && 'italic',
+                  typed.soft && 'opacity-75 tracking-wide'
                 )}
               />
             </div>

@@ -8,7 +8,7 @@ import { TaskItem, TaskList } from '@tiptap/extension-list'
 import { Placeholder } from '@tiptap/extensions'
 import { FloatingHints, useReferenceHints, type Hint } from '../chat/Commands'
 import { cn } from '../../lib/cn'
-import { AddressTools } from '../ui'
+import { AddressTools, Roomy, type RoomyMode } from '../ui'
 import { useRolls } from './useRolls'
 import { referenceMarks } from './referenceMarks'
 import { escapeOnlyWhatMatters, libraryImage, plainParagraph } from './editorExtensions'
@@ -27,6 +27,8 @@ interface Props {
   className?: string
   title?: string
   bar?: boolean
+  /** How the expand button makes room (see `Roomy`). Compact editors have one unless `false`; full editors only when given. */
+  roomy?: RoomyMode | false
 }
 
 export interface MarkdownEditorHandle {
@@ -46,7 +48,7 @@ function prefixOf(editor: Editor): Before | null {
   return { text: $from.parent.textBetween(0, $from.parentOffset, undefined, '￼'), start: $from.start(), end: $from.pos }
 }
 
-export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ value, onValue, onSave, onBlur, placeholder, autoFocus, compact = false, rolls = false, className, title, bar = false }, ref) {
+const MarkdownEditorBody = forwardRef<MarkdownEditorHandle, Omit<Props, 'roomy'>>(function MarkdownEditorBody({ value, onValue, onSave, onBlur, placeholder, autoFocus, compact = false, rolls = false, className, title, bar = false }, ref) {
   const emitted = useRef(value)
   const area = useRef<HTMLDivElement>(null)
   const roll = useRolls(rolls, value, onValue)
@@ -177,5 +179,19 @@ export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function M
       </div>
       {editor && <EditorBubble editor={editor} />}
     </div>
+  )
+})
+
+/**
+ * The one editor for markdown text. A compact one carries an expand button: it grows where there is
+ * room, or opens in a slate, and either way the room is this same editor with its toolbar and links.
+ */
+export const MarkdownEditor = forwardRef<MarkdownEditorHandle, Props>(function MarkdownEditor({ roomy, className, ...props }, ref) {
+  const mode = roomy ?? (props.compact ? 'auto' : false)
+  if (mode === false) return <MarkdownEditorBody ref={ref} className={className} {...props} />
+  return (
+    <Roomy label={props.title ?? (props.placeholder || 'Text')} mode={mode} className={className}>
+      {(open) => <MarkdownEditorBody ref={ref} {...props} compact={props.compact && !open} {...(open ? { autoFocus: true } : {})} />}
+    </Roomy>
   )
 })

@@ -8,6 +8,7 @@ import { resolveImatrix } from './facts/imatrix'
 import { resolveChatTemplate } from './facts/chatTemplate'
 import { resolveSplit } from './facts/split'
 import { resolveRecurrent } from './facts/memory'
+import { resolveReasoning } from './facts/reasoning'
 
 type HeaderFacts = Omit<ModelInfo, 'sizeBytes'>
 
@@ -36,6 +37,7 @@ const RESOLVERS: { [K in keyof HeaderFacts]: (v: GgufView) => HeaderFacts[K] } =
     return attention && typeof attention === 'object' ? count((attention as Record<string, unknown>).sliding_window) : null
   },
   recurrent: resolveRecurrent,
+  reasoning: resolveReasoning,
   imatrix: resolveImatrix,
   split: resolveSplit
 }

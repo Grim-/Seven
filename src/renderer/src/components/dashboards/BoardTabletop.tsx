@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { computeSnapRect, detectSnapZone, SNAP_ZONES_MENU } from '../../lib/slateSnap'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import ReactGridLayout, { useContainerWidth, type Layout } from 'react-grid-layout'
@@ -155,64 +156,6 @@ function resolvePose(
   return clampPose(nextX, nextY, pose.w, pose.h, bounds, pose.expanded, bottomInset)
 }
 
-interface SnapGeometry {
-  x: number
-  y: number
-  w: number
-  h: number
-  label: string
-}
-
-function computeSnapRect(zone: SlateSnapZone, usable: { w: number; h: number }): SnapGeometry {
-  const fullW = Math.max(MIN_SLATE_W, usable.w - SAFE_PAD * 2)
-  const fullH = Math.max(MIN_SLATE_H, usable.h - SAFE_PAD * 2)
-  const halfW = Math.max(MIN_SLATE_W, Math.floor((usable.w - SAFE_PAD * 3) / 2))
-  const rightX = SAFE_PAD * 2 + halfW
-  const rightW = Math.max(MIN_SLATE_W, usable.w - rightX - SAFE_PAD)
-  const halfH = Math.max(MIN_SLATE_H, Math.floor((usable.h - SAFE_PAD * 3) / 2))
-  const bottomY = SAFE_PAD * 2 + halfH
-  const bottomH = Math.max(MIN_SLATE_H, usable.h - bottomY - SAFE_PAD)
-
-  const table: Record<SlateSnapZone, SnapGeometry> = {
-    left: { x: SAFE_PAD, y: SAFE_PAD, w: halfW, h: fullH, label: 'LEFT HALF' },
-    right: { x: rightX, y: SAFE_PAD, w: rightW, h: fullH, label: 'RIGHT HALF' },
-    'top-left': { x: SAFE_PAD, y: SAFE_PAD, w: halfW, h: halfH, label: 'TOP-LEFT' },
-    'bottom-left': { x: SAFE_PAD, y: bottomY, w: halfW, h: bottomH, label: 'BOTTOM-LEFT' },
-    'top-right': { x: rightX, y: SAFE_PAD, w: rightW, h: halfH, label: 'TOP-RIGHT' },
-    'bottom-right': { x: rightX, y: bottomY, w: rightW, h: bottomH, label: 'BOTTOM-RIGHT' },
-    full: { x: SAFE_PAD, y: SAFE_PAD, w: fullW, h: fullH, label: 'FULL SURFACE' }
-  }
-  return table[zone]
-}
-
-const SNAP_ZONES_MENU: { zone: SlateSnapZone; label: string }[] = [
-  { zone: 'left', label: 'Left half' },
-  { zone: 'right', label: 'Right half' },
-  { zone: 'top-left', label: 'Top-left quarter' },
-  { zone: 'bottom-left', label: 'Bottom-left quarter' },
-  { zone: 'top-right', label: 'Top-right quarter' },
-  { zone: 'bottom-right', label: 'Bottom-right quarter' },
-  { zone: 'full', label: 'Full surface' }
-]
-
-function detectSnapZone(localX: number, localY: number, usable: { w: number; h: number }): SlateSnapZone | null {
-  const edge = 28
-  const corner = Math.min(136, Math.max(64, usable.h * 0.24))
-  if (localX <= edge) {
-    if (localY <= corner) return 'top-left'
-    if (localY >= usable.h - corner) return 'bottom-left'
-    return 'left'
-  }
-  if (localX >= usable.w - edge) {
-    if (localY <= corner) return 'top-right'
-    if (localY >= usable.h - corner) return 'bottom-right'
-    return 'right'
-  }
-  if (localY <= 18 && localX > edge && localX < usable.w - edge) {
-    return 'full'
-  }
-  return null
-}
 
 function isFlushMediaWidget(widget: Widget): boolean {
   if (widget.source.kind === 'file') {

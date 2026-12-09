@@ -7,7 +7,7 @@ import type { ChatHistoryItem } from '../chat/items'
 import { PERMISSION_MODES, type ChatMessage, type ContextSummary, type ContextUsage, type HydratedRef, type PermissionMode, type SessionMeta, type TodoItem, type TodoList } from '@shared/types'
 import { paths } from '../util/paths'
 import { copyPath, newId, readJson, removePath, writeJson } from '../util/fs'
-import { MemoryFiles, diskFiles, type SessionFiles } from './files'
+import { MemoryFiles, copySessionFiles, diskFiles, type SessionFiles } from './files'
 import { isValidHistory } from '../chat/history'
 import { isVaultLocked } from '@shared/sealed'
 import { timeline } from '../timeline/store'
@@ -121,18 +121,58 @@ export class SessionStore extends EventEmitter {
     return meta
   }
 
-  create(agentId: string): SessionMeta {
+  create(agentId: string, opts?: { incognito?: boolean }): SessionMeta {
     const now = Date.now()
-    const meta: SessionMeta = { id: newId('s'), title: 'New chat', agentId, permissionMode: null, ...(this.incognitoAgent(agentId) ? { incognito: true } : {}), createdAt: now, updatedAt: now }
+    const incognito = this.incognitoAgent(agentId) || opts?.incognito === true
+    const meta: SessionMeta = { id: newId('s'), title: 'New chat', agentId, permissionMode: null, ...(incognito ? { incognito: true } : {}), createdAt: now, updatedAt: now }
     this.open(meta)
     this.changed()
     return meta
   }
 
-  update(id: string, patch: Partial<Pick<SessionMeta, 'title' | 'agentId' | 'permissionMode' | 'reasoningStyle' | 'thinking' | 'toolChoice' | 'probe' | 'scene' | 'dmMode'>>): SessionMeta {
+  update(id: string, patch: Partial<Pick<SessionMeta, 'title' | 'agentId' | 'permissionMode' | 'reasoningStyle' | 'thinking' | 'toolChoice' | 'probe' | 'scene' | 'dmMode' | 'promptOverride'>>): SessionMeta {
     const current = this.get(id)
-    if (patch.agentId && patch.agentId !== current.agentId && this.incognitoAgent(patch.agentId) !== (current.incognito === true)) throw new Error(current.incognito ? 'This is an incognito chat. Start a new chat to talk to an agent that is not incognito.' : 'That agent is incognito. Start a new chat with it instead.')
+    // An agent that is itself incognito can only ever be talked to in its own chats; a chat the user
+    // made incognito is the user's choice and does not stop them switching agent.
+    if (patch.agentId && patch.agentId !== current.agentId && this.incognitoAgent(patch.agentId) !== this.incognitoAgent(current.agentId))
+      throw new Error(
+        this.incognitoAgent(current.agentId)
+          ? 'This chat belongs to an incognito agent. Start a new chat to talk to an agent that is not incognito.'
+          : 'That agent is incognito. Start a new chat with it instead.'
+      )
     const meta = { ...current, ...patch, updatedAt: Date.now() }
+    this.writeMeta(meta)
+    this.changed()
+    return meta
+  }
+
+  /**
+   * Turns this chat's logging off or back on. Going incognito takes what is already written off the
+   * disk, so the chat leaves nothing behind; coming back out writes what it has so far.
+   * An agent that is itself incognito stays incognito.
+   */
+  setIncognito(id: string, on: boolean): SessionMeta {
+    const current = this.get(id)
+    const wanted = on || this.incognitoAgent(current.agentId)
+    if (wanted === (current.incognito === true)) return current
+    const from = this.files(id)
+    const outputs = this.outputsDir(id)
+    if (wanted) {
+      const kept = new MemoryFiles()
+      copySessionFiles(from, kept)
+      this.memory.set(id, kept)
+      copyPath(outputs, this.outputsDir(id))
+      removePath(this.dir(id))
+      timeline.forget('chat', id)
+      timeline.clearChatContext(id)
+    } else {
+      this.memory.delete(id)
+      copySessionFiles(from, this.files(id))
+      copyPath(outputs, this.outputsDir(id))
+      removePath(outputs)
+    }
+    const meta: SessionMeta = { ...current, updatedAt: Date.now(), ...(wanted ? { incognito: true } : {}) }
+    if (!wanted) delete meta.incognito
     this.writeMeta(meta)
     this.changed()
     return meta

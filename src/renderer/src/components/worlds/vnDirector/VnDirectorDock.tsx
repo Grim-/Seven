@@ -1,10 +1,8 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   BookOpen,
   Camera,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clapperboard,
   ClipboardPaste,
   Copy,
@@ -13,28 +11,26 @@ import {
   FlipVertical2,
   ImagePlus,
   Layers,
-  MousePointerClick,
-  Music,
   Plus,
   RotateCcw,
   Search,
-  SlidersHorizontal,
   Sparkles,
   Trash2,
   UserCheck,
   UserPlus,
   Users,
-  X,
-  Zap
+  X
 } from 'lucide-react'
+import { resolveLegacyAudioPatch } from '@shared/audio'
 import {
-  hasStageAudioPatch,
-  resolveLegacyAudioPatch
-} from '@shared/audio'
-import {
+  dialoguePresetPatch,
   DYNAMIC_ACTOR_DEFS,
   isDynamicActorRef,
+  sceneReveal,
+  sceneRevealPatch,
+  STAGE_EXPRESSION_DEFAULT,
   type DynamicActorDef,
+  type LineStageInfo,
   type ResolvedStageSlots,
   type SceneCastMember,
   type StageProp,
@@ -46,9 +42,14 @@ import {
 } from '@shared/game/storyboards'
 import { isDefaultStageCamera, resolveStageCamera, type StageCamera } from '@shared/stageCamera'
 import { POSE_OPTIONS } from '@shared/moods'
-import { resolveActiveEffects, visualEffectDef, type VisualEffectInstance } from '@shared/visualEffects'
+import {
+  resolveActiveEffects,
+  visualEffectDef,
+  visualEffectGroupOf,
+  type VisualEffectGroup,
+  type VisualEffectInstance
+} from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
-import { useViewPlace } from '../../../lib/viewPlace'
 import { toast } from '../../../store/toasts'
 import { CameraDirectorPanel } from '../../backdrop/CameraDirectorPanel'
 import { VisualEffectsPicker } from '../../backdrop/VisualEffectsPicker'
@@ -58,6 +59,11 @@ import { AssetMedia } from '../../pictures/AssetMedia'
 import { openArtMenu } from '../../play/stageVisuals'
 import { AudioCuePanel } from '../../shell/AudioCuePanel'
 import { SfxStrip } from '../../shell/SfxStrip'
+import { DialogueBoxStyleEditor } from '../inspector/DialogueBoxStyleEditor'
+import { DialogueLookActions, type DialogueLookAction } from '../inspector/DialogueLookActions'
+import { DialoguePresetBar } from '../inspector/DialoguePresetBar'
+import { RevealPacingEditor } from '../inspector/RevealPacingEditor'
+import { StageCarryBadge } from './StageCarryBadge'
 import { StoryLinkInput } from '../inspector/StoryLinkInput'
 import { StagePropsEditorPanel } from '../inspector/StagePropsEditorPanel'
 import { VisualTransitionPicker } from '../inspector/VisualTransitionPicker'
@@ -68,13 +74,12 @@ import {
 } from '../storyboardEditor/stageClipboard'
 import { applyArtPresetToPatch, useArtLayerPresets } from '../storyboardEditor/useArtLayerPresets'
 import { StageSlotGridPicker } from './StageSlotGridPicker'
+import { vnDirectorTool, type VnDirectorToolModal } from './directorTools'
 
-export type VnDirectorToolModal = 'cast' | 'props' | 'line_fx' | 'scene_fx' | 'camera' | 'audio'
+export type { VnDirectorToolModal } from './directorTools'
 
-type DockTab = 'staging' | 'line_fx' | 'scene_fx' | 'audio'
-type StageSubTab = 'art' | 'props' | 'fx' | 'camera' | 'transitions'
-type LineSubTab = 'fx' | 'props' | 'camera' | 'overrides'
-type CueSubTab = 'fx' | 'props' | 'camera'
+/** Scoped Slates edit either the focused line's delta or the scene-wide base — one flat toggle, never nested tabs. */
+type EditScope = 'line' | 'scene'
 
 export interface DirectorCharacterChoice {
   id: string
@@ -108,17 +113,6 @@ const ART_SLOTS: readonly { key: 'image' | 'overlayImage' | 'frameImage'; label:
   { key: 'image', label: 'Backdrop', hint: 'Main scene illustration' },
   { key: 'overlayImage', label: 'Overlay', hint: 'Foreground glass, fog, or crest' },
   { key: 'frameImage', label: 'Frame', hint: 'Decorative stage border' }
-]
-const AUTO_ADVANCE_PRESETS: readonly { label: string; ms: number }[] = [
-  { label: 'Wait', ms: 0 },
-  { label: '2s', ms: 2000 },
-  { label: '4s', ms: 4000 },
-  { label: '8s', ms: 8000 }
-]
-const TYPE_SPEED_PRESETS: readonly { label: string; ms: number }[] = [
-  { label: 'Fast', ms: 10 },
-  { label: 'Normal', ms: 18 },
-  { label: 'Slow', ms: 38 }
 ]
 
 function DockSectionCopyPaste({
@@ -205,10 +199,38 @@ function ChipAvatar({
   )
 }
 
+/** Flat, scannable Slate section (heading + optional actions) — used instead of nested sub-tabs. */
+function SlateSection({
+  icon,
+  title,
+  count,
+  actions,
+  children
+}: {
+  icon: ReactNode
+  title: string
+  count?: number
+  actions?: ReactNode
+  children: ReactNode
+}) {
+  return (
+    <section className="flex flex-col gap-2 border-t border-line/35 pt-2.5 first:border-t-0 first:pt-0">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-8 text-accent-soft">
+          {icon}
+          <span>{title}</span>
+          {count ? <span className="font-data text-[9.5px] text-accent">{count}</span> : null}
+        </span>
+        {actions}
+      </div>
+      {children}
+    </section>
+  )
+}
+
 /**
- * Full-width Bottom Visual Director Dock for the Visual Novel Scene Director.
- * - Always-visible 1-click Speaker & Cast Bar right above the dock tabs
- * - Zero dropdowns: direct visual portrait grid, expression memory, VFX pickers, camera rig, transitions, and 3-channel audio
+ * Body of one Visual Novel Director floating Slate. Each `modalSection` owns exactly one concern
+ * (see `VN_DIRECTOR_TOOLS`); scoped Slates edit the focused line or the scene base through one toggle.
  */
 export function VnDirectorDock({
   node,
@@ -238,7 +260,10 @@ export function VnDirectorDock({
   onToggleExitSlot,
   onTriggerImpactReplay,
   stageSlots,
-  modalSection
+  modalSection,
+  onApplyLook,
+  onPreviewReveal,
+  lineStageInfo = null
 }: {
   node: StoryNode
   boardTitle: string
@@ -267,90 +292,22 @@ export function VnDirectorDock({
   onToggleExitSlot: (side: StageSlotSide) => void
   onTriggerImpactReplay: () => void
   stageSlots?: ResolvedStageSlots | null
-  /** When set, renders cleanly inside a focused floating stage Slate instead of a docked bottom panel. */
-  modalSection?: VnDirectorToolModal
+  /** Which single-concern floating Slate this body renders. */
+  modalSection: VnDirectorToolModal
+  onApplyLook?: (action: DialogueLookAction) => void
+  onPreviewReveal?: () => void
+  /** The focused line's slot/expression carry-forward (held versus set here). */
+  lineStageInfo?: LineStageInfo | null
 }) {
-  const isModal = Boolean(modalSection)
-  const [tab, setTab] = useState<DockTab>('staging')
-  const [stageSubTab, setStageSubTab] = useState<StageSubTab>('art')
-  const [lineSubTab, setLineSubTab] = useState<LineSubTab>('fx')
-  const [cueSubTab, setCueSubTab] = useState<CueSubTab>('fx')
+  const section = modalSection
   const isCueOnly = Boolean(line.cueOnly)
-
-  useEffect(() => {
-    if (!modalSection) return
-    if (modalSection === 'cast') {
-      setTab('staging')
-    } else if (modalSection === 'props') {
-      if (isCueOnly) {
-        setTab('staging')
-        setCueSubTab('props')
-      } else {
-        setTab('line_fx')
-        setLineSubTab('props')
-      }
-    } else if (modalSection === 'camera') {
-      if (isCueOnly) {
-        setTab('staging')
-        setCueSubTab('camera')
-      } else {
-        setTab('line_fx')
-        setLineSubTab('camera')
-      }
-    } else if (modalSection === 'line_fx') {
-      if (isCueOnly) {
-        setTab('staging')
-        setCueSubTab('fx')
-      } else {
-        setTab('line_fx')
-        setLineSubTab('fx')
-      }
-    } else if (modalSection === 'scene_fx') {
-      setTab('scene_fx')
-      setStageSubTab('fx')
-    } else if (modalSection === 'audio') {
-      setTab('audio')
-    }
-  }, [modalSection, isCueOnly])
+  const [scope, setScope] = useState<EditScope>('line')
   const [savingPreset, setSavingPreset] = useState(false)
   const [presetName, setPresetName] = useState('')
-  const [savedDockHeight, setSavedDockHeight] = useViewPlace<number>('vnDirector.dockHeight', 272)
-  const [dockCollapsed, setDockCollapsed] = useViewPlace<boolean>('vnDirector.dockCollapsed', false)
-  const [liveDockHeight, setLiveDockHeight] = useState<number | null>(null)
   const [charQuery, setCharQuery] = useState('')
   const [customName, setCustomName] = useState('')
   const [customPortrait, setCustomPortrait] = useState<string | undefined>(undefined)
   const { presets, saveFromNode, removePreset } = useArtLayerPresets()
-
-  const dockHeight = liveDockHeight ?? Math.max(140, Math.min(640, savedDockHeight))
-
-  const toggleDockCollapsed = () => {
-    setDockCollapsed(!dockCollapsed)
-  }
-
-  const startResizeDock = (e: React.PointerEvent<HTMLDivElement>) => {
-    if (e.button !== 0) return
-    e.preventDefault()
-    if (dockCollapsed) setDockCollapsed(false)
-    const startY = e.clientY
-    const startH = dockHeight
-    let latest = startH
-    const maxH = Math.round(window.innerHeight * 0.65)
-    const onMove = (ev: PointerEvent) => {
-      latest = Math.max(140, Math.min(maxH, Math.round(startH + (startY - ev.clientY))))
-      setLiveDockHeight(latest)
-    }
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      setLiveDockHeight(null)
-      setSavedDockHeight(latest)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
-  }
 
   const d = node.data
   const effectiveSheet = activeMember?.sheetId ?? line.speakerSheet?.trim()
@@ -365,7 +322,7 @@ export function VnDirectorDock({
     }))
     const seen = new Set(list.map((x) => x.key))
     for (const [k, v] of Object.entries(map)) {
-      if (!seen.has(k)) {
+      if (!seen.has(k) && k !== STAGE_EXPRESSION_DEFAULT) {
         seen.add(k)
         list.push({ key: k, label: k.replace(/[_-]+/g, ' '), hasMedia: Boolean(v.assetId), assetId: v.assetId })
       }
@@ -373,7 +330,9 @@ export function VnDirectorDock({
     return list
   }, [activeSheetVisuals])
   const hasAnySpeaker = !isCueOnly && Boolean(activeMember || effectiveSheet || line.speakerName?.trim() || line.speakerImage?.trim())
-  const effectiveSide: StageSlotSide = line.standeeSide ?? activeMember?.defaultSide ?? 'left'
+  const effectiveSide: StageSlotSide = lineStageInfo?.side ?? line.standeeSide ?? activeMember?.defaultSide ?? 'left'
+  const heldExpression =
+    !line.speakerExpression && lineStageInfo?.expressionSource === 'held' ? lineStageInfo.expression : null
 
   const filteredChars = useMemo(() => {
     const q = charQuery.trim().toLowerCase()
@@ -396,14 +355,6 @@ export function VnDirectorDock({
     () => resolveLegacyAudioPatch(d.audio, d.ambientTrack, d.audioAction),
     [d.audio, d.ambientTrack, d.audioAction]
   )
-
-  const lineFxBadge =
-    (line.effects?.length ?? 0) +
-    (line.sfx?.length ?? 0) +
-    (line.image ? 1 : 0) +
-    (line.removeEffects?.length ?? 0) +
-    (line.clearEffects ? 1 : 0) +
-    (line.cameraReset || (line.camera && !isDefaultStageCamera(line.camera)) ? 1 : 0)
 
   const turnOffInheritedEffect = (effectId: string) => {
     const cur = line.removeEffects ?? []
@@ -479,15 +430,16 @@ export function VnDirectorDock({
     )
   }
 
-  const renderHeldFxStrip = () => {
-    const removed = line.removeEffects ?? []
-    if (!inheritedContinuousEffects.length && !removed.length && !line.clearEffects) return null
+  const renderHeldFxStrip = (group: VisualEffectGroup) => {
+    const removed = (line.removeEffects ?? []).filter((id) => visualEffectGroupOf(id) === group)
+    const held = inheritedContinuousEffects.filter((ef) => visualEffectGroupOf(ef.id) === group)
+    if (!held.length && !removed.length && !line.clearEffects) return null
     return (
       <div className="flex flex-wrap items-center gap-1 border border-line/40 tone-well-60 px-2 py-1">
-        {inheritedContinuousEffects.length > 0 && (
+        {held.length > 0 && (
           <>
             <span className="font-label text-[8.5px] font-bold caps-8 text-tint-cyan">Holding:</span>
-            {inheritedContinuousEffects.map((ef) => (
+            {held.map((ef) => (
               <span
                 key={ef.id}
                 className="inline-flex items-center gap-1 border border-tint-cyan/45 tone-panel-80 px-1.5 py-0.5 font-ui text-[9.5px] text-ink"
@@ -523,7 +475,7 @@ export function VnDirectorDock({
         ))}
         <button
           type="button"
-          title="Clear all held Beat/scene continuous FX starting here"
+          title="Clear every held Beat/scene continuous effect (all groups) starting here"
           onClick={() => onUpdateLine({ clearEffects: !line.clearEffects || undefined })}
           className={cn(
             'ml-auto border px-1.5 py-0.5 font-ui text-[9px] font-semibold cursor-pointer',
@@ -539,35 +491,13 @@ export function VnDirectorDock({
   }
 
   const artCount = (d.image ? 1 : 0) + (d.overlayImage ? 1 : 0) + (d.frameImage ? 1 : 0)
-  const scenePropCount = d.props?.length ?? 0
   const linePropCount = (line.props?.length ?? 0) + (line.removePropIds?.length ?? 0)
-  const cameraActive = Boolean(sceneCamera && !isDefaultStageCamera(sceneCamera))
-  const transActive = Boolean(d.enterFx || d.exitFx || d.letterbox || d.typewriter || d.autoAdvanceMs)
-  const sceneFxBadge =
-    sceneEffects.length +
-    scenePropCount +
-    (d.overlayImage ? 1 : 0) +
-    (d.frameImage ? 1 : 0) +
-    (cameraActive ? 1 : 0) +
-    (d.letterbox ? 1 : 0) +
-    (d.textLayout ? 1 : 0)
-
-  const lineFxCount =
-    (line.effects?.length ?? 0) +
-    (line.sfx?.length ?? 0) +
-    (line.removeEffects?.length ?? 0) +
-    (line.clearEffects ? 1 : 0) +
-    linePropCount
+  const tool = vnDirectorTool(section)
+  const effectGroup = tool.effectGroup
+  const inGroup = (ids: readonly string[]) => ids.filter((id) => visualEffectGroupOf(id) === effectGroup).length
   const lineCameraActive = Boolean(line.cameraReset || (line.camera && !isDefaultStageCamera(line.camera)))
-  const lineOverrideCount = (line.speakerName?.trim() ? 1 : 0) + (line.image ? 1 : 0)
-
-  const STAGE_SUBTABS: readonly { id: StageSubTab; label: string; icon: ReactNode; count?: number; activeDot?: boolean }[] = [
-    { id: 'art', label: 'Art & Layers', icon: <Layers className="h-3 w-3" />, count: artCount },
-    { id: 'props', label: 'Props & Text', icon: <MousePointerClick className="h-3 w-3" />, count: scenePropCount, activeDot: Boolean(d.textLayout) },
-    { id: 'fx', label: 'Visual FX', icon: <Sparkles className="h-3 w-3" />, count: sceneEffects.length },
-    { id: 'camera', label: 'Camera', icon: <Camera className="h-3 w-3" />, activeDot: cameraActive },
-    { id: 'transitions', label: 'Transitions & Pacing', icon: <Clapperboard className="h-3 w-3" />, activeDot: transActive }
-  ]
+  const sceneCameraActive = Boolean(sceneCamera && !isDefaultStageCamera(sceneCamera))
+  const lineLabel = `${isCueOnly ? 'Cue' : 'Line'} #${lineIndex + 1}`
 
   const toggleRemoveInheritedProp = (propId: string) => {
     const cur = line.removePropIds ?? []
@@ -575,214 +505,83 @@ export function VnDirectorDock({
     onUpdateLine({ removePropIds: next.length ? next : undefined })
   }
 
-  const effectiveCollapsed = isModal ? false : dockCollapsed
+  /** Whether the focused line / the scene base set anything in this Slate (dots on the scope toggle). */
+  const scopeDots = (): [boolean, boolean] => {
+    if (effectGroup) {
+      return [
+        inGroup((line.effects ?? []).map((e) => e.id)) + inGroup(line.removeEffects ?? []) > 0,
+        inGroup(sceneEffects.map((e) => e.id)) > 0
+      ]
+    }
+    const DOTS: Partial<Record<VnDirectorToolModal, [boolean, boolean]>> = {
+      props: [linePropCount > 0, (d.props?.length ?? 0) > 0],
+      camera: [lineCameraActive, sceneCameraActive],
+      text_box: [Boolean(line.textLayout), Boolean(d.textLayout)],
+      backdrop: [Boolean(line.image), artCount > 0]
+    }
+    return DOTS[section] ?? [false, false]
+  }
+
+  /** Single flat Line ⇄ Scene Base scope toggle for every scoped Slate. */
+  const renderScopeBar = (lineActive: boolean, sceneActive: boolean, sceneActions?: ReactNode) => (
+    <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/45 tone-well-70 px-3 py-1.5">
+      <div className="inline-flex items-center gap-1">
+        {(['line', 'scene'] as const).map((s) => {
+          const active = scope === s
+          const dot = s === 'line' ? lineActive : sceneActive
+          return (
+            <button
+              key={s}
+              type="button"
+              title={s === 'line' ? `Edit ${lineLabel} (holds from this line on)` : 'Edit the scene-wide base every line starts from'}
+              onClick={() => setScope(s)}
+              className={cn(
+                'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold cursor-pointer',
+                active
+                  ? 'border-accent bg-accent/18 text-ink'
+                  : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
+              )}
+            >
+              <span>{s === 'line' ? lineLabel : 'Scene Base'}</span>
+              {dot && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
+            </button>
+          )
+        })}
+      </div>
+      {scope === 'scene' ? sceneActions : <span className="font-ui text-[10px] text-faint">Live preview on stage</span>}
+    </div>
+  )
 
   return (
-    <div
-      style={isModal || effectiveCollapsed ? undefined : { height: dockHeight }}
-      className={cn(
-        'relative flex flex-col',
-        isModal
-          ? 'min-h-0 flex-1'
-          : 'shrink-0 border-t border-line/60 tone-panel-85'
-      )}
-    >
-      {/* Top Drag-Resize Sash (dock mode only) */}
-      {!isModal && (
-        <div
-          title="Drag to resize bottom panel"
-          onPointerDown={startResizeDock}
-          className="absolute inset-x-0 -top-0.5 z-20 h-1.5 cursor-row-resize hover:bg-accent/55"
-        />
-      )}
-
-      {/* Dock Header: Full mode tabs in dock mode; ultra-focused scope toggle inside floating Slate */}
-      {!isModal ? (
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/45 tone-well-70 px-3 py-1.5">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            title={effectiveCollapsed ? 'Expand bottom director panel' : 'Collapse bottom director panel'}
-            onClick={toggleDockCollapsed}
-            className="flex h-6 w-6 items-center justify-center border border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-accent cursor-pointer"
-          >
-            {effectiveCollapsed ? <ChevronUp className="h-3.5 w-3.5" /> : <ChevronDown className="h-3.5 w-3.5" />}
-          </button>
-          <button
-            type="button"
-            title={isCueOnly ? 'Edit cue timing, FX & camera' : 'Pick speaker, portrait & stage slot'}
-            onClick={() => {
-              setTab('staging')
-              if (effectiveCollapsed) toggleDockCollapsed()
-            }}
-            className={cn(
-              'inline-flex items-center gap-1.5 border px-2.5 py-1 font-ui text-[11px] font-semibold cursor-pointer',
-              tab === 'staging' && !effectiveCollapsed
-                ? 'border-accent bg-accent/15 text-ink'
-                : 'border-transparent text-dim hover:border-line/50 hover:text-ink'
-            )}
-          >
-            {isCueOnly ? <Zap className="h-3.5 w-3.5 text-accent" /> : <Users className="h-3.5 w-3.5 text-accent" />}
-            <span>{isCueOnly ? 'Cue VFX & Cam' : 'Cast & Expressions'}</span>
-          </button>
-          {!isCueOnly && (
-            <button
-              type="button"
-              title="Per-line visual FX, SFX & camera shot"
-              onClick={() => {
-                setTab('line_fx')
-                if (effectiveCollapsed) toggleDockCollapsed()
-              }}
-              className={cn(
-                'inline-flex items-center gap-1.5 border px-2.5 py-1 font-ui text-[11px] font-semibold cursor-pointer',
-                tab === 'line_fx' && !effectiveCollapsed
-                  ? 'border-accent bg-accent/15 text-ink'
-                  : 'border-transparent text-dim hover:border-line/50 hover:text-ink'
-              )}
-            >
-              <Zap className="h-3.5 w-3.5 text-accent" />
-              <span>Line FX &amp; Cam</span>
-              {lineFxBadge > 0 && <span className="font-data text-[9.5px] text-accent">{lineFxBadge}</span>}
-            </button>
-          )}
-          <button
-            type="button"
-            title="Scene-wide backdrop, FX, camera & transitions"
-            onClick={() => {
-              setTab('scene_fx')
-              if (effectiveCollapsed) toggleDockCollapsed()
-            }}
-            className={cn(
-              'inline-flex items-center gap-1.5 border px-2.5 py-1 font-ui text-[11px] font-semibold cursor-pointer',
-              tab === 'scene_fx' && !effectiveCollapsed
-                ? 'border-accent bg-accent/15 text-ink'
-                : 'border-transparent text-dim hover:border-line/50 hover:text-ink'
-            )}
-          >
-            <Sparkles className="h-3.5 w-3.5 text-accent" />
-            <span>Scene Stage &amp; FX</span>
-            {sceneFxBadge > 0 && <span className="font-data text-[9.5px] text-accent">{sceneFxBadge}</span>}
-          </button>
-          <button
-            type="button"
-            title="Scene music, ambience & one-shot SFX"
-            onClick={() => {
-              setTab('audio')
-              if (effectiveCollapsed) toggleDockCollapsed()
-            }}
-            className={cn(
-              'inline-flex items-center gap-1.5 border px-2.5 py-1 font-ui text-[11px] font-semibold cursor-pointer',
-              tab === 'audio' && !effectiveCollapsed
-                ? 'border-accent bg-accent/15 text-ink'
-                : 'border-transparent text-dim hover:border-line/50 hover:text-ink'
-            )}
-          >
-            <Music className="h-3.5 w-3.5 text-accent" />
-            <span>Scene Audio</span>
-            {hasStageAudioPatch(audioValue) && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-          </button>
-        </div>
-
-        {/* Always-Visible 1-Click Speaker Switcher Strip */}
-        {!isCueOnly && (
-          <div className="flex flex-wrap items-center gap-1">
-            <button
-              type="button"
-              onClick={onPickNarrator}
-              className={cn(
-                'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-                !hasAnySpeaker
-                  ? 'border-accent bg-accent/15 text-ink'
-                  : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
-              )}
-            >
-              <BookOpen className="h-3 w-3" />
-              <span>Narrator</span>
-            </button>
-            {SPEAKABLE_DYNAMIC.slice(0, 2).map((actor) => {
-              const active = effectiveSheet === actor.token
-              return (
-                <button
-                  key={actor.token}
-                  type="button"
-                  title={actor.hint}
-                  onClick={() => onPickDynamicActor(actor)}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-                    active
-                      ? 'border-tint-cyan bg-tint-cyan/18 text-ink'
-                      : 'border-line/45 tone-panel-80 text-tint-cyan hover:border-tint-cyan'
-                  )}
-                >
-                  {actor.token === '@player' ? <UserCheck className="h-3 w-3" /> : <Users className="h-3 w-3" />}
-                  <span>{actor.shortLabel}</span>
-                </button>
-              )
-            })}
-            {cast
-              .filter((m) => m.sheetId !== '@player' && m.sheetId !== '@party:companion')
-              .slice(0, 5)
-              .map((m) => (
-                <button
-                  key={m.id}
-                  type="button"
-                  onClick={() => onPickCastMember(m)}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border pl-0.5 pr-2 font-ui text-[10px] font-semibold cursor-pointer',
-                    activeMember?.id === m.id
-                      ? 'border-accent bg-accent/15 text-ink'
-                      : 'border-line/45 tone-panel-80 text-ink hover:border-accent'
-                  )}
-                >
-                  <ChipAvatar member={m} size={18} />
-                  <span className="max-w-[90px] truncate">{m.name}</span>
-                </button>
-              ))}
-          </div>
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      {tool.scoped &&
+        renderScopeBar(
+          ...scopeDots(),
+          section === 'camera' ? (
+            <DockSectionCopyPaste section="camera" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
+          ) : effectGroup ? (
+            <DockSectionCopyPaste section="fx" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
+          ) : section === 'backdrop' ? (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setSavingPreset((v) => !v)}
+                className="inline-flex h-6 items-center gap-1 border border-tint-cyan/50 bg-tint-cyan/10 px-2 font-ui text-[10px] font-semibold text-tint-cyan hover:bg-tint-cyan/20 cursor-pointer"
+              >
+                <Plus className="h-3 w-3" />
+                Save Preset
+              </button>
+              <DockSectionCopyPaste section="art" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
+            </div>
+          ) : undefined
         )}
-      </div>
-      ) : modalSection === 'camera' || modalSection === 'props' ? (
+      {section === 'scene' && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/45 tone-well-70 px-3 py-1.5">
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => {
-                if (isCueOnly) {
-                  setTab('staging')
-                  setCueSubTab(modalSection === 'camera' ? 'camera' : 'props')
-                } else {
-                  setTab('line_fx')
-                  setLineSubTab(modalSection === 'camera' ? 'camera' : 'props')
-                }
-              }}
-              className={cn(
-                'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold cursor-pointer',
-                tab !== 'scene_fx'
-                  ? 'border-accent bg-accent/18 text-ink'
-                  : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
-              )}
-            >
-              <span>Line #{lineIndex + 1}</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setTab('scene_fx')
-                setStageSubTab(modalSection === 'camera' ? 'camera' : 'props')
-              }}
-              className={cn(
-                'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold cursor-pointer',
-                tab === 'scene_fx'
-                  ? 'border-accent bg-accent/18 text-ink'
-                  : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
-              )}
-            >
-              <span>Scene-Wide Base</span>
-            </button>
-          </div>
-          <span className="font-ui text-[10px] text-faint">Drag header to move · Live preview</span>
+          <span className="font-ui text-[10px] text-faint">Scene-wide · every other stage concern has its own Slate</span>
+          <DockSectionCopyPaste section="stage_all" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
         </div>
-      ) : modalSection === 'cast' && !isCueOnly ? (
+      )}
+      {section === 'cast' && !isCueOnly ? (
         <div className="flex shrink-0 flex-wrap items-center gap-1 border-b border-line/45 tone-well-70 px-3 py-1.5">
           <button
             type="button"
@@ -838,120 +637,17 @@ export function VnDirectorDock({
         </div>
       ) : null}
 
-      {/* Dock Body (hidden cleanly when collapsed) */}
-      {!effectiveCollapsed && (
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {/* TAB 1A: STAGE CUE CONTROLS — Split cleanly into Timing & FX | Camera Shot */}
-        {tab === 'staging' && isCueOnly && (
-          <div className="flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/35 pb-2">
-              <div className="flex items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setCueSubTab('fx')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    cueSubTab === 'fx'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <Sparkles className={cn('h-3 w-3', cueSubTab === 'fx' ? 'text-accent' : 'text-dim')} />
-                  <span>Timing &amp; FX</span>
-                  {lineFxCount > 0 && <span className="font-data text-[9.5px] text-accent">{lineFxCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCueSubTab('props')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    cueSubTab === 'props'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <MousePointerClick className={cn('h-3 w-3', cueSubTab === 'props' ? 'text-accent' : 'text-dim')} />
-                  <span>Props</span>
-                  {linePropCount > 0 && <span className="font-data text-[9.5px] text-accent">{linePropCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setCueSubTab('camera')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    cueSubTab === 'camera'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <Camera className={cn('h-3 w-3', cueSubTab === 'camera' ? 'text-accent' : 'text-dim')} />
-                  <span>Camera Shot</span>
-                  {lineCameraActive && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-                </button>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="font-label text-[9px] font-bold caps-8 text-accent">Advance</span>
-                <div className="inline-flex gap-1">
-                  {CUE_HOLD_PRESETS.map((p) => (
-                    <button
-                      key={p.ms}
-                      type="button"
-                      title={p.title}
-                      onClick={() => onUpdateLine({ cueHoldMs: p.ms })}
-                      className={cn(
-                        'h-6 border px-2 font-data text-[10px] font-semibold cursor-pointer',
-                        (line.cueHoldMs ?? -1) === p.ms
-                          ? 'border-accent bg-accent/20 text-accent'
-                          : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                      )}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            </div>
-
-            {cueSubTab === 'fx' && (
-              <div className="flex flex-col gap-2">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="text-[10px] text-faint">
-                    Continuous FX (Vignette, Rain, Lighting) stay active for the whole Beat until turned off.
-                  </span>
-                  <SfxStrip sfx={line.sfx} onChange={(sfx) => onUpdateLine({ sfx })} />
-                </div>
-                {renderHeldFxStrip()}
-                <VisualEffectsPicker
-                  effects={line.effects ?? []}
-                  compact
-                  onChange={(effects) => onUpdateLine({ effects: effects.length ? effects : undefined })}
-                  onPreviewImpact={onTriggerImpactReplay}
-                />
-              </div>
-            )}
-
-            {cueSubTab === 'props' && (
-              <StagePropsEditorPanel
-                titleContext={`${node.title} · Cue #${lineIndex + 1}`}
-                props={line.props ?? []}
-                inheritedProps={inheritedProps}
-                removedPropIds={line.removePropIds ?? []}
-                showTextLayout={false}
-                selectedPropId={selectedPropId}
-                onSelectProp={onSelectProp}
-                onChangeProps={(next) => onUpdateLine({ props: next.length ? next : undefined })}
-                onToggleRemoveInherited={toggleRemoveInheritedProp}
-                onCueInheritedProp={onCueInheritedProp}
-                onPreviewCue={onTriggerImpactReplay}
-              />
-            )}
-
-            {cueSubTab === 'camera' && renderCameraControls('Cue Camera Shot (Holds Until Changed / Reset)')}
-          </div>
+        {/* CAST SLATE on a cue line: cues have no speaker — point to the Slates that do apply */}
+        {section === 'cast' && isCueOnly && (
+          <p className="font-ui text-[11px] text-dim">
+            {lineLabel} is a stage cue with no speaker. Use <span className="text-ink">Line FX</span> for cue timing &amp; FX,
+            {' '}<span className="text-ink">Props</span> and <span className="text-ink">Camera</span> for this cue&apos;s stage changes.
+          </p>
         )}
 
-        {/* TAB 1B: VISUAL CAST & EXPRESSIONS PICKER (Zero Dropdowns!) */}
-        {tab === 'staging' && !isCueOnly && (
+        {/* CAST SLATE: visual cast & expressions picker (zero dropdowns) */}
+        {section === 'cast' && !isCueOnly && (
           <div className="grid grid-cols-1 gap-3 lg:grid-cols-[1fr_270px]">
             {/* Left: Visual Character Portrait Grid (Click ANY character to assign immediately) */}
             <div className="flex flex-col gap-2">
@@ -1032,14 +728,27 @@ export function VnDirectorDock({
                   <span className="font-label text-[9px] font-bold caps-10 text-accent">
                     {hasAnySpeaker ? `Line #${lineIndex + 1} Portrait & Slot` : `Narrator Portrait & Slot`}
                   </span>
-                  <StageSlotGridPicker
-                    value={effectiveSide}
-                    slots={stageSlots}
-                    onChange={(s) => onUpdateLine({ standeeSide: s })}
-                    side="bottom"
-                    align="end"
-                    compact
-                  />
+                  <div className="flex items-center gap-1">
+                    {lineStageInfo && <StageCarryBadge info={lineStageInfo} showExpression={false} />}
+                    {line.standeeSide && lineStageInfo?.sideSource === 'set' && (
+                      <button
+                        type="button"
+                        title="Stop setting the slot here and hold the earlier one"
+                        onClick={() => onUpdateLine({ standeeSide: undefined })}
+                        className="text-dim hover:text-accent cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" />
+                      </button>
+                    )}
+                    <StageSlotGridPicker
+                      value={effectiveSide}
+                      slots={stageSlots}
+                      onChange={(s) => onUpdateLine({ standeeSide: s })}
+                      side="bottom"
+                      align="end"
+                      compact
+                    />
+                  </div>
                 </div>
 
                   {/* Scene Expression Memory Tiles */}
@@ -1124,10 +833,29 @@ export function VnDirectorDock({
                     <div className="flex flex-wrap items-center gap-1">
                       <button
                         type="button"
+                        title={
+                          heldExpression
+                            ? `Keep the expression from earlier lines (${heldExpression})`
+                            : 'Keep whatever expression the speaker already has'
+                        }
                         onClick={() => onUpdateLine({ speakerExpression: undefined })}
                         className={cn(
-                          'h-5 border px-1.5 font-ui text-[9.5px] font-semibold cursor-pointer',
+                          'inline-flex h-5 items-center gap-1 border border-dashed px-1.5 font-ui text-[9.5px] font-semibold cursor-pointer',
                           !line.speakerExpression
+                            ? 'border-accent bg-accent/12 text-accent'
+                            : 'border-line/45 tone-well-60 text-dim hover:border-accent hover:text-ink'
+                        )}
+                      >
+                        Hold
+                        {heldExpression && <span className="font-normal capitalize italic opacity-80">{heldExpression}</span>}
+                      </button>
+                      <button
+                        type="button"
+                        title="Go back to the character sheet's default look from this line on"
+                        onClick={() => onUpdateLine({ speakerExpression: STAGE_EXPRESSION_DEFAULT })}
+                        className={cn(
+                          'h-5 border px-1.5 font-ui text-[9.5px] font-semibold cursor-pointer',
+                          line.speakerExpression === STAGE_EXPRESSION_DEFAULT
                             ? 'border-accent bg-accent/18 text-accent'
                             : 'border-line/45 tone-well-60 text-dim hover:border-accent hover:text-ink'
                         )}
@@ -1192,6 +920,16 @@ export function VnDirectorDock({
                   </div>
                 </div>
 
+              {/* Per-line speaker display-name override */}
+              <div className="flex flex-col gap-1 border-t border-line/35 pt-2">
+                <span className="font-label text-[9px] font-bold caps-10 text-faint">Display Name Override</span>
+                <StoryLinkInput
+                  value={line.speakerName ?? ''}
+                  onValue={(next) => onUpdateLine({ speakerName: next.trim() ? next : undefined })}
+                  placeholder="Override speaker name or {{var}}…"
+                />
+              </div>
+
               {/* Quick Custom / Non-Character Voice Adder */}
               <form
                 className="flex flex-col gap-1.5 border-t border-line/35 pt-2"
@@ -1249,116 +987,154 @@ export function VnDirectorDock({
           </div>
         )}
 
-        {/* TAB 2: LINE FX, CAMERA & OVERRIDES — Split cleanly into 3 Sub-Tabs */}
-        {tab === 'line_fx' && !isCueOnly && (
-          <div className="flex flex-col gap-2.5">
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/35 pb-2">
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setLineSubTab('fx')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    lineSubTab === 'fx'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <Sparkles className={cn('h-3 w-3', lineSubTab === 'fx' ? 'text-accent' : 'text-dim')} />
-                  <span>Visual FX &amp; SFX</span>
-                  {lineFxCount > 0 && <span className="font-data text-[9.5px] text-accent">{lineFxCount}</span>}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLineSubTab('props')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    lineSubTab === 'props'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <MousePointerClick className={cn('h-3 w-3', lineSubTab === 'props' ? 'text-accent' : 'text-dim')} />
-                  <span>Props &amp; Text</span>
-                  {linePropCount > 0 && <span className="font-data text-[9.5px] text-accent">{linePropCount}</span>}
-                  {line.textLayout && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLineSubTab('camera')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    lineSubTab === 'camera'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <Camera className={cn('h-3 w-3', lineSubTab === 'camera' ? 'text-accent' : 'text-dim')} />
-                  <span>Camera &amp; Framing</span>
-                  {lineCameraActive && <span className="h-1.5 w-1.5 rounded-full bg-accent" />}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setLineSubTab('overrides')}
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    lineSubTab === 'overrides'
-                      ? 'border-accent bg-accent/18 text-ink'
-                      : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                  )}
-                >
-                  <SlidersHorizontal className={cn('h-3 w-3', lineSubTab === 'overrides' ? 'text-accent' : 'text-dim')} />
-                  <span>Line Overrides</span>
-                  {lineOverrideCount > 0 && <span className="font-data text-[9.5px] text-accent">{lineOverrideCount}</span>}
-                </button>
-              </div>
-              {lineSubTab === 'fx' && <SfxStrip sfx={line.sfx} onChange={(sfx) => onUpdateLine({ sfx })} />}
-            </div>
-
-            {lineSubTab === 'fx' && (
-              <div className="flex flex-col gap-2">
-                {renderHeldFxStrip()}
-                <VisualEffectsPicker
-                  effects={line.effects ?? []}
-                  compact
-                  onChange={(effects) => onUpdateLine({ effects: effects.length ? effects : undefined })}
-                  onPreviewImpact={onTriggerImpactReplay}
-                />
-              </div>
+        {/* CUE SLATE: how a cue line (no text) moves on */}
+        {section === 'cue' && (
+          <div className="flex flex-col gap-3">
+            {!isCueOnly && (
+              <span className="text-[10.5px] text-dim">
+                {lineLabel} has text, so the player advances it. Cue timing applies to cue lines (camera / FX / SFX beats with no text).
+              </span>
             )}
-
-            {lineSubTab === 'props' && (
-              <StagePropsEditorPanel
-                titleContext={`${node.title} · Line #${lineIndex + 1}`}
-                props={line.props ?? []}
-                inheritedProps={inheritedProps}
-                removedPropIds={line.removePropIds ?? []}
-                textLayout={line.textLayout}
-                showTextLayout
-                selectedPropId={selectedPropId}
-                onSelectProp={onSelectProp}
-                onChangeProps={(next) => onUpdateLine({ props: next.length ? next : undefined })}
-                onToggleRemoveInherited={toggleRemoveInheritedProp}
-                onCueInheritedProp={onCueInheritedProp}
-                onChangeTextLayout={(textLayout) => onUpdateLine({ textLayout })}
-                onPreviewCue={onTriggerImpactReplay}
-              />
-            )}
-
-            {lineSubTab === 'camera' && renderCameraControls('Line Camera Shot (Holds For Beat Until Changed / Reset)')}
-
-            {lineSubTab === 'overrides' && (
-              <div className="flex flex-wrap items-start gap-4">
-                <div className="flex w-64 flex-col gap-1">
-                  <span className="font-label text-[9px] font-bold caps-10 text-accent-soft">Speaker Display Name</span>
-                  <StoryLinkInput
-                    value={line.speakerName ?? ''}
-                    onValue={(next) => onUpdateLine({ speakerName: next.trim() ? next : undefined })}
-                    placeholder="Override speaker name or {{var}}…"
-                  />
+            {isCueOnly && (
+              <SlateSection icon={<Clapperboard className="h-3 w-3" />} title="Cue Advance">
+                <div className="inline-flex flex-wrap gap-1">
+                  {CUE_HOLD_PRESETS.map((p) => (
+                    <button
+                      key={p.ms}
+                      type="button"
+                      title={p.title}
+                      onClick={() => onUpdateLine({ cueHoldMs: p.ms })}
+                      className={cn(
+                        'h-6 border px-2 font-data text-[10px] font-semibold cursor-pointer',
+                        (line.cueHoldMs ?? -1) === p.ms
+                          ? 'border-accent bg-accent/20 text-accent'
+                          : 'border-line/45 tone-well-60 text-dim hover:text-ink'
+                      )}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
                 </div>
-                <div className="flex flex-col gap-1">
-                  <span className="font-label text-[9px] font-bold caps-10 text-accent-soft">Line Backdrop Override</span>
+              </SlateSection>
+            )}
+          </div>
+        )}
+
+        {/* SFX SLATE: this line's sound effects */}
+        {section === 'sfx' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[10px] text-faint">Played when {lineLabel} appears. Scene music & ambience live in Audio.</span>
+            <SfxStrip sfx={line.sfx} onChange={(sfx) => onUpdateLine({ sfx })} />
+          </div>
+        )}
+
+        {/* EFFECT SLATES (Atmosphere · Lighting · Lens · Impact): one effect group, line delta or scene base */}
+        {effectGroup && scope === 'line' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[10px] text-faint">
+              {effectGroup === 'impact'
+                ? `Fires when ${lineLabel} appears, on top of the scene base.`
+                : `Starts on ${lineLabel} and holds for the Beat until turned off. Adds to the scene base.`}
+            </span>
+            {effectGroup !== 'impact' && renderHeldFxStrip(effectGroup)}
+            <VisualEffectsPicker
+              group={effectGroup}
+              compact
+              effects={line.effects ?? []}
+              onChange={(effects) => onUpdateLine({ effects: effects.length ? effects : undefined })}
+              onPreviewImpact={onTriggerImpactReplay}
+            />
+          </div>
+        )}
+        {effectGroup && scope === 'scene' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[10px] text-faint">
+              {effectGroup === 'impact' ? 'Fires when the scene opens.' : 'Every line of this scene starts with these.'}
+            </span>
+            <VisualEffectsPicker
+              group={effectGroup}
+              compact
+              effects={sceneEffects}
+              onChange={(effects) =>
+                onPatchNodeData({
+                  effects: effects.length ? effects : undefined,
+                  weather: undefined,
+                  moodPreset: undefined,
+                  moodStrength: undefined
+                })
+              }
+              onPreviewImpact={onTriggerImpactReplay}
+            />
+          </div>
+        )}
+
+        {/* TEXT BOX SLATE: dialogue box style, line override or scene default */}
+        {section === 'text_box' && scope === 'line' && (
+          isCueOnly ? (
+            <span className="text-[10.5px] text-dim">{lineLabel} is a cue line with no text, so it shows no dialogue box.</span>
+          ) : (
+            <DialogueBoxStyleEditor
+              heading={`${lineLabel} Dialogue Box`}
+              value={line.textLayout}
+              onChange={(textLayout) => onUpdateLine({ textLayout })}
+              pacingMarked={Boolean(line.reveal || line.autoAdvanceMs !== undefined || line.pauseBeforeMs || line.interruptAtPct)}
+              toolbar={
+                <div className="flex flex-col gap-1.5">
+                  <DialoguePresetBar
+                    current={{ textLayout: line.textLayout ?? d.textLayout, reveal: line.reveal ?? d.reveal }}
+                    onApply={(p) => onUpdateLine(dialoguePresetPatch(p))}
+                  />
+                  {onApplyLook && <DialogueLookActions scope="line" onAction={onApplyLook} />}
+                </div>
+              }
+              pacing={
+                <RevealPacingEditor
+                  value={line}
+                  lineControls
+                  inherited={{ reveal: sceneReveal(d), autoAdvanceMs: d.autoAdvanceMs ?? 0 }}
+                  onPatch={(p) => onUpdateLine(p)}
+                  onPreview={onPreviewReveal}
+                />
+              }
+            />
+          )
+        )}
+        {section === 'text_box' && scope === 'scene' && (
+          <div className="flex flex-col gap-2">
+            <span className="text-[10px] text-faint">Every line uses this unless it has its own style or pacing.</span>
+            <DialogueBoxStyleEditor
+              heading="Scene Dialogue Box"
+              value={d.textLayout}
+              onChange={(textLayout) => onPatchNodeData({ textLayout })}
+              pacingMarked={Boolean(d.reveal || d.typewriter || d.autoAdvanceMs)}
+              toolbar={
+                <div className="flex flex-col gap-1.5">
+                  <DialoguePresetBar
+                    current={{ textLayout: d.textLayout, reveal: d.reveal ?? (d.typewriter ? sceneReveal(d) : undefined) }}
+                    onApply={(p) => onPatchNodeData(sceneRevealPatch(dialoguePresetPatch(p)))}
+                  />
+                  {onApplyLook && <DialogueLookActions scope="scene" onAction={onApplyLook} />}
+                </div>
+              }
+              pacing={
+                <RevealPacingEditor
+                  value={{ reveal: d.reveal ?? (d.typewriter ? sceneReveal(d) : undefined), autoAdvanceMs: d.autoAdvanceMs }}
+                  onPatch={(p) => onPatchNodeData(sceneRevealPatch(p))}
+                  onPreview={onPreviewReveal}
+                />
+              }
+            />
+          </div>
+        )}
+
+        {/* BACKDROP SLATE: line override, or the scene's art layers */}
+        {section === 'backdrop' && scope === 'line' && (
+          <div className="flex flex-col gap-3">
+            {isCueOnly ? (
+              <span className="text-[10.5px] text-dim">{lineLabel} is a cue line; set backdrop overrides on lines with text.</span>
+            ) : (
+              <SlateSection icon={<ImagePlus className="h-3 w-3" />} title="Line Backdrop Override">
+                <div>
                   <div className="inline-flex items-center border border-line/50 tone-well-70">
                     <button
                       type="button"
@@ -1394,60 +1170,57 @@ export function VnDirectorDock({
                     )}
                   </div>
                 </div>
-              </div>
+              </SlateSection>
             )}
           </div>
         )}
 
-        {/* TAB 3: SCENE STAGE & FX — 4 Focused Sub-Tabs matching SceneStudioShell (Zero Wall of Controls!) */}
-        {tab === 'scene_fx' && (
-          <div className="flex flex-col gap-2.5">
-            {/* Sub-Tab Bar + Copy/Paste All Stage & FX */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/35 pb-2">
-              <div className="flex flex-wrap items-center gap-1">
-                {STAGE_SUBTABS.map((st) => {
-                  const active = stageSubTab === st.id
-                  return (
-                    <button
-                      key={st.id}
-                      type="button"
-                      onClick={() => setStageSubTab(st.id)}
-                      className={cn(
-                        'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                        active
-                          ? 'border-accent bg-accent/18 text-ink'
-                          : 'border-line/40 tone-well-60 text-dim hover:border-line hover:text-ink'
-                      )}
-                    >
-                      <span className={active ? 'text-accent' : 'text-dim'}>{st.icon}</span>
-                      <span>{st.label}</span>
-                      {st.count ? <span className="font-data text-[9.5px] text-accent">{st.count}</span> : null}
-                      {st.activeDot ? <span className="h-1.5 w-1.5 rounded-full bg-accent" /> : null}
-                    </button>
-                  )
-                })}
-              </div>
-              <DockSectionCopyPaste section="stage_all" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
-            </div>
+        {/* PROPS SLATE: one scope at a time (flat Line ⇄ Scene Base toggle above) */}
+        {section === 'props' && scope === 'line' && (
+          <StagePropsEditorPanel
+            titleContext={`${node.title} · ${lineLabel}`}
+            props={line.props ?? []}
+            inheritedProps={inheritedProps}
+            removedPropIds={line.removePropIds ?? []}
+            showTextLayout={false}
+            selectedPropId={selectedPropId}
+            onSelectProp={onSelectProp}
+            onChangeProps={(next) => onUpdateLine({ props: next.length ? next : undefined })}
+            onToggleRemoveInherited={toggleRemoveInheritedProp}
+            onCueInheritedProp={onCueInheritedProp}
+            onPreviewCue={onTriggerImpactReplay}
+          />
+        )}
+        {section === 'props' && scope === 'scene' && (
+          <StagePropsEditorPanel
+            titleContext={node.title}
+            props={d.props ?? []}
+            showTextLayout={false}
+            selectedPropId={selectedPropId}
+            onSelectProp={onSelectProp}
+            onChangeProps={(next) => onPatchNodeData({ props: next.length ? next : undefined })}
+            onPreviewCue={onTriggerImpactReplay}
+          />
+        )}
 
-            {/* SUB-TAB 1: ART & LAYERS + VAULT PRESETS */}
-            {stageSubTab === 'art' && (
-              <div className="flex flex-col gap-2.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Art Layer Presets</span>
-                  <div className="flex items-center gap-1.5">
-                    <button
-                      type="button"
-                      onClick={() => setSavingPreset((v) => !v)}
-                      className="inline-flex h-6 items-center gap-1 border border-tint-cyan/50 bg-tint-cyan/10 px-2 font-ui text-[10px] font-semibold text-tint-cyan hover:bg-tint-cyan/20 cursor-pointer"
-                    >
-                      <Plus className="h-3 w-3" />
-                      Save Current Preset
-                    </button>
-                    <DockSectionCopyPaste section="art" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
-                  </div>
-                </div>
+        {/* CAMERA SLATE: one scope at a time (flat Line ⇄ Scene Base toggle above) */}
+        {section === 'camera' &&
+          scope === 'line' &&
+          renderCameraControls(
+            isCueOnly ? 'Cue Camera Shot (Holds Until Changed / Reset)' : 'Line Camera Shot (Holds For Beat Until Changed / Reset)'
+          )}
+        {section === 'camera' && scope === 'scene' && (
+          <CameraDirectorPanel
+            value={sceneCamera}
+            backdropImage={d.image}
+            onChange={(camera) => onPatchNodeData({ camera, cameraMove: undefined })}
+          />
+        )}
 
+        {/* BACKDROP SLATE — scene base: backdrop, overlay & frame art layers and presets */}
+        {section === 'backdrop' && scope === 'scene' && (
+          <div className="flex flex-col gap-3">
+            <SlateSection icon={<Layers className="h-3 w-3" />} title="Scene Art Layers" count={artCount}>
                 {savingPreset && (
                   <div className="flex max-w-md items-center gap-1.5 border border-tint-cyan/45 tone-well-70 p-1.5">
                     <input
@@ -1563,75 +1336,18 @@ export function VnDirectorDock({
                     )
                   })}
                 </div>
-              </div>
-            )}
+            </SlateSection>
+          </div>
+        )}
 
-            {/* SUB-TAB 2: SCENE PROPS, TEXT PLACEMENT & CLICKABLE IMAGE CHOICES */}
-            {stageSubTab === 'props' && (
-              <StagePropsEditorPanel
-                titleContext={node.title}
-                props={d.props ?? []}
-                textLayout={d.textLayout}
-                showTextLayout
-                selectedPropId={selectedPropId}
-                onSelectProp={onSelectProp}
-                onChangeProps={(next) => onPatchNodeData({ props: next.length ? next : undefined })}
-                onChangeTextLayout={(textLayout) => onPatchNodeData({ textLayout })}
-                onPreviewCue={onTriggerImpactReplay}
-              />
-            )}
-
-            {/* SUB-TAB 3: VISUAL FX */}
-            {stageSubTab === 'fx' && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">
-                    Scene Visual Effects Stack
-                  </span>
-                  <DockSectionCopyPaste section="fx" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
-                </div>
-                <VisualEffectsPicker
-                  effects={sceneEffects}
-                  compact
-                  onChange={(effects) =>
-                    onPatchNodeData({
-                      effects: effects.length ? effects : undefined,
-                      weather: undefined,
-                      moodPreset: undefined,
-                      moodStrength: undefined
-                    })
-                  }
-                  onPreviewImpact={onTriggerImpactReplay}
-                />
-              </div>
-            )}
-
-            {/* SUB-TAB 3: CAMERA */}
-            {stageSubTab === 'camera' && (
-              <div className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-8 text-accent-soft">
-                    <Camera className="h-3 w-3" /> Scene Camera &amp; Framing
-                  </span>
-                  <DockSectionCopyPaste section="camera" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
-                </div>
-                <CameraDirectorPanel
-                  value={sceneCamera}
-                  backdropImage={d.image}
-                  onChange={(camera) => onPatchNodeData({ camera, cameraMove: undefined })}
-                />
-              </div>
-            )}
-
-            {/* SUB-TAB 4: TRANSITIONS & PACING */}
-            {stageSubTab === 'transitions' && (
-              <div className="flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-8 text-accent-soft">
-                    <Clapperboard className="h-3 w-3" /> Enter / Exit Transitions
-                  </span>
-                  <DockSectionCopyPaste section="transitions" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />
-                </div>
+        {/* SCENE SLATE: scene-wide transitions, pacing & player custom response */}
+        {section === 'scene' && (
+          <div className="flex flex-col gap-3">
+            <SlateSection
+              icon={<Clapperboard className="h-3 w-3" />}
+              title="Transitions & Pacing"
+              actions={<DockSectionCopyPaste section="transitions" data={d} fromTitle={node.title} onPaste={onPatchNodeData} />}
+            >
                 <VisualTransitionPicker
                   enterFx={d.enterFx}
                   enterMs={d.enterMs}
@@ -1639,76 +1355,32 @@ export function VnDirectorDock({
                   exitMs={d.exitMs}
                   onChange={(patch) => onPatchNodeData(patch)}
                 />
+            </SlateSection>
 
-                <div className="flex flex-col gap-2 border-t border-line/35 pt-2.5">
-                  <span className="inline-flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-8 text-accent-soft">
-                    <Film className="h-3 w-3" /> Framing &amp; Pacing
-                  </span>
-                  <div className="flex flex-wrap items-center gap-2">
+            <SlateSection icon={<Film className="h-3 w-3" />} title="Framing & Pacing">
+                  <div className="flex flex-col gap-2">
                     <button
                       type="button"
                       onClick={() => onPatchNodeData({ letterbox: !d.letterbox })}
                       className={cn(
-                        'h-7 border px-2.5 font-ui text-[10.5px] font-semibold cursor-pointer',
+                        'h-7 w-fit border px-2.5 font-ui text-[10.5px] font-semibold cursor-pointer',
                         d.letterbox ? 'border-accent bg-accent/15 text-ink' : 'border-line/45 tone-well-60 text-dim hover:text-ink'
                       )}
                     >
                       Letterbox
                     </button>
-                    <button
-                      type="button"
-                      onClick={() => onPatchNodeData({ typewriter: !d.typewriter })}
-                      className={cn(
-                        'h-7 border px-2.5 font-ui text-[10.5px] font-semibold cursor-pointer',
-                        d.typewriter ? 'border-accent bg-accent/15 text-ink' : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                      )}
-                    >
-                      Typewriter
-                    </button>
-                    {d.typewriter && (
-                      <div className="inline-flex items-center gap-0.5">
-                        {TYPE_SPEED_PRESETS.map((sp) => (
-                          <button
-                            key={sp.label}
-                            type="button"
-                            onClick={() => onPatchNodeData({ typeSpeedMs: sp.ms })}
-                            className={cn(
-                              'h-7 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-                              (d.typeSpeedMs ?? 18) === sp.ms
-                                ? 'border-accent bg-accent/15 text-accent'
-                                : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                            )}
-                          >
-                            {sp.label}
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                    <div className="inline-flex items-center gap-0.5">
-                      {AUTO_ADVANCE_PRESETS.map((p) => (
-                        <button
-                          key={p.label}
-                          type="button"
-                          onClick={() => onPatchNodeData({ autoAdvanceMs: p.ms || undefined })}
-                          className={cn(
-                            'h-7 border px-2 font-ui text-[10px] font-semibold cursor-pointer',
-                            (d.autoAdvanceMs ?? 0) === p.ms
-                              ? 'border-accent bg-accent/15 text-accent'
-                              : 'border-line/45 tone-well-60 text-dim hover:text-ink'
-                          )}
-                        >
-                          {p.label}
-                        </button>
-                      ))}
-                    </div>
+                    <RevealPacingEditor
+                      value={{ reveal: d.reveal ?? (d.typewriter ? sceneReveal(d) : undefined), autoAdvanceMs: d.autoAdvanceMs }}
+                      onPatch={(p) => onPatchNodeData(sceneRevealPatch(p))}
+                      onPreview={onPreviewReveal}
+                    />
                   </div>
-                </div>
+            </SlateSection>
 
-                <div className="flex flex-col gap-2 border-t border-line/35 pt-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="inline-flex items-center gap-1.5 font-label text-[9.5px] font-bold caps-8 text-accent-soft">
-                      <Sparkles className="h-3 w-3" /> Player Custom Response (Agent / DM)
-                    </span>
+            <SlateSection
+              icon={<Sparkles className="h-3 w-3" />}
+              title="Player Custom Response (Agent / DM)"
+              actions={
                     <button
                       type="button"
                       onClick={() => onPatchNodeData({ allowDmImprov: !d.allowDmImprov })}
@@ -1722,7 +1394,8 @@ export function VnDirectorDock({
                       {d.allowDmImprov && <Check className="h-3 w-3" />}
                       Allow custom response
                     </button>
-                  </div>
+              }
+            >
                   {d.allowDmImprov && (
                     <div className="flex flex-wrap items-end gap-2">
                       <div className="flex w-44 flex-col gap-1">
@@ -1743,14 +1416,12 @@ export function VnDirectorDock({
                       </div>
                     </div>
                   )}
-                </div>
-              </div>
-            )}
+            </SlateSection>
           </div>
         )}
 
-        {/* TAB 4: SCENE 3-CHANNEL AUDIO */}
-        {tab === 'audio' && (
+        {/* AUDIO SLATE: scene 3-channel audio */}
+        {section === 'audio' && (
           <div className="flex flex-col gap-2.5">
             <div className="flex items-center justify-between gap-2">
               <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Scene Audio</span>
@@ -1769,7 +1440,6 @@ export function VnDirectorDock({
           </div>
         )}
       </div>
-      )}
     </div>
   )
 }

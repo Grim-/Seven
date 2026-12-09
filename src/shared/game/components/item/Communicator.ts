@@ -1,4 +1,4 @@
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 
 export type CommunicatorChannel = 'arcane' | 'voice' | 'text' | 'telepathy'
 export type CommunicatorRange = 'world' | 'region' | 'map'
@@ -65,6 +65,10 @@ export class Communicator extends Component {
 
   get canContactDead(): boolean {
     return Boolean(this.params.canContactDead)
+  }
+
+  affordances(): Verb[] {
+    return [{ id: 'contact', label: 'Use {name}', rank: 40 }]
   }
 
   tooltipRows(): TooltipRow[] {

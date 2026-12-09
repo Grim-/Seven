@@ -15,6 +15,7 @@ import { wakeMapSpawners } from './spawners'
 import { sweepDeadNpcs } from './mortality'
 import { resolveActorZoneStack, tickZoneAuras } from './zoneTick'
 import { assertOutOfCombat } from './battleGate'
+import { actorScope } from './scope'
 import { WorldError, worlds } from './store'
 import { npcs } from './npcs'
 
@@ -84,7 +85,7 @@ export function advanceWorldTime(
     dawns: dawnsBetween(def.clock, def.dawnHour, from, from + seconds),
     source,
     skipTurnSignals: opts?.skipTurnSignals
-  })
+  }, (sheet) => actorScope(save, sheet, from + seconds))
   const saved = saves.writeClock(id, save.clockId || def.id, { time: from + seconds })
   syncAlmanacs(saved)
   try {

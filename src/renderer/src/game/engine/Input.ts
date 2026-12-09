@@ -11,6 +11,7 @@ export interface Bound {
   tap?: (hit: PointerHit) => void
   menu?: (hit: PointerHit) => void
   drag?: { move: (world: Point) => void; drop: (world: Point) => void; cancel: () => void }
+  hover?: (over: boolean) => void
   cursor?: string
 }
 
@@ -35,6 +36,7 @@ interface Press {
 export class Input {
   private bound = new WeakMap<Container, Bound>()
   private press: Press | null = null
+  private hovered: Bound | null = null
   blank: Blank = {}
 
   constructor(
@@ -59,7 +61,9 @@ export class Input {
   }
 
   unbind(target: Container): void {
+    const was = this.bound.get(target)
     this.bound.delete(target)
+    if (was && was === this.hovered) this.hoverOn(null)
   }
 
   destroy(): void {
@@ -90,6 +94,14 @@ export class Input {
     return null
   }
 
+  private hoverOn(bound: Bound | null): void {
+    const was = this.hovered
+    if (bound === was) return
+    this.hovered = bound
+    was?.hover?.(false)
+    if (this.hovered === bound) bound?.hover?.(true)
+  }
+
   private down = (e: PointerEvent): void => {
     this.onWake?.()
     if (e.button === 2) return
@@ -104,7 +116,9 @@ export class Input {
     const at = this.screenOf(e)
     const p = this.press
     if (!p || p.id !== e.pointerId) {
-      this.blank.hover?.(this.boundAt(at) ? null : this.camera.toWorld(at))
+      const bound = this.boundAt(at)
+      this.hoverOn(bound)
+      this.blank.hover?.(bound ? null : this.camera.toWorld(at))
       return
     }
     if (!p.moved && Math.hypot(at.x - p.start.x, at.y - p.start.y) > SLOP) p.moved = true
@@ -134,6 +148,7 @@ export class Input {
 
   private leave = (): void => {
     this.onWake?.()
+    this.hoverOn(null)
     if (!this.press) this.blank.hover?.(null)
   }
 

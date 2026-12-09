@@ -1,4 +1,7 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { useTools } from '../../store/tools'
+import { openDataStudio, useDataStudio, type DataStudioId } from '../../lib/openDataStudio'
+import { DATA_STUDIOS } from './studios'
 import { ArrowLeft } from 'lucide-react'
 import { Button, ListPane, ListToggle, MainPane, ReadingPane, SearchBox, Split } from '../../components/ui'
 import { useListPrefs } from '../../lib/listPrefs'
@@ -14,7 +17,6 @@ import { recordOpenedEntry, useRecentEntries } from '../../lib/recentData'
 import { useRememberedLocation } from '../../lib/window'
 import type { DataSelection } from '../../store/data'
 import { useDataHistory } from '../../store/dataHistory'
-import { checkConversions } from '../../store/conversions'
 
 function useQuery(): [string, string, (q: string) => void] {
   const [query, setQuery] = useState('')
@@ -42,16 +44,25 @@ export function DataWindow() {
   const recentEntries = useRecentEntries()
   const { sections: found } = useLibrary(q, 20, skip, null, Boolean(q))
   useEffect(() => {
-    checkConversions('decisions-storyboards')
-    checkConversions('trigger-actions-storyboards')
-    checkConversions('inline-play-storyboards')
-  }, [])
-  useEffect(() => {
     if (sections) rememberSections(sections)
   }, [sections])
   useEffect(() => {
     if (selected && selected.id && selected.id !== 'all') recordOpenedEntry(selected.kind, selected.id)
   }, [selected?.kind, selected?.id])
+
+  const modules = useTools((s) => s.list)
+  const studios = DATA_STUDIOS.filter((s) => !s.module || modules.some((m) => m.id === s.module && m.state === 'on'))
+  const studioId = useDataStudio((s) => s.studio)
+  const studio = studios.find((s) => s.id === studioId) ?? null
+  const leaveStudio = () => useDataStudio.setState({ studio: null })
+  // Opening an entry or a kind from anywhere else (a link, a favourite, Back) shows it in place of the studio.
+  const selectedKey = selected ? `${selected.kind}/${selected.id}` : ''
+  const lastKey = useRef(selectedKey)
+  useEffect(() => {
+    if (lastKey.current === selectedKey) return
+    lastKey.current = selectedKey
+    leaveStudio()
+  }, [selectedKey])
 
   const kind = selected ? (kindUi(selected.kind).showsAs ?? selected.kind) : null
   const Browser = kind ? kindUi(kind).browser : undefined
@@ -62,7 +73,10 @@ export function DataWindow() {
       value={query}
       onChange={(v) => {
         setQuery(v)
-        if (v.trim()) select(null)
+        if (v.trim()) {
+          leaveStudio()
+          select(null)
+        }
       }}
       placeholder="Search everything · #tag"
     />
@@ -75,7 +89,7 @@ export function DataWindow() {
     />
   )
 
-  if (sections && selected && section && Browser)
+  if (!studio && sections && selected && section && Browser)
     return (
       <div className="h-full min-h-0 p-3 tablet:p-0">
         <Browser section={section} select={select} onBack={() => select(null)} />
@@ -101,18 +115,27 @@ export function DataWindow() {
             <div className="border-b border-line/40 p-2">{search}</div>
             <KindRail
               sections={sections ?? []}
-              current={kind}
+              current={studio ? null : kind}
               closed={closed}
               overview={overview}
               recentCount={recentEntries.length}
+              studios={studios}
+              studio={studio?.id ?? null}
+              onPickStudio={(id) => {
+                setQuery('')
+                openDataStudio(id as DataStudioId)
+                if (compact) save({ open: false })
+              }}
               onPickOverview={(mode) => {
                 setQuery('')
+                leaveStudio()
                 setOverview(mode)
                 select(null)
                 if (compact) save({ open: false })
               }}
               onPick={(k) => {
                 setQuery('')
+                leaveStudio()
                 select(k ? { kind: k, id: 'all' } : null)
                 if (compact) save({ open: false })
               }}
@@ -128,7 +151,14 @@ export function DataWindow() {
         </ListPane>
         <MainPane id="data-main">
           <section className="flex h-full min-w-0 flex-1 flex-col gap-3">
-            {sections === null ? (
+            {studio ? (
+              <>
+                {!prefs.open && <div className="flex shrink-0 items-center gap-3">{toggle}</div>}
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
+                  <studio.Component />
+                </div>
+              </>
+            ) : sections === null ? (
               <div className="font-ui text-[11px] text-dim">Loading…</div>
             ) : selected && section ? (
               <>

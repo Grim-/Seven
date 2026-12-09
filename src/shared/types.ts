@@ -275,6 +275,8 @@ export interface ModelInfo {
   slidingWindow: number | null
   /** True when the model keeps a recurrent state, so its cache cannot be cut back freely. */
   recurrent: boolean | null
+  /** True when the model's own chat template reasons; null when the file does not say. */
+  reasoning: boolean | null
   quant: string | null
   split: { part: number; parts: number } | null
   sizeBytes: number | null
@@ -1258,8 +1260,16 @@ export interface SessionMeta {
   probe?: { subject: string; pageId: string } | null
   scene?: SessionSceneBinding | null
   dmMode?: boolean
+  /** Per-chat change to the agent's system prompt (set by a storyboard's Launch Chat node). */
+  promptOverride?: SessionPromptOverride | null
   createdAt: number
   updatedAt: number
+}
+
+/** Text appended to, prepended to, or replacing the agent's own system prompt in one chat. */
+export interface SessionPromptOverride {
+  mode: 'append' | 'prepend' | 'replace'
+  text: string
 }
 
 export type PermissionMode = 'ask' | 'auto-edit' | 'trusted'
@@ -1544,6 +1554,8 @@ export type UiRequestStatus = 'pending' | 'answered' | 'cancelled' | 'expired'
 
 export interface StoryboardRequestProps {
   storyboardId: string
+  /** The engine run the agent's tool call started, for the card to show. */
+  run?: import('./game/storyboards/run').StoryboardRunRef | null
   title: string
   world?: string
   presentation?: 'stage' | 'inline'
@@ -2148,6 +2160,8 @@ export interface CharacterSheet {
   title: string
   fields: string[]
   values: Record<string, string>
+  /** Profile boxes kept on the sheet but left out when the sheet is written into an agent's prompt. */
+  offPrompt?: string[]
   dnd: DndStats | null
   game?: EntityRecord | null
   gameRules?: string

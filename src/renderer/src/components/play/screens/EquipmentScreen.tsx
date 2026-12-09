@@ -8,6 +8,7 @@ import { GameArtTile, ItemSlot, type ItemDrag } from '../../../game/ui'
 import { itemMeta } from './gameMeta'
 import { itemTip } from './itemTip'
 import { registerGameScreen, type ScreenProps } from './registry'
+import { heldVerbs } from '../verbs'
 
 const slotFrom = (slot: string) => `slot:${slot}`
 const slotOfDrag = (from: string) => (from.startsWith('slot:') ? from.slice(5) : null)
@@ -24,7 +25,7 @@ function findItem(entity: GameEntity, uid: string): Item | null {
  * - Strictly fixed-square sockets; drag items directly from an open Inventory panel or click any slot to equip/swap
  * - Can be opened side-by-side with Character (watch stats update live) or Inventory (drag-and-drop gear!)
  */
-function EquipmentScreen({ entity, catalog, act }: ScreenProps) {
+function EquipmentScreen({ entity, catalog, visitor, act }: ScreenProps) {
   const equipment = entity.comp(Equipment)
   const bag = entity.comp(Inventory)
   const stats = entity.comp(Stats)
@@ -57,7 +58,13 @@ function EquipmentScreen({ entity, catalog, act }: ScreenProps) {
     e.preventDefault()
     e.stopPropagation()
     const fitting = (bag?.items ?? []).filter((item) => equipment.fitting(item).includes(slotId))
-    const items: MenuItem[] = []
+    const items: MenuItem[] = worn
+      ? heldVerbs(worn.comps, { name: itemMeta(worn, catalog).label, body: worn.uid, sheet: visitor.sheet }).map(({ label, icon: Icon, run }) => ({
+          label,
+          icon: <Icon className="h-3.5 w-3.5" />,
+          onSelect: () => void run()
+        }))
+      : []
     if (worn && worn.usable()) {
       items.push({
         label: `Use ${itemMeta(worn, catalog).label}`,

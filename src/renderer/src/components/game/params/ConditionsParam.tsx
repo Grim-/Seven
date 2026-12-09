@@ -4,6 +4,7 @@ import { ABILITY_TEMPLATES, BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRA
 import { SIGNAL_PAYLOAD_FIELDS, type ConditionDef } from '@shared/game/core'
 import type { ParamSpec } from '@shared/game/core/params'
 import { CONDITION_KINDS, defaultCondition, explainOne } from '@shared/game/rules/conditions'
+import { registeredConditionKind } from '@shared/game/rules/conditionKinds'
 import { Button, Popover } from '../../ui'
 import { BrowseList, type BrowseOption } from '../../ui/BrowsePick'
 import { EffectTokenButton } from '../effects/EffectTokenButton'
@@ -333,8 +334,30 @@ export function ConditionSentence({ cond, onChange }: { cond: ConditionDef; onCh
     not: () => <span>the following must not match:</span>
   }
 
-  const render = builders[cond.type]
+  const render = builders[cond.type] ?? registeredSentence(cond.type)
   return <Fragment>{render ? render(cond, onChange) : null}</Fragment>
+}
+
+function registeredSentence(type: string): SentenceBuilder | undefined {
+  const kind = registeredConditionKind(type)
+  if (!kind) return undefined
+  return (c, patch) => (
+    <>
+      {kind.sentence().map((part, i) =>
+        typeof part === 'string' ? (
+          <span key={i}>{part}</span>
+        ) : (
+          <Token
+            key={part.key}
+            name={part.key}
+            spec={part.spec}
+            value={c[part.key] ?? ''}
+            onChange={(v) => patch({ ...c, [part.key]: v === '' || v === null ? undefined : v })}
+          />
+        )
+      )}
+    </>
+  )
 }
 
 export function ConditionsListEditor({

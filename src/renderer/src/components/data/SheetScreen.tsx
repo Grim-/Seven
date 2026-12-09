@@ -1,18 +1,15 @@
-import { useEffect, useState } from 'react'
 import { Plus, UserRound } from 'lucide-react'
-import type { CharacterSheet } from '@shared/types'
 import { showName } from '@shared/ids'
 import { KindShell, askText } from '../ui'
-import { engine, on } from '../../lib/ipc'
+import { engine } from '../../lib/ipc'
 import { errorText } from '../../lib/format'
 import { toast } from '../../store/toasts'
 import type { DataSelection } from '../../store/data'
 import type { KindScreenProps } from '../../registries/kinds'
-import { onLibraryChange } from '../../lib/library'
 import { AssetMedia } from '../pictures/AssetMedia'
-import { SheetEditor } from './sheet/SheetEditor'
+import { CharacterStudioView } from './sheet/CharacterStudioView'
+import { useSheets } from './sheet/useSheets'
 import { KindSelectionBar, entryMenuAt, multiEntryMenuAt } from '../../views/data/entryMenu'
-import { noteFailure } from '../../store/problems'
 
 export function askNewSheet(select: (s: DataSelection | null) => void): void {
   askText('New character', 'Name', '', async (title) => {
@@ -25,26 +22,8 @@ export function askNewSheet(select: (s: DataSelection | null) => void): void {
   })
 }
 
-function useSheets(): CharacterSheet[] {
-  const [list, setList] = useState<CharacterSheet[]>([])
-  useEffect(() => {
-    const load = () =>
-      void engine('sheets.list')
-        .then(setList)
-        .catch(noteFailure('sheets', 'Could not list the sheets', () => setList([])))
-    load()
-    const off = onLibraryChange(load)
-    const offPage = on('page.changed', load)
-    return () => {
-      off()
-      offPage()
-    }
-  }, [])
-  return list
-}
-
 function SheetList({ select }: { select: KindScreenProps['select'] }) {
-  const sheets = useSheets()
+  const sheets = useSheets() ?? []
   return (
     <KindShell
       id="sheets"
@@ -72,18 +51,6 @@ function SheetList({ select }: { select: KindScreenProps['select'] }) {
 }
 
 export function SheetScreen({ id, select }: KindScreenProps) {
-  const [sheet, setSheet] = useState<CharacterSheet | null | undefined>(undefined)
-  useEffect(() => {
-    if (!id) return setSheet(null)
-    let live = true
-    void engine('sheets.get', { id })
-      .then((s) => live && setSheet(s))
-      .catch(noteFailure('sheets', 'Could not load the sheet', () => live && setSheet(null)))
-    return () => {
-      live = false
-    }
-  }, [id])
-  if (id && sheet === undefined) return <div className="font-ui text-[11px] text-dim">Loading…</div>
-  if (sheet) return <SheetEditor key={sheet.id} start={sheet} />
+  if (id) return <CharacterStudioView sheetId={id} onPickSheet={(next) => select(next ? { kind: 'sheet', id: next } : null)} />
   return <SheetList select={select} />
 }

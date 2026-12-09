@@ -2,20 +2,17 @@ import '@shared/game/components'
 import { effectTargetKey, placedKey, type EffectOutcome, type PlacedRef, type EffectResult, type EffectRun, type EffectTargetRef } from '@shared/effects'
 import { Effects, type ActionEvent, type UseContext } from '@shared/game/components'
 import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord } from '@shared/game/core'
-import { evaluateHeadlessGraph } from '@shared/game/headlessGraph'
 import type { Storyboard } from '@shared/game/storyboards'
 import type { CharacterSheet } from '@shared/types'
 import { actorLink, npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { factions } from '../factions/store'
 import { findSheet, getSheet, setGame } from '../library/sheets'
+import { runEffectOutcome } from '../storyboards/cues'
+import { startRun } from '../storyboards/runner'
 import { ToolError } from '../tools/types'
-import { noteFailure } from '../util/report'
-import { applyWorldMutations } from '../worlds/mutations'
 import { saveInPlay } from '../worlds/playLayer'
 import { saves } from '../worlds/saves'
 import { worlds } from '../worlds/store'
 import { storyboards } from '../worlds/storyboards'
-import { advanceWorldTime, longRest, shortRest } from '../worlds/time'
 import { effectCatalog } from './catalog'
 import { worldAct } from './acts'
 import { placedThing } from './placed'
@@ -99,13 +96,8 @@ const recordDef = (r: ComponentRecord): ComponentDef => ({ type: r.type, ...r.pa
 
 const MAX_DEPTH = 8
 
-function dayPhaseFromSeconds(seconds: number): 'dawn' | 'day' | 'dusk' | 'night' {
-  const hour = Math.floor((seconds % 86400) / 3600)
-  if (hour >= 5 && hour < 8) return 'dawn'
-  if (hour >= 8 && hour < 18) return 'day'
-  if (hour >= 18 && hour < 21) return 'dusk'
-  return 'night'
-}
+/** How many boards deep a piece chain is, so a board that triggers itself cannot spiral. */
+let boardDepth = 0
 
 function resolveStoryboardForEffects(world: string | null, id: string): Storyboard | null {
   const key = id.trim()
@@ -126,50 +118,33 @@ export function runEffects(req: EffectRun): EffectOutcome {
   const world = req.world?.trim() || null
   const hasWorld = Boolean(world && worlds.exists(world))
   const save = hasWorld && world ? saveInPlay(world, true) : null
-  const playFactions = hasWorld && world ? factions.list(world, 'play') : []
-  const nowSeconds = save?.clock?.time ?? Math.floor(Date.now() / 1000)
 
-  const evalStoryboard = (id: string, selfEntity: GameEntity | undefined, actorSheet: string | null): ComponentDef[] | null => {
+  /**
+   * A board a piece or card runs. The board is its own engine run, so its nodes, world changes and
+   * effects are the same ones every other caller gets; what it did comes back here as an outcome.
+   */
+  const runBoard = (id: string, target: EffectTargetRef | null): EffectOutcome | null => {
     const board = resolveStoryboardForEffects(world, id)
     if (!board) return null
-    const evalRes = evaluateHeadlessGraph(board, {
-      flags: { ...(save?.flags ?? {}) },
-      factions: playFactions,
-      weather: save?.atmosphere?.weather,
-      dayPhase: dayPhaseFromSeconds(nowSeconds),
-      nowSeconds,
-      self: selfEntity,
-      emitItemEffects: !save,
-      resolveSubGraph: (subId) => resolveStoryboardForEffects(world, subId)
-    })
-    if (!dry && hasWorld && world && save && evalRes.mutations.length > 0) {
-      try {
-        const applied = applyWorldMutations(world, evalRes.mutations, { actorSheet })
-        lines.push(...applied.log)
-      } catch (err) {
-        noteFailure(err, 'storyboard', `Could not apply mutations for "${board.title}"`)
-      }
-    }
-    if (!dry && hasWorld && save && evalRes.clockOps.length > 0) {
-      const sheets = save.party?.length ? save.party : actorSheet ? [actorSheet] : []
-      for (const op of evalRes.clockOps) {
-        try {
-          if (op.restKind === 'short') {
-            shortRest(save.id, sheets, {})
-            lines.push('Completed a short rest')
-          } else if (op.restKind === 'long') {
-            longRest(save.id, sheets)
-            lines.push('Completed a long rest')
-          } else if (op.minutes > 0) {
-            advanceWorldTime(save.id, op.minutes * 60, op.source, sheets)
-            lines.push(`Advanced clock by ${op.minutes} min`)
-          }
-        } catch (err) {
-          noteFailure(err, 'storyboard', `Could not apply clock operation for "${board.title}"`)
+    if (dry) return { results: [], lines: [`Runs "${board.title}"`], view: [] }
+    if (boardDepth >= MAX_DEPTH) return null
+    boardDepth += 1
+    try {
+      const { run } = startRun({
+        world: world ?? '',
+        storyboardId: board.id,
+        caller: {
+          kind: 'piece',
+          ref: id,
+          actorSheet,
+          ...(target ?? req.target ? { target: target ?? req.target ?? null } : {}),
+          ...(req.user ? { caster: req.user } : {})
         }
-      }
+      })
+      return runEffectOutcome(run)
+    } finally {
+      boardDepth -= 1
     }
-    return evalRes.effects
   }
 
   const user: Side = req.user ? resolveSide(req.user, world, cat) : thingSide('The user', cat)
@@ -179,12 +154,14 @@ export function runEffects(req: EffectRun): EffectOutcome {
   const actorSheet = acted.sheet?.id ?? user.sheet?.id ?? save?.party?.[0] ?? null
 
   const defs = [...(req.pieces ?? []).map(recordDef), ...(req.defs ?? [])]
-  if (req.action) {
-    const own = evalStoryboard(req.action, user.entity, actorSheet)
-    if (!own) throw new ToolError('That storyboard no longer exists.')
-    defs.push(...own)
-  }
   const results: EffectResult[] = []
+  if (req.action) {
+    const own = runBoard(req.action, req.target ?? null)
+    if (!own) throw new ToolError('That storyboard no longer exists.')
+    results.push(...own.results)
+    lines.push(...own.lines)
+    view.push(...own.view)
+  }
   if (!acted.hittable) return { results, lines, view }
   const addPieces = (host: Effects, list: ComponentDef[]) => {
     for (const def of list) {
@@ -201,20 +178,17 @@ export function runEffects(req: EffectRun): EffectOutcome {
     let depth = 0
     const runStored = (id: string, event: ActionEvent): boolean => {
       if (depth >= MAX_DEPTH) return false
-      const own = evalStoryboard(id, event.target ?? user.entity, actorSheet)
-      if (!own) return false
-      if (!own.length) return true
-      const inner = new Effects({ id })
-      addPieces(inner, own)
-      user.entity.add(inner)
       depth++
       try {
-        inner.fire('OnUse', { ...ctx, target: event.target })
+        const own = runBoard(id, event.target === acted.entity ? req.target ?? null : null)
+        if (!own) return false
+        results.push(...own.results)
+        lines.push(...own.lines)
+        view.push(...own.view)
+        return true
       } finally {
         depth--
-        user.entity.remove(inner)
       }
-      return true
     }
     const ctx: UseContext = {
       user: user.entity,

@@ -15,7 +15,7 @@ import type { ChatElement } from '@shared/chatElements'
 import { showName, stripRef } from '@shared/ids'
 import type { GameSave, SaveMeta } from '@shared/game/save'
 import type { Story } from '@shared/story'
-import { splitLink } from '@shared/text'
+import { splitLink, worldLink } from '@shared/text'
 import { pageKindOf } from '@shared/types'
 import { PLACE_TYPE_KEY, type WorldEntity, type WorldMeta } from '@shared/world'
 import {
@@ -378,7 +378,7 @@ export function AlmanacScreen({ id }: KindScreenProps) {
   const sheetSuggestions = pages.filter((p) => pageKindOf(p.type) === 'sheet').map((p) => `@sheet:${p.id}`)
 
   const worldPlaceLinks = almanac.worldId
-    ? Object.keys(worldPlaces).map((k) => `@world:${almanac.worldId}/place/${k}`)
+    ? Object.keys(worldPlaces).map((k) => worldLink(almanac.worldId!, 'place', k))
     : []
   const placeSuggestions = [
     ...new Set([
@@ -462,7 +462,7 @@ export function AlmanacScreen({ id }: KindScreenProps) {
       const defaultWhere =
         almanac.opening?.startingWhere ||
         (curSave ? Object.values(curSave.characters).find((c) => c.where)?.where : '') ||
-        (firstPlaceKey ? `@world:${worldId}/place/${firstPlaceKey}` : '')
+        (firstPlaceKey ? worldLink(worldId, 'place', firstPlaceKey) : '')
       saveAlmanacPatch({
         worldId,
         saveId: curSave?.id ?? null,
@@ -502,7 +502,7 @@ export function AlmanacScreen({ id }: KindScreenProps) {
   }
 
   const worldPlaceOptions = Object.entries(worldPlaces).map(([key, place]) => {
-    const link = almanac.worldId ? `@world:${almanac.worldId}/place/${key}` : key
+    const link = almanac.worldId ? worldLink(almanac.worldId, 'place', key) : key
     const label = (typeof place.name === 'string' && place.name.trim()) || showName(key)
     const note =
       typeof place.summary === 'string' && place.summary.trim()

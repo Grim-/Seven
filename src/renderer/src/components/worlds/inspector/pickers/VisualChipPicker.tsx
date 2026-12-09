@@ -1,7 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { ChevronDown, Flag, Plus, Search, X } from 'lucide-react'
 import { cn } from '../../../../lib/cn'
 import type { BrowseOption } from '../../../ui'
+import { FloatLayer } from '../../../ui/FloatLayer'
 import { useStoryVarEntries } from '../../storyboardEditor/storyVarContext'
 
 /**
@@ -178,6 +179,7 @@ export function VarKeyPicker({
 }) {
   const varEntries = useStoryVarEntries()
   const [open, setOpen] = useState(false)
+  const anchor = useRef<HTMLDivElement>(null)
   const cur = (value ?? '').trim()
 
   const merged = useMemo(() => {
@@ -198,8 +200,8 @@ export function VarKeyPicker({
   }, [varEntries, options])
 
   return (
-    <div className="flex flex-col gap-1">
-      <div className="flex items-center gap-1 border border-line/55 tone-well-70 px-2">
+    <div className="flex flex-col">
+      <div ref={anchor} className="flex items-center gap-1 border border-line/55 tone-well-70 px-2">
         <Flag className="h-3 w-3 shrink-0 text-tint-cyan" />
         <input
           type="text"
@@ -226,8 +228,14 @@ export function VarKeyPicker({
         )}
       </div>
 
+      {/* Floats over the UI instead of pushing everything below it down */}
       {open && merged.length > 0 && (
-        <div className="flex max-h-32 flex-wrap gap-1 overflow-y-auto border border-tint-cyan/35 tone-panel-80 p-1.5">
+        <FloatLayer
+          anchor={anchor}
+          onClose={() => setOpen(false)}
+          align="start"
+          className="w-64 max-h-48 flex-row flex-wrap content-start gap-1 border-tint-cyan/35 p-1.5"
+        >
           {merged
             .filter((m) => !cur || m.key.toLowerCase().includes(cur.toLowerCase()) || m.label.toLowerCase().includes(cur.toLowerCase()))
             .slice(0, 24)
@@ -250,7 +258,7 @@ export function VarKeyPicker({
                 {m.key}
               </button>
             ))}
-        </div>
+        </FloatLayer>
       )}
     </div>
   )

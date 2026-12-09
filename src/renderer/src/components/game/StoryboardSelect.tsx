@@ -1,10 +1,6 @@
 import { useMemo, useState } from 'react'
-import { Check, Pencil, Plus } from 'lucide-react'
-import {
-  starterTriggerGraph,
-  type Storyboard,
-  type StoryNodeContext
-} from '@shared/game/storyboards'
+import { Check, Clapperboard, Cog, Pencil, Plus } from 'lucide-react'
+import { isLogicBoard, starterTriggerGraph, type Storyboard } from '@shared/game/storyboards'
 import { toId } from '@shared/ids'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
@@ -13,7 +9,7 @@ import { useLive } from '../../lib/useLive'
 import { Button } from '../ui'
 import { BrowsePick, type BrowseOption } from '../ui/BrowsePick'
 import { StoryboardFloatingWindow } from '../worlds/StoryboardFloatingWindow'
-import { BOARD_KIND_BY_ID, PRESENTATION_LABEL, resolveBoardKind } from '../worlds/storyboardEditor/boardKindMeta'
+import { PRESENTATION_LABEL } from '../worlds/storyboardEditor/starterMeta'
 import { useWorldScope } from './worldScope'
 
 export interface StoryboardSelectProps {
@@ -21,8 +17,6 @@ export interface StoryboardSelectProps {
   onChange: (storyboardId: string | null) => void
   /** Optional explicit world scope (defaults to nearest WorldScope context, or global ""). */
   worldId?: string | null
-  /** Node palette context for the inline modal editor (defaults to 'trigger'). */
-  context?: StoryNodeContext
   placeholder?: string
   className?: string
   inlineButtonLabel?: string
@@ -60,13 +54,16 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
       if (seen.has(b.id)) continue
       seen.add(b.id)
       boards.push(b)
-      const meta = BOARD_KIND_BY_ID[resolveBoardKind(b)]
       options.push({
         value: b.id,
         label: b.title || b.id,
         group: b.tags?.[0] ?? 'World storyboards',
-        note: `${meta.shortLabel} · ${b.nodes.length} nodes · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}${b.description ? ` — ${b.description}` : ''}`,
-        leading: <span className={meta.toneClass}>{meta.icon}</span>
+        note: `${isLogicBoard(b) ? 'Logic board' : 'Story board'} · ${b.nodes.length} nodes · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}${b.description ? ` — ${b.description}` : ''}`,
+        leading: (
+          <span className={isLogicBoard(b) ? 'text-tint-cyan' : 'text-accent'}>
+            {isLogicBoard(b) ? <Cog className="h-3.5 w-3.5" /> : <Clapperboard className="h-3.5 w-3.5" />}
+          </span>
+        )
       })
     }
 
@@ -74,13 +71,16 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
       if (seen.has(b.id)) continue
       seen.add(b.id)
       boards.push(b)
-      const meta = BOARD_KIND_BY_ID[resolveBoardKind(b)]
       options.push({
         value: b.id,
         label: b.title || b.id,
         group: b.tags?.[0] ?? 'Global storyboards',
-        note: `${meta.shortLabel} · ${b.nodes.length} nodes · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}${b.description ? ` — ${b.description}` : ''}`,
-        leading: <span className={meta.toneClass}>{meta.icon}</span>
+        note: `${isLogicBoard(b) ? 'Logic board' : 'Story board'} · ${b.nodes.length} nodes · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}${b.description ? ` — ${b.description}` : ''}`,
+        leading: (
+          <span className={isLogicBoard(b) ? 'text-tint-cyan' : 'text-accent'}>
+            {isLogicBoard(b) ? <Cog className="h-3.5 w-3.5" /> : <Clapperboard className="h-3.5 w-3.5" />}
+          </span>
+        )
       })
     }
 
@@ -92,7 +92,6 @@ export function StoryboardSelect({
   value,
   onChange,
   worldId: explicitWorldId,
-  context = 'trigger',
   placeholder = 'None (no storyboard)',
   className,
   inlineButtonLabel = '+ Storyboard',
@@ -199,7 +198,6 @@ export function StoryboardSelect({
           title={isNew ? 'Create Storyboard' : `Edit Storyboard — ${editingBoard.title || editingBoard.id}`}
           tag={editingWorld ? 'WORLD STORYBOARD' : 'GLOBAL STORYBOARD'}
           worldId={editingWorld}
-          context={context}
           board={editingBoard}
           onChangeBoard={setEditingBoard}
           onClose={() => setModalOpen(false)}

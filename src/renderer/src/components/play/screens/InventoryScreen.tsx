@@ -20,6 +20,7 @@ import { ItemBody, itemName, itemTip } from './itemTip'
 import { itemMeta } from './gameMeta'
 import { registerGameScreen, type GameAct, type ScreenProps } from './registry'
 import { setActionSlot } from '../hud/actionSlots'
+import { heldVerbs } from '../verbs'
 import { toast } from '../../../store/toasts'
 import { cn } from '../../../lib/cn'
 
@@ -46,7 +47,11 @@ function bagItemActions(item: Item, entity: GameEntity, act: GameAct, sheet: str
       const found = findBagItem(e, uid)
       return found ? run(found, e) : 'it is gone'
     })
-  const items: MenuItem[] = []
+  const items: MenuItem[] = heldVerbs(item.comps, { name: itemName(item), body: item.uid, sheet }).map(({ label, icon: Icon, run }) => ({
+    label,
+    icon: <Icon className="h-3.5 w-3.5" />,
+    onSelect: () => void run()
+  }))
 
   if (item.usable()) {
     items.push({

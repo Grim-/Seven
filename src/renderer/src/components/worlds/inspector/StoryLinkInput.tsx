@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState, type KeyboardEvent } from 'react'
-import { Maximize2 } from 'lucide-react'
 import { referencesIn } from '@shared/text'
 import { cn } from '../../../lib/cn'
 import { FloatingHints, useReferenceHints } from '../../chat/Commands'
 import { withReferences } from '../../chat/References'
 import { MarkdownEditor } from '../../data/MarkdownEditor'
-import { Modal } from '../../ui'
+import { Roomy } from '../../ui'
 
 const VAR_CHIP_RE = /\{\{\s*[a-zA-Z0-9_.-]+\s*\}\}/
 
@@ -37,7 +36,7 @@ export function StoryLinkInput({
   readOnly?: boolean
   title?: string
   debounceMs?: number
-  /** Show a subtle non-blocking corner expand icon that opens a spacious modal Markdown editor (auto-saves on debounce/close). */
+  /** An expand button that opens this field in a slate as a multi-line link field (auto-saves as you type and on close). */
   expandable?: boolean
 }) {
   const [draft, setDraft] = useState(value)
@@ -139,13 +138,14 @@ export function StoryLinkInput({
 
   const canExpand = expandable && !disabled && !readOnly
 
-  const closeModal = () => {
-    commitNow(latestDraftRef.current)
-    setExpanded(false)
+  const roomChange = (open: boolean) => {
+    if (open) setFocused(false)
+    else commitNow(latestDraftRef.current)
+    setExpanded(open)
   }
 
-  return (
-    <div ref={wrapRef} className="group/sli relative min-w-0 flex-1">
+  const line = (
+    <div ref={wrapRef} data-roomy="off" className="relative min-w-0 flex-1">
       {showChips && (
         <div
           role="textbox"
@@ -215,52 +215,32 @@ export function StoryLinkInput({
           showChips && 'hidden'
         )}
       />
-
-      {canExpand && (
-        <button
-          type="button"
-          tabIndex={-1}
-          title="Expand in modal Markdown editor (auto-saves on change & close)"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.stopPropagation()
-            setFocused(false)
-            setExpanded(true)
-          }}
-          className="absolute right-1 top-1/2 -translate-y-1/2 flex h-5 w-5 items-center justify-center text-faint opacity-55 transition-opacity hover:text-accent group-hover/sli:opacity-100 focus:opacity-100 cursor-pointer"
-        >
-          <Maximize2 className="h-3 w-3" />
-        </button>
-      )}
-
-      {expanded && (
-        <Modal open title={title || placeholder || 'Edit Text'} onClose={closeModal} wide>
-          <div className="flex flex-col gap-2">
-            <MarkdownEditor
-              value={draft}
-              onValue={(next) => {
-                setDraft(next)
-                latestDraftRef.current = next
-                scheduleCommit()
-              }}
-              onBlur={() => commitNow(latestDraftRef.current)}
-              placeholder={placeholder}
-              className="min-h-[260px]"
-            />
-            <div className="flex items-center justify-between text-[10.5px] text-dim">
-              <span>Auto-saves as you type and on close · supports @links and {`{{vars}}`}</span>
-              <button
-                type="button"
-                onClick={closeModal}
-                className="border border-accent/60 bg-accent/15 px-3 py-1 font-ui text-[11px] font-semibold text-accent hover:bg-accent hover:text-on-accent cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
     </div>
+  )
+
+  if (!canExpand) return line
+  return (
+    <Roomy label={title || placeholder || 'Text'} mode="slate" className="min-w-0 flex-1" onOpenChange={roomChange}>
+      {(open) =>
+        open ? (
+          <MarkdownEditor
+            roomy={false}
+            autoFocus
+            value={draft}
+            onValue={(next) => {
+              setDraft(next)
+              latestDraftRef.current = next
+              scheduleCommit()
+            }}
+            onBlur={() => commitNow(latestDraftRef.current)}
+            placeholder={placeholder}
+            title={title || placeholder}
+          />
+        ) : (
+          line
+        )
+      }
+    </Roomy>
   )
 }
 
@@ -285,7 +265,6 @@ export function StoryMarkdownInput({
   debounceMs?: number
 }) {
   const [draft, setDraft] = useState(value)
-  const [expanded, setExpanded] = useState(false)
   const latestRef = useRef(draft)
   const lastCommittedRef = useRef(value)
   const onValueRef = useRef(onValue)
@@ -296,9 +275,9 @@ export function StoryMarkdownInput({
   useEffect(() => {
     if (value !== lastCommittedRef.current) {
       lastCommittedRef.current = value
-      if (!expanded) setDraft(value)
+      setDraft(value)
     }
-  }, [value, expanded])
+  }, [value])
 
   const commitNow = (next: string) => {
     if (timerRef.current !== null) {
@@ -322,73 +301,23 @@ export function StoryMarkdownInput({
     }
   }, [])
 
-  const closeModal = () => {
-    commitNow(latestRef.current)
-    setExpanded(false)
-  }
-
   return (
-    <div className="group/smd relative">
-      <MarkdownEditor
-        compact={compact}
-        value={draft}
-        onValue={(next) => {
-          setDraft(next)
-          latestRef.current = next
-          if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-          timerRef.current = window.setTimeout(() => {
-            timerRef.current = null
-            commitNow(latestRef.current)
-          }, debounceMs)
-        }}
-        onBlur={() => commitNow(latestRef.current)}
-        placeholder={placeholder}
-        className={className}
-      />
-      <button
-        type="button"
-        tabIndex={-1}
-        title="Expand in modal Markdown editor (auto-saves on change & close)"
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={(e) => {
-          e.stopPropagation()
-          setExpanded(true)
-        }}
-        className="absolute right-1.5 top-1.5 flex h-5 w-5 items-center justify-center border border-line/45 tone-panel-85 text-faint opacity-60 transition-opacity hover:border-accent hover:text-accent group-hover/smd:opacity-100 cursor-pointer"
-      >
-        <Maximize2 className="h-3 w-3" />
-      </button>
-      {expanded && (
-        <Modal open title={placeholder || 'Edit Markdown'} onClose={closeModal} wide>
-          <div className="flex flex-col gap-2">
-            <MarkdownEditor
-              value={draft}
-              onValue={(next) => {
-                setDraft(next)
-                latestRef.current = next
-                if (timerRef.current !== null) window.clearTimeout(timerRef.current)
-                timerRef.current = window.setTimeout(() => {
-                  timerRef.current = null
-                  commitNow(latestRef.current)
-                }, debounceMs)
-              }}
-              onBlur={() => commitNow(latestRef.current)}
-              placeholder={placeholder}
-              className="min-h-[300px]"
-            />
-            <div className="flex items-center justify-between text-[10.5px] text-dim">
-              <span>Auto-saves as you type and on close · supports @links and {`{{vars}}`}</span>
-              <button
-                type="button"
-                onClick={closeModal}
-                className="border border-accent/60 bg-accent/15 px-3 py-1 font-ui text-[11px] font-semibold text-accent hover:bg-accent hover:text-on-accent cursor-pointer"
-              >
-                Done
-              </button>
-            </div>
-          </div>
-        </Modal>
-      )}
-    </div>
+    <MarkdownEditor
+      compact={compact}
+      roomy="auto"
+      value={draft}
+      onValue={(next) => {
+        setDraft(next)
+        latestRef.current = next
+        if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+        timerRef.current = window.setTimeout(() => {
+          timerRef.current = null
+          commitNow(latestRef.current)
+        }, debounceMs)
+      }}
+      onBlur={() => commitNow(latestRef.current)}
+      placeholder={placeholder}
+      className={className}
+    />
   )
 }

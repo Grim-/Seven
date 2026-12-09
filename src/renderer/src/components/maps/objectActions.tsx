@@ -1,17 +1,5 @@
-import {
-  BookOpen,
-  Crown,
-  Flame,
-  Footprints,
-  GitBranch,
-  PackageOpen,
-  Pencil,
-  Radio,
-  Sparkles,
-  Trash2
-} from 'lucide-react'
-import { CampSite, CommandTable, Communicator, Container, Lockable } from '@shared/game/components'
-import { createComponent } from '@shared/game/core'
+import { BookOpen, Footprints, GitBranch, Pencil, Sparkles, Trash2 } from 'lucide-react'
+import { createComponents } from '@shared/game/core'
 import { hasStoryboardBinding } from '@shared/game/storyboards'
 import type { ObjectLayerData } from '@shared/maps'
 import type { Point } from '@shared/shapes'
@@ -21,6 +9,7 @@ import { toast } from '../../store/toasts'
 import { usePlayMode } from '../play/state/playModeStore'
 import { runPlayStoryboard } from '../play/storyboard/runPlayStoryboard'
 import { playViewEvents } from '../play/viewActs'
+import { runnableVerbs } from '../play/verbs'
 import { confirmDelete, openMenu, type MenuEvent, type MenuItem } from '../ui'
 import type { MapObjectHandlers } from './mapObjects'
 
@@ -44,12 +33,6 @@ async function openObjectLoreInPlay(object: ObjectLayerData, entry: { kind: stri
   } catch (err) {
     failed(`Could not inspect ${object.name}`)(err)
   }
-}
-
-function firstCompOf<T>(object: ObjectLayerData, type: string): T | null {
-  const def = (object.comps ?? []).find((c) => c.type === type)
-  if (!def) return null
-  return (createComponent(def) as unknown as T) ?? null
 }
 
 function runObjectStoryboard(
@@ -84,50 +67,9 @@ async function interactObjectInPlay(
     return
   }
 
-  const containerComp = firstCompOf<Container>(object, Container.type)
-  const lockComp = firstCompOf<Lockable>(object, Lockable.type)
-  if (containerComp || lockComp) {
-    usePlayMode.getState().openLootModal({
-      sourceKind: 'object',
-      mapId,
-      objectId: object.id,
-      title: containerComp?.title || object.name
-    })
-    return
-  }
-
-  const campComp = firstCompOf<CampSite>(object, CampSite.type)
-  if (campComp) {
-    usePlayMode.getState().openRestModal({
-      label: campComp.label || object.name,
-      allowShort: true,
-      allowLong: campComp.allowLongRest,
-      costGold: campComp.costGold,
-      setsRespawn: campComp.setsRespawn,
-      wellRestedBuff: campComp.wellRestedBuff,
-      safe: campComp.safeForRest,
-      map: mapId,
-      at: object.offset
-    })
-    return
-  }
-
-  const commandComp = firstCompOf<CommandTable>(object, CommandTable.type)
-  if (commandComp) {
-    usePlayMode.getState().enterCommandTable({
-      title: commandComp.title || object.name,
-      subtitle: commandComp.subtitle || undefined,
-      factionId: commandComp.factionId || undefined,
-      requiredRank: commandComp.requiredRank,
-      backdropImage: commandComp.backdropImage || null,
-      returnTo: 'explore'
-    })
-    return
-  }
-
-  const commComp = firstCompOf<Communicator>(object, Communicator.type)
-  if (commComp && onOpenScreen) {
-    onOpenScreen('communicator')
+  const [primary] = runnableVerbs(createComponents(object.comps), { world, mapId, character, object, onOpenScreen })
+  if (primary) {
+    await primary.run()
     return
   }
 
@@ -195,58 +137,28 @@ export function objectItems(
 ): MenuItem[] {
   const entry = entryOf(object)
   const hasComps = Array.isArray(object.comps) && object.comps.length > 0
-  const hasContainer = Boolean(firstCompOf<Container>(object, Container.type) || firstCompOf<Lockable>(object, Lockable.type))
-  const hasCampSite = Boolean(firstCompOf<CampSite>(object, CampSite.type))
-  const hasCommandTable = Boolean(firstCompOf<CommandTable>(object, CommandTable.type))
-  const hasCommunicator = Boolean(firstCompOf<Communicator>(object, Communicator.type))
   const hasStoryboard = hasStoryboardBinding(object)
   const withApproach = (cb: () => void) => {
     if (onApproach) onApproach(object.offset, cb)
     else cb()
   }
+  const verbs = playCtx ? runnableVerbs(createComponents(object.comps), { ...playCtx, object }) : []
 
   return [
-    ...(hasContainer && playCtx
+    ...verbs.map(({ label, icon: Icon, run }) => ({
+      label,
+      icon: <Icon className="h-4 w-4 text-accent" />,
+      onSelect: () => withApproach(() => void run())
+    })),
+    ...(!verbs.length && hasComps && playCtx
       ? [
           {
-            label: `Open ${object.name}`,
-            icon: <PackageOpen className="h-4 w-4 text-accent" />,
+            label: `Interact with ${object.name}`,
+            icon: <Sparkles className="h-4 w-4 text-accent" />,
             onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
           }
         ]
-      : hasCampSite && playCtx
-        ? [
-            {
-              label: `Rest at ${object.name}`,
-              icon: <Flame className="h-4 w-4 text-accent" />,
-              onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
-            }
-          ]
-        : hasCommandTable && playCtx
-          ? [
-              {
-                label: `Command from ${object.name}`,
-                icon: <Crown className="h-4 w-4 text-accent" />,
-                onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
-              }
-            ]
-          : hasCommunicator && playCtx
-            ? [
-                {
-                  label: `Use ${object.name}`,
-                  icon: <Radio className="h-4 w-4 text-accent" />,
-                  onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
-                }
-              ]
-            : hasComps && playCtx
-              ? [
-                  {
-                    label: `Interact with ${object.name}`,
-                    icon: <Sparkles className="h-4 w-4 text-accent" />,
-                    onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
-                  }
-                ]
-              : []),
+      : []),
     ...(hasStoryboard && playCtx
       ? [
           {

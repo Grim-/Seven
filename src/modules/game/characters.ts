@@ -26,7 +26,7 @@ import type { Point } from '@shared/shapes'
 import type { EffectTargetRef } from '@shared/effects'
 import type { StoryMemory } from '@shared/story'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { GameEntity, createComponent, spawn, type Catalog, type EntityRecord } from '@shared/game/core'
+import { GameEntity, createComponent, spawn, type Catalog, type ConditionScope, type EntityRecord } from '@shared/game/core'
 import { campaignOfActor, findSheet, getSheet, registerSheetSection, setDnd, setGame, setMind } from '../../engine/library/sheets'
 import { editHold } from '../../engine/library/holds'
 import { ToolError } from '../../engine/tools/types'
@@ -266,13 +266,14 @@ export function dropLostConcentration(live: GameEntity[]): void {
   }
 }
 
-export function advanceCharacters(sheets: string[], span: TimeSpan): number {
+export function advanceCharacters(sheets: string[], span: TimeSpan, scopeOf?: (sheet: string) => ConditionScope | null): number {
   const live: { sheet: string; entity: GameEntity }[] = []
   for (const id of sheets) {
     try {
       const s = getSheet(id)
       if (!s.game) continue
       const entity = GameEntity.fromRecord(s.game, catalog())
+      entity.scope = scopeOf?.(s.id) ?? null
       entity.start()
       runSpan(entity, span)
       live.push({ sheet: s.id, entity })

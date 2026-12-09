@@ -5,6 +5,7 @@ import { localPlaceMermaid, placePath, placesIn } from '@shared/maps'
 import { resolveZoneStack, summarizeZoneConditions } from '@shared/game/zones'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
 import { actorLink } from '@shared/worldNpcs'
+import { worldLink } from '@shared/text'
 import { formatRelationshipsMarkdown } from '@shared/relationships'
 import { worldEventRumours } from '@shared/game/worldEvents'
 import { effectCatalog } from '../effects/catalog'
@@ -141,7 +142,7 @@ export function buildGameplaySceneDelta(
   const lines: string[] = ['[SCENE UPDATE]']
   if (zoneStack.regionKey && zoneStack.regionName) {
     lines.push(
-      `- Region: ${zoneStack.regionName} (@world:${worldId}/region/${zoneStack.regionKey})${zoneStack.regionSummary ? ` — ${zoneStack.regionSummary}` : ''}`
+      `- Region: ${zoneStack.regionName} (${worldLink(worldId, 'region', zoneStack.regionKey)})${zoneStack.regionSummary ? ` — ${zoneStack.regionSummary}` : ''}`
     )
   }
   if (currentKey && places[currentKey]) {
@@ -149,7 +150,7 @@ export function buildGameplaySceneDelta(
     const breadcrumb = ancestorPlaces
       .map((k) => String(places[k]?.Name || k))
       .join(' › ')
-    lines.push(`- Location: ${breadcrumb} (@world:${worldId}/place/${currentKey})`)
+    lines.push(`- Location: ${breadcrumb} (${worldLink(worldId, 'place', currentKey)})`)
     const looks = typeof place.Looks === 'string' ? place.Looks.trim() : ''
     const now = typeof place.Now === 'string' ? place.Now.trim() : ''
     if (looks) lines.push(`- Looks: ${looks}`)

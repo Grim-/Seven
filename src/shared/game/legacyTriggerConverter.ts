@@ -30,7 +30,7 @@ function makeBoard(
   worldId: string,
   nodes: StoryNode[],
   edges: StoryEdge[],
-  opts: { presentation?: 'inline' | 'stage' | 'background'; description?: string } = {}
+  opts: { presentation?: 'inline' | 'stage'; description?: string } = {}
 ): Storyboard {
   return {
     id: `trig_${toId(raw.id || raw.name) || 'converted'}`,
@@ -80,7 +80,7 @@ function mapGiveItem(raw: LegacyRawTrigger, worldId: string): Storyboard {
     nodes.push({ id: 'note_1', kind: 'scene_line', title: raw.name || 'Found', x: 440, y: 140, data: { text, lines: [{ id: 'l_1', text }] } })
     edges.push(edge('grant_1', 'next', 'note_1', 1))
   }
-  return makeBoard(raw, worldId, nodes, edges, { presentation: text ? 'inline' : 'background' })
+  return makeBoard(raw, worldId, nodes, edges, text ? { presentation: 'inline' } : {})
 }
 
 function mapChangeMap(raw: LegacyRawTrigger, worldId: string): Storyboard {
@@ -97,8 +97,7 @@ function mapChangeMap(raw: LegacyRawTrigger, worldId: string): Storyboard {
         data: { mapId: str(raw.values.map), placeKey: str(raw.values.place), travelMinutes: 0 }
       }
     ],
-    [],
-    { presentation: 'background' }
+    []
   )
 }
 
@@ -116,8 +115,7 @@ function mapChangeWorld(raw: LegacyRawTrigger, worldId: string): Storyboard {
         data: { targetWorldId: str(raw.values.world), mapId: str(raw.values.map), placeKey: str(raw.values.place) }
       }
     ],
-    [],
-    { presentation: 'background' }
+    []
   )
 }
 
@@ -258,8 +256,7 @@ function mapShop(raw: LegacyRawTrigger, worldId: string): Storyboard {
         }
       }
     ],
-    [],
-    { presentation: 'background' }
+    []
   )
 }
 
@@ -275,7 +272,7 @@ function mapEffects(raw: LegacyRawTrigger, worldId: string): Storyboard {
   if (!nodes.length) {
     nodes.push({ id: 'eff_1', kind: 'chronicle_note', title: raw.name || 'Trigger', x: 120, y: 140, data: { text: raw.name || 'Trigger fired.' } })
   }
-  return makeBoard(raw, worldId, nodes, edges, { presentation: 'background' })
+  return makeBoard(raw, worldId, nodes, edges)
 }
 
 function parsePlayLines(text: string): string[] {

@@ -2,6 +2,7 @@ import { useMemo, useRef, useState, type PointerEvent } from 'react'
 import { MessageSquare, Plus, UserCheck, UserMinus, UserPlus } from 'lucide-react'
 import { getFactionStance, STANCE_BADGE, type StoredFaction } from '@shared/game/factions'
 import { showName } from '@shared/ids'
+import { worldLink } from '@shared/text'
 import type { PlaceVisitor, Standing, WorldMapUse } from '@shared/maps'
 import type { WorldMeta } from '@shared/world'
 import { actorLink, type WorldNpc } from '@shared/worldNpcs'
@@ -227,7 +228,7 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
 
   const startConversationWith = (members: CastMember[], title?: string) => {
     const defaultAgentId = agents[0]?.id ?? 'default'
-    const where = currentPlaceKey ? `@world:${world.id}/place/${currentPlaceKey}` : ''
+    const where = currentPlaceKey ? worldLink(world.id, 'place', currentPlaceKey) : ''
     const charLinks = members.map((m) => actorLink(m.actorId))
     void engine('sessions.create', { agentId: defaultAgentId })
       .then(async (created) => {

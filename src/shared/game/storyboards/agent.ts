@@ -1,5 +1,6 @@
 import { referencesIn } from '../../text'
 import { STORY_NODE_BY_KIND } from './catalog'
+import { storyboardEntryNodeId } from './ports'
 import type { StoryEdge, StoryNode, Storyboard } from './types'
 import { resolveSceneLines, resolveVarOps } from './vars'
 
@@ -71,6 +72,11 @@ export function extractStoryboardVars(board: Storyboard): { reads: string[]; wri
         scanTemplate(op.varValue)
       }
     }
+    if (d.choiceVar?.trim()) writes.add(d.choiceVar.trim())
+    for (const c of d.choices ?? []) if (c.outVar?.trim()) writes.add(c.outVar.trim())
+    for (const p of d.props ?? []) if (p.interaction?.outVar?.trim()) writes.add(p.interaction.outVar.trim())
+    scanTemplate(d.agentPrompt)
+    scanTemplate(d.openingMessage)
     if (n.kind === 'once' && d.onceKey?.trim()) writes.add(d.onceKey.trim())
     if (n.kind === 'unlock_knowledge' && d.knowledgeKey?.trim()) writes.add(`knowledge_${d.knowledgeKey.trim()}`)
   }
@@ -185,7 +191,8 @@ export function describeStoryboardForAgent(board: Storyboard): string {
   const visited = new Set<string>()
   const ordered: StoryNode[] = []
   const queue: string[] = []
-  if (board.entryNodeId && nodeById.has(board.entryNodeId)) queue.push(board.entryNodeId)
+  const entryId = storyboardEntryNodeId(board)
+  if (entryId && nodeById.has(entryId)) queue.push(entryId)
   while (queue.length) {
     const id = queue.shift()!
     if (visited.has(id)) continue
@@ -203,7 +210,7 @@ export function describeStoryboardForAgent(board: Storyboard): string {
 
   for (const n of ordered) {
     const meta = STORY_NODE_BY_KIND[n.kind]
-    const entryTag = n.id === board.entryNodeId ? ' ★ENTRY' : ''
+    const entryTag = n.id === entryId ? ' ★ENTRY' : ''
     const d = n.data
     let detail = ''
     if (n.kind === 'scene_line') {

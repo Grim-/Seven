@@ -206,7 +206,6 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
                 <StoryboardBindingEditor
                   worldId={world}
                   title={name || selectedTemplate.name}
-                  context="trigger"
                   value={binding}
                   onChange={setBinding}
                 />

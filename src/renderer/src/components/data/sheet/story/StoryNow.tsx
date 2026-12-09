@@ -1,8 +1,24 @@
+import type { ReactNode } from 'react'
 import { Compass, Flame, MapPin, Target, X } from 'lucide-react'
 import type { Story, StoryThread } from '@shared/story'
 import { Eyebrow } from '../../../ui'
 import { cn } from '../../../../lib/cn'
 import { LinkInlineEdit } from '../../LinkInlineEdit'
+
+/** One cell of the present situation: icon and label on one line, the editable value full width under it. */
+function NowField({ icon, label, value, placeholder, onSave, className }: { icon: ReactNode; label: string; value: string; placeholder: string; onSave: (v: string) => void; className?: string }) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1 tone-panel-45 px-3 py-2.5">
+      <span className="flex items-center gap-1.5 [&>svg]:h-3.5 [&>svg]:w-3.5 [&>svg]:shrink-0">
+        {icon}
+        <Eyebrow className="text-[9.5px] text-dim">{label}</Eyebrow>
+      </span>
+      <div className="flex min-w-0">
+        <LinkInlineEdit value={value} placeholder={placeholder} title={label} onSave={onSave} className={className ?? 'text-[13.5px] text-ink/90'} />
+      </div>
+    </div>
+  )
+}
 
 export function StoryNow({
   story,
@@ -24,64 +40,11 @@ export function StoryNow({
 
   if (large) {
     return (
-      <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-        <div className="flex flex-col gap-2 border border-line/40 tone-panel-45 px-3 py-2.5">
-          <div className="flex items-start gap-2">
-            <MapPin className="mt-1 h-4 w-4 shrink-0 text-accent" />
-            <div className="min-w-0 flex-1">
-              <Eyebrow className="text-[9.5px] text-dim">Where right now</Eyebrow>
-              <LinkInlineEdit
-                value={story.where}
-                placeholder="@place:... or current location"
-                title="Where they are now"
-                onSave={(v) => saveField('where', v)}
-                className="text-[15px] font-semibold text-ink"
-              />
-            </div>
-          </div>
-          <div className="flex items-start gap-2 border-t border-line/25 pt-2">
-            <Compass className="mt-1 h-4 w-4 shrink-0 text-secondary-ink" />
-            <div className="min-w-0 flex-1">
-              <Eyebrow className="text-[9.5px] text-dim">Doing right now</Eyebrow>
-              <LinkInlineEdit
-                value={story.doing ?? ''}
-                placeholder="What is the active scene or immediate action?"
-                title="Doing right now"
-                onSave={(v) => saveField('doing', v)}
-                className="text-[13.5px] text-ink/90"
-              />
-            </div>
-          </div>
-        </div>
-
-        <div className="flex flex-col gap-2 border border-line/40 tone-panel-45 px-3 py-2.5">
-          <div className="flex items-start gap-2">
-            <Target className="mt-1 h-4 w-4 shrink-0 text-ok" />
-            <div className="min-w-0 flex-1">
-              <Eyebrow className="text-[9.5px] text-dim">Immediate goal / focus</Eyebrow>
-              <LinkInlineEdit
-                value={story.goal ?? ''}
-                placeholder="What are they actively trying to achieve next?"
-                title="Immediate goal"
-                onSave={(v) => saveField('goal', v)}
-                className="text-[13.5px] text-ink/90"
-              />
-            </div>
-          </div>
-          <div className="flex items-start gap-2 border-t border-line/25 pt-2">
-            <Flame className="mt-1 h-4 w-4 shrink-0 text-warn" />
-            <div className="min-w-0 flex-1">
-              <Eyebrow className="text-[9.5px] text-dim">Posture / stakes</Eyebrow>
-              <LinkInlineEdit
-                value={story.mood ?? ''}
-                placeholder="Condition, mood, or immediate pressure (optional)"
-                title="Posture or stakes"
-                onSave={(v) => saveField('mood', v)}
-                className="text-[13px] text-dim"
-              />
-            </div>
-          </div>
-        </div>
+      <div className="grid grid-cols-1 gap-px border border-line/40 bg-line/30 md:grid-cols-2">
+        <NowField icon={<MapPin className="text-accent" />} label="Where right now" value={story.where} placeholder="@place:… or current location" onSave={(v) => saveField('where', v)} className="text-[15px] font-semibold text-ink" />
+        <NowField icon={<Compass className="text-secondary-ink" />} label="Doing right now" value={story.doing ?? ''} placeholder="What is the active scene or immediate action?" onSave={(v) => saveField('doing', v)} />
+        <NowField icon={<Target className="text-ok" />} label="Immediate goal / focus" value={story.goal ?? ''} placeholder="What are they actively trying to achieve next?" onSave={(v) => saveField('goal', v)} />
+        <NowField icon={<Flame className="text-warn" />} label="Posture / stakes" value={story.mood ?? ''} placeholder="Condition, mood, or immediate pressure (optional)" onSave={(v) => saveField('mood', v)} />
       </div>
     )
   }

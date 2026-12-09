@@ -1,4 +1,5 @@
 import type { SaveFolder, SaveFolderAnswer, SaveFolderRow } from './saveFolders'
+import type { StCardImport, StPresetImport, StPresetImported } from './sillytavern'
 import type { ConversionBackupResult, ConversionChoices, ConversionRunResult, PendingConversion } from './conversions'
 import type { CarryAbout, CarryMode, CarryOpened, CarrySource, CarrySummary } from './carry'
 import type {
@@ -36,6 +37,14 @@ import type { WorldKnowledge } from './worldKnowledge'
 import type { ComponentRecord } from './game/core/Component'
 import type { WorldMutation } from './game/mutations'
 import type { Storyboard } from './game/storyboards'
+import type {
+  RunBranchStatus,
+  RunCaller,
+  RunValue,
+  StoryboardRunOutcome,
+  StoryboardRunRef,
+  StoryboardRunState
+} from './game/storyboards/run'
 import type { CouncilDecree, EnactedDecreeRecord } from './game/commandTable'
 import type { WorldNpc } from './worldNpcs'
 import type { Destination, Whereabouts } from './whereabouts'
@@ -155,6 +164,7 @@ import type {
   ModelHostState,
   ParamDef,
   SessionMeta,
+  SessionPromptOverride,
   SessionSnapshot,
   PermissionMode,
   PermissionRules,
@@ -187,6 +197,7 @@ import type { Point } from './shapes'
 import type { BlueprintRow, BlueprintSource } from './game/blueprints'
 import type { ClockState } from './game/core/clock'
 import type { GameSave, SaveCreateOptions, SaveMeta, WorldSaves } from './game/save'
+import type { BeingRecord, PresenceRecord } from './game/beings'
 
 type Req<P, R> = { params: P; result: R }
 
@@ -275,7 +286,8 @@ export interface EngineRequests {
   'agents.presets': Req<{ role?: string }, { id: string; moduleId: string; role: string; name: string; description: string; installed: boolean }[]>
   'agents.ensurePreset': Req<{ id: string }, AgentProfile>
   'sessions.list': Req<void, SessionMeta[]>
-  'sessions.create': Req<{ agentId: string }, SessionMeta>
+  'sessions.create': Req<{ agentId: string; incognito?: boolean }, SessionMeta>
+  'sessions.setIncognito': Req<{ id: string; incognito: boolean }, SessionMeta>
   'sessions.open': Req<{ id: string }, SessionSnapshot>
   'sessions.send': Req<{ id: string; text: string; attachments?: string[]; elements?: ChatElement[] }, { userMessageId: string; assistantMessageId: string }>
   'sessions.abort': Req<{ id: string }, boolean>
@@ -318,6 +330,8 @@ export interface EngineRequests {
   'agents.contextUsage': Req<{ agentId: string }, ContextUsage | null>
   'sessions.prompt': Req<{ id: string | null; agentId: string }, PromptView>
   'agents.promptCost': Req<{ draft: AgentDraft }, PromptCost>
+  /** Estimated tokens of each agent's whole hydrated prompt, by agent id; every agent when no ids are given. */
+  'agents.promptTokens': Req<{ agentIds?: string[] }, Record<string, number>>
   'weblog.list': Req<void, WebLogEntry[]>
   'modules.pageView': Req<{ pageId: string; part: string | null }, { html: string; values: unknown; module: string } | null>
   'modules.pageAction': Req<{ pageId: string; name: string; payload: unknown }, { message: string | null }>
@@ -432,6 +446,8 @@ export interface EngineRequests {
     { almanac: Almanac; entry: AlmanacEntry }
   >
   'sessions.setScene': Req<{ id: string; scene: SessionSceneBinding | null }, SessionMeta>
+  /** Sets or clears the chat's agent prompt override, then rebuilds its instructions (also for a chat already under way). */
+  'sessions.setPromptOverride': Req<{ id: string; override: SessionPromptOverride | null }, SessionMeta>
   'sessions.setDmMode': Req<{ id: string; on: boolean }, SessionMeta>
   'sessions.bindGameplay': Req<
     {
@@ -669,7 +685,6 @@ export interface EngineRequests {
       world: string
       title?: string
       starter?: import('./game/storyboards').StoryboardStarterKind
-      boardKind?: import('./game/storyboards').StoryboardKind
       targetWorldMode?: import('./game/storyboards').TargetWorldMode
       targetWorldId?: string
       presentation?: import('./game/storyboards').StoryboardPresentation
@@ -682,6 +697,12 @@ export interface EngineRequests {
   'artPresets.list': Req<Record<string, never>, import('./game/storyboards').ArtLayerPreset[]>
   'artPresets.save': Req<{ preset: import('./game/storyboards').ArtLayerPreset; previousId?: string | null }, import('./game/storyboards').ArtLayerPreset>
   'artPresets.delete': Req<{ id: string }, boolean>
+  'dialoguePresets.list': Req<Record<string, never>, import('./game/storyboards').DialogueStylePreset[]>
+  'dialoguePresets.save': Req<{ preset: import('./game/storyboards').DialogueStylePreset; previousId?: string | null }, import('./game/storyboards').DialogueStylePreset>
+  'dialoguePresets.delete': Req<{ id: string }, boolean>
+  'lightRigs.list': Req<Record<string, never>, import('./visualEffects').LightRig[]>
+  'lightRigs.save': Req<{ rig: import('./visualEffects').LightRig; previousId?: string | null }, import('./visualEffects').LightRig>
+  'lightRigs.delete': Req<{ id: string }, boolean>
   'vfx.list': Req<Record<string, never>, import('./vfx').VfxPrefab[]>
   'vfx.get': Req<{ id: string }, import('./vfx').VfxPrefab | null>
   'vfx.save': Req<{ prefab: import('./vfx').VfxPrefab; previousId?: string | null }, import('./vfx').VfxPrefab>
@@ -706,25 +727,34 @@ export interface EngineRequests {
       opposed?: { name: string; label: string; roll: number; bonus: number; total: number }
     }
   >
-  'storyboards.runHeadless': Req<
+  'storyboards.runs.start': Req<
     {
       world: string
       storyboardId?: string
       board?: Storyboard | null
-      actorSheet?: string | null
-      caster?: EffectTargetRef | null
-      target?: EffectTargetRef | null
-      initialVars?: Record<string, string | number | boolean> | null
+      caller: RunCaller
+      sessionId?: string | null
+      initialVars?: Record<string, RunValue> | null
+      adopt?: boolean
+      /** Begin at this node instead of the entry node (editor test runs). */
+      startNodeId?: string | null
+      /** Cancel any waiting run of this board and start fresh from the current board (editor test runs). */
+      restart?: boolean
     },
-    {
-      results: EffectOutcome['results']
-      lines: string[]
-      view: EffectOutcome['view']
-      mutationsLog: string[]
-      log: string[]
-      flags: Record<string, string | number | boolean>
-    }
+    StoryboardRunOutcome
   >
+  'storyboards.runs.get': Req<{ run: StoryboardRunRef }, StoryboardRunState | null>
+  'storyboards.runs.waiting': Req<{ world?: string; sessionId?: string | null }, StoryboardRunState[]>
+  'storyboards.runs.all': Req<void, StoryboardRunState[]>
+  'storyboards.runs.resume': Req<{ run: StoryboardRunRef; port: string; status?: RunBranchStatus }, StoryboardRunOutcome>
+  'storyboards.runs.finishHere': Req<{ run: StoryboardRunRef }, StoryboardRunOutcome>
+  'storyboards.runs.cancel': Req<{ run: StoryboardRunRef }, boolean>
+  'storyboards.runs.beat': Req<{ run: StoryboardRunRef; line: string }, StoryboardRunState | null>
+  'storyboards.runs.setVar': Req<{ run: StoryboardRunRef; key: string; value: RunValue | null }, StoryboardRunState | null>
+  'storyboards.runs.addRef': Req<{ run: StoryboardRunRef; entity: string }, StoryboardRunState | null>
+  'storyboards.runs.setSession': Req<{ run: StoryboardRunRef; sessionId: string | null }, StoryboardRunState | null>
+  'storyboards.runs.patchImage': Req<{ run: StoryboardRunRef; nodeId: string; assetId: string }, StoryboardRunState | null>
+  'storyboards.runs.ackCues': Req<{ run: StoryboardRunRef; cueIds: string[] }, StoryboardRunState | null>
   'worlds.applyMutations': Req<
     { world: string; mutations: WorldMutation[]; actorSheet?: string | null },
     { applied: number; log: string[] }
@@ -838,6 +868,12 @@ export interface EngineRequests {
   'saves.markUsed': Req<{ id: string; trigger: string; flag: string }, GameSave>
   'saves.setFlag': Req<{ id: string; flag: string }, GameSave>
   'saves.writeClock': Req<{ id: string; clockId: string; clock: ClockState }, GameSave>
+  'beings.list': Req<{ save: string }, BeingRecord[]>
+  'beings.get': Req<{ save: string; uid: string }, BeingRecord | null>
+  'beings.put': Req<{ save: string; being: BeingRecord }, BeingRecord>
+  'beings.move': Req<{ save: string; uid: string; presence: PresenceRecord }, BeingRecord>
+  'beings.remove': Req<{ save: string; uid: string }, boolean>
+  'forms.change': Req<{ world: string; body: string; form?: string | null }, GameSave>
   'dnd.import': Req<{ kind: CompendiumKind; json: string; apply: boolean }, { added: string[]; replaced: string[] }>
   'board.add': Req<{ text: string }, BoardMessage>
   'board.update': Req<{ id: string; text: string }, BoardMessage>
@@ -912,9 +948,13 @@ export interface EngineRequests {
   'repos.list': Req<void, RepoEntry[]>
   'repos.get': Req<{ id: string }, RepoEntry>
   'repos.save': Req<{ id: string | null; title: string; tags: string[]; scope: 'use' | 'run'; values: string[] }, RepoEntry>
-  'sheets.save': Req<{ id: string | null; title: string; fields: string[]; values: Record<string, string>; dnd?: DndStats | null; game?: EntityRecord | null; gameRules?: string; faction?: string | null; story?: Story; mind?: CharacterMind | null; relationships?: RelationshipEntry[]; portraitFlipX?: boolean; portraitFlipY?: boolean; portraitCrop?: CharacterPortraitCrop | null; expressions?: Record<string, CharacterExpressionMedia>; avatarLook?: CharacterAvatarLook | null }, CharacterSheet>
+  'sheets.save': Req<{ id: string | null; title: string; fields: string[]; values: Record<string, string>; offPrompt?: string[]; dnd?: DndStats | null; game?: EntityRecord | null; gameRules?: string; faction?: string | null; story?: Story; mind?: CharacterMind | null; relationships?: RelationshipEntry[]; portraitFlipX?: boolean; portraitFlipY?: boolean; portraitCrop?: CharacterPortraitCrop | null; expressions?: Record<string, CharacterExpressionMedia>; avatarLook?: CharacterAvatarLook | null }, CharacterSheet>
   'sheets.setFaction': Req<{ id: string; faction: string | null }, CharacterSheet>
   'sheets.setImage': Req<{ id: string; image: string | null }, CharacterSheet>
+  'st.importPreset': Req<StPresetImport, StPresetImported>
+  'st.importCard': Req<StCardImport, CharacterSheet>
+  /** Fetches a picture link from a card, only when the user asks, after checking the address and the bytes. */
+  'st.fetchCardImage': Req<{ url: string }, { name: string; mime: string; base64: string; bytes: number; url: string }>
   'npcs.list': Req<{ world?: string | null; layer?: 'template' | 'play' } | void, WorldNpc[]>
   'npcs.get': Req<{ id: string; world?: string | null; layer?: 'template' | 'play' }, WorldNpc>
   'npcs.save': Req<{ world: string; npc: Record<string, unknown>; previousId?: string | null }, WorldNpc>
@@ -1201,7 +1241,11 @@ export interface Events {
   'saves.changed': { world: string }
   'factions.changed': Record<string, never>
   'storyboards.changed': Record<string, never>
+  'storyboards.runChanged': { run: StoryboardRunState }
+  'storyboards.runEnded': StoryboardRunOutcome
   'artPresets.changed': Record<string, never>
+  'dialoguePresets.changed': Record<string, never>
+  'lightRigs.changed': Record<string, never>
   'vfx.changed': Record<string, never>
   'decrees.changed': Record<string, never>
   'npcs.changed': { world: string }

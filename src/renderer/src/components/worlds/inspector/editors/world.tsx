@@ -775,7 +775,6 @@ registerNodeInspector('open_stage', function OpenStageEditor({ node, worldId, on
       <Field label="Storyboard to Open on Stage">
         <StoryboardSelect
           worldId={worldId}
-          context="world"
           value={node.data.storyboardId || null}
           onChange={(v) => onPatchData({ storyboardId: v ?? '' })}
           placeholder="Pick a Storyboard to play on the illustrated Stage…"

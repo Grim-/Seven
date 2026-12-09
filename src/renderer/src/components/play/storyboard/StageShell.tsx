@@ -6,13 +6,14 @@ import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { StageBackdrop, type StageDayPhase } from '../stageVisuals'
 import { StagePropsLayer } from './StagePropsLayer'
+import { StageAdvanceTell } from './StageAdvanceTell'
 import type { MoodScopeState } from './types'
 
 /**
  * Shared Storyboard stage shell with verified z-band ordering:
  *   StageBackdrop (z-0) → Lighting (z-[1]) → Standees (z-[2]) → overlayImage (z-[3]) →
- *   frameImage (z-[4]) → letterbox (z-[5], semantic `bg-bg`) → Dialogue/Choice Plaque (z-10) →
- *   Atmosphere & Lens (z-[15]) → Impact FX (z-[65], below StageFxHost transition cover z-[70]).
+ *   frameImage (z-[4]) → letterbox + Lens treatments (z-[5], semantic `bg-bg`) → Dialogue/Choice Plaque (z-10) →
+ *   Atmosphere particles (z-[15]) → Impact FX (z-[65], below StageFxHost transition cover z-[70]).
  */
 export function StageShell({
   node,
@@ -131,6 +132,7 @@ export function StageShell({
         </>
       )}
       {children}
+      <StageAdvanceTell />
       <StagePropsLayer
         props={resolvedProps}
         zBand="over_ui"
@@ -146,6 +148,7 @@ export function StageShell({
         moodStrength={replaceEffects ? undefined : (node.data.moodStrength ?? activeMoodScope?.strength ?? 0.35)}
         lightingZ="z-[1]"
         atmosphereZ="z-[15]"
+        lensZ="z-[5]"
         impactZ="z-[65]"
         targetRef={shellRef}
         triggerKey={triggerKey ?? node.id}

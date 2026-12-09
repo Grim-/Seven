@@ -27,7 +27,7 @@ const PARTS: Record<string, ComponentType<{ id: string; large?: boolean }>> = { 
 function PagePart({ id, part, large }: EntrySurfaceProps & { large: boolean }) {
   if (id.startsWith('all:')) return <TextPart entry={`page/${id}`} />
   const Part = PARTS[part]
-  return Part ? <Part id={id} large={large} /> : <LiveNote noteId={id} />
+  return Part ? <Part id={id} large={large} /> : <LiveNote noteId={id} live />
 }
 
 export function PageChat(props: EntrySurfaceProps) {

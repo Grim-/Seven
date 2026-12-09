@@ -1,6 +1,7 @@
 import type { DefType, GameDef } from '@shared/game/defs/defs'
 import type { ParamSchema } from '@shared/game/core/params'
-import { Input, Textarea } from '../ui'
+import { Input } from '../ui'
+import { LinkTextarea } from '../data/LinkTextarea'
 import { ImageArtField } from './params/ImageParam'
 import { ParamTokens, shownInline } from './ParamTokens'
 import { SectionTag } from './SectionTag'
@@ -55,10 +56,11 @@ export function GameDefEditor({ type, def, made, onChange }: { type: DefType; de
               </span>
             </div>
 
-            <Textarea
+            <LinkTextarea
               value={def.notes}
               placeholder={`Describe this ${kindLabel} — shown in tooltips, inspectors, action bars, and lists…`}
-              onChange={(e) => onChange({ ...def, notes: e.target.value })}
+              onValue={(notes) => onChange({ ...def, notes })}
+              roomyLabel="Description"
               className="min-h-[60px] text-[12px] leading-relaxed"
             />
           </div>

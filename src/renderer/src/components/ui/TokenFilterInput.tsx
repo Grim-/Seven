@@ -120,6 +120,7 @@ export function TokenFilterInput({
           </button>
         ))}
         <input
+          data-roomy="off"
           value={value}
           onFocus={() => setFocused(true)}
           onBlur={() => setTimeout(() => setFocused(false), 150)}

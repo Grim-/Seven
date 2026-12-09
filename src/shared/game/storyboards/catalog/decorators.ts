@@ -1,5 +1,4 @@
 import type { StoryNodeCatalogEntry } from '../types'
-import { ALL_CTX, WORLD_META_CTX } from './contexts'
 
 export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
   {
@@ -7,7 +6,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Guards & Limits',
-    contexts: ALL_CTX,
     label: 'Gate / Guard',
     badge: 'GATE',
     description: 'Allow flow through only if a flag, variable, or ECS component matches.',
@@ -19,7 +17,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Result Modifiers',
-    contexts: ALL_CTX,
     label: 'Inverter',
     badge: 'NOT',
     description: 'Flip the child branch Pass ↔ Fail result inside Sequences/Selectors.',
@@ -31,7 +28,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Guards & Limits',
-    contexts: ALL_CTX,
     label: 'Once (One-Shot)',
     badge: 'ONCE',
     description: 'Run the child branch only once; subsequent visits take Already Ran.',
@@ -43,7 +39,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Guards & Limits',
-    contexts: ALL_CTX,
     label: 'Repeater / Loop',
     badge: 'LOOP',
     description: 'Repeat a branch N times or while a flag remains set, then exit Done.',
@@ -55,7 +50,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Guards & Limits',
-    contexts: ALL_CTX,
     label: 'Chance %',
     badge: '%',
     description: 'Run Hit with X% probability, otherwise route to Miss.',
@@ -68,7 +62,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Stage & Audio',
     stage: true,
-    contexts: ALL_CTX,
     label: 'Delay / Hold',
     badge: 'WAIT',
     description: 'Pause for N ms (or display a subtle hold caption) before continuing.',
@@ -80,7 +73,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Result Modifiers',
-    contexts: ALL_CTX,
     label: 'Force Result',
     badge: 'FORCE',
     description: 'Override child outcome upward as Pass or Fail inside composite trees.',
@@ -92,7 +84,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Stage & Audio',
-    contexts: ALL_CTX,
     label: 'Mood / Audio Scope',
     badge: 'SCOPE',
     description: 'Apply MoodGlow and/or ambient track for the child branch.',
@@ -104,7 +95,6 @@ export const DECORATOR_NODES: readonly StoryNodeCatalogEntry[] = [
     category: 'decorator',
     menuGroup: 'Flow & Logic',
     menuSubgroup: 'Guards & Limits',
-    contexts: WORLD_META_CTX,
     label: 'Cooldown',
     badge: 'CD',
     description: 'Prevent re-running until N in-world minutes have elapsed.',

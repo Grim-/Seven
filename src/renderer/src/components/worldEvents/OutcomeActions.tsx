@@ -40,7 +40,6 @@ export function OutcomeActions({
         <div className="min-w-[200px] flex-1">
           <StoryboardSelect
             worldId={worldId}
-            context="meta_event"
             value={storyboardId ?? null}
             onChange={(id) => onStoryboardId(id || undefined)}
             placeholder="Link an Outcome Storyboard…"
@@ -77,7 +76,6 @@ export function OutcomeActions({
           title={`Outcome — ${outcomeLabel || 'Outcome'}`}
           tag="OUTCOME STORYBOARD"
           worldId={worldId}
-          context="meta_event"
           board={graph}
           onChangeBoard={(next) => onGraph(next)}
           onClose={() => setGraphOpen(false)}

@@ -1,79 +1,54 @@
-﻿import { interpolateStoryVars, resolveDynamicActorSheet } from '@shared/game/storyboards'
+import { useEffect, useRef } from 'react'
+import { interpolateStoryVars, resolveDynamicActorSheet } from '@shared/game/storyboards'
 import { failed } from '../../../../lib/notify'
 import { openMetaScene } from '../../../worldEvents/useMetaScene'
 import { useDialogue } from '../../dialogue/dialogueStore'
 import { usePlayMode } from '../../state/playModeStore'
 import { registerStoryNode } from '../registry'
+import type { StoryboardEngine } from '../StoryboardEngine'
+import type { StageProps } from '../types'
 
-registerStoryNode({
-  kind: 'chat_handoff',
-  execute(node, ctx, step) {
-    const insideSubGraph = ctx.stack.some((f) => f.isSubGraph)
-    if (insideSubGraph) {
-      if (node.data.openingPrompt?.trim()) {
-        ctx.recordBeat(interpolateStoryVars(node.data.openingPrompt, ctx.getMergedFlags()))
-      }
-      step.unwind('pass')
-      return
-    }
-    ctx.fireChatHandoff(node)
-    step.halt()
-  }
-})
+/**
+ * The run pauses on these nodes in a world and a Play screen takes it from there: the screen opens
+ * what the node asked for and lets the run go, which is what these nodes did inline before.
+ */
+function useHandoff(vm: StoryboardEngine, nodeId: string, open: () => void): void {
+  const act = useRef(open)
+  act.current = open
+  useEffect(() => {
+    vm.completeForHandoff()
+    act.current()
+  }, [vm, nodeId])
+}
 
-registerStoryNode({
-  kind: 'dialogue',
-  execute(node, ctx, step) {
-    if (ctx.isStandalone) {
-      if (node.data.openingLine) {
-        ctx.recordBeat(`${node.title}: "${interpolateStoryVars(node.data.openingLine, ctx.getMergedFlags())}"`)
-      }
-      step.advance('next')
-      return
-    }
+function DialogueStage({ node, engine: vm, save, playerSheet, mergedFlags }: StageProps): null {
+  useHandoff(vm, node.id, () => {
     const speaker = resolveDynamicActorSheet(node.data.speakerRef, {
-      playerSheet: ctx.host.playerSheet,
-      party: ctx.host.save?.party,
-      flags: ctx.getMergedFlags(),
+      playerSheet,
+      party: save?.party,
+      flags: mergedFlags,
       seed: node.id
     })
-    ctx.completeForHandoff()
     useDialogue.getState().openConversation(speaker, node.title || speaker)
-    step.halt()
-  }
-})
+  })
+  return null
+}
 
-registerStoryNode({
-  kind: 'meta_event',
-  execute(node, ctx, step) {
-    if (ctx.isStandalone) {
-      step.advance('next')
-      return
-    }
+function MetaEventStage({ node, engine: vm, world }: StageProps): null {
+  useHandoff(vm, node.id, () => {
     const eventId = node.data.eventId?.trim()
-    ctx.completeForHandoff()
-    if (eventId) {
-      void openMetaScene(ctx.host.world, eventId).catch(failed('Could not open Meta-Event'))
-    }
-    step.halt()
-  }
-})
+    if (eventId) void openMetaScene(world, eventId).catch(failed('Could not open Meta-Event'))
+  })
+  return null
+}
 
-registerStoryNode({
-  kind: 'open_shop',
-  execute(node, ctx, step) {
-    const vars = ctx.getMergedFlags()
-    const intro = node.data.text ? interpolateStoryVars(node.data.text, vars).trim() : undefined
-    if (ctx.isStandalone) {
-      ctx.recordBeat(`**${node.title || 'Shop'}:** ${intro || 'Opened merchant shop.'}`)
-      step.advance('next')
-      return
-    }
-    ctx.completeForHandoff()
+function OpenShopStage({ node, engine: vm, mergedFlags }: StageProps): null {
+  useHandoff(vm, node.id, () => {
+    const intro = node.data.text ? interpolateStoryVars(node.data.text, mergedFlags).trim() : undefined
     usePlayMode.getState().enterShop({
-      shopKey: `${ctx.board.id}:${node.id}`,
+      shopKey: `${vm.getSnapshot().board?.id ?? ''}:${node.id}`,
       merchantSheet: null,
-      title: interpolateStoryVars(node.title || 'Shop', vars),
+      title: interpolateStoryVars(node.title || 'Shop', mergedFlags),
       tableId: node.data.shopTableId?.trim() || '',
       staticStock: node.data.shopStock?.length ? node.data.shopStock : undefined,
       buyRate: node.data.buyRate ?? 1,
@@ -81,20 +56,19 @@ registerStoryNode({
       intro,
       returnTo: 'explore'
     })
-    step.halt()
-  }
-})
+  })
+  return null
+}
 
-registerStoryNode({
-  kind: 'open_stage',
-  execute(node, ctx, step) {
+function OpenStageStage({ node, engine: vm }: StageProps): null {
+  useHandoff(vm, node.id, () => {
     const targetId = node.data.storyboardId?.trim()
-    if (!targetId || ctx.isStandalone) {
-      step.advance('next')
-      return
-    }
-    ctx.completeForHandoff()
-    usePlayMode.getState().enterStoryboard(targetId)
-    step.halt()
-  }
-})
+    if (targetId) usePlayMode.getState().enterStoryboard(targetId)
+  })
+  return null
+}
+
+registerStoryNode({ kind: 'dialogue', Stage: DialogueStage })
+registerStoryNode({ kind: 'meta_event', Stage: MetaEventStage })
+registerStoryNode({ kind: 'open_shop', Stage: OpenShopStage })
+registerStoryNode({ kind: 'open_stage', Stage: OpenStageStage })

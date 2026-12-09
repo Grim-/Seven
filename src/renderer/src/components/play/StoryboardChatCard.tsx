@@ -1,6 +1,10 @@
-import { Film, Pencil, Play } from 'lucide-react'
+import { Film, Pencil, Play, X } from 'lucide-react'
 import type { Storyboard } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
+import { failed } from '../../lib/notify'
+import { resumeStoryboardRun } from '../shell/runs/resumeRun'
+import { useStoryboardRuns } from '../shell/runs/useStoryboardRuns'
+import { useScreenRuns } from './storyboard/screenRuns'
 import { openEntry } from '../../lib/library'
 import { useLive } from '../../lib/useLive'
 import { useApp } from '../../store/app'
@@ -15,6 +19,11 @@ export function StoryboardChatCard({ id }: { id: string }) {
     () => engine('storyboards.get', { world: '', id }).catch(() => null),
     'storyboards.changed',
     [id]
+  )
+  const runs = useStoryboardRuns()
+  const queues = useScreenRuns((s) => s.queues)
+  const paused = runs.find(
+    (r) => r.storyboardId === id && !r.world && r.status === 'waiting' && !Object.values(queues).some((q) => q.includes(r.id))
   )
 
   if (!board) {
@@ -47,6 +56,32 @@ export function StoryboardChatCard({ id }: { id: string }) {
       )}
 
       <div className="flex items-center gap-2 pt-0.5">
+        {paused && (
+          <>
+            <button
+              type="button"
+              title={`Paused at "${paused.board.nodes.find((n) => n.id === paused.nodeId)?.title ?? 'a step'}"`}
+              onClick={() => resumeStoryboardRun(paused)}
+              className="shell-slate flex h-7 items-center gap-1.5 border-l-2 border-l-ok px-2.5 font-display text-[11px] font-bold text-ink hover:text-ok cursor-pointer"
+            >
+              <Play className="h-3 w-3 text-ok" />
+              Resume
+            </button>
+            <button
+              type="button"
+              title="Exit the paused run"
+              onClick={() =>
+                void engine('storyboards.runs.cancel', { run: { id: paused.id, saveId: paused.saveId } }).catch(
+                  failed('Could not exit the storyboard')
+                )
+              }
+              className="flex h-7 items-center gap-1 px-2 text-[11px] text-dim hover:text-alert cursor-pointer"
+            >
+              <X className="h-3 w-3" />
+              Exit
+            </button>
+          </>
+        )}
         <button
           type="button"
           onClick={() => {

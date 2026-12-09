@@ -1,8 +1,8 @@
 import type { SettingSpec } from '../settingSpec'
 
-export const MOTION_SETTING: SettingSpec = { name: 'motion', label: 'Motion', type: 'range', group: 'motion', min: 0, max: 2, step: 0.1, default: 1 }
-export const LEAN_SETTING: SettingSpec = { name: 'lean', label: 'Lean toward pointer', type: 'range', group: 'motion', min: 0, max: 8, step: 0.5, default: 2 }
-export const TINT_SETTING: SettingSpec = { name: 'tint', label: 'Mood colour', type: 'range', group: 'look', min: 0, max: 1, step: 0.05, default: 0.4 }
+export const MOTION_SETTING: SettingSpec = { name: 'motion', label: 'Motion', type: 'range', group: 'motion', min: 0, max: 2, step: 0.1, default: 0 }
+export const LEAN_SETTING: SettingSpec = { name: 'lean', label: 'Lean toward pointer', type: 'range', group: 'motion', min: 0, max: 8, step: 0.5, default: 0 }
+export const TINT_SETTING: SettingSpec = { name: 'tint', label: 'Mood colour', type: 'range', group: 'look', min: 0, max: 1, step: 0.05, default: 0.5 }
 export const SCAN_SETTING: SettingSpec = { name: 'scan', label: 'Scan line', type: 'range', group: 'look', min: 0, max: 1, step: 0.05, default: 0 }
 export const MEDIA_FRAMES_SETTING: SettingSpec = { name: 'frames', label: 'Frame sequence', type: 'frames', group: 'frames', default: [], hint: 'Optional per-frame media or text captions cycled by frame time.' }
 export const MEDIA_SPEED_SETTING: SettingSpec = { name: 'speed', label: 'Frame time (ms)', type: 'range', group: 'frames', min: 40, max: 2000, step: 10, default: 400, onlyWith: { setting: 'frames', atLeast: 2 } }

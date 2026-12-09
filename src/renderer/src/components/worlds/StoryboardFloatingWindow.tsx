@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { GitBranch } from 'lucide-react'
-import type { Storyboard, StoryNodeContext } from '@shared/game/storyboards'
+import type { Storyboard } from '@shared/game/storyboards'
 import { useEscapeLayer } from '../../lib/escape'
 import { peekViewPlace, setViewPlace } from '../../lib/viewPlace'
 import { SlateContainer, type SlateResizeEdge } from '../entries/EntrySlate'
@@ -76,7 +76,6 @@ interface Props {
   title: string
   tag?: string
   worldId: string
-  context?: StoryNodeContext
   board: Storyboard
   initialNodeId?: string | null
   focusSignal?: number
@@ -100,7 +99,6 @@ export function StoryboardFloatingWindow({
   title,
   tag = 'STORYBOARD',
   worldId,
-  context = 'trigger',
   board,
   initialNodeId = null,
   focusSignal = 0,
@@ -257,7 +255,6 @@ export function StoryboardFloatingWindow({
             <StoryboardGraphEditor
               key={board.id}
               worldId={worldId}
-              context={context}
               embeddedBoard={board}
               initialNodeId={initialNodeId}
               onChangeEmbeddedBoard={onChangeBoard}

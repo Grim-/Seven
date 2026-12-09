@@ -9,9 +9,53 @@ export type StageTextFont = 'serif' | 'display' | 'ui' | 'mono'
 export type StageNameCase = 'default' | 'title' | 'upper' | 'lower'
 export type StageTextTone = 'accent' | 'ink' | 'cyan' | 'alert' | 'ok' | 'amber'
 
+export type StageTextBorderSides = 'all' | 'top' | 'bottom' | 'y' | 'x' | 'left' | 'none'
+export type StageNamePlateMode = 'tab' | 'plain' | 'hidden'
+
+/**
+ * Fine-grained dialogue box styling layered over the `style` preset ("Box Feel").
+ * Every field is optional; unset = the preset's look. Colors are theme tones (never raw hex).
+ */
+export interface StageTextBoxStyle {
+  // Box
+  fillTone?: StageTextTone | 'bg'
+  /** 0–1 background opacity (0 = fully transparent box). */
+  fillOpacity?: number
+  /** Backdrop blur px behind the box (0–24). */
+  blurPx?: number
+  borderTone?: StageTextTone
+  borderPx?: number
+  borderSides?: StageTextBorderSides
+  radiusPx?: number
+  padXPx?: number
+  padYPx?: number
+  minHeightPx?: number
+  /** Overrides the default max width cap (px, 240–1600). */
+  maxWidthPx?: number
+  shadow?: boolean
+  // Body text
+  textSizePx?: number
+  /** Unitless line height (1–2.4). */
+  lineHeight?: number
+  letterSpacingPx?: number
+  textWeight?: 'normal' | 'bold' | 'black'
+  italic?: boolean
+  // Name plate
+  nameFont?: StageTextFont
+  nameSizePx?: number
+  nameWeight?: 'normal' | 'bold' | 'black'
+  nameLetterSpacingPx?: number
+  namePlate?: StageNamePlateMode
+  namePlateTone?: StageTextTone | 'bg'
+  namePlateOpacity?: number
+  namePlateBorderTone?: StageTextTone
+}
+
 export interface StageTextLayout {
   preset: StageTextPreset
   style?: StageTextStyle
+  /** Fine-grained box / body / name plate styling. */
+  box?: StageTextBoxStyle
   /** Normalized stage center X (0–100) when `preset === 'free'`. */
   x?: number
   /** Normalized stage center Y (0–100) when `preset === 'free'`. */
@@ -25,9 +69,41 @@ export interface StageTextLayout {
   textTone?: StageTextTone
 }
 
-export type StagePropKind = 'image' | 'text'
+export type StagePropKind = 'image' | 'text' | 'svg'
 export type StagePropZBand = 'behind_cast' | 'over_cast' | 'over_ui'
-export type StagePropTextStyle = 'signpost' | 'comic_shout' | 'plaque' | 'floating' | 'handwritten'
+/** `plain` = standalone scene text (title / location callout) with no box at all. */
+export type StagePropTextStyle = 'signpost' | 'comic_shout' | 'plaque' | 'floating' | 'handwritten' | 'plain'
+export type StagePropFontWeight = 'normal' | 'bold' | 'black'
+/** Theme tone used for prop fills/borders; `bg` = the stage background token. */
+export type StagePropFillTone = StageTextTone | 'bg'
+
+/**
+ * Editable typography & box styling for text / SVG props, layered on top of the chosen `textStyle` preset.
+ * Colors are theme tones (never raw hex) so skins restyle props consistently.
+ */
+export interface StagePropTextFormat {
+  font?: StageTextFont
+  /** Font size in px (8–120). */
+  sizePx?: number
+  weight?: StagePropFontWeight
+  italic?: boolean
+  caps?: boolean
+  align?: StageTextAlign
+  /** Text color (or SVG `currentColor`). */
+  tone?: StageTextTone
+  fillTone?: StagePropFillTone
+  /** Background opacity 0–1 (0 = transparent). */
+  fillOpacity?: number
+  borderTone?: StageTextTone
+  /** Border width px (0–8). */
+  borderPx?: number
+  /** Padding px (0–48). */
+  padPx?: number
+  /** Corner radius px (0–40). */
+  radiusPx?: number
+  /** Drop shadow on (default follows preset). */
+  shadow?: boolean
+}
 export type StagePropEnterAnim = 'none' | 'pop' | 'drop' | 'fade' | 'slide_left' | 'slide_right' | 'slide_up' | 'slam'
 export type StagePropIdleAnim = 'none' | 'float' | 'pulse' | 'sway' | 'wobble'
 export type StagePropCueAnim = 'none' | 'shake_light' | 'shake_heavy' | 'bounce' | 'spin' | 'flash' | 'splat'
@@ -57,6 +133,10 @@ export interface StagePropInteraction {
   actionText?: string
   /** When true, clicking triggers effects/mutations without advancing off the stage (great for gags & inspectable clues). */
   stayOnStage?: boolean
+  /** For `branch`: what clicking sends — plain text, an `@kind:id` link, or `{{var}}`. Defaults to the prop label. */
+  outValue?: string
+  /** For `branch`: variable that receives `outValue` when clicked. */
+  outVar?: string
 }
 
 export interface StageProp {
@@ -71,12 +151,18 @@ export interface StageProp {
   widthPct: number
   rotationDeg?: number
   opacity?: number
+  flipX?: boolean
+  flipY?: boolean
   zBand: StagePropZBand
   /** Asset ID when `kind === 'image'`. */
   image?: string
+  /** Inline SVG markup when `kind === 'svg'` (sanitized at render; `currentColor` follows `format.tone`). */
+  svg?: string
   /** Text/Markdown content (supports `{{var}}`) for text props or optional caption overlay. */
   text?: string
   textStyle?: StagePropTextStyle
+  /** Editable typography & box styling layered over `textStyle`. */
+  format?: StagePropTextFormat
   enterAnim?: StagePropEnterAnim
   enterMs?: number
   idleAnim?: StagePropIdleAnim
@@ -86,6 +172,10 @@ export interface StageProp {
   cueEffectId?: string
   /** Optional looping GPU VFX Prefab anchored to this prop (e.g., `torch_flame`). */
   vfxPrefabId?: string
+  /** Scale multiplier for this prop's looping / cue / click VFX (0.2–4, default 1). */
+  vfxScale?: number
+  /** Intensity multiplier for this prop's looping / cue / click VFX (0.1–2, default 1). */
+  vfxIntensity?: number
   /** Optional one-shot GPU VFX Prefab fired when this prop enters or cues. */
   cueVfxId?: string
   /** Optional SFX fired when this prop enters or cues. */
@@ -102,7 +192,9 @@ const VALID_TEXT_FONTS = new Set<string>(['serif', 'display', 'ui', 'mono'])
 const VALID_NAME_CASES = new Set<string>(['default', 'title', 'upper', 'lower'])
 const VALID_TEXT_TONES = new Set<string>(['accent', 'ink', 'cyan', 'alert', 'ok', 'amber'])
 const VALID_Z_BANDS = new Set<string>(['behind_cast', 'over_cast', 'over_ui'])
-const VALID_PROP_TEXT_STYLES = new Set<string>(['signpost', 'comic_shout', 'plaque', 'floating', 'handwritten'])
+const VALID_PROP_TEXT_STYLES = new Set<string>(['signpost', 'comic_shout', 'plaque', 'floating', 'handwritten', 'plain'])
+const VALID_FONT_WEIGHTS = new Set<string>(['normal', 'bold', 'black'])
+const MAX_SVG_CHARS = 40000
 const VALID_ENTER_ANIMS = new Set<string>(['none', 'pop', 'drop', 'fade', 'slide_left', 'slide_right', 'slide_up', 'slam'])
 const VALID_IDLE_ANIMS = new Set<string>(['none', 'float', 'pulse', 'sway', 'wobble'])
 const VALID_CUE_ANIMS = new Set<string>(['none', 'shake_light', 'shake_heavy', 'bounce', 'spin', 'flash', 'splat'])
@@ -113,9 +205,57 @@ const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 
+const VALID_BORDER_SIDES = new Set<string>(['all', 'top', 'bottom', 'y', 'x', 'left', 'none'])
+const VALID_NAME_PLATES = new Set<string>(['tab', 'plain', 'hidden'])
+const VALID_WEIGHTS = new Set<string>(['normal', 'bold', 'black'])
+
+export function cleanStageTextBoxStyle(raw: unknown): StageTextBoxStyle | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const v = raw as Record<string, unknown>
+  const pick = <T extends string>(val: unknown, valid: Set<string>): T | undefined => {
+    const s = str(val).trim()
+    return valid.has(s) ? (s as T) : undefined
+  }
+  const tone = (val: unknown): StageTextTone | undefined => pick<StageTextTone>(val, VALID_TEXT_TONES)
+  const fill = (val: unknown): StageTextTone | 'bg' | undefined => (str(val).trim() === 'bg' ? 'bg' : tone(val))
+  const n = (val: unknown, lo: number, hi: number, step = 1): number | undefined =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.round(clamp(val, lo, hi) / step) * step : undefined
+  const b = (val: unknown): boolean | undefined => (typeof val === 'boolean' ? val : undefined)
+  const out: StageTextBoxStyle = {
+    fillTone: fill(v.fillTone),
+    fillOpacity: n(v.fillOpacity, 0, 1, 0.01),
+    blurPx: n(v.blurPx, 0, 24),
+    borderTone: tone(v.borderTone),
+    borderPx: n(v.borderPx, 0, 8),
+    borderSides: pick<StageTextBorderSides>(v.borderSides, VALID_BORDER_SIDES),
+    radiusPx: n(v.radiusPx, 0, 40),
+    padXPx: n(v.padXPx, 0, 80),
+    padYPx: n(v.padYPx, 0, 64),
+    minHeightPx: n(v.minHeightPx, 0, 320),
+    maxWidthPx: n(v.maxWidthPx, 240, 1600, 10),
+    shadow: b(v.shadow),
+    textSizePx: n(v.textSizePx, 10, 48),
+    lineHeight: n(v.lineHeight, 1, 2.4, 0.05),
+    letterSpacingPx: n(v.letterSpacingPx, -2, 8, 0.5),
+    textWeight: pick<'normal' | 'bold' | 'black'>(v.textWeight, VALID_WEIGHTS),
+    italic: b(v.italic),
+    nameFont: pick<StageTextFont>(v.nameFont, VALID_TEXT_FONTS),
+    nameSizePx: n(v.nameSizePx, 10, 48),
+    nameWeight: pick<'normal' | 'bold' | 'black'>(v.nameWeight, VALID_WEIGHTS),
+    nameLetterSpacingPx: n(v.nameLetterSpacingPx, -2, 8, 0.5),
+    namePlate: pick<StageNamePlateMode>(v.namePlate, VALID_NAME_PLATES),
+    namePlateTone: fill(v.namePlateTone),
+    namePlateOpacity: n(v.namePlateOpacity, 0, 1, 0.01),
+    namePlateBorderTone: tone(v.namePlateBorderTone)
+  }
+  const entries = Object.entries(out).filter(([, val]) => val !== undefined)
+  return entries.length ? (Object.fromEntries(entries) as StageTextBoxStyle) : undefined
+}
+
 export function cleanStageTextLayout(raw: unknown): StageTextLayout | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const v = raw as Record<string, unknown>
+  const box = cleanStageTextBoxStyle(v.box)
   const presetRaw = str(v.preset).trim()
   const preset: StageTextPreset = VALID_TEXT_PRESETS.has(presetRaw) ? (presetRaw as StageTextPreset) : 'bottom'
   const styleRaw = str(v.style).trim()
@@ -137,6 +277,7 @@ export function cleanStageTextLayout(raw: unknown): StageTextLayout | undefined 
   if (
     preset === 'bottom' &&
     !style &&
+    !box &&
     !align &&
     !font &&
     !nameCase &&
@@ -151,6 +292,7 @@ export function cleanStageTextLayout(raw: unknown): StageTextLayout | undefined 
   return {
     preset,
     ...(style ? { style } : {}),
+    ...(box ? { box } : {}),
     ...(x !== undefined ? { x } : {}),
     ...(y !== undefined ? { y } : {}),
     ...(widthPct !== undefined ? { widthPct } : {}),
@@ -207,16 +349,58 @@ export function cleanStagePropInteraction(raw: unknown): StagePropInteraction | 
     ...(str(v.clickVfxId).trim() ? { clickVfxId: str(v.clickVfxId).trim() } : {}),
     ...(clickSfx.length ? { clickSfx } : {}),
     ...(actionText.trim() ? { actionText } : {}),
-    ...(typeof v.stayOnStage === 'boolean' ? { stayOnStage: v.stayOnStage } : {})
+    ...(typeof v.stayOnStage === 'boolean' ? { stayOnStage: v.stayOnStage } : {}),
+    ...(str(v.outValue).trim() ? { outValue: str(v.outValue).trim() } : {}),
+    ...(str(v.outVar).trim() ? { outVar: str(v.outVar).trim() } : {})
   }
+}
+
+export function cleanStagePropTextFormat(raw: unknown): StagePropTextFormat | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const v = raw as Record<string, unknown>
+  const pick = <T extends string>(val: unknown, valid: Set<string>): T | undefined => {
+    const s = str(val).trim()
+    return valid.has(s) ? (s as T) : undefined
+  }
+  const bounded = (val: unknown, lo: number, hi: number, step = 1): number | undefined =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.round(clamp(val, lo, hi) / step) * step : undefined
+  const fillRaw = str(v.fillTone).trim()
+  const out: StagePropTextFormat = {
+    font: pick<StageTextFont>(v.font, VALID_TEXT_FONTS),
+    sizePx: bounded(v.sizePx, 8, 120),
+    weight: pick<StagePropFontWeight>(v.weight, VALID_FONT_WEIGHTS),
+    italic: typeof v.italic === 'boolean' ? v.italic : undefined,
+    caps: typeof v.caps === 'boolean' ? v.caps : undefined,
+    align: pick<StageTextAlign>(v.align, VALID_TEXT_ALIGNS),
+    tone: pick<StageTextTone>(v.tone, VALID_TEXT_TONES),
+    fillTone: fillRaw === 'bg' ? 'bg' : pick<StageTextTone>(fillRaw, VALID_TEXT_TONES),
+    fillOpacity: bounded(v.fillOpacity, 0, 1, 0.01),
+    borderTone: pick<StageTextTone>(v.borderTone, VALID_TEXT_TONES),
+    borderPx: bounded(v.borderPx, 0, 8),
+    padPx: bounded(v.padPx, 0, 48),
+    radiusPx: bounded(v.radiusPx, 0, 40),
+    shadow: typeof v.shadow === 'boolean' ? v.shadow : undefined
+  }
+  const entries = Object.entries(out).filter(([, val]) => val !== undefined)
+  return entries.length ? (Object.fromEntries(entries) as StagePropTextFormat) : undefined
 }
 
 export function cleanStageProp(raw: unknown, idx = 0): StageProp | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = raw as Record<string, unknown>
   const id = str(v.id).trim() || `prop_${idx + 1}`
-  const kind: StagePropKind = v.kind === 'text' ? 'text' : 'image'
+  const kind: StagePropKind = v.kind === 'text' ? 'text' : v.kind === 'svg' ? 'svg' : 'image'
   const label = str(v.label).trim()
+  const svg = kind === 'svg' ? str(v.svg).trim().slice(0, MAX_SVG_CHARS) : ''
+  const format = cleanStagePropTextFormat(v.format)
+  const vfxScale =
+    typeof v.vfxScale === 'number' && Number.isFinite(v.vfxScale) && v.vfxScale !== 1
+      ? Math.round(clamp(v.vfxScale, 0.2, 4) * 100) / 100
+      : undefined
+  const vfxIntensity =
+    typeof v.vfxIntensity === 'number' && Number.isFinite(v.vfxIntensity) && v.vfxIntensity !== 1
+      ? Math.round(clamp(v.vfxIntensity, 0.1, 2) * 100) / 100
+      : undefined
   const zRaw = str(v.zBand).trim()
   const zBand: StagePropZBand = VALID_Z_BANDS.has(zRaw) ? (zRaw as StagePropZBand) : 'over_cast'
   const image = str(v.image).trim()
@@ -256,10 +440,16 @@ export function cleanStageProp(raw: unknown, idx = 0): StageProp | null {
     widthPct: Math.round(clamp(num(v.widthPct, kind === 'text' ? 28 : 20), 4, 95) * 10) / 10,
     ...(rotationDeg !== undefined ? { rotationDeg } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
+    ...(v.flipX === true ? { flipX: true } : {}),
+    ...(v.flipY === true ? { flipY: true } : {}),
     zBand,
     ...(image ? { image } : {}),
+    ...(svg ? { svg } : {}),
     ...(text ? { text } : {}),
     ...(textStyle ? { textStyle } : {}),
+    ...(format ? { format } : {}),
+    ...(vfxScale !== undefined ? { vfxScale } : {}),
+    ...(vfxIntensity !== undefined ? { vfxIntensity } : {}),
     ...(enterAnim ? { enterAnim } : {}),
     ...(enterMs !== undefined ? { enterMs } : {}),
     ...(idleAnim ? { idleAnim } : {}),
@@ -287,11 +477,45 @@ export function cleanStageProps(raw: unknown): StageProp[] | undefined {
   return out.length ? out : undefined
 }
 
+/** Starter vector shape for new SVG props — draws in `currentColor` so the prop's text tone recolors it. */
+export const DEFAULT_STAGE_PROP_SVG =
+  '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M50 6 L61 38 L95 38 L67 58 L78 92 L50 71 L22 92 L33 58 L5 38 L39 38 Z" fill="currentColor"/></svg>'
+
 export function createDefaultStageProp(
-  preset: 'image' | 'text' | 'choice_image',
+  preset: 'image' | 'text' | 'choice_image' | 'title' | 'svg',
   opts?: { x?: number; y?: number; image?: string; label?: string }
 ): StageProp {
   const id = `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+  if (preset === 'title') {
+    return {
+      id,
+      kind: 'text',
+      label: opts?.label || 'Scene Title',
+      x: opts?.x ?? 50,
+      y: opts?.y ?? 20,
+      widthPct: 60,
+      zBand: 'over_ui',
+      text: 'Location Name',
+      textStyle: 'plain',
+      format: { font: 'display', sizePx: 34, weight: 'black', caps: true, align: 'center', tone: 'ink', shadow: true },
+      enterAnim: 'fade',
+      enterMs: 900
+    }
+  }
+  if (preset === 'svg') {
+    return {
+      id,
+      kind: 'svg',
+      label: opts?.label || 'Vector Shape',
+      x: opts?.x ?? 50,
+      y: opts?.y ?? 45,
+      widthPct: 12,
+      zBand: 'over_cast',
+      svg: DEFAULT_STAGE_PROP_SVG,
+      format: { tone: 'accent' },
+      enterAnim: 'pop'
+    }
+  }
   if (preset === 'text') {
     return {
       id,

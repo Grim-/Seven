@@ -2,6 +2,7 @@ import { forwardRef, useEffect, useRef, useState, type InputHTMLAttributes, type
 import { useDraft } from './autosave'
 import { Search } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { Roomy, type RoomyMode } from './Roomy'
 
 const base =
   'w-full border border-line tone-well-60 text-[13.5px] text-ink inset-field glow-focus transition-colors placeholder:text-dim/60 hover:border-line-hover disabled:opacity-50'
@@ -15,15 +16,37 @@ export const Input = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputE
 
 interface TextareaProps extends TextareaHTMLAttributes<HTMLTextAreaElement> {
   mono?: boolean
+  /** Give this box room to work in: see `Roomy`. Leave it out for a plain fixed box. */
+  roomy?: RoomyMode
+  roomyHeight?: string
+  roomyGrownHeight?: string
 }
 
 export const textareaClass = (mono?: boolean, className?: string): string => cn(base, 'min-h-24 resize-y px-2.5 py-2 leading-relaxed', mono && 'font-mono text-[12.5px]', className)
 
 export const Textarea = forwardRef<HTMLTextAreaElement, TextareaProps>(function Textarea(
-  { className, mono, ...rest },
+  { className, mono, roomy, roomyHeight, roomyGrownHeight, ...rest },
   ref
 ) {
-  return <textarea ref={ref} className={textareaClass(mono, className)} {...rest} />
+  const box = (full: boolean) => (
+    <textarea
+      ref={ref}
+      className={textareaClass(mono, cn(roomy && 'h-full min-h-0 resize-none', className))}
+      {...(roomy && full ? { autoFocus: true } : {})}
+      {...rest}
+    />
+  )
+  if (!roomy) return box(false)
+  return (
+    <Roomy
+      label={typeof rest.placeholder === 'string' && rest.placeholder ? rest.placeholder : 'this text'}
+      mode={roomy}
+      height={roomyHeight ?? '6rem'}
+      {...(roomyGrownHeight ? { grownHeight: roomyGrownHeight } : {})}
+    >
+      {box}
+    </Roomy>
+  )
 })
 
 export interface DraftFieldProps {
@@ -265,7 +288,7 @@ interface SearchBoxProps {
 
 export function SearchBox({ value, onChange, placeholder = 'Search...', shortcut, className }: SearchBoxProps) {
   return (
-    <div className={cn('relative', className)}>
+    <div data-roomy="off" className={cn('relative', className)}>
       <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-dim" />
       <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="pl-8 pr-16" />
       {shortcut && (

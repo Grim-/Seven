@@ -1,3 +1,4 @@
+import { useCallback, useState } from 'react'
 import { noteFailure } from '../store/problems'
 
 export function readStored<T>(key: string, fallback: T): T {
@@ -23,4 +24,16 @@ export function forgetStored(key: string): void {
   } catch (err) {
     noteFailure('app', `Could not forget ${key}`)(err)
   }
+}
+
+export function useStored<T>(key: string, fallback: T): [T, (next: T) => void] {
+  const [value, setValue] = useState<T>(() => readStored(key, fallback))
+  const set = useCallback(
+    (next: T) => {
+      setValue(next)
+      writeStored(key, next)
+    },
+    [key]
+  )
+  return [value, set]
 }

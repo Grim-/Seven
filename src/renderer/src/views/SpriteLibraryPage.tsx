@@ -20,7 +20,7 @@ import { choosePictures } from '../lib/importFiles'
 import { engine } from '../lib/ipc'
 import { failed } from '../lib/notify'
 import { useViewPlace } from '../lib/viewPlace'
-import { useApp } from '../store/app'
+import { openDataStudio } from '../lib/openDataStudio'
 import { assetUrl, useData } from '../store/data'
 import { toast } from '../store/toasts'
 import { TilePicker, type TilePickResult } from '../components/game/TilePicker'
@@ -354,7 +354,7 @@ export function SpriteLibraryPage() {
           <Button size="sm" variant="secondary" icon={<Aperture />} onClick={() => void handleGenerate()}>
             AI Generate
           </Button>
-          <Button size="sm" variant="primary" icon={<Sparkles />} onClick={() => useApp.getState().setView('vfx')}>
+          <Button size="sm" variant="primary" icon={<Sparkles />} onClick={() => openDataStudio('vfx')}>
             VFX Studio
           </Button>
         </div>

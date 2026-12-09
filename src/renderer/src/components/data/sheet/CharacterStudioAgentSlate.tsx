@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Bot, CornerDownLeft, Loader2, Plus, Sparkles, Square, Wrench } from 'lucide-react'
+import { Bot, Loader2, Plus, Sparkles, Square, Wrench, X } from 'lucide-react'
 import type { ChatMessage } from '@shared/types'
 import { cn } from '../../../lib/cn'
 import { engine } from '../../../lib/ipc'
@@ -11,7 +11,7 @@ import { toast } from '../../../store/toasts'
 import { AgentAvatar } from '../../agents/look'
 import { Markdown } from '../../chat/Markdown'
 import { AssetMedia } from '../../pictures/AssetMedia'
-import { BrowsePick, Button, type BrowseOption } from '../../ui'
+import { BrowsePick, Button, MessageComposer, type BrowseOption } from '../../ui'
 
 function messageText(m: ChatMessage): string {
   return m.parts
@@ -64,13 +64,15 @@ export function CharacterStudioAgentSlate({
   title,
   activeStateKey,
   configuredStates,
-  onApplyAssetToActiveState
+  onApplyAssetToActiveState,
+  onClose
 }: {
   sheetId: string
   title: string
   activeStateKey: string
   configuredStates: readonly string[]
   onApplyAssetToActiveState?: (assetId: string) => void
+  onClose?: () => void
 }) {
   const agents = useAgents((s) => s.list)
   const sessions = useSessions((s) => s.list)
@@ -80,8 +82,6 @@ export function CharacterStudioAgentSlate({
 
   const [agentId, setAgentId] = useState<string>(() => defaultAgentId || agents[0]?.id || '')
   const [sessionId, setSessionId] = useState<string | null>(null)
-  const [input, setInput] = useState('')
-  const [sending, setSending] = useState(false)
   const scrollRef = useRef<HTMLDivElement>(null)
   const contextSentForRef = useRef<string | null>(null)
 
@@ -162,7 +162,7 @@ export function CharacterStudioAgentSlate({
 
   const sendMessage = async (rawText: string) => {
     const clean = rawText.trim()
-    if (!clean || sending || running) return
+    if (!clean || running) return
     if (!activeAgent) {
       toast.info('No Agent Available', 'Select or create an agent to edit characters with AI.')
       return
@@ -172,37 +172,28 @@ export function CharacterStudioAgentSlate({
       return
     }
 
-    setSending(true)
-    setInput('')
-    try {
-      const sid = await ensureStudioSession()
-      const needsContext = contextSentForRef.current !== `${sid}:${sheetId}`
-      contextSentForRef.current = `${sid}:${sheetId}`
+    const sid = await ensureStudioSession()
+    const needsContext = contextSentForRef.current !== `${sid}:${sheetId}`
+    contextSentForRef.current = `${sid}:${sheetId}`
 
-      const stateSummary = configuredStates.length ? configuredStates.join(', ') : 'none yet'
-      const studioPrefix = needsContext
-        ? [
-            `[Character Studio Context]`,
-            `You are co-editing character "${title}" (@sheet:${sheetId}) live inside Seven's Character Studio.`,
-            `Currently selected preview state: "${activeStateKey === '__base__' ? 'base' : activeStateKey}".`,
-            `Configured expression states: ${stateSummary}.`,
-            `To create or update a character expression/mood state (e.g. "happy", "angry", "smirk"), generate artwork with generate_image (if needed) and immediately bind it with character_set_expression(sheet="${sheetId}", state="<state>", asset_id="<asset_id>"). Use update_stats, update_dnd, and sheet tools for bio/stats/abilities.`,
-            ``,
-            `User request: ${clean}`
-          ].join('\n')
-        : `[Editing @sheet:${sheetId} · active state: ${activeStateKey === '__base__' ? 'base' : activeStateKey}]\n${clean}`
+    const stateSummary = configuredStates.length ? configuredStates.join(', ') : 'none yet'
+    const studioPrefix = needsContext
+      ? [
+          `[Character Studio Context]`,
+          `You are co-editing character "${title}" (@sheet:${sheetId}) live inside Seven's Character Studio.`,
+          `Currently selected preview state: "${activeStateKey === '__base__' ? 'base' : activeStateKey}".`,
+          `Configured expression states: ${stateSummary}.`,
+          `To create or update a character expression/mood state (e.g. "happy", "angry", "smirk"), generate artwork with generate_image (if needed) and immediately bind it with character_set_expression(sheet="${sheetId}", state="<state>", asset_id="<asset_id>"). Use update_stats, update_dnd, and sheet tools for bio/stats/abilities.`,
+          ``,
+          `User request: ${clean}`
+        ].join('\n')
+      : `[Editing @sheet:${sheetId} · active state: ${activeStateKey === '__base__' ? 'base' : activeStateKey}]\n${clean}`
 
-      await engine('sessions.send', { id: sid, text: studioPrefix })
-    } catch (err) {
-      setInput(clean)
-      failed('Could not send Character Studio message')(err)
-    } finally {
-      setSending(false)
-    }
+    await engine('sessions.send', { id: sid, text: studioPrefix })
   }
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg font-ui text-[11.5px]">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-bg font-ui text-[11.5px]">
       {/* Agent Picker & Fresh Session Bar */}
       <div className="flex shrink-0 items-center gap-1.5 border-b border-line/40 tone-panel-80 px-2.5 py-1.5">
         <Bot className="h-3.5 w-3.5 shrink-0 text-accent" />
@@ -220,13 +211,9 @@ export function CharacterStudioAgentSlate({
             popoverClassName="w-[min(22rem,90vw)] p-2"
           />
         </div>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<Plus />}
-          title="Start a fresh agent session for this character"
-          onClick={() => void startFreshSession()}
-        />
+        {running && sessionId && <Button size="sm" variant="danger" icon={<Square />} title="Stop" onClick={() => void abortSession(sessionId)} />}
+        <Button size="sm" variant="ghost" icon={<Plus />} title="Start a fresh agent session for this character" onClick={() => void startFreshSession()} />
+        {onClose && <Button size="sm" variant="ghost" icon={<X />} title="Close the Agent panel" onClick={onClose} />}
       </div>
 
       {/* Scrollable Live Message Thread */}
@@ -243,14 +230,9 @@ export function CharacterStudioAgentSlate({
             <div className="flex flex-col gap-1">
               <span className="font-label text-[8.5px] caps-8 text-faint">Quick Requests</span>
               {QUICK_PROMPTS.map((prompt) => (
-                <button
-                  key={prompt}
-                  type="button"
-                  onClick={() => void sendMessage(prompt)}
-                  className="border border-line/45 tone-panel-70 px-2.5 py-1.5 text-left text-[11px] text-ink hover:border-accent hover:text-accent cursor-pointer"
-                >
+                <Button key={prompt} size="sm" variant="ghost" className="justify-start text-left" onClick={() => void sendMessage(prompt).catch(failed('Could not send Character Studio message'))}>
                   {prompt}
-                </button>
+                </Button>
               ))}
             </div>
           </div>
@@ -307,13 +289,9 @@ export function CharacterStudioAgentSlate({
                             <AssetMedia id={aid} autoPlay className="h-full w-full object-cover object-top" />
                           </div>
                           {onApplyAssetToActiveState && (
-                            <button
-                              type="button"
-                              onClick={() => onApplyAssetToActiveState(aid)}
-                              className="border border-accent/55 bg-accent/15 px-1.5 py-0.5 font-ui text-[9px] font-semibold text-accent hover:bg-accent hover:text-on-accent cursor-pointer"
-                            >
-                              Use on State
-                            </button>
+                            <Button size="sm" variant="secondary" onClick={() => onApplyAssetToActiveState(aid)}>
+                              Use on state
+                            </Button>
                           )}
                         </div>
                       ))}
@@ -333,34 +311,12 @@ export function CharacterStudioAgentSlate({
         )}
       </div>
 
-      {/* Composer */}
-      <div className="flex shrink-0 items-end gap-1.5 border-t border-line/45 tone-panel-85 p-2">
-        <textarea
-          rows={2}
-          value={input}
-          onChange={(e) => setInput(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Enter' && !e.shiftKey) {
-              e.preventDefault()
-              void sendMessage(input)
-            }
-          }}
-          placeholder={`Ask ${activeAgent?.name ?? 'agent'} to create a state, portrait, or edit ${title}…`}
-          className="min-h-[38px] flex-1 resize-none border border-line/55 tone-well-80 px-2 py-1.5 font-ui text-[11.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-        />
-        {running && sessionId ? (
-          <Button size="sm" variant="danger" icon={<Square />} title="Stop generation" onClick={() => void abortSession(sessionId)} />
-        ) : (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<CornerDownLeft />}
-            disabled={!input.trim() || sending}
-            title="Send (Enter)"
-            onClick={() => void sendMessage(input)}
-          />
-        )}
-      </div>
+      <MessageComposer
+        onSend={sendMessage}
+        placeholder={`Ask ${activeAgent?.name ?? 'the agent'} to create a state, portrait, or edit ${title}…`}
+        error="Could not send Character Studio message"
+        className="shrink-0 border-t border-line/45 tone-panel-85 p-2"
+      />
     </div>
   )
 }

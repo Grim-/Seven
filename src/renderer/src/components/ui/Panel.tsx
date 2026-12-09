@@ -12,6 +12,9 @@ interface PanelProps {
   actions?: ReactNode
   collapsible?: boolean
   defaultOpen?: boolean
+  /** Set to drive the fold from outside, for an Expand all / Collapse all. */
+  open?: boolean
+  onOpen?: (open: boolean) => void
   loading?: boolean
   className?: string
   style?: CSSProperties
@@ -19,8 +22,13 @@ interface PanelProps {
   children: ReactNode
 }
 
-export function Panel({ lead, tail, title, meta, actions, collapsible, defaultOpen = true, loading, className, style, bodyClassName, children }: PanelProps) {
-  const [open, setOpen] = useState(defaultOpen)
+export function Panel({ lead, tail, title, meta, actions, collapsible, defaultOpen = true, open: openProp, onOpen, loading, className, style, bodyClassName, children }: PanelProps) {
+  const [ownOpen, setOwnOpen] = useState(defaultOpen)
+  const open = openProp ?? ownOpen
+  const setOpen = (next: boolean) => {
+    setOwnOpen(next)
+    onOpen?.(next)
+  }
   const hasHeader = lead || tail || title || actions || meta
   return (
     <section style={style} {...skinSurface('panel')} className={cn('panel-box relative flex min-h-0 flex-col overflow-hidden hover:border-l-accent', className)}>

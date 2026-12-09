@@ -1,12 +1,14 @@
-import { CORE_MODULES } from '@shared/toolnames'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, FolderOpen, MessageSquarePlus, Plus, Shapes, Trash2, X } from 'lucide-react'
 import { KindAccess } from '../components/agents/KindAccess'
+import { BLANK_AGENT as BLANK, agentToDraft as toDraft } from '../lib/agentDraft'
 import { agentSheets, DEFAULT_CONTEXT, DEFAULT_LIBRARY_ACCESS, PERMISSION_MODES, type ChatAccess, SAMPLING_KEYS, type AgentDraft, type AgentProfile, type CharacterSheet, type PermissionMode, type PromptCost } from '@shared/types'
+import {CORE_MODULES } from '@shared/toolnames'
 import { BackBar, Button, Field, Input, KindShell, Modal, NumberField, Panel, Select, Slider, Toggle, Tooltip, ViewHeader, useAutosave, MakeOrSaved } from '../components/ui'
 import { formatPromptTokens, sourceTone } from '../lib/promptSources'
 import { engine, main } from '../lib/ipc'
 import { DEFAULT_AGENT_ID, useAgents } from '../store/agents'
+import { promptTokenLabel, useAgentPromptTokens } from '../store/agentPromptTokens'
 import { useVault } from '../store/vault'
 import { isRunnable, modelName, useModels } from '../store/models'
 import { toast } from '../store/toasts'
@@ -22,7 +24,7 @@ import { cn } from '../lib/cn'
 import { LinkTextarea } from '../components/data/LinkTextarea'
 import { failed } from '../lib/notify'
 import { openChat } from '../lib/conversation'
-import { openEntry } from '../lib/library'
+import { onLibraryChange, openEntry } from '../lib/library'
 import { useData } from '../store/data'
 import { useKindInfos } from '../lib/kinds'
 import { ThinkingSelect } from '../components/chat/ThinkingSelect'
@@ -35,43 +37,6 @@ import { readStored, writeStored } from '../lib/stored'
 import { OwnerDeck } from '../components/cards/OwnerDeck'
 import { RelationshipsTable, type InheritedRelationships } from '../components/relationships/RelationshipsTable'
 import { ToolCategoryToggles } from '../components/tools/ToolCategoryToggles'
-
-const BLANK: AgentDraft = { name: 'New agent', description: '', modelId: null, systemPrompt: '', sampling: {}, workspace: null, modules: [...CORE_MODULES, 'ui'], permissionMode: 'ask' }
-
-function toDraft(agent: AgentProfile): AgentDraft {
-  return {
-    id: agent.id,
-    name: agent.name,
-    description: agent.description,
-    modelId: agent.modelId,
-    systemPrompt: agent.systemPrompt,
-    sampling: { ...agent.sampling },
-    workspace: agent.workspace,
-    modules: [...agent.modules],
-    permissionMode: agent.permissionMode,
-    context: { ...agent.context },
-    look: { ...agent.look },
-    toolsets: [...(agent.toolsets ?? [])],
-    private: agent.private === true,
-    incognito: agent.incognito === true,
-    roleplay: agent.roleplay === true,
-    theme: agent.theme ?? null,
-    voice: agent.voice ?? null,
-    readAloud: agent.readAloud === true,
-    offTools: [...(agent.offTools ?? [])],
-    reasoningStyle: agent.reasoningStyle ?? null,
-    thinking: agent.thinking ?? null,
-    toolChoice: agent.toolChoice ?? null,
-    mindAuto: agent.mindAuto,
-    remindEvery: agent.remindEvery,
-    maxToolRounds: agent.maxToolRounds,
-    sheet: agent.sheet ?? null,
-    sheets: agent.sheets ? [...agent.sheets] : undefined,
-    player: agent.player ?? null,
-    relationships: [...(agent.relationships ?? [])],
-    library: { ...DEFAULT_LIBRARY_ACCESS, ...agent.library, hidden: [...(agent.library?.hidden ?? [])] }
-  }
-}
 
 const CHAT_ACCESS: { value: ChatAccess; label: string }[] = [
   { value: 'none', label: 'No chats' },
@@ -115,7 +80,10 @@ function tok(n: number): string {
 function usePromptCost(draft: AgentDraft): PromptCost | null {
   const [cost, setCost] = useState<PromptCost | null>(null)
   const hostState = useModels((s) => `${s.host.status}:${s.host.modelId ?? ''}`)
-  const key = JSON.stringify([draft.id, draft.systemPrompt, draft.workspace, draft.modules, draft.toolsets])
+  // Linked @ entries are hydrated into the count, so an edit to one of them recounts too.
+  const [linked, setLinked] = useState(0)
+  useEffect(() => onLibraryChange(() => setLinked((n) => n + 1)), [])
+  const key = JSON.stringify([draft.id, draft.systemPrompt, draft.workspace, draft.modules, draft.toolsets, draft.sheets, linked])
   useEffect(() => {
     let live = true
     const timer = setTimeout(() => {
@@ -153,7 +121,7 @@ function PromptCostLine({ cost, modules, activeIds }: { cost: PromptCost | null;
   return (
     <div className="col-span-2 flex flex-col gap-2 border border-line/40 tone-panel-40 px-3 py-2 font-ui text-[11.5px] text-dim">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <span className="text-[10.5px] font-semibold caps-14 text-accent-soft">Prompt size</span>
+        <span className="text-[10.5px] font-semibold caps-14 text-accent-soft" title="The whole prompt a new chat starts with: instructions with every linked @ entry, page and file hydrated, plus tool definitions">Hydrated prompt</span>
         <span>
           Instructions <span className="text-ink">{pre}{formatPromptTokens(cost.system)}</span>
         </span>
@@ -692,6 +660,7 @@ function AgentEditor({ draft, onChange, onSaved }: { draft: AgentDraft; onChange
 export function AgentsView() {
   const agents = useAgents((s) => s.list)
   const models = useModels((s) => s.list)
+  const promptTokens = useAgentPromptTokens()
   const [draft, setDraftState] = useState<AgentDraft | null>(null)
   const [openId, setOpenId] = useViewPlace<string | null>('agents.selected', null)
   const setDraft = (d: AgentDraft | null) => {
@@ -772,7 +741,12 @@ export function AgentsView() {
           items={agents.map((a) => ({
             key: a.id,
             title: a.name,
-            subtitle: a.modelId ? `${modelName(models, a.modelId)}${models.find((m) => m.id === a.modelId)?.remote ? ' · remote' : ''}` : 'Loaded model',
+            subtitle: [
+              a.modelId ? `${modelName(models, a.modelId)}${models.find((m) => m.id === a.modelId)?.remote ? ' · remote' : ''}` : 'Loaded model',
+              promptTokenLabel(promptTokens[a.id])
+            ]
+              .filter(Boolean)
+              .join(' · '),
             excerpt: a.description || 'No description',
             icon: <AgentAvatar agent={a} size={16} />,
             tile: <AgentAvatar agent={a} size={72} />,

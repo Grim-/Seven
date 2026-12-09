@@ -15,7 +15,7 @@ import { userSection } from '../user/identity'
 import { styles } from '../mind/styles'
 import { agentDeckSummary } from '../cards/decks'
 import { stripRef } from '@shared/ids'
-import { linkFor } from '@shared/text'
+import { linkFor, linkRef, worldLink } from '@shared/text'
 import { formatRelationshipsMarkdown } from '@shared/relationships'
 import { formatAlmanacClock, formatAlmanacTime, sortAlmanacEntries, type SessionSceneBinding } from '@shared/almanac'
 import { getFactionStance } from '@shared/game/factions'
@@ -325,7 +325,7 @@ function almanacSceneSection(scene: SessionSceneBinding | null | undefined, worl
   const isSessionOne = alm ? alm.entries.length === 0 : false
   const where =
     scene.where ||
-    (scene.placeKey ? (world ? `@world:${world}/place/${scene.placeKey}` : `@place:${scene.placeKey}`) : '') ||
+    (scene.placeKey ? (world ? worldLink(world, 'place', scene.placeKey) : `@place:${linkRef(scene.placeKey)}`) : '') ||
     alm?.opening?.startingWhere ||
     ''
   const chars = scene.characters.length ? scene.characters : (alm?.cast ?? [])

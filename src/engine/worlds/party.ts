@@ -9,12 +9,12 @@ import { ABILITY_TEMPLATES, BUFF_TEMPLATES, ITEM_TEMPLATES, catalogFrom } from '
 import { renderSentenceTemplate } from '@shared/game/effectWords'
 import { shapeBounds } from '@shared/shapes'
 import { maps } from '../maps/store'
-import { getSheet, setGame, setSheetSave, sheetIds, storedGame } from '../library/sheets'
+import { findSheet, getSheet, setGame, setSheetSave, sheetIds, storedGame } from '../library/sheets'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { almanacs } from '../almanac/store'
 import { gameDefs } from '../../modules/game/store'
 import { npcs } from './npcs'
-import { runHeadlessStoryboard } from './runStoryboard'
+import { startRun } from '../storyboards/runner'
 import { saves } from './saves'
 import { WorldError, worlds } from './store'
 import { storyboards } from './storyboards'
@@ -46,7 +46,13 @@ export function takeOut(sheet: string): GameSave | null {
       stand: offMaps(latest.stand, actorId)
     })
   }
-  const s = getSheet(sheet)
+  // The sheet may have been deleted while it was still listed in a save; the save still has to let go of it.
+  const sheetId = findSheet(sheet)
+  if (!sheetId) {
+    for (const save of saves.all().filter((v) => sheet in v.characters)) saves.write(without(save, sheet))
+    return null
+  }
+  const s = getSheet(sheetId)
   const save = s.save ? saves.read(s.save) : null
   if (!save) {
     if (s.save) setSheetSave(s.id, '')
@@ -89,7 +95,13 @@ export function bring(id: string, sheet: string, where = ''): GameSave {
 export function removeSave(id: string): boolean {
   const save = saves.read(id)
   if (!save) return false
-  for (const sheet of Object.keys(save.characters)) takeOut(sheet)
+  for (const sheet of Object.keys(save.characters)) {
+    try {
+      takeOut(sheet)
+    } catch (err) {
+      noteFailure(err, 'worlds', 'Could not take a character out of a save being removed')
+    }
+  }
   const removed = saves.remove(id)
   if (removed && save.almanacId) {
     try {
@@ -416,9 +428,9 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
 function applyOpeningStoryboards(world: string, saveId: string, playerId: string | null, storyboardIds: string[]): void {
   for (const storyboardId of storyboardIds) {
     const board = storyboards.get(world, storyboardId) ?? storyboards.get('', storyboardId)
-    if (!board || board.presentation !== 'background') continue
+    if (!board) continue
     try {
-      runHeadlessStoryboard({ world, board, actorSheet: playerId })
+      startRun({ world, storyboardId: board.id, caller: { kind: 'world_opening', ref: storyboardId, actorSheet: playerId } })
       saves.markUsed(saveId, `opening:${storyboardId}`, '')
     } catch (err) {
       noteFailure(err, 'storyboard', `Could not run opening storyboard "${storyboardId}"`)

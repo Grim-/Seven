@@ -5,6 +5,7 @@ import type { WorldMutation } from '../mutations'
 import type { SfxCue, StageAudioPatch } from '../../audio'
 import type { StageCamera } from '../../stageCamera'
 import type { VisualEffectInstance } from '../../visualEffects/types'
+import type { StageTextReveal } from './linePacing'
 import type { StageProp, StageTextLayout } from './stageElements'
 
 export type StoryboardTriggerMode = 'manual' | 'new_save' | 'enter_place' | 'enter_region' | 'on_flag'
@@ -16,9 +17,27 @@ export interface StoryboardTrigger {
 }
 
 export type StoryNodeCategory = 'composite' | 'decorator' | 'condition' | 'leaf'
-export type StoryNodeContext = 'chat' | 'world' | 'meta_event' | 'trigger'
-export type StoryboardPresentation = 'stage' | 'inline' | 'background'
-export type StoryboardKind = 'story' | 'world_reaction' | 'decision' | 'trigger_action'
+export type AgentWantsBack = 'text' | 'choices' | 'fields' | 'create' | 'task'
+export type AgentWantFieldKind = 'text' | 'number' | 'boolean' | 'entry'
+
+/** One value an `agent_turn` asks the agent to fill in. */
+export interface AgentWantField {
+  key: string
+  label?: string
+  kind: AgentWantFieldKind
+  /** For `entry`: the kind of entry to link, such as `sheet`, `item` or `place`. */
+  entryKind?: string
+}
+
+/** A choice an agent offered back to a board, in the shape `story_scroll` takes its options in. */
+export interface AgentChoice {
+  label: string
+  checkId?: string
+  dc?: number
+  chancePercent?: number
+  outcomeText?: string
+}
+export type StoryboardPresentation = 'stage' | 'inline'
 export type TargetWorldMode = 'running' | 'specific'
 export type StoryboardStarterKind =
   | 'prelude'
@@ -135,8 +154,14 @@ export interface StoryboardRunResult {
   agentSheetId?: string
   /** Existing live chat session created/used by `agent_turn` nodes during this board run. */
   sessionId?: string
-  /** How the opening prompt/chronicle should be delivered upon entering Chat View. */
+  /** How the first message should be delivered upon entering Chat View. */
   handoffSendMode?: StoryboardHandoffSendMode
+  /** Where the agent prompt override goes relative to the agent's own system prompt. */
+  promptMode?: AgentPromptMode
+  /** Agent prompt override text (already interpolated): node prompt text, then the Return Directive. */
+  agentPrompt?: string
+  /** First chat message sent as the user on arrival (already interpolated). */
+  openingMessage?: string
   /** Latest atmosphere state shifted during this storyboard (weather, mood glow, visual effects, ambient track). */
   atmosphere?: {
     weather?: string | null
@@ -186,8 +211,24 @@ export interface SceneCastMember {
   defaultSide: StageSlotSide
 }
 
+/**
+ * A stage direction: a cast member steps onto a slot on this line without speaking, and stays (like a speaker)
+ * until they exit, the stage is cleared or a new Beat resets it. Speaker fields are filled in when lines are resolved.
+ */
+export interface StageEntrance {
+  castId: string
+  side: StageSlotSide
+  /** Expression they enter with (held from earlier lines when omitted). */
+  expression?: string
+  speakerSheet?: string
+  speakerName?: string
+  speakerImage?: string
+}
+
 export interface StoryDialogueLine {
   id: string
+  /** Stage directions: cast members who enter (or move to) a slot on this line without speaking. */
+  stageEnters?: StageEntrance[]
   /** Optional reference to a `SceneCastMember.id` in `node.data.cast`. */
   castId?: string
   speakerSheet?: string
@@ -232,6 +273,14 @@ export interface StoryDialogueLine {
   audio?: StageAudioPatch
   /** Optional per-line text box position/style override. */
   textLayout?: StageTextLayout
+  /** How this line's text arrives (overrides the scene's reveal). */
+  reveal?: StageTextReveal
+  /** Dramatic beat of silence before the text starts, in ms. */
+  pauseBeforeMs?: number
+  /** Continue on its own this many ms after the text is shown (overrides the scene; 0 waits for the player). */
+  autoAdvanceMs?: number
+  /** 1–99: the line is cut off at this share of its text and the next line cuts in. */
+  interruptAtPct?: number
   /** Optional stage props added or cued on this line (persist across the Beat until removed). */
   props?: StageProp[]
   /** Optional prop IDs to dismiss starting on this line. */
@@ -267,7 +316,24 @@ export interface StoryScrollChoice {
   outcomeText?: string
   /** Optional text shown inline and recorded for the agent when this choice's check/chance fails. */
   failOutcomeText?: string
+  /** What this choice sends when picked: plain text, an `@kind:id` link, or `{{var}}`. Defaults to the label. */
+  outValue?: string
+  /** Variable this choice writes its `outValue` into when picked. */
+  outVar?: string
 }
+
+/** One pickable item on an `option_select` node, tied to an image and/or any entity link. */
+export interface StorySelectOption {
+  id: string
+  label: string
+  image?: string
+  description?: string
+  /** What picking this sends: plain text, an `@kind:id` link (sheet, page, repo…), or `{{var}}`. Defaults to the label. */
+  value?: string
+}
+
+/** Where an agent prompt override goes relative to the agent's own system prompt. */
+export type AgentPromptMode = 'append' | 'prepend' | 'replace'
 
 export type ComicLayoutKind = 'split_2' | 'strip_3' | 'manga_4' | 'splash_3' | 'tall_2'
 export type ComicBubbleStyle = 'speech' | 'shout' | 'thought' | 'narration' | 'none'
@@ -341,6 +407,7 @@ export type StoryNodeKind =
   | 'ensure_model'
   | 'agent_turn'
   | 'chronicle_note'
+  | 'option_select'
   // 5. LEAFS — World, Meta-Event & Headless Trigger Effects
   | 'move_actor'
   | 'dialogue'
@@ -456,7 +523,9 @@ export interface StoryNodeData {
   props?: StageProp[]
   /** Continue on its own after this many ms; unset or 0 waits for the player. */
   autoAdvanceMs?: number
-  /** Reveal prose a character at a time, Visual Novel style. */
+  /** Scene-wide default for how each line's text arrives (lines may override). */
+  reveal?: StageTextReveal
+  /** Older scene switch for a typewriter reveal; read when `reveal` is unset. */
   typewriter?: boolean
   /** Milliseconds per character while `typewriter` is on. */
   typeSpeedMs?: number
@@ -464,6 +533,20 @@ export interface StoryNodeData {
   ambientTrack?: string
   subtitle?: string
   choices?: StoryScrollChoice[]
+  /** Variable that receives whichever choice / clickable prop / option was picked (its sent value). */
+  choiceVar?: string
+  /** `option_select`: the items offered. */
+  selectOptions?: StorySelectOption[]
+  /** `option_select`: give every option its own output port instead of one `Next`. */
+  branchPerOption?: boolean
+  /** `option_select`: also list every entry of this Kind (e.g. `sheet`, `page`, `item`) as a card. */
+  pickKind?: string
+  /** `option_select`: only list `pickKind` entries carrying any of these tags. */
+  pickTags?: string[]
+  /** `option_select`: `pickKind` entries left out of the list. */
+  pickExclude?: string[]
+  /** `option_select`: most `pickKind` entries to list (0 / unset = all). */
+  pickLimit?: number
   allowDmImprov?: boolean
   /** Character Sheet the speaker is read from when a line names no speaker of its own. */
   speakerSheet?: string
@@ -607,6 +690,14 @@ export interface StoryNodeData {
   prompt?: string
   outputVar?: string
   outputSheetVar?: string
+  /** What an `agent_turn` asks the agent to hand back; `text` is the whole reply, as before. */
+  wantsBack?: AgentWantsBack
+  /** `fields`: the named, typed values the agent fills in, written to `{{vars}}`. */
+  wantFields?: AgentWantField[]
+  /** `create`: the kind of entry the agent makes and hands back a ref to. */
+  wantCreateKind?: string
+  /** `choices`: how many options the agent may offer, 2 by default. */
+  wantChoiceCount?: number
   recordToChronicle?: boolean
   style?: string
   attachRefs?: string[]
@@ -625,6 +716,12 @@ export interface StoryNodeData {
   /** Character Sheet ID (or `{{var}}`) to bind as the agent's character in the target session. */
   agentSheetRef?: string
   handoffSendMode?: StoryboardHandoffSendMode
+  /** `chat_handoff`: how the agent prompt override (and Return Directive) goes into the agent's system prompt. */
+  promptMode?: AgentPromptMode
+  /** `chat_handoff`: extra agent prompt text (supports `{{var}}` & @links). */
+  agentPrompt?: string
+  /** `chat_handoff`: the first chat message sent as the user on arrival (supports `{{var}}`). */
+  openingMessage?: string
 }
 
 export interface StoryNode {
@@ -654,8 +751,6 @@ export interface Storyboard {
   tags?: string[]
   /** Preferred UI presentation when run interactively in Chat (`stage` = full comic stage, `inline` = compact in-thread card). */
   presentation?: StoryboardPresentation
-  /** Authoring archetype determining default node palette and execution intent. */
-  boardKind?: StoryboardKind
   /** Whether World/Trigger actions target the currently running World or a specific World ID. */
   targetWorldMode?: TargetWorldMode
   /** Specific World ID bound when `targetWorldMode === 'specific'`. */
@@ -684,7 +779,6 @@ export interface StoryNodeCatalogEntry {
   menuGroup: string
   /** Human-readable subcategory inside `menuGroup` (e.g. "Scenes & Prose"). */
   menuSubgroup: string
-  contexts: readonly StoryNodeContext[]
   label: string
   badge: string
   description: string

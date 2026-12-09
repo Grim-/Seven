@@ -11,7 +11,7 @@ import {
   resolveMortality,
   usableAbilities
 } from '@shared/game/components'
-import { createComponent, GameEntity, type ComponentRecord } from '@shared/game/core'
+import { createComponent, GameEntity, restoreComponent, type ComponentRecord } from '@shared/game/core'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import { contest, rollCheck } from '@shared/game/rules'
 import type { GameSave, SaveObjectState } from '@shared/game/save'
@@ -413,6 +413,20 @@ export function unlockContainerState(req: {
 /**
  * Transfers items or gold between a Map Object Container (or fallen NPC Inventory) and the player's Inventory.
  */
+/** Moves an item between bags, keeping its uid, count, state and pieces. Whatever does not fit goes back where it came from. */
+function moveItem(item: Item, from: Inventory, to: Inventory): void {
+  to.put(item)
+  if (item.count > 0 && item.parent !== to) from.put(item)
+}
+
+/** Moves a stored item into a bag the same way. Returns what is left in storage, or null when all of it went in. */
+function putStored(record: ComponentRecord, to: Inventory): ComponentRecord | null {
+  const item = restoreComponent(record)
+  if (!(item instanceof Item)) return record
+  to.put(item)
+  return item.count > 0 && item.parent !== to ? item.toJSON() : null
+}
+
 export function transferContainerLoot(req: {
   world: string
   sourceKind: 'object' | 'npc'
@@ -451,27 +465,13 @@ export function transferContainerLoot(req: {
       }
     }
     if (direction === 'take_all') {
-      for (const it of [...npcBag.items]) {
-        const rec = it.toJSON()
-        const clone = createComponent({ ...rec.params, type: 'item' })
-        if (clone instanceof Item && actorBag.add(clone)) {
-          npcBag.remove(it)
-        }
-      }
+      for (const it of [...npcBag.items]) moveItem(it, npcBag, actorBag)
     } else if (direction === 'take' && itemUid) {
       const target = npcBag.items.find((i) => i.uid === itemUid)
-      if (target) {
-        const rec = target.toJSON()
-        const clone = createComponent({ ...rec.params, type: 'item' })
-        if (clone instanceof Item && actorBag.add(clone)) npcBag.remove(target)
-      }
+      if (target) moveItem(target, npcBag, actorBag)
     } else if (direction === 'put' && itemUid) {
       const target = actorBag.items.find((i) => i.uid === itemUid)
-      if (target) {
-        const rec = target.toJSON()
-        const clone = createComponent({ ...rec.params, type: 'item' })
-        if (clone instanceof Item && npcBag.add(clone)) actorBag.remove(target)
-      }
+      if (target) moveItem(target, actorBag, npcBag)
     }
 
     setGame(sheet.id, actorEnt.toRecord())
@@ -501,20 +501,13 @@ export function transferContainerLoot(req: {
     }
   }
   if (direction === 'take_all') {
-    const remaining: ComponentRecord[] = []
-    for (const rec of boxItems) {
-      const clone = createComponent({ ...rec.params, type: 'item' })
-      if (!(clone instanceof Item && actorBag.add(clone))) remaining.push(rec)
-    }
-    boxItems = remaining
+    boxItems = boxItems.map((rec) => putStored(rec, actorBag)).filter((rec): rec is ComponentRecord => rec !== null)
   } else if (direction === 'take' && itemUid) {
     const idx = boxItems.findIndex((r) => r.uid === itemUid)
     if (idx >= 0) {
-      const rec = boxItems[idx]
-      const clone = createComponent({ ...rec.params, type: 'item' })
-      if (clone instanceof Item && actorBag.add(clone)) {
-        boxItems.splice(idx, 1)
-      }
+      const left = putStored(boxItems[idx], actorBag)
+      if (left) boxItems[idx] = left
+      else boxItems.splice(idx, 1)
     }
   } else if (direction === 'put' && itemUid) {
     if (boxItems.length >= containerComp.capacity) throw new ToolError(`${object.name} is full.`)

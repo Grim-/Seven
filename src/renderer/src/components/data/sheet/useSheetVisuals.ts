@@ -12,6 +12,8 @@ export interface SheetVisuals {
 }
 
 const cache = new Map<string, SheetVisuals | null>()
+const sheetCache = new Map<string, CharacterSheet | null>()
+const sheetWatchers = new Map<string, Set<(sheet: CharacterSheet | null) => void>>()
 
 function toVisuals(s: CharacterSheet | null): SheetVisuals | null {
   if (!s) return null
@@ -22,6 +24,57 @@ function toVisuals(s: CharacterSheet | null): SheetVisuals | null {
     ...(s.portraitCrop ? { portraitCrop: s.portraitCrop } : {}),
     ...(s.expressions && Object.keys(s.expressions).length ? { expressions: s.expressions } : {})
   }
+}
+
+/**
+ * The whole character behind an avatar, so a sheet's portrait can be drawn with the same motion,
+ * poses and treatments a coded avatar gets. Shares one fetch and one cache per sheet.
+ */
+export function useSheetCharacter(sheetId: string | null | undefined): CharacterSheet | null {
+  const cleanId = sheetId?.trim() || ''
+  const [sheet, setSheet] = useState<CharacterSheet | null>(() => (cleanId ? (sheetCache.get(cleanId) ?? null) : null))
+
+  useEffect(() => {
+    if (!cleanId) {
+      setSheet(null)
+      return
+    }
+    const watchers = sheetWatchers.get(cleanId) ?? new Set()
+    watchers.add(setSheet)
+    sheetWatchers.set(cleanId, watchers)
+    const load = () => {
+      void engine('sheets.get', { id: cleanId })
+        .then((next) => {
+          sheetCache.set(cleanId, next ?? null)
+          for (const tell of sheetWatchers.get(cleanId) ?? []) tell(next ?? null)
+        })
+        .catch(() => undefined)
+    }
+    if (sheetCache.has(cleanId)) setSheet(sheetCache.get(cleanId) ?? null)
+    else load()
+    const npcRef = splitNpcRef(cleanId)
+    const offs = npcRef
+      ? [
+          on('npcs.changed', ({ world }) => {
+            if (!world || world === npcRef.world) load()
+          }),
+          on('saves.changed', ({ world }) => {
+            if (!world || world === npcRef.world) load()
+          })
+        ]
+      : [
+          on('page.changed', ({ id }) => {
+            if (id === cleanId || id.endsWith(`/${cleanId}`)) load()
+          })
+        ]
+    return () => {
+      watchers.delete(setSheet)
+      if (!watchers.size) sheetWatchers.delete(cleanId)
+      offs.forEach((off) => off())
+    }
+  }, [cleanId])
+
+  return sheet
 }
 
 /**
@@ -76,6 +129,23 @@ export function useSheetVisuals(sheetId: string | null | undefined): SheetVisual
   return visuals
 }
 
+/** A sheet's expression entry by key, matched without regard to case or surrounding spaces. */
+function findExpression(
+  expressions: Record<string, CharacterExpressionMedia> | undefined,
+  key: string | undefined
+): CharacterExpressionMedia | undefined {
+  const want = key?.trim().toLowerCase()
+  if (!want || !expressions) return undefined
+  if (expressions[want]) return expressions[want]
+  const match = Object.keys(expressions).find((k) => k.trim().toLowerCase() === want)
+  return match ? expressions[match] : undefined
+}
+
+/**
+ * The picture, flips and crop to draw a character with. A matched expression's own picture wins over a fixed
+ * portrait (a cast member's or a line's), so setting a mood on a line always changes the face; a fixed portrait
+ * is used when the expression has no picture of its own.
+ */
 export function resolveExpressionVisual(
   visuals: SheetVisuals | null | undefined,
   opts: {
@@ -92,9 +162,8 @@ export function resolveExpressionVisual(
   crop?: CharacterPortraitCrop
   matchedExpression: boolean
 } {
-  const exprKey = opts.expression?.trim().toLowerCase()
-  const expr = exprKey && visuals?.expressions ? visuals.expressions[exprKey] : undefined
-  if (opts.explicitImage) {
+  const expr = findExpression(visuals?.expressions, opts.expression)
+  if (opts.explicitImage && !expr?.assetId) {
     return {
       assetId: opts.explicitImage,
       flipX: opts.flipX ?? visuals?.portraitFlipX ?? false,

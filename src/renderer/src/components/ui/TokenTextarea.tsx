@@ -1,5 +1,6 @@
 import { forwardRef, useImperativeHandle, useMemo, useRef, useState, type TextareaHTMLAttributes } from 'react'
 import { cn } from '../../lib/cn'
+import { Roomy, type RoomyMode } from './Roomy'
 
 interface TokenTextareaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaElement>, 'onChange' | 'value'> {
   value: string
@@ -7,9 +8,14 @@ interface TokenTextareaProps extends Omit<TextareaHTMLAttributes<HTMLTextAreaEle
   tokens: { value: string; label?: string; hint?: string }[]
   open?: string
   close?: string
+  /** Give this box room to work in: see `Roomy`. */
+  roomy?: RoomyMode
+  roomyLabel?: string
+  roomyHeight?: string
+  roomyGrownHeight?: string
 }
 
-export const TokenTextarea = forwardRef<HTMLTextAreaElement | null, TokenTextareaProps>(function TokenTextarea({ value, onValue, tokens, open = '{', close = '}', className, onKeyDown, onBlur, ...rest }, ref) {
+export const TokenTextarea = forwardRef<HTMLTextAreaElement | null, TokenTextareaProps>(function TokenTextarea({ value, onValue, tokens, open = '{', close = '}', className, onKeyDown, onBlur, roomy, roomyLabel, roomyHeight, roomyGrownHeight, ...rest }, ref) {
   const box = useRef<HTMLTextAreaElement | null>(null)
   useImperativeHandle(ref, () => box.current as HTMLTextAreaElement, [])
   const [query, setQuery] = useState<{ start: number; text: string } | null>(null)
@@ -36,8 +42,8 @@ export const TokenTextarea = forwardRef<HTMLTextAreaElement | null, TokenTextare
       el.setSelectionRange(caret, caret)
     })
   }
-  return (
-    <div className="relative">
+  const field = (full: boolean) => (
+    <div className={cn('relative', roomy && 'flex h-full min-h-0 flex-col')}>
       <textarea
         ref={box}
         value={value}
@@ -70,7 +76,8 @@ export const TokenTextarea = forwardRef<HTMLTextAreaElement | null, TokenTextare
           setQuery(null)
           onBlur?.(e)
         }}
-        className={cn('w-full resize-y border border-line tone-well-60 px-2.5 py-2 text-[13.5px] leading-relaxed text-ink outline-none placeholder:text-dim/60 focus:border-accent/60', className)}
+        className={cn('w-full resize-y border border-line tone-well-60 px-2.5 py-2 text-[13.5px] leading-relaxed text-ink outline-none placeholder:text-dim/60 focus:border-accent/60', roomy && 'h-full min-h-0 flex-1 resize-none', className)}
+        {...(roomy && full ? { autoFocus: true } : {})}
         {...rest}
       />
       {query && matches.length > 0 && (
@@ -95,5 +102,17 @@ export const TokenTextarea = forwardRef<HTMLTextAreaElement | null, TokenTextare
         </div>
       )}
     </div>
+  )
+
+  if (!roomy) return field(false)
+  return (
+    <Roomy
+      label={roomyLabel ?? (typeof rest.placeholder === 'string' && rest.placeholder ? rest.placeholder : 'this text')}
+      mode={roomy}
+      height={roomyHeight ?? '6rem'}
+      {...(roomyGrownHeight ? { grownHeight: roomyGrownHeight } : {})}
+    >
+      {field}
+    </Roomy>
   )
 })

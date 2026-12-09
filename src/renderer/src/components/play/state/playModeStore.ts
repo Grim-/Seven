@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { Storyboard } from '@shared/game/storyboards'
+import type { StoryboardRunRef } from '@shared/game/storyboards/run'
 import type { Point } from '@shared/shapes'
 
 export interface ShopModePayload {
@@ -31,9 +32,16 @@ export type PlayMode =
   | {
       kind: 'storyboard'
       storyboardId: string
+      run?: StoryboardRunRef | null
       board?: Storyboard | null
       initialVars?: Record<string, string | number | boolean> | null
       onSaveBoard?: (next: Storyboard) => void
+      /** Editor test runs: begin here instead of the entry node. */
+      startNodeId?: string | null
+      /** Editor test runs: drop any waiting run of this board and start fresh. */
+      restart?: boolean
+      /** Changes on every launch so testing again restarts a run already on screen. */
+      launchKey?: number
     }
   | { kind: 'command_table'; table: CommandTablePayload }
   | { kind: 'battle'; battleId: string }
@@ -91,11 +99,17 @@ interface PlayModeStore {
   enterPlace: (placeKey: string) => void
   enterStoryboard: (
     storyboardId: string,
-    opts?: { initialVars?: Record<string, string | number | boolean> | null }
+    opts?: {
+      run?: StoryboardRunRef | null
+      initialVars?: Record<string, string | number | boolean> | null
+      /** Editor test run: fresh run of the saved board, optionally from a chosen node. */
+      test?: { startNodeId?: string | null }
+    }
   ) => void
   enterInlineStoryboard: (
     board: Storyboard,
     opts?: {
+      run?: StoryboardRunRef | null
       initialVars?: Record<string, string | number | boolean> | null
       onSaveBoard?: (next: Storyboard) => void
     }
@@ -136,7 +150,15 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
     }),
   enterStoryboard: (storyboardId, opts) =>
     set({
-      mode: { kind: 'storyboard', storyboardId, initialVars: opts?.initialVars ?? null },
+      mode: {
+        kind: 'storyboard',
+        storyboardId,
+        run: opts?.run ?? null,
+        initialVars: opts?.initialVars ?? null,
+        ...(opts?.test
+          ? { startNodeId: opts.test.startNodeId ?? null, restart: true, launchKey: Date.now() }
+          : {})
+      },
       restModal: null,
       lorePlate: null,
       lootModal: null
@@ -146,6 +168,7 @@ export const usePlayMode = create<PlayModeStore>((set) => ({
       mode: {
         kind: 'storyboard',
         storyboardId: board.id,
+        run: opts?.run ?? null,
         board,
         initialVars: opts?.initialVars ?? null,
         onSaveBoard: opts?.onSaveBoard

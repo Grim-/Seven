@@ -3,6 +3,7 @@ import { agentSheets } from '@shared/types'
 import { BrowsePick, type BrowseOption } from '../ui'
 import { useAgents } from '../../store/agents'
 import { useModels } from '../../store/models'
+import { promptTokenLabel, useAgentPromptTokens } from '../../store/agentPromptTokens'
 import { AgentAvatar } from './look'
 
 export function AgentSelect({
@@ -18,6 +19,7 @@ export function AgentSelect({
 }) {
   const agents = useAgents((s) => s.list)
   const models = useModels((s) => s.list)
+  const promptTokens = useAgentPromptTokens()
 
   const options = useMemo<BrowseOption[]>(() => {
     const modelById = new Map(models.map((m) => [m.id, m.name]))
@@ -31,6 +33,8 @@ export function AgentSelect({
       if (sheets.length === 1) parts.push(`Playing ${sheets[0]}`)
       else if (sheets.length > 1) parts.push(`${sheets.length} characters`)
       if (a.modelId && modelById.has(a.modelId)) parts.push(modelById.get(a.modelId)!)
+      const size = promptTokenLabel(promptTokens[a.id])
+      if (size) parts.push(`${size} (est.)`)
       return {
         value: a.id,
         label: a.name,
@@ -39,7 +43,7 @@ export function AgentSelect({
         leading: <AgentAvatar agent={a} size={20} showCharacterOverlay={false} />
       }
     })
-  }, [agents, models])
+  }, [agents, models, promptTokens])
 
   return (
     <BrowsePick

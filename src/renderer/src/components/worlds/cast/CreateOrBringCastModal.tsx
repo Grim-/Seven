@@ -5,7 +5,7 @@ import { monsterToSheetInput } from '@shared/game/creatures'
 import type { StoredFaction } from '@shared/game/factions'
 import { showName } from '@shared/ids'
 import type { CreatureDisposition, WorldMapUse } from '@shared/maps'
-import { linkFor } from '@shared/text'
+import { linkFor, worldLink } from '@shared/text'
 import { hitDetail, type LibraryHit } from '@shared/types'
 import type { WorldMeta } from '@shared/world'
 import { npcActorId, type WorldNpc } from '@shared/worldNpcs'
@@ -156,7 +156,7 @@ function NewWorldNpcPane({
       const values: Record<string, string> = {}
       if (identity.trim()) values.Identity = identity.trim()
       if (voice.trim()) values.Speech = voice.trim()
-      const where = !isArchetype && place ? `@world:${world.id}/place/${place}` : ''
+      const where = !isArchetype && place ? worldLink(world.id, 'place', place) : ''
 
       const created = await engine('npcs.save', {
         world: world.id,

@@ -42,13 +42,13 @@ export function FloatLayer({
   }, [side, align])
 
   useEffect(() => {
-    const inside = (e: Event) => anchor.current?.contains(e.target as Node) || box.current?.contains(e.target as Node) || !!(e.target as Element | null)?.closest?.('[data-layer]')
+    const inside = (e: Event) => anchor.current?.contains(e.target as Node) || box.current?.contains(e.target as Node) || !!(e.target as Element | null)?.closest?.('[data-layer], [data-seven-menu]')
     const away = (e: Event) => !inside(e) && close.current()
-    window.addEventListener('pointerdown', away)
+    window.addEventListener('pointerdown', away, true)
     window.addEventListener('scroll', away, true)
     window.addEventListener('resize', place)
     return () => {
-      window.removeEventListener('pointerdown', away)
+      window.removeEventListener('pointerdown', away, true)
       window.removeEventListener('scroll', away, true)
       window.removeEventListener('resize', place)
     }

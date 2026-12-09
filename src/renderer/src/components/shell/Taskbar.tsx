@@ -15,6 +15,8 @@ import { AtmosphereButton } from './AtmosphereControl'
 import { AppSearch } from './Search'
 import { StatusControl } from './Status'
 import { NotificationButton } from './Notifications'
+import { SlatesButton } from './SlatesButton'
+import { RunsButton } from './runs/RunsButton'
 import { FavouritesFlyout } from './FavouritesFlyout'
 import { NavMenu, NAV_SHEET } from './NavMenu'
 
@@ -109,10 +111,12 @@ function ResponsiveTaskbar() {
         <AppSearch />
         <div className="flex items-center gap-1 px-1.5 phone:px-1">
           <AtmosphereButton />
+          <RunsButton />
           <StatusControl />
         </div>
         <div className="my-2.5 w-px bg-line/40 phone:my-2" />
         <div className="flex items-stretch pl-0.5">
+          <SlatesButton />
           <NotificationButton />
           <div className="flex h-full items-stretch phone:hidden">
             <LockButton compact />
@@ -150,6 +154,7 @@ function DesktopTaskbar() {
           <span className="h-4 w-px bg-line/40" />
           <ThemeButton />
           <AtmosphereButton />
+          <RunsButton />
           {browserOn && (
             <button title="Open the browser" onClick={() => showBrowser(null, true)} className="flex h-6 w-6 items-center justify-center text-dim hover:text-accent">
               <Globe className="h-3.5 w-3.5" />
@@ -160,6 +165,7 @@ function DesktopTaskbar() {
       </div>
       <div className="my-2.5 w-px bg-line/40" />
       <div className="flex items-stretch pl-1">
+        <SlatesButton />
         <NotificationButton />
         <LockButton compact />
         {settingsTabs.map((item) => (

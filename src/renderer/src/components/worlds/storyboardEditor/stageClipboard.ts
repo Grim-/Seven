@@ -54,6 +54,7 @@ export type StageFxClipboard = Pick<
   | 'moodStrength'
   | 'typewriter'
   | 'typeSpeedMs'
+  | 'reveal'
   | 'autoAdvanceMs'
 >
 
@@ -115,6 +116,7 @@ export function extractTransitionsPatch(data: StoryNodeData): Partial<StoryNodeD
     letterbox: data.letterbox,
     typewriter: data.typewriter,
     typeSpeedMs: data.typeSpeedMs,
+    reveal: clone(data.reveal),
     autoAdvanceMs: data.autoAdvanceMs
   }
 }

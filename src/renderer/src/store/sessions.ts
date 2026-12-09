@@ -69,6 +69,7 @@ interface SessionsState {
   onElement: (sessionId: string, messageId: string, element: ChatElement) => void
   onOutput: (partId: string, chunk: string) => void
   setMode: (id: string, mode: PermissionMode | null) => Promise<void>
+  setIncognito: (id: string, incognito: boolean) => Promise<void>
   onTurnFinish: (sessionId: string, message: ChatMessage) => void
 }
 
@@ -292,6 +293,11 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   setMode: async (id, mode) => {
     await engine('sessions.setMode', { id, mode })
+  },
+
+  setIncognito: async (id, incognito) => {
+    const meta = await engine('sessions.setIncognito', { id, incognito })
+    set((s) => ({ list: s.list.map((x) => (x.id === meta.id ? meta : x)) }))
   },
 
   onPart: (sessionId, messageId, part) =>

@@ -287,7 +287,6 @@ export function WorldCharacterInspector({
             <StoryboardBindingEditor
               worldId={npcRef.world || world}
               title={worldNpc.title}
-              context="world"
               value={liveBinding}
               onChange={(binding) => {
                 const stamped = Date.now()

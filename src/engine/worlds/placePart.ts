@@ -1,7 +1,7 @@
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldValue } from '@shared/world'
 import { resolveZoneStack, summarizeZoneConditions } from '@shared/game/zones'
 import { localPlaceMermaid, placeBreadcrumbNames, regionPath } from '@shared/maps'
-import { linkFor } from '@shared/text'
+import { linkFor, worldLink } from '@shared/text'
 import { agentAccess } from '../agents/access'
 import { whoIsHere } from './presence'
 import { matchRecordKey, registerWorldPart } from './parts'
@@ -50,7 +50,7 @@ function placeMarkdown(world: string, key: string): string {
     `# ${placeTitle(world, key)}`,
     `path: ${path.join(' › ')}`,
     `world: ${worlds.meta(world).name}`,
-    ...(regionKey ? [`region: ${regionTitle(world, regionKey)} (@world:${world}/region/${regionKey})`] : []),
+    ...(regionKey ? [`region: ${regionTitle(world, regionKey)} (${worldLink(world, 'region', regionKey)})`] : []),
     ...(mapUse ? [`map: @map:${mapUse.map}${spawn ? ` (spawn ${spawn.x}, ${spawn.y})` : ''}`] : []),
     ...(looks ? [`looks: ${looks}`] : []),
     `now: ${String(p.Now || '').trim() || 'nothing happening'}`,
@@ -86,8 +86,8 @@ function regionMarkdown(world: string, key: string): string {
     `world: ${worlds.meta(world).name}`,
     ...(summary ? [`summary: ${summary}`] : []),
     ...(zoneNotes.length ? [`zone rules:\n${zoneNotes.map((n) => `- ${n}`).join('\n')}`] : []),
-    ...(subregions.length ? [`subregions: ${subregions.map((k) => `@world:${world}/region/${k}`).join(' ')}`] : []),
-    regionPlaces.length ? `places in region: ${regionPlaces.map((k) => `@world:${world}/place/${k}`).join(' ')}` : 'places in region: none',
+    ...(subregions.length ? [`subregions: ${subregions.map((k) => worldLink(world, 'region', k)).join(' ')}`] : []),
+    regionPlaces.length ? `places in region: ${regionPlaces.map((k) => worldLink(world, 'place', k)).join(' ')}` : 'places in region: none',
     ...(drawn.length ? [`on maps: ${drawn.map((u) => `@map:${u.map}`).join(' ')}`] : [])
   ].join('\n')
 }

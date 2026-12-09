@@ -4,6 +4,8 @@ import { cn } from '../../../../lib/cn'
 import { findPage, useData, usePage } from '../../../../store/data'
 import { AssetMedia } from '../../../pictures/AssetMedia'
 import { StageBackdrop } from '../../../play/stageVisuals'
+import { activeStageLayoutId } from '../../../play/storyboard/layouts'
+import '../../../play/storyboard/layouts/all'
 import { registerNodePreview } from '../registry'
 import type { NodePreviewProps } from '../shared'
 
@@ -29,7 +31,7 @@ function CharacterCardPreview({ node, isInspector, artButton }: NodePreviewProps
     undefined
   const portrait = d.speakerImage || (isDynamicActorRef(rawSheet) ? undefined : sheetImg)
   const name = d.speakerName?.trim() || dyn?.shortLabel || page?.title || meta?.title || node.title || 'Character'
-  const style = d.splashStyle ?? 'hades'
+  const style = activeStageLayoutId('character_card', d)
 
   return (
     <div className="group/vis relative flex h-full w-full items-center justify-between overflow-hidden bg-bg px-2.5 py-2">

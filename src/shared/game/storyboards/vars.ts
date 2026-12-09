@@ -2,6 +2,7 @@ import type { StageCamera } from '../../stageCamera'
 import { visualEffectDef, type VisualEffectInstance } from '../../visualEffects'
 import type { StageProp, StageTextLayout } from './stageElements'
 import type {
+  SceneCastMember,
   StageSlotSide,
   StoryCompareOp,
   StoryDialogueLine,
@@ -71,6 +72,7 @@ export function resolveSceneLines(data: StoryNodeData, fallbackSpeaker = ''): St
 
   const castById = new Map((data.cast ?? []).map((m) => [m.id, m]))
   const nodeBackdrop = data.image?.trim() || ''
+  const stage = walkSceneStage(raw, castById)
 
   return raw.map((line, idx) => {
     const member = line.castId ? castById.get(line.castId) : undefined
@@ -80,18 +82,35 @@ export function resolveSceneLines(data: StoryNodeData, fallbackSpeaker = ''): St
         ? line.speakerName
         : (member?.name ?? '')
     const speakerImage = line.speakerImage?.trim() || member?.portrait?.trim() || undefined
-    const standeeSide: StageSlotSide = line.standeeSide ?? member?.defaultSide ?? 'left'
+    const held = stage[idx]
+    const standeeSide: StageSlotSide = held.info.side ?? line.standeeSide ?? member?.defaultSide ?? 'left'
     const image = line.image?.trim() || nodeBackdrop || undefined
+    const stageEnters = line.stageEnters?.flatMap((e) => {
+      const m = castById.get(e.castId)
+      if (!m) return []
+      const expression = held.entering?.get(e.castId)
+      return [
+        {
+          castId: e.castId,
+          side: e.side,
+          ...(expression ? { expression } : {}),
+          ...(m.sheetId?.trim() ? { speakerSheet: m.sheetId.trim() } : {}),
+          speakerName: m.name,
+          ...(m.portrait?.trim() ? { speakerImage: m.portrait.trim() } : {})
+        }
+      ]
+    })
 
     return {
       id: line.id || `line_${idx + 1}`,
+      ...(stageEnters?.length ? { stageEnters } : {}),
       ...(line.castId ? { castId: line.castId } : {}),
       ...(speakerSheet ? { speakerSheet } : {}),
       speakerName,
       ...(speakerImage ? { speakerImage } : {}),
-      ...(line.speakerExpression ? { speakerExpression: line.speakerExpression } : {}),
-      ...(line.speakerFlipX !== undefined ? { speakerFlipX: line.speakerFlipX } : {}),
-      ...(line.speakerFlipY !== undefined ? { speakerFlipY: line.speakerFlipY } : {}),
+      ...(held.info.expression ? { speakerExpression: held.info.expression } : {}),
+      ...(held.flipX !== undefined ? { speakerFlipX: held.flipX } : {}),
+      ...(held.flipY !== undefined ? { speakerFlipY: held.flipY } : {}),
       standeeSide,
       ...(line.beatStart ? { beatStart: true } : {}),
       ...(line.beatTitle ? { beatTitle: line.beatTitle } : {}),
@@ -110,11 +129,129 @@ export function resolveSceneLines(data: StoryNodeData, fallbackSpeaker = ''): St
       ...(line.sfx?.length ? { sfx: line.sfx } : {}),
       ...(line.audio ? { audio: line.audio } : {}),
       ...(line.textLayout ? { textLayout: line.textLayout } : {}),
+      ...(line.reveal ? { reveal: line.reveal } : {}),
+      ...(line.pauseBeforeMs ? { pauseBeforeMs: line.pauseBeforeMs } : {}),
+      ...(line.autoAdvanceMs !== undefined ? { autoAdvanceMs: line.autoAdvanceMs } : {}),
+      ...(line.interruptAtPct ? { interruptAtPct: line.interruptAtPct } : {}),
       ...(line.props?.length ? { props: line.props } : {}),
       ...(line.removePropIds?.length ? { removePropIds: line.removePropIds } : {}),
       text: line.text
     }
   })
+}
+
+/** Explicit expression value that returns a speaker to their sheet's default look (instead of holding the last one). */
+export const STAGE_EXPRESSION_DEFAULT = 'default'
+
+/** Where a line's stage value came from: set on this line, held from an earlier line, or the cast default. */
+export type StageValueSource = 'set' | 'held' | 'default'
+
+/** What a line changes on stage versus what it carries forward, for the director's inherited/changed indicators. */
+export interface LineStageInfo {
+  /** The speaker's effective slot (null on narrator and cue lines). */
+  side: StageSlotSide | null
+  sideSource: StageValueSource | null
+  /** The speaker's effective expression (null = sheet default). */
+  expression: string | null
+  expressionSource: StageValueSource | null
+  /** The speaker steps onto the stage on this line. */
+  enters: boolean
+  /** The speaker changes slot on this line. */
+  moves: boolean
+}
+
+interface HeldActor {
+  side: StageSlotSide
+  expression?: string
+  flipX?: boolean
+  flipY?: boolean
+}
+
+interface WalkedLine {
+  info: LineStageInfo
+  flipX?: boolean
+  flipY?: boolean
+  /** Each stage direction's effective expression (its own, else held), keyed by cast id. */
+  entering?: Map<string, string | undefined>
+}
+
+/** Puts this line's silent entrances on stage, moving anyone already in their slots off it. */
+function walkEntrances(
+  line: StoryDialogueLine,
+  onStage: Map<string, HeldActor>
+): Map<string, string | undefined> | undefined {
+  if (!line.stageEnters?.length) return undefined
+  const entering = new Map<string, string | undefined>()
+  for (const e of line.stageEnters) {
+    const key = `cast:${e.castId}`
+    const prev = onStage.get(key)
+    const own = e.expression?.trim()
+    const expression = own ? (own === STAGE_EXPRESSION_DEFAULT ? undefined : own) : prev?.expression
+    for (const [other, actor] of onStage) if (other !== key && actor.side === e.side) onStage.delete(other)
+    onStage.set(key, { side: e.side, expression, flipX: prev?.flipX, flipY: prev?.flipY })
+    entering.set(e.castId, expression)
+  }
+  return entering
+}
+
+const NO_SPEAKER: LineStageInfo = { side: null, sideSource: null, expression: null, expressionSource: null, enters: false, moves: false }
+
+/**
+ * Carries each speaker's slot, expression and flips forward across lines until a line changes them,
+ * a Beat resets the stage, the stage is cleared, or the speaker exits.
+ */
+function walkSceneStage(
+  raw: readonly StoryDialogueLine[],
+  castById: ReadonlyMap<string, SceneCastMember>
+): WalkedLine[] {
+  const onStage = new Map<string, HeldActor>()
+  return raw.map((line, i) => {
+    if ((i > 0 && line.beatStart && !line.beatKeepStage) || line.clearStage) onStage.clear()
+    if (line.exitSlots?.length) {
+      for (const [key, actor] of onStage) if (line.exitSlots.includes(actor.side)) onStage.delete(key)
+    }
+    const entering = walkEntrances(line, onStage)
+    const withEntrances = (w: WalkedLine): WalkedLine => (entering ? { ...w, entering } : w)
+    if (line.cueOnly) return withEntrances({ info: NO_SPEAKER })
+    const member = line.castId ? castById.get(line.castId) : undefined
+    const key = lineSpeakerIdentity({
+      ...line,
+      speakerSheet: line.speakerSheet?.trim() || member?.sheetId,
+      speakerName: line.speakerName?.trim() || member?.name,
+      speakerImage: line.speakerImage?.trim() || member?.portrait
+    })
+    if (!key) return withEntrances({ info: NO_SPEAKER })
+
+    const prev = onStage.get(key)
+    const side: StageSlotSide = line.standeeSide ?? prev?.side ?? member?.defaultSide ?? 'left'
+    const sideSource: StageValueSource = line.standeeSide ? 'set' : prev ? 'held' : 'default'
+    const ownExpr = line.speakerExpression?.trim()
+    const expression = ownExpr ? (ownExpr === STAGE_EXPRESSION_DEFAULT ? undefined : ownExpr) : prev?.expression
+    const expressionSource: StageValueSource | null = ownExpr ? 'set' : prev?.expression ? 'held' : null
+    const flipX = line.speakerFlipX ?? prev?.flipX
+    const flipY = line.speakerFlipY ?? prev?.flipY
+
+    for (const [other, actor] of onStage) if (other !== key && actor.side === side) onStage.delete(other)
+    onStage.set(key, { side, expression, flipX, flipY })
+    return withEntrances({
+      info: {
+        side,
+        sideSource,
+        expression: expression ?? null,
+        expressionSource,
+        enters: !prev,
+        moves: Boolean(prev && prev.side !== side)
+      },
+      ...(flipX !== undefined ? { flipX } : {}),
+      ...(flipY !== undefined ? { flipY } : {})
+    })
+  })
+}
+
+/** Per-line stage changes vs carried state for a `scene_line` node (same order as `resolveSceneLines`). */
+export function resolveSceneStageInfo(data: StoryNodeData): LineStageInfo[] {
+  const raw = data.lines && data.lines.length > 0 ? data.lines : resolveSceneLines(data)
+  return walkSceneStage(raw, new Map((data.cast ?? []).map((m) => [m.id, m]))).map((w) => w.info)
 }
 
 export interface StageSlotActor {
@@ -348,6 +485,23 @@ export function resolveStageSlotsAtLine(
     }
     if (line.exitSlots?.length) {
       for (const ex of line.exitSlots) slots[ex] = null
+    }
+    for (const e of line.stageEnters ?? []) {
+      const key = `cast:${e.castId}`
+      const prev = ALL_STAGE_SLOTS.map((s) => slots[s]).find((a) => a?.actorKey === key)
+      for (const s of ALL_STAGE_SLOTS) if (s !== e.side && slots[s]?.actorKey === key) slots[s] = null
+      slots[e.side] = {
+        slot: e.side,
+        actorKey: key,
+        castId: e.castId,
+        ...(e.speakerSheet ? { speakerSheet: e.speakerSheet } : {}),
+        speakerName: e.speakerName ?? '',
+        ...(e.speakerImage ? { speakerImage: e.speakerImage } : {}),
+        ...(e.expression ? { speakerExpression: e.expression } : {}),
+        ...(prev?.speakerFlipX !== undefined ? { speakerFlipX: prev.speakerFlipX } : {}),
+        ...(prev?.speakerFlipY !== undefined ? { speakerFlipY: prev.speakerFlipY } : {}),
+        speaking: false
+      }
     }
     if (line.cueOnly) continue
     const actorKey = lineSpeakerIdentity(line)

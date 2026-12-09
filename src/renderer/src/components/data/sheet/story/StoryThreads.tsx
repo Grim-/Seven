@@ -123,28 +123,22 @@ export function StoryThreads({
 
       {adding && (
         <div className="flex flex-col gap-2 border border-accent/45 tone-panel-60 p-3">
-          <div className="flex flex-wrap items-center gap-1.5">
-            {STORY_THREAD_KINDS.map((k) => (
-              <button
-                key={k}
-                type="button"
-                onClick={() => setDraftKind(k)}
-                className={cn(
-                  'border px-2 py-0.5 font-label text-[10px] caps-5 ',
-                  draftKind === k ? 'border-accent bg-accent/15 text-accent' : 'border-line/40 text-faint hover:text-dim'
-                )}
-              >
-                {KIND_LABEL[k]}
-              </button>
-            ))}
-          </div>
-          <input
-            value={draftTitle}
-            onChange={(e) => setDraftTitle(e.target.value)}
-            onKeyDown={(e) => e.key === 'Enter' && create()}
-            placeholder="Thread or personal arc (e.g. Uncover who burned the crystal foundry)"
-            className="h-8 border border-line/60 tone-well-70 px-2.5 text-[13px] text-ink outline-none focus:border-accent"
+          <Segmented wrap value={draftKind} options={STORY_THREAD_KINDS.map((k) => ({ value: k, label: KIND_LABEL[k] }))} onChange={setDraftKind} />
+          <LinkTextarea
+            rolls={false}
+            roomy={false}
+            rows={1}
             autoFocus
+            value={draftTitle}
+            onValue={setDraftTitle}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault()
+                create()
+              }
+            }}
+            placeholder="Thread or personal arc (e.g. Uncover who burned the crystal foundry)"
+            className="min-h-0 resize-none"
           />
           <LinkTextarea rolls={false}
             value={draftDetail}

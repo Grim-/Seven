@@ -11,19 +11,20 @@ import {
   Play,
   Plus,
   Settings2,
+  SkipForward,
   SlidersHorizontal,
   Trash2,
   Upload
 } from 'lucide-react'
 import {
   isStageNode,
+  storyboardEntryNodeId,
   STORY_NODE_BY_KIND,
   storyNodeOutputPorts,
-  storyNodesForContext,
+  STORY_NODE_CATALOG,
   type Storyboard,
   type StoryEdge,
   type StoryNode,
-  type StoryNodeContext,
   type StoryNodeKind
 } from '@shared/game/storyboards'
 import { engine } from '../../lib/ipc'
@@ -79,7 +80,6 @@ const EMPTY_BOARDS: Storyboard[] = []
 
 /**
  * Context-Aware Visual Behavior-Tree / Storyboard Node Graph Editor.
- * - Filters the node catalog automatically by `context` (`'chat'`, `'world'`, or `'meta_event'`).
  * - Groups the palette cleanly into **Composites / Decorators / Conditions / Leafs**.
  * - Supports modern inline pin editing (`+ Add pin` / `−`), searchable right-click & wire-drop spawning,
  *   and first-class **Graphs-in-Graphs** (`sub_storyboard` drill-in, breadcrumbs, + New Sub-Graph, Collapse into Sub-Graph).
@@ -88,7 +88,6 @@ export function StoryboardGraphEditor({
   worldId,
   initialBoardId = null,
   initialNodeId = null,
-  context: explicitContext,
   embeddedBoard = null,
   onChangeEmbeddedBoard,
   hideBoardBar = false
@@ -96,15 +95,13 @@ export function StoryboardGraphEditor({
   worldId: string
   initialBoardId?: string | null
   initialNodeId?: string | null
-  context?: StoryNodeContext
-  /** Optional controlled board for embedded contexts (`meta_event`, `trigger`) — edits call `onChangeEmbeddedBoard` instead of writing to storyboards store. */
+  /** Optional controlled board for an embedded editor — edits call `onChangeEmbeddedBoard` instead of writing to the storyboards store. */
   embeddedBoard?: Storyboard | null
   onChangeEmbeddedBoard?: (next: Storyboard) => void
   hideBoardBar?: boolean
 }) {
   const isEmbedded = Boolean(embeddedBoard && onChangeEmbeddedBoard)
   const isStandalone = !worldId.trim()
-  const context: StoryNodeContext = explicitContext ?? (isStandalone ? 'chat' : 'world')
   const agents = useAgents((s) => s.list)
 
   const boards =
@@ -183,20 +180,9 @@ export function StoryboardGraphEditor({
     return first ? (boardById.get(first.id) ?? first) : null
   }, [isEmbedded, embeddedBoard, boards, selectedBoardId, boardById])
 
-  // Effective authoring context: unlock World & Trigger / Character actions when targeting a World or World/Decision/Trigger board kind!
-  const effectiveContext: StoryNodeContext = useMemo(() => {
-    if (explicitContext) return explicitContext
-    const bKind = activeBoard?.boardKind
-    const targetsWorld = Boolean(activeBoard?.targetWorldId || activeBoard?.targetWorldMode === 'running')
-    if (bKind === 'world_reaction' || bKind === 'trigger_action' || bKind === 'decision' || targetsWorld) {
-      return 'world'
-    }
-    return context
-  }, [explicitContext, activeBoard?.boardKind, activeBoard?.targetWorldId, activeBoard?.targetWorldMode, context])
-
-  // Build plain-English 2-level grouped Templates strictly valid for this context
+  // Build plain-English 2-level grouped Templates for the whole palette
   const activeTemplates = useMemo<GraphNodeTemplate[]>(() => {
-    return storyNodesForContext(effectiveContext).map((entry) => ({
+    return STORY_NODE_CATALOG.map((entry) => ({
       kind: entry.kind,
       group: entry.menuGroup,
       subgroup: entry.menuSubgroup,
@@ -205,7 +191,7 @@ export function StoryboardGraphEditor({
       tone: entry.tone,
       icon: NODE_ICONS[entry.kind]
     }))
-  }, [effectiveContext])
+  }, [])
 
   // Keep newly selected/created boards hydrated immediately so `selectedBoardId` is never clobbered while `storyboards.list` refreshes.
   useEffect(() => {
@@ -249,7 +235,12 @@ export function StoryboardGraphEditor({
 
   const applyBoard = (next: Storyboard) => {
     const prevStamp = latestBoardRef.current?.id === next.id ? latestBoardRef.current.updatedAt : 0
-    const stamped: Storyboard = { ...next, updatedAt: Math.max(Date.now(), prevStamp + 1) }
+    // The entry is always the board's root, so it follows the wiring instead of a manual setting.
+    const stamped: Storyboard = {
+      ...next,
+      entryNodeId: storyboardEntryNodeId(next),
+      updatedAt: Math.max(Date.now(), prevStamp + 1)
+    }
     latestBoardRef.current = stamped
     if (isEmbedded && onChangeEmbeddedBoard) {
       onChangeEmbeddedBoard(stamped)
@@ -579,19 +570,39 @@ export function StoryboardGraphEditor({
     persistBoard({ ...activeBoard, nodes: nextNodes }, `Align ${picked.length} nodes ${axis}`)
   }
 
-  const testPlayBoard = () => {
+  /**
+   * Test-runs the board as it is right now: saves the latest edit first, drops any older run of this
+   * board still waiting, and starts fresh — from the entry node, or from `startNodeId`. Chat test runs
+   * continue the chat that is open instead of opening a new chat every time.
+   */
+  const testPlayBoard = async (startNodeId: string | null = null) => {
     if (!activeBoard) return
+    const latest = latestBoardRef.current?.id === activeBoard.id ? latestBoardRef.current : activeBoard
+    if (!isEmbedded) {
+      const saved = await engine('storyboards.save', {
+        world: resolveBoardWorld(latest),
+        storyboard: latest,
+        previousId: latest.id
+      }).catch(failed('Could not save storyboard before testing'))
+      if (!saved) return
+    }
+    const test = { startNodeId }
     if (isStandalone) {
-      useChatStoryboards.getState().launch(activeBoard.id)
+      useChatStoryboards.getState().launchTest(activeBoard.id, test)
       useApp.getState().setView('chat')
       return
     }
-    usePlayMode.getState().enterStoryboard(activeBoard.id)
+    usePlayMode.getState().enterStoryboard(activeBoard.id, { test })
     useApp.getState().setView('play')
   }
+  const testFromNode =
+    selectedNodeId && activeBoard?.nodes.some((n) => n.id === selectedNodeId)
+      ? (activeBoard.nodes.find((n) => n.id === selectedNodeId) ?? null)
+      : null
 
   const graphNodes = useMemo<GraphNodeItem<StoryNode>[]>(() => {
     if (!activeBoard) return []
+    const entryId = storyboardEntryNodeId(activeBoard)
     return activeBoard.nodes.map((node) => {
       const meta = STORY_NODE_BY_KIND[node.kind]
       const isPinComposite = node.kind === 'sequence' || node.kind === 'selector' || node.kind === 'parallel'
@@ -613,7 +624,7 @@ export function StoryboardGraphEditor({
         bodyFlush: isVisual,
         footerHeight: hasFooter ? 30 : 0,
         addOutputLabel: dynamicAddOutputLabel(node),
-        isEntry: activeBoard.entryNodeId === node.id,
+        isEntry: entryId === node.id,
         outputs: storyNodeOutputPorts(node).map((p) => ({
           ...p,
           removable: isPortRemovable(node, p.id)
@@ -787,9 +798,31 @@ export function StoryboardGraphEditor({
             </Button>
           </div>
 
-          <Button size="sm" variant="primary" icon={<Play className="h-3.5 w-3.5" />} onClick={testPlayBoard}>
-            {isStandalone ? 'Run in Chat' : 'Test in Play View'}
-          </Button>
+          <div className="flex items-center gap-1">
+            <Button
+              size="sm"
+              variant="primary"
+              icon={<Play className="h-3.5 w-3.5" />}
+              title={`Fresh test run of the current board from its start node${isStandalone ? ', continuing the chat you have open' : ''}`}
+              onClick={() => void testPlayBoard(null)}
+            >
+              {isStandalone ? 'Run in Chat' : 'Test in Play View'}
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<SkipForward className="h-3.5 w-3.5" />}
+              disabled={!testFromNode}
+              title={
+                testFromNode
+                  ? `Fresh test run starting at "${testFromNode.title}" (skips everything before it)`
+                  : 'Select a node on the graph to test from that point'
+              }
+              onClick={() => testFromNode && void testPlayBoard(testFromNode.id)}
+            >
+              {testFromNode ? `From “${testFromNode.title.length > 18 ? `${testFromNode.title.slice(0, 17)}…` : testFromNode.title}”` : 'From Node'}
+            </Button>
+          </div>
         </div>
       )}
 
@@ -841,7 +874,7 @@ export function StoryboardGraphEditor({
           canPaste={hasClipboardPayload}
           nodes={graphNodes}
           edges={graphEdges}
-          entryNodeId={activeBoard.entryNodeId}
+          entryNodeId={storyboardEntryNodeId(activeBoard)}
           templates={activeTemplates}
           selectedNodeId={selectedNodeId}
           onSelectNode={(id) => {
@@ -1135,6 +1168,7 @@ export function StoryboardGraphEditor({
                       inputsOpen={inputsOpen}
                       setInputsOpen={setInputsOpen}
                       persistBoard={persistBoard}
+                      onSelectNode={openNodeSlateFor}
                     />
                   </div>
                 </GraphCanvasSlate>

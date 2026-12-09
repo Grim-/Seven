@@ -771,7 +771,7 @@ function NodeGraphEditorInner<TData>({
           }}
           overlay={
             <>
-              <div data-canvas-ui className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
+              <div data-canvas-ui data-slate-avoid="top" className="pointer-events-auto absolute left-3 top-3 z-20 flex flex-wrap items-center gap-1.5">
                 <button
                   type="button"
                   onClick={openAddMenuNearToolbar}

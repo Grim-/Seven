@@ -1,19 +1,6 @@
 import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
-import {
-  BedDouble,
-  Crosshair,
-  Eye,
-  Footprints,
-  MessageSquare,
-  PackageOpen,
-  Shield,
-  Skull,
-  Store,
-  Swords,
-  UserRound,
-  X
-} from 'lucide-react'
-import { Buffs, resolveMortality, resourcesOf, type Buff, type ResourceView } from '@shared/game/components'
+import { Crosshair, Eye, Shield, Skull, UserRound, X } from 'lucide-react'
+import { Buffs, resourcesOf, type Buff, type ResourceView } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import { effectiveNpcRoles, isNpcAlive } from '@shared/game/npcRoles'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
@@ -27,6 +14,15 @@ import { buffMeta } from '../screens/gameMeta'
 import { buffTip } from '../screens/itemTip'
 import { gameTime } from '../../game/character/panels/time'
 import type { UnitCardData } from './UnitCardStack'
+import { bodyTargetActions, targetActions, type TargetActionTone } from './targetActions'
+
+const TONE: Record<TargetActionTone, string> = {
+  primary: 'flex-1 justify-center gap-1.5 bg-accent px-3 font-bold text-on-accent shadow-sm transition-all hover:brightness-110',
+  accent: 'gap-1 bg-accent/18 px-2.5 font-semibold text-accent transition-colors hover:bg-accent hover:text-on-accent',
+  cyan: 'gap-1 bg-tint-cyan/18 px-2.5 font-semibold text-tint-cyan transition-colors hover:bg-tint-cyan hover:text-on-accent',
+  quiet: 'gap-1 bg-bg/65 px-2.5 font-medium text-dim transition-colors hover:bg-bg hover:text-ink',
+  danger: 'gap-1 bg-alert/15 px-2.5 font-semibold text-alert transition-colors hover:bg-alert hover:text-on-accent'
+}
 
 function liveEntityVitals(
   record: EntityRecord | null | undefined,
@@ -306,14 +302,23 @@ export function MovableTargetHud({
     return isNpcAlive(npcData, game, catalog)
   }, [target, npcData, game, catalog])
 
+  const bodyActions = useMemo(() => (game && catalog && target ? bodyTargetActions(GameEntity.fromRecord(game, catalog).comps, target.name, game.uid) : []), [game, catalog, target])
+
   if (!target) return null
 
   const max = Math.max(1, target.hp.max)
   const hpPct = Math.max(0, Math.min(100, Math.round((target.hp.cur / max) * 100)))
   const { buffs, resources } = liveEntityVitals(game, catalog)
-  const canTrade = Boolean(alive && onTrade && npcData && roles.merchant?.enabled && (roles.merchant.tableId || roles.merchant.staticStock?.length || npcData.lootTableId))
-  const canInn = Boolean(alive && onInn && npcData && roles.innkeeper?.enabled)
-  const canTalk = Boolean(onTalk && (!isCreature || roles.talkable?.allowWhenCreature))
+  const actions = [...targetActions({
+    npc: npcData,
+    roles,
+    alive,
+    isCreature,
+    isPartyMember,
+    game,
+    catalog,
+    on: { talk: onTalk, trade: onTrade, inn: onInn, approach: onApproach, inspect: onInspect, loot: onLoot, engage: onEngage }
+  }), ...bodyActions]
   const cardColor = !alive
     ? 'var(--color-faint)'
     : isPartyMember
@@ -326,14 +331,9 @@ export function MovableTargetHud({
     e.preventDefault()
     e.stopPropagation()
     const items: MenuItem[] = [
-      ...(canTalk && onTalk ? [{ label: alive ? 'Talk' : 'Examine Body', icon: <MessageSquare className="h-3.5 w-3.5" />, onSelect: onTalk }] : []),
-      ...(canTrade && onTrade && npcData ? [{ label: 'Browse Wares', icon: <Store className="h-3.5 w-3.5" />, onSelect: () => onTrade(npcData) }] : []),
-      ...(canInn && onInn && npcData ? [{ label: 'Take a Room', icon: <BedDouble className="h-3.5 w-3.5" />, onSelect: () => onInn(npcData) }] : []),
-      ...(onApproach ? [{ label: 'Walk Over', icon: <Footprints className="h-3.5 w-3.5" />, onSelect: onApproach }] : []),
-      ...(onInspect ? [{ label: 'Inspect Sheet', icon: <Eye className="h-3.5 w-3.5" />, onSelect: onInspect }] : []),
-      ...(onEngage && alive && !isPartyMember
-        ? [{ label: 'Engage in Combat', icon: <Swords className="h-3.5 w-3.5" />, danger: true, onSelect: onEngage }]
-        : []),
+      ...actions
+        .filter(({ action }) => action.menu)
+        .map(({ action, label, run }) => ({ label, icon: <action.icon className="h-3.5 w-3.5" />, danger: action.tone === 'danger', onSelect: run })),
       { separator: true, label: '' },
       { label: 'Dismiss', icon: <X className="h-3.5 w-3.5" />, onSelect: onClear }
     ]
@@ -460,86 +460,12 @@ export function MovableTargetHud({
 
       {/* 3. DIRECT STORY-FIRST INTERACTION ACTIONS (NO RIGHT-CLICK HUNTING!) */}
       <div className="flex flex-wrap items-center gap-1.5 border-t border-line/25 px-3 pb-3 pt-2">
-        {canTalk && onTalk && (
-          <button
-            type="button"
-            onClick={onTalk}
-            className="inline-flex h-7 flex-1 items-center justify-center gap-1.5 rounded-full bg-accent px-3 text-[11px] font-bold text-on-accent shadow-sm transition-all hover:brightness-110 cursor-pointer"
-          >
-            <MessageSquare className="h-3 w-3" />
-            <span>{alive ? 'Talk' : 'Examine'}</span>
+        {actions.map(({ action, short, run }) => (
+          <button key={action.id} type="button" onClick={run} title={action.title} className={cn('inline-flex h-7 items-center rounded-full text-[11px] cursor-pointer', TONE[action.tone])}>
+            <action.icon className="h-3 w-3" />
+            <span>{short}</span>
           </button>
-        )}
-
-        {canTrade && onTrade && npcData && (
-          <button
-            type="button"
-            onClick={() => onTrade(npcData)}
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-accent/18 px-2.5 text-[11px] font-semibold text-accent transition-colors hover:bg-accent hover:text-on-accent cursor-pointer"
-          >
-            <Store className="h-3 w-3" />
-            <span>Trade</span>
-          </button>
-        )}
-
-        {canInn && onInn && npcData && (
-          <button
-            type="button"
-            onClick={() => onInn(npcData)}
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-tint-cyan/18 px-2.5 text-[11px] font-semibold text-tint-cyan transition-colors hover:bg-tint-cyan hover:text-on-accent cursor-pointer"
-          >
-            <BedDouble className="h-3 w-3" />
-            <span>Room</span>
-          </button>
-        )}
-
-        {onApproach && (
-          <button
-            type="button"
-            onClick={onApproach}
-            title="Walk over to them"
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-bg/65 px-2.5 text-[11px] font-medium text-dim transition-colors hover:bg-bg hover:text-ink cursor-pointer"
-          >
-            <Footprints className="h-3 w-3" />
-            <span>Go</span>
-          </button>
-        )}
-
-        {onInspect && (
-          <button
-            type="button"
-            onClick={onInspect}
-            title="Inspect character sheet"
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-bg/65 px-2.5 text-[11px] font-medium text-dim transition-colors hover:bg-bg hover:text-ink cursor-pointer"
-          >
-            <Eye className="h-3 w-3" />
-            <span>Sheet</span>
-          </button>
-        )}
-
-        {onLoot && !alive && resolveMortality(game, catalog, { isSpawnedCreature: isCreature }).lootable && (
-          <button
-            type="button"
-            onClick={onLoot}
-            title="Loot fallen body"
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-accent/18 px-2.5 text-[11px] font-semibold text-accent transition-colors hover:bg-accent hover:text-on-accent cursor-pointer"
-          >
-            <PackageOpen className="h-3 w-3" />
-            <span>Loot</span>
-          </button>
-        )}
-
-        {onEngage && alive && !isPartyMember && (
-          <button
-            type="button"
-            onClick={onEngage}
-            title="Engage in combat"
-            className="inline-flex h-7 items-center gap-1 rounded-full bg-alert/15 px-2.5 text-[11px] font-semibold text-alert transition-colors hover:bg-alert hover:text-on-accent cursor-pointer"
-          >
-            <Swords className="h-3 w-3" />
-            <span>Fight</span>
-          </button>
-        )}
+        ))}
       </div>
     </div>
   )

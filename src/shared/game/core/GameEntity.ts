@@ -2,6 +2,7 @@ import { SignalBus } from './signals'
 import type { Component, ComponentRecord, SignalSource } from './Component'
 import { createComponent, restoreComponent, type ComponentDef } from './registry'
 import type { Catalog } from './catalog'
+import type { ConditionScope } from './scope'
 
 export interface TemplateRef {
   kind: string
@@ -32,6 +33,7 @@ export interface EntityLookup {
 export class GameEntity implements SignalSource {
   readonly signals = new SignalBus()
   world: EntityLookup | null = null
+  scope: ConditionScope | null = null
   link: string | null = null
   comps: Component[] = []
   at: number | null = null

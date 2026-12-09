@@ -41,6 +41,7 @@ export function NoteBody({
   heading = true,
   contents = false,
   bar = false,
+  live = false,
   className
 }: {
   page: Page
@@ -50,10 +51,13 @@ export function NoteBody({
   heading?: boolean
   contents?: boolean
   bar?: boolean
+  /** Always the editor (toolbar, links, autosave), never a read view with an Edit button: for slates. */
+  live?: boolean
   className?: string
 }) {
   const nav = usePageNav()
-  const [editing, setEditing] = useState(startEditing)
+  const [editingState, setEditing] = useState(startEditing)
+  const editing = live || editingState
   const write = (body: string) => engine('data.pages.write', { id: page.id, title: null, body })
   const editor = useAutosavedState(page.body, write)
   const text = editor.value
@@ -83,7 +87,7 @@ export function NoteBody({
   saveRef.current = save
 
   const actions = (
-    <div className={readOnly ? 'hidden' : 'ml-auto flex items-center gap-1.5'}>
+    <div className={readOnly || live ? 'hidden' : 'ml-auto flex items-center gap-1.5'}>
       {editing ? (
         <DoneEditing saver={editor} onDone={() => void save()} disabled={busy} />
       ) : (
@@ -116,7 +120,7 @@ export function NoteBody({
           value={text}
           onValue={editor.set}
           onSave={() => void saveRef.current()}
-          title={bar ? undefined : showName(page.title)}
+          title={bar || live ? undefined : showName(page.title)}
           bar={bar}
           autoFocus
           placeholder='Write here, or type / for blocks. @kind:Name links anything, e.g. @page:"Page title"; @kind:Name#random rolls a value from it when you press Done.'
@@ -134,9 +138,9 @@ export function NoteBody({
   )
 }
 
-export function LiveNote({ noteId }: { noteId: string }) {
+export function LiveNote({ noteId, live = false }: { noteId: string; live?: boolean }) {
   const page = usePage(noteId)
   if (page === undefined) return <div className="font-ui text-[11px] text-dim">Loading…</div>
   if (!page) return <EmptyState title="Deleted">This page no longer exists.</EmptyState>
-  return <NoteBody page={page} />
+  return live ? <NoteBody page={page} live heading={false} maxHeight="" className="flex-1" /> : <NoteBody page={page} />
 }

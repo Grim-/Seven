@@ -1,4 +1,5 @@
-import { ChevronRight, History, LayoutGrid, Star } from 'lucide-react'
+import type { ReactNode } from 'react'
+import { ChevronRight, History, LayoutGrid, Star, Wand2 } from 'lucide-react'
 import type { LibrarySection } from '@shared/types'
 import { showName } from '@shared/ids'
 import { KindIcon } from '../../lib/library'
@@ -7,22 +8,26 @@ import { SETUP_GROUP, railGroups, railKind } from './groups'
 import { entryMenuAt, kindMenuAt } from './entryMenu'
 import { isFileFavouriteKind, useFavourites, whenFavouriteExists } from '../../lib/favourites'
 import { ListRow } from '../../components/ui'
-import { useRememberedLocation } from '../../lib/window'
 import type { DataSelection } from '../../store/data'
 
 export function KindRail({
-  sections,
-  current: selected,
-  closed,
-  onPick,
-  onPickEntry,
-  onToggle,
-  overview = 'everything',
-  onPickOverview,
-  recentCount = 0
-}: {
+                           sections,
+                           current: selected,
+                           picked,
+                           closed,
+                           onPick,
+                           onPickEntry,
+                           onToggle,
+                           overview = 'everything',
+                           onPickOverview,
+                           recentCount = 0,
+                           studios = [],
+                           studio = null,
+                           onPickStudio
+                         }: {
   sections: LibrarySection[]
   current: string | null
+  picked?: DataSelection | null
   closed: Set<string>
   onPick: (kind: string | null) => void
   onPickEntry?: (kind: string, id: string) => void
@@ -30,33 +35,46 @@ export function KindRail({
   overview?: 'everything' | 'recent'
   onPickOverview?: (mode: 'everything' | 'recent') => void
   recentCount?: number
+  /** Studios the Data view hosts beside the kinds (Character Studio, VFX Studio, Sprite Library). */
+  studios?: { id: string; label: string; icon: ReactNode; tooltip: string }[]
+  studio?: string | null
+  onPickStudio?: (id: string) => void
 }) {
   const current = railKind(selected)
-  const [picked, select] = useRememberedLocation<DataSelection | null>(null)
   const menuSelect = (s: DataSelection | null) => {
     if (!s) return onPick(null)
     if (s.id === 'all') return onPick(s.kind)
-    if (onPickEntry) return onPickEntry(s.kind, s.id)
-    select(s)
+    onPickEntry?.(s.kind, s.id)
   }
   const favourites = useFavourites().filter((p) => !isFileFavouriteKind(p.kind))
   return (
     <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1.5">
       <ListRow
-        active={selected === null && overview === 'everything'}
+        active={selected === null && !studio && overview === 'everything'}
         onClick={() => (onPickOverview ? onPickOverview('everything') : onPick(null))}
         icon={<LayoutGrid className="h-3.5 w-3.5" />}
         title="Everything"
       />
       {onPickOverview && (
         <ListRow
-          active={selected === null && overview === 'recent'}
+          active={selected === null && !studio && overview === 'recent'}
           onClick={() => onPickOverview('recent')}
           icon={<History className="h-3.5 w-3.5" />}
           title="Recent"
           meta={recentCount || undefined}
           tooltip="Last 10 entries opened"
         />
+      )}
+      {onPickStudio && studios.length > 0 && (
+        <div className="mt-2">
+          <div className="flex items-center gap-1.5 px-2.5 py-1 font-label text-[10px] font-bold caps-18 text-faint">
+            <Wand2 className="h-3 w-3" />
+            Studios
+          </div>
+          {studios.map((s) => (
+            <ListRow key={s.id} active={studio === s.id} onClick={() => onPickStudio(s.id)} icon={s.icon} title={s.label} tooltip={s.tooltip} />
+          ))}
+        </div>
       )}
       {favourites.length > 0 && (
         <div className="mt-2">
@@ -84,7 +102,7 @@ export function KindRail({
               <ListRow
                 key={`${p.kind}/${id}`}
                 active={picked?.kind === p.kind && picked.id === id}
-                onClick={() => whenFavouriteExists(p, () => (onPickEntry ? onPickEntry(p.kind, id) : select({ kind: p.kind, id })))}
+                onClick={() => whenFavouriteExists(p, () => onPickEntry?.(p.kind, id))}
                 onMenu={(e) => entryMenuAt(e, p.kind, id, p.label)}
                 icon={<KindIcon name={p.icon} className="h-3.5 w-3.5" />}
                 title={showName(p.label)}
