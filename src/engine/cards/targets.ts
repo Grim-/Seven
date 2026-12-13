@@ -1,9 +1,11 @@
 import type { EffectTargetRef } from '@shared/effects'
 import { toId } from '@shared/ids'
 import { moduleList, type ModuleEntry } from '@shared/moduleList'
-import { agentSheets, chatPlayer, type AgentProfile } from '@shared/types'
+import { identity } from '../user/identity'
+import { sessionAgentSheets, sessionPlayerSheet, type AgentProfile } from '@shared/types'
 import { actorLink } from '@shared/worldNpcs'
 import { agentAccess } from '../agents/access'
+import { sessionAccess } from '../sessions/access'
 import { getSheet, sheetIds } from '../library/sheets'
 import { moduleIsOn } from '../modules/isOn'
 import { ToolError, type ToolContext } from '../tools/types'
@@ -53,8 +55,9 @@ playTargetSources.add({
   list: () => sheetIds().map((s) => sheetCandidate(s.id))
 })
 
-function casterFor(agent: AgentProfile): PlayTargetCandidate {
-  const sheetId = agentSheets(agent)[0] ?? null
+function casterFor(agent: AgentProfile, sessionId?: string | null): PlayTargetCandidate {
+  const scene = sessionId ? (sessionAccess.get(sessionId)?.scene ?? null) : null
+  const sheetId = sessionAgentSheets(agent, scene)[0] ?? null
   if (sheetId) return sheetCandidate(sheetId)
   return { id: `agent:${agent.id}`, name: agent.name, link: agent.name, ref: null, sheetId: null, hittable: false }
 }
@@ -96,8 +99,9 @@ export function resolveCardParticipants(
   if (!agent) throw new ToolError('Only an agent can play a card here.')
   const world = bindingOrNull(agent.id)?.worldId ?? null
   const worldPlayer = world ? ifMissing(() => worlds.meta(world).player, null) : null
-  const playerSheet = chatPlayer(agent, worldPlayer)
-  const caster = casterFor(agent)
+  const scene = ctx.sessionId ? (sessionAccess.get(ctx.sessionId)?.scene ?? null) : null
+  const playerSheet = sessionPlayerSheet(agent, scene, worldPlayer, identity.get().playerSheet)
+  const caster = casterFor(agent, ctx.sessionId)
   const user = userFor(playerSheet)
   const raw = targetQuery?.trim() ?? ''
   const key = toId(raw)

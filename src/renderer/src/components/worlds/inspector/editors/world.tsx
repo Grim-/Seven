@@ -14,6 +14,13 @@ import {
   Skull,
   Zap
 } from 'lucide-react'
+import { affordancesOf, createComponents, verbLabel } from '@shared/game/core'
+import { Effects } from '@shared/game/components'
+import { mapObjects } from '@shared/maps'
+import { engine } from '../../../../lib/ipc'
+import { useLive } from '../../../../lib/useLive'
+import { Pieces } from '../../../game/parts/Pieces'
+import { BrowsePick } from '../../../ui/BrowsePick'
 import type { StoryNodeData } from '@shared/game/storyboards'
 import { cn } from '../../../../lib/cn'
 import { useKindEntries } from '../../../../views/data/useKindEntries'
@@ -785,3 +792,31 @@ registerNodeInspector('open_stage', function OpenStageEditor({ node, worldId, on
 })
 
 export { BookOpen, KeyRound, Radio }
+
+registerNodeInspector('run_pieces', function RunPiecesEditor({ node, opts, onPatchData }) {
+  return <div className="flex flex-col gap-2">
+    <Field label="Target">
+      <VisualActorPicker value={node.data.actorRef || null} options={opts.actors} allowMultiParty placeholder="Player" onChange={actorRef => onPatchData({ actorRef: actorRef || undefined })} />
+    </Field>
+    <Pieces host={Effects.type} value={node.data.pieces ?? []} onChange={pieces => onPatchData({ pieces })} />
+  </div>
+})
+
+registerNodeInspector('do_verb', function DoVerbEditor({ node, opts, onPatchData }) {
+  const { mapId, objectId, verb } = node.data
+  const map = useLive(() => mapId ? engine('maps.get', { id: mapId }) : Promise.resolve(null), 'maps.changed', [mapId])
+  const objects = map ? mapObjects(map.layers) : []
+  const object = objects.find(o => o.id === objectId)
+  const verbs = affordancesOf(createComponents(object?.comps))
+  return <div className="flex flex-col gap-2">
+    <Field label="Map">
+      <VisualEntityPicker value={mapId || null} options={opts.maps} refPrefix="map" icon={<Compass />} placeholder="Choose map" onChange={id => onPatchData({ mapId: id, objectId: '', verb: '' })} />
+    </Field>
+    <Field label="Object">
+      <BrowsePick value={objectId ?? null} options={objects.map(o => ({ value: o.id, label: o.name, group: 'Objects' }))} placeholder="Choose object" onChange={id => onPatchData({ objectId: id ?? '', verb: '' })} />
+    </Field>
+    <Field label="Action">
+      <BrowsePick value={verb ?? null} options={verbs.map(({ verb: v }) => ({ value: v.key ?? v.id, label: verbLabel(v, object?.name ?? ''), group: 'Actions' }))} placeholder="Choose action" onChange={id => onPatchData({ verb: id ?? '' })} />
+    </Field>
+  </div>
+})

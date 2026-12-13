@@ -11,28 +11,50 @@ export function useSurfaceOutline(surface: string): void {
   }, [surface])
 }
 
-export function useSurfacePick(onPick: (surface: string) => void): { picking: boolean; pick: () => void } {
+export function useSurfacePick(onPick: (surface: string) => void): { picking: boolean; hovered: string | null; pick: () => void } {
   const [picking, setPicking] = useState(false)
+  const [hovered, setHovered] = useState<string | null>(null)
   useEffect(() => {
-    if (!picking) return
+    if (!picking) {
+      setHovered(null)
+      return
+    }
+    const hoverSheet = new CSSStyleSheet()
+    document.adoptedStyleSheets = [...document.adoptedStyleSheets, hoverSheet]
+    const targetSurface = (el: EventTarget | null): string | null => {
+      const node = el as Element | null
+      if (!node || node.closest('[data-theme-studio]')) return null
+      return node.closest('[data-skin-surface]')?.getAttribute('data-skin-surface') ?? null
+    }
+    const move = (e: MouseEvent) => {
+      const id = targetSurface(e.target)
+      setHovered((prev) => (prev === id ? prev : id))
+      hoverSheet.replaceSync(
+        id ? `[data-skin-surface="${CSS.escape(id)}"]:not([data-theme-studio] *) { outline: 2px solid var(--color-accent) !important; outline-offset: 2px; cursor: crosshair !important; }` : ''
+      )
+    }
     const click = (e: MouseEvent) => {
-      const hit = (e.target as Element | null)?.closest('[data-skin-surface]')
+      const id = targetSurface(e.target)
       e.preventDefault()
       e.stopPropagation()
       setPicking(false)
-      const id = hit?.getAttribute('data-skin-surface')
       if (id) onPick(id)
     }
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') setPicking(false)
     }
-    const timer = window.setTimeout(() => window.addEventListener('click', click, true), 0)
+    const timer = window.setTimeout(() => {
+      window.addEventListener('mousemove', move, true)
+      window.addEventListener('click', click, true)
+    }, 0)
     window.addEventListener('keydown', key, true)
     return () => {
       window.clearTimeout(timer)
+      window.removeEventListener('mousemove', move, true)
       window.removeEventListener('click', click, true)
       window.removeEventListener('keydown', key, true)
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((s) => s !== hoverSheet)
     }
   }, [picking, onPick])
-  return { picking, pick: () => setPicking(true) }
+  return { picking, hovered, pick: () => setPicking(true) }
 }

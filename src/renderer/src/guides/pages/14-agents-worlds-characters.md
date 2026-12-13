@@ -16,10 +16,10 @@ An agent with no character and no world is a plain assistant. Add a character an
 
 ## Assigning a character to an agent
 
-Open [Agents](seven-view:agents), pick an agent, and use **Agent Roster** to assign a character. The same roster is on the agent's entry wherever it appears — the Kinds view, a slate, a widget — so you can assign one without leaving what you were doing.
+Open [Agents](seven-view:agents), pick an agent, and use the **Character Roster** section (right under **Identity**) to assign one or more characters. The same roster picker also appears on the agent's card in Chat, floating Slates, and Stage views — so you can assign or swap characters without leaving what you were doing.
 
-- The **first** character in the roster is the agent's primary: who it speaks as by default.
-- More than one is a roster, not a conflict: the agent can switch between them in a scene, and the Character picker in chat settings chooses who is in character for this chat.
+- The **first** character in the roster is the agent's primary: who it speaks as by default. Click the **up arrow** on any other character in the roster to promote it to primary.
+- More than one is a roster, not a conflict: the agent can switch between them in a scene, and the **Character** picker in chat settings chooses who is in character for this chat.
 - Removing a character from the roster leaves the sheet untouched. The sheet belongs to your library, not to the agent.
 
 What the agent gains from an assigned character: its name and portrait on every message, its sheet fields for the model to read, its moods for the Stage, and its **mind** — the memories recorded against that character rather than against the agent.
@@ -33,10 +33,10 @@ A world save holds a **player** character. That is you, not the agent. Set it wh
 A chat is bound to a world through its scene (**Scene** in chat settings), which also sets where you are. Once bound:
 
 - The agent's world tools read and change that world: places, NPCs, factions, flags, time.
-- Storyboards started from the chat run against that world's save.
+- Storyboards and Logic Boards started from the chat run against that world's save.
 - The Timeline records what happened against the world, not just the chat.
 
-Play view is the other way in: it opens a world's save directly, and its DM chat is a chat bound to that world with the save's player character attached.
+[Play](seven-view:play) view is the other way in: it opens a world's save directly, and its DM chat is a chat bound to that world with the save's player character attached.
 
 ## Which to reach for
 
@@ -54,3 +54,9 @@ Play view is the other way in: it opens a world's save directly, and its DM chat
 - **A sheet in a world save is held by that save.** Taking a character out of a save returns it to the library with what it carried.
 - **Deleting a sheet is safe.** A world that still lists it lets go of it when the save is next touched, and deleting the world works either way.
 - **An incognito chat still uses all of this.** The agent keeps its character, its mind and its world; only the record of the chat is not written down.
+
+## Related Guides
+
+- [Using the UI, Character Sheets & Linking](guide:16-ui-linking-and-shortcuts)
+- [Storyboards & Logic Boards](guide:17-storyboards-and-logic-boards)
+- [Creating Characters](guide:07-creating-characters)

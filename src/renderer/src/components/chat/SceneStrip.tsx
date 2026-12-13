@@ -159,7 +159,11 @@ export function SceneStrip({ session }: { session: SessionMeta | null }) {
       where: patch.where !== undefined ? patch.where : (scene?.where ?? ''),
       characters: patch.characters !== undefined ? patch.characters : (scene?.characters ?? []),
       worldTime: patch.worldTime !== undefined ? patch.worldTime : (scene?.worldTime ?? targetAlm?.currentTime ?? 0),
-      archivedEntryId: patch.archivedEntryId !== undefined ? patch.archivedEntryId : (scene?.archivedEntryId ?? null)
+      archivedEntryId: patch.archivedEntryId !== undefined ? patch.archivedEntryId : (scene?.archivedEntryId ?? null),
+      ...(scene?.playerSheetMode ? { playerSheetMode: scene.playerSheetMode } : {}),
+      ...(scene?.playerSheet !== undefined ? { playerSheet: scene.playerSheet } : {}),
+      ...(scene?.agentSheetMode ? { agentSheetMode: scene.agentSheetMode } : {}),
+      ...(scene?.agentSheet !== undefined ? { agentSheet: scene.agentSheet } : {})
     }
     void engine('sessions.setScene', { id: session.id, scene: next }).catch(failed('Could not update scene binding'))
   }

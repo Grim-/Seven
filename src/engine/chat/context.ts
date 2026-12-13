@@ -3,7 +3,7 @@ import { toolGuide } from '../tools/signature'
 import { characterMindFor, sheetMarkdownOf } from '../library/sheets'
 import { sheetIn } from '../library/holds'
 import os from 'node:os'
-import { agentSheets, chatPlayer, type AgentProfile, type PromptSection } from '@shared/types'
+import { agentSheets, sessionAgentSheets, sessionPlayerSheet, type AgentProfile, type PromptSection } from '@shared/types'
 import type { ToolDef } from '../tools/types'
 import { detectShell } from '../tools/shell'
 import { modules } from '../modules/registry'
@@ -11,7 +11,7 @@ import { linkedFolders } from '../folders/store'
 import { placesGuide } from '../present/guide'
 import { hydrateAllForAgent, kindsOwnedBy, libraryGuide, type HydrationRecord } from '../library/kinds'
 import { bindingOrNull, worldGuide } from '../worlds/ops'
-import { userSection } from '../user/identity'
+import { identity, userSection } from '../user/identity'
 import { styles } from '../mind/styles'
 import { agentDeckSummary } from '../cards/decks'
 import { stripRef } from '@shared/ids'
@@ -39,9 +39,9 @@ const ROLEPLAY = [
   '- narration as plain paragraphs.'
 ].join('\n')
 
-function reasoningDirective(agent: AgentProfile, tools: ToolDef[]): string {
+function reasoningDirective(agent: AgentProfile, tools: ToolDef[], scene?: SessionSceneBinding | null): string {
   const hasReasonTool = tools.some((t) => t.name === 'reason')
-  const sheets = agentSheets(agent)
+  const sheets = sessionAgentSheets(agent, scene)
   const hasCharacter = sheets.length > 0 || agent.roleplay === true
   const charMind = sheets.length ? characterMindFor(sheets) : null
   const chosenStyleRef = agent.reasoningStyle || charMind?.reasoningStyle || null
@@ -99,12 +99,7 @@ function filled(text: string, vars: Record<string, string>): string {
 }
 
 function userCharacterSection(agent: AgentProfile, scene?: SessionSceneBinding | null): string {
-  if (scene?.playerSheetMode === 'unset') return ''
-  const world = chatWorld(scene, agent).world
-  const sheet =
-    scene?.playerSheetMode === 'set'
-      ? (scene.playerSheet || null)
-      : (scene?.playerSheet || chatPlayer(agent, world && worlds.exists(world) ? worlds.meta(world).player : null))
+  const sheet = resolvedUserSheet(agent, scene)
   if (!sheet) return ''
   let name = ''
   try {
@@ -115,15 +110,26 @@ function userCharacterSection(agent: AgentProfile, scene?: SessionSceneBinding |
   return `## Playing as\nThe user is playing ${linkFor('sheet', sheet)}${name ? ` (${name})` : ''}.`
 }
 
-function characterOf(agent: AgentProfile, scene?: SessionSceneBinding | null): string {
-  if (scene?.agentSheetMode === 'unset') return ''
+/** The user's character for this chat, honouring the chat's set/unset override. */
+export function resolvedUserSheet(agent: AgentProfile, scene?: SessionSceneBinding | null): string | null {
+  if (scene?.playerSheetMode === 'unset') return null
+  if (scene?.playerSheetMode === 'set') return sessionPlayerSheet(agent, scene, null)
+  const world = chatWorld(scene, agent).world
+  return sessionPlayerSheet(agent, scene, world && worlds.exists(world) ? worlds.meta(world).player : null, identity.get().playerSheet)
+}
+
+function resolvedCharacterSheets(agent: AgentProfile, scene?: SessionSceneBinding | null): string[] {
+  if (scene?.agentSheetMode === 'unset' || scene?.agentSheetMode === 'set') {
+    return sessionAgentSheets(agent, scene)
+  }
   const sceneSheets = (scene?.characters ?? [])
     .map((c) => stripRef(c).replace(/^sheet:/i, '').trim())
     .filter(Boolean)
-  const sheets =
-    scene?.agentSheetMode === 'set'
-      ? (scene.agentSheet ? [stripRef(scene.agentSheet).replace(/^sheet:/i, '').trim()].filter(Boolean) : [])
-      : [...new Set([...agentSheets(agent), ...sceneSheets])]
+  return [...new Set([...agentSheets(agent), ...sceneSheets])]
+}
+
+function characterOf(agent: AgentProfile, scene?: SessionSceneBinding | null): string {
+  const sheets = resolvedCharacterSheets(agent, scene)
   if (!sheets.length) return ''
   const campaign = scene?.almanacId || null
   try {
@@ -441,7 +447,7 @@ export function buildInstructionSections(
   const out: InstructionSection[] = []
   const charText = characterOf(agent, scene)
   if (charText) {
-    const count = agentSheets(agent).length
+    const count = resolvedCharacterSheets(agent, scene).length
     pushSection(out, 'agent-character', 'agent', 'Character sheet', `${count} character sheet${count === 1 ? '' : 's'} worn by this agent`, charText, { live: true, authored: true, depth: 1 })
   }
   pushSection(out, 'agent-prompt', 'agent', 'Agent system prompt', `Custom system prompt configured on "${agent.name || 'Agent'}"`, agent.systemPrompt, { authored: true })
@@ -456,7 +462,7 @@ export function buildInstructionSections(
     pushSection(out, 'user', 'user', 'About you', 'Your user profile name and bio from Settings', userSection(), { authored: true })
     pushSection(out, 'user-character', 'user', 'Playing as', 'The character you are playing in this chat', userCharacterSection(agent, scene), { live: true, hydrate: true })
     pushSection(out, 'agent-roleplay', 'agent', 'Reply format', 'Roleplay formatting rules (agent roleplay mode is on)', agent.roleplay ? ROLEPLAY : '')
-    pushSection(out, 'mind-reasoning', 'mind', 'Reasoning & voice filter', 'Reasoning style and voice constraints on agent or character', reasoningDirective(agent, tools), { authored: true })
+    pushSection(out, 'mind-reasoning', 'mind', 'Reasoning & voice filter', 'Reasoning style and voice constraints on agent or character', reasoningDirective(agent, tools, scene), { authored: true })
     pushSection(out, 'mind-memory', 'mind', 'Pinned memories', 'Memories pinned into default context from Mind', memorySection(memoryText), { authored: true })
     return out
   }
@@ -500,7 +506,7 @@ export function buildInstructionSections(
     ].join('\n')
   )
   pushSection(out, 'agent-roleplay', 'agent', 'Reply format', 'Roleplay formatting rules (agent roleplay mode is on)', agent.roleplay ? ROLEPLAY : '')
-  pushSection(out, 'mind-reasoning', 'mind', 'Reasoning & voice filter', 'Reasoning style and voice constraints on agent or character', reasoningDirective(agent, tools), { authored: true })
+  pushSection(out, 'mind-reasoning', 'mind', 'Reasoning & voice filter', 'Reasoning style and voice constraints on agent or character', reasoningDirective(agent, tools, scene), { authored: true })
   pushSection(out, 'library-guide', 'library', 'Library & kinds', 'Registered data kinds and @kind:id linking instructions (from core/library)', libraryGuide(tools.map((t) => t.name), agent.id, guideLinkFor))
   pushSection(out, 'present-guide', 'present', 'Places & UI panels', 'Chat display and dashboard/panel placement instructions', placesGuide(tools))
   if (tools.some((t) => t.name === 'world_recall')) {
@@ -537,7 +543,14 @@ export function buildHydratedInstructions(
 ): string {
   const sections = buildInstructionSections(agent, tools, memoryText, scene, dm)
   const hydrated = (s: InstructionSection) => Boolean(s.authored || s.hydrate)
-  const texts = hydrateAllForAgent(sections.filter(hydrated).map((s) => ({ text: s.text, depth: s.depth ?? 0 })), { agentId: agent.id }, true, new Set(), { record })
+  const overridesUser = scene?.playerSheetMode === 'set' || scene?.playerSheetMode === 'unset' || Boolean(scene?.playerSheet)
+  const overridesChar = scene?.agentSheetMode === 'set' || scene?.agentSheetMode === 'unset'
+  const ctx = {
+    agentId: agent.id,
+    ...(overridesUser ? { userSheet: resolvedUserSheet(agent, scene) } : {}),
+    ...(overridesChar ? { charSheet: resolvedCharacterSheets(agent, scene)[0] ?? null } : {})
+  }
+  const texts = hydrateAllForAgent(sections.filter(hydrated).map((s) => ({ text: s.text, depth: s.depth ?? 0 })), ctx, true, new Set(), { record })
   let next = 0
   return sections.map((s) => (hydrated(s) ? texts[next++] : s.text)).join('\n\n')
 }

@@ -1,4 +1,5 @@
 import { Component, createComponent, registerComponent, roll, test, type ComponentDef, type ConditionDef, type GameEntity, type TooltipRow } from '../core'
+import { PART_IDENTITY } from '../partGroups'
 import { CLASS_TEMPLATES, TRAIT_TEMPLATES } from '../templateKinds'
 import { ABILITY_TEMPLATES } from '../templateKinds'
 import { parseClassTemplateDef, type ClassReward, type ClassTemplateDef } from '../defs/classes'
@@ -34,6 +35,7 @@ export class CharacterClass extends Component {
   static readonly type: string = 'character_class'
   static readonly LABEL: string = 'Class'
   static readonly ICON: string = 'Award'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'An individual class or specialization held by a character, with independent XP and level.'
   static readonly PARAMS = {
     id: { kind: 'template' as const, templateKind: CLASS_TEMPLATES, default: '', description: 'Class template id.' },
@@ -291,6 +293,7 @@ export class Classes extends Component {
   static readonly type: string = 'classes'
   static readonly LABEL: string = 'Classes'
   static readonly ICON: string = 'Award'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Optional character classes and specializations. Characters can hold zero, one, or multiple classes.'
   static readonly PARAMS = {}
 

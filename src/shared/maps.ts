@@ -1,11 +1,14 @@
-import type { Point, ShapeForm, Size } from './shapes'
+import { parentOf, readGeography, readSubdivision, type MapSubdivision, type PlaceEntrance } from './game/geography'
+import { type Point, type ShapeForm, type Size } from './shapes'
 import { PLACE_TYPE_KEY, WORLD_LINK_KIND, recordKey, worldPart } from './world'
 import type { DndStats } from './dnd'
 import type { EntityRecord } from './game/core/GameEntity'
 import { cleanTrigger, type TriggerDef } from './game/triggers'
 import { cleanStoryboardBinding, type StoryboardBinding } from './game/storyboards'
-import { cleanComponents } from './game/core/params'
+import { cleanComponents, cleanInteractionPoints } from './game/core/params'
 import type { ComponentDef } from './game/core/registry'
+import type { ConditionDef } from './game/core/conditions'
+import { wireActKind, type WireAct } from './game/wireActs'
 import { refsIn } from './story'
 
 export interface LayerBase {
@@ -36,7 +39,15 @@ export function zoomLabel(z: ZoomRange): string | null {
   return null
 }
 
-export type PropCollision = 'solid' | 'passable' | 'water'
+export type PropCollision = 'solid' | 'passable' | 'water' | 'bridge'
+
+/** Normalized (0..1) collision footprint relative to a sprite's width & height. */
+export interface CollisionBox {
+  x: number
+  y: number
+  w: number
+  h: number
+}
 
 export type ObjectStateMatch = 'is_set' | 'is_not_set' | 'equals'
 
@@ -107,6 +118,30 @@ export function mapObjects(layers: MapLayer[]): ObjectLayerData[] {
   return layers.flatMap((l) => (l.kind === 'object' ? [l] : mapObjects(childLayers(l) ?? [])))
 }
 
+export function entranceCenter(map: MapData, entry: PlaceEntrance): Point {
+  const object = mapObjects(map.layers).find(o => o.id === entry.object)
+  if (!object) throw new Error('Missing entrance object ' + entry.object + ' on ' + map.id)
+  return objectCenter(object, map.layers)
+}
+
+export function objectCenter(object: ObjectLayerData, layers: MapLayer[] = []): Point {
+  const center = {
+    x: object.offset.x + object.size.w * object.scale / 2,
+    y: object.offset.y + object.size.h * object.scale / 2
+  }
+  function locate(list: MapLayer[], x: number, y: number): Point | undefined {
+    for (const layer of list) {
+      if (layer.id === object.id) return { x: center.x + x, y: center.y + y }
+      const children = childLayers(layer)
+      if (!children) continue
+      const found = locate(children, x + layer.offset.x, y + layer.offset.y)
+      if (found) return found
+    }
+    return undefined
+  }
+  return locate(layers, 0, 0) ?? center
+}
+
 function layerExtent(layer: MapLayer, map: MapData): Size {
   if (layer.kind === 'tiles') return { w: layer.columns * map.tile.w, h: layer.rows * map.tile.h }
   if (layer.kind === 'image' || layer.kind === 'object') {
@@ -168,8 +203,11 @@ export interface GroupLayerData extends LayerBase {
 }
 
 export interface ObjectLayerData extends LayerBase, PictureLayer, StoryboardBinding {
+  interactionPoints?: ComponentDef[]
   kind: 'object'
   collision?: PropCollision
+  /** Normalized (0..1) collision footprint; defaults to full sprite frame when omitted. */
+  collisionBox?: CollisionBox
   entry?: string | null
   states?: ObjectStateRule[]
   comps?: ComponentDef[]
@@ -194,6 +232,7 @@ export type SpawnerTriggerMode = 'map_load' | 'proximity' | 'on_flag' | 'action_
 export type SpawnerResetMode = 'never' | 'on_rest' | 'on_flag' | 'action_only' | 'on_map_enter'
 
 export interface CreatureSpawner {
+  interactionPoints?: ComponentDef[]
   id: string
   name: string
   monsterId: string
@@ -211,6 +250,8 @@ export interface CreatureSpawner {
 }
 
 export interface MapData {
+  subdivision?: MapSubdivision
+  beingPlacements?: BeingPlacement[]
   id: string
   name: string
   size: Size
@@ -242,22 +283,44 @@ export function checkConditionGating(
   return true
 }
 
+export interface BeingPlacement {
+  interactionPoints?: ComponentDef[]
+  id: string
+  template: string
+  at: Point
+  crew: string[]
+}
+
+export function placedBeings(map: MapData, use?: WorldMapUse): BeingPlacement[] {
+  const entries = new Map((map.beingPlacements ?? []).map(p => [p.id, p]))
+  for (const id of use?.excludedBeings ?? []) entries.delete(id)
+  for (const entry of use?.beingPlacements ?? []) entries.set(entry.id, entry)
+  return [...entries.values()]
+}
+
+export interface AtlasCreationRecord {
+  type: 'region' | 'place'
+  key: string
+  name: string
+  parent?: string | null
+}
+
 export interface WorldMapUse {
+  instance: MapData
+  templateHashes?: Record<string, string>
+  cellRegions?: Record<string, string>
+  entrances?: Record<string, PlaceEntrance>
+  tokenInteractions?: Record<string, ComponentDef[]>
+  beingPlacements?: BeingPlacement[]
+  excludedBeings?: string[]
   map: string
-  shapes: Record<string, ShapeForm>
-  /** Logical region/area zones splitting up this map (separate from place zones). */
-  regionShapes?: Record<string, ShapeForm>
-  /** Voronoi seed points per Region key so 100% of playable ground belongs to a Region (overridden by explicit `regionShapes`). */
-  regionSeeds?: Record<string, Point>
-  /** Explicit spawn/placement point per place key on this map. */
-  spawns?: Record<string, Point>
   stand: Record<string, Standing>
   triggers?: TriggerDef[]
   layerGating?: Record<string, ConditionGating>
   propGating?: Record<string, ConditionGating>
   layers?: MapUseLayer[]
   layerOf?: Record<string, string>
-  links?: MapLink[]
+  links?: Wire[]
 }
 
 export interface MapUseLayer {
@@ -267,10 +330,14 @@ export interface MapUseLayer {
   gating: ConditionGating
 }
 
-export interface MapLink {
+export interface Wire {
   id: string
   from: string
   to: string
+  signal: string
+  act: WireAct
+  /** Checked on `to` before acting. */
+  when?: ConditionDef[]
 }
 
 export const PROP_THING = 'prop'
@@ -309,9 +376,8 @@ export function mapUseInPlay(use: WorldMapUse, flags: Flags): WorldMapUse {
   const keep = <T>(rec: Record<string, T> | undefined, type: string): Record<string, T> => Object.fromEntries(Object.entries(rec ?? {}).filter(([k]) => on(type)(k)))
   return {
     ...use,
-    shapes: keep(use.shapes, PLACE_THING),
-    regionShapes: keep(use.regionShapes, REGION_THING),
-    spawns: keep(use.spawns, PLACE_THING),
+    entrances: keep(use.entrances, PLACE_THING),
+    cellRegions: Object.fromEntries(Object.entries(use.cellRegions ?? {}).filter(([, region]) => on(REGION_THING)(region))),
     stand: keep(use.stand, TOKEN_THING),
     triggers: (use.triggers ?? []).filter((t) => on(TRIGGER_THING)(t.id))
   }
@@ -343,6 +409,7 @@ export interface JourneyEntry {
 }
 
 export interface PlaceVisitor {
+  disposition?: CreatureDisposition
   sheet: string
   name: string
   image: string | null
@@ -377,10 +444,6 @@ export interface MapMeta {
   updatedAt: number
 }
 
-export interface MapListing extends MapMeta {
-  usedBy: string[]
-}
-
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -395,7 +458,20 @@ function cleanZoom(raw: unknown): ZoomRange {
 
 function cleanCollision(raw: unknown): PropCollision {
   const s = String(raw).trim().toLowerCase()
-  return s === 'passable' || s === 'water' ? s : 'solid'
+  return s === 'passable' || s === 'water' || s === 'bridge' ? s : 'solid'
+}
+
+function cleanCollisionBox(raw: unknown): CollisionBox | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const v = raw as Record<string, unknown>
+  const clamp01 = (val: unknown, fallback: number) =>
+    typeof val === 'number' && Number.isFinite(val) ? Math.min(1, Math.max(0, val)) : fallback
+  const x = clamp01(v.x, 0)
+  const y = clamp01(v.y, 0)
+  const w = Math.max(0.02, Math.min(1 - x, clamp01(v.w, 1 - x)))
+  const h = Math.max(0.02, Math.min(1 - y, clamp01(v.h, 1 - y)))
+  if (x <= 0.001 && y <= 0.001 && w >= 0.999 && h >= 0.999) return undefined
+  return { x, y, w, h }
 }
 
 function cleanStateRule(raw: unknown): ObjectStateRule | null {
@@ -443,9 +519,11 @@ function cleanLayer(raw: unknown): MapLayer | null {
       kind: 'object',
       ...picture(),
       collision: cleanCollision(v.collision),
+      collisionBox: cleanCollisionBox(v.collisionBox),
       entry: str(v.entry) || null,
       ...cleanStoryboardBinding(v, '', `prop_${base.id}`),
       states: cleanStateRules(v.states),
+      interactionPoints: cleanInteractionPoints(v.interactionPoints),
       comps: cleanComponents(v.comps)
     }
   }
@@ -478,6 +556,25 @@ export function cleanShapes(raw: unknown): Record<string, ShapeForm> {
   return shapes
 }
 
+export type StandMaps = Record<string, Record<string, Standing>>
+
+export function offMaps(stand: StandMaps, actor: string): StandMaps {
+  return Object.fromEntries(Object.entries(stand).map(([map, list]) => [map, Object.fromEntries(Object.entries(list).filter(([who]) => who !== actor))]))
+}
+
+export function standOn(stand: StandMaps, actor: string, map: string, at: Point): StandMaps {
+  const off = offMaps(stand, actor)
+  return { ...off, [map]: { ...(off[map] ?? {}), [actor]: { at } } }
+}
+
+export function placeSpot(use: WorldMapUse | null | undefined, place: string, doorId?: string): Point | null {
+  const entry = use?.entrances?.[place]
+  const door = doorId ? entry?.doors.find(d => d.id === doorId) : entry?.doors[0]
+  if (!use || !entry || !door) return null
+  const center = entranceCenter(use.instance, entry)
+  return { x: center.x + door.approach.x, y: center.y + door.approach.y }
+}
+
 export function cleanStand(raw: unknown): Record<string, Standing> {
   return Object.fromEntries(Object.entries(obj(raw)).map(([sheet, v]) => [sheet, { at: point(obj(v).at) }]))
 }
@@ -502,33 +599,87 @@ function cleanGating(raw: unknown): Record<string, ConditionGating> {
   return out
 }
 
-export function cleanSpawns(raw: unknown): Record<string, Point> {
-  const out: Record<string, Point> = {}
-  for (const [key, v] of Object.entries(obj(raw))) {
-    const o = obj(v)
-    if (typeof o.x === 'number' && Number.isFinite(o.x) && typeof o.y === 'number' && Number.isFinite(o.y)) {
-      out[key] = { x: Math.round(o.x), y: Math.round(o.y) }
+function cleanBeingPlacements(raw: unknown): BeingPlacement[] {
+  if (!Array.isArray(raw)) return []
+  return raw.map(obj).filter(v => str(v.id) && str(v.template)).map(v => ({
+    id: str(v.id), template: str(v.template), at: point(v.at),
+    interactionPoints: cleanInteractionPoints(v.interactionPoints),
+    crew: Array.isArray(v.crew) ? v.crew.map(c => str(c)) : []
+  }))
+}
+
+export interface WorldMapRead {
+  uses: WorldMapUse[]
+  errors: string[]
+}
+
+export function mapRows(raw: unknown): Record<string, unknown>[] {
+  const list = obj(raw).maps
+  if (!Array.isArray(list)) throw new Error('Invalid world map list')
+  return list.map(obj)
+}
+
+function mapReference(row: Record<string, unknown>, seen: Set<string>): string {
+  const id = row.map
+  if (typeof id !== 'string' || !id || seen.has(id)) throw new Error('Missing or duplicate world map: ' + String(id))
+  seen.add(id)
+  return id
+}
+
+export function attachedMapIds(raw: unknown): string[] {
+  const seen = new Set<string>()
+  return mapRows(raw).map(row => mapReference(row, seen))
+}
+
+export function readWorldMaps(raw: unknown): WorldMapRead {
+  const seen = new Set<string>()
+  const uses: WorldMapUse[] = []
+  const errors: string[] = []
+  for (const [index, row] of mapRows(raw).entries()) {
+    try {
+      const id = mapReference(row, seen)
+      uses.push(cleanMapUse(row, id))
+    } catch (err) {
+      errors.push(String(row.map ?? '#' + (index + 1)) + ': ' + (err instanceof Error ? err.message : String(err)))
     }
   }
-  return out
+  return { uses, errors }
 }
 
 export function cleanMapUses(raw: unknown): WorldMapUse[] {
-  const list = Array.isArray(obj(raw).maps) ? (obj(raw).maps as unknown[]) : []
-  return list.map(obj).filter((u) => typeof u.map === 'string' && u.map).map((u) => ({
-    map: String(u.map),
-    shapes: cleanShapes(u.shapes),
-    regionShapes: cleanShapes(u.regionShapes),
-    regionSeeds: cleanSpawns(u.regionSeeds),
-    spawns: cleanSpawns(u.spawns),
+  const { uses, errors } = readWorldMaps(raw)
+  if (errors.length) throw new Error(errors.join('\n'))
+  return uses
+}
+
+function attachmentMap(row: Record<string, unknown>, id: string): MapData {
+  if (!Object.hasOwn(row, 'instance')) throw new Error('World map content is absent. Check the World map ownership conversion.')
+  const instance = obj(row.instance)
+  if (typeof instance.id !== 'string' || !instance.id) throw new Error('World copy has no valid instance.id.')
+  if (instance.id !== id) throw new Error('World copy has instance.id "' + instance.id + '", expected "' + id + '".')
+  return cleanMap(instance, id)
+}
+
+function cleanMapUse(u: Record<string, unknown>, id: string): WorldMapUse {
+  if (u.templateHashes !== undefined && (!u.templateHashes || typeof u.templateHashes !== 'object' || Array.isArray(u.templateHashes))) {
+    throw new Error('Invalid template hashes')
+  }
+  return {
+    map: id,
+    instance: attachmentMap(u, id),
+    templateHashes: u.templateHashes === undefined ? undefined : Object.fromEntries(Object.entries(obj(u.templateHashes)).map(([k, v]) => [k, str(v)])),
+    ...readGeography(u),
     stand: cleanStand(u.stand),
+    tokenInteractions: Object.fromEntries(Object.entries(obj(u.tokenInteractions)).map(([id, points]) => [id, cleanInteractionPoints(points)])),
+    beingPlacements: cleanBeingPlacements(u.beingPlacements),
+    excludedBeings: Array.isArray(u.excludedBeings) ? u.excludedBeings.map(id => str(id)).filter(Boolean) : [],
     triggers: cleanTriggers(u.triggers),
     layerGating: cleanGating(u.layerGating),
     propGating: cleanGating(u.propGating),
     layers: cleanUseLayers(u.layers),
     layerOf: cleanLayerOf(u.layerOf),
     links: cleanLinks(u.links)
-  }))
+  }
 }
 
 function cleanUseLayers(raw: unknown): MapUseLayer[] {
@@ -546,8 +697,20 @@ function cleanLayerOf(raw: unknown): Record<string, string> {
   return Object.fromEntries(Object.entries(obj(raw)).filter((e): e is [string, string] => typeof e[1] === 'string' && Boolean(e[1])))
 }
 
-function cleanLinks(raw: unknown): MapLink[] {
-  return (Array.isArray(raw) ? raw.map(obj) : []).filter((l) => str(l.from) && str(l.to) && str(l.from) !== str(l.to)).map((l) => ({ id: str(l.id) || crypto.randomUUID(), from: str(l.from), to: str(l.to) }))
+function cleanLinks(raw: unknown): Wire[] {
+  return (Array.isArray(raw) ? raw.map(obj) : []).flatMap((l): Wire[] => {
+    const from = str(l.from)
+    const to = str(l.to)
+    const signal = str(l.signal).trim()
+    const act = obj(l.act)
+    const kind = wireActKind(str(act.type))
+    if (!from || !to || from === to || !signal || !kind) return []
+    const id = str(l.id) || crypto.randomUUID()
+    const when = Array.isArray(l.when) ? l.when.filter((rule): rule is ConditionDef => !!str(obj(rule).type)) : []
+    const action: WireAct = { ...act, type: kind.type }
+    if (act.body) action.body = cleanStoryboardBinding(obj(act.body), '', 'wire_' + id)
+    return [{ id, from, to, signal, act: action, when }]
+  })
 }
 
 function cleanSpawner(raw: unknown): CreatureSpawner | null {
@@ -580,6 +743,7 @@ function cleanSpawner(raw: unknown): CreatureSpawner | null {
     id,
     name,
     monsterId,
+    interactionPoints: cleanInteractionPoints(v.interactionPoints),
     at,
     scale,
     facing,
@@ -598,19 +762,23 @@ export function cleanSpawners(raw: unknown): CreatureSpawner[] {
   return Array.isArray(raw) ? raw.map(cleanSpawner).filter((s): s is CreatureSpawner => s !== null) : []
 }
 
+export function mapMeta(raw: unknown, id: string): MapMeta {
+  const v = obj(raw)
+  return { id, name: str(v.name, id), size: size(v.size), updatedAt: num(v.updatedAt, 0) }
+}
+
 export function cleanMap(raw: unknown, id: string): MapData {
   const v = obj(raw)
   return {
-    id,
-    name: str(v.name, id),
-    size: size(v.size),
+    ...mapMeta(raw, id),
+    subdivision: readSubdivision(v.subdivision),
     tile: size(v.tile),
     tilesets: Array.isArray(v.tilesets) ? v.tilesets.map(cleanTileset).filter((t): t is Tileset => t !== null) : [],
     layers: cleanLayers(v.layers),
     shapes: cleanShapes(v.shapes),
     triggers: cleanTriggers(v.triggers),
     spawners: cleanSpawners(v.spawners),
-    updatedAt: num(v.updatedAt, 0)
+    beingPlacements: cleanBeingPlacements(v.beingPlacements)
   }
 }
 
@@ -629,17 +797,39 @@ const withChildren = (layer: MapLayer, layers: MapLayer[]): MapLayer => ({ ...la
 
 export type Flags = Record<string, string | number | boolean>
 
-export function mapInPlay(map: MapData, use: WorldMapUse, flags: Flags, own: (object: string) => Flags): MapData {
-  const states = new Map(mapObjects(map.layers).map((o) => [o.id, resolveObjectState(o, { ...flags, ...own(o.id) })]))
+export function placeContext(use: WorldMapUse, places: Record<string, Record<string, unknown>>, inside: string | null, flags: Flags): MapData {
+  const hidden = new Set(Object.entries(use.entrances ?? {}).flatMap(([key, entry]) =>
+    parentOf(places, key) !== inside || !layerOn(use, mapThingKey(PLACE_THING, key), flags) ? [entry.object] : []))
+  if (!hidden.size) return use.instance
+  const visible = (layers: MapLayer[]): MapLayer[] => layers.filter(layer => !hidden.has(layer.id)).map(layer => {
+    const children = childLayers(layer)
+    return children ? withChildren(layer, visible(children)) : layer
+  })
+  return { ...use.instance, layers: visible(use.instance.layers) }
+}
+
+export function mapInPlay(map: MapData, use: WorldMapUse, flags: Flags, own: (object: string) => Flags, overrides?: Record<string, { visible?: boolean; solid?: boolean }>): MapData {
+  const layers = map.layers
+  const entrances = new Map(Object.values(use.entrances ?? {}).map(entry => [entry.object, entry]))
+  const states = new Map(mapObjects(layers).map((o) => [o.id, resolveObjectState(o, { ...flags, ...own(o.id) })]))
   const shown = (layer: MapLayer): MapLayer => {
     const gated = checkConditionGating(use.layerGating?.[layer.id], flags) && checkConditionGating(use.propGating?.[layer.id], flags) && layerOn(use, mapThingKey(PROP_THING, layer.id), flags)
     const state = states.get(layer.id)
     const children = childLayers(layer)
     const next = children ? withChildren(layer, children.map(shown)) : layer
     const changed = state ? ({ ...next, image: state.image, collision: state.collision, opacity: state.opacity } as MapLayer) : next
-    return { ...changed, visible: layer.visible && gated && (state?.visible ?? true) }
+    const override = overrides?.[layer.id]
+    const visible = (override?.visible ?? layer.visible) && gated && (state?.visible ?? true)
+    const entrance = entrances.get(layer.id)
+    if (changed.kind === 'object' && entrance) {
+      return { ...changed, visible, states: [], collision: entrance.unwalkable ? 'solid' : 'passable' }
+    }
+    if (changed.kind === 'object' && override?.solid !== undefined) {
+      return { ...changed, visible, collision: override.solid ? 'solid' : 'passable' }
+    }
+    return { ...changed, visible }
   }
-  return { ...map, layers: map.layers.map(shown) }
+  return { ...map, layers: layers.map(shown) }
 }
 
 export function changeLayer(layers: MapLayer[], id: string, fn: (layer: MapLayer) => MapLayer | null): MapLayer[] {
@@ -697,7 +887,7 @@ export interface PlaceNode {
   children: PlaceNode[]
 }
 
-export function placeTree(places: Record<string, Record<string, unknown>>, shapes: Record<string, ShapeForm>): PlaceNode[] {
+export function placeTree(places: Record<string, Record<string, unknown>>, bindings: Record<string, PlaceEntrance>): PlaceNode[] {
   const parentOf = (key: string): string | null => {
     const inside = places[key]?.Inside
     return typeof inside === 'string' && inside && inside !== key && inside in places ? inside : null
@@ -710,7 +900,7 @@ export function placeTree(places: Record<string, Record<string, unknown>>, shape
     }
     return true
   }
-  const leaf = (key: string): PlaceNode => ({ key, name: typeof places[key]?.Name === 'string' && places[key].Name ? String(places[key].Name) : key, shaped: key in shapes, children: [] })
+  const leaf = (key: string): PlaceNode => ({ key, name: typeof places[key]?.Name === 'string' && places[key].Name ? String(places[key].Name) : key, shaped: key in bindings, children: [] })
   const node = (key: string): PlaceNode => ({
     ...leaf(key),
     children: Object.keys(places)
@@ -748,7 +938,7 @@ export function regionPath(regions: Record<string, Record<string, unknown>>, key
   return out
 }
 
-export function regionTree(regions: Record<string, Record<string, unknown>>, regionShapes: Record<string, ShapeForm>): PlaceNode[] {
+export function regionTree(regions: Record<string, Record<string, unknown>>, painted: ReadonlySet<string>): PlaceNode[] {
   const parentOf = (key: string): string | null => {
     const p = regions[key]?.Parent
     return typeof p === 'string' && p && p !== key && p in regions ? p : null
@@ -764,7 +954,7 @@ export function regionTree(regions: Record<string, Record<string, unknown>>, reg
   const leaf = (key: string): PlaceNode => ({
     key,
     name: typeof regions[key]?.Name === 'string' && regions[key].Name ? String(regions[key].Name) : key,
-    shaped: key in regionShapes,
+    shaped: painted.has(key),
     children: []
   })
   const node = (key: string): PlaceNode => ({
@@ -856,6 +1046,10 @@ function placeLinkKey(ref: string, world: string): string {
   const clean = ref.replace(/^"|"$/g, '')
   const full = placeRef(clean)
   return full.key && full.world === world ? full.key : recordKey(clean)
+}
+
+export function placesOnMap(uses: WorldMapUse[], map: string, keys: string[]): string[] {
+  return keys.filter(key => uses.some(use => use.entrances?.[key]?.doors.some(door => door.destination === map)))
 }
 
 export function placesIn(where: string, world: string, places: Record<string, unknown>): string[] {

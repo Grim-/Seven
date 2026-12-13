@@ -88,6 +88,13 @@ export function makeConditionContext(
   }
 }
 
+export function conditionsHold(rules: ConditionDef[], self: GameEntity | null, seed?: string): boolean {
+  if (!rules.length) return true
+  if (!self) return false
+  const ctx = makeConditionContext(self, { seed })
+  return rules.every((rule) => test(rule, ctx))
+}
+
 registerCondition('level', (def, ctx) => {
   const clsId = String(def.class ?? '').trim()
   const actual = clsId ? (classComp(ctx.self)?.classLevel?.(clsId) ?? 0) : (ctx.self.comp(Progression)?.level ?? 1)

@@ -1,4 +1,5 @@
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
+import { PART_IDENTITY } from '../partGroups'
 
 export interface XpCurveDef {
   id: string
@@ -26,6 +27,7 @@ export class Progression extends Component {
   static readonly type: string = 'progression'
   static readonly LABEL: string = 'Level & XP'
   static readonly ICON: string = 'Sparkles'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Character level and experience points. Character XP cascades equally to each owned class.'
   static readonly PARAMS = {
     level: { kind: 'number' as const, default: 1, min: 1, description: 'Current character level.' },

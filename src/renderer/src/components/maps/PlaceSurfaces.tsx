@@ -1,4 +1,5 @@
-import { placePath, placeRef } from '@shared/maps'
+import { parentOf } from '@shared/game/geography'
+import { placeContext, placePath, placeRef, placeSpot } from '@shared/maps'
 import { Markdown } from '../chat/Markdown'
 import type { EntrySurfaceProps } from '../../registries/kinds'
 import { EmptyState } from '../ui'
@@ -20,11 +21,12 @@ function PlaceBody({ id, large }: { id: string; large: boolean }) {
   const here = usePresence(world)
   const place = places[key]
   if (!place) return <Loading />
+  const at = found && placeSpot(found.use, key)
   const now = typeof place.Now === 'string' ? place.Now : ''
   const files = typeof place.Files === 'string' ? place.Files : ''
   return (
     <div className={cn('grid gap-3', found && (large ? 'grid-cols-[minmax(0,1fr)_320px]' : 'grid-cols-[150px_minmax(0,1fr)]'))}>
-      {found && <MapCanvas map={found.map} shapes={found.use.shapes} places={places} here={here} still={!large} selected={key} className={cn('notch-sm tone-panel-60', large ? 'h-[60vh]' : 'h-32')} />}
+      {found && <MapCanvas map={placeContext(found.use, places, parentOf(places, key), {})} focus={at ? { at, seq: 1 } : null} placeObjects={new Map(Object.entries(found.use.entrances ?? {}).map(([id, entry]) => [entry.object, id]))} places={places} here={here} still={!large} selected={key} className={cn('notch-sm tone-panel-60', large ? 'h-[60vh]' : 'h-32')} />}
       <div className="flex min-w-0 flex-col gap-2">
         <div className="font-ui text-[11px] text-dim">{placePath(places, key).map((k) => placeName(places, k)).join(' › ')}</div>
         {now ? <Markdown text={now} className="border border-secondary-ink/25 bg-secondary-ink/[0.04] px-2.5 py-1.5 text-[12.5px] leading-relaxed text-ink/90" /> : <div className="text-[12px] text-faint">Nothing is happening here.</div>}

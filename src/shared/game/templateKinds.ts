@@ -1,3 +1,4 @@
+export const BEING_TEMPLATES = 'game_being'
 export const CHARACTER_TEMPLATES = 'game_character'
 export const BUFF_TEMPLATES = 'game_buff'
 export const ABILITY_TEMPLATES = 'game_ability'

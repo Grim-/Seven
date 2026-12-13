@@ -1,5 +1,5 @@
 import { sheetWithHold } from '@shared/characterHold'
-import { shapeBounds } from '@shared/shapes'
+import { placeSpot } from '@shared/maps'
 import { relinkStory } from '@shared/story'
 import type { CharacterSheet } from '@shared/types'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
@@ -87,11 +87,8 @@ export function resetNpcInSave(worldId: string, idOrRef: string): WorldNpc {
   const placeKey = whereMatch && whereMatch[1] === worldId ? whereMatch[2] : null
   if (placeKey && !tpl.archetype) {
     for (const u of worlds.mapUses(worldId)) {
-      const explicit = u.spawns?.[placeKey]
-      const form = u.shapes[placeKey]
-      if (!explicit && !form) continue
-      const box = form ? shapeBounds(form) : null
-      const at = explicit ?? { x: Math.round(box!.x + box!.w / 2), y: Math.round(box!.y + box!.h / 2) }
+      const at = placeSpot(u, placeKey)
+      if (!at) continue
       nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [actorId]: { at } }
       break
     }
@@ -297,7 +294,7 @@ export function copySheetToNpc(
     const uses = worlds.mapUses(worldId)
     const targetMap =
       opts.map ||
-      (placeKey ? uses.find((u) => Boolean(u.spawns?.[placeKey] || u.shapes[placeKey]))?.map : null) ||
+      (placeKey ? uses.find(u => u.entrances?.[placeKey])?.map : null) ||
       uses[0]?.map ||
       null
     if (targetMap) {

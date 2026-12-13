@@ -48,6 +48,8 @@ export interface MainView {
   icon: ReactNode
   Component: ComponentType
   nav: 'tabs' | 'settings' | null
+  /** Higher stays visible longer on the taskbar; lower folds into the overflow menu first. */
+  priority?: number
   module?: string
   app?: WindowApp
   menu?: MainViewMenuItem[]
@@ -62,6 +64,7 @@ export const MAIN_VIEWS: MainView[] = [
     icon: icon(MessageSquare),
     Component: ChatView,
     nav: 'tabs',
+    priority: 100,
     app: 'chats',
     menu: [
       {
@@ -90,14 +93,15 @@ export const MAIN_VIEWS: MainView[] = [
       }
     ]
   },
-  { id: 'play', label: 'Play', icon: icon(Gamepad2), Component: PlayView, nav: 'tabs', module: 'play' },
-  { id: 'dashboards', label: 'Dashboards', icon: icon(LayoutDashboard), Component: DashboardsView, nav: 'tabs' },
+  { id: 'play', label: 'Play', icon: icon(Gamepad2), Component: PlayView, nav: 'tabs', priority: 95, module: 'play' },
+  { id: 'dashboards', label: 'Dashboards', icon: icon(LayoutDashboard), Component: DashboardsView, nav: 'tabs', priority: 80 },
   {
     id: 'data',
     label: 'Data',
     icon: icon(Database),
     Component: DataView,
     nav: 'tabs',
+    priority: 90,
     app: 'data',
     menu: [
       { label: 'Character Studio', icon: icon(UserRound), onSelect: () => openCharacterStudio() },
@@ -107,24 +111,26 @@ export const MAIN_VIEWS: MainView[] = [
       { label: 'Import SillyTavern presets', icon: icon(FileJson), view: 'st_import' }
     ]
   },
-  { id: 'pages', label: 'Files', icon: icon(FolderOpen), Component: FilesView, nav: 'tabs' },
-  { id: 'composer', label: 'Composer', icon: icon(NotebookPen), Component: ComposerView, nav: 'tabs' },
-  { id: 'image', label: 'Image', icon: icon(ImageIcon), Component: ImageView, nav: 'tabs', module: 'image' },
+  { id: 'pages', label: 'Files', icon: icon(FolderOpen), Component: FilesView, nav: 'tabs', priority: 85 },
+  { id: 'composer', label: 'Composer', icon: icon(NotebookPen), Component: ComposerView, nav: 'tabs', priority: 55 },
+  { id: 'image', label: 'Image', icon: icon(ImageIcon), Component: ImageView, nav: 'tabs', priority: 60, module: 'image' },
   {
     id: 'agents',
     label: 'Agents',
     icon: icon(Bot),
     Component: AgentsView,
     nav: 'tabs',
+    priority: 70,
     menu: [{ label: 'Import SillyTavern presets', icon: icon(FileJson), view: 'st_import' }]
   },
-  { id: 'tools', label: 'Tools', icon: icon(Wrench), Component: ToolsView, nav: 'tabs' },
+  { id: 'tools', label: 'Tools', icon: icon(Wrench), Component: ToolsView, nav: 'tabs', priority: 45 },
   {
     id: 'models',
     label: 'Models',
     icon: icon(Cpu),
     Component: ModelsView,
     nav: 'tabs',
+    priority: 65,
     menu: [
       { label: 'Installed models', icon: icon(Cpu), onSelect: () => openInstalledModels() },
       { label: 'Download models', icon: icon(Download), onSelect: () => openModelDownloads() },
@@ -134,7 +140,7 @@ export const MAIN_VIEWS: MainView[] = [
       { label: 'Import SillyTavern presets', icon: icon(FileJson), view: 'st_import' }
     ]
   },
-  { id: 'hardware', label: 'Hardware', icon: icon(Gauge), Component: HardwareView, nav: 'tabs' },
+  { id: 'hardware', label: 'Hardware', icon: icon(Gauge), Component: HardwareView, nav: 'tabs', priority: 40 },
   // Still registered, so older links and anything calling setView('speed') keep working; the ranking's
   // home is the Hardware tab.
   { id: 'speed', label: 'Model speed', icon: icon(Gauge), Component: SpeedView, nav: null },

@@ -20,7 +20,7 @@ import { cn } from '../../../../../lib/cn'
 import { applyStageAudio, playSfx } from '../../../../../store/audio'
 import { Markdown } from '../../../../chat/Markdown'
 import { resolveExpressionVisual, useSheetVisuals } from '../../../../data/sheet/useSheetVisuals'
-import { useExpressionAvatar } from '../../../../data/sheet/useExpressionAvatar'
+import { useStageCharacterAvatar } from '../../../../data/sheet/useExpressionAvatar'
 import { useEntryPreview } from '../../../../entries/entryPreview'
 import { useDialogue } from '../../../dialogue/dialogueStore'
 import { STAGE_DIRECTION_SPEAKER } from '../../../hud/AgentNarrationStream'
@@ -84,7 +84,7 @@ function StageSlotStandee({
     flipY: actor.speakerFlipY,
     fallbackImage: sheetEntry?.image ?? undefined
   })
-  const poseAvatar = useExpressionAvatar(resolvedSheet, actor.speakerExpression, resolved)
+  const live = useStageCharacterAvatar(resolvedSheet, actor.speakerExpression, resolved, actor.speaking, actor.speakerMotion)
   const portrait = resolved.assetId || null
   if (!portrait) return null
 
@@ -112,8 +112,8 @@ function StageSlotStandee({
         name={label || 'Speaker'}
         flipX={resolved.flipX}
         flipY={resolved.flipY}
-        crop={resolved.crop}
-        avatar={poseAvatar}
+        avatar={live?.avatar}
+        avatarPose={live?.pose}
         align={actor.slot === 'center' || actor.slot === 'back_center' ? 'center' : 'left'}
       />
     </div>

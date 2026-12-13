@@ -1,4 +1,5 @@
 import { evaluate, registerComponent, type GameEntity } from '../core'
+import { PART_VITALS } from '../partGroups'
 import { Resource } from './Resource'
 import { Stats } from './Stats'
 
@@ -11,6 +12,9 @@ export interface Hit {
 
 export class Health extends Resource {
   static readonly type: string = 'health'
+  static readonly LABEL: string = 'Health'
+  static readonly ICON: string = 'Heart'
+  static readonly GROUP = PART_VITALS
   static readonly DESCRIPTION: string = 'The resource that, at zero, kills the entity. Damage is resolved through the damage formula in data, using the damage type and the target\'s resist.'
   static readonly PARAMS = {
     ...Resource.PARAMS,

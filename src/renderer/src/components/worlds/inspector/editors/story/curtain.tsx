@@ -1,5 +1,6 @@
 import type { StoryNodeData } from '@shared/game/storyboards'
 import { cn } from '../../../../../lib/cn'
+import { ColorRow } from '../../../../ui'
 import { registerNodeInspector } from '../../registry'
 import { Field } from '../../shared'
 import { StoryLinkInput } from '../../StoryLinkInput'
@@ -33,6 +34,9 @@ registerNodeInspector('curtain', function CurtainEditor({ node, onPatchData }) {
             </button>
           ))}
         </div>
+      </Field>
+      <Field label="Curtain Colour" hint="None uses the theme's shade">
+        <ColorRow allowNone value={d.curtainColor ?? null} onChange={(c) => onPatchData({ curtainColor: c ?? undefined })} />
       </Field>
       <Field label="Caption">
         <StoryLinkInput

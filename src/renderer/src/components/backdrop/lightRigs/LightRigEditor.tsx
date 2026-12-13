@@ -1,27 +1,8 @@
 import { useState } from 'react'
-import { LIGHT_RIG_TONES, lightRigToneVar, type LightRig, type LightRigTone } from '@shared/visualEffects'
-import { cn } from '../../../lib/cn'
-import { DraftInput } from '../../ui'
+import type { LightRig } from '@shared/visualEffects'
+import { ColorRow, DraftInput } from '../../ui'
 import { NumCell, StyleRow } from '../../worlds/inspector/styleControls'
 import { LightRigGlow } from './LightRigGlow'
-
-function TonePicker({ value, onChange }: { value: LightRigTone; onChange: (t: LightRigTone) => void }) {
-  return (
-    <div className="inline-flex flex-wrap gap-1">
-      {LIGHT_RIG_TONES.map((t) => (
-        <button
-          key={t.id}
-          type="button"
-          title={t.label}
-          onClick={() => onChange(t.id)}
-          className={cn('h-5 w-5 border p-0.5 cursor-pointer', value === t.id ? 'border-accent ring-1 ring-accent' : 'border-line/50 hover:border-accent')}
-        >
-          <span className="block h-full w-full" style={{ background: `var(${lightRigToneVar(t.id)})` }} />
-        </button>
-      ))}
-    </div>
-  )
-}
 
 /** Edit any ambient light (a built-in like Hearth, or one of your own) with a live stage preview; Save writes it to the vault. */
 export function LightRigEditor({
@@ -49,10 +30,10 @@ export function LightRigEditor({
       <DraftInput value={rig.description ?? ''} onValue={(description) => patch({ description })} placeholder="Description" />
       <div className="grid grid-cols-[3.5rem_1fr] gap-x-1.5 gap-y-1.5">
         <StyleRow label="Centre">
-          <TonePicker value={rig.inner} onChange={(inner) => patch({ inner })} />
+          <ColorRow allowNone value={rig.innerColor ?? null} onChange={(c) => patch({ innerColor: c ?? undefined })} />
         </StyleRow>
         <StyleRow label="Falloff">
-          <TonePicker value={rig.mid} onChange={(mid) => patch({ mid })} />
+          <ColorRow allowNone value={rig.midColor ?? null} onChange={(c) => patch({ midColor: c ?? undefined })} />
         </StyleRow>
       </div>
       <div className="grid grid-cols-2 gap-2">

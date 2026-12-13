@@ -1,9 +1,11 @@
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
+import { PART_VITALS } from '../partGroups'
 
 export class Skills extends Component {
   static readonly type: string = 'skills'
   static readonly LABEL: string = 'Skills'
   static readonly ICON: string = 'Compass'
+  static readonly GROUP = PART_VITALS
   static readonly DESCRIPTION: string = 'Skill ranks and proficiencies added to checks on this character.'
   static readonly PARAMS = {
     ranks: {

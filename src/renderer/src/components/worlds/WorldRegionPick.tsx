@@ -31,6 +31,11 @@ export function WorldRegionPick({
   return <BrowsePick value={value} options={options} placeholder={placeholder} onChange={onChange} className={className} />
 }
 
+export function mapCoverage(use: WorldMapUse): string {
+  const regions = new Set(Object.values(use.cellRegions ?? {}))
+  return regions.size + ' regions · ' + Object.keys(use.entrances ?? {}).length + ' places'
+}
+
 export function WorldMapPick({
   uses,
   mapNameOf,
@@ -50,7 +55,7 @@ export function WorldMapPick({
     value: u.map,
     label: mapNameOf(u.map),
     group: 'World Maps',
-    note: `${Object.keys(u.regionShapes ?? {}).length} reg · ${Object.keys(u.shapes).length} plc`
+    note: mapCoverage(u)
   }))
   return (
     <BrowsePick

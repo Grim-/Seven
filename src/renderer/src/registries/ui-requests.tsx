@@ -28,6 +28,18 @@ export async function answer(ui: UiRequestState, value: unknown, fallbackText: s
   }
 }
 
+export async function respondApproval(id: string, decision: ApprovalAnswer['decision'], note?: string): Promise<boolean> {
+  const value: ApprovalAnswer = { decision, note: decision === 'deny' && note?.trim() ? note.trim() : null }
+  try {
+    const ok = await engine('ui.respond', { id, value })
+    if (!ok) toast.error('Not delivered', 'That request is no longer waiting.')
+    return ok
+  } catch (err) {
+    toast.error('Not delivered', errorText(err))
+    return false
+  }
+}
+
 export async function later(ui: UiRequestState, fallbackText: string): Promise<void> {
   return answer(ui, LATER, fallbackText)
 }
@@ -157,13 +169,7 @@ function ApprovalCard({ ui }: { ui: UiRequestState }) {
   const decide = async (decision: ApprovalAnswer['decision']) => {
     if (sending) return
     setSending(true)
-    const value: ApprovalAnswer = { decision, note: decision === 'deny' && note.trim() ? note.trim() : null }
-    try {
-      const ok = await engine('ui.respond', { id: ui.id, value })
-      if (!ok) toast.error('Not delivered', 'That request is no longer waiting.')
-    } catch (err) {
-      toast.error('Not delivered', errorText(err))
-    }
+    await respondApproval(ui.id, decision, note)
     setSending(false)
   }
 

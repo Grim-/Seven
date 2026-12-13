@@ -1,8 +1,11 @@
+import { CREATURE_TEMPLATES, ITEM_TEMPLATES } from '../../templateKinds'
+import { MUTATIONS_EXPORTS, SHEET_EXPORTS, STORYBOARD_EXPORTS } from '../exports'
 import type { StoryNodeCatalogEntry } from '../types'
 
 export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'world_mutation',
+    exports: { mutations: MUTATIONS_EXPORTS },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'World State',
@@ -36,6 +39,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'set_object_flag',
+    exports: { mapId: 'map' },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'World State',
@@ -47,6 +51,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'toggle_map_layer',
+    exports: { mapId: 'map' },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'World State',
@@ -58,6 +63,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'log_almanac',
+    exports: { actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'World State',
@@ -77,6 +83,28 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
     description: 'Reveal a World Knowledge / Codex entry and record it in the journal.',
     tone: 'ok',
     defaultData: () => ({ knowledgeKey: '', text: '' })
+  },
+  {
+    kind: 'do_verb',
+    category: 'leaf',
+    menuGroup: 'World & Triggers',
+    menuSubgroup: 'Triggers & Events',
+    label: 'Do verb',
+    badge: 'VERB',
+    description: 'Perform an action offered by a map object.',
+    tone: 'accent',
+    defaultData: () => ({})
+  },
+  {
+    kind: 'run_pieces',
+    category: 'leaf',
+    menuGroup: 'World & Triggers',
+    menuSubgroup: 'Triggers & Events',
+    label: 'Run pieces',
+    badge: 'EFFECT',
+    description: 'Run effect pieces from the caller on a character or party.',
+    tone: 'accent',
+    defaultData: () => ({ pieces: [], actorRef: '@player' })
   },
   {
     kind: 'run_trigger_action',
@@ -124,6 +152,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'faction_shift',
+    exports: { factionId: 'faction' },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Factions & World',
@@ -135,6 +164,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'faction_authority',
+    exports: { factionId: 'faction', actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Factions & World',
@@ -146,6 +176,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'travel_map',
+    exports: { mapId: 'map' },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Travel & Time',
@@ -168,6 +199,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'dialogue',
+    exports: { speakerRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Encounters & Shops',
@@ -190,6 +222,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'spawn_entity',
+    exports: { monsterId: CREATURE_TEMPLATES, factionId: 'faction' },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Encounters & Shops',
@@ -201,6 +234,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'open_shop',
+    exports: { shopTableId: 'loot_table', shopStock: { list: ITEM_TEMPLATES } },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Encounters & Shops',
@@ -212,6 +246,7 @@ export const WORLD_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'open_stage',
+    exports: { storyboardId: STORYBOARD_EXPORTS },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Stage & Audio',

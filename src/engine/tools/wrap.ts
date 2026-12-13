@@ -86,7 +86,7 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
 
   const ask = async (kind: UiRequestKind, props: QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps): Promise<unknown> => {
     const label = 'title' in props ? props.title : 'question' in props ? props.question : 'message' in props ? props.message : 'purpose' in props ? props.purpose : ''
-    const { id, answer } = hooks.requests.open(hooks.sessionId, kind, hooks.signal, label, tool.name)
+    const { id, answer } = hooks.requests.open(hooks.sessionId, kind, hooks.signal, label, tool.name, props)
     part.ui = { id, kind, props, status: 'pending' }
     hooks.updatePart(part)
     hooks.onBlocking()

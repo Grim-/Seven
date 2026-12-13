@@ -1,4 +1,6 @@
+import { STORYBOARD_EXPORTS } from '../exports'
 import type { StoryNodeCatalogEntry } from '../types'
+import { anyNodeExports } from './index'
 
 export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
   {
@@ -93,6 +95,8 @@ export const COMPOSITE_NODES: readonly StoryNodeCatalogEntry[] = [
     badge: 'SUB',
     description: 'Chain into another Storyboard by ID to keep graphs modular.',
     tone: 'cyan',
+    // Overrides patch child nodes of another board, so they may hold any node's fields.
+    exports: { storyboardId: STORYBOARD_EXPORTS, nodeOverrides: { values: { fields: anyNodeExports } } },
     defaultData: () => ({ storyboardId: '' })
   },
 ]

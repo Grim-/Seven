@@ -19,6 +19,7 @@ import {
   RotateCcw,
   Scissors,
   Search,
+  Smile,
   Timer,
   UserCheck,
   Users,
@@ -52,9 +53,8 @@ import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { CharacterAvatar } from '../../chat/CharacterAvatar'
 import { Markdown } from '../../chat/Markdown'
 import { useTextReveal } from '../../play/storyboard/stagePacing'
-import { portraitCropInnerStyle } from '../../data/sheet/sheetAvatar'
 import { resolveExpressionVisual, useSheetVisuals } from '../../data/sheet/useSheetVisuals'
-import { useExpressionAvatar } from '../../data/sheet/useExpressionAvatar'
+import { useStageCharacterAvatar } from '../../data/sheet/useExpressionAvatar'
 import { AvatarArt } from '../../avatars/AvatarArt'
 import { STAGE_ENTER_STYLE, STAGE_EXIT_STYLE, useLeavingActors } from '../../play/storyboard/stagePresence'
 import { AssetMedia } from '../../pictures/AssetMedia'
@@ -73,6 +73,7 @@ import { DialogueBoxStyleEditor } from '../inspector/DialogueBoxStyleEditor'
 import { RevealPacingEditor, type RevealPacingValue } from '../inspector/RevealPacingEditor'
 import type { DirectorCharacterChoice } from './VnDirectorDock'
 import { StageSlotGridPicker } from './StageSlotGridPicker'
+import { CharacterLookPicker, lookPickerHandlers, type CharacterLookPatch } from './CharacterLookPicker'
 
 const FRONT_SLOTS: readonly StageSlotSide[] = ['left', 'center', 'right']
 const BACK_SLOTS: readonly StageSlotSide[] = ['back_left', 'back_center', 'back_right']
@@ -269,8 +270,8 @@ function DirectorStandeeSlot({
   onOpenCast,
   onContextMenu,
   onResetPortrait,
-  onToggleFlipX,
-  onToggleFlipY,
+  onSetLook,
+  ownLook,
   onExitSlot
 }: {
   actor: StageSlotActor
@@ -279,8 +280,10 @@ function DirectorStandeeSlot({
   onOpenCast?: (e: React.MouseEvent<HTMLElement>) => void
   onContextMenu?: (e: React.MouseEvent<HTMLElement>) => void
   onResetPortrait?: () => void
-  onToggleFlipX?: (currentFlipX: boolean) => void
-  onToggleFlipY?: (currentFlipY: boolean) => void
+  /** Set this character's mood / expression and flips on the focused line. */
+  onSetLook?: (patch: CharacterLookPatch) => void
+  /** What the focused line itself sets for this character (as opposed to what is held from earlier lines). */
+  ownLook?: { expression?: string; flipX?: boolean; flipY?: boolean; motion?: number; once?: boolean }
   onExitSlot?: () => void
 }) {
   const pages = useData((s) => s.pages)
@@ -301,7 +304,7 @@ function DirectorStandeeSlot({
     flipY: actor.speakerFlipY,
     fallbackImage: sheetPortrait
   })
-  const poseAvatar = useExpressionAvatar(staticSheet || null, actor.speakerExpression, resolved)
+  const live = useStageCharacterAvatar(staticSheet || null, actor.speakerExpression, resolved, actor.speaking, actor.speakerMotion)
   const portrait = resolved.assetId
   const label = actor.speakerName || dyn?.shortLabel || page?.title || meta?.title || 'Narrator'
 
@@ -317,8 +320,8 @@ function DirectorStandeeSlot({
         disabled={playing}
         title={
           actor.speaking
-            ? `Click to open Cast & Portraits · Right-click for Portrait Art, Copy/Paste & Actions`
-            : `${label} (${SLOT_LABEL[actor.slot]}) · Click for Cast · Right-click for options`
+            ? `${label} · Click for mood, flips, portrait art and Cast`
+            : `${label} (${SLOT_LABEL[actor.slot]}) · Click to exit, set mood or flip`
         }
         onClick={(e) => {
           e.stopPropagation()
@@ -338,9 +341,9 @@ function DirectorStandeeSlot({
             : 'brightness-[0.55] saturate-[0.7] hover:brightness-75'
         )}
       >
-        {portrait && poseAvatar ? (
+        {portrait && live ? (
           <div className="relative h-full w-full [mask-image:linear-gradient(to_bottom,currentColor_72%,transparent_100%)]">
-            <AvatarArt avatar={poseAvatar} />
+            <AvatarArt avatar={live.avatar} pose={live.pose} />
           </div>
         ) : portrait ? (
           <div
@@ -349,13 +352,11 @@ function DirectorStandeeSlot({
               transform: `scale(${resolved.flipX ? -1 : 1}, ${resolved.flipY ? -1 : 1})`
             }}
           >
-            <div className="h-full w-full" style={portraitCropInnerStyle(resolved.crop)}>
-              <AssetMedia
-                id={portrait}
-                autoPlay
-                className="h-full w-full object-cover object-top [mask-image:linear-gradient(to_bottom,currentColor_72%,transparent_100%)]"
-              />
-            </div>
+            <AssetMedia
+              id={portrait}
+              autoPlay
+              className="h-full w-full object-cover object-top [mask-image:linear-gradient(to_bottom,currentColor_72%,transparent_100%)]"
+            />
           </div>
         ) : (
           <div
@@ -382,15 +383,14 @@ function DirectorStandeeSlot({
         {!playing && (
           <span className="pointer-events-none absolute bottom-28 inline-flex items-center gap-1 border border-accent/70 tone-panel-95 px-2.5 py-1 font-ui text-[10px] font-semibold text-accent opacity-0 shadow-lg transition-opacity group-hover/st:opacity-100">
             <Users className="h-3 w-3" />
-            Click: Cast · Right-Click: Menu
+            {actor.speaking ? 'Click: Mood · Flip · Art' : 'Click: Exit · Mood · Flip'}
           </span>
         )}
       </button>
 
       {/* Top Standee Chrome: Name Badge + Reset Portrait / Exit Stage */}
       {!playing && (
-        <div className="absolute top-3 z-20 flex items-center gap-1">
-          <span
+        <div className="absolute top-[30%] z-20 flex flex-wrap items-center justify-center gap-1 p-2 opacity-0 transition-opacity duration-150 delay-500 group-hover/st:opacity-100 group-hover/st:delay-0 group-focus-within/st:opacity-100 group-focus-within/st:delay-0">          <span
             className={cn(
               'border px-2 py-0.5 font-display text-[10px] font-bold shadow',
               actor.speaking
@@ -400,13 +400,47 @@ function DirectorStandeeSlot({
           >
             {label}
           </span>
-          {actor.speaking && onToggleFlipX && (
+          {onSetLook && (
+            <Popover
+              side="bottom"
+              align="center"
+              className="w-72 p-2"
+              trigger={
+                <span
+                  title={`Set ${label}'s mood / expression on this line`}
+                  className={cn(
+                    'inline-flex h-5 items-center gap-0.5 border px-1.5 font-ui text-[9.5px] font-semibold capitalize cursor-pointer',
+                    ownLook?.expression
+                      ? 'border-accent bg-accent/20 text-accent'
+                      : 'border-line/60 tone-panel-95 text-dim hover:border-accent hover:text-accent'
+                  )}
+                >
+                  <Smile className="h-2.5 w-2.5" />
+                  {actor.speakerExpression || 'Mood'}
+                </span>
+              }
+            >
+              <CharacterLookPicker
+                sheetId={actor.speakerSheet}
+                expression={ownLook?.expression}
+                flipX={resolved.flipX}
+                flipY={resolved.flipY}
+                held={ownLook?.expression ? null : actor.speakerExpression}
+                motion={actor.speakerMotion}
+                ownMotion={ownLook?.motion}
+                once={ownLook?.once}
+                label={label}
+                {...lookPickerHandlers(onSetLook)}
+              />
+            </Popover>
+          )}
+          {onSetLook && (
             <button
               type="button"
-              title="Mirror speaker horizontally"
+              title={`Mirror ${label} horizontally`}
               onClick={(e) => {
                 e.stopPropagation()
-                onToggleFlipX(resolved.flipX)
+                onSetLook({ flipX: !resolved.flipX })
               }}
               className={cn(
                 'flex h-5 w-5 items-center justify-center border cursor-pointer',
@@ -418,13 +452,13 @@ function DirectorStandeeSlot({
               <FlipHorizontal2 className="h-2.5 w-2.5" />
             </button>
           )}
-          {actor.speaking && onToggleFlipY && (
+          {onSetLook && (
             <button
               type="button"
-              title="Flip speaker vertically"
+              title={`Flip ${label} vertically`}
               onClick={(e) => {
                 e.stopPropagation()
-                onToggleFlipY(resolved.flipY)
+                onSetLook({ flipY: !resolved.flipY })
               }}
               className={cn(
                 'flex h-5 w-5 items-center justify-center border cursor-pointer',
@@ -450,10 +484,10 @@ function DirectorStandeeSlot({
               Reset
             </button>
           )}
-          {!actor.speaking && onExitSlot && (
+          {onExitSlot && (
             <button
               type="button"
-              title={`Dismiss ${label} off stage on this line`}
+              title={actor.speaking ? `${label} leaves the stage when this line ends` : `Dismiss ${label} off stage on this line`}
               onClick={(e) => {
                 e.stopPropagation()
                 onExitSlot()
@@ -515,8 +549,8 @@ export function InteractiveVnStage({
   onAssignCharacterAtSlot,
   onEnterAtSlot,
   onPickNarrator,
-  onToggleSpeakerFlipX,
-  onToggleSpeakerFlipY,
+  onSetActorLook,
+  onExitAfterLine,
   onApplyLineCamera,
   onApplySceneCamera,
   onResetLineCamera,
@@ -565,8 +599,10 @@ export function InteractiveVnStage({
   /** Stage direction: bring someone on at a slot on the focused line without them speaking. */
   onEnterAtSlot?: (pick: StageCastPick, side: StageSlotSide) => void
   onPickNarrator?: () => void
-  onToggleSpeakerFlipX?: (currentFlipX?: boolean) => void
-  onToggleSpeakerFlipY?: (currentFlipY?: boolean) => void
+  /** Set an on-stage character's mood / expression and flips on the focused line (speaker or not). */
+  onSetActorLook?: (actor: StageSlotActor, patch: CharacterLookPatch) => void
+  /** Take the focused line's speaker off stage once their line ends (their slot exits on the next line). */
+  onExitAfterLine?: (side: StageSlotSide) => void
   onApplyLineCamera?: (camera: StageCamera) => void
   onApplySceneCamera?: (camera: StageCamera) => void
   onResetLineCamera?: () => void
@@ -835,6 +871,24 @@ export function InteractiveVnStage({
       : effectiveCamera
   const cameraZoomed = Boolean(previewCamera && !isDefaultStageCamera(previewCamera))
 
+  /** What the focused line itself sets for a character: the speaker's own fields, or their stage direction. */
+  const ownLookOf = (
+    occupant: StageSlotActor
+  ): { expression?: string; flipX?: boolean; flipY?: boolean; motion?: number; once?: boolean } | undefined => {
+    if (!rawLine) return undefined
+    if (occupant.speaking) {
+      return {
+        expression: rawLine.speakerExpression,
+        flipX: rawLine.speakerFlipX,
+        flipY: rawLine.speakerFlipY,
+        motion: rawLine.speakerMotion,
+        once: rawLine.speakerLookOnce
+      }
+    }
+    const own = occupant.castId ? rawLine.stageEnters?.find((e) => e.castId === occupant.castId) : undefined
+    return own ? { expression: own.expression, flipX: own.flipX, flipY: own.flipY, motion: own.motion, once: own.lookOnce } : undefined
+  }
+
   const openStandeeContextMenu = (e: React.MouseEvent<HTMLElement>, occupant: StageSlotActor) => {
     openMenu(e, occupant.speakerName || 'Standee', [
       {
@@ -857,12 +911,57 @@ export function InteractiveVnStage({
             },
             ...(hasPortraitOverride
               ? [{ label: 'Reset Portrait Override', icon: <RotateCcw className="h-3.5 w-3.5" />, onSelect: onResetPortrait }]
+              : [])
+          ]
+        : []),
+      ...(onSetActorLook
+        ? [
+            {
+              label: 'Mood / Expression / Motion…',
+              icon: <Smile className="h-3.5 w-3.5 text-accent" />,
+              inlineTitle: occupant.speakerName || 'Character',
+              inlinePanel: () => (
+                <div className="w-72 p-1">
+                  <CharacterLookPicker
+                    sheetId={occupant.speakerSheet}
+                    expression={ownLookOf(occupant)?.expression}
+                    flipX={occupant.speakerFlipX}
+                    flipY={occupant.speakerFlipY}
+                    held={ownLookOf(occupant)?.expression ? null : occupant.speakerExpression}
+                    motion={occupant.speakerMotion}
+                    ownMotion={ownLookOf(occupant)?.motion}
+                    once={ownLookOf(occupant)?.once}
+                    {...lookPickerHandlers((patch) => onSetActorLook(occupant, patch))}
+                  />
+                </div>
+              )
+            },
+            {
+              label: 'Mirror Horizontally (Flip X)',
+              icon: <FlipHorizontal2 className="h-3.5 w-3.5" />,
+              onSelect: () => onSetActorLook(occupant, { flipX: !occupant.speakerFlipX })
+            },
+            {
+              label: 'Flip Vertically (Flip Y)',
+              icon: <FlipVertical2 className="h-3.5 w-3.5" />,
+              onSelect: () => onSetActorLook(occupant, { flipY: !occupant.speakerFlipY })
+            }
+          ]
+        : []),
+      ...(occupant.speaking
+        ? [
+            ...(onExitAfterLine
+              ? [
+                  {
+                    label: `Exit ${occupant.speakerName || 'Speaker'} Off Stage After This Line`,
+                    icon: <X className="h-3.5 w-3.5" />,
+                    danger: true,
+                    onSelect: () => onExitAfterLine(occupant.slot)
+                  }
+                ]
               : []),
-            ...(onToggleSpeakerFlipX
-              ? [{ label: 'Mirror Horizontally (Flip X)', icon: <FlipHorizontal2 className="h-3.5 w-3.5" />, onSelect: () => onToggleSpeakerFlipX() }]
-              : []),
-            ...(onToggleSpeakerFlipY
-              ? [{ label: 'Flip Vertically (Flip Y)', icon: <FlipVertical2 className="h-3.5 w-3.5" />, onSelect: () => onToggleSpeakerFlipY() }]
+            ...(onPickNarrator
+              ? [{ label: 'Make Narrator Line (Remove Speaker)', icon: <Eraser className="h-3.5 w-3.5" />, onSelect: onPickNarrator }]
               : [])
           ]
         : [
@@ -1011,12 +1110,12 @@ export function InteractiveVnStage({
                       actor={occupant}
                       hasPortraitOverride={occupant.speaking && hasPortraitOverride}
                       playing={playing}
-                      onOpenCast={(e) => onOpenCastSlate?.(e)}
+                      onOpenCast={(e) => openStandeeContextMenu(e, occupant)}
                       onContextMenu={(e) => openStandeeContextMenu(e, occupant)}
                       onResetPortrait={occupant.speaking && hasPortraitOverride ? onResetPortrait : undefined}
-                      onToggleFlipX={occupant.speaking ? onToggleSpeakerFlipX : undefined}
-                      onToggleFlipY={occupant.speaking ? onToggleSpeakerFlipY : undefined}
-                      onExitSlot={!occupant.speaking ? () => onExitSlot(side) : undefined}
+                      onSetLook={onSetActorLook ? (patch) => onSetActorLook(occupant, patch) : undefined}
+                      ownLook={ownLookOf(occupant)}
+                      onExitSlot={!occupant.speaking ? () => onExitSlot(side) : onExitAfterLine ? () => onExitAfterLine(side) : undefined}
                     />
                   </div>
                 )
@@ -1061,12 +1160,12 @@ export function InteractiveVnStage({
                     actor={occupant}
                     hasPortraitOverride={occupant.speaking && hasPortraitOverride}
                     playing={playing}
-                    onOpenCast={(e) => onOpenCastSlate?.(e)}
+                    onOpenCast={(e) => openStandeeContextMenu(e, occupant)}
                     onContextMenu={(e) => openStandeeContextMenu(e, occupant)}
                     onResetPortrait={occupant.speaking && hasPortraitOverride ? onResetPortrait : undefined}
-                    onToggleFlipX={occupant.speaking ? onToggleSpeakerFlipX : undefined}
-                    onToggleFlipY={occupant.speaking ? onToggleSpeakerFlipY : undefined}
-                    onExitSlot={!occupant.speaking ? () => onExitSlot(side) : undefined}
+                    onSetLook={onSetActorLook ? (patch) => onSetActorLook(occupant, patch) : undefined}
+                    ownLook={ownLookOf(occupant)}
+                    onExitSlot={!occupant.speaking ? () => onExitSlot(side) : onExitAfterLine ? () => onExitAfterLine(side) : undefined}
                   />
                 </div>
               )
@@ -1195,17 +1294,6 @@ export function InteractiveVnStage({
             className="border border-accent/55 bg-accent/15 px-2 py-0.5 text-[10px] text-accent hover:bg-accent hover:text-on-accent cursor-pointer"
           >
             Edit First Line
-          </button>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation()
-              onFocusIndex(null)
-            }}
-            title="Clear selection to Wide 1× Scene Overview"
-            className="border border-line/55 px-2 py-0.5 text-[10px] text-dim hover:border-tint-cyan hover:text-tint-cyan cursor-pointer"
-          >
-            Overview
           </button>
         </div>
       ) : textPos.hidden && !playing && onChangeTextLayout ? (

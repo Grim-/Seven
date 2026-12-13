@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Place (or child exit room)
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class PlaceMapPortal extends Component {
   static readonly type: string = 'place.map_portal'
+  static readonly LABEL: string = 'Map Portal'
+  static readonly ICON: string = 'MapPin'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Entering this Place transitions the party onto another playable map at a chosen place or coordinate, optionally passing travel time.'
   static readonly PARAMS = {

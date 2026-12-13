@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Bookmark, Film, Link2, Play, Sparkles, UserRound, Volume2, X } from 'lucide-react'
-import { agentSheets, type Widget } from '@shared/types'
+import { sessionAgentSheets, type Widget } from '@shared/types'
 import { showName } from '@shared/ids'
 import { BrowsePick, Button, Input, type BrowseOption } from '../ui'
 import { usePlaces } from '../../store/places'
@@ -76,10 +76,10 @@ export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
 
   const detectedSpeakerSheet = useMemo(() => {
     if (!activeAgent) return null
-    const roster = agentSheets(activeAgent)
+    const roster = sessionAgentSheets(activeAgent, activeSession?.scene)
     const fromText = latestText ? firstSpeakerIn(latestText) : null
     return fromText ?? roster[0] ?? null
-  }, [activeAgent, latestText])
+  }, [activeAgent, activeSession?.scene, latestText])
 
   const resolved = useMemo(() => {
     if (target.startsWith('sheet:')) {

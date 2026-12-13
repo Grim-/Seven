@@ -2,11 +2,9 @@ import { ToolError, optStr, str, type ToolDef } from '../../engine/tools/types'
 import { agentAccess } from '../../engine/agents/access'
 import { linkFor } from '@shared/text'
 
-const MAX_PROMPT = 8000
-
-function cleanText(value: string | null, max: number, what: string): string | null {
-  if (value === null) return null
-  if (value.length > max) throw new ToolError(`Keep the ${what} under ${max} characters`)
+function cleanText(value: string | null): string | null {
+  if (value === null)
+    return null
   return value.trim()
 }
 
@@ -31,8 +29,8 @@ const create: ToolDef = {
     if (agentAccess.list().some((a) => a.name.toLowerCase() === name.toLowerCase())) throw new ToolError(`There is already an agent called ${name}. Give name a different value, or use agent_edit to change ${name}.`)
     const agent = agentAccess.save({
       name,
-      description: cleanText(str(params, 'description'), 300, 'description') ?? '',
-      systemPrompt: cleanText(str(params, 'instructions'), MAX_PROMPT, 'instructions') ?? '',
+      description: cleanText(str(params, 'description')) ?? '',
+      systemPrompt: cleanText(str(params, 'instructions')) ?? '',
       roleplay: params.roleplay === true,
       modelId: null,
       sampling: {},
@@ -73,8 +71,8 @@ const edit: ToolDef = {
     const agent = agentAccess.save({
       ...target,
       name: name || target.name,
-      description: cleanText(optStr(params, 'description'), 300, 'description') ?? target.description,
-      systemPrompt: cleanText(optStr(params, 'instructions'), MAX_PROMPT, 'instructions') ?? target.systemPrompt,
+      description: cleanText(optStr(params, 'description')) ?? target.description,
+      systemPrompt: cleanText(optStr(params, 'instructions')) ?? target.systemPrompt,
       roleplay: typeof params.roleplay === 'boolean' ? params.roleplay : target.roleplay
     })
     return `Changed ${linkFor('agent', agent.name)}.`

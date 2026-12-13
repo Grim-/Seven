@@ -1,23 +1,28 @@
-import { useState, type MouseEvent, type ReactNode } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { ArrowLeftRight, ArrowUp, Columns3, Plus, Trash2 } from 'lucide-react'
 import { MAX_STOPS, type GradientStop } from '@shared/gradient'
 import { colourAt, joinColour, splitColour } from '../../lib/gradients'
 import { Button } from './Button'
 import { HexColor } from './HexColor'
-import { SliderNumber } from './SliderNumber'
+import { ScrubNumber } from './ScrubNumber'
 import { openMenu, type MenuItem } from './ContextMenu'
 import { GradientBar } from './GradientBar'
 
-function Labelled({ label, children }: { label: string; children: ReactNode }) {
-  return (
-    <>
-      <span className="type-label text-dim">{label}</span>
-      <span className="flex min-w-0 items-center gap-2">{children}</span>
-    </>
-  )
-}
-
-export function GradientField({ stops, onChange, newColour, angle, onAngle, max = MAX_STOPS }: { stops: GradientStop[]; onChange: (stops: GradientStop[]) => void; newColour: string; angle?: number; onAngle?: (angle: number) => void; max?: number }) {
+export function GradientField({
+  stops,
+  onChange,
+  newColour,
+  angle,
+  onAngle,
+  max = MAX_STOPS
+}: {
+  stops: GradientStop[]
+  onChange: (stops: GradientStop[]) => void
+  newColour: string
+  angle?: number
+  onAngle?: (angle: number) => void
+  max?: number
+}) {
   const [selected, setSelected] = useState(0)
   const at = Math.max(0, Math.min(selected, stops.length - 1))
   const current = stops[at]
@@ -48,16 +53,16 @@ export function GradientField({ stops, onChange, newColour, angle, onAngle, max 
   }
 
   const stopActions = (i: number): MenuItem[] => [
-    { label: 'Add a colour', icon: <Plus />, disabled: full, onSelect: () => addAfter(i) },
+    { label: 'Add colour', icon: <Plus />, disabled: full, onSelect: () => addAfter(i) },
     { label: 'Reverse', icon: <ArrowLeftRight />, disabled: stops.length < 2, onSelect: reverse },
     { label: 'Even out', icon: <Columns3 />, disabled: stops.length < 3, onSelect: evenOut },
     { label: 'Remove', icon: <Trash2 />, danger: true, disabled: !stops.length, onSelect: () => remove(i) }
   ]
-  const barActions = (pos: number): MenuItem[] => [{ label: 'Add a colour here', icon: <Plus />, disabled: full, onSelect: () => addAt(pos) }, ...stopActions(at).slice(1, 3)]
+  const barActions = (pos: number): MenuItem[] => [{ label: 'Add colour here', icon: <Plus />, disabled: full, onSelect: () => addAt(pos) }, ...stopActions(at).slice(1, 3)]
   const { hex, alpha } = current ? splitColour(current.color) : { hex: newColour.slice(0, 7), alpha: 1 }
 
   return (
-    <div className="flex w-full min-w-0 flex-col gap-3">
+    <div className="flex w-full min-w-0 flex-col gap-2">
       <GradientBar
         stops={stops}
         selected={at}
@@ -68,36 +73,55 @@ export function GradientField({ stops, onChange, newColour, angle, onAngle, max 
         onStopMenu={(e: MouseEvent, i) => openMenu(e, `Colour ${i + 1}`, stopActions(i))}
         onBarMenu={(e: MouseEvent, pos) => openMenu(e, 'Gradient', barActions(pos))}
       />
-      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-x-3 gap-y-2">
+      <div className="flex flex-wrap items-center gap-1.5">
         {current && (
           <>
-            <Labelled label="Colour">
-              <HexColor value={hex} onChange={(h) => update(at, { color: joinColour(h, alpha) })} />
-            </Labelled>
-            <Labelled label="Opacity">
-              <SliderNumber value={Math.round(alpha * 100)} min={0} max={100} onChange={(p) => update(at, { color: joinColour(hex, p / 100) })} />
-            </Labelled>
-            <Labelled label="Position">
-              <SliderNumber value={current.at} min={0} max={100} onChange={(pos) => update(at, { at: pos })} />
-            </Labelled>
+            <HexColor value={hex} onChange={(h) => update(at, { color: joinColour(h, alpha) })} />
+            <ScrubNumber
+              label="α"
+              unit="%"
+              value={Math.round(alpha * 100)}
+              min={0}
+              max={100}
+              onChange={(p) => update(at, { color: joinColour(hex, p / 100) })}
+              className="w-20"
+            />
+            <ScrubNumber
+              label="At"
+              unit="%"
+              value={current.at}
+              min={0}
+              max={100}
+              onChange={(pos) => update(at, { at: pos })}
+              className="w-20"
+            />
           </>
         )}
         {onAngle && angle !== undefined && (
-          <Labelled label="Angle">
-            <SliderNumber value={angle} min={0} max={359} onChange={onAngle} />
-            <span className="flex h-6 w-6 items-center justify-center border border-line/60 text-accent [&>svg]:h-3.5 [&>svg]:w-3.5" style={{ transform: `rotate(${angle}deg)` }}>
+          <span className="flex items-center gap-1">
+            <ScrubNumber label="∠" unit="°" value={angle} min={0} max={359} onChange={onAngle} className="w-20" />
+            <span
+              className="flex h-7 w-7 shrink-0 items-center justify-center border border-line/50 text-accent [&>svg]:h-3.5 [&>svg]:w-3.5"
+              style={{ transform: `rotate(${angle}deg)` }}
+            >
               <ArrowUp />
             </span>
-          </Labelled>
+          </span>
         )}
+        <span className="ml-auto flex items-center gap-0.5">
+          {stopActions(at).map((a) => (
+            <Button
+              key={a.label}
+              size="sm"
+              variant="ghost"
+              icon={a.icon}
+              title={a.label}
+              disabled={a.disabled}
+              onClick={() => a.onSelect?.()}
+            />
+          ))}
+        </span>
       </div>
-      <span className="flex flex-wrap gap-1.5">
-        {stopActions(at).map((a) => (
-          <Button key={a.label} size="sm" variant="ghost" icon={a.icon} disabled={a.disabled} onClick={() => a.onSelect?.()}>
-            {a.label}
-          </Button>
-        ))}
-      </span>
     </div>
   )
 }

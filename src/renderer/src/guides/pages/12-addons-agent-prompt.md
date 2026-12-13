@@ -1,5 +1,6 @@
 ---
-title: Prompt: Have an Agent Write an Add-on
+title: Have an Agent Write an Add-on
+kind: prompt
 section: Add-ons & Extending Seven
 order: 66
 summary: Copy-and-paste prompt template to hand to a coding agent so it builds a clean, compliant Seven add-on for you.

@@ -724,7 +724,8 @@ export const chatStoryboardKind: Kind = {
   pack(ref) {
     const board = getStoryboardByRef(ref)
     if (!board) throw new ToolError(`No storyboard "${ref}".`)
-    return { ...board, worldId: undefined, updatedAt: undefined }
+    // worldId stays so import can read bare sub-board ids against the world they were exported from.
+    return { ...board, updatedAt: undefined }
   },
   uses(ref) {
     const board = getStoryboardByRef(ref)
@@ -741,7 +742,7 @@ export const chatStoryboardKind: Kind = {
     if (!raw) throw new ToolError('The storyboard in this picture is damaged')
     const cleaned = cleanStoryboard({ ...raw, worldId: world }, world, typeof raw.id === 'string' ? raw.id : undefined)
     if (!cleaned) throw new ToolError('The storyboard in this picture is damaged')
-    const swapped = swapStoryboardRefs(cleaned, how.entry)
+    const swapped = swapStoryboardRefs(cleaned, how.entry, typeof raw.worldId === 'string' ? raw.worldId : '')
     const id = replace ? replace.id : storyboards.freeId(world, swapped.id || swapped.title)
     const saved = storyboards.save(world, { ...swapped, id }, replace ? replace.id : null)
     return saved.worldId ? `${saved.worldId}/${saved.id}` : saved.id

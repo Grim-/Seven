@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useRef, useState } from 'react'
 import { Aperture, Grid, ImagePlus, Images, Sparkles, X } from 'lucide-react'
 import {
   VFX_SPRITE_CATALOG,
@@ -14,7 +14,7 @@ import { pickPicture } from '../data/PicturePicker'
 import { TilePicker, type TilePickResult } from '../game/TilePicker'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { generateImage } from '../pictures/GenerateImageModal'
-import { Button, Popover, SearchBox } from '../ui'
+import { Button, Popover, SearchBox, VirtualGrid } from '../ui'
 
 export const BUILTIN_VFX_SPRITES = VFX_SPRITE_CATALOG
 
@@ -57,6 +57,74 @@ export function VfxSpriteThumb({
       ) : (
         <img src={proceduralUrl} alt={sprite} className="h-full w-full object-contain" />
       )}
+    </div>
+  )
+}
+
+const SpritePickerCell = memo(function SpritePickerCell({
+  spriteKey,
+  label,
+  selected,
+  onPick
+}: {
+  spriteKey: VfxSpriteKey
+  label: string
+  selected: boolean
+  onPick: (key: VfxSpriteKey) => void
+}) {
+  return (
+    <button
+      type="button"
+      title={`${label} (${spriteKey})`}
+      onClick={() => onPick(spriteKey)}
+      className={cn(
+        'flex w-full flex-col items-center gap-1 border p-1 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+        selected
+          ? 'border-accent bg-accent/18 text-accent'
+          : 'border-line/45 tone-well-60 text-dim hover:border-accent/60 hover:text-ink'
+      )}
+    >
+      <VfxSpriteThumb sprite={spriteKey} size={34} className="border-none bg-bg/80" />
+      <span className="w-full truncate text-center font-ui text-[9px] font-semibold">{label}</span>
+    </button>
+  )
+})
+
+function VfxSpritePopoverGrid({
+  sprites,
+  activeSprite,
+  hasCustom,
+  onPick
+}: {
+  sprites: readonly (typeof BUILTIN_VFX_SPRITES)[number][]
+  activeSprite: VfxSpriteKey
+  hasCustom: boolean
+  onPick: (key: VfxSpriteKey) => void
+}) {
+  const scrollRef = useRef<HTMLDivElement>(null)
+  return (
+    <div ref={scrollRef} className="max-h-[248px] overflow-y-auto pr-0.5">
+      <VirtualGrid
+        count={sprites.length}
+        scroller={scrollRef}
+        cellMin={64}
+        gap={6}
+        estimateRow={62}
+        measure={false}
+        keyOf={(i) => sprites[i].key}
+      >
+        {(i) => {
+          const item = sprites[i]
+          return (
+            <SpritePickerCell
+              spriteKey={item.key}
+              label={item.label}
+              selected={!hasCustom && activeSprite === item.key}
+              onPick={onPick}
+            />
+          )
+        }}
+      </VirtualGrid>
     </div>
   )
 }
@@ -212,31 +280,15 @@ export function VfxSpritePicker({
               ))}
             </div>
 
-            <div className="grid max-h-[248px] grid-cols-5 gap-1.5 overflow-y-auto pr-0.5">
-              {visibleSprites.map((item) => {
-                const selected = !hasCustom && sprite === item.key
-                return (
-                  <button
-                    key={item.key}
-                    type="button"
-                    title={`${item.label} (${item.key})`}
-                    onClick={() => {
-                      onChange({ sprite: item.key, customAssetId: undefined, customTileCrop: undefined })
-                      close()
-                    }}
-                    className={cn(
-                      'flex flex-col items-center gap-1 border p-1 transition-colors cursor-pointer',
-                      selected
-                        ? 'border-accent bg-accent/18 text-accent'
-                        : 'border-line/45 tone-well-60 text-dim hover:border-accent/60 hover:text-ink'
-                    )}
-                  >
-                    <VfxSpriteThumb sprite={item.key} size={34} className="border-none bg-bg/80" />
-                    <span className="w-full truncate text-center font-ui text-[9px] font-semibold">{item.label}</span>
-                  </button>
-                )
-              })}
-            </div>
+            <VfxSpritePopoverGrid
+              sprites={visibleSprites}
+              activeSprite={sprite}
+              hasCustom={hasCustom}
+              onPick={(key) => {
+                onChange({ sprite: key, customAssetId: undefined, customTileCrop: undefined })
+                close()
+              }}
+            />
 
             <div className="flex flex-col gap-1.5 border-t border-line/40 pt-2">
               <span className="font-label text-[9px] caps-8 text-dim">Custom Image / Tilesheet Source</span>

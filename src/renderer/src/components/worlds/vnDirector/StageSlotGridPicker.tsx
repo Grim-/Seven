@@ -67,77 +67,65 @@ export function StageSlotGridPicker({
             <span className="font-label text-[8.5px] font-bold caps-10 text-accent">Stage Position</span>
             <span className="font-ui text-[9px] text-faint">Click a spot</span>
           </div>
-
-          {/* Visual Mini-Stage Grid */}
-          <div className="flex flex-col gap-1 border border-line/45 tone-well-80 p-1.5">
-            <span className="font-label text-[7.5px] font-bold caps-10 text-faint">Back / Crowd Row</span>
-            <div className="grid grid-cols-3 gap-1">
-              {BACK_ROW.map((cell) => {
-                const active = value === cell.side
-                const occupant = slots?.[cell.side]
-                return (
-                  <button
-                    key={cell.side}
-                    type="button"
-                    onClick={() => {
-                      onChange(cell.side)
-                      close()
-                    }}
-                    className={cn(
-                      'flex h-10 flex-col items-center justify-center gap-0.5 border px-1 text-center transition-colors cursor-pointer',
-                      active
-                        ? 'border-accent bg-accent text-on-accent'
-                        : occupant
-                          ? 'border-tint-cyan/55 bg-tint-cyan/12 text-ink hover:border-accent'
-                          : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
-                    )}
-                  >
-                    <span className="font-ui text-[9.5px] font-bold leading-none">{cell.label}</span>
-                    {occupant && !active && (
-                      <span className="max-w-full truncate font-ui text-[8px] text-tint-cyan">
-                        {occupant.speakerName || 'Occupied'}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-
-            <span className="mt-0.5 font-label text-[7.5px] font-bold caps-10 text-faint">Front / Main Stage</span>
-            <div className="grid grid-cols-3 gap-1">
-              {FRONT_ROW.map((cell) => {
-                const active = value === cell.side
-                const occupant = slots?.[cell.side]
-                return (
-                  <button
-                    key={cell.side}
-                    type="button"
-                    onClick={() => {
-                      onChange(cell.side)
-                      close()
-                    }}
-                    className={cn(
-                      'flex h-12 flex-col items-center justify-center gap-0.5 border px-1 text-center transition-colors cursor-pointer',
-                      active
-                        ? 'border-accent bg-accent text-on-accent'
-                        : occupant
-                          ? 'border-tint-cyan/55 bg-tint-cyan/12 text-ink hover:border-accent'
-                          : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
-                    )}
-                  >
-                    <span className="font-ui text-[10px] font-bold leading-none">{cell.label}</span>
-                    {occupant && !active && (
-                      <span className="max-w-full truncate font-ui text-[8px] text-tint-cyan">
-                        {occupant.speakerName || 'Occupied'}
-                      </span>
-                    )}
-                  </button>
-                )
-              })}
-            </div>
-          </div>
+          <StageSlotGrid
+            value={value}
+            slots={slots}
+            onPick={(next) => {
+              onChange(next)
+              close()
+            }}
+          />
         </div>
       )}
     </Popover>
+  )
+}
+
+/** The mini stage floor (back row over front row) as inline buttons; occupied slots show who stands there. */
+export function StageSlotGrid({
+  value,
+  slots,
+  onPick
+}: {
+  value: StageSlotSide | null
+  slots?: ResolvedStageSlots | null
+  onPick: (next: StageSlotSide) => void
+}) {
+  const row = (cells: readonly { side: StageSlotSide; label: string }[], tall: boolean) => (
+    <div className="grid grid-cols-3 gap-1">
+      {cells.map((cell) => {
+        const active = value === cell.side
+        const occupant = slots?.[cell.side]
+        return (
+          <button
+            key={cell.side}
+            type="button"
+            onClick={() => onPick(cell.side)}
+            className={cn(
+              'flex flex-col items-center justify-center gap-0.5 border px-1 text-center transition-colors cursor-pointer',
+              tall ? 'h-12' : 'h-10',
+              active
+                ? 'border-accent bg-accent text-on-accent'
+                : occupant
+                  ? 'border-tint-cyan/55 bg-tint-cyan/12 text-ink hover:border-accent'
+                  : 'border-line/45 tone-panel-80 text-dim hover:border-accent hover:text-ink'
+            )}
+          >
+            <span className="font-ui text-[9.5px] font-bold leading-none">{cell.label}</span>
+            {occupant && !active && (
+              <span className="max-w-full truncate font-ui text-[8px] text-tint-cyan">{occupant.speakerName || 'Occupied'}</span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  )
+  return (
+    <div className="flex flex-col gap-1 border border-line/45 tone-well-80 p-1.5">
+      <span className="font-label text-[7.5px] font-bold caps-10 text-faint">Back / Crowd Row</span>
+      {row(BACK_ROW, false)}
+      <span className="mt-0.5 font-label text-[7.5px] font-bold caps-10 text-faint">Front / Main Stage</span>
+      {row(FRONT_ROW, true)}
+    </div>
   )
 }

@@ -2,7 +2,6 @@ import { useMemo, useState } from 'react'
 import {
   Box,
   Cable,
-  Compass,
   Layers,
   MapPin,
   Skull,
@@ -11,11 +10,10 @@ import {
   Zap
 } from 'lucide-react'
 import { showName } from '@shared/ids'
-import { classifyMapTerrain, terrainDomainAt } from '@shared/game/mapTerrain'
 import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
 import type { StoredMapObject } from '@shared/game/mapObjects'
 import type { CreatureDisposition, MapData, WorldMapUse } from '@shared/maps'
-import { shapeBounds, type Point } from '@shared/shapes'
+import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
 import type { WorldNpc } from '@shared/worldNpcs'
 import { engine } from '../../lib/ipc'
@@ -53,7 +51,6 @@ interface AtlasBuildPaletteProps {
   use: WorldMapUse
   regions: Record<string, WorldEntity>
   places: Record<string, WorldEntity>
-  regionSeeds: Record<string, Point>
   selectedRegion: string | null
   selectedPlace: string | null
   activeTool: AtlasCanvasTool
@@ -71,7 +68,6 @@ interface AtlasBuildPaletteProps {
   onStartCreateRegion: () => void
   onStartCreatePlace: () => void
   onToggleVoronoi: () => void
-  onAutoSeedVoronoi: () => void
 }
 
 /**
@@ -85,7 +81,6 @@ export function AtlasBuildPalette({
   use,
   regions,
   places,
-  regionSeeds,
   selectedRegion,
   selectedPlace,
   activeTool,
@@ -103,7 +98,6 @@ export function AtlasBuildPalette({
   onStartCreateRegion,
   onStartCreatePlace,
   onToggleVoronoi,
-  onAutoSeedVoronoi
 }: AtlasBuildPaletteProps) {
   const [cat, setCat] = useState<AtlasPaletteCat>('npcs')
   const [count, setCount] = useState(1)
@@ -114,7 +108,6 @@ export function AtlasBuildPalette({
   const libraryObjects: StoredMapObject[] = useLive(() => engine('mapObjects.list'), 'mapObjects.changed') ?? []
   const { refs: monsters } = useCompendiumList('monster')
 
-  const terrainMask = useMemo(() => classifyMapTerrain(map), [map.layers, map.tile.w, map.tile.h, map.tilesets])
 
   const categories = useMemo<BuildPaletteCategory[]>(
     () => [
@@ -239,31 +232,11 @@ export function AtlasBuildPalette({
     if (cat === 'regions') {
       const toolCards: BuildPaletteItem[] = [
         {
-          id: 'voronoi-drop-land',
-          label: '+ Land Region',
-          subFilter: 'Tools',
-          badge: 'VORONOI',
-          description: 'Click any dry land on the map to drop a new Land Voronoi Region pin and partition coastlines automatically.',
-          active: activeTool === 'voronoi',
-          art: <Compass className="h-7 w-7 text-ok" />,
-          onPick: () => onSelectTool('voronoi')
-        },
-        {
-          id: 'voronoi-drop-sea',
-          label: '+ Sea Region',
-          subFilter: 'Tools',
-          badge: 'SEA',
-          description: 'Click any ocean or water on the map to drop a new Water/Sea Voronoi Region pin (separate polygon set from land).',
-          active: activeTool === 'voronoi',
-          art: <Waves className="h-7 w-7 text-tint-cyan" />,
-          onPick: () => onSelectTool('voronoi')
-        },
-        {
           id: 'reg-new',
-          label: 'Custom Zone',
+          label: 'New Region',
           subFilter: 'Tools',
-          badge: 'POLY',
-          description: 'Hand-draw an explicit box or polygon Region override.',
+          badge: 'PAINT',
+          description: 'Name a region and paint its territory on the map.',
           art: <Layers className="h-7 w-7 text-secondary-ink" />,
           onPick: onStartCreateRegion
         },
@@ -272,18 +245,9 @@ export function AtlasBuildPalette({
           label: 'New Place',
           subFilter: 'Tools',
           badge: 'DRAW',
-          description: 'Draw a new enterable Place or landmark footprint on this World Atlas.',
+          description: 'Choose artwork and place an entrance on the Atlas.',
           art: <MapPin className="h-7 w-7 text-accent" />,
           onPick: onStartCreatePlace
-        },
-        {
-          id: 'voronoi-seed',
-          label: 'Auto-Seed All',
-          subFilter: 'Tools',
-          badge: 'LAND',
-          description: 'Distribute Voronoi pins for all existing Regions onto dry land tiles (zero ocean bleed).',
-          art: <MapPin className="h-7 w-7 text-ok" />,
-          onPick: onAutoSeedVoronoi
         },
         {
           id: 'voronoi-toggle',
@@ -298,38 +262,35 @@ export function AtlasBuildPalette({
       ]
 
       const regionCards: BuildPaletteItem[] = Object.entries(regions).map(([rKey, rec]) => {
-        const seed = regionSeeds[rKey]
-        const isSea = Boolean(seed && terrainMask && terrainMask.waterCount > 0 && terrainDomainAt(terrainMask, seed) === 'water')
+        const cells = map.subdivision?.cells.filter(cell => use.cellRegions?.[cell.id] === rKey) ?? []
+        const isSea = cells.length > 0 && cells.every(cell => cell.domain === 'water')
         return {
           id: `r-${rKey}`,
           label: String(rec?.Name || rKey),
           subFilter: 'Regions',
-          badge: isSea ? 'SEA' : 'LAND',
-          description: 'Click to focus this Region and inspect its Zone ECS components.',
+          badge: cells.length + ' cells',
+          description: 'Inspect this Region or edit its territory.',
           active: selectedRegion === rKey,
           art: isSea ? <Waves className="h-6 w-6 text-tint-cyan" /> : <Layers className="h-6 w-6 text-secondary-ink" />,
           onPick: () => {
             onSelectRegion(rKey)
-            if (seed) onPanTo(seed)
+            if (cells.length) onPanTo(cells[0].outline[0])
           }
         }
       })
 
       const placeCards: BuildPaletteItem[] = Object.entries(places).map(([pKey, rec]) => {
-        const sp = use.spawns?.[pKey]
-        const fm = use.shapes[pKey]
-        const pt = sp ?? (fm ? { x: Math.round(shapeBounds(fm).x + shapeBounds(fm).w / 2), y: Math.round(shapeBounds(fm).y + shapeBounds(fm).h / 2) } : null)
+        const binding = use.entrances?.[pKey]
         return {
           id: `p-${pKey}`,
           label: String(rec?.Name || pKey),
           subFilter: 'Places',
-          badge: fm ? 'ZONED' : undefined,
-          description: 'Click to jump to this Place and configure Scene, Map Portal, or Zone ECS components.',
+          badge: binding ? 'MAPPED' : undefined,
+          description: 'Locate this Place and edit its entrances.',
           active: selectedPlace === pKey,
           art: <MapPin className="h-6 w-6 text-accent" />,
           onPick: () => {
             onSelectPlace(pKey)
-            if (pt) onPanTo(pt)
           }
         }
       })
@@ -383,10 +344,8 @@ export function AtlasBuildPalette({
     libraryObjects,
     regions,
     places,
-    regionSeeds,
-    terrainMask,
-    use.spawns,
-    use.shapes,
+    map.subdivision, use.cellRegions,
+    use.entrances,
     count,
     disposition,
     activeTool,

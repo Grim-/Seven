@@ -55,6 +55,7 @@ function filterCooldown<T extends { key: string }>(
 }
 
 export interface CharacterRecallOpts {
+  sheets?: string[]
   sceneWhere?: string | null
   cooldownTurns?: number
   lastRecalled?: Map<string, number>
@@ -63,7 +64,7 @@ export interface CharacterRecallOpts {
 
 export function characterRecallBlock(agent: AgentProfile, prompt: string, campaign: string | null, opts?: CharacterRecallOpts): string {
   if (prompt.trim().length < 3) return ''
-  const refs = agentSheets(agent)
+  const refs = opts?.sheets ?? agentSheets(agent)
   if (!refs.length) return ''
   const cooldown = opts?.cooldownTurns ?? 0
   const lastRecalled = opts?.lastRecalled

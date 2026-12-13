@@ -1,4 +1,5 @@
-import { useMemo, useState, type MouseEvent } from 'react'
+import { memo, useCallback, useMemo, useRef, useState, type MouseEvent } from 'react'
+import { create } from 'zustand'
 import {
   Backpack,
   Coins,
@@ -14,7 +15,7 @@ import {
 } from 'lucide-react'
 import { Equipment, Inventory, Item, Stats } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
-import { BrowsePick, EmptyState, openMenu, type BrowseOption, type MenuItem } from '../../ui'
+import { BrowsePick, EmptyState, VirtualGrid, VirtualList, openMenu, type BrowseOption, type MenuItem } from '../../ui'
 import { GameArtTile, ItemSlot, type ItemDrag } from '../../../game/ui'
 import { ItemBody, itemName, itemTip } from './itemTip'
 import { itemMeta } from './gameMeta'
@@ -26,6 +27,222 @@ import { cn } from '../../../lib/cn'
 
 const BAG = 'bag'
 const slotOfDrag = (from: string) => (from.startsWith('slot:') ? from.slice(5) : null)
+
+const useBagHover = create<{ uid: string | null; set: (uid: string | null) => void }>((set) => ({
+  uid: null,
+  set: (uid) => set((s) => (s.uid === uid ? s : { uid }))
+}))
+
+interface BagItemView {
+  meta: ReturnType<typeof itemMeta>
+  tip: ReturnType<typeof itemTip>
+  weight: number
+  value: number
+}
+
+const BagSlotCell = memo(function BagSlotCell({
+  item,
+  view,
+  selected,
+  onDropItem,
+  onPick,
+  onHover,
+  onDoubleClick,
+  onMenu
+}: {
+  item: Item | null
+  view: BagItemView | null
+  selected: boolean
+  onDropItem: (drag: ItemDrag) => void
+  onPick: (uid: string) => void
+  onHover: (uid: string | null) => void
+  onDoubleClick: (item: Item) => void
+  onMenu: (item: Item, e: MouseEvent) => void
+}) {
+  return (
+    <ItemSlot
+      size="lg"
+      from={BAG}
+      item={item && view ? { uid: item.uid, label: view.meta.label, count: item.count, image: view.meta.image } : null}
+      selected={selected}
+      tip={view?.tip}
+      onDropItem={onDropItem}
+      onClick={() => item && onPick(item.uid)}
+      onHover={() => onHover(item ? item.uid : null)}
+      onDoubleClick={() => item && onDoubleClick(item)}
+      onMenu={item ? (e) => onMenu(item, e) : undefined}
+    />
+  )
+})
+
+const BagListRow = memo(function BagListRow({
+  item,
+  view,
+  selected,
+  onPick,
+  onHover,
+  onDoubleClick,
+  onMenu
+}: {
+  item: Item
+  view: BagItemView
+  selected: boolean
+  onPick: (uid: string) => void
+  onHover: (uid: string | null) => void
+  onDoubleClick: (item: Item) => void
+  onMenu: (item: Item, e: MouseEvent) => void
+}) {
+  return (
+    <div
+      onClick={() => onPick(item.uid)}
+      onMouseEnter={() => onHover(item.uid)}
+      onDoubleClick={() => onDoubleClick(item)}
+      onContextMenu={(e) => onMenu(item, e)}
+      className={cn(
+        'flex items-center gap-2.5 border-b border-line/20 px-2 py-1.5 transition-colors cursor-pointer',
+        selected ? 'bg-accent/[0.09]' : 'hover:bg-panel/40'
+      )}
+    >
+      <GameArtTile image={view.meta.image} label={view.meta.label} category="item" size="sm" count={item.count} />
+      <div className="flex min-w-0 flex-1 flex-col">
+        <span className="truncate font-display text-[13.5px] font-semibold text-ink">{view.meta.label}</span>
+        {view.meta.description && (
+          <span className="truncate font-body text-[10.5px] italic text-dim/85">{view.meta.description}</span>
+        )}
+      </div>
+      <span className="font-data text-[10.5px] text-faint">{view.weight} lb</span>
+      <span className="w-12 text-right font-data text-[10.5px] font-semibold text-accent">{view.value} GP</span>
+    </div>
+  )
+})
+
+function BagInspectAside({
+  entity,
+  act,
+  visitor,
+  catalog,
+  equipment,
+  picked,
+  defaultUid,
+  onMenu
+}: {
+  entity: GameEntity
+  act: GameAct
+  visitor: ScreenProps['visitor']
+  catalog: ScreenProps['catalog']
+  equipment: Equipment | null
+  picked: string | null
+  defaultUid: string | null
+  onMenu: (item: Item, e: MouseEvent) => void
+}) {
+  const hoveredUid = useBagHover((s) => s.uid)
+  const inspectedUid = hoveredUid ?? picked ?? defaultUid
+  const selected = inspectedUid ? findBagItem(entity, inspectedUid) : null
+  const meta = selected ? itemMeta(selected, catalog) : null
+  const worn = selected && equipment ? equipment.fitting(selected).flatMap((s) => equipment.inSlot(s) ?? []) : []
+  const selectedFitting = selected && equipment ? equipment.fitting(selected) : []
+  void visitor
+
+  return (
+    <aside className="flex h-full min-h-0 flex-col overflow-y-auto md:border-l md:border-line/25 md:pl-4 pr-0.5">
+      {selected && meta ? (
+        <div className="flex flex-col gap-3.5">
+          <div className="flex items-start gap-3">
+            <GameArtTile
+              image={meta.image}
+              label={meta.label}
+              category="item"
+              size="lg"
+              count={selected.count}
+              className="shrink-0"
+            />
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <h2 className="font-display text-[17px] font-bold leading-tight text-ink">{meta.label}</h2>
+              <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-dim">
+                <span className="font-data text-accent">{Number(selected.params.value || 0)} GP</span>
+                <span className="text-line/60">·</span>
+                <span className="font-data text-faint">{Number(selected.params.weight || 0)} lb</span>
+                {selected.count > 1 && <span className="text-faint">· ×{selected.count}</span>}
+              </div>
+            </div>
+          </div>
+
+          {meta.description && (
+            <p className="border-l-2 border-accent/60 pl-2.5 font-body text-[12px] italic leading-relaxed text-dim">
+              {meta.description}
+            </p>
+          )}
+
+          <div className="border-t border-line/25 pt-2.5">
+            <ItemBody item={selected} worn={worn} catalog={catalog} showDescription={false} />
+          </div>
+
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/25 pt-3 text-[12px] font-medium">
+            {selected.usable() && (
+              <button
+                type="button"
+                onClick={() =>
+                  act((e) => {
+                    const found = findBagItem(e, selected.uid)
+                    return found ? found.use({ user: e, target: e, at: null, distance: 0 }) : 'it is gone'
+                  })
+                }
+                className="flex items-center gap-1 text-accent hover:opacity-80 cursor-pointer"
+              >
+                <Play className="h-3.5 w-3.5" />
+                <span>Use</span>
+              </button>
+            )}
+
+            {selectedFitting.length > 0 && equipment && (
+              <button
+                type="button"
+                onClick={() =>
+                  act((e) => {
+                    const found = findBagItem(e, selected.uid)
+                    return found ? (e.comp(Equipment)?.equip(found, selectedFitting[0]) ?? 'no equipment') : 'it is gone'
+                  })
+                }
+                className="flex items-center gap-1 text-accent hover:opacity-80 cursor-pointer"
+              >
+                <Shirt className="h-3.5 w-3.5" />
+                <span>Equip</span>
+              </button>
+            )}
+
+            <button
+              type="button"
+              onClick={(e) => onMenu(selected, e)}
+              className="flex items-center gap-1 text-dim hover:text-ink cursor-pointer"
+            >
+              <Sparkles className="h-3.5 w-3.5" />
+              <span>Pin / More…</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() =>
+                act((e) => {
+                  const found = findBagItem(e, selected.uid)
+                  return found && e.comp(Inventory)?.take(found, 1) ? true : 'nothing dropped'
+                })
+              }
+              className="flex items-center gap-1 text-faint hover:text-alert cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              <span>Drop</span>
+            </button>
+          </div>
+        </div>
+      ) : (
+        <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-faint">
+          <Backpack className="h-7 w-7 opacity-35" />
+          <span className="font-display text-[14px] text-dim">Empty Satchel</span>
+        </div>
+      )}
+    </aside>
+  )
+}
 
 const SORT_OPTIONS: BrowseOption[] = [
   { value: 'default', label: 'Bag order', group: 'Sort satchel' },
@@ -127,10 +344,9 @@ function InventoryScreen({ entity, act, visitor, catalog }: ScreenProps) {
   const bag = entity.comp(Inventory)
   const equipment = entity.comp(Equipment)
   const stats = entity.comp(Stats)
-  const metaOf = (item: Item) => itemMeta(item, catalog)
+  const scrollerRef = useRef<HTMLDivElement>(null)
 
   const [picked, setPicked] = useState<string | null>(null)
-  const [hoveredUid, setHoveredUid] = useState<string | null>(null)
   const [category, setCategory] = useState<BagCategory>('all')
   const [sortBy, setSortBy] = useState<BagSort>('default')
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid')
@@ -138,22 +354,8 @@ function InventoryScreen({ entity, act, visitor, catalog }: ScreenProps) {
 
   const defaultUid = useMemo(() => bag?.items[0]?.uid ?? null, [bag])
 
-  if (!bag) return <EmptyState title="No inventory">This character has no backpack or satchel.</EmptyState>
-
-  const inspectedUid = hoveredUid ?? picked ?? defaultUid
-  const selected = inspectedUid ? findBagItem(entity, inspectedUid) : null
-
-  const wornIn = (item: Item) =>
-    equipment ? equipment.fitting(item).flatMap((s) => equipment.inSlot(s) ?? []) : []
-  const menu = (item: Item) => (e: MouseEvent) =>
-    openMenu(e, itemName(item, catalog), bagItemActions(item, entity, act, visitor.sheet))
-
-  const weight = bag.items.reduce((sum, i) => sum + Number(i.params.weight) * i.count, 0)
-  const maxCarry = stats?.value('carry') || stats?.value('carry weight') || 90
-  const capacity = Math.max(16, Number(bag.params.slots) || 24)
-  const gold = bag.gold
-
   const filteredItems = useMemo(() => {
+    if (!bag) return []
     const q = search.trim().toLowerCase()
     const list = bag.items.filter((item) => {
       const m = itemMeta(item, catalog)
@@ -168,14 +370,47 @@ function InventoryScreen({ entity, act, visitor, catalog }: ScreenProps) {
     if (sortBy === 'value') return [...list].sort((a, b) => Number(b.params.value || 0) - Number(a.params.value || 0))
     if (sortBy === 'weight') return [...list].sort((a, b) => Number(b.params.weight || 0) - Number(a.params.weight || 0))
     return list
-  }, [bag.items, catalog, category, equipment, search, sortBy])
+  }, [bag, catalog, category, equipment, search, sortBy])
 
-  const toBag = (drag: ItemDrag) => {
-    const slot = slotOfDrag(drag.from)
-    if (slot) act((e) => e.comp(Equipment)?.unequip(slot) ?? 'no equipment')
-  }
+  const itemViews = useMemo(() => {
+    const map = new Map<string, BagItemView>()
+    for (const item of filteredItems) {
+      const worn = equipment ? equipment.fitting(item).flatMap((s) => equipment.inSlot(s) ?? []) : []
+      map.set(item.uid, {
+        meta: itemMeta(item, catalog),
+        tip: itemTip(item, worn, catalog),
+        weight: Number(item.params.weight || 0),
+        value: Number(item.params.value || 0)
+      })
+    }
+    return map
+  }, [filteredItems, equipment, catalog])
 
-  const selectedFitting = selected && equipment ? equipment.fitting(selected) : []
+  const setHoveredUid = useCallback((uid: string | null) => useBagHover.getState().set(uid), [])
+  const handleMenu = useCallback(
+    (item: Item, e: MouseEvent) => openMenu(e, itemName(item, catalog), bagItemActions(item, entity, act, visitor.sheet)),
+    [catalog, entity, act, visitor.sheet]
+  )
+  const handleQuickAction = useCallback(
+    (item: Item) => quickBagAction(item, entity, act, visitor.sheet),
+    [entity, act, visitor.sheet]
+  )
+  const toBag = useCallback(
+    (drag: ItemDrag) => {
+      const slot = slotOfDrag(drag.from)
+      if (slot) act((e) => e.comp(Equipment)?.unequip(slot) ?? 'no equipment')
+    },
+    [act]
+  )
+
+  if (!bag) return <EmptyState title="No inventory">This character has no backpack or satchel.</EmptyState>
+
+  const weight = bag.items.reduce((sum, i) => sum + Number(i.params.weight) * i.count, 0)
+  const maxCarry = stats?.value('carry') || stats?.value('carry weight') || 90
+  const capacity = Math.max(16, Number(bag.params.slots) || 24)
+  const gold = bag.gold
+  const activeUid = picked ?? defaultUid
+  const slotCount = Math.max(capacity, filteredItems.length)
 
   return (
     <div
@@ -278,173 +513,76 @@ function InventoryScreen({ entity, act, visitor, catalog }: ScreenProps) {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pt-1 pr-1">
+        <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto pt-1 pr-1">
           {viewMode === 'grid' ? (
-            <div
-              className="grid justify-start gap-2"
-              style={{ gridTemplateColumns: 'repeat(auto-fill, 56px)' }}
+            <VirtualGrid
+              count={slotCount}
+              scroller={scrollerRef}
+              cell={56}
+              gap={8}
+              estimateRow={56}
+              measure={false}
+              keyOf={(i) => filteredItems[i]?.uid ?? `empty.${i}`}
             >
-              {Array.from({ length: Math.max(capacity, filteredItems.length) }, (_, i) => {
+              {(i) => {
                 const item = filteredItems[i] ?? null
-                const meta = item ? metaOf(item) : null
+                const view = item ? (itemViews.get(item.uid) ?? null) : null
                 return (
-                  <ItemSlot
-                    key={item?.uid ?? `empty.${i}`}
-                    size="lg"
-                    from={BAG}
-                    item={item && meta ? { uid: item.uid, label: meta.label, count: item.count, image: meta.image } : null}
-                    selected={!!item && item.uid === (picked ?? defaultUid)}
-                    tip={item ? itemTip(item, wornIn(item), catalog) : undefined}
+                  <BagSlotCell
+                    item={item}
+                    view={view}
+                    selected={Boolean(item && item.uid === activeUid)}
                     onDropItem={toBag}
-                    onClick={() => item && setPicked(item.uid)}
-                    onHover={() => setHoveredUid(item ? item.uid : null)}
-                    onDoubleClick={() => item && quickBagAction(item, entity, act, visitor.sheet)}
-                    onMenu={item ? menu(item) : undefined}
+                    onPick={setPicked}
+                    onHover={setHoveredUid}
+                    onDoubleClick={handleQuickAction}
+                    onMenu={handleMenu}
                   />
                 )
-              })}
+              }}
+            </VirtualGrid>
+          ) : filteredItems.length === 0 ? (
+            <div className="py-10 text-center font-body text-[12.5px] italic text-faint">
+              Nothing matching that in your satchel.
             </div>
           ) : (
-            <div className="flex flex-col">
-              {filteredItems.map((item) => {
-                const meta = metaOf(item)
-                const isSelected = item.uid === (picked ?? defaultUid)
-                const itemWeight = Number(item.params.weight || 0)
-                const itemVal = Number(item.params.value || 0)
+            <VirtualList
+              count={filteredItems.length}
+              scroller={scrollerRef}
+              estimate={44}
+              keyOf={(i) => filteredItems[i].uid}
+            >
+              {(i) => {
+                const item = filteredItems[i]
+                const view = itemViews.get(item.uid)!
                 return (
-                  <div
-                    key={item.uid}
-                    onClick={() => setPicked(item.uid)}
-                    onMouseEnter={() => setHoveredUid(item.uid)}
-                    onDoubleClick={() => quickBagAction(item, entity, act, visitor.sheet)}
-                    onContextMenu={menu(item)}
-                    className={cn(
-                      'flex items-center gap-2.5 border-b border-line/20 px-2 py-1.5 transition-colors cursor-pointer',
-                      isSelected ? 'bg-accent/[0.09]' : 'hover:bg-panel/40'
-                    )}
-                  >
-                    <GameArtTile image={meta.image} label={meta.label} category="item" size="sm" count={item.count} />
-                    <div className="flex min-w-0 flex-1 flex-col">
-                      <span className="truncate font-display text-[13.5px] font-semibold text-ink">{meta.label}</span>
-                      {meta.description && (
-                        <span className="truncate font-body text-[10.5px] italic text-dim/85">{meta.description}</span>
-                      )}
-                    </div>
-                    <span className="font-data text-[10.5px] text-faint">{itemWeight} lb</span>
-                    <span className="w-12 text-right font-data text-[10.5px] font-semibold text-accent">{itemVal} GP</span>
-                  </div>
+                  <BagListRow
+                    item={item}
+                    view={view}
+                    selected={item.uid === activeUid}
+                    onPick={setPicked}
+                    onHover={setHoveredUid}
+                    onDoubleClick={handleQuickAction}
+                    onMenu={handleMenu}
+                  />
                 )
-              })}
-              {filteredItems.length === 0 && (
-                <div className="py-10 text-center font-body text-[12.5px] italic text-faint">
-                  Nothing matching that in your satchel.
-                </div>
-              )}
-            </div>
+              }}
+            </VirtualList>
           )}
         </div>
       </section>
 
       {/* 2. RIGHT: COMPACT ITEM INSPECTION PEDESTAL */}
-      <aside className="flex h-full min-h-0 flex-col overflow-y-auto md:border-l md:border-line/25 md:pl-4 pr-0.5">
-        {selected ? (
-          <div className="flex flex-col gap-3.5">
-            <div className="flex items-start gap-3">
-              <GameArtTile
-                image={metaOf(selected).image}
-                label={metaOf(selected).label}
-                category="item"
-                size="lg"
-                count={selected.count}
-                className="shrink-0"
-              />
-              <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <h2 className="font-display text-[17px] font-bold leading-tight text-ink">
-                  {metaOf(selected).label}
-                </h2>
-                <div className="flex flex-wrap items-center gap-1.5 text-[10.5px] text-dim">
-                  <span className="font-data text-accent">{Number(selected.params.value || 0)} GP</span>
-                  <span className="text-line/60">·</span>
-                  <span className="font-data text-faint">{Number(selected.params.weight || 0)} lb</span>
-                  {selected.count > 1 && <span className="text-faint">· ×{selected.count}</span>}
-                </div>
-              </div>
-            </div>
-
-            {metaOf(selected).description && (
-              <p className="border-l-2 border-accent/60 pl-2.5 font-body text-[12px] italic leading-relaxed text-dim">
-                {metaOf(selected).description}
-              </p>
-            )}
-
-            <div className="border-t border-line/25 pt-2.5">
-              <ItemBody item={selected} worn={wornIn(selected)} catalog={catalog} showDescription={false} />
-            </div>
-
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-line/25 pt-3 text-[12px] font-medium">
-              {selected.usable() && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    act((e) => {
-                      const found = findBagItem(e, selected.uid)
-                      return found ? found.use({ user: e, target: e, at: null, distance: 0 }) : 'it is gone'
-                    })
-                  }
-                  className="flex items-center gap-1 text-accent hover:opacity-80 cursor-pointer"
-                >
-                  <Play className="h-3.5 w-3.5" />
-                  <span>Use</span>
-                </button>
-              )}
-
-              {selectedFitting.length > 0 && equipment && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    act((e) => {
-                      const found = findBagItem(e, selected.uid)
-                      return found ? (e.comp(Equipment)?.equip(found, selectedFitting[0]) ?? 'no equipment') : 'it is gone'
-                    })
-                  }
-                  className="flex items-center gap-1 text-accent hover:opacity-80 cursor-pointer"
-                >
-                  <Shirt className="h-3.5 w-3.5" />
-                  <span>Equip</span>
-                </button>
-              )}
-
-              <button
-                type="button"
-                onClick={menu(selected)}
-                className="flex items-center gap-1 text-dim hover:text-ink cursor-pointer"
-              >
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>Pin / More…</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() =>
-                  act((e) => {
-                    const found = findBagItem(e, selected.uid)
-                    return found && e.comp(Inventory)?.take(found, 1) ? true : 'nothing dropped'
-                  })
-                }
-                className="flex items-center gap-1 text-faint hover:text-alert cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5" />
-                <span>Drop</span>
-              </button>
-            </div>
-          </div>
-        ) : (
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 text-center text-faint">
-            <Backpack className="h-7 w-7 opacity-35" />
-            <span className="font-display text-[14px] text-dim">Empty Satchel</span>
-          </div>
-        )}
-      </aside>
+      <BagInspectAside
+        entity={entity}
+        act={act}
+        visitor={visitor}
+        catalog={catalog}
+        equipment={equipment}
+        picked={picked}
+        defaultUid={defaultUid}
+        onMenu={handleMenu}
+      />
     </div>
   )
 }

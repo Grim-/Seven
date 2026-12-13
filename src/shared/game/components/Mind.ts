@@ -1,11 +1,13 @@
-import { Component, registerComponent, test, type ConditionDef, type GameEntity, type TooltipRow, type Verb } from '../core'
-import { ItemHolder } from './Inventory'
-import { Stats } from './Stats'
+import { Component, registerComponent, type ConditionDef, type GameEntity, type TooltipRow, type Verb } from '../core'
+import { PART_IDENTITY } from '../partGroups'
+import { conditionsHold } from '../rules/conditions'
+import { isCarried } from './Inventory'
 
 export class Mind extends Component {
   static readonly type: string = 'mind'
   static readonly LABEL: string = 'Mind'
   static readonly ICON: string = 'Brain'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Makes this thing someone you can talk to: an item, map object, creature or bonded spirit, voiced by a character sheet.'
   static readonly PARAMS = {
     persona: { kind: 'entry' as const, entryKind: 'sheet', default: '', description: 'The character sheet that speaks for it (its voice, memories and agent).' },
@@ -22,8 +24,7 @@ export class Mind extends Component {
   }
 
   get held(): boolean {
-    for (let at = this.parent; at; at = at.parent) if (at instanceof ItemHolder) return true
-    return false
+    return isCarried(this)
   }
 
   get awake(): boolean {
@@ -35,11 +36,7 @@ export class Mind extends Component {
   }
 
   revealed(viewer: GameEntity | null = this.entity): boolean {
-    const rules = (this.params.revealWhen as ConditionDef[]) ?? []
-    if (!rules.length) return true
-    if (!viewer) return false
-    const ctx = { self: viewer, payload: {}, seed: `${viewer.uid}:${this.uid}`, scope: viewer.scope ?? undefined, stat: (who: GameEntity, id: string) => who.comp(Stats)?.value(id) ?? 0 }
-    return rules.every((rule) => test(rule, ctx))
+    return conditionsHold((this.params.revealWhen as ConditionDef[]) ?? [], viewer, `${viewer?.uid}:${this.uid}`)
   }
 
   affordances(): Verb[] {

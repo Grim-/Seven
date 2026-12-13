@@ -17,6 +17,7 @@ export {
 export {
   registerVisualEffectSource,
   sourcedEffectId,
+  visualEffectOwnerOf,
   visualEffectSourceOf,
   visualEffectSourcesInGroup,
   type VisualEffectSource
@@ -28,6 +29,7 @@ export {
   isBuiltinLightId,
   LIGHT_RIG_TONES,
   lightRigToneVar,
+  lightRigColor,
   type LightRig,
   type LightRigTone
 } from './lightRigs'

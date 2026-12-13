@@ -16,6 +16,8 @@ import './ConditionsParam'
 import './ClassRewardsParam'
 import './ClutchTriggersParam'
 import './ImageParam'
+import './MapPointParam'
+import '../InteractionPoints'
 import './VisualEffectsParam'
 
 export { paramEditor, paramLabel, paramWide, registerParamEditor, type ParamEditor, type ParamEditorProps } from './registry'

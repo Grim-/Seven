@@ -2,6 +2,7 @@ import { useMemo } from 'react'
 import { cleanWorldLaunch, type WorldLaunch, type WorldMeta } from '@shared/world'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
+import { mapCoverage } from './WorldRegionPick'
 import { useLive } from '../../lib/useLive'
 import { CharacterAvatar } from '../chat/CharacterAvatar'
 import { Chip } from '../chat/References'
@@ -19,7 +20,7 @@ interface Props {
 export function WorldOpening({ world }: Props) {
   const launch = useMemo(() => cleanWorldLaunch(world.launch), [world.launch])
   const mapUses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed', [world.id]) ?? []
-  const mapList = useLive(() => engine('maps.list'), 'maps.changed') ?? []
+
   const worldStoryboards = useLive(() => engine('storyboards.list', { world: world.id }), 'storyboards.changed', [world.id]) ?? []
   const globalStoryboards = useLive(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? []
 
@@ -27,11 +28,11 @@ export function WorldOpening({ world }: Props) {
     () =>
       mapUses.map((u) => ({
         value: u.map,
-        label: mapList.find((m) => m.id === u.map)?.name ?? u.map,
+        label: u.instance.name,
         group: 'World Maps',
-        note: `${Object.keys(u.regionShapes ?? {}).length} regions · ${Object.keys(u.shapes).length} places`
+        note: mapCoverage(u)
       })),
-    [mapUses, mapList]
+    [mapUses]
   )
 
   const worldBoardIds = useMemo(() => new Set(worldStoryboards.map((b) => b.id)), [worldStoryboards])

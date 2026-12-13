@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { Eye, EyeOff } from 'lucide-react'
 import { showName } from '@shared/ids'
-import { agentSheets, type AgentProfile } from '@shared/types'
+import type { SessionSceneBinding } from '@shared/almanac'
+import { sessionAgentSheets, type AgentProfile } from '@shared/types'
 import { cn } from '../../lib/cn'
 import { FaceCount } from '../ui'
 import { AgentAvatar } from '../agents/look'
@@ -150,10 +151,18 @@ function Side({ agent, sheet, height, showDecks }: { agent: AgentProfile; sheet:
   return <BarAgentHand agent={agent} sheet={sheet} name={name} status={status} held={held} height={height} />
 }
 
-export function AgentSide({ agent, height = 30 }: { agent: AgentProfile | null; height?: number }) {
+export function AgentSide({
+  agent,
+  scene,
+  height = 30
+}: {
+  agent: AgentProfile | null
+  scene?: SessionSceneBinding | null
+  height?: number
+}) {
   const [mode] = useTabletopMode()
   if (!agent) return null
-  const sheets = agentSheets(agent)
+  const sheets = sessionAgentSheets(agent, scene)
 
   return (
     <div className="flex items-center gap-2 empty:hidden">

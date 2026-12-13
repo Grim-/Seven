@@ -1,4 +1,6 @@
 import { conditionLeafMetas, defaultCondition } from '../../rules/conditions'
+import { CREATURE_TEMPLATES, ITEM_TEMPLATES } from '../../templateKinds'
+import { CONDITION_EXPORTS, SHEET_EXPORTS } from '../exports'
 import type { ConditionNodeKind, StoryNodeCatalogEntry } from '../types'
 
 const SHARED_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = conditionLeafMetas().map((meta) => ({
@@ -10,6 +12,7 @@ const SHARED_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = conditionLeafMe
   badge: meta.kind.replace(/[^a-zA-Z]/g, '').slice(0, 4).toUpperCase(),
   description: meta.description,
   tone: 'alert',
+  exports: { condition: CONDITION_EXPORTS },
   defaultData: () => ({ condition: defaultCondition(meta.kind) })
 }))
 
@@ -27,6 +30,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'compound_check',
+    exports: { itemId: ITEM_TEMPLATES, statKey: 'stat' },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'Checks & Flags',
@@ -41,6 +45,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'skill_check',
+    exports: { checkId: 'check', creatureId: CREATURE_TEMPLATES, creatureCheckId: 'check', actorRef: SHEET_EXPORTS },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'Checks & Flags',
@@ -53,6 +58,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'has_component',
+    exports: { itemId: ITEM_TEMPLATES, actorRef: SHEET_EXPORTS },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'World & Actor',
@@ -64,6 +70,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'stat_check',
+    exports: { statKey: 'stat', actorRef: SHEET_EXPORTS },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'World & Actor',
@@ -75,6 +82,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'location_check',
+    exports: { mapId: 'map', actorRef: SHEET_EXPORTS },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'World & Actor',
@@ -97,6 +105,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'faction_check',
+    exports: { factionId: 'faction' },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'World & Actor',
@@ -108,6 +117,7 @@ const STORYBOARD_CONDITION_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'actor_status_check',
+    exports: { actorRef: SHEET_EXPORTS },
     category: 'condition',
     menuGroup: 'Conditions',
     menuSubgroup: 'World & Actor',

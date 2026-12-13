@@ -1,5 +1,6 @@
 ---
-title: Prompt: Have an Agent Make an SVG Avatar
+title: Have an Agent Make an SVG Avatar
+kind: prompt
 section: Authoring
 order: 70
 summary: Copy-and-paste prompt for an outside agent that builds an animated SVG avatar with a look per state, packed as a zip Seven imports.

@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component locking a Map Object (chest, door, gate, cabinet)
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow, type Verb } from '../../
  */
 export class Lockable extends Component {
   static readonly type: string = 'lockable'
+  static readonly LABEL: string = 'Lockable'
+  static readonly ICON: string = 'Lock'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Locks a Map Object or container until unlocked with a matching key item, skill check, or forced open.'
   static readonly PARAMS = {

@@ -1,4 +1,5 @@
 import { Component, createComponents, ENTITY_HOST, registerComponent, restoreComponent, type ComponentDef, type ComponentRecord, type GameEntity, type TooltipRow, type Verb } from '../core'
+import { PART_IDENTITY } from '../partGroups'
 import { manifestTypes } from '../beings/manifests'
 import { Health } from './Health'
 
@@ -21,6 +22,7 @@ export class Form extends Component {
   static readonly type: string = 'form'
   static readonly LABEL: string = 'Form'
   static readonly ICON: string = 'Repeat'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'One shape the body can take. While it holds, its components lay over the body; each replaces the body\'s component of the same type. Give a form its own Health to give it its own health pool.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Identifier of this form.' },
@@ -88,6 +90,7 @@ export class Forms extends Component {
   static readonly type: string = 'forms'
   static readonly LABEL: string = 'Forms'
   static readonly ICON: string = 'Repeat'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Shapes this body can shift between (a sword that becomes a knight, a druid that becomes a wolf). It is still one body: shifting changes it, never copies it.'
   static readonly PARAMS = {
     baseManifest: { kind: 'choice' as const, get choices() { return manifestChoices() }, default: 'item', description: 'What the body is in its own shape.' },
@@ -109,6 +112,11 @@ export class Forms extends Component {
 
   form(id: string): Form | null {
     return this.forms.find((f) => f.id === id) ?? null
+  }
+
+  override tokenGlyphs(context: import('../core/Component').TokenContext): import('../core/Component').TokenGlyph[] {
+    const form = this.top
+    return !context.carried && form ? [{ tone: 'purple', portrait: form.image }, { mark: '◇', tone: 'purple' }] : []
   }
 
   get top(): Form | null {

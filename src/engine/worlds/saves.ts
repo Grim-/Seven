@@ -1,13 +1,15 @@
+import { validateMapWrite } from '../maps/validation'
+import { readPlaceVisit } from '@shared/game/interior'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { cleanClockState, cleanSave, saveMeta, type GameSave, type SaveMeta, type WorldSaves } from '@shared/game/save'
 import type { ClockState } from '@shared/game/core/clock'
-import { allBeings, BeingError, beingOf, moveBeing, putBeing, removeBeing, type BeingRecord, type PresenceRecord } from '@shared/game/beings'
+import { allBeings, BeingError, beingOf, moveBeing, putBeing, type BeingRecord, type PresenceRecord } from '@shared/game/beings'
 import { cleanEntityRecord } from '@shared/worldNpcs'
 import { dataRoot } from '../util/paths'
 import { readJson, removePath, writeJson } from '../util/fs'
-import { WorldError } from './store'
+import { WorldError, worlds } from './store'
 
 const ROOT = path.join(dataRoot, 'saves')
 const POINTERS = path.join(ROOT, 'current.json')
@@ -51,6 +53,12 @@ class SaveStore extends EventEmitter {
   }
 
   write(save: GameSave): GameSave {
+    if (save.placeVisit !== undefined) {
+      validateMapWrite('Cannot save Place location', () => {
+        const visit = readPlaceVisit(save.placeVisit)
+        if (visit) worlds.validatePlaceVisit(save.world, visit)
+      })
+    }
     const next = { ...save, updatedAt: Date.now() }
     fs.mkdirSync(ROOT, { recursive: true })
     writeJson(this.file(save.id), next)
@@ -106,15 +114,16 @@ class SaveStore extends EventEmitter {
     return { current: this.currentId(world), saves: this.list(world) }
   }
 
-  create(world: string, name: string, copy: boolean): GameSave {
+  create(world: string, name: string, copy: boolean, initialize?: (blank: GameSave) => GameSave): GameSave {
     const from = copy ? this.currentOrNull(world) : null
     const taken = new Set(this.ids())
     let n = 1
     while (taken.has(`save_${n}`)) n++
     const id = `save_${n}`
     const now = Date.now()
-    const blank = cleanSave({ world }, id)
-    const save: GameSave = from ? { ...from, id, world, characters: {}, stand: {}, journeys: {}, createdAt: now } : { ...blank, createdAt: now }
+    const base = cleanSave({ world }, id)
+    const blank = initialize ? initialize(base) : base
+    const save: GameSave = from ? { ...structuredClone(from), id, world, characters: {}, stand: {}, journeys: {}, placeVisit: undefined, createdAt: now } : { ...blank, createdAt: now }
     const made = this.write({ ...save, name: name.trim() || `Save ${n}` })
     this.point(world, id)
     return made
@@ -167,7 +176,7 @@ class SaveStore extends EventEmitter {
   putBeing(id: string, being: BeingRecord): BeingRecord {
     const entity = cleanEntityRecord(being?.entity)
     if (!entity) throw new BeingError('A being needs a game entity with a uid, a template and components.')
-    const saved = this.change(id, (s) => putBeing(s, { entity, presence: being.presence }))
+    const saved = this.change(id, (s) => putBeing(s, { ...being, entity }))
     return beingOf(saved, entity.uid) ?? being
   }
 
@@ -176,12 +185,6 @@ class SaveStore extends EventEmitter {
     const moved = beingOf(saved, uid)
     if (!moved) throw new BeingError(`There is no being "${uid}".`)
     return moved
-  }
-
-  removeBeing(id: string, uid: string): boolean {
-    if (!beingOf(this.get(id), uid)) return false
-    this.change(id, (s) => removeBeing(s, uid))
-    return true
   }
 
   private pins(): Record<string, Record<string, string>> {

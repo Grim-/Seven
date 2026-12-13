@@ -4,11 +4,13 @@ import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import type { WorldMutation } from '../mutations'
 import type { SfxCue, StageAudioPatch } from '../../audio'
 import type { StageCamera } from '../../stageCamera'
+import type { Backdrop, PermissionMode, ThinkingLevel, ToolChoiceMode } from '../../types'
 import type { VisualEffectInstance } from '../../visualEffects/types'
+import type { ExportFields } from './exports'
 import type { StageTextReveal } from './linePacing'
 import type { StageProp, StageTextLayout } from './stageElements'
 
-export type StoryboardTriggerMode = 'manual' | 'new_save' | 'enter_place' | 'enter_region' | 'on_flag'
+export type StoryboardTriggerMode = 'manual' | 'new_save' | 'enter_place' | 'enter_region' | 'voyage_segment' | 'arrive' | 'on_flag'
 
 export interface StoryboardTrigger {
   on: StoryboardTriggerMode
@@ -123,6 +125,16 @@ export type StoryboardHandoffTarget = 'current' | 'chat_default' | 'chat_tableto
 export type StoryboardHandoffSendMode = 'send' | 'draft' | 'open_only'
 
 /** Universal Caller-Owned Result Packet emitted whenever any Storyboard completes. */
+/** Optional per-chat settings applied when a Launch Chat (`chat_handoff`) node opens a chat destination. */
+export interface StoryboardChatSettings {
+  thinking?: ThinkingLevel
+  reasoningStyle?: string
+  toolChoice?: ToolChoiceMode
+  permissionMode?: PermissionMode
+  incognito?: boolean
+  dmMode?: boolean
+}
+
 export interface StoryboardRunResult {
   storyboardId: string
   title: string
@@ -162,13 +174,21 @@ export interface StoryboardRunResult {
   agentPrompt?: string
   /** First chat message sent as the user on arrival (already interpolated). */
   openingMessage?: string
-  /** Latest atmosphere state shifted during this storyboard (weather, mood glow, visual effects, ambient track). */
+  /** Optional per-chat settings to apply on arrival (when target is a chat view). */
+  chatSettings?: StoryboardChatSettings
+  /** Whether Launch Chat keeps, sets, or clears the chat's background (when target is a chat view). */
+  chatBackdropMode?: 'keep' | 'set' | 'clear'
+  /** Background definition applied when `chatBackdropMode === 'set'`. */
+  chatBackdrop?: Backdrop | null
+  /** Latest atmosphere state shifted during this storyboard (weather, mood glow, visual effects, audio, camera). */
   atmosphere?: {
     weather?: string | null
     moodPreset?: ZoneMoodPreset | null
     moodStrength?: number
     ambientTrack?: string | null
     effects?: VisualEffectInstance[]
+    audio?: StageAudioPatch
+    camera?: StageCamera
   }
   cancelled?: boolean
 }
@@ -212,14 +232,31 @@ export interface SceneCastMember {
 }
 
 /**
- * A stage direction: a cast member steps onto a slot on this line without speaking, and stays (like a speaker)
- * until they exit, the stage is cleared or a new Beat resets it. Speaker fields are filled in when lines are resolved.
+ * A stage direction for a cast member who is not speaking on this line: they step onto (or move to) `side`, or,
+ * already standing there, just change expression or flips. They stay (like a speaker) until they exit, the stage is
+ * cleared or a new Beat resets it. Speaker fields are filled in when lines are resolved.
  */
+/** A stage character's look: expression, flips and avatar Motion (unset = sheet's own). */
+export interface StageLook {
+  expression?: string
+  flipX?: boolean
+  flipY?: boolean
+  motion?: number
+}
+
 export interface StageEntrance {
   castId: string
   side: StageSlotSide
-  /** Expression they enter with (held from earlier lines when omitted). */
+  /** Expression / mood from this line on (held from earlier lines when omitted). */
   expression?: string
+  flipX?: boolean
+  flipY?: boolean
+  /** Avatar Motion (mood movement strength) from this line on; held from earlier lines, else the sheet's own. */
+  motion?: number
+  /** This direction's expression, flips and Motion last for this line only; the character then goes back to their earlier look. */
+  lookOnce?: boolean
+  /** Resolved: the look to go back to after a `lookOnce` line. */
+  lookAfter?: StageLook
   speakerSheet?: string
   speakerName?: string
   speakerImage?: string
@@ -239,6 +276,12 @@ export interface StoryDialogueLine {
   /** Mirror/flip this speaker's standee horizontally or vertically on this line. */
   speakerFlipX?: boolean
   speakerFlipY?: boolean
+  /** The speaker's avatar Motion (mood movement strength) from this line on; held from earlier lines, else the sheet's own. */
+  speakerMotion?: number
+  /** The speaker's expression, flips and Motion last for this line only; they then go back to their earlier look. */
+  speakerLookOnce?: boolean
+  /** Resolved: the look the speaker goes back to after a `speakerLookOnce` line. */
+  speakerLookAfter?: StageLook
   standeeSide?: StageSlotSide
   /** Starts a new theatrical Beat section on this line (resets stage from prior Beat unless `beatKeepStage` is true). */
   beatStart?: boolean
@@ -412,6 +455,8 @@ export type StoryNodeKind =
   | 'move_actor'
   | 'dialogue'
   | 'meta_event'
+  | 'do_verb'
+  | 'run_pieces'
   | 'world_mutation'
   | 'travel_map'
   | 'advance_clock'
@@ -492,6 +537,8 @@ export interface StoryNodeData {
   actorStatus?: 'alive' | 'dead' | 'in_party' | 'present'
   // Curtain / Title / Delay
   curtainMode?: 'fade_black' | 'fade_in' | 'hold'
+  /** Curtain colour (hex); unset uses the theme's shade. */
+  curtainColor?: string
   durationMs?: number
   caption?: string
   // Story Scroll & Visual Novel Scene
@@ -620,6 +667,8 @@ export interface StoryNodeData {
   inventoryAction?: 'give' | 'take'
   mortalityAction?: 'kill' | 'revive' | 'mark_dead' | 'mark_alive'
   partyAction?: 'recruit' | 'dismiss'
+  verb?: string
+  pieces?: import('../core').ComponentDef[]
   triggerActionId?: string
   spawnerId?: string
   spawnerAction?: 'enable' | 'disable' | 'trigger' | 'reset'
@@ -722,6 +771,12 @@ export interface StoryNodeData {
   agentPrompt?: string
   /** `chat_handoff`: the first chat message sent as the user on arrival (supports `{{var}}`). */
   openingMessage?: string
+  /** `chat_handoff`: optional per-chat settings (thinking, reasoning style, tool choice, permissions, incognito, DM mode). */
+  chatSettings?: StoryboardChatSettings
+  /** `chat_handoff`: whether to keep, set, or clear the destination chat's background. */
+  chatBackdropMode?: 'keep' | 'set' | 'clear'
+  /** `chat_handoff`: destination chat background (image, slideshow, colors, dim, camera) when `chatBackdropMode === 'set'`. */
+  chatBackdrop?: Backdrop | null
 }
 
 export interface StoryNode {
@@ -785,5 +840,7 @@ export interface StoryNodeCatalogEntry {
   tone: 'default' | 'ok' | 'alert' | 'accent' | 'cyan'
   /** Takes over the stage when it runs, so it owns art, a layout and enter/exit transitions. */
   stage?: boolean
+  /** Which of its data fields point at other entries that must travel with the board on export (and be re-pointed on import). */
+  exports?: ExportFields
   defaultData: () => StoryNodeData
 }

@@ -37,6 +37,8 @@ export function effectTargetKey(ref: EffectTargetRef | null): string | null {
 }
 
 export interface EffectRun {
+  actorSheet?: string
+  linkPath?: string[]
   action?: string
   pieces?: ComponentRecord[]
   defs?: ComponentDef[]

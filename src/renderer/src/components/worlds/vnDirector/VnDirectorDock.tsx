@@ -7,8 +7,6 @@ import {
   ClipboardPaste,
   Copy,
   Film,
-  FlipHorizontal2,
-  FlipVertical2,
   ImagePlus,
   Layers,
   Plus,
@@ -28,7 +26,6 @@ import {
   isDynamicActorRef,
   sceneReveal,
   sceneRevealPatch,
-  STAGE_EXPRESSION_DEFAULT,
   type DynamicActorDef,
   type LineStageInfo,
   type ResolvedStageSlots,
@@ -41,7 +38,6 @@ import {
   type StoryNodeData
 } from '@shared/game/storyboards'
 import { isDefaultStageCamera, resolveStageCamera, type StageCamera } from '@shared/stageCamera'
-import { POSE_OPTIONS } from '@shared/moods'
 import {
   resolveActiveEffects,
   visualEffectDef,
@@ -54,7 +50,6 @@ import { toast } from '../../../store/toasts'
 import { CameraDirectorPanel } from '../../backdrop/CameraDirectorPanel'
 import { VisualEffectsPicker } from '../../backdrop/VisualEffectsPicker'
 import { CharacterAvatar } from '../../chat/CharacterAvatar'
-import { useSheetVisuals } from '../../data/sheet/useSheetVisuals'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { openArtMenu } from '../../play/stageVisuals'
 import { AudioCuePanel } from '../../shell/AudioCuePanel'
@@ -63,6 +58,7 @@ import { DialogueBoxStyleEditor } from '../inspector/DialogueBoxStyleEditor'
 import { DialogueLookActions, type DialogueLookAction } from '../inspector/DialogueLookActions'
 import { DialoguePresetBar } from '../inspector/DialoguePresetBar'
 import { RevealPacingEditor } from '../inspector/RevealPacingEditor'
+import { CharacterLookPicker, LOOK_RESET } from './CharacterLookPicker'
 import { StageCarryBadge } from './StageCarryBadge'
 import { StoryLinkInput } from '../inspector/StoryLinkInput'
 import { StagePropsEditorPanel } from '../inspector/StagePropsEditorPanel'
@@ -311,24 +307,6 @@ export function VnDirectorDock({
 
   const d = node.data
   const effectiveSheet = activeMember?.sheetId ?? line.speakerSheet?.trim()
-  const activeSheetVisuals = useSheetVisuals(effectiveSheet && !isDynamicActorRef(effectiveSheet) ? effectiveSheet : null)
-  const expressionStates = useMemo(() => {
-    const map = activeSheetVisuals?.expressions ?? {}
-    const list: { key: string; label: string; hasMedia: boolean; assetId?: string }[] = POSE_OPTIONS.map((p) => ({
-      key: p.value,
-      label: p.label,
-      hasMedia: Boolean(map[p.value]?.assetId),
-      assetId: map[p.value]?.assetId
-    }))
-    const seen = new Set(list.map((x) => x.key))
-    for (const [k, v] of Object.entries(map)) {
-      if (!seen.has(k) && k !== STAGE_EXPRESSION_DEFAULT) {
-        seen.add(k)
-        list.push({ key: k, label: k.replace(/[_-]+/g, ' '), hasMedia: Boolean(v.assetId), assetId: v.assetId })
-      }
-    }
-    return list
-  }, [activeSheetVisuals])
   const hasAnySpeaker = !isCueOnly && Boolean(activeMember || effectiveSheet || line.speakerName?.trim() || line.speakerImage?.trim())
   const effectiveSide: StageSlotSide = lineStageInfo?.side ?? line.standeeSide ?? activeMember?.defaultSide ?? 'left'
   const heldExpression =
@@ -794,106 +772,36 @@ export function VnDirectorDock({
                   </div>
 
                   {/* Sheet Mood / Expression States & Mirror/Flip */}
-                  <div className="flex flex-col gap-1 border-t border-line/30 pt-1.5">
-                    <div className="flex items-center justify-between gap-1">
-                      <span className="font-label text-[8.5px] font-bold caps-8 text-dim">
-                        Mood / Expression
-                      </span>
-                      <div className="flex items-center gap-0.5">
-                        <button
-                          type="button"
-                          title="Mirror speaker horizontally on this line"
-                          onClick={() => onUpdateLine({ speakerFlipX: !line.speakerFlipX })}
-                          className={cn(
-                            'inline-flex h-5 items-center gap-0.5 border px-1.5 font-ui text-[9px] font-semibold cursor-pointer',
-                            line.speakerFlipX
-                              ? 'border-accent bg-accent/18 text-accent'
-                              : 'border-line/45 tone-well-60 text-dim hover:border-accent hover:text-ink'
-                          )}
-                        >
-                          <FlipHorizontal2 className="h-2.5 w-2.5" />
-                          <span>Flip X</span>
-                        </button>
-                        <button
-                          type="button"
-                          title="Flip speaker vertically on this line"
-                          onClick={() => onUpdateLine({ speakerFlipY: !line.speakerFlipY })}
-                          className={cn(
-                            'inline-flex h-5 items-center gap-0.5 border px-1.5 font-ui text-[9px] font-semibold cursor-pointer',
-                            line.speakerFlipY
-                              ? 'border-accent bg-accent/18 text-accent'
-                              : 'border-line/45 tone-well-60 text-dim hover:border-accent hover:text-ink'
-                          )}
-                        >
-                          <FlipVertical2 className="h-2.5 w-2.5" />
-                          <span>Flip Y</span>
-                        </button>
-                      </div>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      <button
-                        type="button"
-                        title={
-                          heldExpression
-                            ? `Keep the expression from earlier lines (${heldExpression})`
-                            : 'Keep whatever expression the speaker already has'
-                        }
-                        onClick={() => onUpdateLine({ speakerExpression: undefined })}
-                        className={cn(
-                          'inline-flex h-5 items-center gap-1 border border-dashed px-1.5 font-ui text-[9.5px] font-semibold cursor-pointer',
-                          !line.speakerExpression
-                            ? 'border-accent bg-accent/12 text-accent'
-                            : 'border-line/45 tone-well-60 text-dim hover:border-accent hover:text-ink'
-                        )}
-                      >
-                        Hold
-                        {heldExpression && <span className="font-normal capitalize italic opacity-80">{heldExpression}</span>}
-                      </button>
-                      <button
-                        type="button"
-                        title="Go back to the character sheet's default look from this line on"
-                        onClick={() => onUpdateLine({ speakerExpression: STAGE_EXPRESSION_DEFAULT })}
-                        className={cn(
-                          'h-5 border px-1.5 font-ui text-[9.5px] font-semibold cursor-pointer',
-                          line.speakerExpression === STAGE_EXPRESSION_DEFAULT
-                            ? 'border-accent bg-accent/18 text-accent'
-                            : 'border-line/45 tone-well-60 text-dim hover:border-accent hover:text-ink'
-                        )}
-                      >
-                        Default
-                      </button>
-                      {expressionStates.map((st) => {
-                        const active = line.speakerExpression === st.key
-                        return (
-                          <button
-                            key={st.key}
-                            type="button"
-                            title={
-                              st.hasMedia
-                                ? `Use "${st.label}" override media from Character Sheet`
-                                : `Set mood "${st.label}" (uses Character Sheet override if configured)`
-                            }
-                            onClick={() =>
-                              onUpdateLine({
-                                speakerExpression: active ? undefined : st.key,
-                                ...(st.hasMedia ? { speakerImage: undefined } : {})
-                              })
-                            }
-                            className={cn(
-                              'inline-flex h-5 items-center gap-1 border px-1.5 font-ui text-[9.5px] font-semibold capitalize cursor-pointer',
-                              active
-                                ? 'border-accent bg-accent/20 text-accent'
-                                : st.hasMedia
-                                  ? 'border-tint-cyan/55 bg-tint-cyan/10 text-ink hover:border-accent'
-                                  : 'border-line/40 tone-well-60 text-dim hover:border-accent hover:text-ink'
-                            )}
-                          >
-                            {st.hasMedia && <span className="h-1.5 w-1.5 rounded-full bg-tint-cyan" />}
-                            <span>{st.label}</span>
-                          </button>
-                        )
-                      })}
-                    </div>
+                  <div className="border-t border-line/30 pt-1.5">
+                    <CharacterLookPicker
+                      sheetId={effectiveSheet}
+                      expression={line.speakerExpression}
+                      flipX={line.speakerFlipX}
+                      flipY={line.speakerFlipY}
+                      held={heldExpression}
+                      motion={line.speakerMotion}
+                      ownMotion={line.speakerMotion}
+                      once={line.speakerLookOnce}
+                      onOnce={(once) => onUpdateLine({ speakerLookOnce: once || undefined })}
+                      onMotion={(speakerMotion) => onUpdateLine({ speakerMotion })}
+                      onReset={() =>
+                        onUpdateLine({
+                          speakerExpression: LOOK_RESET.expression,
+                          speakerFlipX: LOOK_RESET.flipX,
+                          speakerFlipY: LOOK_RESET.flipY,
+                          speakerMotion: LOOK_RESET.motion
+                        })
+                      }
+                      onExpression={(key, hasMedia) =>
+                        onUpdateLine({ speakerExpression: key, ...(hasMedia ? { speakerImage: undefined } : {}) })
+                      }
+                      onFlip={(p) =>
+                        onUpdateLine({
+                          ...(p.flipX !== undefined ? { speakerFlipX: p.flipX } : {}),
+                          ...(p.flipY !== undefined ? { speakerFlipY: p.flipY } : {})
+                        })
+                      }
+                    />
                   </div>
 
                   {/* Dismiss Stage Slot Pills */}

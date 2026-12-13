@@ -87,7 +87,30 @@ function withWorldTypes(
   }
 }
 
+function affordanceTool(name: string, description: string, executeVerb: boolean): ToolDef {
+  return {
+    name, description, group: 'world', needsWorkspace: false,
+    params: {
+      type: 'object',
+      properties: {
+        thing: { type: 'string', description: 'Visible map object ID or selected target ID.' },
+        ...(executeVerb ? { verb: { type: 'string', description: 'An ID returned by list_affordances.' } } : {})
+      },
+      required: executeVerb ? ['thing', 'verb'] : ['thing']
+    },
+    async execute(p, ctx) {
+      const world = sessionWorld(ctx.sessionId, ctx.agentId)
+      if (!world) throw new ToolError('This session needs an active world.')
+      const thing = str(p, 'thing')
+      const response = await ctx.ui.ask('affordances', { world, thing, ...(executeVerb ? { verb: str(p, 'verb') } : {}) })
+      return JSON.stringify(response ?? 'Cancelled')
+    }
+  }
+}
+
 const tools: ToolDef[] = [
+  affordanceTool('list_affordances', 'List actions available on a visible thing in Play.', false),
+  affordanceTool('do_verb', 'Perform an available action on a visible thing in Play.', true),
   // --- Participant / Player Tools ---
   withWorldTypes(
     {

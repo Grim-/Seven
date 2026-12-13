@@ -24,6 +24,7 @@ Put a short YAML header at the top of each `.md` file:
 ```markdown
 ---
 title: Your Guide Title
+kind: guide # or "prompt" for copy-and-paste prompt pages
 section: Image Generation
 order: 45
 summary: One-line description shown under the title and in search results.
@@ -65,4 +66,5 @@ You are designing a complete Seven theme...
 
 - **Link to another guide:** Use `guide:<filename-without-.md>`, e.g. `[Image Generation](guide:04-image-generation)`.
 - **Jump straight to a Seven screen:** Use `seven-view:<viewId>`, e.g. `[Open Models](seven-view:models)`, `[Open Image Generator](seven-view:image)`, `[Open Agents](seven-view:agents)`, or `[Open Settings](seven-view:settings)`.
+- **Reference a live keybind (never hardcode shortcuts):** Use inline code `` `keybind:<id>` `` (or `[](keybind:<id>)`), e.g. `` `keybind:app.search` `` → `keybind:app.search`. It renders a live `KeybindBadge` that updates automatically when the user rebinds keys in Settings.
 - **Mermaid diagrams & syntax-highlighted code blocks:** Standard fenced `mermaid` and language code blocks render natively.

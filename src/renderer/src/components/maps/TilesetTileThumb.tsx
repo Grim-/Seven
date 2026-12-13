@@ -71,15 +71,18 @@ export const SIMPLE_TERRAIN_CATALOG: TerrainCatalogTile[] = [
   { id: '9', gid: 9, label: 'Collision Block', group: 'Dungeon', description: 'Impassable collision marker.', fallbackClass: 'bg-alert/75' }
 ]
 
-/** Builds the visual terrain catalog from a map's active tilesets (Wang terrain, custom Tiled sheet, or fallback). */
-export function buildTerrainCatalog(tilesets: Tileset[]): {
+/** Builds the visual terrain catalog from a map's active tilesets (Wang terrain, custom Tiled/PNG sheet, or fallback). */
+export function buildTerrainCatalog(
+  tilesets: Tileset[],
+  activeTilesetId?: string | null
+): {
   tileset: Tileset | null
   items: TerrainCatalogTile[]
 } {
-  const set = tilesets[0] ?? null
+  const set = (activeTilesetId ? tilesets.find((t) => t.id === activeTilesetId) : null) ?? tilesets[0] ?? null
   if (!set) return { tileset: null, items: SIMPLE_TERRAIN_CATALOG }
 
-  // Bundled Wang terrain tileset has thousands of tiles (>= 16000)
+  // Bundled Wang terrain tileset has thousands of tiles (>= 15000)
   if (set.count >= 15000 || set.name.toLowerCase().includes('terrain')) {
     return {
       tileset: set,
@@ -90,12 +93,12 @@ export function buildTerrainCatalog(tilesets: Tileset[]): {
     }
   }
 
-  // Custom imported Tiled tileset: expose up to 120 real sliced tiles directly!
-  const limit = Math.min(Math.max(set.count, 32), 120)
+  // Custom per-map tilesheet: expose all sliced tiles (capped only at 512 for DOM perf)
+  const limit = Math.min(Math.max(set.count, 16), 512)
   const items: TerrainCatalogTile[] = []
   for (let i = 0; i < limit; i++) {
     items.push({
-      id: `tile_${i}`,
+      id: `${set.id}_tile_${i}`,
       gid: set.first + i,
       label: `${set.name} #${i + 1}`,
       group: 'Land',

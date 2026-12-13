@@ -113,8 +113,8 @@ function AssetById({ id }: { id: string }) {
 }
 
 export function LiveAssets({ assetIds, title }: { assetIds: string[]; title?: string }) {
-  const known = useData((s) => s.assets)
-  const assets = assetIds.map((id) => known.find((a) => a.id === id))
+  const assetById = useData((s) => s.assetById)
+  const assets = assetIds.map((id) => assetById.get(id))
   const allImages = assets.length > 1 && assets.every((a) => a?.kind === 'image')
   return (
     <div className="flex flex-col gap-2">

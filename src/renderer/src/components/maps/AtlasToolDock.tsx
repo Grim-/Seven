@@ -3,8 +3,6 @@ import {
   Box,
   Cable,
   Compass,
-  Crosshair,
-  ExternalLink,
   Eye,
   Flag,
   Layers,
@@ -12,7 +10,6 @@ import {
   MousePointer2,
   PanelLeft,
   Skull,
-  Sparkles,
   Stamp,
   UserPlus,
   X,
@@ -20,7 +17,6 @@ import {
 } from 'lucide-react'
 import { showName } from '@shared/ids'
 import type { CreatureDisposition } from '@shared/maps'
-import type { ShapeKind } from '@shared/shapes'
 import type { WorldNpc } from '@shared/worldNpcs'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
@@ -33,7 +29,6 @@ import { Button, CollapsibleSearch, CountStepper, FloatLayer, Popover, Segmented
 
 export type AtlasCanvasTool =
   | 'select'
-  | 'voronoi'
   | 'region'
   | 'place'
   | 'stamp'
@@ -58,10 +53,6 @@ const DISPOSITION_OPTS: { value: CreatureDisposition; label: string }[] = [
   { value: 'hostile', label: 'Hostile' }
 ]
 
-const SHAPE_FORMS: { value: ShapeKind; label: string }[] = [
-  { value: 'box', label: 'Box' },
-  { value: 'outline', label: 'Polygon' }
-]
 
 /**
  * Compact, auto-search-focused Stamp picker used both in the docked top toolbar popover
@@ -226,8 +217,7 @@ interface ToolItem {
 
 const ATLAS_TOOLS: readonly ToolItem[] = [
   { id: 'select', label: 'Select', shortcut: 'V', group: 'nav', compact: true, icon: MousePointer2 },
-  { id: 'voronoi', label: 'Voronoi', shortcut: 'G', group: 'zones', icon: Compass },
-  { id: 'region', label: 'Region', shortcut: 'R', group: 'zones', icon: Layers },
+  { id: 'region', label: 'Paint Region', shortcut: 'R', group: 'zones', icon: Layers },
   { id: 'place', label: 'Place', shortcut: 'P', group: 'zones', icon: MapPin },
   { id: 'stamp', label: 'Stamp', shortcut: 'S', group: 'place', icon: Stamp },
   { id: 'character', label: 'Actor', group: 'place', compact: true, icon: UserPlus },
@@ -242,6 +232,8 @@ export interface AtlasTopToolbarProps {
   isPlayerMode: boolean
   outlinerOpen: boolean
   onToggleOutliner: () => void
+  catalogOpen?: boolean
+  onToggleCatalog?: () => void
   activeTool: AtlasCanvasTool
   onSelectTool: (tool: AtlasCanvasTool) => void
   stampBrush: StampBrush | null
@@ -250,18 +242,11 @@ export interface AtlasTopToolbarProps {
   onCancelLink?: () => void
   showVoronoi: boolean
   onToggleVoronoi: () => void
-  onAutoSeedVoronoi: () => void
+  onEditTerritory?: () => void
   onOpenGating: () => void
-  onOpenBlueprint: () => void
   relevantFlags: string[]
   flags: Record<string, unknown>
   onToggleFlag: (flagKey: string) => void
-  drawingKind?: ShapeKind | null
-  drawingLabel?: string
-  onChangeDrawingKind?: (kind: ShapeKind) => void
-  onCancelDrawing?: () => void
-  placingSpawnLabel?: string | null
-  onCancelPlacingSpawn?: () => void
   pendingCreateActive?: boolean
 }
 
@@ -275,6 +260,8 @@ export function AtlasTopToolbar({
   isPlayerMode,
   outlinerOpen,
   onToggleOutliner,
+  catalogOpen = false,
+  onToggleCatalog,
   activeTool,
   onSelectTool,
   stampBrush,
@@ -283,18 +270,11 @@ export function AtlasTopToolbar({
   onCancelLink,
   showVoronoi,
   onToggleVoronoi,
-  onAutoSeedVoronoi,
+  onEditTerritory,
   onOpenGating,
-  onOpenBlueprint,
   relevantFlags,
   flags,
   onToggleFlag,
-  drawingKind,
-  drawingLabel,
-  onChangeDrawingKind,
-  onCancelDrawing,
-  placingSpawnLabel,
-  onCancelPlacingSpawn,
   pendingCreateActive
 }: AtlasTopToolbarProps) {
   const [stampOpen, setStampOpen] = useState(false)
@@ -327,24 +307,8 @@ export function AtlasTopToolbar({
 
   const activeModeBanner = useMemo(() => {
     if (pendingCreateActive) return null
-    if (placingSpawnLabel) {
-      return {
-        tone: 'ok' as const,
-        text: `Click map to set spawn point for ${placingSpawnLabel}`,
-        onDone: onCancelPlacingSpawn
-      }
-    }
-    if (drawingKind && drawingLabel) {
-      return {
-        tone: 'secondary' as const,
-        text: `Redrawing zone for ${drawingLabel}`,
-        onDone: onCancelDrawing,
-        drawing: true
-      }
-    }
     if (linkingSourceLabel) {
       return {
-        tone: 'accent' as const,
         text: `Link from ${linkingSourceLabel} → click destination prop or trigger`,
         onDone: () => {
           onCancelLink?.()
@@ -354,46 +318,32 @@ export function AtlasTopToolbar({
     }
     if (activeTool === 'link') {
       return {
-        tone: 'accent' as const,
         text: 'Click a source prop or trigger to start a link',
         onDone: () => onSelectTool('select')
       }
     }
     if (activeTool === 'stamp' && stampBrush) {
       return {
-        tone: 'accent' as const,
         text: `Stamping ${stampBrush.name} ×${stampBrush.count} · Click map to place`,
         onDone: () => onSelectTool('select'),
         stamp: true
       }
     }
-    if (activeTool === 'voronoi') {
-      return {
-        tone: 'ok' as const,
-        text: 'Click dry land for a Land Region, or ocean for a Sea Region',
-        onDone: () => onSelectTool('select')
-      }
-    }
     if (activeTool === 'character') {
-      return { tone: 'accent' as const, text: 'Click map to station a character', onDone: () => onSelectTool('select') }
+      return { text: 'Click map to station a character', onDone: () => onSelectTool('select') }
     }
     if (activeTool === 'spawner') {
-      return { tone: 'accent' as const, text: 'Click map to place a spawner', onDone: () => onSelectTool('select') }
+      return { text: 'Click map to place a spawner', onDone: () => onSelectTool('select') }
     }
     if (activeTool === 'trigger') {
-      return { tone: 'accent' as const, text: 'Click map to place a trigger zone', onDone: () => onSelectTool('select') }
+      return { text: 'Click map to place a trigger zone', onDone: () => onSelectTool('select') }
     }
     if (activeTool === 'prop') {
-      return { tone: 'accent' as const, text: 'Click map to place a prop', onDone: () => onSelectTool('select') }
+      return { text: 'Click map to place a prop', onDone: () => onSelectTool('select') }
     }
     return null
   }, [
     pendingCreateActive,
-    placingSpawnLabel,
-    onCancelPlacingSpawn,
-    drawingKind,
-    drawingLabel,
-    onCancelDrawing,
     linkingSourceLabel,
     onCancelLink,
     activeTool,
@@ -424,6 +374,23 @@ export function AtlasTopToolbar({
             <span>Outliner</span>
           </button>
 
+          {!isPlayerMode && onToggleCatalog && (
+            <button
+              type="button"
+              onClick={onToggleCatalog}
+              title={catalogOpen ? 'Hide Atlas Catalog Slate' : 'Show Atlas Catalog Slate'}
+              className={cn(
+                'flex h-7 shrink-0 items-center gap-1.5 border px-2 text-[11px] font-semibold transition-colors cursor-pointer',
+                catalogOpen
+                  ? 'border-tint-cyan/70 bg-tint-cyan/15 text-ink'
+                  : 'border-line/50 tone-well-40 text-dim hover:border-line hover:text-ink'
+              )}
+            >
+              <Layers className={cn('h-3.5 w-3.5', catalogOpen ? 'text-tint-cyan' : 'text-dim')} />
+              <span>Catalog</span>
+            </button>
+          )}
+
           {!isPlayerMode && (
             <>
               <div className="mx-1 h-4 w-px shrink-0 bg-line/50" />
@@ -450,7 +417,7 @@ export function AtlasTopToolbar({
                       <span
                         className={cn(
                           'text-[11px] font-semibold',
-                          t.compact ? 'hidden 2xl:inline' : 'hidden lg:inline'
+                          t.id !== 'region' && (t.compact ? 'hidden 2xl:inline' : 'hidden lg:inline')
                         )}
                       >
                         {t.label}
@@ -513,8 +480,13 @@ export function AtlasTopToolbar({
           )}
         </div>
 
-        {/* RIGHT: Voronoi Overlay + Seed + Layers Popover + Flags Popover + Blueprint */}
         <div className="flex shrink-0 items-center gap-1">
+          {!isPlayerMode && onEditTerritory && (
+            <button type="button" title="Edit selected territory (G)" onClick={onEditTerritory}
+              className="h-7 shrink-0 border border-line tone-well-40 px-2 text-xs text-accent hover:border-accent">
+              Edit territory
+            </button>
+          )}
           <button
             type="button"
             onClick={onToggleVoronoi}
@@ -527,20 +499,9 @@ export function AtlasTopToolbar({
             )}
           >
             <Compass className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Voronoi</span>
+            <span className="hidden md:inline">Borders</span>
           </button>
 
-          {!isPlayerMode && (
-            <button
-              type="button"
-              onClick={onAutoSeedVoronoi}
-              title="Auto-seed Land Voronoi pins strictly onto dry land tiles"
-              className="flex h-7 items-center gap-1 border border-line/45 tone-well-40 px-2 text-[11px] font-semibold text-dim transition-colors hover:border-accent/60 hover:text-accent cursor-pointer"
-            >
-              <Sparkles className="h-3.5 w-3.5 text-accent" />
-              <span className="hidden xl:inline">Seed</span>
-            </button>
-          )}
 
           <Popover
             align="end"
@@ -643,40 +604,20 @@ export function AtlasTopToolbar({
             </Popover>
           )}
 
-          {!isPlayerMode && (
-            <button
-              type="button"
-              onClick={onOpenBlueprint}
-              title="Open underlying map in Blueprint Map Editor"
-              className="flex h-7 w-7 items-center justify-center border border-line/45 tone-well-40 text-dim transition-colors hover:border-accent/60 hover:text-accent cursor-pointer"
-            >
-              <ExternalLink className="h-3.5 w-3.5" />
-            </button>
-          )}
+
         </div>
       </div>
 
       {/* CONTEXTUAL DOCKED MODE SUB-STRIP (only visible while a tool / draw / link / spawn mode is active) */}
       {activeModeBanner && (
         <div
-          className={cn(
-            'flex items-center justify-between gap-2 border-t px-3 py-1 text-[11px]',
-            activeModeBanner.tone === 'ok'
-              ? 'border-ok/35 bg-ok/10 text-ok'
-              : activeModeBanner.tone === 'secondary'
-                ? 'border-secondary-ink/35 bg-secondary/12 text-secondary-ink'
-                : 'border-accent/35 bg-accent/10 text-accent'
-          )}
+          className="flex items-center justify-between gap-2 border-t border-accent/35 bg-accent/10 px-3 py-1 text-[11px] text-accent"
         >
           <div className="flex min-w-0 items-center gap-2">
-            {placingSpawnLabel && <Crosshair className="h-3.5 w-3.5 shrink-0" />}
             <span className="truncate font-semibold">{activeModeBanner.text}</span>
             <span className="hidden text-[10px] text-dim sm:inline">· Right-click or Esc cancels</span>
           </div>
           <div className="flex shrink-0 items-center gap-1.5">
-            {activeModeBanner.drawing && drawingKind && onChangeDrawingKind && (
-              <Segmented value={drawingKind} options={SHAPE_FORMS} onChange={onChangeDrawingKind} />
-            )}
             {activeModeBanner.stamp && (
               <Button size="sm" variant="secondary" onClick={() => setStampOpen((v) => !v)}>
                 Brush…

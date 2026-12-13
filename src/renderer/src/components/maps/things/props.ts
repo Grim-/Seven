@@ -1,5 +1,5 @@
 import { Box } from 'lucide-react'
-import { checkConditionGating, childLayers, PROP_THING, resolveObjectState, showsAt, type MapLayer, type ObjectLayerData } from '@shared/maps'
+import { checkConditionGating, childLayers, PLACE_THING, PROP_THING, resolveObjectState, showsAt, type MapLayer, type ObjectLayerData } from '@shared/maps'
 import type { Bounds, Point } from '@shared/shapes'
 import type { MapCanvasProps } from '../MapCanvas'
 import { registerMapThing, thingKey, type MapThing } from './registry'
@@ -48,11 +48,13 @@ registerMapThing({
     if (!handlers.onPick && !handlers.onMenu) return []
     return placed(props.map.layers, props, zoom, { x: 0, y: 0 }).map(({ layer, at }): MapThing => {
       const { bounds, hit } = turnedHit(layer, at)
+      const place = props.placeObjects?.get(layer.id)
+      const type = place ? PLACE_THING : PROP_THING
       return {
-        key: thingKey(PROP_THING, layer.id),
-        type: PROP_THING,
-        id: layer.id,
-        label: layer.name,
+        key: thingKey(type, place ?? layer.id),
+        type,
+        id: place ?? layer.id,
+        label: place ? String(props.places?.[place]?.Name ?? place) : layer.name,
         rank: 30,
         bounds,
         hit,

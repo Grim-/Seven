@@ -5,6 +5,8 @@ import './defs/decisionsToStoryboards'
 import './defs/triggerActionsToStoryboards'
 import './defs/mapTriggersToStoryboards'
 import './defs/inlinePlayToStoryboards'
+import './defs/beingBodies'
+import './defs/worldMapOwnership'
 
 export { registerConversion, registeredConversions, type ConversionInspection, type ConversionSpec } from './registry'
 export { backupConversions, pendingConversions, runConversions } from './runner'

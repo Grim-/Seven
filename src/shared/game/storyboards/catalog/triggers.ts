@@ -1,9 +1,12 @@
+import { BUFF_TEMPLATES, CREATURE_TEMPLATES, ITEM_TEMPLATES } from '../../templateKinds'
+import { SHEET_EXPORTS } from '../exports'
 import type { StoryNodeCatalogEntry } from '../types'
 
 export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   // ── Character Actions ──
   {
     kind: 'trigger_damage',
+    exports: { damageType: 'damage_type', actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Health & Status',
@@ -15,6 +18,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'trigger_heal',
+    exports: { actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Health & Status',
@@ -26,6 +30,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'trigger_buff',
+    exports: { buffId: BUFF_TEMPLATES, actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Health & Status',
@@ -37,6 +42,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'char_stat',
+    exports: { statKey: 'stat', actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Stats & Resources',
@@ -48,6 +54,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'char_inventory',
+    exports: { itemId: ITEM_TEMPLATES, actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Inventory & Growth',
@@ -59,6 +66,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'char_xp',
+    exports: { actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Inventory & Growth',
@@ -70,6 +78,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'grant_reward',
+    exports: { itemId: ITEM_TEMPLATES },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Inventory & Growth',
@@ -81,6 +90,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'char_mortality',
+    exports: { actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Party & Presence',
@@ -92,6 +102,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'char_party',
+    exports: { actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Party & Presence',
@@ -103,6 +114,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'move_actor',
+    exports: { actorRef: SHEET_EXPORTS, mapId: 'map' },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Party & Presence',
@@ -114,6 +126,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'char_save_roll',
+    exports: { checkId: 'check', actorRef: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Character Actions',
     menuSubgroup: 'Checks & Saves',
@@ -126,6 +139,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   // ── World & Trigger Combat/Loot ──
   {
     kind: 'trigger_loot',
+    exports: { lootTableId: 'loot_table' },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Encounters & Shops',
@@ -137,6 +151,7 @@ export const TRIGGER_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'trigger_combat',
+    exports: { monsterId: CREATURE_TEMPLATES },
     category: 'leaf',
     menuGroup: 'World & Triggers',
     menuSubgroup: 'Encounters & Shops',

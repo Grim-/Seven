@@ -76,6 +76,7 @@
     --frame-image: none;
     --frame-slice: 0;
     --frame-width: 0;
+    --frame-outset: 0px;
     --divider-image: repeating-linear-gradient(90deg, var(--color-line) 0 6px, transparent 6px 10px);
     --scanlines: 1;
     --vignette: 1;

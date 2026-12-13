@@ -22,7 +22,7 @@ import { NPC_SEGMENT, npcActorId, splitNpcRef, type WorldNpc } from '@shared/wor
 import { saves } from '../worlds/saves'
 import { tags as tagStore } from '../library/tags'
 import { pageKindOf as pageKindForType, type AgentProfile } from '@shared/types'
-import { isDynamicActorRef, type Storyboard } from '@shared/game/storyboards'
+import { boardExportRefs, mapBoardExports, type Storyboard } from '@shared/game/storyboards'
 import { vfxStore } from '../vfx/store'
 import { noteFailure } from '../util/report'
 
@@ -186,73 +186,14 @@ export function swapVfxRefsInValue<T>(value: T, entry: Unpack['entry']): T {
   return out as T
 }
 
+/** What a board's nodes need, each node kind reading its own `exports` declaration. */
 export function collectStoryboardRefs(board: Storyboard, out: EntryRef[], seen: Set<string>): void {
-  const pushSheet = (ref: unknown) => {
-    if (typeof ref !== 'string') return
-    const clean = ref.trim()
-    if (!clean || isDynamicActorRef(clean) || splitNpcRef(clean)) return
-    if (data.pages.metaFor(clean)) pushRef(out, seen, 'sheet', clean)
-  }
-
-  for (const node of board.nodes) {
-    const d = node.data
-    if (d.storyboardId?.trim()) {
-      const sub = d.storyboardId.trim()
-      pushRef(out, seen, 'storyboard', board.worldId && !sub.includes('/') ? `${board.worldId}/${sub}` : sub)
-    }
-    pushSheet(d.speakerSheet)
-    for (const cm of d.cast ?? []) pushSheet(cm.sheetId)
-    for (const line of d.lines ?? []) pushSheet(line.speakerSheet)
-    for (const sid of d.pinnedSheets ?? []) pushSheet(sid)
-    for (const sid of d.excludeSheets ?? []) pushSheet(sid)
-    collectVfxRefsInValue(d, out, seen)
-  }
+  for (const ref of boardExportRefs(board, { world: board.worldId ?? '' })) pushRef(out, seen, ref.kind, ref.id)
 }
 
-export function swapStoryboardRefs(board: Storyboard, entry: Unpack['entry']): Storyboard {
-  const remapSheet = (ref: string | undefined): string | undefined => {
-    if (!ref) return ref
-    const clean = ref.trim()
-    if (!clean || isDynamicActorRef(clean) || splitNpcRef(clean)) return ref
-    return entry(clean, 'sheet')
-  }
-
-  return {
-    ...board,
-    nodes: board.nodes.map((node) => {
-      const swappedData = swapVfxRefsInValue(node.data, entry)
-      return {
-        ...node,
-        data: {
-          ...swappedData,
-          ...(swappedData.storyboardId ? { storyboardId: entry(swappedData.storyboardId, 'storyboard') } : {}),
-          ...(swappedData.speakerSheet ? { speakerSheet: remapSheet(swappedData.speakerSheet) } : {}),
-          ...(swappedData.cast?.length
-            ? {
-                cast: swappedData.cast.map((cm) => ({
-                  ...cm,
-                  ...(cm.sheetId ? { sheetId: remapSheet(cm.sheetId) } : {})
-                }))
-              }
-            : {}),
-          ...(swappedData.lines?.length
-            ? {
-                lines: swappedData.lines.map((line) => ({
-                  ...line,
-                  ...(line.speakerSheet ? { speakerSheet: remapSheet(line.speakerSheet) } : {})
-                }))
-              }
-            : {}),
-          ...(swappedData.pinnedSheets?.length
-            ? { pinnedSheets: swappedData.pinnedSheets.map((sid) => remapSheet(sid) ?? sid) }
-            : {}),
-          ...(swappedData.excludeSheets?.length
-            ? { excludeSheets: swappedData.excludeSheets.map((sid) => remapSheet(sid) ?? sid) }
-            : {})
-        }
-      }
-    })
-  }
+/** Re-points a board's references at the entries they landed as. `fromWorld` is the world it was exported from. */
+export function swapStoryboardRefs(board: Storyboard, entry: Unpack['entry'], fromWorld = board.worldId ?? ''): Storyboard {
+  return mapBoardExports(board, { world: fromWorld }, (ref) => entry(ref.id, ref.kind))
 }
 
 export function collectComponentListRefs(list: unknown, out: EntryRef[], seen: Set<string>): void {
@@ -609,11 +550,7 @@ function collectWorldEventRefs(ev: WorldEvent, out: EntryRef[], seen: Set<string
   if (ev.scope?.level === 'map' && ev.scope.refId) pushRef(out, seen, 'map', ev.scope.refId)
   for (const o of ev.outcomes ?? []) {
     if (o.storyboardId) pushRef(out, seen, 'storyboard', o.storyboardId)
-    for (const node of o.graph?.nodes ?? []) {
-      if (node.kind === 'sub_storyboard' && node.data?.storyboardId) {
-        pushRef(out, seen, 'storyboard', node.data.storyboardId)
-      }
-    }
+    if (o.graph) collectStoryboardRefs(o.graph, out, seen)
   }
 }
 
@@ -630,19 +567,7 @@ function remapWorldEvent(ev: WorldEvent, targetWorld: string, entry: Unpack['ent
     outcomes: (ev.outcomes ?? []).map((o) => ({
       ...o,
       ...(o.storyboardId ? { storyboardId: entry(o.storyboardId, 'storyboard') } : {}),
-      ...(o.graph
-        ? {
-            graph: {
-              ...o.graph,
-              worldId: targetWorld,
-              nodes: o.graph.nodes.map((node) =>
-                node.kind === 'sub_storyboard' && node.data?.storyboardId
-                  ? { ...node, data: { ...node.data, storyboardId: entry(node.data.storyboardId, 'storyboard') } }
-                  : node
-              )
-            }
-          }
-        : {})
+      ...(o.graph ? { graph: { ...swapStoryboardRefs(o.graph, entry), worldId: targetWorld } } : {})
     }))
   }
 }

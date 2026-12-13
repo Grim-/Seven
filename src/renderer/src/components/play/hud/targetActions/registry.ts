@@ -1,3 +1,4 @@
+import type { InteractionKey } from '@shared/game/components/InteractionPoint'
 import type { LucideIcon } from 'lucide-react'
 import type { Catalog, EntityRecord } from '@shared/game/core'
 import type { effectiveNpcRoles } from '@shared/game/npcRoles'
@@ -40,10 +41,20 @@ export interface TargetAction {
 }
 
 export interface ReadyTargetAction {
+  interaction?: InteractionKey
   action: TargetAction
   label: string
   short: string
   run: () => void
+}
+
+export function readyAction(id: string, rank: number, icon: LucideIcon, label: string, run: () => void): ReadyTargetAction {
+  return {
+    action: { id, rank, icon, tone: 'quiet', menu: true, label: () => label, short: () => label, offered: () => true, run },
+    label,
+    short: label,
+    run
+  }
 }
 
 const actions = new Map<string, TargetAction>()

@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react'
+import type { ReactNode, RefObject } from 'react'
 import type { MenuItem } from './ContextMenu'
 import type { Tone } from './feedback'
 
@@ -60,18 +60,31 @@ export interface ShellColumnSort {
   dir: 'asc' | 'desc'
 }
 
-export interface ShellBinding {
-  props: React.HTMLAttributes<HTMLElement> & { draggable?: boolean }
-  over: boolean
-  dragging: boolean
-  picked: boolean
+export interface ShellHandlers {
+  onClick: (item: ShellItem, e: React.MouseEvent) => void
+  onContextMenu: (item: ShellItem, e: React.MouseEvent) => void
+  onDoubleClick: (item: ShellItem) => void
+  draggable: boolean
+  canDrop: boolean
+  onDragStart?: (item: ShellItem, e: React.DragEvent) => void
+  onDragEnd?: () => void
+  onDragOver?: (item: ShellItem, e: React.DragEvent) => void
+  onDragLeave?: (item: ShellItem) => void
+  onDrop?: (item: ShellItem, e: React.DragEvent) => void
 }
 
 export interface ShellViewProps {
   shellId?: string
   items: ShellItem[]
   adds: ShellAdd[]
-  bind: (item: ShellItem) => ShellBinding
+  scroller: RefObject<HTMLElement | null>
+  handlers: ShellHandlers
+  pickedSet: ReadonlySet<string>
+  draggingSet: ReadonlySet<string>
+  overKey: string | null
+  transitionKey: string | null
+  shouldEnter: (key: string) => boolean
+  now: number
   scale: number
   asideLabel: string
   columnSort?: ShellColumnSort | null

@@ -1,3 +1,4 @@
+import type { InteractionKey } from '@shared/game/components/InteractionPoint'
 import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
 import { Crosshair, Eye, Shield, Skull, UserRound, X } from 'lucide-react'
 import { Buffs, resourcesOf, type Buff, type ResourceView } from '@shared/game/components'
@@ -14,7 +15,8 @@ import { buffMeta } from '../screens/gameMeta'
 import { buffTip } from '../screens/itemTip'
 import { gameTime } from '../../game/character/panels/time'
 import type { UnitCardData } from './UnitCardStack'
-import { bodyTargetActions, targetActions, type TargetActionTone } from './targetActions'
+import { exposeTarget } from '../verbs/live'
+import { bodyTargetActions, sealTargetActions, targetActions, type TargetActionTone } from './targetActions'
 
 const TONE: Record<TargetActionTone, string> = {
   primary: 'flex-1 justify-center gap-1.5 bg-accent px-3 font-bold text-on-accent shadow-sm transition-all hover:brightness-110',
@@ -247,6 +249,7 @@ export function MovableTargetHud({
   worldId,
   target,
   game,
+  actor,
   catalog,
   isPartyMember = false,
   isCreature = false,
@@ -254,6 +257,7 @@ export function MovableTargetHud({
   onTalk,
   onTrade,
   onInn,
+  onInteraction,
   onApproach,
   onInspect,
   onLoot,
@@ -262,6 +266,7 @@ export function MovableTargetHud({
   worldId?: string | null
   target: UnitCardData | null
   game?: EntityRecord | null
+  actor?: EntityRecord | null
   catalog: Catalog | null
   isPartyMember?: boolean
   isCreature?: boolean
@@ -269,6 +274,7 @@ export function MovableTargetHud({
   onTalk?: () => void
   onTrade?: (npc: WorldNpc) => void
   onInn?: (npc: WorldNpc) => void
+  onInteraction?: (id: InteractionKey, run: () => void) => void
   onApproach?: () => void
   onInspect?: () => void
   onLoot?: () => void
@@ -303,12 +309,8 @@ export function MovableTargetHud({
   }, [target, npcData, game, catalog])
 
   const bodyActions = useMemo(() => (game && catalog && target ? bodyTargetActions(GameEntity.fromRecord(game, catalog).comps, target.name, game.uid) : []), [game, catalog, target])
+  const sealActions = useMemo(() => (isPartyMember ? [] : sealTargetActions(actor, catalog, game)), [isPartyMember, actor, catalog, game])
 
-  if (!target) return null
-
-  const max = Math.max(1, target.hp.max)
-  const hpPct = Math.max(0, Math.min(100, Math.round((target.hp.cur / max) * 100)))
-  const { buffs, resources } = liveEntityVitals(game, catalog)
   const actions = [...targetActions({
     npc: npcData,
     roles,
@@ -318,7 +320,19 @@ export function MovableTargetHud({
     game,
     catalog,
     on: { talk: onTalk, trade: onTrade, inn: onInn, approach: onApproach, inspect: onInspect, loot: onLoot, engage: onEngage }
-  }), ...bodyActions]
+  }), ...[...bodyActions, ...sealActions].map(item => ({
+    ...item, run: () => onInteraction ? onInteraction(item.interaction ?? item.action.id, item.run) : item.run()
+  }))]
+  useEffect(() => {
+    if (worldId && target) return exposeTarget(worldId, target.id, target.sheet, actions)
+    return undefined
+  }, [worldId, target, actions])
+
+  if (!target) return null
+
+  const max = Math.max(1, target.hp.max)
+  const hpPct = Math.max(0, Math.min(100, Math.round((target.hp.cur / max) * 100)))
+  const { buffs, resources } = liveEntityVitals(game, catalog)
   const cardColor = !alive
     ? 'var(--color-faint)'
     : isPartyMember

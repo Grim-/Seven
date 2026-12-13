@@ -1,28 +1,28 @@
 import { SHADOW_BOUNDS, SHAPE_BOUNDS, type LookShadow, type LookShape } from '@shared/themeLook'
-import { SettingCard } from '../../ui'
-import { RangeTune } from './RangeTune'
+import { ScrubNumber } from '../../ui'
+import { InspectorSection } from './InspectorSection'
 import { withKey, type SectionProps } from './edit'
 
 type Plain = Exclude<keyof LookShape, 'shadow'>
 
-const CORNERS: { key: Plain; label: string; hint: string; step: number }[] = [
-  { key: 'notch', label: 'Corner cut', hint: 'The cut corner on panels and cards, when the frame is notched.', step: 1 },
-  { key: 'notchSm', label: 'Small corner cut', hint: 'The same on small pieces such as chips and tiles.', step: 1 },
-  { key: 'radiusPanel', label: 'Panel rounding', hint: 'Rounded corners on panels.', step: 1 },
-  { key: 'radiusControl', label: 'Control rounding', hint: 'Rounded corners on buttons and fields.', step: 1 }
+const CORNERS: { key: Plain; label: string; hint: string; step: number; unit: string }[] = [
+  { key: 'notch', label: 'Cut', hint: 'Cut corner on panels and cards when frame is notched.', step: 1, unit: 'px' },
+  { key: 'notchSm', label: 'Small', hint: 'Cut corner on chips and tiles.', step: 1, unit: 'px' },
+  { key: 'radiusPanel', label: 'Panel', hint: 'Border radius on panels.', step: 1, unit: 'px' },
+  { key: 'radiusControl', label: 'Ctrl', hint: 'Border radius on buttons and fields.', step: 1, unit: 'px' }
 ]
 
-const SURFACE: { key: Plain; label: string; hint: string; step: number }[] = [
-  { key: 'solidity', label: 'Solidity', hint: 'How solid see-through panels, cards and fields are. 0 keeps each one as built, 1 makes them all solid.', step: 0.05 },
-  { key: 'blur', label: 'Panel blur', hint: 'How much of what is behind a panel or overlay shows through, blurred. 0 turns frosting off everywhere.', step: 1 },
-  { key: 'glow', label: 'Glow', hint: 'The strength of glows around accents and active things.', step: 0.05 }
+const SURFACE: { key: Plain; label: string; hint: string; step: number; unit?: string }[] = [
+  { key: 'solidity', label: 'Solid', hint: 'Pushes translucent panels toward solid (0 = default, 1 = solid).', step: 0.05 },
+  { key: 'blur', label: 'Blur', hint: 'Backdrop frosting behind panels and overlays. 0 disables it.', step: 1, unit: 'px' },
+  { key: 'glow', label: 'Glow', hint: 'Strength of glows around accents and active states.', step: 0.05 }
 ]
 
-const SHADOW: { key: keyof LookShadow; label: string; step: number }[] = [
-  { key: 'y', label: 'Drop', step: 1 },
-  { key: 'blur', label: 'Softness', step: 1 },
-  { key: 'inset', label: 'Inner shadow', step: 1 },
-  { key: 'strength', label: 'Strength', step: 0.05 }
+const SHADOW: { key: keyof LookShadow; label: string; step: number; unit?: string }[] = [
+  { key: 'y', label: 'Drop', step: 1, unit: 'px' },
+  { key: 'blur', label: 'Soft', step: 1, unit: 'px' },
+  { key: 'inset', label: 'Inner', step: 1, unit: 'px' },
+  { key: 'strength', label: 'Alpha', step: 0.05 }
 ]
 
 export function ShapePage({ draft, set, defaults }: SectionProps) {
@@ -35,21 +35,65 @@ export function ShapePage({ draft, set, defaults }: SectionProps) {
   }
   return (
     <>
-      <SettingCard title="Corners">
-        {CORNERS.map((r) => (
-          <RangeTune key={r.key} label={r.label} hint={r.hint} value={shape[r.key]} fallback={base[r.key]} bounds={SHAPE_BOUNDS[r.key]} step={r.step} onChange={(v) => plain(r.key, v)} />
-        ))}
-      </SettingCard>
-      <SettingCard title="Surfaces">
-        {SURFACE.map((r) => (
-          <RangeTune key={r.key} label={r.label} hint={r.hint} value={shape[r.key]} fallback={base[r.key]} bounds={SHAPE_BOUNDS[r.key]} step={r.step} onChange={(v) => plain(r.key, v)} />
-        ))}
-      </SettingCard>
-      <SettingCard title="Panel shadow" intro="The shadow under panels, in the shadow colour.">
-        {SHADOW.map((r) => (
-          <RangeTune key={r.key} label={r.label} value={shape.shadow?.[r.key]} fallback={base.shadow?.[r.key]} bounds={SHADOW_BOUNDS[r.key]} step={r.step} onChange={(v) => shadow(r.key, v)} />
-        ))}
-      </SettingCard>
+      <InspectorSection title="Corners">
+        <div className="flex flex-wrap gap-1.5">
+          {CORNERS.map((r) => (
+            <div key={r.key} data-changed={shape[r.key] !== undefined}>
+              <ScrubNumber
+                label={r.label}
+                title={r.hint}
+                unit={r.unit}
+                value={shape[r.key] ?? base[r.key] ?? SHAPE_BOUNDS[r.key].min}
+                min={SHAPE_BOUNDS[r.key].min}
+                max={SHAPE_BOUNDS[r.key].max}
+                step={r.step}
+                defaultValue={base[r.key]}
+                onChange={(v) => plain(r.key, v === base[r.key] ? undefined : v)}
+                className="w-28"
+              />
+            </div>
+          ))}
+        </div>
+      </InspectorSection>
+      <InspectorSection title="Surfaces">
+        <div className="flex flex-wrap gap-1.5">
+          {SURFACE.map((r) => (
+            <div key={r.key} data-changed={shape[r.key] !== undefined}>
+              <ScrubNumber
+                label={r.label}
+                title={r.hint}
+                unit={r.unit}
+                value={shape[r.key] ?? base[r.key] ?? SHAPE_BOUNDS[r.key].min}
+                min={SHAPE_BOUNDS[r.key].min}
+                max={SHAPE_BOUNDS[r.key].max}
+                step={r.step}
+                defaultValue={base[r.key]}
+                onChange={(v) => plain(r.key, v === base[r.key] ? undefined : v)}
+                className="w-28"
+              />
+            </div>
+          ))}
+        </div>
+      </InspectorSection>
+      <InspectorSection title="Panel shadow" hint="Drop and inner shadow under panels.">
+        <div className="flex flex-wrap gap-1.5">
+          {SHADOW.map((r) => (
+            <div key={r.key} data-changed={shape.shadow?.[r.key] !== undefined}>
+              <ScrubNumber
+                label={r.label}
+                unit={r.unit}
+                value={shape.shadow?.[r.key] ?? base.shadow?.[r.key] ?? SHADOW_BOUNDS[r.key].min}
+                min={SHADOW_BOUNDS[r.key].min}
+                max={SHADOW_BOUNDS[r.key].max}
+                step={r.step}
+                defaultValue={base.shadow?.[r.key]}
+                onChange={(v) => shadow(r.key, v === base.shadow?.[r.key] ? undefined : v)}
+                className="w-28"
+              />
+            </div>
+          ))}
+        </div>
+      </InspectorSection>
     </>
   )
 }

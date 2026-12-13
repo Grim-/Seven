@@ -1,4 +1,5 @@
 import { Component, GameEntity, registerComponent, type Catalog, type ComponentDef, type EntityRecord, type TooltipRow } from '../core'
+import { PART_VITALS } from '../partGroups'
 
 export type DeathBehaviour = 'persist' | 'decay' | 'vanish'
 
@@ -34,6 +35,9 @@ export const DEFAULT_CREATURE_MORTALITY_DEF: ComponentDef = {
  */
 export class Mortality extends Component {
   static readonly type: string = 'mortality'
+  static readonly LABEL: string = 'Mortality'
+  static readonly ICON: string = 'Skull'
+  static readonly GROUP = PART_VITALS
   static readonly DESCRIPTION: string =
     'Controls corpse persistence, automatic decay timing, map-leave cleanup, lootability, and resurrection eligibility after death.'
   static readonly PARAMS = {

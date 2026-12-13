@@ -1,4 +1,5 @@
 import { Component, createComponent, registerComponent, roll, test, type ComponentDef, type ConditionDef, type GameEntity, type TooltipRow } from '../core'
+import { PART_COMBAT } from '../partGroups'
 import { Action, MAX_CHAIN_DEPTH, type EffectLane } from './Action'
 import type { PassiveHost } from './Buffs'
 import type { Hit } from './Health'
@@ -25,6 +26,7 @@ export class Trait extends Action implements PassiveHost {
   static readonly type: string = 'trait'
   static readonly LABEL: string = 'Trait'
   static readonly ICON: string = 'Sparkles'
+  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'Innate passive effect or signal-reactive ability on an entity or class.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Identifier of this trait.' },
@@ -231,6 +233,7 @@ export class Traits extends Component {
   static readonly type: string = 'traits'
   static readonly LABEL: string = 'Traits'
   static readonly ICON: string = 'Sparkles'
+  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'Innate passive traits on an entity or character.'
   static readonly PARAMS = {}
 

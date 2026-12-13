@@ -1,5 +1,6 @@
+import { placeBeing } from './placeBeing'
 import { noteFailure } from '../util/report'
-import { layerOn, mapArea, mapThingKey, PLACE_THING, placesIn } from '@shared/maps'
+import { layerOn, mapArea, mapThingKey, offMaps, placedBeings, PLACE_THING, placesIn, placeSpot, standOn } from '@shared/maps'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import type { GameSave, SaveCreateOptions, SaveLoadoutOverride } from '@shared/game/save'
@@ -7,8 +8,6 @@ import { GameEntity, createComponent } from '@shared/game/core'
 import { Abilities, Ability, Buffs, Classes, Health, Inventory, ensureCharacterDefaults } from '@shared/game/components'
 import { ABILITY_TEMPLATES, BUFF_TEMPLATES, ITEM_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import { renderSentenceTemplate } from '@shared/game/effectWords'
-import { shapeBounds } from '@shared/shapes'
-import { maps } from '../maps/store'
 import { findSheet, getSheet, setGame, setSheetSave, sheetIds, storedGame } from '../library/sheets'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { almanacs } from '../almanac/store'
@@ -20,10 +19,6 @@ import { WorldError, worlds } from './store'
 import { storyboards } from './storyboards'
 import { wakeMapSpawners } from './spawners'
 import { assertOutOfCombat } from './battleGate'
-
-function offMaps(stand: GameSave['stand'], sheet: string): GameSave['stand'] {
-  return Object.fromEntries(Object.entries(stand).map(([map, list]) => [map, Object.fromEntries(Object.entries(list).filter(([s]) => s !== sheet))]))
-}
 
 function without(save: GameSave, sheet: string): GameSave {
   const { [sheet]: _gone, ...characters } = save.characters
@@ -199,8 +194,19 @@ function applyLoadoutOverride(saveId: string, sheetId: string, override: SaveLoa
 }
 
 export function createNewWorldSave(world: string, name: string, options?: SaveCreateOptions): GameSave {
-  const save = saves.create(world, name, false)
-  if (!worlds.exists(world)) return save
+  if (!worlds.exists(world)) return saves.create(world, name, false)
+  const uses = worlds.mapUses(world)
+  const save = saves.create(world, name, false, blank => {
+    let next = blank
+    for (const use of uses) {
+      const map = use.instance
+      if (!map) continue
+      for (const placement of placedBeings(map, use)) {
+        next = placeBeing(next, placement.template, { map: use.map, at: placement.at }, placement.crew, placement.interactionPoints)
+      }
+    }
+    return next
+  })
 
   const resolveSheetId = (ref: string | null | undefined): string | null => {
     if (!ref) return null
@@ -225,11 +231,10 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
     const valid = Object.fromEntries(Object.entries(standMap).filter(([k]) => resolveSheetId(k) !== null))
     if (Object.keys(valid).length) stood[mapId] = valid
   }
-  const uses = worlds.mapUses(world)
   const startingMap =
     options?.startingMap !== undefined
       ? options.startingMap
-      : (launch?.startingMap ?? (startingPlace ? uses.find((u) => Boolean(u.shapes[startingPlace]))?.map : null) ?? Object.keys(stood)[0] ?? uses[0]?.map ?? null)
+      : (launch?.startingMap ?? (startingPlace ? uses.find((u) => Boolean(u.entrances?.[startingPlace]))?.map : null) ?? Object.keys(stood)[0] ?? uses[0]?.map ?? null)
 
   const standingSheets = new Set<string>()
   for (const standMap of Object.values(stood)) {
@@ -253,6 +258,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   const worldTemplateNpcs = npcs.list(world, 'template').filter((n) => !n.archetype)
   for (const wNpc of worldTemplateNpcs) {
     const actorId = npcActorId(world, wNpc.id)
+    standingSheets.delete(actorId)
     if (wNpc.story.where && placesIn(wNpc.story.where, world, worldPlaces).length) {
       npcHomeWhere.set(actorId, wNpc.story.where)
     }
@@ -261,17 +267,9 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   for (const c of companions) standingSheets.add(c)
 
   const spawnPointFor = (mapId: string, placeKey: string | null, indexOffset: number): { x: number; y: number } => {
-    const use = uses.find((u) => u.map === mapId)
-    const explicit = placeKey && use ? use.spawns?.[placeKey] : undefined
-    if (explicit) {
-      return { x: explicit.x + indexOffset * 28, y: explicit.y }
-    }
-    const shape = placeKey && use ? use.shapes[placeKey] : undefined
-    if (shape) {
-      const b = shapeBounds(shape)
-      return { x: Math.round(b.x + b.w / 2) + indexOffset * 28, y: Math.round(b.y + b.h / 2) }
-    }
-    const m = maps.get(mapId)
+    const spot = placeSpot(uses.find((u) => u.map === mapId), placeKey ?? '')
+    if (spot) return { x: spot.x + indexOffset * 28, y: spot.y }
+    const m = uses.find(u => u.map === mapId)?.instance
     const area = m ? mapArea(m) : { w: 800, h: 600 }
     return { x: Math.round(area.w / 2) + indexOffset * 28, y: Math.round(area.h / 2) }
   }
@@ -296,7 +294,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
     if (alreadyPlaced) continue
     const placeKey = placesIn(npcWhere, world, worldPlaces)[0]
     if (!placeKey) continue
-    const mapUse = uses.find((u) => Boolean(u.shapes[placeKey])) ?? (startingMap ? uses.find((u) => u.map === startingMap) : uses[0])
+    const mapUse = uses.find((u) => Boolean(u.entrances?.[placeKey])) ?? (startingMap ? uses.find((u) => u.map === startingMap) : uses[0])
     if (!mapUse) continue
     stood[mapUse.map] = {
       ...(stood[mapUse.map] ?? {}),
@@ -347,6 +345,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
       noteFailure(err, 'worlds', 'Could not initialize a world NPC in the save')
     }
   }
+
 
   const sheetDisplayName = (id: string | null): string => {
     if (!id) return ''
@@ -508,7 +507,7 @@ export function addPartyMember(saveId: string, sheet: string, place?: string | n
     const uses = worlds.mapUses(save.world)
     const targetMap =
       map ||
-      (place ? uses.find((u) => Boolean(u.spawns?.[place] || u.shapes[place]))?.map : null) ||
+      (place ? uses.find((u) => Boolean(u.entrances?.[place]))?.map : null) ||
       uses[0]?.map ||
       null
     if (targetMap) {
@@ -552,18 +551,14 @@ export function standAt(sheet: string, id: string, map: string, place: string): 
   const use = uses.find((u) => u.map === map) ?? uses[0]
   if (!use) throw new WorldError(`${worlds.meta(save.world).name} has no map to arrive on.`)
   if (place && !layerOn(use, mapThingKey(PLACE_THING, place), save.flags)) throw new WorldError(`${String(worlds.entities(save.world, PLACE_TYPE_KEY, false, 'template')[place]?.Name || place)} is closed right now.`)
-  const form = place ? use.shapes[place] : undefined
-  const explicitSpawn = place ? use.spawns?.[place] : undefined
-  const size = maps.get(use.map)?.size ?? { w: 0, h: 0 }
-  const box = form ? shapeBounds(form) : null
-  const at = explicitSpawn ?? (box ? { x: Math.round(box.x + box.w / 2), y: Math.round(box.y + box.h / 2) } : { x: Math.round(size.w / 2), y: Math.round(size.h / 2) })
+  const size = use.instance.size
+  const at = placeSpot(use, place) ?? { x: Math.round(size.w / 2), y: Math.round(size.h / 2) }
   const npc = splitNpcRef(sheet)
   if (npc) {
     const actorId = npcActorId(save.world, npc.id)
     const cur = npcs.get(npc.id, save.world, 'play')
     const where = place ? worldLink(save.world, PLACE_TYPE_KEY, place) : ''
     saves.change(id, (v) => {
-      const stand = offMaps(v.stand, actorId)
       const prev = v.npcs[npc.id]
       const prevObj = prev && typeof prev === 'object' ? prev : {}
       return {
@@ -572,7 +567,7 @@ export function standAt(sheet: string, id: string, map: string, place: string): 
           ...v.npcs,
           [npc.id]: { ...prevObj, story: { ...cur.story, where } }
         },
-        stand: { ...stand, [use.map]: { ...(stand[use.map] ?? {}), [actorId]: { at } } }
+        stand: standOn(v.stand, actorId, use.map, at)
       }
     })
     saves.select(save.world, id)
@@ -582,14 +577,11 @@ export function standAt(sheet: string, id: string, map: string, place: string): 
   const s = getSheet(sheet)
   const where = place ? worldLink(save.world, PLACE_TYPE_KEY, place) : ''
   bring(id, s.id, where)
-  saves.change(id, (v) => {
-    const stand = offMaps(v.stand, s.id)
-    return {
-      ...v,
-      characters: { ...v.characters, [s.id]: { ...v.characters[s.id], where } },
-      stand: { ...stand, [use.map]: { ...(stand[use.map] ?? {}), [s.id]: { at } } }
-    }
-  })
+  saves.change(id, (v) => ({
+    ...v,
+    characters: { ...v.characters, [s.id]: { ...v.characters[s.id], where } },
+    stand: standOn(v.stand, s.id, use.map, at)
+  }))
   saves.select(save.world, id)
   return wakeMapSpawners(save.world, use.map, true) ?? saves.get(id)
 }

@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react'
-import { ArrowRightLeft, ExternalLink, Play, Plus, Tag, Trash2, Unlink } from 'lucide-react'
+import { ArrowRightLeft, Play, Plus, Tag, Trash2, Unlink } from 'lucide-react'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, inspectSchema, type WorldMeta, type WorldSchema } from '@shared/world'
 import { NPC_SEGMENT, type WorldNpc } from '@shared/worldNpcs'
 import { EVENT_SEGMENT } from '@shared/game/worldEvents'
 import { engine } from '../../lib/ipc'
-import { openEntry } from '../../lib/library'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
 import { cn } from '../../lib/cn'
@@ -45,11 +44,12 @@ import { WorldFlags } from './WorldFlags'
 import { WorldTriggers } from './WorldTriggers'
 import { WorldRecords } from './Records'
 import { WorldKnowledgeList } from './WorldKnowledgeList'
+import { parentOf } from '@shared/game/geography'
 import type { AtlasTarget } from './AtlasInspector'
 import { WorldEventsTab } from '../worldEvents/WorldEventsTab'
 import { WorldEventsPlayView } from '../worldEvents/WorldEventsPlayView'
 import { WorldMapView } from '../maps/WorldMapView'
-import { useWorldMaps } from '../maps/useMap'
+import { useAtlasMaps } from '../maps/useMap'
 import { usePlaceRecords, useRegionRecords } from '../maps/usePlaceRecords'
 import { EntryPicker } from '../library/EntryPicker'
 import { isWaiting, useWorldEvents } from '../worldEvents/useWorldEvents'
@@ -184,14 +184,16 @@ function WorldWorkspace({
   const [schemaSubTab, setSchemaSubTab] = useState<SchemaSubTabId>(() => (isCustomRecordRoute ? 'records' : 'schema'))
   const [schemaMode, setSchemaMode] = useState<'visual' | 'json'>('visual')
   const [schema, setSchema] = useState<WorldSchema | null>(null)
+  const [route, setRoute] = useState<{ map: string; inside: string | null; target: AtlasTarget | null } | null>(null)
   const [shownMapId, setShownMapId] = useState<string | null>(null)
   const [pendingStampNpc, setPendingStampNpc] = useState<WorldNpc | null>(null)
 
-  const mapUses = useWorldMaps(world.id) ?? []
-  const mapList = useLive(() => engine('maps.list'), 'maps.changed') ?? []
+  const atlas = useAtlasMaps(world.id)
+  const mapUses = atlas?.uses ?? []
   const save = useLive(() => engine('saves.current', { world: world.id }), 'saves.changed', [world.id]) ?? null
-  const regions = useRegionRecords(world.id)
-  const places = usePlaceRecords(world.id)
+  const layer = mode === 'editor' ? 'template' : 'play'
+  const regions = useRegionRecords(world.id, layer)
+  const places = usePlaceRecords(world.id, undefined, layer)
   const events = useWorldEvents(world.id)
   const factions = useLive(() => engine('factions.list'), 'factions.changed') ?? []
   const worldFactions = useMemo(() => factions.filter((f) => f.worldId === world.id), [factions, world.id])
@@ -215,9 +217,9 @@ function WorldWorkspace({
   const mapForInitialTarget = useMemo(() => {
     if (!initialAtlasTarget) return null
     if (initialAtlasTarget.kind === 'region') {
-      return mapUses.find((u) => Boolean(u.regionShapes?.[initialAtlasTarget.key]))?.map ?? null
+      return mapUses.find((u) => Object.values(u.cellRegions ?? {}).includes(initialAtlasTarget.key))?.map ?? null
     }
-    return mapUses.find((u) => Boolean(u.shapes[initialAtlasTarget.key]))?.map ?? null
+    return mapUses.find((u) => Boolean(u.entrances?.[initialAtlasTarget.key]))?.map ?? null
   }, [initialAtlasTarget, mapUses])
 
   const activeMapId =
@@ -226,7 +228,7 @@ function WorldWorkspace({
     mapUses[0]?.map ??
     null
 
-  const mapNameOf = (id: string) => mapList.find((m) => m.id === id)?.name ?? id
+  const mapNameOf = (id: string) => mapUses.find(u => u.map === id)?.instance.name ?? id
   const regionCount = Object.keys(regions).length
   const placeCount = Object.keys(places).length
   const waitingEventCount = events.filter(isWaiting).length
@@ -245,7 +247,7 @@ function WorldWorkspace({
   const dropMap = (map: string) =>
     confirmDelete(
       `Remove ${mapNameOf(map)} from this world?`,
-      "This world's zones drawn on it will be detached; the map itself remains safe in Maps.",
+      "This removes the world copy and its local edits. The template stays in Maps.",
       () => engine('worlds.dropMap', { id: world.id, map }),
       undefined,
       'Remove from World'
@@ -277,20 +279,45 @@ function WorldWorkspace({
 
   const mapTabMenu = (e: MouseEvent, mapId: string) =>
     openMenu(e, mapNameOf(mapId), [
-      { label: 'Open in Map Editor', icon: <ExternalLink />, onSelect: () => openEntry('map', mapId) },
+      ...(mode === 'editor' ? [
+        ...[false, true].map(reset => {
+          const label = reset ? 'Reset map to template' : 'Update map from template'
+          return { label, danger: reset, onSelect: () => confirmDelete(label + '?',
+            reset ? 'Replace this world’s map layers, terrain, triggers and spawners. Conflicting Place and Region links prevent reset.'
+              : 'Refresh unchanged template layers and add new ones. Keep locally edited layers and world bindings.',
+            async () => {
+              try {
+                await engine('worlds.refreshMap', { id: world.id, map: mapId, reset })
+              } catch (err) {
+                toast.error(label + ' failed', world.name + ' · ' + mapNameOf(mapId) + ' · ' + errorText(err))
+              }
+            }, undefined, label) }
+        })
+      ] : []),
       ...(mode === 'editor'
         ? [{ label: 'Remove from World', icon: <Unlink />, danger: true, onSelect: () => dropMap(mapId) }]
         : [])
     ])
 
   const renderAtlas = (viewMode: WorldMode) =>
-    activeMapId ? (
+    !atlas ? <div role="status" className="p-3 text-dim">Loading world maps…</div> :
+    !activeMapId && atlas.errors.length ? (
+      <EmptyState title="Could not load world maps">
+        <div role="alert" className="whitespace-pre-wrap">{atlas.errors.join('\n')}</div>
+      </EmptyState>
+    ) : activeMapId ? (
       <WorldMapView
+        atlas={atlas}
         key={`${world.id}/${activeMapId}/${viewMode}`}
         world={world.id}
         mapId={activeMapId}
         mode={viewMode}
-        initialTarget={initialAtlasTarget}
+        initialTarget={route?.map === activeMapId ? route.target : initialAtlasTarget}
+        inside={route?.map === activeMapId ? route.inside : (initialAtlasTarget?.kind === 'place' ? parentOf(places, initialAtlasTarget.key) : null)}
+        onMap={(map, inside, target) => {
+          setRoute({ map, inside, target })
+          setShownMapId(map)
+        }}
         initialStampNpc={viewMode === 'editor' ? pendingStampNpc : null}
         onConsumeStamp={() => setPendingStampNpc(null)}
         onStart={onStart}
@@ -298,7 +325,7 @@ function WorldWorkspace({
     ) : (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
         <EmptyState title="Link a Map to Open the Atlas">
-          Attach a map from Map Editor to draw Regions, Places, and stamp NPCs directly onto it.
+          Attach a map from Map Editor to paint Regions, place entrances and stamp NPCs directly onto it.
           {viewMode === 'editor' && (
             <div className="mt-3 flex justify-center">
               <Popover
@@ -692,14 +719,17 @@ function WorldWorkspace({
 
   const atlasMapPicker = isAtlasActive && (
     <div className="flex items-center gap-1.5">
+      {atlas && atlas.errors.length > 0 && mapUses.length > 0 && (
+        <div role="alert" className="text-xs text-ink">Unavailable attachments · {atlas.errors.join(' · ')}</div>
+      )}
       {mapUses.map((u) => {
         const isCurrent = u.map === activeMapId
         return (
           <button
             key={u.map}
             type="button"
-            onClick={() => setShownMapId(u.map)}
-            onContextMenu={(e) => mapTabMenu(e, u.map)}
+            onClick={() => { setRoute(null); setShownMapId(u.map) }}
+            onContextMenu={mode === 'editor' ? (e) => mapTabMenu(e, u.map) : undefined}
             className={cn(
               'flex h-6 items-center gap-1.5 border px-2 font-label text-[10px] font-bold caps-5 transition-colors cursor-pointer',
               isCurrent
@@ -712,7 +742,7 @@ function WorldWorkspace({
           </button>
         )
       })}
-      {mode === 'editor' && (
+      {mode === 'editor' && atlas && !atlas.errors.length && (
         <Popover
           title="Use a map from Map Editor"
           trigger={

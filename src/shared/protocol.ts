@@ -1,3 +1,4 @@
+import type { CellPreview } from './game/subdivision'
 import type { SaveFolder, SaveFolderAnswer, SaveFolderRow } from './saveFolders'
 import type { StCardImport, StPresetImport, StPresetImported } from './sillytavern'
 import type { ConversionBackupResult, ConversionChoices, ConversionRunResult, PendingConversion } from './conversions'
@@ -24,7 +25,7 @@ import type { Routine, RoutineDraft } from './routines'
 import type { TimelineRow } from './timeline'
 import type { WorldChanges, WorldEntity, WorldLaunch, WorldMeta, WorldPost, WorldSchema } from './world'
 import type { ResolvedWorldEvent, WorldEvent, WorldEventStatus } from './game/worldEvents'
-import type { CreatureDisposition, JourneyEntry, JourneyKind, MapData, MapListing, PlaceVisitor, TokenVisitor, WorldMapUse } from './maps'
+import type { CreatureDisposition, JourneyEntry, JourneyKind, MapData, MapMeta, PlaceVisitor, TokenVisitor, WorldMapUse, AtlasCreationRecord } from './maps'
 import type { Action, ActionResult } from './actions'
 import type { ChatElement } from './chatElements'
 import type { EffectOutcome, EffectRun, EffectTargetRef, ViewEvent } from './effects'
@@ -196,7 +197,7 @@ import type { EntityRecord } from './game/core/GameEntity'
 import type { Point } from './shapes'
 import type { BlueprintRow, BlueprintSource } from './game/blueprints'
 import type { ClockState } from './game/core/clock'
-import type { GameSave, SaveCreateOptions, SaveMeta, WorldSaves } from './game/save'
+import type { GameSave, SaveCreateOptions, SaveMeta, VoyageStep, VoyageView, WorldSaves } from './game/save'
 import type { BeingRecord, PresenceRecord } from './game/beings'
 
 type Req<P, R> = { params: P; result: R }
@@ -351,7 +352,9 @@ export interface EngineRequests {
   'worlds.saveSchema': Req<{ id: string; schema: WorldSchema }, WorldMeta>
   'worlds.records': Req<{ id: string; type: string; layer?: 'template' | 'play' }, Record<string, WorldEntity>>
   'worlds.changes': Req<{ id: string; type: string; layer?: 'template' | 'play' }, Record<string, WorldChanges>>
-  'maps.list': Req<void, MapListing[]>
+  'maps.spawns': Req<{ id: string }, { place: string; at: Point; world: string }[]>
+  'maps.list': Req<void, MapMeta[]>
+  'worlds.usingMap': Req<{ id: string }, string[]>
   'worlds.setPlayer': Req<{ id: string; sheet: string | null }, WorldMeta>
   'worlds.addCharacter': Req<{ id: string; sheet: string; map: string | null }, void>
   'worlds.removeCharacter': Req<{ sheet: string }, void>
@@ -387,13 +390,16 @@ export interface EngineRequests {
   'maps.withPlace': Req<{ world: string; place: string }, { map: MapData; use: WorldMapUse } | null>
   'places.here': Req<{ world: string }, Record<string, PlaceVisitor[]>>
   'maps.create': Req<{ name: string }, MapData>
+  'maps.previewCells': Req<{ map: MapData; spacing?: number; file?: string }, CellPreview>
   'maps.save': Req<{ map: MapData }, MapData>
-  'maps.import': Req<{ path: string; map: string | null }, MapData>
+  'maps.import': Req<{ path: string; map: string | null; spacing?: number }, MapData>
   'maps.ensureDefaultTileset': Req<void, BundledTileset | null>
+  'worlds.atlasMaps': Req<{ id: string }, import('./maps').WorldMapRead>
   'worlds.maps': Req<{ id: string }, WorldMapUse[]>
   'worlds.useMap': Req<{ id: string; map: string }, WorldMapUse[]>
   'worlds.dropMap': Req<{ id: string; map: string }, WorldMapUse[]>
-  'worlds.saveMapUse': Req<{ id: string; use: WorldMapUse }, WorldMapUse>
+  'worlds.refreshMap': Req<{ id: string; map: string; reset: boolean }, WorldMapUse>
+  'worlds.saveMapUse': Req<{ id: string; use: WorldMapUse; create?: AtlasCreationRecord }, WorldMapUse>
   'maps.readers': Req<void, { label: string; extensions: string[] }[]>
   'worlds.put': Req<{ id: string; type: string; key: string; entity: WorldEntity }, boolean>
   'worlds.remove': Req<{ id: string; type: string; key: string }, boolean>
@@ -522,7 +528,7 @@ export interface EngineRequests {
   'commands.list': Req<{ sessionId: string | null; agentId: string }, CommandInfo[]>
   'user.get': Req<void, UserIdentity>
   'ui.pending': Req<void, PendingRequest[]>
-  'user.set': Req<UserIdentity, UserIdentity>
+  'user.set': Req<Partial<UserIdentity>, UserIdentity>
   'places.get': Req<void, Record<string, unknown>>
   'places.set': Req<{ key: string; value: unknown }, void>
   'commands.run': Req<{ sessionId: string | null; agentId: string; line: string }, CommandResult>
@@ -592,6 +598,7 @@ export interface EngineRequests {
     ambushModifier?: number
   }, {
     save: GameSave
+    interrupted?: boolean
     ambushed: boolean
     ambushEventId: string | null
     ambushEventTitle: string | null
@@ -620,7 +627,7 @@ export interface EngineRequests {
   'saves.spawnBlueprint': Req<{ world: string; map: string; source: string; id: string; name: string; faction: string; at: Point }, GameSave>
   'worlds.wakeSpawners': Req<{ world: string; map: string; entering?: boolean }, GameSave | null>
   'worlds.navigatePlace': Req<
-    { world: string; placeKey: string; travelMinutes?: number },
+    { world: string; placeKey: string; doorId?: string; leave?: boolean; travelMinutes?: number },
     { mode: 'map' | 'scene'; placeKey: string; placeName: string; mapId: string | null; travelMinutes: number; message: string | null }
   >
   'objects.openContainer': Req<
@@ -874,6 +881,19 @@ export interface EngineRequests {
   'beings.move': Req<{ save: string; uid: string; presence: PresenceRecord }, BeingRecord>
   'beings.remove': Req<{ save: string; uid: string }, boolean>
   'forms.change': Req<{ world: string; body: string; form?: string | null }, GameSave>
+  'voyage.current': Req<{ world: string }, VoyageView | null>
+  'voyage.board': Req<{ world: string; vessel: string }, GameSave>
+  'voyage.sail': Req<{ world: string; vessel: string; port: string }, GameSave>
+  'voyage.consumeBeat': Req<{ save: string; beat: string }, boolean>
+  'voyage.advance': Req<{ world: string; vessel: string }, VoyageStep>
+  'voyage.disembark': Req<{ world: string; vessel: string }, GameSave>
+  'containment.enter': Req<{ world: string; vessel: string }, GameSave>
+  'containment.exit': Req<{ world: string }, GameSave>
+  'containment.invoke': Req<{ world: string; vessel: string; being: string }, string>
+  'containment.seal': Req<{ world: string; vessel: string; target: string }, GameSave>
+  'containment.release': Req<{ world: string; vessel: string; being: string }, GameSave>
+  'bonds.call': Req<{ world: string; host: string; bond: string; out: boolean }, GameSave>
+  'party.seat': Req<{ world: string; seat: string; controls: string }, GameSave>
   'dnd.import': Req<{ kind: CompendiumKind; json: string; apply: boolean }, { added: string[]; replaced: string[] }>
   'board.add': Req<{ text: string }, BoardMessage>
   'board.update': Req<{ id: string; text: string }, BoardMessage>
@@ -1187,6 +1207,7 @@ export interface Events {
   'module.view': { id: string }
   'toolsets.changed': { list: Toolset[] }
   'worlds.changed': { id: string }
+  'user.changed': UserIdentity
   'maps.changed': { id: string }
   'backdrop.changed': { sessionId: string; state: ChatBackdrops }
   'backdrop.app': { backdrop: Backdrop | null }

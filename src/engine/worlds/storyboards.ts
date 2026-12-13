@@ -32,6 +32,7 @@ import { paths } from '../util/paths'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { WorldError, worlds } from './store'
+import { rollDie } from '@shared/storyRolls'
 
 const DIR_NAME = 'storyboards'
 
@@ -218,7 +219,6 @@ class StoryboardStore extends EventEmitter {
 
 export const storyboards = new StoryboardStore()
 
-const rollDie = (sides: number): number => 1 + Math.floor(Math.random() * sides)
 
 export interface StoryCheckRequest {
   world: string

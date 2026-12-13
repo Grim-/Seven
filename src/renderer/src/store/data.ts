@@ -5,17 +5,23 @@ import { create } from 'zustand'
 import type { AssetMeta, Page, PageMeta } from '@shared/types'
 import { linkFor } from '@shared/text'
 import { engine } from '../lib/ipc'
+import { indexById, LruCache } from '../lib/lru'
 import { remoteAssetUrl } from '../lib/transport'
 
 export type DataSelection = { kind: string; id: string }
 
+const MAX_UNPINNED_PAGES = 64
+
 interface DataState {
   pages: PageMeta[]
+  pageById: Map<string, PageMeta>
   assets: AssetMeta[]
+  assetById: Map<string, AssetMeta>
   full: Record<string, Page | null>
   missingAssets: Record<string, true>
   refresh: () => Promise<void>
   loadPage: (id: string) => Promise<void>
+  pinPage: (id: string) => () => void
   onPage: (id: string, meta: PageMeta | null) => void
   onAsset: (id: string, meta: AssetMeta | null) => void
 }
@@ -30,29 +36,74 @@ function upsert<T extends { id: string }>(list: T[], id: string, item: T | null)
 }
 
 const pending = new Set<string>()
+const pagePins = new Map<string, number>()
+const pageLru = new LruCache<string, true>(MAX_UNPINNED_PAGES, (id) => (pagePins.get(id) ?? 0) > 0)
+
+function evictUnpinnedPages(full: Record<string, Page | null>): Record<string, Page | null> {
+  const evicted: string[] = []
+  pageLru.evict((id) => evicted.push(id))
+  if (!evicted.length) return full
+  const next = { ...full }
+  for (const id of evicted) delete next[id]
+  return next
+}
 
 export const useData = create<DataState>((set, get) => ({
   pages: [],
+  pageById: new Map(),
   assets: [],
+  assetById: new Map(),
   full: {},
   missingAssets: {},
   refresh: async () => {
     const [pages, assets] = await Promise.all([engine('data.pages.list'), engine('data.assets.list')])
-    set({ pages, assets })
-    for (const id of Object.keys(get().full)) void get().loadPage(id)
+    const pinnedIds = [...pagePins.keys()].filter((id) => (pagePins.get(id) ?? 0) > 0)
+    set((s) => {
+      const keptFull: Record<string, Page | null> = {}
+      for (const id of [...pageLru.keys()]) pageLru.delete(id)
+      for (const id of pinnedIds) {
+        if (id in s.full) keptFull[id] = s.full[id]
+        pageLru.set(id, true)
+      }
+      return { pages, pageById: indexById(pages), assets, assetById: indexById(assets), full: keptFull }
+    })
+    for (const id of pinnedIds) void get().loadPage(id)
   },
   loadPage: async (id) => {
     if (pending.has(id)) return
     pending.add(id)
     try {
       const page = await engine('data.pages.find', { id }).catch((err: unknown) => (noteFailure('data', 'Could not load a page')(err), null))
-      set((s) => ({ full: { ...s.full, [id]: page } }))
+      pageLru.set(id, true)
+      set((s) => ({ full: evictUnpinnedPages({ ...s.full, [id]: page }) }))
     } finally {
       pending.delete(id)
     }
   },
+  pinPage: (id) => {
+    pagePins.set(id, (pagePins.get(id) ?? 0) + 1)
+    pageLru.set(id, true)
+    return () => {
+      const next = (pagePins.get(id) ?? 1) - 1
+      if (next <= 0) {
+        pagePins.delete(id)
+        set((s) => {
+          const evicted = evictUnpinnedPages(s.full)
+          return evicted === s.full ? s : { full: evicted }
+        })
+      } else {
+        pagePins.set(id, next)
+      }
+    }
+  },
   onPage: (id, meta) => {
-    set((s) => ({ pages: upsert(s.pages, id, meta).sort((a, b) => a.title.localeCompare(b.title)) }))
+    set((s) => {
+      const pages = upsert(s.pages, id, meta).sort((a, b) => a.title.localeCompare(b.title))
+      const pageById = new Map(s.pageById)
+      if (meta) pageById.set(id, meta)
+      else pageById.delete(id)
+      return { pages, pageById }
+    })
     if (id in get().full) {
       if (meta) void get().loadPage(id)
       else set((s) => ({ full: { ...s.full, [id]: null } }))
@@ -61,31 +112,41 @@ export const useData = create<DataState>((set, get) => ({
   onAsset: (id, meta) =>
     set((s) => {
       const missingAssets = { ...s.missingAssets }
-      if (meta) delete missingAssets[id]
-      else missingAssets[id] = true
-      return { assets: upsert(s.assets, id, meta), missingAssets }
+      const assetById = new Map(s.assetById)
+      if (meta) {
+        delete missingAssets[id]
+        assetById.set(id, meta)
+      } else {
+        missingAssets[id] = true
+        assetById.delete(id)
+      }
+      return { assets: upsert(s.assets, id, meta), assetById, missingAssets }
     })
 }))
 
 export function usePage(id: string | null): Page | null | undefined {
   const value = useData((s) => (id ? s.full[id] : null))
   const load = useData((s) => s.loadPage)
+  const pin = useData((s) => s.pinPage)
   useEffect(() => {
-    if (id && useData.getState().full[id] === undefined) void load(id)
-  }, [id, load])
+    if (!id) return
+    const unpin = pin(id)
+    if (useData.getState().full[id] === undefined) void load(id)
+    return unpin
+  }, [id, load, pin])
   return id ? value : null
 }
 
-export function pagePath(pages: PageMeta[], id: string): string {
-  const byId = new Map(pages.map((p) => [p.id, p]))
+export function pagePath(pages: PageMeta[], id: string, byId?: Map<string, PageMeta>): string {
+  const map = byId ?? (pages === useData.getState().pages ? useData.getState().pageById : indexById(pages))
   const chain: string[] = []
   const seen = new Set<string>()
   for (let at: string | null = id; at && !seen.has(at); ) {
     seen.add(at)
-    const p = byId.get(at)
+    const p = map.get(at)
     if (!p) break
     chain.unshift(idSegment(p.title) || p.title)
-    at = p.parent && byId.has(p.parent) ? p.parent : null
+    at = p.parent && map.has(p.parent) ? p.parent : null
   }
   return chain.join('/') || id
 }
@@ -93,11 +154,13 @@ export function pagePath(pages: PageMeta[], id: string): string {
 export function findPage(pages: PageMeta[], ref: string, accept: (p: PageMeta) => boolean = (p) => p.type !== FOLDER_TYPE): PageMeta | undefined {
   const raw = stripRef(ref)
   const id = toId(raw)
+  const byId = pages === useData.getState().pages ? useData.getState().pageById : indexById(pages)
   if (id) {
-    const byPath = pages.find((p) => pagePath(pages, p.id) === id && accept(p))
+    const byPath = pages.find((p) => pagePath(pages, p.id, byId) === id && accept(p))
     if (byPath) return byPath
   }
-  return pages.find((p) => p.id === raw && accept(p))
+  const direct = byId.get(raw)
+  return direct && accept(direct) ? direct : undefined
 }
 
 export function pageRef(pages: PageMeta[], p: PageMeta): string {
@@ -105,20 +168,20 @@ export function pageRef(pages: PageMeta[], p: PageMeta): string {
 }
 
 export function entryRef(kind: string, id: string): string {
-  const pages = useData.getState().pages
-  return `${kind}/${pages.some((p) => p.id === id) ? pagePath(pages, id) : id}`
+  const { pages, pageById } = useData.getState()
+  return `${kind}/${pageById.has(id) ? pagePath(pages, id, pageById) : id}`
 }
 
 export function entryLink(kind: string, id: string): string {
-  const pages = useData.getState().pages
-  return linkFor(kind, pages.some((p) => p.id === id) ? pagePath(pages, id) : id)
+  const { pages, pageById } = useData.getState()
+  return linkFor(kind, pageById.has(id) ? pagePath(pages, id, pageById) : id)
 }
 
 const lookingUp = new Set<string>()
 
 export function lookUpAsset(id: string, usedBy?: string): void {
   const state = useData.getState()
-  if (!id || lookingUp.has(id) || state.missingAssets[id] || state.assets.some((a) => a.id === id)) return
+  if (!id || lookingUp.has(id) || state.missingAssets[id] || state.assetById.has(id)) return
   lookingUp.add(id)
   void engine('data.assets.find', { id })
     .then((a) => {
@@ -131,7 +194,7 @@ export function lookUpAsset(id: string, usedBy?: string): void {
 }
 
 export function useAsset(id: string, usedBy?: string): AssetMeta | null | undefined {
-  const meta = useData((s) => s.assets.find((a) => a.id === id))
+  const meta = useData((s) => s.assetById.get(id))
   const missing = useData((s) => s.missingAssets[id] === true)
   useEffect(() => {
     if (!meta) lookUpAsset(id, usedBy)

@@ -17,7 +17,7 @@ export function Segmented<T extends string>({
   wrap?: boolean
 }) {
   return (
-    <div className={cn('flex border border-line/60', wrap && 'flex-wrap')}>
+    <div className={cn('inline-flex border border-line/60', wrap && 'flex-wrap')}>
       {options.map((o) => (
         <button
           key={o.value}
@@ -25,7 +25,10 @@ export function Segmented<T extends string>({
           title={o.hint}
           onClick={() => o.value !== value && onChange(o.value)}
           onContextMenu={onMenu ? (e) => onMenu(e, o.value) : undefined}
-          className={cn('flex-1 px-3 py-1.5 text-[12px] transition-colors', wrap && 'flex-none', o.value === value ? 'bg-accent/15 text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-dim hover:bg-ink/[0.04] hover:text-ink')}
+          className={cn(
+            'whitespace-nowrap px-2.5 py-1 text-[11.5px] leading-tight transition-colors cursor-pointer',
+            o.value === value ? 'bg-accent/15 text-ink shadow-[inset_0_-2px_0_var(--color-accent)]' : 'text-dim hover:bg-ink/[0.04] hover:text-ink'
+          )}
         >
           {o.label}
           {marked.includes(o.value) && <span className="ml-1 text-accent">•</span>}

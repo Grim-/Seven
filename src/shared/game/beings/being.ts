@@ -1,10 +1,13 @@
 import type { EntityRecord } from '../core/GameEntity'
-import { cleanEntityRecord } from '../../worldNpcs'
+import { cleanDisposition, cleanEntityRecord } from '../../worldNpcs'
 import { presenceOf, type PresenceRecord } from './presence'
 import { nowhere } from './presences'
 
 /** The one record of a unique thing in a save, and where it is. Keyed by `entity.uid`. */
 export interface BeingRecord {
+  image?: string | null
+  faction?: string | null
+  disposition?: import('../../maps').CreatureDisposition
   entity: EntityRecord
   presence: PresenceRecord
 }
@@ -16,7 +19,13 @@ export function cleanBeing(raw: unknown): BeingRecord | null {
   const v = obj(raw)
   const entity = cleanEntityRecord(v.entity)
   if (!entity) return null
-  return { entity, presence: presenceOf(v.presence)?.toRecord() ?? nowhere() }
+  return {
+    entity,
+    presence: presenceOf(v.presence)?.toRecord() ?? nowhere(),
+    image: typeof v.image === 'string' ? v.image : null,
+    faction: typeof v.faction === 'string' ? v.faction : null,
+    disposition: cleanDisposition(v.disposition)
+  }
 }
 
 export function cleanBeings(raw: unknown): Record<string, BeingRecord> | undefined {

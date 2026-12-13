@@ -8,6 +8,7 @@ import type { ViewEvent } from '@shared/effects'
 import { t } from '@shared/lang'
 
 export interface UiAccess {
+  ask(kind: 'affordances', props: import('@shared/types').AffordanceRequest): Promise<unknown>
   ask(kind: 'question', props: QuestionProps): Promise<unknown>
   ask(kind: 'confirm', props: ConfirmProps): Promise<unknown>
   ask(kind: 'form', props: FormProps): Promise<unknown>

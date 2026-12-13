@@ -1,15 +1,23 @@
 import type { MouseEvent } from 'react'
-import type { MapLink } from '@shared/maps'
+import type { Wire } from '@shared/maps'
 import type { Size } from '@shared/shapes'
 import { useViewZoom } from '../../space/viewZoom'
 import type { MapThing } from './registry'
 
 const centre = (t: MapThing) => ({ x: t.bounds.x + t.bounds.w / 2, y: t.bounds.y + t.bounds.h / 2 })
 
-export function LinkLines({ size, links, things, label, onMenu }: { size: Size; links: MapLink[]; things: MapThing[]; label?: (link: MapLink) => string; onMenu?: (e: MouseEvent, link: MapLink) => void }) {
+export function LinkLines({ size, links, things, label, onMenu }: { size: Size; links: Wire[]; things: MapThing[]; label?: (link: Wire) => string; onMenu?: (e: MouseEvent, link: Wire) => void }) {
   const zoom = useViewZoom()
   const at = new Map(things.map((t) => [t.key, t]))
   const w = 2 / zoom
+  const lanes = new Map<string, Wire[]>()
+  const pair = (wire: Wire) => JSON.stringify([wire.from, wire.to].sort())
+  for (const wire of links) {
+    const key = pair(wire)
+    const lane = lanes.get(key) ?? []
+    lane.push(wire)
+    lanes.set(key, lane)
+  }
   return (
     <svg width={size.w} height={size.h} className="pointer-events-none absolute left-0 top-0 z-[34] overflow-visible">
       <defs>
@@ -24,12 +32,17 @@ export function LinkLines({ size, links, things, label, onMenu }: { size: Size; 
         const a = centre(from)
         const b = centre(to)
         const text = label?.(link) ?? ''
+        const lane = lanes.get(pair(link))!
+        const offset = (lane.indexOf(link) - (lane.length - 1) / 2) * 18 / zoom
+        const x = (a.x + b.x) / 2
+        const y = (a.y + b.y) / 2 + offset
+        const curve = 'M' + a.x + ',' + a.y + ' Q' + x + ',' + (y + offset) + ' ' + b.x + ',' + b.y
         return (
           <g key={link.id} data-keep onContextMenu={onMenu && ((e) => onMenu(e, link))} className="pointer-events-auto">
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={w * 6} className="stroke-transparent" />
-            <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} strokeWidth={w} strokeDasharray={`${6 / zoom} ${4 / zoom}`} markerEnd="url(#link-arrow)" className="stroke-accent" />
+            <path d={curve} fill="none" strokeWidth={w * 6} className="stroke-transparent" />
+            <path d={curve} fill="none" strokeWidth={w} strokeDasharray={`${6 / zoom} ${4 / zoom}`} markerEnd="url(#link-arrow)" className="stroke-accent" />
             {text && (
-              <text x={(a.x + b.x) / 2} y={(a.y + b.y) / 2 - 6 / zoom} fontSize={11 / zoom} textAnchor="middle" className="fill-accent font-ui">
+              <text x={x} y={y - 6 / zoom} fontSize={11 / zoom} textAnchor="middle" className="fill-accent font-ui">
                 {text}
               </text>
             )}

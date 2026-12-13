@@ -1,8 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CreatureDisposition } from '@shared/maps'
-import { smallestAt } from '@shared/shapes'
-import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { cleanEntityRecord, entityRecordToNpcState, npcActorId, type SaveNpcState } from '@shared/worldNpcs'
 import type { ArchiveFileInput } from '../../portability/archive'
 import { readBytes, readJson, writeJson } from '../../util/fs'
@@ -86,7 +84,6 @@ registerConversion({
           ? { ...(raw.stand as Record<string, Record<string, { at?: { x?: number; y?: number }; actions?: string; decisions?: string }>>) }
           : {}
 
-      const uses = worlds.exists(worldId) ? worlds.mapUses(worldId) : []
       const uidToActor = new Map<string, string>()
       const expectedNpcIds: string[] = []
 
@@ -98,23 +95,11 @@ registerConversion({
         const actorId = npcActorId(worldId, npcId)
         uidToActor.set(rec.uid, actorId)
 
-        let where = ''
-        for (const [mapId, standMap] of Object.entries(rawStand)) {
-          const st = standMap?.[rec.uid]
-          if (!st?.at || typeof st.at.x !== 'number' || typeof st.at.y !== 'number') continue
-          const use = uses.find((u) => u.map === mapId)
-          const pk = use ? smallestAt(use.shapes, { x: st.at.x, y: st.at.y }) : null
-          if (pk) {
-            where = worldLink(worldId, PLACE_TYPE_KEY, pk)
-            break
-          }
-        }
-
         existingNpcs[npcId] = entityRecordToNpcState(rec, {
           title: rec.name,
           faction: typeof cObj.faction === 'string' ? cObj.faction : null,
           disposition: cleanDisp(cObj.disposition),
-          where,
+          where: '',
           sourceTemplateId: rec.template.id || null
         })
         expectedNpcIds.push(npcId)

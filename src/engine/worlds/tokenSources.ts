@@ -1,3 +1,5 @@
+import { splitNpcRef } from '@shared/worldNpcs'
+import { npcs } from './npcs'
 import type { GameSave } from '@shared/game/save'
 import type { Standing, TokenVisitor } from '@shared/maps'
 
@@ -33,7 +35,12 @@ export function resolveTokens(tokens: string[], save: GameSave | null, world: st
     if (owner) groups.set(owner, [...(groups.get(owner) ?? []), token])
   }
   const found = new Map([...groups].flatMap(([source, list]) => source.resolve(list, save, world)).map((v) => [v.token, v]))
-  return tokens.map((token) => found.get(token) ?? missingToken(token))
+  return tokens.map((token) => {
+    const visitor = found.get(token) ?? missingToken(token)
+    const ref = splitNpcRef(token)
+    const disposition = ref && npcs.find(ref.id, ref.world, save ? 'play' : 'template')?.disposition
+    return disposition ? { ...visitor, disposition } : visitor
+  })
 }
 
 function missingToken(token: string): TokenVisitor {

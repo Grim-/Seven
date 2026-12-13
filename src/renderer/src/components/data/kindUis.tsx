@@ -57,6 +57,7 @@ import { StoryboardGraphEditor } from '../worlds/StoryboardGraphEditor'
 import { openCreateStoryboardModal } from '../worlds/storyboardEditor/CreateStoryboardModal'
 import { StoryboardChatCard } from '../play/StoryboardChatCard'
 import { StoryboardUiRequestCard } from '../play/StoryboardUiRequestCard'
+import { AffordanceRequestCard } from '../play/AffordanceRequestCard'
 import { registerUiRequest } from '../../registries/ui-requests'
 import { MapScreen } from '../maps/MapScreen'
 import { MapImporter } from '../maps/MapImporter'
@@ -527,6 +528,7 @@ registerKindUi('storyboard', {
 
 registerStoryteller()
 registerCards()
+registerUiRequest('affordances', AffordanceRequestCard)
 registerUiRequest('storyboard', StoryboardUiRequestCard)
 registerUiRequest('decide', DecideCard)
 registerUiRequest('rolled', HistoricalDecisionCard)

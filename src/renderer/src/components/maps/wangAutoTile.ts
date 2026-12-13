@@ -307,9 +307,11 @@ export function applyWangPaint(opts: {
   indices: number[]
   paintGid: number
   useWang: boolean
+  islandCollar?: boolean
+  forceWalkable?: boolean
   collisionTiles?: number[] | null
 }): { tiles: number[]; collisionTiles?: number[] } {
-  const { tiles, columns, rows, firstGid, indices, paintGid, useWang, collisionTiles } = opts
+  const { tiles, columns, rows, firstGid, indices, paintGid, useWang, islandCollar = true, forceWalkable = false, collisionTiles } = opts
   if (!indices.length) {
     return { tiles, ...(collisionTiles ? { collisionTiles } : {}) }
   }
@@ -323,20 +325,50 @@ export function applyWangPaint(opts: {
     for (const idx of indices) {
       nextTiles[idx] = paintGid
       if (nextCollision) {
-        nextCollision[idx] = paintGid === 1 || paintGid === 2 || paintGid === 9 ? 1 : 0
+        nextCollision[idx] = forceWalkable ? 0 : (paintGid === 1 || paintGid === 2 || paintGid === 9 ? 1 : 0)
       }
     }
     return { tiles: nextTiles, ...(nextCollision ? { collisionTiles: nextCollision } : {}) }
   }
 
-  const { blockingIndices } = getWangLookup()
+  const { colors, byCorners, blockingIndices } = getWangLookup()
   const isBlocking = blockingIndices.has(targetTerrain)
-  const paintedSet = new Set<number>(indices)
+  const paintedMap = new Map<number, number>()
+  for (const idx of indices) paintedMap.set(idx, targetTerrain)
+
+  // Singular Island Auto-Collar:
+  // When painting non-water land onto blocking water (e.g. Grass onto Water_Sea), if the Wang tileset has
+  // no direct transition between `targetTerrain` and the surrounding water, wrap a 1-tile Coastal Sand collar
+  // on adjacent water tiles so small/singular islands render with crisp natural coastlines.
+  const sandIdx = colors.indexOf('Sand')
+  if (islandCollar && !isBlocking && sandIdx >= 0 && targetTerrain !== sandIdx) {
+    for (const idx of indices) {
+      const c = idx % columns
+      const r = (idx - c) / columns
+      for (let dr = -1; dr <= 1; dr++) {
+        for (let dc = -1; dc <= 1; dc++) {
+          if (dc === 0 && dr === 0) continue
+          const nc = c + dc
+          const nr = r + dr
+          if (nc < 0 || nr < 0 || nc >= columns || nr >= rows) continue
+          const nIdx = nr * columns + nc
+          if (paintedMap.has(nIdx)) continue
+          const existing = terrainIndexOfGid(tiles[nIdx] ?? 0, firstGid)
+          if (existing >= 0 && blockingIndices.has(existing)) {
+            const directKey = `${existing},${existing},${existing},${targetTerrain}`
+            if (!byCorners[directKey]?.length) {
+              paintedMap.set(nIdx, sandIdx)
+            }
+          }
+        }
+      }
+    }
+  }
 
   // Every tile (x, y) uses corners from (x-1,y-1), (x,y-1), (x-1,y), (x,y).
   // So mutating (cx, cy) requires recomputing (cx, cy), (cx+1, cy), (cx, cy+1), and (cx+1, cy+1).
   const dirtyCells = new Set<number>()
-  for (const idx of indices) {
+  for (const [idx, terr] of paintedMap.entries()) {
     const c = idx % columns
     const r = (idx - c) / columns
     dirtyCells.add(idx)
@@ -345,7 +377,7 @@ export function applyWangPaint(opts: {
     if (c + 1 < columns && r + 1 < rows) dirtyCells.add(idx + columns + 1)
 
     if (nextCollision) {
-      nextCollision[idx] = isBlocking ? 1 : 0
+      nextCollision[idx] = forceWalkable ? 0 : blockingIndices.has(terr) ? 1 : 0
     }
   }
 
@@ -353,7 +385,8 @@ export function applyWangPaint(opts: {
     const cc = Math.max(0, Math.min(columns - 1, c))
     const rr = Math.max(0, Math.min(rows - 1, r))
     const idx = rr * columns + cc
-    if (paintedSet.has(idx)) return targetTerrain
+    const painted = paintedMap.get(idx)
+    if (painted !== undefined) return painted
     const existing = terrainIndexOfGid(tiles[idx] ?? 0, firstGid)
     return existing >= 0 ? existing : targetTerrain
   }

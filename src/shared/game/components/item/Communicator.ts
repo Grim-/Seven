@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
+import { PART_GEAR } from '../../partGroups'
 
 export type CommunicatorChannel = 'arcane' | 'voice' | 'text' | 'telepathy'
 export type CommunicatorRange = 'world' | 'region' | 'map'
@@ -11,6 +12,9 @@ export type CommunicatorRange = 'world' | 'region' | 'map'
  */
 export class Communicator extends Component {
   static readonly type: string = 'communicator'
+  static readonly LABEL: string = 'Communicator'
+  static readonly ICON: string = 'Radio'
+  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string =
     'Grants long-distance communication beyond physical earshot when held, worn, or attached to an entity or map object.'
   static readonly PARAMS = {

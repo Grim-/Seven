@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Input } from './inputs'
-import { SliderNumber } from './SliderNumber'
+import { ScrubNumber } from './ScrubNumber'
 
 const HEX = /^#[0-9a-fA-F]{6}$/
 const HEX_ALPHA = /^#[0-9a-fA-F]{6}([0-9a-fA-F]{2})?$/
@@ -17,7 +17,7 @@ export function HexColor({ value, onChange, alpha = false, disabled = false, pla
     onChange(shown.slice(0, 7) + (a >= 255 ? '' : a.toString(16).padStart(2, '0')))
   }
   return (
-    <span className="flex items-center gap-1.5">
+    <span className="flex min-w-0 items-center gap-1.5">
       <label title="Pick a colour" className="relative h-7 w-7 shrink-0 cursor-pointer border border-line" style={{ background: shown }}>
         <input type="color" value={shown.slice(0, 7)} disabled={disabled} onChange={(e) => onChange(e.target.value + tail)} className="absolute inset-0 h-full w-full cursor-pointer opacity-0" />
       </label>
@@ -33,9 +33,21 @@ export function HexColor({ value, onChange, alpha = false, disabled = false, pla
           if (valid.test(v)) onChange(v.toLowerCase())
         }}
         onBlur={() => setText(value ?? '')}
-        className="h-7 w-[6.5rem] px-2 font-data text-[12px]"
+        className="h-7 min-w-0 w-[6.25rem] px-2 font-data text-[11.5px]"
       />
-      {alpha && <SliderNumber value={opacity} min={0} max={100} step={1} onChange={setOpacity} className="w-40" />}
+      {alpha && (
+        <ScrubNumber
+          label="α"
+          unit="%"
+          value={opacity}
+          min={0}
+          max={100}
+          step={1}
+          defaultValue={100}
+          onChange={setOpacity}
+          className="w-20 shrink-0"
+        />
+      )}
     </span>
   )
 }

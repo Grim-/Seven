@@ -1,3 +1,4 @@
+import { InteractionPoints } from '../game/InteractionPoints'
 import { useState } from 'react'
 import {
   ArrowDown,
@@ -24,9 +25,10 @@ import {
 import type { ObjectLayerData, ObjectStateRule, PropCollision } from '@shared/maps'
 import { ActionBar, Button, Eyebrow, Input, Segmented, Select, ShellTabs, SliderNumber, type MenuItem } from '../ui'
 import { PictureFields } from './PictureFields'
+import { CollisionFootprintEditor } from './CollisionFootprintEditor'
 import { FlagSelect } from '../game/FlagSelect'
 import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
-import { ZoneCompsEditor } from './ZoneCompsEditor'
+import { EntityPieces } from '../game/EntityPieces'
 import { pickMapPicture } from './addImageLayer'
 import { assetUrl, useAsset } from '../../store/data'
 
@@ -46,6 +48,7 @@ interface Props {
 const COLLISION_OPTIONS: { value: PropCollision; label: string; hint: string }[] = [
   { value: 'solid', label: 'Solid', hint: 'Blocks movement & line of sight' },
   { value: 'passable', label: 'Passable', hint: 'Walkable floor prop, rug, or debris' },
+  { value: 'bridge', label: 'Bridge', hint: 'Walkable crossing that unblocks water underneath' },
   { value: 'water', label: 'Water', hint: 'Blocks walking, requires flight/swim' }
 ]
 
@@ -173,7 +176,7 @@ export function ObjectPanel({
           { value: 'attributes' as const, label: 'Attributes', icon: <Sliders className="h-3 w-3" /> },
           { value: 'behaviors', label: 'States', icon: <Sparkles className="h-3 w-3" />, count: states.length },
           { value: 'logic', label: 'Storyboard', icon: <GitBranch className="h-3 w-3" /> },
-          { value: 'pieces', label: 'ECS', icon: <Boxes className="h-3 w-3" />, count: (object.comps ?? []).length }
+          { value: 'pieces', label: 'Pieces', icon: <Boxes className="h-3 w-3" />, count: (object.comps ?? []).length }
         ]}
         onChange={setActiveTab}
       />
@@ -223,6 +226,12 @@ export function ObjectPanel({
                 options={COLLISION_OPTIONS}
                 onChange={(collision) => onChange({ ...object, collision })}
               />
+              {((object.collision ?? 'solid') === 'solid' || object.collision === 'bridge') && (
+                <CollisionFootprintEditor
+                  object={object}
+                  onChange={(collisionBox) => onChange({ ...object, collisionBox })}
+                />
+              )}
             </div>
 
             {/* SPATIAL & VISUAL ATTRIBUTES */}
@@ -230,6 +239,9 @@ export function ObjectPanel({
               <PictureFields layer={object} onChange={onChange} />
             </div>
 
+            <InteractionPoints value={object.interactionPoints} sources={object.comps}
+            actions={['approach', 'interact', 'storyboard', 'inspect']}
+            onChange={interactionPoints => onChange({ ...object, interactionPoints })} />
             {/* QUICK TRANSFORMS & LAYERING */}
             <div className="flex flex-col gap-1.5 border-t border-line/40 pt-2.5">
               <span className="text-[10px] caps-5 text-faint">Arrangement</span>
@@ -456,9 +468,8 @@ export function ObjectPanel({
         )}
 
         {activeTab === 'pieces' && (
-          <ZoneCompsEditor
-            scope="object"
-            comps={object.comps ?? []}
+          <EntityPieces
+            value={object.comps ?? []}
             onChange={(comps) => onChange({ ...object, comps })}
           />
         )}

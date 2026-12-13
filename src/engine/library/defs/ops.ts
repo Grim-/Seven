@@ -5,6 +5,7 @@ import { pageKindOf, type EntryPreview, type EntryViewData, type KindInfo, type 
 import { agentAccess } from '../../agents/access'
 import '../../avatars/kind'
 import '../../vfx/kind'
+import '../../worlds/lightRigKind'
 import { data } from '../../data/hub'
 import { setWidgetKinds } from '../../data/widgetSources'
 import { timeline } from '../../timeline/store'
@@ -82,7 +83,7 @@ export function kindInfo(): KindInfo[] {
   return kinds(USER).map((k) => {
     let count = 0
     try {
-      count = k.search('', 10_000, USER).length
+      count = (k.browseEntries?.(USER) ?? k.search('', 10_000, USER)).length
     } catch (err) {
       noteFailure(err, 'library', 'Could not count a kind')
       count = 0
@@ -209,7 +210,7 @@ export function overview(query: string, perKind: number, ctx: KindContext = USER
     if ((only && !only.includes(k.kind)) || skip.includes(k.kind)) continue
     let all: KindHit[]
     try {
-      all = searchKind(k, query, 10_000, ctx)
+      all = !query.trim() && k.browseEntries ? tagged(k.browseEntries(ctx)) : searchKind(k, query, 10_000, ctx)
     } catch (err) {
       noteFailure(err, 'library', 'Could not search a kind')
       continue

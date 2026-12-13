@@ -12,6 +12,10 @@ class OnMap implements Presence {
     readonly point: Point
   ) {}
 
+  spot() {
+    return { map: this.map, at: this.point }
+  }
+
   container(): string | null {
     return null
   }

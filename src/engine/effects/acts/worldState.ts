@@ -1,5 +1,5 @@
 import { FACTION_STANCES, type FactionStance } from '@shared/game/factions'
-import { shapeBounds } from '@shared/shapes'
+import { placeSpot, standOn } from '@shared/maps'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import { almanacs } from '../../almanac/store'
@@ -37,15 +37,9 @@ registerWorldAct('move_character', (data, { world }) => {
   const whereLink = worldLink(world, PLACE_TYPE_KEY, placeKey)
 
   const uses = worlds.mapUses(world)
-  const nextStand = { ...save.stand }
-  for (const u of uses) {
-    const explicit = u.spawns?.[placeKey]
-    const form = u.shapes[placeKey]
-    if (!explicit && !form) continue
-    const box = form ? shapeBounds(form) : null
-    const at = explicit ?? { x: Math.round(box!.x + box!.w / 2), y: Math.round(box!.y + box!.h / 2) }
-    nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [tokenKey]: { at } }
-  }
+  const owner = uses.find(u => u.entrances?.[placeKey])
+  const at = placeSpot(owner, placeKey)
+  const nextStand = owner && at ? standOn(save.stand, tokenKey, owner.map, at) : save.stand
 
   if (npc) {
     const cur = npcs.find(npc.id, world, 'play')

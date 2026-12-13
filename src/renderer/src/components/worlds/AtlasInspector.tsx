@@ -1,8 +1,8 @@
+import { exteriorPlace } from '@shared/game/geography'
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import {
   ArrowRight,
   ArrowRightLeft,
-  Crosshair,
   Eye,
   Layers,
   MapPin,
@@ -10,14 +10,12 @@ import {
   Minimize2,
   PenLine,
   Plus,
-  RotateCcw,
   Trash2,
   UserPlus,
   X
 } from 'lucide-react'
 import { localPlaceMermaid, placePath, regionPath, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
 import { encodeZoneComponents, zoneComponentsOf } from '@shared/game/zones'
-import { shapeBounds, type Point, type ShapeForm } from '@shared/shapes'
 import { showName } from '@shared/ids'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldEntity, type WorldEntry } from '@shared/world'
 import { actorEntry, npcActorId, type WorldNpc } from '@shared/worldNpcs'
@@ -27,11 +25,11 @@ import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import {
+  BrowsePick,
   Button,
   EmptyState,
   Eyebrow,
   Field,
-  InlineNumber,
   InlineTitle,
   NavArrows,
   Popover,
@@ -48,7 +46,7 @@ import { LinkTextarea } from '../data/LinkTextarea'
 import { LinkFaceList } from '../entries/LinkFaces'
 import { EntryPicker } from '../library/EntryPicker'
 import { CharacterRow } from '../maps/CharacterRow'
-import { ZoneCompsEditor } from '../maps/ZoneCompsEditor'
+import { EntityPieces } from '../game/EntityPieces'
 import { characterItems, setWhere } from '../maps/placeActions'
 import { placeName } from '../maps/placeShapes'
 import { PlaceEvents } from '../worldEvents/PlaceEvents'
@@ -94,27 +92,24 @@ function PlaceHereSection({
             }
           >
             {(close) => (
-              <div className="flex flex-col gap-2">
+              <div className="flex w-72 flex-col gap-2">
                 {stationableNpcs.length > 0 && (
-                  <div className="flex max-h-36 flex-col gap-1 overflow-y-auto border-b border-line/40 pb-2">
+                  <div className="flex flex-col gap-1 border-b border-line/40 pb-2">
                     <span className="font-label text-[9.5px] caps-5 text-dim">World NPCs</span>
-                    {stationableNpcs.map((n) => {
-                      const actorId = npcActorId(world, n.id)
-                      return (
-                        <button
-                          key={n.id}
-                          type="button"
-                          onClick={() => {
-                            void setWhere(actorId, placeKey, world).catch(failed('Could not station NPC'))
-                            close()
-                          }}
-                          className="flex items-center justify-between border border-line/40 tone-well-40 px-2 py-1 text-left text-[11.5px] text-ink hover:border-accent cursor-pointer"
-                        >
-                          <span className="truncate font-semibold">{showName(n.title)}</span>
-                          <span className="font-label text-[9px] caps text-dim">World NPC</span>
-                        </button>
-                      )
-                    })}
+                    <BrowsePick
+                      value={null}
+                      placeholder="Search World NPCs…"
+                      options={stationableNpcs.map((n) => ({
+                        value: npcActorId(world, n.id),
+                        label: showName(n.title),
+                        group: 'World NPCs'
+                      }))}
+                      onChange={(actorId) => {
+                        if (!actorId) return
+                        void setWhere(actorId, placeKey, world).catch(failed('Could not station NPC'))
+                        close()
+                      }}
+                    />
                   </div>
                 )}
                 <EntryPicker
@@ -184,7 +179,7 @@ export interface AtlasTarget {
   key: string
 }
 
-type PlaceTabId = 'scene' | 'exits' | 'here' | 'actions' | 'ecs'
+type PlaceTabId = 'scene' | 'exits' | 'here' | 'actions' | 'pieces'
 
 function normalizeExits(raw: unknown): WorldEntry[] {
   if (!Array.isArray(raw)) return []
@@ -200,11 +195,6 @@ function normalizeExits(raw: unknown): WorldEntry[] {
       }
     })
     .filter((e): e is WorldEntry => e !== null && (Boolean(e.text) || Boolean(e.ref)))
-}
-
-function centerOf(form: ShapeForm): Point {
-  const b = shapeBounds(form)
-  return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) }
 }
 
 interface RegionInspectorProps {
@@ -232,6 +222,7 @@ function RegionInspectorBody({
   onStartCreatePlace,
   onDeleted
 }: RegionInspectorProps) {
+  const [tab, setTab] = useState<'overview' | 'places' | 'pieces'>('overview')
   const active = regions[regionKey]
   if (!active) return <EmptyState title="Region removed">This region no longer exists.</EmptyState>
 
@@ -247,146 +238,159 @@ function RegionInspectorBody({
   const childPlaces = Object.keys(places)
     .filter((k) => places[k]?.Region === regionKey)
     .sort((a, b) => placeName(places, a).localeCompare(placeName(places, b)))
-  const zoneForm = (use.regionShapes ?? {})[regionKey] ?? null
-  const bounds = zoneForm ? shapeBounds(zoneForm) : null
+  const count = Object.values(use.cellRegions ?? {}).filter(owner => owner === regionKey).length
+  const comps = zoneComponentsOf(active)
 
   return (
-    <div className="flex flex-col gap-3.5 p-3 font-ui">
-      {/* CLICKABLE TRAIL CHIPS */}
-      {ancestors.length > 0 && (
-        <div className="flex flex-wrap items-center gap-1">
-          {ancestors.map((rk, i) => (
-            <span key={rk} className="inline-flex items-center gap-1">
-              {i > 0 && <span className="text-faint">›</span>}
-              <Chip kind="world" refText={`${world}/region/${rk}`} onOpen={() => onNavigate({ kind: 'region', key: rk })} />
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* ZONE & QUICK SPAWN ACTIONS */}
-      <div className="flex flex-wrap items-center justify-between gap-2 border border-line/60 tone-well-50 px-2.5 py-2">
-        <div className="flex items-center gap-2">
-          <StatusBadge tone={zoneForm ? 'ok' : 'warn'}>
-            {bounds ? `${Math.round(bounds.w)}×${Math.round(bounds.h)}` : 'No zone on this map'}
-          </StatusBadge>
-          <Button size="sm" variant="secondary" icon={<PenLine />} onClick={onRedrawZone}>
-            {zoneForm ? 'Redraw zone' : 'Draw zone'}
-          </Button>
-        </div>
-        <div className="flex items-center gap-1.5">
-          <Button size="sm" variant="secondary" icon={<Layers />} onClick={() => onStartCreateRegion(regionKey)}>
-            + Subregion
-          </Button>
-          <Button size="sm" variant="primary" icon={<MapPin />} onClick={() => onStartCreatePlace(regionKey, null)}>
-            + Place Here
-          </Button>
-        </div>
+    <div className="flex flex-col font-ui">
+      <div className="border-b border-line/60 px-2.5 pt-2">
+        <ShellTabs
+          value={tab}
+          options={[
+            { value: 'overview', label: 'Overview' },
+            { value: 'places', label: 'Places', count: childPlaces.length + subregions.length },
+            { value: 'pieces', label: 'Pieces', count: comps.length }
+          ]}
+          onChange={setTab}
+        />
       </div>
 
-      {/* PARENT REGION PICKER + LIVE LINK CHIP */}
-      <Field label="Parent Region">
-        <div className="flex flex-col gap-1.5">
-          {parentKey && (
-            <div className="flex items-center gap-1.5">
-              <Chip
-                kind="world"
-                refText={`${world}/region/${parentKey}`}
-                onOpen={() => onNavigate({ kind: 'region', key: parentKey })}
-                onRemove={() => updateRegion({ Parent: null })}
-              />
-            </div>
-          )}
-          <WorldRegionPick
-            world={world}
-            value={parentKey}
-            excludeKey={regionKey}
-            placeholder="Top-level region"
-            onChange={(next) => updateRegion({ Parent: next })}
-          />
-        </div>
-      </Field>
-
-      {/* SUMMARY WITH @LINK AUTOCOMPLETE & LINK CHIPS */}
-      <Field label="Summary">
-        <LinkTextarea
-          rolls={false}
-          rows={3}
-          value={String(active.Summary ?? '')}
-          onValue={(Summary) => updateRegion({ Summary })}
-          placeholder="Atmosphere, ruling factions, hazards — type @ to link any entry…"
-        />
-      </Field>
-
-      {/* CLICK-THROUGH SUBREGIONS */}
-      {subregions.length > 0 && (
-        <div className="flex flex-col gap-1.5 border border-line/50 tone-surface-60 p-2.5">
-          <Eyebrow>Subregions ({subregions.length})</Eyebrow>
-          <div className="flex flex-wrap gap-1.5">
-            {subregions.map((sk) => (
-              <Chip key={sk} kind="world" refText={`${world}/region/${sk}`} onOpen={() => onNavigate({ kind: 'region', key: sk })} />
-            ))}
-          </div>
-        </div>
-      )}
-
-      {/* CLICK-THROUGH PLACES IN THIS REGION */}
-      <div className="flex flex-col gap-2 border border-line/50 tone-surface-60 p-2.5">
-        <div className="flex items-center justify-between">
-          <Eyebrow>Places in {placeName(regions, regionKey)} ({childPlaces.length})</Eyebrow>
-          <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => onStartCreatePlace(regionKey, null)}>
-            New Place
-          </Button>
-        </div>
-        {childPlaces.length === 0 ? (
-          <div className="text-[11.5px] text-faint">No places in this region yet. Click + Place Here to draw one inside it.</div>
-        ) : (
-          <div className="flex flex-col gap-1.5">
-            {childPlaces.map((pk) => {
-              const sp = use.spawns?.[pk] ?? (use.shapes[pk] ? centerOf(use.shapes[pk]) : null)
-              return (
-                <div
-                  key={pk}
-                  onClick={() => onNavigate({ kind: 'place', key: pk })}
-                  onContextMenu={(e) => entryMenuAt(e, 'world', `${world}/place/${pk}`, placeName(places, pk), [])}
-                  className="flex cursor-pointer items-center justify-between gap-2 border border-line/40 tone-card-60 px-2.5 py-1.5 transition-colors hover:border-accent"
-                >
-                  <Chip kind="world" refText={`${world}/place/${pk}`} onOpen={() => onNavigate({ kind: 'place', key: pk })} />
-                  <span className="shrink-0 font-data text-[10px] text-dim">
-                    {sp ? `Spawn ${sp.x}, ${sp.y}` : 'Unzoned on map'}
+      <div className="flex flex-col gap-3.5 p-3">
+        {tab === 'overview' && (
+          <>
+            {ancestors.length > 0 && (
+              <div className="flex flex-wrap items-center gap-1">
+                {ancestors.map((rk, i) => (
+                  <span key={rk} className="inline-flex items-center gap-1">
+                    {i > 0 && <span className="text-faint">›</span>}
+                    <Chip kind="world" refText={`${world}/region/${rk}`} onOpen={() => onNavigate({ kind: 'region', key: rk })} />
                   </span>
-                </div>
-              )
-            })}
-          </div>
+                ))}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border border-line/60 tone-well-50 px-2.5 py-2">
+              <div className="flex items-center gap-2">
+                <StatusBadge tone={count ? 'ok' : 'warn'}>{count} cells</StatusBadge>
+                <Button size="sm" variant="secondary" icon={<PenLine />} onClick={onRedrawZone}>
+                  Edit territory
+                </Button>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <Button size="sm" variant="secondary" icon={<Layers />} onClick={() => onStartCreateRegion(regionKey)}>
+                  + Subregion
+                </Button>
+                <Button size="sm" variant="primary" icon={<MapPin />} onClick={() => onStartCreatePlace(regionKey, null)}>
+                  + Place Here
+                </Button>
+              </div>
+            </div>
+
+            <Field label="Parent Region">
+              <div className="flex flex-col gap-1.5">
+                {parentKey && (
+                  <div className="flex items-center gap-1.5">
+                    <Chip
+                      kind="world"
+                      refText={`${world}/region/${parentKey}`}
+                      onOpen={() => onNavigate({ kind: 'region', key: parentKey })}
+                      onRemove={() => updateRegion({ Parent: null })}
+                    />
+                  </div>
+                )}
+                <WorldRegionPick
+                  world={world}
+                  value={parentKey}
+                  excludeKey={regionKey}
+                  placeholder="Top-level region"
+                  onChange={(next) => updateRegion({ Parent: next })}
+                />
+              </div>
+            </Field>
+
+            <Field label="Summary">
+              <LinkTextarea
+                rolls={false}
+                rows={4}
+                value={String(active.Summary ?? '')}
+                onValue={(Summary) => updateRegion({ Summary })}
+                placeholder="Atmosphere, ruling factions, hazards — type @ to link any entry…"
+              />
+            </Field>
+
+            <div className="flex justify-end border-t border-line/40 pt-2">
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Trash2 className="text-alert" />}
+                onClick={() =>
+                  confirmDelete(
+                    `Delete region "${placeName(regions, regionKey)}"?`,
+                    `Release its cells on every map. Keep all Places and NPCs. Subregions moving to its parent: ${subregions.map(k => placeName(regions, k)).join(', ') || 'none'}. Places here: ${childPlaces.map(k => placeName(places, k)).join(', ') || 'none'}.`,
+                    () => engine('worlds.remove', { id: world, type: REGION_TYPE_KEY, key: regionKey }),
+                    onDeleted
+                  )
+                }
+              >
+                Delete Region
+              </Button>
+            </div>
+          </>
         )}
-      </div>
 
-      {/* ZONE ECS COMPONENTS FOR THIS REGION */}
-      <div className="border border-line/50 tone-surface-60 p-2.5">
-        <ZoneCompsEditor
-          scope="region"
-          comps={zoneComponentsOf(active)}
-          onChange={(next) => updateRegion({ Comps: encodeZoneComponents(next) })}
-        />
-      </div>
+        {tab === 'places' && (
+          <>
+            {subregions.length > 0 && (
+              <div className="flex flex-col gap-1.5 border border-line/50 tone-surface-60 p-2.5">
+                <Eyebrow>Subregions ({subregions.length})</Eyebrow>
+                <div className="flex flex-wrap gap-1.5">
+                  {subregions.map((sk) => (
+                    <Chip key={sk} kind="world" refText={`${world}/region/${sk}`} onOpen={() => onNavigate({ kind: 'region', key: sk })} />
+                  ))}
+                </div>
+              </div>
+            )}
 
-      <div className="flex justify-end border-t border-line/40 pt-2">
-        <Button
-          size="sm"
-          variant="ghost"
-          icon={<Trash2 className="text-alert" />}
-          onClick={() =>
-            confirmDelete(
-              `Delete region "${placeName(regions, regionKey)}"?`,
-              'Subregions and places inside it move up to its parent region, and its zone comes off maps.',
-              () => engine('worlds.remove', { id: world, type: REGION_TYPE_KEY, key: regionKey }),
-              onDeleted
-            )
-          }
-        >
-          Delete Region
-        </Button>
+            <div className="flex flex-col gap-2 border border-line/50 tone-surface-60 p-2.5">
+              <div className="flex items-center justify-between">
+                <Eyebrow>Places in {placeName(regions, regionKey)} ({childPlaces.length})</Eyebrow>
+                <Button size="sm" variant="ghost" icon={<Plus />} onClick={() => onStartCreatePlace(regionKey, null)}>
+                  New Place
+                </Button>
+              </div>
+              {childPlaces.length === 0 ? (
+                <div className="text-[11.5px] text-faint">No places in this region yet. Use + Place Here to add one.</div>
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  {childPlaces.map((pk) => {
+                    const doors = use.entrances?.[pk]?.doors
+                    return (
+                      <div
+                        key={pk}
+                        onClick={() => onNavigate({ kind: 'place', key: pk })}
+                        onContextMenu={(e) => entryMenuAt(e, 'world', `${world}/place/${pk}`, placeName(places, pk), [])}
+                        className="flex cursor-pointer items-center justify-between gap-2 border border-line/40 tone-card-60 px-2.5 py-1.5 transition-colors hover:border-accent"
+                      >
+                        <Chip kind="world" refText={`${world}/place/${pk}`} onOpen={() => onNavigate({ kind: 'place', key: pk })} />
+                        <span className="shrink-0 font-data text-[10px] text-dim">
+                          {doors ? doors.length + ' entrances' : 'On another map or unbound'}
+                        </span>
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+
+        {tab === 'pieces' && (
+          <EntityPieces
+            title={placeName(regions, regionKey)}
+            value={comps}
+            onChange={(next) => updateRegion({ Comps: encodeZoneComponents(next) })}
+          />
+        )}
       </div>
     </div>
   )
@@ -400,10 +404,7 @@ interface PlaceInspectorProps {
   here: Record<string, PlaceVisitor[]>
   player: string | null
   use: WorldMapUse
-  placingSpawn: boolean
-  onTogglePlaceSpawn: () => void
-  onUpdateSpawn: (at: Point) => void
-  onRedrawZone: () => void
+  entrances: ReactNode
   onNavigate: (target: AtlasTarget) => void
   onStartCreatePlace: (regionKey: string, insideKey: string | null) => void
   onDeleted: () => void
@@ -417,10 +418,7 @@ function PlaceInspectorBody({
   here,
   player,
   use,
-  placingSpawn,
-  onTogglePlaceSpawn,
-  onUpdateSpawn,
-  onRedrawZone,
+  entrances,
   onNavigate,
   onStartCreatePlace,
   onDeleted
@@ -445,9 +443,6 @@ function PlaceInspectorBody({
   const regionTrail = regionKey ? regionPath(regions, regionKey) : []
   const placeTrail = placePath(places, placeKey).slice(0, -1)
 
-  const zoneForm = use.shapes[placeKey] ?? null
-  const defaultSpawn = zoneForm ? centerOf(zoneForm) : { x: 0, y: 0 }
-  const spawn = use.spawns?.[placeKey] ?? defaultSpawn
 
   const exits = normalizeExits(active.Exits)
   const visitors = here[placeKey] ?? []
@@ -467,7 +462,7 @@ function PlaceInspectorBody({
       label: 'Scene',
       render: () => (
         <div className="flex flex-col gap-3.5">
-          {/* REGION & PARENT PLACE PICKERS + CLICKABLE LINK CHIPS */}
+          {entrances}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <Field label="Region / Area">
               <div className="flex flex-col gap-1.5">
@@ -477,16 +472,10 @@ function PlaceInspectorBody({
                       kind="world"
                       refText={`${world}/region/${regionKey}`}
                       onOpen={() => onNavigate({ kind: 'region', key: regionKey })}
-                      onRemove={() => updateField({ Region: null })}
                     />
                   </div>
                 )}
-                <WorldRegionPick
-                  world={world}
-                  value={regionKey}
-                  placeholder="Assign region…"
-                  onChange={(next) => updateField({ Region: next })}
-                />
+                {!regionKey && <span className="text-dim">Unclaimed</span>}
               </div>
             </Field>
 
@@ -505,9 +494,14 @@ function PlaceInspectorBody({
                 <WorldPlacePick
                   world={world}
                   value={parentPlaceKey}
-                  placeholder="Standalone in region"
+                  placeholder="No parent"
                   onChange={(next) => {
-                    if (next === placeKey) return
+                    try {
+                      exteriorPlace({ ...places, [placeKey]: { ...active, Inside: next } }, placeKey)
+                    } catch (error) {
+                      failed('Invalid Place parent')(error)
+                      return
+                    }
                     updateField({ Inside: next })
                   }}
                 />
@@ -742,24 +736,23 @@ function PlaceInspectorBody({
       )
     },
     {
-      value: 'ecs',
-      label: 'ECS',
+      value: 'pieces',
+      label: 'Pieces',
       count: zoneComponentsOf(active).length || undefined,
       render: () => (
-        <ZoneCompsEditor
-          scope="place"
-          comps={zoneComponentsOf(active)}
+        <EntityPieces
+          value={zoneComponentsOf(active)}
           onChange={(next) => updateField({ Comps: encodeZoneComponents(next) })}
         />
       )
     }
   ]
 
-  const currentTab = tabs.find((t) => t.value === tab) ?? tabs[0]
+  const visibleTabs = use.entrances?.[placeKey] ? tabs : tabs.filter(t => t.value !== 'exits')
+  const currentTab = visibleTabs.find(t => t.value === tab) ?? visibleTabs[0]
 
   return (
     <div className="flex min-h-0 flex-1 flex-col font-ui">
-      {/* CLICK-THROUGH BREADCRUMB TRAIL + SPAWN / ZONE BAR */}
       <div className="flex flex-col gap-2 border-b border-line/50 tone-panel-60 px-3 py-2">
         {(regionTrail.length > 0 || placeTrail.length > 0) && (
           <div className="flex flex-wrap items-center gap-1">
@@ -778,57 +771,20 @@ function PlaceInspectorBody({
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-            <StatusBadge tone={zoneForm ? 'ok' : 'warn'}>{zoneForm ? 'Zone' : 'Draw Zone'}</StatusBadge>
-            {zoneForm && (
-              <span className="inline-flex items-center gap-1 border border-line/60 tone-well-60 px-2 py-0.5 text-secondary-ink">
-                <Crosshair className="h-3 w-3 text-accent" />
-                <span className="text-dim">Spawn</span>
-                <InlineNumber value={spawn.x} onSave={(x) => onUpdateSpawn({ x, y: spawn.y })} min={0} />
-                <span className="text-faint">,</span>
-                <InlineNumber value={spawn.y} onSave={(y) => onUpdateSpawn({ x: spawn.x, y })} min={0} />
-                <button
-                  type="button"
-                  title="Reset spawn to zone center"
-                  onClick={() => onUpdateSpawn(defaultSpawn)}
-                  className="ml-0.5 text-faint hover:text-accent cursor-pointer"
-                >
-                  <RotateCcw className="h-3 w-3" />
-                </button>
-              </span>
-            )}
-          </div>
-
-          <div className="flex items-center gap-1">
-            {zoneForm && (
-              <Button
-                size="sm"
-                variant={placingSpawn ? 'primary' : 'secondary'}
-                icon={<Crosshair />}
-                onClick={onTogglePlaceSpawn}
-                title="Click on the map to set exact character spawn coordinates"
-              >
-                {placingSpawn ? 'Click Map…' : 'Set Spawn'}
-              </Button>
-            )}
-            <Button size="sm" variant="secondary" icon={<PenLine />} onClick={onRedrawZone}>
-              {zoneForm ? 'Redraw' : 'Draw Zone'}
-            </Button>
-            <Button
+        <div className="flex items-center gap-1">
+          <Button
               size="sm"
               variant="ghost"
               icon={<Plus />}
-              title="Draw a child place / room inside this place"
+              title="Add a Place inside this Place"
               onClick={() => onStartCreatePlace(regionKey ?? '', placeKey)}
             >
               Room
             </Button>
-          </div>
         </div>
       </div>
 
-      <ShellTabs value={currentTab.value} options={tabs} onChange={setTab} className="px-2 pt-1 tone-panel-40" />
+      <ShellTabs value={currentTab.value} options={visibleTabs} onChange={setTab} className="px-2 pt-1 tone-panel-40" />
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {currentTab.render()}
@@ -840,7 +796,7 @@ function PlaceInspectorBody({
             onClick={() =>
               confirmDelete(
                 `Delete place "${placeName(places, placeKey)}"?`,
-                'Child places inside it move up one level, and its zone and spawn point come off maps.',
+                'Unbind its entrance and remove the Place. Reassign child Places first.',
                 () => engine('worlds.remove', { id: world, type: PLACE_TYPE_KEY, key: placeKey }),
                 onDeleted
               )
@@ -868,9 +824,7 @@ export function AtlasInspector({
   onResizeStart,
   back,
   forward,
-  placingSpawn,
-  onTogglePlaceSpawn,
-  onUpdateSpawn,
+  entrances,
   onRedrawZone,
   onNavigate,
   onStartCreateRegion,
@@ -890,9 +844,7 @@ export function AtlasInspector({
   onResizeStart: (e: React.PointerEvent) => void
   back: (() => void) | null
   forward: (() => void) | null
-  placingSpawn: boolean
-  onTogglePlaceSpawn: () => void
-  onUpdateSpawn: (at: Point) => void
+  entrances: ReactNode
   onRedrawZone: () => void
   onNavigate: (target: AtlasTarget) => void
   onStartCreateRegion: (parentKey: string) => void
@@ -985,6 +937,7 @@ export function AtlasInspector({
           />
         ) : (
           <PlaceInspectorBody
+            key={target.key}
             world={world}
             placeKey={target.key}
             places={places}
@@ -992,10 +945,7 @@ export function AtlasInspector({
             here={here}
             player={player}
             use={use}
-            placingSpawn={placingSpawn}
-            onTogglePlaceSpawn={onTogglePlaceSpawn}
-            onUpdateSpawn={onUpdateSpawn}
-            onRedrawZone={onRedrawZone}
+            entrances={entrances}
             onNavigate={onNavigate}
             onStartCreatePlace={onStartCreatePlace}
             onDeleted={onClose}

@@ -34,6 +34,10 @@ export interface ReadOptions {
 export interface KindContext {
   agentId: string | null
   user?: boolean
+  /** Per-chat override of who `{{user}}` is (a sheet id, or null for the user's own name). Undefined = agent/world default. */
+  userSheet?: string | null
+  /** Per-chat override of who `{{char}}` is (a sheet id, or null for the agent's name). Undefined = agent default. */
+  charSheet?: string | null
 }
 
 export const USER: KindContext = { agentId: null, user: true }
@@ -107,6 +111,8 @@ export interface Kind {
   presents?: { chat?: boolean; widget?: KindWidget }
   actions: string[]
   available(ctx: KindContext): boolean
+  /** Top-level entries for browsing and counts when search also returns nested records. */
+  browseEntries?(ctx: KindContext): KindHit[]
   search(query: string, limit: number, ctx: KindContext): KindHit[]
   resolve(ref: string, ctx: KindContext): string | null
   line(id: string, ctx: KindContext): string

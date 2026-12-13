@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component turning any Map Object (chest, crate, desk, shelf)
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow, type Verb } from '../../
  */
 export class Container extends Component {
   static readonly type: string = 'container'
+  static readonly LABEL: string = 'Container'
+  static readonly ICON: string = 'PackageOpen'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Turns a Map Object or Place into a persistent lootable container holding static items, loot-table rolls, and gold.'
   static readonly PARAMS = {

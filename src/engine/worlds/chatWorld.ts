@@ -1,5 +1,6 @@
 import { isGameplayScene, type SessionSceneBinding } from '@shared/almanac'
-import { agentSheets, type AgentProfile, type ChatWorld } from '@shared/types'
+import { identity } from '../user/identity'
+import { sessionAgentSheets, sessionPlayerSheet, type AgentProfile, type ChatWorld } from '@shared/types'
 import { agentAccess } from '../agents/access'
 import { sessionAccess } from '../sessions/access'
 import { worldEvents } from './events'
@@ -8,7 +9,9 @@ import { worldOfSheet } from './members'
 export function chatWorld(scene: SessionSceneBinding | null | undefined, agent: AgentProfile | null): ChatWorld {
   if (scene?.mode === 'meta' && scene.eventId) return { world: worldEvents.find(scene.eventId)?.worldId || null, sheets: [] }
   if (scene && isGameplayScene(scene)) return { world: scene.worldId ?? null, sheets: [] }
-  const refs = [...new Set([...agentSheets(agent), ...(scene?.playerSheet ? [scene.playerSheet] : []), ...(agent?.player ? [agent.player] : [])])]
+  const agentRefs = sessionAgentSheets(agent, scene)
+  const playerRef = sessionPlayerSheet(agent, scene, null, identity.get().playerSheet)
+  const refs = [...new Set([...agentRefs, ...(playerRef ? [playerRef] : [])])]
   const sheets = refs.map((sheet) => ({ sheet, world: worldOfSheet(sheet) }))
   const found = [...new Set(sheets.flatMap((s) => (s.world ? [s.world] : [])))]
   return { world: found.length === 1 ? found[0] : null, sheets }

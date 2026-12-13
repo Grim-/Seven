@@ -22,10 +22,10 @@ import {
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { BUILTIN_GUIDES, groupGuidesBySection, resolveGuideMedia } from '../guides/catalog'
-import { extractGuideSection, searchGuides, slugifyHeading, type GuideDoc } from '../guides/parser'
+import { extractGuideSection, searchGuides, slugifyHeading, type GuideDoc, type GuideKind } from '../guides/parser'
 import { CodeBlock, Diagram } from '../components/chat/Code'
 import { Drawing } from '../components/chat/Drawing'
-import { Button, Eyebrow, Panel, ViewHeader } from '../components/ui'
+import { Button, Eyebrow, KeybindBadge, Panel, ViewHeader } from '../components/ui'
 import { cn } from '../lib/cn'
 import { copyText } from '../lib/notify'
 import { useViewPlace } from '../lib/viewPlace'
@@ -223,7 +223,7 @@ function GuideArticle({
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         urlTransform={(url) =>
-          url.startsWith('guide:') || url.startsWith('seven-view:') ? url : url
+          url.startsWith('guide:') || url.startsWith('seven-view:') || url.startsWith('keybind:') ? url : url
         }
         components={{
           pre: ({ node, children }) => {
@@ -283,6 +283,11 @@ function GuideArticle({
           code: ({ className, children }) => {
             const promptLabel = promptLabelFromClass(className)
             if (promptLabel) return <PromptCopyCard label={promptLabel} text={String(children)} />
+            const raw = String(children).trim()
+            if (!className && raw.startsWith('keybind:')) {
+              const id = raw.slice('keybind:'.length).trim()
+              if (id) return <KeybindBadge id={id} />
+            }
             return className?.includes('language-svg') ? (
               <Drawing source={String(children)} />
             ) : className?.includes('language-mermaid') ? (
@@ -356,6 +361,10 @@ function GuideArticle({
                 </button>
               )
             }
+            if (href?.startsWith('keybind:')) {
+              const id = href.slice('keybind:'.length).trim()
+              if (id) return <KeybindBadge id={id} />
+            }
             return (
               <a
                 href={href}
@@ -381,10 +390,18 @@ export function GuidesView() {
   const [selectedSlug, setSelectedSlug] = useViewPlace<string>('guides.selected', BUILTIN_GUIDES[0]?.slug ?? '')
   const [sidebarOpen, setSidebarOpen] = useViewPlace<boolean>('guides.sidebarOpen', true)
   const [query, setQuery] = useState('')
+  const [kindFilter, setKindFilter] = useViewPlace<'all' | GuideKind>('guides.kindFilter', 'all')
   const [lightbox, setLightbox] = useState<{ src: string; alt: string } | null>(null)
   const articleScrollRef = useRef<HTMLDivElement>(null)
 
-  const results = useMemo(() => searchGuides(BUILTIN_GUIDES, query), [query])
+  const guideCount = useMemo(() => BUILTIN_GUIDES.filter((g) => g.kind === 'guide').length, [])
+  const promptCount = useMemo(() => BUILTIN_GUIDES.filter((g) => g.kind === 'prompt').length, [])
+
+  const scopedGuides = useMemo(
+    () => (kindFilter === 'all' ? BUILTIN_GUIDES : BUILTIN_GUIDES.filter((g) => g.kind === kindFilter)),
+    [kindFilter]
+  )
+  const results = useMemo(() => searchGuides(scopedGuides, query), [scopedGuides, query])
   const visibleGuides = useMemo(() => results.map((r) => r.guide), [results])
   const snippetBySlug = useMemo(() => new Map(results.map((r) => [r.guide.slug, r.snippet])), [results])
   const sections = useMemo(() => groupGuidesBySection(visibleGuides), [visibleGuides])
@@ -463,6 +480,31 @@ export function GuidesView() {
               )}
             </div>
 
+            <div className="flex items-center gap-1 border-b border-line/40 tone-well-40 px-2.5 py-1.5">
+              {(
+                [
+                  { id: 'all', label: 'All', count: BUILTIN_GUIDES.length },
+                  { id: 'guide', label: 'Guides', count: guideCount },
+                  { id: 'prompt', label: 'Prompts', count: promptCount }
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setKindFilter(tab.id)}
+                  className={cn(
+                    'flex flex-1 items-center justify-center gap-1 border py-1 font-label text-[9.5px] font-bold caps-8 transition-colors cursor-pointer',
+                    kindFilter === tab.id
+                      ? 'border-accent/70 bg-accent/15 text-accent'
+                      : 'border-line/40 text-dim hover:border-line hover:text-ink'
+                  )}
+                >
+                  <span>{tab.label}</span>
+                  <span className="font-data text-[9px] opacity-75">{tab.count}</span>
+                </button>
+              ))}
+            </div>
+
             <div className="flex-1 overflow-y-auto p-2.5">
               {sections.length === 0 ? (
                 <div className="px-2 py-6 text-center font-ui text-[12px] text-dim">
@@ -489,9 +531,23 @@ export function GuidesView() {
                             )}
                           >
                             <div className="flex items-center gap-1.5">
-                              <BookOpen className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent' : 'text-faint')} />
-                              <span className={cn('truncate font-ui text-[12.5px]', active ? 'font-semibold text-ink' : 'font-medium')}>
+                              {g.kind === 'prompt' ? (
+                                <Sparkles className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent' : 'text-accent/75')} />
+                              ) : (
+                                <BookOpen className={cn('h-3.5 w-3.5 shrink-0', active ? 'text-accent' : 'text-faint')} />
+                              )}
+                              <span className={cn('min-w-0 flex-1 truncate font-ui text-[12.5px]', active ? 'font-semibold text-ink' : 'font-medium')}>
                                 {g.title}
+                              </span>
+                              <span
+                                className={cn(
+                                  'shrink-0 border px-1 py-px font-label text-[8.5px] font-bold caps-5',
+                                  g.kind === 'prompt'
+                                    ? 'border-accent/50 bg-accent/12 text-accent'
+                                    : 'border-line/50 text-faint'
+                                )}
+                              >
+                                {g.kind === 'prompt' ? 'Prompt' : 'Guide'}
                               </span>
                             </div>
                             {snippet ? (
@@ -532,6 +588,17 @@ export function GuidesView() {
               <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-6 py-6 sm:px-8">
                 <div className="flex flex-col gap-2.5 border-b border-line/50 pb-5">
                   <div className="flex flex-wrap items-center gap-2 font-label text-[10px] caps-12 text-accent">
+                    {activeGuide.kind === 'prompt' ? (
+                      <span className="inline-flex items-center gap-1 border border-accent/60 bg-accent/15 px-1.5 py-0.5 text-[9.5px] font-bold text-accent">
+                        <Sparkles className="h-3 w-3" />
+                        Prompt
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 border border-line/60 tone-well-60 px-1.5 py-0.5 text-[9.5px] font-bold text-dim">
+                        <BookOpen className="h-3 w-3 text-accent" />
+                        Guide
+                      </span>
+                    )}
                     <Compass className="h-3.5 w-3.5" />
                     <span>{activeGuide.section}</span>
                     <ChevronRight className="h-3 w-3 text-faint" />

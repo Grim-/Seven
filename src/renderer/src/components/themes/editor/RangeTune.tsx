@@ -1,10 +1,38 @@
 import type { Bounds } from '@shared/themeLook'
-import { SliderNumber, TunableRow } from '../../ui'
+import { ScrubNumber } from '../../ui'
+import { PropRow } from './InspectorSection'
 
-export function RangeTune({ label, hint, value, fallback, bounds, step, onChange }: { label: string; hint?: string; value: number | undefined; fallback: number | undefined; bounds: Bounds; step: number; onChange: (v: number | undefined) => void }) {
+export function RangeTune({
+  label,
+  hint,
+  unit,
+  value,
+  fallback,
+  bounds,
+  step,
+  onChange
+}: {
+  label: string
+  hint?: string
+  unit?: string
+  value: number | undefined
+  fallback: number | undefined
+  bounds: Bounds
+  step: number
+  onChange: (v: number | undefined) => void
+}) {
   return (
-    <TunableRow label={label} hint={hint} changed={value !== undefined} onReset={() => onChange(undefined)}>
-      <SliderNumber value={value ?? fallback ?? bounds.min} min={bounds.min} max={bounds.max} step={step} onChange={onChange} />
-    </TunableRow>
+    <PropRow label={label} hint={hint} changed={value !== undefined} onReset={() => onChange(undefined)}>
+      <ScrubNumber
+        value={value ?? fallback ?? bounds.min}
+        min={bounds.min}
+        max={bounds.max}
+        step={step}
+        unit={unit}
+        defaultValue={fallback}
+        onChange={onChange}
+        className="w-28"
+      />
+    </PropRow>
   )
 }

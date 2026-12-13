@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place governing
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class ZoneEncounters extends Component {
   static readonly type: string = 'zone.encounters'
+  static readonly LABEL: string = 'Zone Encounters'
+  static readonly ICON: string = 'Swords'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Configures wandering encounter frequency, camp ambush risk, night danger scaling, and linked ambush world events.'
   static readonly PARAMS = {

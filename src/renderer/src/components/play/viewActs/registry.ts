@@ -1,5 +1,6 @@
 import type { ViewEvent } from '@shared/effects'
 import type { Catalog } from '@shared/game/core'
+import type { TriggerDef } from '@shared/game/triggers'
 import type { GameSave } from '@shared/game/save'
 import { mapArea, type MapData } from '@shared/maps'
 import type { Point } from '@shared/shapes'
@@ -8,6 +9,10 @@ import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
 
 export interface WorldViewHost {
+  triggers: TriggerDef[]
+  activate: (trigger: TriggerDef, sheet: string, linkPath: string[]) => Promise<unknown>
+  player: string | null
+  onOpenScreen: (screen: string) => void
   world: string
   map: MapData
   save: GameSave | null
@@ -37,6 +42,8 @@ export function registerViewAct(kind: string, act: ViewAct): void {
 export function registerAmbientAct(kind: string, act: AmbientViewAct): void {
   ambientActs.set(kind, act)
 }
+
+export const currentWorldView = () => current?.()
 
 export function setWorldViewHost(get: (() => WorldViewHost) | null): void {
   current = get

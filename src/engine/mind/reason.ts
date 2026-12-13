@@ -1,5 +1,5 @@
 import { noteFailure } from '../util/report'
-import { agentSheets, type ReasoningStyle } from '@shared/types'
+import { sessionAgentSheets, type ReasoningStyle } from '@shared/types'
 import { characterMindFor } from '../library/sheets'
 import type { ModelHost } from '../model/host'
 import type { ModelRegistry } from '../model/registry'
@@ -30,13 +30,16 @@ export function styleFor(agentId: string, sessionId: string | null, sheetRef?: s
   if (!deps) return null
   const agent = deps.agents.getOrDefault(agentId)
   let chosen: string | null = null
+  let sessionScene: ReturnType<SessionStore['get']>['scene'] = null
   try {
-    chosen = sessionId ? (deps.sessions.get(sessionId).reasoningStyle ?? null) : null
+    const meta = sessionId ? deps.sessions.get(sessionId) : null
+    chosen = meta?.reasoningStyle ?? null
+    sessionScene = meta?.scene ?? null
   } catch (err) {
     noteFailure(err, 'memory', "Could not read the chat's reasoning style")
     chosen = null
   }
-  const sheetStyleOfAgent = characterMindFor(agentSheets(agent))?.reasoningStyle ?? null
+  const sheetStyleOfAgent = characterMindFor(sessionAgentSheets(agent, sessionScene))?.reasoningStyle ?? null
   const ref = (sheetRef ? sheetStyle(sheetRef) : null) ?? chosen ?? sheetStyleOfAgent ?? agent.reasoningStyle ?? null
   // Nothing set means no style, not the first one in the list: a style nobody picked is not this agent's way of thinking.
   if (!ref) return null

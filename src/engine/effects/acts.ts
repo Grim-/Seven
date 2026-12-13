@@ -1,8 +1,10 @@
+import type { EffectOutcome } from '@shared/effects'
 import type { Catalog, GameEntity } from '@shared/game/core'
 
 export interface ActContext {
   world: string | null
   target: GameEntity
+  outcome: EffectOutcome
   targetKey: string | null
   catalog: Catalog
 }

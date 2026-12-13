@@ -17,8 +17,3 @@ export function placeShapes(shapes: Record<string, ShapeForm>, places: Record<st
     .map(([key, form]) => ({ id: key, label: placeName(places, key), form }))
 }
 
-export function regionShapesOf(regionShapes: Record<string, ShapeForm>, regions: Record<string, WorldEntity>): Shape[] {
-  return Object.entries(regionShapes)
-    .sort((a, b) => areaOf(b[1]) - areaOf(a[1]))
-    .map(([key, form]) => ({ id: key, label: `Region · ${placeName(regions, key)}`, form }))
-}

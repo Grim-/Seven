@@ -7,6 +7,7 @@ import { BrowseList, type BrowseOption } from './BrowsePick'
 import { Input } from './inputs'
 import { Modal } from './Modal'
 import { cn } from '../../lib/cn'
+import { skinSurface } from '../skins/skinSurface'
 import { useEscapeLayer } from '../../lib/escape'
 import { useHasForm } from '../../lib/form'
 import { failed } from '../../lib/notify'
@@ -261,32 +262,37 @@ function Panel({
   const [sub, setSub] = useState<{ index: number; x: number; y: number; flipTo: number } | null>(null)
   const [drilled, setDrilled] = useState<MenuItem | null>(null)
   const effectiveContent = drilled?.inlinePanel ? drilled.inlinePanel(onDone) : customContent
+  const hasContent = Boolean(effectiveContent)
   const effectiveTitle = drilled ? (drilled.inlineTitle ?? drilled.label) : title
   const heading = useDecrypt(effectiveTitle ?? '', 0, 220)
   const compact = useHasForm()
   useLayoutEffect(() => {
-    if (effectiveContent) {
+    if (hasContent) {
       setRows(null)
       return
     }
     if (ref.current && body.current) setRows(compact ? null : columnRows(ref.current, body.current))
-  }, [items, compact, effectiveContent])
+  }, [items, compact, hasContent])
   useLayoutEffect(() => {
     const el = ref.current
     if (!el || rows === undefined) return
-    const reposition = () => setPos(place(el, x, y, flipTo))
+    const reposition = () => {
+      const next = place(el, x, y, flipTo)
+      setPos(prev => prev?.left === next.left && prev.top === next.top ? prev : next)
+    }
     reposition()
     if (typeof ResizeObserver === 'undefined') return
     const ro = new ResizeObserver(reposition)
     ro.observe(el)
     return () => ro.disconnect()
-  }, [x, y, flipTo, rows, effectiveContent, drilled])
+  }, [x, y, flipTo, rows, hasContent, drilled])
   const subItem = sub ? items[sub.index] : undefined
   return (
     <>
       <div
         ref={ref}
         data-seven-menu
+        {...skinSurface('context-menu')}
         onMouseDown={(e) => e.stopPropagation()}
         onContextMenu={(e) => {
           e.preventDefault()
@@ -294,7 +300,7 @@ function Panel({
         }}
         style={{ left: pos?.left ?? x, top: pos?.top ?? y, visibility: pos ? 'visible' : 'hidden', zIndex: 10000 + depth, animation: 'seven-menu-in 150ms ease-out' }}
         className={cn(
-          'fixed flex min-w-52 flex-col border border-line border-l-2 border-l-accent tone-sidebar-95 py-1 shadow-[0_12px_30px_color-mix(in_srgb,var(--color-shade)_85%,transparent)] backdrop-blur-[var(--panel-blur)] transition-[width] duration-150 tablet:max-h-[calc(100%-1rem)] tablet:max-w-[calc(100%-1rem)] tablet:overflow-y-auto',
+          'fixed flex min-w-52 flex-col border border-line border-l-2 border-l-accent tone-bg-95 py-1 shadow-[0_12px_30px_color-mix(in_srgb,var(--color-shade)_85%,transparent)] backdrop-blur-[var(--panel-blur)] transition-[width] duration-150 tablet:max-h-[calc(100%-1rem)] tablet:max-w-[calc(100%-1rem)] tablet:overflow-y-auto',
           !rows && !effectiveContent && 'max-w-80'
         )}
       >

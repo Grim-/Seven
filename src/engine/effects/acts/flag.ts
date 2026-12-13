@@ -20,13 +20,17 @@ function flagged(save: GameSave, scope: unknown, targetKey: string | null, flag:
   return { ...save, thingFlags: { ...save.thingFlags, [targetKey]: withFlag(save.thingFlags[targetKey] ?? {}, flag, raw) } }
 }
 
-registerWorldAct('set_flag', (data, { world, targetKey }) => {
-  const flag = String(data.flag ?? '').trim()
+export function applyFlag(world: string | null, scope: unknown, targetKey: string | null, rawFlag: unknown, rawValue: unknown): boolean {
+  const flag = String(rawFlag ?? '').trim()
   const save = world ? saveInPlay(world, true) : null
-  const next = flag && save ? flagged(save, data.scope, targetKey, flag, String(data.value ?? '')) : null
-  if (next && world) {
-    saves.write(next)
-    evaluateWorldSimulation(world, `flag:${flag}`)
-  }
+  const next = flag && save ? flagged(save, scope, targetKey, flag, String(rawValue ?? '')) : null
+  if (!next || !world) return false
+  saves.write(next)
+  evaluateWorldSimulation(world, `flag:${flag}`)
+  return true
+}
+
+registerWorldAct('set_flag', (data, { world, targetKey }) => {
+  applyFlag(world, data.scope, targetKey, data.flag, data.value)
   return null
 })

@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useRef, useState } from 'react'
 import { Check, ClipboardCopy, Copy, GripVertical, Pencil, Plus, Trash2 } from 'lucide-react'
 import type { Page, CollectionRecord, CollectionViewKind, FieldDef, FieldValue, ViewOptions } from '@shared/types'
 import { COLLECTION_VIEWS } from '@shared/types'
-import { AlertBox, Button, EmptyState, Field, Modal, Select, ShellTabs, openMenu, DoneEditing, useAutosavedState, confirmDelete } from '../ui'
+import { AlertBox, Button, EmptyState, Field, Modal, Select, ShellTabs, VirtualGrid, VirtualList, openMenu, DoneEditing, useAutosavedState, confirmDelete, useScrollParent } from '../ui'
 import { engine } from '../../lib/ipc'
 import { errorText } from '../../lib/format'
 import { toast } from '../../store/toasts'
@@ -182,34 +182,52 @@ function FieldCell({ page, record, field }: { page: Page; record: CollectionReco
 }
 
 function TableBody({ page, records, fields, compact, onOpen }: BodyProps) {
+  const hostRef = useRef<HTMLDivElement>(null)
+  const scroller = useScrollParent(hostRef)
+  const gridTemplate = `repeat(${Math.max(1, fields.length)}, minmax(120px, 1fr)) 1.75rem`
   return (
-    <div className="overflow-auto">
-      <table className="w-full border-collapse text-left text-[13px]">
-        <thead>
-          <tr className="border-b border-line/60">
-            {fields.map((f) => (
-              <th key={f.name} className="whitespace-nowrap px-2.5 py-1.5 font-label text-[10.5px] font-semibold caps-12 text-accent-soft">
-                {f.name}
-              </th>
-            ))}
-            <th className="w-6" />
-          </tr>
-        </thead>
-        <tbody>
-          {records.map((r) => (
-            <tr key={r.id} data-record={r.id} onClick={() => onOpen(r)} className="group cursor-pointer border-b border-line/20 hover:bg-ink/[0.03]">
-              {fields.map((f) => (
-                <td key={f.name} className={cn('px-2.5 align-top text-ink/90', compact ? 'py-1' : 'py-1.5')}>
-                  <FieldCell page={page} record={r} field={f} />
-                </td>
-              ))}
-              <td className="px-1 align-top">
-                <RemoveButton page={page} record={r} />
-              </td>
-            </tr>
+    <div ref={hostRef} className="overflow-x-auto">
+      <div className="min-w-full w-max text-left text-[13px]">
+        <div
+          className="sticky top-0 z-10 grid border-b border-line/60 tone-panel-95"
+          style={{ gridTemplateColumns: gridTemplate }}
+        >
+          {fields.map((f) => (
+            <div key={f.name} className="whitespace-nowrap px-2.5 py-1.5 font-label text-[10.5px] font-semibold caps-12 text-accent-soft">
+              {f.name}
+            </div>
           ))}
-        </tbody>
-      </table>
+          <div className="w-6" />
+        </div>
+        <VirtualList
+          count={records.length}
+          scroller={scroller}
+          estimate={compact ? 30 : 38}
+          overscan={10}
+          keyOf={(i) => records[i].id}
+        >
+          {(i) => {
+            const r = records[i]
+            return (
+              <div
+                data-record={r.id}
+                onClick={() => onOpen(r)}
+                className="group grid cursor-pointer border-b border-line/20 hover:bg-ink/[0.03]"
+                style={{ gridTemplateColumns: gridTemplate }}
+              >
+                {fields.map((f) => (
+                  <div key={f.name} className={cn('min-w-0 px-2.5 text-ink/90', compact ? 'py-1' : 'py-1.5')}>
+                    <FieldCell page={page} record={r} field={f} />
+                  </div>
+                ))}
+                <div className="px-1 py-1">
+                  <RemoveButton page={page} record={r} />
+                </div>
+              </div>
+            )
+          }}
+        </VirtualList>
+      </div>
     </div>
   )
 }
@@ -231,20 +249,33 @@ function Secondary({ fields: visible, record, skip, page }: { fields: FieldDef[]
 
 function ListBody({ page, records, fields, onOpen }: BodyProps) {
   const primary = primaryField(page)
+  const hostRef = useRef<HTMLDivElement>(null)
+  const scroller = useScrollParent(hostRef)
   return (
-    <ul className="flex flex-col">
-      {records.map((r) => (
-        <li key={r.id} data-record={r.id} onClick={() => onOpen(r)} className="group flex cursor-pointer items-start gap-2 border-b border-line/20 px-1 py-1.5 hover:bg-ink/[0.03]">
-          <div className="min-w-0 flex-1">
-            <div className="text-[13.5px] text-ink">
-              <FieldValueView field={primary} value={r.values[primary.name]} />
+    <div ref={hostRef} className="flex flex-col">
+      <VirtualList
+        count={records.length}
+        scroller={scroller}
+        estimate={44}
+        overscan={10}
+        keyOf={(i) => records[i].id}
+      >
+        {(i) => {
+          const r = records[i]
+          return (
+            <div data-record={r.id} onClick={() => onOpen(r)} className="group flex cursor-pointer items-start gap-2 border-b border-line/20 px-1 py-1.5 hover:bg-ink/[0.03]">
+              <div className="min-w-0 flex-1">
+                <div className="text-[13.5px] text-ink">
+                  <FieldValueView field={primary} value={r.values[primary.name]} />
+                </div>
+                <Secondary fields={fields} record={r} skip={[primary.name]} page={page} />
+              </div>
+              <RemoveButton page={page} record={r} />
             </div>
-            <Secondary fields={fields} record={r} skip={[primary.name]} page={page} />
-          </div>
-          <RemoveButton page={page} record={r} />
-        </li>
-      ))}
-    </ul>
+          )
+        }}
+      </VirtualList>
+    </div>
   )
 }
 
@@ -334,88 +365,190 @@ function ChecklistBody({ page, records, fields, options, onOpen }: BodyProps) {
     void engine('data.records.move', { pageId: page.id, recordId: id, to }).catch(failed('Could not move'))
   }
   const remove = (id: string) => void engine('data.records.delete', { pageId: page.id, recordIds: [id] }).catch(failed('Could not remove'))
+  const hostRef = useRef<HTMLDivElement>(null)
+  const scroller = useScrollParent(hostRef)
+  const dragIdx = dragging ? sorted.findIndex((r) => r.id === dragging) : -1
   return (
-    <ul className="flex flex-col">
-      {sorted.map((r) => {
-        const done = isDone(check, r.values[check.name])
-        return (
-          <li
-            key={r.id} data-record={r.id}
-            draggable
-            onDragStart={() => setDragging(r.id)}
-            onDragEnd={() => {
-              setDragging(null)
-              setOver(null)
-            }}
-            onDragOver={(e) => {
-              if (!dragging) return
-              e.preventDefault()
-              setOver(r.id)
-            }}
-            onDrop={() => drop(r.id)}
-            className={cn(
-              'group flex items-start gap-2.5 border-b border-line/20 px-1 py-1.5 hover:bg-ink/[0.03]',
-              over === r.id && dragging !== r.id && 'border-t-2 border-t-accent',
-              dragging === r.id && 'opacity-40'
-            )}
-          >
-            <GripVertical className="mt-0.5 h-4 w-4 shrink-0 cursor-grab text-faint opacity-0 group-hover:opacity-100" />
-            <span className="pt-0.5">
-              <Tick checked={done} onClick={() => void update(page.id, r.id, { [check.name]: toggled(check, r.values[check.name]) })} />
-            </span>
-            <div className={cn('min-w-0 flex-1', done && 'opacity-50')}>
-              <ItemTitle page={page} record={r} field={primary} done={done} />
-              <Secondary fields={fields} record={r} skip={[primary.name, check.name]} />
+    <div ref={hostRef} className="flex flex-col">
+      <VirtualList
+        count={sorted.length}
+        scroller={scroller}
+        estimate={38}
+        overscan={10}
+        keyOf={(i) => sorted[i].id}
+        keepMounted={dragIdx >= 0 ? [dragIdx] : undefined}
+      >
+        {(i) => {
+          const r = sorted[i]
+          const done = isDone(check, r.values[check.name])
+          return (
+            <div
+              data-record={r.id}
+              draggable
+              onDragStart={() => setDragging(r.id)}
+              onDragEnd={() => {
+                setDragging(null)
+                setOver(null)
+              }}
+              onDragOver={(e) => {
+                if (!dragging) return
+                e.preventDefault()
+                setOver(r.id)
+              }}
+              onDrop={() => drop(r.id)}
+              className={cn(
+                'group flex items-start gap-2.5 border-b border-line/20 px-1 py-1.5 hover:bg-ink/[0.03]',
+                over === r.id && dragging !== r.id && 'border-t-2 border-t-accent',
+                dragging === r.id && 'opacity-40'
+              )}
+            >
+              <GripVertical className="mt-0.5 h-4 w-4 shrink-0 cursor-grab text-faint opacity-0 group-hover:opacity-100" />
+              <span className="pt-0.5">
+                <Tick checked={done} onClick={() => void update(page.id, r.id, { [check.name]: toggled(check, r.values[check.name]) })} />
+              </span>
+              <div className={cn('min-w-0 flex-1', done && 'opacity-50')}>
+                <ItemTitle page={page} record={r} field={primary} done={done} />
+                <Secondary fields={fields} record={r} skip={[primary.name, check.name]} />
+              </div>
+              <div className="flex shrink-0 gap-1 opacity-0 group-hover:opacity-100">
+                <button title="Edit fields" onClick={() => onOpen(r)} className="p-0.5 text-dim hover:text-accent">
+                  <Pencil className="h-3.5 w-3.5" />
+                </button>
+                <button title="Remove" onClick={() => remove(r.id)} className="p-0.5 text-dim hover:text-alert">
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
+              </div>
             </div>
-            <div className="flex shrink-0 gap-1 opacity-0 group-hover:opacity-100">
-              <button title="Edit fields" onClick={() => onOpen(r)} className="p-0.5 text-dim hover:text-accent">
-                <Pencil className="h-3.5 w-3.5" />
-              </button>
-              <button title="Remove" onClick={() => remove(r.id)} className="p-0.5 text-dim hover:text-alert">
-                <Trash2 className="h-3.5 w-3.5" />
-              </button>
-            </div>
-          </li>
-        )
-      })}
-      <AddItem page={page} field={primary} />
-    </ul>
+          )
+        }}
+      </VirtualList>
+      <ul>
+        <AddItem page={page} field={primary} />
+      </ul>
+    </div>
   )
 }
 
 function CardsBody({ page, records, fields, compact, onOpen }: BodyProps) {
   const primary = primaryField(page)
   const check = checkField(page)
+  const hostRef = useRef<HTMLDivElement>(null)
+  const scroller = useScrollParent(hostRef)
   return (
-    <div className={cn('grid gap-2', compact ? 'grid-cols-[repeat(auto-fill,minmax(170px,1fr))]' : 'grid-cols-[repeat(auto-fill,minmax(220px,1fr))]')}>
-      {records.map((r) => (
-        <div key={r.id} data-record={r.id} onClick={() => onOpen(r)} className="notch-sm group cursor-pointer border border-line/60 tone-well-50 p-2.5 hover:border-accent">
-          {recordPicture(page, r) && (
-            <div className="mb-2 aspect-[4/3] w-full overflow-hidden border border-line/45 tone-well-70">
-              <AssetMedia id={recordPicture(page, r)!} className="h-full w-full object-cover" />
-            </div>
-          )}
-          <div className="mb-1.5 flex items-start gap-2">
-            {check && <Tick checked={isDone(check, r.values[check.name])} onClick={() => void update(page.id, r.id, { [check.name]: toggled(check, r.values[check.name]) })} />}
-            <div className="min-w-0 flex-1 text-[13.5px] font-semibold text-ink">
-              <FieldValueView field={primary} value={r.values[primary.name]} />
-            </div>
-            <RemoveButton page={page} record={r} />
-          </div>
-          <div className="flex flex-col gap-1">
-            {fields
-              .filter((f) => f.name !== primary.name && f.name !== check?.name && (!isEmpty(r.values[f.name]) || (f.type === 'select' && f.options.length > 0)))
-              .map((f) => (
-                <div key={f.name} className="flex items-start gap-2 text-[12px]">
-                  <span className="w-16 shrink-0 truncate font-label text-[10px] caps-5 text-faint">{f.name}</span>
-                  <span className="min-w-0 flex-1 text-ink/85">
-                    <FieldCell page={page} record={r} field={f} />
-                  </span>
+    <div ref={hostRef} className="w-full min-w-0">
+      <VirtualGrid
+        count={records.length}
+        scroller={scroller}
+        cellMin={compact ? 170 : 220}
+        gap={8}
+        estimateRow={compact ? 140 : 180}
+        keyOf={(i) => records[i].id}
+      >
+        {(i) => {
+          const r = records[i]
+          return (
+            <div data-record={r.id} onClick={() => onOpen(r)} className="notch-sm group cursor-pointer border border-line/60 tone-well-50 p-2.5 hover:border-accent">
+              {recordPicture(page, r) && (
+                <div className="mb-2 aspect-[4/3] w-full overflow-hidden border border-line/45 tone-well-70">
+                  <AssetMedia id={recordPicture(page, r)!} className="h-full w-full object-cover" />
                 </div>
-              ))}
-          </div>
-        </div>
-      ))}
+              )}
+              <div className="mb-1.5 flex items-start gap-2">
+                {check && <Tick checked={isDone(check, r.values[check.name])} onClick={() => void update(page.id, r.id, { [check.name]: toggled(check, r.values[check.name]) })} />}
+                <div className="min-w-0 flex-1 text-[13.5px] font-semibold text-ink">
+                  <FieldValueView field={primary} value={r.values[primary.name]} />
+                </div>
+                <RemoveButton page={page} record={r} />
+              </div>
+              <div className="flex flex-col gap-1">
+                {fields
+                  .filter((f) => f.name !== primary.name && f.name !== check?.name && (!isEmpty(r.values[f.name]) || (f.type === 'select' && f.options.length > 0)))
+                  .map((f) => (
+                    <div key={f.name} className="flex items-start gap-2 text-[12px]">
+                      <span className="w-16 shrink-0 truncate font-label text-[10px] caps-5 text-faint">{f.name}</span>
+                      <span className="min-w-0 flex-1 text-ink/85">
+                        <FieldCell page={page} record={r} field={f} />
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )
+        }}
+      </VirtualGrid>
+    </div>
+  )
+}
+
+function BoardColumn({
+  col,
+  items,
+  over,
+  primary,
+  fields,
+  groupName,
+  pageId,
+  onOver,
+  onOpen
+}: {
+  col: string
+  items: CollectionRecord[]
+  over: boolean
+  primary: FieldDef
+  fields: FieldDef[]
+  groupName: string
+  pageId: string
+  onOver: (col: string | null) => void
+  onOpen: (r: CollectionRecord) => void
+}) {
+  const colScrollRef = useRef<HTMLDivElement>(null)
+  return (
+    <div
+      onDragOver={(e) => {
+        e.preventDefault()
+        onOver(col)
+      }}
+      onDragLeave={() => onOver(null)}
+      onDrop={(e) => {
+        e.preventDefault()
+        onOver(null)
+        const id = e.dataTransfer.getData('text/seven-record')
+        if (id) void update(pageId, id, { [groupName]: col || null })
+      }}
+      className={cn('flex w-56 shrink-0 flex-col gap-1.5 border tone-panel-40 p-2', over ? 'border-accent' : 'border-line/40')}
+    >
+      <div className="flex shrink-0 items-center justify-between">
+        {col ? <Chip tone={chipColor(col)}>{col}</Chip> : <Chip>None</Chip>}
+        <span className="font-ui text-[10.5px] text-faint">{items.length}</span>
+      </div>
+      <div ref={colScrollRef} className="max-h-[65vh] min-h-0 overflow-y-auto">
+        <VirtualList
+          count={items.length}
+          scroller={colScrollRef}
+          estimate={64}
+          gap={6}
+          overscan={8}
+          keyOf={(i) => items[i].id}
+        >
+          {(i) => {
+            const r = items[i]
+            return (
+              <div
+                data-record={r.id}
+                draggable
+                onDragStart={(e) => e.dataTransfer.setData('text/seven-record', r.id)}
+                onClick={() => onOpen(r)}
+                className="cursor-grab border border-line/50 bg-card px-2 py-1.5 hover:border-accent active:cursor-grabbing"
+              >
+                <div className="text-[13px] text-ink">
+                  <FieldValueView field={primary} value={r.values[primary.name]} />
+                </div>
+                <Secondary fields={fields} record={r} skip={[primary.name, groupName]} />
+              </div>
+            )
+          }}
+        </VirtualList>
+      </div>
     </div>
   )
 }
@@ -427,45 +560,23 @@ function BoardBody({ page, records, fields, options, onOpen }: BodyProps) {
   if (!group) return <div className="p-2 text-[12.5px] text-dim">A board groups records by a select field. This page has none.</div>
   const columns = [...group.options, '']
   return (
-    <div className="flex gap-2 overflow-x-auto pb-1">
+    <div className="flex items-start gap-2 overflow-x-auto pb-1">
       {columns.map((col) => {
         const items = records.filter((r) => (r.values[group.name] ?? '') === col)
         if (col === '' && !items.length) return null
         return (
-          <div
+          <BoardColumn
             key={col || '__none'}
-            onDragOver={(e) => {
-              e.preventDefault()
-              setOver(col)
-            }}
-            onDragLeave={() => setOver(null)}
-            onDrop={(e) => {
-              e.preventDefault()
-              setOver(null)
-              const id = e.dataTransfer.getData('text/seven-record')
-              if (id) void update(page.id, id, { [group.name]: col || null })
-            }}
-            className={cn('flex w-56 shrink-0 flex-col gap-1.5 border tone-panel-40 p-2', over === col ? 'border-accent' : 'border-line/40')}
-          >
-            <div className="flex items-center justify-between">
-              {col ? <Chip tone={chipColor(col)}>{col}</Chip> : <Chip>None</Chip>}
-              <span className="font-ui text-[10.5px] text-faint">{items.length}</span>
-            </div>
-            {items.map((r) => (
-              <div
-                key={r.id} data-record={r.id}
-                draggable
-                onDragStart={(e) => e.dataTransfer.setData('text/seven-record', r.id)}
-                onClick={() => onOpen(r)}
-                className="cursor-grab border border-line/50 bg-card px-2 py-1.5 hover:border-accent active:cursor-grabbing"
-              >
-                <div className="text-[13px] text-ink">
-                  <FieldValueView field={primary} value={r.values[primary.name]} />
-                </div>
-                <Secondary fields={fields} record={r} skip={[primary.name, group.name]} />
-              </div>
-            ))}
-          </div>
+            col={col}
+            items={items}
+            over={over === col}
+            primary={primary}
+            fields={fields}
+            groupName={group.name}
+            pageId={page.id}
+            onOver={setOver}
+            onOpen={onOpen}
+          />
         )
       })}
     </div>

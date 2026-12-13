@@ -1,4 +1,5 @@
 import type { StageAudioPatch } from '@shared/audio'
+import type { StageCamera } from '@shared/stageCamera'
 import type { Backdrop } from '@shared/types'
 import type { VisualEffectInstance } from '@shared/visualEffects'
 import { engine } from '../../lib/ipc'
@@ -53,6 +54,7 @@ export interface AtmospherePatch {
   moodStrength?: number
   effects?: VisualEffectInstance[]
   audio?: StageAudioPatch
+  camera?: StageCamera
 }
 
 function mergeAtmosphereIntoBackdrop(existing: Backdrop | null, patch: AtmospherePatch): Backdrop | null {
@@ -61,7 +63,7 @@ function mergeAtmosphereIntoBackdrop(existing: Backdrop | null, patch: Atmospher
   const nextStrength = patch.moodStrength !== undefined ? patch.moodStrength : existing?.moodStrength
   const nextEffects = patch.effects !== undefined ? patch.effects : (existing?.effects ?? [])
   const nextAudio = patch.audio !== undefined ? patch.audio : existing?.audio
-  const nextCamera = existing?.camera
+  const nextCamera = patch.camera !== undefined ? patch.camera : existing?.camera
 
   const colors = existing?.colors ?? []
   const image = existing?.image ?? null

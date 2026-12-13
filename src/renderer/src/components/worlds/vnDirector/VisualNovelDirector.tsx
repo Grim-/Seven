@@ -17,12 +17,15 @@ import {
   moveLineToBeatPosition,
   resolveSceneLines,
   resolveSceneStageInfo,
+  resolveStageSlotsAtLine,
   resolveStageStateAtLine,
   sceneRevealPatch,
   type DynamicActorDef,
   type SceneCastMember,
+  type StageEntrance,
   type StageProp,
   type StagePropCueAnim,
+  type StageSlotActor,
   type StageSlotSide,
   type Storyboard,
   type StoryDialogueLine,
@@ -51,7 +54,9 @@ import {
   setCopiedLineBuffer
 } from './BeatOutlinerRail'
 import { InteractiveVnStage, type StageCastPick } from './InteractiveVnStage'
+import type { CharacterLookPatch } from './CharacterLookPicker'
 import { SceneTimelineScrubber } from './SceneTimelineScrubber'
+import { sceneLineChanges } from './lineChanges'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../../nodeGraph'
 import { VnDirectorDock, type DirectorCharacterChoice } from './VnDirectorDock'
 import { VN_DIRECTOR_TOOLS, vnDirectorTool, vnDirectorToolForKey, type VnDirectorToolModal } from './directorTools'
@@ -201,13 +206,16 @@ export function VisualNovelDirector({
       ? { beatIndex: found.beatIndex, title: found.title, startIndex: found.startIndex, lineCount: found.lineIndices.length }
       : null
   }, [beatGroups, selectedBeatIndex])
+  /** Something is always selected, so keys always have a line to act on: asking to select nothing keeps the current line. */
   const handleSelectLine = (idx: number | null) => {
+    if (idx === null) return
     setSelectedBeatIndex(null)
     setFocusIndex(idx)
   }
   const handleSelectBeat = (beatIdx: number | null) => {
+    if (beatIdx === null) return
     setSelectedBeatIndex(beatIdx)
-    if (beatIdx !== null) setFocusIndex(null)
+    setFocusIndex(null)
   }
   const safeFocus =
     focusIndex !== null
@@ -221,10 +229,7 @@ export function VisualNovelDirector({
     if (openTools.length > 0) setOpenTools((prev) => prev.slice(0, -1))
     else if (selectedPropId) setSelectedPropId(null)
     else if (playing) setPlaying(false)
-    else if (focusIndex !== null || selectedBeatIndex !== null) {
-      setFocusIndex(null)
-      setSelectedBeatIndex(null)
-    } else onBack()
+    else onBack()
   })
 
   // Guarded Undo/Redo keyboard shortcuts (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y)
@@ -437,6 +442,82 @@ export function VisualNovelDirector({
       ),
       { label: `${member.name} enters on line #${idx + 1}` }
     )
+  }
+
+  /** The cast member standing in for an on-stage actor, adding one (from their sheet, name and portrait) when they have none. */
+  const castMemberForActor = (actor: StageSlotActor): { member: SceneCastMember; nextCast: SceneCastMember[] } => {
+    const known =
+      cast.find((c) => c.id === actor.castId) ?? (actor.speakerSheet ? cast.find((c) => c.sheetId === actor.speakerSheet) : undefined)
+    if (known) return { member: known, nextCast: cast }
+    const member: SceneCastMember = {
+      id: `cast_${Date.now().toString(36)}`,
+      ...(actor.speakerSheet ? { sheetId: actor.speakerSheet } : {}),
+      name: actor.speakerName || 'Character',
+      ...(actor.speakerImage ? { portrait: actor.speakerImage } : {}),
+      defaultSide: actor.slot
+    }
+    return { member, nextCast: [...cast, member] }
+  }
+
+  /**
+   * Edit (or with `patch === null`, remove) the stage direction for `castId` on line `idx`. Expression keys that are
+   * present but `undefined` go back to Hold.
+   */
+  const patchStageEntranceAt = (
+    idx: number,
+    castId: string,
+    patch: (CharacterLookPatch & { side?: StageSlotSide }) | null,
+    nextCast: SceneCastMember[] = cast,
+    side?: StageSlotSide
+  ) => {
+    const line = rawLines[idx]
+    if (!line) return
+    const list = line.stageEnters ?? []
+    const prev = list.find((e) => e.castId === castId)
+    const rest = list.filter((e) => e.castId !== castId)
+    let next: StageEntrance[] = rest
+    if (patch) {
+      const merged: StageEntrance = { ...(prev ?? { castId, side: side ?? 'left' }) }
+      if (patch.side) merged.side = patch.side
+      if ('expression' in patch) {
+        if (patch.expression) merged.expression = patch.expression
+        else delete merged.expression
+      }
+      if (patch.flipX !== undefined) merged.flipX = patch.flipX
+      if (patch.flipY !== undefined) merged.flipY = patch.flipY
+      if ('motion' in patch) {
+        if (patch.motion !== undefined) merged.motion = patch.motion
+        else delete merged.motion
+      }
+      if ('once' in patch) {
+        if (patch.once) merged.lookOnce = true
+        else delete merged.lookOnce
+      }
+      next = [...rest.filter((e) => e.side !== merged.side), merged]
+    }
+    const name = nextCast.find((c) => c.id === castId)?.name ?? 'Character'
+    commit(
+      nextCast,
+      rawLines.map((l, li) => (li === idx ? { ...l, stageEnters: next.length ? next : undefined } : l)),
+      { label: patch ? `${name}'s stage direction on line #${idx + 1}` : `Remove ${name}'s stage direction on line #${idx + 1}` }
+    )
+  }
+
+  /** An on-stage character's look on line `idx`: the speaker's own fields, and a stage direction for anyone else. */
+  const setActorLookAt = (idx: number, actor: StageSlotActor, patch: CharacterLookPatch) => {
+    if (actor.speaking) {
+      updateLineAt(idx, {
+        ...('expression' in patch ? { speakerExpression: patch.expression } : {}),
+        ...(patch.clearImage ? { speakerImage: undefined } : {}),
+        ...(patch.flipX !== undefined ? { speakerFlipX: patch.flipX } : {}),
+        ...(patch.flipY !== undefined ? { speakerFlipY: patch.flipY } : {}),
+        ...('motion' in patch ? { speakerMotion: patch.motion } : {}),
+        ...('once' in patch ? { speakerLookOnce: patch.once || undefined } : {})
+      })
+      return
+    }
+    const { member, nextCast } = castMemberForActor(actor)
+    patchStageEntranceAt(idx, member.id, patch, nextCast, actor.slot)
   }
 
   const assignCharacterAt = (idx: number, ch: DirectorCharacterChoice, side?: StageSlotSide) => {
@@ -676,12 +757,22 @@ export function VisualNovelDirector({
     if (focusIndex !== null && focusIndex >= nextLines.length) setFocusIndex(Math.max(0, nextLines.length - 1))
   }
 
-  /** Exit the character in `side` on line `idx`; someone who only entered on this very line just has that entrance taken back. */
+  /**
+   * Exit the character in `side` on line `idx`. Someone who only entered on this very line just has that entrance taken
+   * back; someone already standing there whose look this line changes loses that change and exits.
+   */
   const toggleExitSlot = (idx: number, side: StageSlotSide) => {
     const enters = rawLines[idx]?.stageEnters ?? []
-    if (enters.some((e) => e.side === side)) {
-      const rest = enters.filter((e) => e.side !== side)
-      updateLineAt(idx, { stageEnters: rest.length ? rest : undefined })
+    const here = enters.find((e) => e.side === side)
+    if (here) {
+      const rest = enters.filter((e) => e !== here)
+      const before = idx > 0 ? resolveStageSlotsAtLine(resolvedLines, idx - 1).occupied : []
+      const alreadyOn = before.some((a) => a.castId === here.castId && a.slot === side)
+      const exits = rawLines[idx]?.exitSlots ?? []
+      updateLineAt(idx, {
+        stageEnters: rest.length ? rest : undefined,
+        ...(alreadyOn && !exits.includes(side) ? { exitSlots: [...exits, side] } : {})
+      })
       return
     }
     const cur = rawLines[idx]?.exitSlots ?? []
@@ -708,6 +799,11 @@ export function VisualNovelDirector({
         textLayout: d.textLayout
       }),
     [resolvedLines, safeFocus, d.camera, baseSceneEffects, d.props, d.textLayout]
+  )
+
+  const lineChanges = useMemo(
+    () => sceneLineChanges(resolvedLines, { camera: d.camera, effects: baseSceneEffects, props: d.props, textLayout: d.textLayout }),
+    [resolvedLines, d.camera, baseSceneEffects, d.props, d.textLayout]
   )
 
   const handleMoveResizeProp = (propId: string, patch: Partial<StageProp>) => {
@@ -969,6 +1065,14 @@ export function VisualNovelDirector({
             onDeleteLine={deleteLine}
             onDeleteBeat={deleteBeatRange}
             stageInfo={stageInfo}
+            lineChanges={lineChanges}
+            changeActions={{
+              onIndex: handleSelectLine,
+              onOpenTool: (tool) => openOrFocusToolSlate(tool),
+              onSetActorLook: setActorLookAt,
+              onPatchEntrance: (idx, castId, patch) => patchStageEntranceAt(idx, castId, patch),
+              onToggleExit: toggleExitSlot
+            }}
           />
         )}
 
@@ -1022,12 +1126,15 @@ export function VisualNovelDirector({
             onAssignCharacterAtSlot={(ch, side) => assignCharacterAt(safeFocus, ch, side)}
             onEnterAtSlot={(pick, side) => enterAt(safeFocus, pick, side)}
             onPickNarrator={() => assignCastAt(safeFocus, null)}
-            onToggleSpeakerFlipX={(cur) =>
-              updateLineAt(safeFocus, { speakerFlipX: !(cur ?? activeLine?.speakerFlipX) })
-            }
-            onToggleSpeakerFlipY={(cur) =>
-              updateLineAt(safeFocus, { speakerFlipY: !(cur ?? activeLine?.speakerFlipY) })
-            }
+            onSetActorLook={(actor, patch) => setActorLookAt(safeFocus, actor, patch)}
+            onExitAfterLine={(side) => {
+              if (safeFocus + 1 < rawLines.length) {
+                if (!(rawLines[safeFocus + 1]?.exitSlots ?? []).includes(side)) toggleExitSlot(safeFocus + 1, side)
+                toast.info('Exits after this line', `The ${side.replace('_', ' ')} character leaves on line #${safeFocus + 2}.`)
+              } else {
+                insertRawLinesAt(safeFocus + 1, [{ id: '', cueOnly: true, cueHoldMs: 0, exitSlots: [side], text: '' }], 'Exit after line')
+              }
+            }}
             onApplyLineCamera={(camera) =>
               updateLineAt(safeFocus, { camera, cameraReset: undefined })
             }

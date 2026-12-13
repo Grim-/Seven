@@ -1,9 +1,13 @@
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
+import { PART_VITALS } from '../partGroups'
 import { Stats } from './Stats'
 import { bindRefills, NO_REFILL } from './refill'
 
 export class Resource extends Component {
   static readonly type: string = 'resource'
+  static readonly LABEL: string = 'Resource'
+  static readonly ICON: string = 'Gauge'
+  static readonly GROUP = PART_VITALS
   static readonly DESCRIPTION: string = 'A pool that is spent and refilled, such as Health, Ki or spell slots. Its maximum and what refills it come from its stat.'
   static readonly PARAMS = { stat: { kind: 'template' as const, templateKind: 'stat', default: '', description: 'The stat that gives this pool its maximum and what refills it.' } }
   protected current = Number.NaN

@@ -1,8 +1,9 @@
-import { Dices, ExternalLink, FolderOpen, MapPin, MessageSquarePlus, PenLine, Pencil, Play, Plus, Trash2, X } from 'lucide-react'
+import { Dices, ExternalLink, FolderOpen, MapPin, MessageSquarePlus, Pencil, Play, Plus, Trash2, X } from 'lucide-react'
 import { showName } from '@shared/ids'
 import { worldLink } from '@shared/text'
 import { placeId, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
-import { smallestAt, type Point } from '@shared/shapes'
+import { cellAt } from '@shared/game/geography'
+import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, type WorldEntity } from '@shared/world'
 import { actorEntry, splitNpcRef } from '@shared/worldNpcs'
 import { askText, confirmDelete, type MenuItem } from '../ui'
@@ -14,28 +15,22 @@ import { startDmChatWith } from '../../lib/conversation'
 import { placeName } from './placeShapes'
 
 export function deletePlace(id: string, title: string, after?: () => void): void {
-  confirmDelete(`Delete ${showName(title)}?`, 'Places inside it move up a level, and it comes off every map it is drawn on.', () => engine('library.remove', { entry: `place/${id}` }), after)
+  confirmDelete(`Delete ${showName(title)}?`, 'Remove its entrance. Reassign child Places first.', () => engine('library.remove', { entry: `place/${id}` }), after)
 }
 
 export function deletePlaceItem(id: string, title: string, after?: () => void): MenuItem {
   return { label: 'Delete', icon: <Trash2 />, danger: true, onSelect: () => deletePlace(id, title, after) }
 }
 
-/**
- * Synchronizes a token's recorded `story.where` with its exact spatial position on the map
- * without teleporting it:
- *   1. Inside a Place zone -> `@world:<world>/place/<placeKey>`
- *   2. Outside Places, inside a Region zone -> `@world:<world>/region/<regionKey>`
- *   3. Outside all Places & Regions -> `'Wilderness'`
- */
 export async function syncTokenLocation(
   sheetId: string,
   worldId: string,
   use: WorldMapUse,
-  at: Point
+  at: Point,
+  placeKey: string | null = null
 ): Promise<{ placeKey: string | null; regionKey: string | null; label: string }> {
-  const placeKey = smallestAt(use.shapes, at)
-  const regionKey = !placeKey ? smallestAt(use.regionShapes ?? {}, at) : null
+  const map = placeKey ? null : use.instance
+  const regionKey = map ? use.cellRegions?.[cellAt(map, at)?.id ?? ''] ?? null : null
   const where = placeKey
     ? worldLink(worldId, 'place', placeKey)
     : regionKey
@@ -83,7 +78,7 @@ export async function setWhere(sheetId: string, placeKey: string | null, worldId
     }
     if (placeKey) {
       const uses = await engine('worlds.maps', { id: resolvedWorld })
-      const targetMap = (uses.find((u) => Boolean(u.shapes[placeKey])) ?? uses[0])?.map
+      const targetMap = (uses.find((u) => Boolean(u.entrances?.[placeKey])) ?? uses[0])?.map
       if (targetMap) {
         await engine('worlds.moveCharacter', { sheet: sheetId, world: resolvedWorld, map: targetMap, place: placeKey })
       }
@@ -101,7 +96,7 @@ export async function setWhere(sheetId: string, placeKey: string | null, worldId
   await engine('sheets.save', { id: s.id, title: s.title, fields: s.fields, values: s.values, dnd: s.dnd, story: { ...s.story, where } })
   if (placeKey && resolvedWorld) {
     const uses = await engine('worlds.maps', { id: resolvedWorld })
-    const targetMap = (uses.find((u) => Boolean(u.shapes[placeKey])) ?? uses[0])?.map
+    const targetMap = (uses.find((u) => Boolean(u.entrances?.[placeKey])) ?? uses[0])?.map
     if (targetMap) {
       await engine('worlds.moveCharacter', { sheet: s.id, world: resolvedWorld, map: targetMap, place: placeKey })
     }
@@ -113,12 +108,10 @@ export interface PlaceItemsContext {
   placeKey: string
   places: Record<string, WorldEntity>
   here: PlaceVisitor[]
-  shaped: boolean
   player: string | null
   onStart: (() => void) | null
   onNewInside: () => void
-  onDraw: () => void
-  onRemoveShape: () => void
+  onEntrances: () => void
   onDeleted: () => void
 }
 
@@ -130,7 +123,7 @@ export function placeItems(c: PlaceItemsContext): MenuItem[] {
     { label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(worldLink(c.world, 'place', c.placeKey), c.here.flatMap((v) => (v.agent ? [v.agent] : []))) },
     { label: 'Start DM chat here', icon: <Dices />, children: startChatItems(worldLink(c.world, 'place', c.placeKey), c.here.flatMap((v) => (v.agent ? [v.agent] : [])), startDmChatWith) },
     { label: 'New place inside', icon: <Plus />, onSelect: c.onNewInside },
-    { label: c.shaped ? 'Redraw zone' : 'Draw zone', icon: <PenLine />, onSelect: c.onDraw },
+    { label: 'Edit entrances', icon: <MapPin />, onSelect: c.onEntrances },
     {
       label: 'Rename',
       icon: <Pencil />,

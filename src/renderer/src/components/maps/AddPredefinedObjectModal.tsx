@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Image, Plus, Shield } from 'lucide-react'
-import type { MapData, ObjectLayerData, PropCollision } from '@shared/maps'
+import type { ConditionGating, MapData, ObjectLayerData, PropCollision } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import { newObject } from '@shared/maps'
 import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
@@ -18,20 +18,23 @@ import { cn } from '../../lib/cn'
 interface Props {
   world?: string
   map?: MapData
+  placeName?: string
   at: Point
   onClose: () => void
-  onPlaced: (object: ObjectLayerData, gating?: { needsFlag?: string; hiddenIfFlag?: string }) => void
+  onPlaced: (object: ObjectLayerData, gating?: ConditionGating) => void | Promise<void>
 }
 
-export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: Props) {
+export function AddPredefinedObjectModal({ world = '', at, placeName, onClose, onPlaced }: Props) {
   const libraryObjects: StoredMapObject[] = useLive(() => engine('mapObjects.list'), 'mapObjects.changed') ?? []
 
   const [selectedTemplate, setSelectedTemplate] = useState<PredefinedObject | StoredMapObject>(PREDEFINED_OBJECTS[0])
   const [name, setName] = useState(PREDEFINED_OBJECTS[0].name)
-  const [collision, setCollision] = useState<PropCollision>(PREDEFINED_OBJECTS[0].collision)
+  const [collision, setCollision] = useState<PropCollision>(placeName ? 'solid' : PREDEFINED_OBJECTS[0].collision)
   const [binding, setBinding] = useState<StoryboardBinding>({})
   const [needsFlag, setNeedsFlag] = useState('')
   const [hiddenIfFlag, setHiddenIfFlag] = useState('')
+  const [saving, setSaving] = useState(false)
+  const [failure, setFailure] = useState('')
   const [category, setCategory] = useState<string>('All')
 
   const categories = libraryObjects.length > 0
@@ -47,12 +50,25 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
   const handleSelect = (tmpl: PredefinedObject | StoredMapObject) => {
     setSelectedTemplate(tmpl)
     setName(tmpl.name)
-    setCollision(tmpl.collision)
+    if (!placeName) setCollision(tmpl.collision)
     setBinding(
       'storyboardId' in tmpl || 'graph' in tmpl
         ? { storyboardId: tmpl.storyboardId, subInputs: tmpl.subInputs, graph: tmpl.graph }
         : {}
     )
+  }
+
+  const commit = async (object: ObjectLayerData, gating?: ConditionGating) => {
+    if (saving) return
+    setSaving(true)
+    setFailure('')
+    try {
+      await onPlaced(object, gating)
+      onClose()
+    } catch (error) {
+      setFailure(error instanceof Error ? error.message : String(error))
+      setSaving(false)
+    }
   }
 
   const handlePlacePredefined = () => {
@@ -68,8 +84,7 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
       ? { needsFlag: needsFlag.trim() || undefined, hiddenIfFlag: hiddenIfFlag.trim() || undefined }
       : undefined
 
-    onPlaced(object, gating)
-    onClose()
+    void commit(object, gating)
   }
 
   const handleCustomPicture = async () => {
@@ -77,14 +92,14 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
     if (!picked) return
     const customName = picked.asset.name.replace(/\.[^.]+$/, '')
     const object = newObject(customName, picked.asset.id, picked.size, at)
-    object.collision = 'solid'
-    onPlaced(object)
-    onClose()
+    object.collision = placeName ? collision : 'solid'
+    await commit(object)
   }
 
   return (
-    <Modal open={true} title={`Place Map Object at (${at.x}, ${at.y})`} onClose={onClose} wide>
-      <div className="flex flex-col gap-4 font-ui select-none">
+    <Modal open={true} title={placeName ? `Place ${placeName}` : `Place Map Object at (${at.x}, ${at.y})`} onClose={() => { if (!saving) onClose() }} wide>
+      <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4 font-ui select-none">
+        {failure && <p role="alert" className="text-sm text-alert">{failure}</p>}
         {/* CATEGORY BAR */}
         <div className="flex items-center justify-between border-b border-line pb-2.5">
           <div className="flex items-center gap-1.5 overflow-x-auto">
@@ -196,7 +211,7 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
                   options={[
                     { value: 'solid', label: 'Solid (Blocks Movement)' },
                     { value: 'passable', label: 'Passable (Can Walk Through)' },
-                    { value: 'water', label: 'Water' }
+                    ...(placeName ? [] : [{ value: 'water', label: 'Water' }])
                   ]}
                 />
               </div>
@@ -211,27 +226,29 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
                 />
               </div>
 
-              {/* CONDITION GATING */}
-              <div className="grid grid-cols-2 gap-2 border-t border-line/40 pt-2">
-                <div className="flex flex-col gap-1">
-                  <label className="text-[10px] font-bold caps text-dim">Visible If Flag Set:</label>
-                  <FlagSelect
-                    world={world}
-                    value={needsFlag}
-                    onChange={(f) => setNeedsFlag(f ?? '')}
-                    placeholder="None"
-                  />
+              {/* CONDITION GATING (World Atlas only — omitted in Blueprint Editor) */}
+              {Boolean(world) && (
+                <div className="grid grid-cols-2 gap-2 border-t border-line/40 pt-2">
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-bold caps text-dim">Visible If Flag Set:</label>
+                    <FlagSelect
+                      world={world}
+                      value={needsFlag}
+                      onChange={(f) => setNeedsFlag(f ?? '')}
+                      placeholder="None"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <label className="text-[10px] font-bold caps text-dim">Hidden If Flag Set:</label>
+                    <FlagSelect
+                      world={world}
+                      value={hiddenIfFlag}
+                      onChange={(f) => setHiddenIfFlag(f ?? '')}
+                      placeholder="None"
+                    />
+                  </div>
                 </div>
-                <div className="flex flex-col gap-1">
-                  <label className="text-[10px] font-bold caps text-dim">Hidden If Flag Set:</label>
-                  <FlagSelect
-                    world={world}
-                    value={hiddenIfFlag}
-                    onChange={(f) => setHiddenIfFlag(f ?? '')}
-                    placeholder="None"
-                  />
-                </div>
-              </div>
+              )}
             </div>
 
             {/* MODAL FOOTER */}
@@ -245,12 +262,12 @@ export function AddPredefinedObjectModal({ world = '', at, onClose, onPlaced }: 
                 icon={<Plus className="h-3.5 w-3.5" />}
                 onClick={handlePlacePredefined}
               >
-                Place Object on World Map
+                {saving ? 'Placing…' : placeName ? 'Place ' + placeName : world ? 'Place Object on World Map' : 'Place Object on Blueprint'}
               </Button>
             </div>
           </div>
         </div>
-      </div>
+      </fieldset>
     </Modal>
   )
 }

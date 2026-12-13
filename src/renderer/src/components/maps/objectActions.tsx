@@ -1,15 +1,15 @@
 import { BookOpen, Footprints, GitBranch, Pencil, Sparkles, Trash2 } from 'lucide-react'
 import { createComponents } from '@shared/game/core'
 import { hasStoryboardBinding } from '@shared/game/storyboards'
-import type { ObjectLayerData } from '@shared/maps'
+import { objectCenter, type MapLayer, type ObjectLayerData } from '@shared/maps'
+import { interactionPoint, type InteractionKey } from '@shared/game/components/InteractionPoint'
 import type { Point } from '@shared/shapes'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
-import { toast } from '../../store/toasts'
 import { usePlayMode } from '../play/state/playModeStore'
 import { runPlayStoryboard } from '../play/storyboard/runPlayStoryboard'
-import { playViewEvents } from '../play/viewActs'
-import { runnableVerbs } from '../play/verbs'
+import '../play/viewActs'
+import { runnableVerbs, runObjectPieces } from '../play/verbs'
 import { confirmDelete, openMenu, type MenuEvent, type MenuItem } from '../ui'
 import type { MapObjectHandlers } from './mapObjects'
 
@@ -54,71 +54,35 @@ function runObjectStoryboard(
   })
 }
 
-async function interactObjectInPlay(
-  world: string,
-  mapId: string,
-  character: string | null,
-  object: ObjectLayerData,
-  onOpenScreen?: (screen: string) => void
-): Promise<void> {
-  // Explicit Storyboard bound to this prop always runs first on direct click; built-in ECS actions remain in right-click menu or inside the graph.
-  if (hasStoryboardBinding(object)) {
-    await runObjectStoryboard(world, mapId, character, object)
-    return
-  }
-
-  const [primary] = runnableVerbs(createComponents(object.comps), { world, mapId, character, object, onOpenScreen })
-  if (primary) {
-    await primary.run()
-    return
-  }
-
-  const hasComps = Array.isArray(object.comps) && object.comps.length > 0
-  if (hasComps) {
-    try {
-      const outcome = await engine('effects.run', {
-        user: character ? { sheet: character } : null,
-        target: { placed: { map: mapId, id: object.id } },
-        defs: object.comps,
-        world
-      })
-      if (outcome.lines.length) {
-        toast.info(object.name, outcome.lines.join(' '))
-      }
-      if (outcome.view.length) {
-        void playViewEvents(outcome.view, object.name, world)
-      }
-      return
-    } catch (err) {
-      failed(`Could not interact with ${object.name}`)(err)
-      return
-    }
-  }
-
-  const entry = entryOf(object)
-  if (entry) {
-    await openObjectLoreInPlay(object, entry)
-  }
-}
-
 export function objectHandlers(
   world: string,
   mapId: string,
   character: string | null,
   onWalk?: (target: Point) => void,
   onApproach?: (target: Point, onReach: () => void) => void,
-  onOpenScreen?: (screen: string) => void
+  onOpenScreen?: (screen: string) => void,
+  layers?: MapLayer[],
+  entrances?: (object: ObjectLayerData) => MenuItem[]
 ): MapObjectHandlers {
   const open = (object: ObjectLayerData, e: MenuEvent) =>
     openMenu(
       e,
       object.name,
-      objectItems(object, null, onWalk, onApproach, { world, mapId, character, onOpenScreen })
+      [...(entrances?.(object) ?? []), ...objectItems(object, null, onWalk, onApproach, { world, mapId, character, onOpenScreen, layers })]
     )
-  const pick = (object: ObjectLayerData) => {
-    const run = () => void interactObjectInPlay(world, mapId, character, object, onOpenScreen)
-    if (onApproach) onApproach(object.offset, run)
-    else run()
+  const pick = (object: ObjectLayerData, event: MenuEvent) => {
+    if (entrances?.(object).length) return open(object, event)
+    const ctx = { world, mapId, character, object, onOpenScreen }
+    const [primary] = runnableVerbs(createComponents(object.comps), ctx)
+    const reach = (action: InteractionKey, run: () => void) => {
+      if (onApproach) onApproach(interactionPoint(objectCenter(object, layers), object.interactionPoints, action), run)
+      else run()
+    }
+    if (hasStoryboardBinding(object)) return reach('storyboard', () => void runObjectStoryboard(world, mapId, character, object))
+    if (primary) return reach(primary.verb, () => void primary.run())
+    if (object.comps?.length) return reach('interact', () => void runObjectPieces(ctx).catch(failed('Could not interact with ' + object.name)))
+    const entry = entryOf(object)
+    if (entry) reach('inspect', () => void openObjectLoreInPlay(object, entry))
   }
   return { onPick: pick, onMenu: open }
 }
@@ -133,29 +97,30 @@ export function objectItems(
   edit: ObjectEdit | null,
   onWalk?: (target: Point) => void,
   onApproach?: (target: Point, onReach: () => void) => void,
-  playCtx?: { world: string; mapId: string; character: string | null; onOpenScreen?: (screen: string) => void }
+  playCtx?: { layers?: MapLayer[]; world: string; mapId: string; character: string | null; onOpenScreen?: (screen: string) => void }
 ): MenuItem[] {
   const entry = entryOf(object)
-  const hasComps = Array.isArray(object.comps) && object.comps.length > 0
+  const hasComps = Boolean(object.comps?.length)
   const hasStoryboard = hasStoryboardBinding(object)
-  const withApproach = (cb: () => void) => {
-    if (onApproach) onApproach(object.offset, cb)
+  const center = objectCenter(object, playCtx?.layers)
+  const withApproach = (action: InteractionKey, cb: () => void) => {
+    if (onApproach) onApproach(interactionPoint(center, object.interactionPoints, action), cb)
     else cb()
   }
   const verbs = playCtx ? runnableVerbs(createComponents(object.comps), { ...playCtx, object }) : []
 
   return [
-    ...verbs.map(({ label, icon: Icon, run }) => ({
+    ...verbs.map(({ verb, label, icon: Icon, run }) => ({
       label,
       icon: <Icon className="h-4 w-4 text-accent" />,
-      onSelect: () => withApproach(() => void run())
+      onSelect: () => withApproach(verb, () => void run())
     })),
-    ...(!verbs.length && hasComps && playCtx
+    ...(!verbs.length && !hasStoryboard && hasComps && playCtx
       ? [
           {
             label: `Interact with ${object.name}`,
             icon: <Sparkles className="h-4 w-4 text-accent" />,
-            onSelect: () => withApproach(() => void interactObjectInPlay(playCtx.world, playCtx.mapId, playCtx.character, object, playCtx.onOpenScreen))
+            onSelect: () => withApproach('interact', () => void runObjectPieces({ ...playCtx, object }).catch(failed('Could not interact with ' + object.name)))
           }
         ]
       : []),
@@ -164,7 +129,7 @@ export function objectItems(
           {
             label: object.graph?.title || `Interact: ${object.name}`,
             icon: <GitBranch className="h-4 w-4 text-accent" />,
-            onSelect: () => withApproach(() => void runObjectStoryboard(playCtx.world, playCtx.mapId, playCtx.character, object))
+            onSelect: () => withApproach('storyboard', () => void runObjectStoryboard(playCtx.world, playCtx.mapId, playCtx.character, object))
           }
         ]
       : []),
@@ -173,7 +138,7 @@ export function objectItems(
           {
             label: 'Move here',
             icon: <Footprints className="h-4 w-4 text-secondary-ink" />,
-            onSelect: () => onWalk(object.offset)
+            onSelect: () => onWalk(interactionPoint(center, object.interactionPoints, 'approach'))
           }
         ]
       : []),
@@ -182,7 +147,7 @@ export function objectItems(
           {
             label: 'Inspect',
             icon: <BookOpen className="h-4 w-4 text-accent" />,
-            onSelect: () => withApproach(() => void openObjectLoreInPlay(object, entry))
+            onSelect: () => withApproach('inspect', () => void openObjectLoreInPlay(object, entry))
           }
         ]
       : []),

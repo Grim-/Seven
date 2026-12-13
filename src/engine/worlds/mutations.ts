@@ -1,3 +1,4 @@
+import { mapStateKey } from '@shared/game/interior'
 import { placedKey } from '@shared/effects'
 import { FactionAuthority, Inventory, Item } from '@shared/game/components'
 import { createComponent, GameEntity } from '@shared/game/core'
@@ -7,7 +8,7 @@ import { encodeZoneComponents } from '@shared/game/zones'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, worldLink, type WorldEntity } from '@shared/world'
 import { cleanStory } from '@shared/story'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { shapeBounds } from '@shared/shapes'
+import { placeSpot, standOn } from '@shared/maps'
 import { awardCharacterXp, gameCatalog } from '../../modules/game/characters'
 import { findSheet, getSheet, setGame } from '../library/sheets'
 import { noteFailure } from '../util/report'
@@ -68,36 +69,12 @@ export function applyWorldMutations(
         const npcId = splitNpcRef(m.npcId)?.id ?? m.npcId
         const actorId = npcActorId(worldId, npcId)
         const whereLink = worldLink(worldId, PLACE_TYPE_KEY, m.placeKey)
-        const targetUse =
-          (m.mapId ? uses.find((u) => u.map === m.mapId) : null) ??
-          uses.find((u) => Boolean(u.spawns?.[m.placeKey] || u.shapes[m.placeKey])) ??
-          uses[0] ??
-          null
-        const pt = targetUse
-          ? targetUse.spawns?.[m.placeKey] ??
-            (targetUse.shapes[m.placeKey]
-              ? (() => {
-                  const b = shapeBounds(targetUse.shapes[m.placeKey])
-                  return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) }
-                })()
-              : null)
-          : null
+        const targetUse = uses.find(u => u.entrances?.[m.placeKey] && (!m.mapId || u.map === m.mapId))
+        const pt = placeSpot(targetUse, m.placeKey)
 
         saves.change(save.id, (s) => {
           const prevNpc = s.npcs[npcId] ?? {}
-          const nextStand = { ...s.stand }
-          if (targetUse && pt) {
-            for (const [mKey, entries] of Object.entries(nextStand)) {
-              if (actorId in entries) {
-                const { [actorId]: _old, ...kept } = entries
-                nextStand[mKey] = kept
-              }
-            }
-            nextStand[targetUse.map] = {
-              ...(nextStand[targetUse.map] ?? {}),
-              [actorId]: { at: pt }
-            }
-          }
+          const nextStand = targetUse && pt ? standOn(s.stand, actorId, targetUse.map, pt) : s.stand
           return {
             ...s,
             npcs: {
@@ -156,8 +133,8 @@ export function applyWorldMutations(
           ...s,
           mapLayers: {
             ...(s.mapLayers ?? {}),
-            [m.mapId]: {
-              ...(s.mapLayers?.[m.mapId] ?? {}),
+            [mapStateKey(s, m.mapId)]: {
+              ...(s.mapLayers?.[mapStateKey(s, m.mapId)] ?? {}),
               [m.layerId]: { visible: m.visible, ...(m.solid !== undefined ? { solid: m.solid } : {}) }
             }
           }

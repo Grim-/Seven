@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Feather,
@@ -11,7 +11,7 @@ import {
 import type { ChatMessage } from '@shared/types'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { Markdown } from '../../chat/Markdown'
-import { ShellFace } from '../../ui'
+import { ShellFace, VirtualGrid, VirtualList } from '../../ui'
 import { isWaiting, useWorldEvents } from '../../worldEvents/useWorldEvents'
 import { useSessions } from '../../../store/sessions'
 import { noteFailure } from '../../../store/problems'
@@ -67,6 +67,8 @@ function ChronicleScreen({ onClose }: ScreenProps) {
   const sessionMessages = useSessions((s) => (sessionId ? s.messages[sessionId] : undefined))
 
   const [tab, setTab] = useState<ChronicleTab>(() => (worldEvents.some(isWaiting) ? 'board' : 'chronicle'))
+  const boardScrollRef = useRef<HTMLDivElement>(null)
+  const storyScrollRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!sessionId) return
@@ -159,7 +161,7 @@ function ChronicleScreen({ onClose }: ScreenProps) {
 
       {/* TAB 1: TOWN NOTICE BOARD (PINNED SHELLFACE FLYERS + RUMOUR SLIPS) */}
       {tab === 'board' ? (
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-6">
+        <div ref={boardScrollRef} className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-6">
           {sortedEvents.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-dim">
               <ScrollText className="h-9 w-9 text-faint/45" />
@@ -169,11 +171,17 @@ function ChronicleScreen({ onClose }: ScreenProps) {
               </p>
             </div>
           ) : (
-            <div
-              className="grid gap-4 p-1"
-              style={{ gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))' }}
+            <VirtualGrid
+              count={sortedEvents.length}
+              scroller={boardScrollRef}
+              cellMin={210}
+              gap={16}
+              estimateRow={260}
+              keyOf={(i) => sortedEvents[i].id}
+              className="p-1"
             >
-              {sortedEvents.map((ev, idx) => {
+              {(idx) => {
+                const ev = sortedEvents[idx]
                 const waiting = isWaiting(ev)
                 const resolved = Boolean(ev.resolution)
                 const cardColor = waiting
@@ -188,7 +196,6 @@ function ChronicleScreen({ onClose }: ScreenProps) {
 
                 return (
                   <div
-                    key={ev.id}
                     onClick={() => {
                       onClose?.()
                       enterMeta(ev.id)
@@ -245,34 +252,41 @@ function ChronicleScreen({ onClose }: ScreenProps) {
                     />
                   </div>
                 )
-              })}
-            </div>
+              }}
+            </VirtualGrid>
           )}
 
           {/* PINNED WHISPERS & RUMOURS */}
           {rumours.length > 0 && (
             <div className="border-t border-line/25 pt-4">
               <h3 className="mb-3 font-display text-[16px] font-bold text-ink">Whispers in the Streets</h3>
-              <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-                {rumours.map((r) => (
-                  <div
-                    key={r.id}
-                    className="border-l-2 border-accent/55 pl-3.5 py-1"
-                  >
-                    {r.headline && (
-                      <div className="font-display text-[13.5px] font-semibold text-ink">{r.headline}</div>
-                    )}
-                    <p className="font-body text-[13px] italic leading-relaxed text-dim">&ldquo;{r.text}&rdquo;</p>
-                    <span className="text-[10px] text-faint">— regarding {r.eventTitle}</span>
-                  </div>
-                ))}
-              </div>
+              <VirtualGrid
+                count={rumours.length}
+                scroller={boardScrollRef}
+                cellMin={300}
+                gap={12}
+                estimateRow={76}
+                keyOf={(i) => rumours[i].id}
+              >
+                {(i) => {
+                  const r = rumours[i]
+                  return (
+                    <div className="border-l-2 border-accent/55 pl-3.5 py-1">
+                      {r.headline && (
+                        <div className="font-display text-[13.5px] font-semibold text-ink">{r.headline}</div>
+                      )}
+                      <p className="font-body text-[13px] italic leading-relaxed text-dim">&ldquo;{r.text}&rdquo;</p>
+                      <span className="text-[10px] text-faint">— regarding {r.eventTitle}</span>
+                    </div>
+                  )
+                }}
+              </VirtualGrid>
             </div>
           )}
         </div>
       ) : (
         /* TAB 2: OPEN STORYBOOK ADVENTURE CHRONICLE */
-        <div className="min-h-0 flex-1 overflow-y-auto px-2 pr-3">
+        <div ref={storyScrollRef} className="min-h-0 flex-1 overflow-y-auto px-2 pr-3">
           {storyBeats.length === 0 ? (
             <div className="flex flex-col items-center justify-center gap-2 py-16 text-center text-dim">
               <Sparkles className="h-8 w-8 text-accent/60" />
@@ -282,53 +296,62 @@ function ChronicleScreen({ onClose }: ScreenProps) {
               </p>
             </div>
           ) : (
-            <div className="mx-auto flex max-w-[68ch] flex-col gap-5 pb-6">
-              {storyBeats.map((beat) => {
-                const isDm = beat.role === 'assistant'
-                return (
-                  <article
-                    key={beat.id}
-                    className={cn(
-                      'flex flex-col gap-2',
-                      !isDm && 'border-l-2 border-tint-cyan/50 pl-4'
-                    )}
-                  >
-                    <div className="flex items-baseline justify-between gap-2">
-                      <span
-                        className={cn(
-                          'font-display text-[12.5px] font-semibold',
-                          isDm ? 'text-accent' : 'text-tint-cyan'
-                        )}
-                      >
-                        {isDm ? 'Chronicle' : 'Your Turn'}
-                      </span>
-                      <span className="font-data text-[9.5px] text-faint">
-                        {new Date(beat.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
-                      </span>
-                    </div>
-
-                    {beat.images.length > 0 && (
-                      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
-                        {beat.images.map((imgId) => (
-                          <div key={imgId} className="overflow-hidden shadow-xl">
-                            <AssetMedia id={imgId} className="max-h-[260px] w-full object-cover" />
-                          </div>
-                        ))}
+            <div className="mx-auto max-w-[68ch] pb-6">
+              <VirtualList
+                count={storyBeats.length}
+                scroller={storyScrollRef}
+                estimate={140}
+                gap={20}
+                overscan={6}
+                keyOf={(i) => storyBeats[i].id}
+              >
+                {(i) => {
+                  const beat = storyBeats[i]
+                  const isDm = beat.role === 'assistant'
+                  return (
+                    <article
+                      className={cn(
+                        'flex flex-col gap-2',
+                        !isDm && 'border-l-2 border-tint-cyan/50 pl-4'
+                      )}
+                    >
+                      <div className="flex items-baseline justify-between gap-2">
+                        <span
+                          className={cn(
+                            'font-display text-[12.5px] font-semibold',
+                            isDm ? 'text-accent' : 'text-tint-cyan'
+                          )}
+                        >
+                          {isDm ? 'Chronicle' : 'Your Turn'}
+                        </span>
+                        <span className="font-data text-[9.5px] text-faint">
+                          {new Date(beat.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                        </span>
                       </div>
-                    )}
 
-                    {beat.text && (
-                      isDm ? (
-                        <Markdown text={beat.text} className="font-body text-[14.5px] leading-[1.74] text-ink/95" />
-                      ) : (
-                        <p className="font-body text-[13.5px] italic leading-relaxed text-dim whitespace-pre-wrap">
-                          {beat.text}
-                        </p>
-                      )
-                    )}
-                  </article>
-                )
-              })}
+                      {beat.images.length > 0 && (
+                        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                          {beat.images.map((imgId) => (
+                            <div key={imgId} className="overflow-hidden shadow-xl">
+                              <AssetMedia id={imgId} className="max-h-[260px] w-full object-cover" />
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {beat.text && (
+                        isDm ? (
+                          <Markdown text={beat.text} className="font-body text-[14.5px] leading-[1.74] text-ink/95" />
+                        ) : (
+                          <p className="font-body text-[13.5px] italic leading-relaxed text-dim whitespace-pre-wrap">
+                            {beat.text}
+                          </p>
+                        )
+                      )}
+                    </article>
+                  )
+                }}
+              </VirtualList>
             </div>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Place marking it as an enterable
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class PlaceScene extends Component {
   static readonly type: string = 'place.scene'
+  static readonly LABEL: string = 'Place Scene'
+  static readonly ICON: string = 'Compass'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Configures a Place as an enterable illustrated scene stage with custom backdrop, subtitle, optional travel time, and room actions.'
   static readonly PARAMS = {

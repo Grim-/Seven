@@ -164,7 +164,7 @@ export class RunContext {
   }
 
   /** Runs game effects on each target of `actorRef`, recording what happened and cueing screens to show it. */
-  runEffectDefs(title: string, defs: ComponentDef[], actorRef?: string): void {
+  runEffectDefs(title: string, defs: ComponentDef[], actorRef?: string, fromCaller = false): void {
     if (!defs.length) return
     const resolved = this.targets(actorRef || '@player', title)
     const sheets = resolved.length ? resolved : [this.playerSheet() || '']
@@ -174,7 +174,14 @@ export class RunContext {
       if (sheet) this.addRef(`@sheet:${sheet}`)
       const ref = sheet ? { sheet } : null
       try {
-        const done = runEffects({ defs, user: ref, target: ref, world: this.isStandalone ? null : this.world })
+        const done = runEffects({
+          defs,
+          actorSheet: this.run.caller.actorSheet ?? undefined,
+          linkPath: this.run.caller.linkPath,
+          user: fromCaller ? this.run.caller.caster ?? ref : ref,
+          target: ref,
+          world: this.isStandalone ? null : this.world
+        })
         this.cue('outcome', { outcome: done, targets: [sheet ? `sheet:${sheet}` : null] })
         if (done.view.length && !this.isStandalone) this.cue('view', { events: done.view, title, world: this.world })
         summary.push(...done.results.map((r) => r.line), ...done.lines)

@@ -180,7 +180,7 @@ function NewWorldNpcPane({
       if (!isArchetype && (place || map)) {
         const targetMap =
           map ||
-          (place ? uses.find((u) => Boolean(u.spawns?.[place] || u.shapes[place]))?.map : null) ||
+          (place ? uses.find((u) => u.entrances?.[place])?.map : null) ||
           uses[0]?.map ||
           ''
         if (targetMap) {

@@ -1,4 +1,6 @@
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { Component, registerComponent, type ConditionDef, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
+import { traversalKinds } from '../movement'
 
 /**
  * Pure data-defined ECS component controlling movement speed, difficult terrain,
@@ -6,6 +8,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class ZoneTerrain extends Component {
   static readonly type: string = 'zone.terrain'
+  static readonly LABEL: string = 'Zone Terrain'
+  static readonly ICON: string = 'Footprints'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Modifies walking speed and traversal requirements inside a Region or Place (e.g. boggy marsh, deep snow, paved king’s road).'
   static readonly PARAMS = {
@@ -20,6 +25,23 @@ export class ZoneTerrain extends Component {
       kind: 'flag' as const,
       default: false,
       description: 'Marks this zone as difficult terrain for narration and combat.'
+    },
+    traversal: {
+      kind: 'choice' as const,
+      get choices() {
+        return traversalKinds().map((t) => t.id)
+      },
+      get labels() {
+        return Object.fromEntries(traversalKinds().map((t) => [t.id, t.label]))
+      },
+      default: 'ground',
+      description: 'What kind of ground this is; only bodies with a way of moving that crosses it can travel here (water needs swim, sail or fly).'
+    },
+    requires: {
+      kind: 'conditions' as const,
+      default: [],
+      description: 'Conditions a traveller must meet to pass through.',
+      section: 'Conditions'
     },
     requiredTag: {
       kind: 'gameTag' as const,
@@ -40,6 +62,14 @@ export class ZoneTerrain extends Component {
 
   get difficultTerrain(): boolean {
     return Boolean(this.params.difficultTerrain)
+  }
+
+  get traversal(): string {
+    return String(this.params.traversal || 'ground')
+  }
+
+  get requires(): ConditionDef[] {
+    return (this.params.requires as ConditionDef[]) ?? []
   }
 
   get requiredTag(): string {

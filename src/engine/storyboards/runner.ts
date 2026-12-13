@@ -1,3 +1,4 @@
+import { resolveLegacyAudioPatch } from '@shared/audio'
 import { notFound } from '@shared/errors'
 import {
   cleanStoryboard,
@@ -127,6 +128,29 @@ function buildResult(rt: RunContext, node: StoryNode | null): StoryboardRunResul
   const playerSheetId = sheetOf(d?.playerSheetRef)
   const agentSheetId = sheetOf(d?.agentSheetRef)
   const targetWorldId = d?.targetWorldId || rt.world
+  const nodeAudio = resolveLegacyAudioPatch(d?.audio, d?.ambientTrack)
+  const hasNodeAtmosphere = Boolean(
+    d?.weather !== undefined ||
+      d?.moodPreset !== undefined ||
+      d?.moodStrength !== undefined ||
+      d?.ambientTrack !== undefined ||
+      d?.effects?.length ||
+      nodeAudio ||
+      d?.camera
+  )
+  const mergedAtmosphere =
+    run.atmosphere || hasNodeAtmosphere
+      ? {
+          ...(run.atmosphere ?? {}),
+          ...(d?.weather !== undefined ? { weather: d.weather } : {}),
+          ...(d?.moodPreset !== undefined ? { moodPreset: d.moodPreset } : {}),
+          ...(d?.moodStrength !== undefined ? { moodStrength: d.moodStrength } : {}),
+          ...(d?.ambientTrack !== undefined ? { ambientTrack: d.ambientTrack } : {}),
+          ...(d?.effects?.length ? { effects: d.effects } : {}),
+          ...(nodeAudio ? { audio: nodeAudio } : {}),
+          ...(d?.camera ? { camera: d.camera } : {})
+        }
+      : undefined
   return {
     storyboardId: run.root.id,
     title: run.root.title,
@@ -151,7 +175,10 @@ function buildResult(rt: RunContext, node: StoryNode | null): StoryboardRunResul
     ...(d?.agentCharacterMode ? { agentCharacterMode: d.agentCharacterMode } : {}),
     ...(agentSheetId ? { agentSheetId } : {}),
     ...(d?.handoffSendMode ? { handoffSendMode: d.handoffSendMode } : {}),
-    ...(run.atmosphere ? { atmosphere: { ...run.atmosphere } } : {})
+    ...(d?.chatSettings ? { chatSettings: { ...d.chatSettings } } : {}),
+    ...(d?.chatBackdropMode ? { chatBackdropMode: d.chatBackdropMode } : {}),
+    ...(d?.chatBackdrop ? { chatBackdrop: d.chatBackdrop } : {}),
+    ...(mergedAtmosphere ? { atmosphere: mergedAtmosphere } : {})
   }
 }
 

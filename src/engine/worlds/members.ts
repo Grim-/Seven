@@ -1,13 +1,11 @@
 import { worldId, PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldBinding } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { placeBreadcrumbNames, placePath, placesIn, type Standing } from '@shared/maps'
+import { placeBreadcrumbNames, placePath, placesIn, placesOnMap, type Standing } from '@shared/maps'
 import { resolveRegionAt } from '@shared/game/zones'
-import { smallestAt } from '@shared/shapes'
 import { GameClock } from '@shared/game/core/clock'
 import type { GameSave } from '@shared/game/save'
 import type { Destination, Whereabouts } from '@shared/whereabouts'
 import { findSheet, getSheet, setGame } from '../library/sheets'
-import { maps } from '../maps/store'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
@@ -36,8 +34,11 @@ function placeName(places: Places, key: string): string {
 
 function mapForPlace(world: string, places: Places, key: string): string | null {
   const uses = worlds.mapUses(world)
-  const path = placePath(places, key)
-  return (uses.find((u) => path.some((k) => k in u.shapes)) ?? uses[0])?.map ?? null
+  for (const id of placePath(places, key).reverse()) {
+    const owner = uses.find(u => u.entrances?.[id])
+    if (owner) return owner.map
+  }
+  return null
 }
 
 function resolveSpatialLocation(
@@ -53,11 +54,13 @@ function resolveSpatialLocation(
     const merged: Record<string, Standing> = { ...use.stand, ...(save?.stand[use.map] ?? {}) }
     const st = merged[actorId]
     if (!st) continue
-    const placeKey = smallestAt(use.shapes, st.at)
+    const placeKey = save?.placeVisit?.map === use.map && save.party?.includes(actorId)
+      ? save.placeVisit.place
+      : placesOnMap(uses, use.map, placesIn(fallbackWhere, world, places))[0]
     if (placeKey) {
       return { map: use.map, place: placeKey, placeName: placeName(places, placeKey) }
     }
-    const mapData = maps.get(use.map) ?? null
+    const mapData = use.instance
     const regionKey = resolveRegionAt(st.at, use, regions, places, null, mapData)
     if (regionKey) {
       return { map: use.map, place: null, placeName: placeName(regions, regionKey) }
@@ -91,7 +94,7 @@ export function whereabouts(sheet: string): Whereabouts | null {
       save: save?.id ?? '',
       saveName: save?.name ?? 'World Template',
       map: loc.map,
-      mapName: loc.map ? (maps.get(loc.map)?.name ?? loc.map) : null,
+      mapName: loc.map ? (worlds.mapUses(npc.world).find(u => u.map === loc.map)?.instance.name ?? loc.map) : null,
       place: loc.place,
       placeName: loc.placeName,
       when: save ? whenIn(save) : null
@@ -110,7 +113,7 @@ export function whereabouts(sheet: string): Whereabouts | null {
     save: save.id,
     saveName: save.name,
     map: loc.map,
-    mapName: loc.map ? (maps.get(loc.map)?.name ?? loc.map) : null,
+    mapName: loc.map ? (worlds.mapUses(save.world).find(u => u.map === loc.map)?.instance.name ?? loc.map) : null,
     place: loc.place,
     placeName: loc.placeName,
     when: whenIn(save)
@@ -123,7 +126,7 @@ export function destinations(): Destination[] {
     if (!uses.length) return []
     const places = worlds.entities(w.id, PLACE_TYPE_KEY, false)
     const regions = worlds.entities(w.id, REGION_TYPE_KEY, false)
-    const on = (map: string) => ({ world: w.id, worldName: w.name, map, mapName: maps.get(map)?.name ?? map })
+    const on = (map: string) => ({ world: w.id, worldName: w.name, map, mapName: uses.find(u => u.map === map)?.instance.name ?? map })
     return [
       ...uses.map((u) => ({ ...on(u.map), place: '', placeName: '' })),
       ...Object.keys(places).map((key) => ({ ...on(mapForPlace(w.id, places, key) ?? uses[0].map), place: key, placeName: placeBreadcrumbNames(places, regions, key).join(' › ') }))

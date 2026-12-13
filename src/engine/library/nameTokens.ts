@@ -19,8 +19,10 @@ function sheetTitle(ref: string | null | undefined): string {
 /** Who `{{char}}` and `{{user}}` are for an agent: the character it plays, and the one the user plays or the user's own name. */
 export function namesFor(ctx: KindContext): { char: string; user: string } {
   const agent = ctx.agentId ? agentAccess.get(ctx.agentId) : null
-  const char = sheetTitle(agentSheets(agent)[0]) || agent?.name || 'the character'
-  const user = sheetTitle(chatPlayer(agent, null)) || identity.get().name || 'the user'
+  const charRef = ctx.charSheet !== undefined ? ctx.charSheet : agentSheets(agent)[0]
+  const userRef = ctx.userSheet !== undefined ? ctx.userSheet : chatPlayer(null, identity.get().playerSheet)
+  const char = sheetTitle(charRef) || agent?.name || 'the character'
+  const user = sheetTitle(userRef) || identity.get().name || 'the user'
   return { char, user }
 }
 

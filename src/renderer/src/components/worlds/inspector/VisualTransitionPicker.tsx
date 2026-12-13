@@ -11,6 +11,7 @@ import {
   Scissors,
   Sparkles,
   Sun,
+  X,
   Zap,
   ZoomIn,
   ZoomOut
@@ -154,6 +155,17 @@ export function VisualTransitionPicker({
           </button>
         </div>
 
+        {(side === 'in' ? enterFx || enterMs !== undefined : exitFx || exitMs !== undefined) && (
+          <button
+            type="button"
+            title={side === 'in' ? 'Clear this node’s enter transition back to the default' : 'Clear this node’s exit transition back to the default'}
+            onClick={() => onChange(side === 'in' ? { enterFx: undefined, enterMs: undefined } : { exitFx: undefined, exitMs: undefined })}
+            className="inline-flex items-center gap-1 border border-line/55 px-2 py-1 font-ui text-[10.5px] font-semibold text-dim hover:border-alert hover:text-alert cursor-pointer"
+          >
+            <X className="h-2.5 w-2.5" />
+            Clear
+          </button>
+        )}
         {onReplay && currentId !== 'none' && (
           <button
             type="button"

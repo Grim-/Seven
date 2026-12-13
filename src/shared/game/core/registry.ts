@@ -2,6 +2,7 @@ import type { Component, ComponentRecord } from './Component'
 import type { ParamSchema } from './params'
 
 export interface ComponentClass {
+  readonly AUTHORING?: 'interactionPoints'
   readonly type: string
   readonly DESCRIPTION: string
   readonly PARAMS: ParamSchema

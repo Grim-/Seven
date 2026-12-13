@@ -1,12 +1,16 @@
+import { cleanComponents } from '../core/params'
 import { toId } from '../../ids'
+import { MOTION_SETTING } from '../../avatars/lookSettings'
 import { cleanSfxCues, cleanStageAudioPatch } from '../../audio'
 import { cleanStageCamera } from '../../stageCamera'
+import { cleanBackdrop, PERMISSION_MODES, THINKING_LEVELS, type PermissionMode, type ThinkingLevel, type ToolChoiceMode } from '../../types'
 import { cleanVisualEffects } from '../../visualEffects/types'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import { cleanWorldMutations } from '../mutations'
 import { STORY_NODE_BY_KIND, STORY_NODE_CATALOG } from './catalog'
 import { STORYBOARD_HANDOFF_TARGETS, STORYBOARD_SEND_MODES } from './handoff'
 import { storyboardEntryNodeId } from './ports'
+import { STAGE_MOTION_SHEET } from './vars'
 import { cleanStageTextReveal } from './linePacing'
 import { cleanStageProps, cleanStageTextLayout } from './stageElements'
 import type {
@@ -31,6 +35,7 @@ import type {
   StorySelectOption,
   StoryVarOp,
   StoryVarOpKind,
+  StoryboardChatSettings,
   Storyboard,
   StoryboardInputParam,
   StoryboardInputParamKind,
@@ -42,7 +47,7 @@ import type {
 } from './types'
 
 const VALID_KINDS = new Set<string>(STORY_NODE_CATALOG.map((c) => c.kind))
-const VALID_TRIGGERS: readonly StoryboardTriggerMode[] = ['manual', 'new_save', 'enter_place', 'enter_region', 'on_flag']
+const VALID_TRIGGERS: readonly StoryboardTriggerMode[] = ['manual', 'new_save', 'enter_place', 'enter_region', 'voyage_segment', 'arrive', 'on_flag']
 const VALID_OPS = new Set<string>(['is_set', 'is_unset', 'eq', 'neq', 'gt', 'gte', 'lt', 'lte', 'contains'])
 const VALID_TARGETS = new Set<string>(STORYBOARD_HANDOFF_TARGETS.map((t) => t.value))
 const VALID_SEND_MODES = new Set<string>(STORYBOARD_SEND_MODES.map((m) => m.value))
@@ -50,6 +55,34 @@ const VALID_SEND_MODES = new Set<string>(STORYBOARD_SEND_MODES.map((m) => m.valu
 const VALID_SLOTS = new Set<string>(['left', 'center', 'right', 'back_left', 'back_center', 'back_right'])
 const isStageSlot = (v: unknown): v is 'left' | 'center' | 'right' | 'back_left' | 'back_center' | 'back_right' =>
   typeof v === 'string' && VALID_SLOTS.has(v)
+
+/** A stage character's avatar Motion, kept within the avatar Motion dial's own range. */
+function cleanStageMotion(v: unknown): number | undefined {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return undefined
+  if (v === STAGE_MOTION_SHEET) return v
+  return Math.round(Math.max(MOTION_SETTING.min ?? 0, Math.min(MOTION_SETTING.max ?? 2, v)) * 100) / 100
+}
+
+const VALID_THINKING = new Set<string>(THINKING_LEVELS)
+const VALID_PERMISSION = new Set<string>(PERMISSION_MODES.map((m) => m.id))
+const VALID_TOOL_CHOICE = new Set<string>(['auto', 'force_reason', 'required', 'none'])
+
+function cleanChatSettings(raw: unknown): StoryboardChatSettings | undefined {
+  if (!raw || typeof raw !== 'object') return undefined
+  const r = raw as Record<string, unknown>
+  const out: StoryboardChatSettings = {}
+  const thinking = str(r.thinking)
+  if (VALID_THINKING.has(thinking)) out.thinking = thinking as ThinkingLevel
+  const reasoningStyle = str(r.reasoningStyle).trim()
+  if (reasoningStyle) out.reasoningStyle = reasoningStyle
+  const toolChoice = str(r.toolChoice)
+  if (VALID_TOOL_CHOICE.has(toolChoice)) out.toolChoice = toolChoice as ToolChoiceMode
+  const permissionMode = str(r.permissionMode)
+  if (VALID_PERMISSION.has(permissionMode)) out.permissionMode = permissionMode as PermissionMode
+  if (typeof r.incognito === 'boolean') out.incognito = r.incognito
+  if (typeof r.dmMode === 'boolean') out.dmMode = r.dmMode
+  return Object.keys(out).length ? out : undefined
+}
 
 const VALID_CAMERA_MOVES = new Set<string>(['none', 'zoom_in', 'zoom_out', 'pan_left', 'pan_right', 'drift_up', 'drift_down', 'handheld'])
 
@@ -258,7 +291,17 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
                 const castId = typeof v.castId === 'string' ? v.castId.trim() : ''
                 if (!castId || !isStageSlot(v.side)) return []
                 const expression = typeof v.expression === 'string' ? v.expression.trim() : ''
-                return [{ castId, side: v.side, ...(expression ? { expression } : {}) }]
+                return [
+                  {
+                    castId,
+                    side: v.side,
+                    ...(expression ? { expression } : {}),
+                    ...(typeof v.flipX === 'boolean' ? { flipX: v.flipX } : {}),
+                    ...(typeof v.flipY === 'boolean' ? { flipY: v.flipY } : {}),
+                    ...(cleanStageMotion(v.motion) !== undefined ? { motion: cleanStageMotion(v.motion) } : {}),
+                    ...(v.lookOnce === true ? { lookOnce: true } : {})
+                  }
+                ]
               })
             : []
           return {
@@ -273,6 +316,8 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
               : {}),
             ...(typeof l.speakerFlipX === 'boolean' ? { speakerFlipX: l.speakerFlipX } : {}),
             ...(typeof l.speakerFlipY === 'boolean' ? { speakerFlipY: l.speakerFlipY } : {}),
+            ...(cleanStageMotion(l.speakerMotion) !== undefined ? { speakerMotion: cleanStageMotion(l.speakerMotion) } : {}),
+            ...(l.speakerLookOnce === true ? { speakerLookOnce: true } : {}),
             ...(l.beatStart === true ? { beatStart: true } : {}),
             ...(typeof l.beatTitle === 'string' && l.beatTitle.trim() ? { beatTitle: l.beatTitle.trim() } : {}),
             ...(l.beatKeepStage === true ? { beatKeepStage: true } : {}),
@@ -392,6 +437,7 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.minPower === 'number' ? { minPower: d.minPower } : {}),
     ...(str(d.actorStatus) ? { actorStatus: str(d.actorStatus) as StoryNodeData['actorStatus'] } : {}),
     ...(str(d.curtainMode) ? { curtainMode: str(d.curtainMode) as StoryNodeData['curtainMode'] } : {}),
+    ...(/^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(str(d.curtainColor).trim()) ? { curtainColor: str(d.curtainColor).trim() } : {}),
     ...(typeof d.durationMs === 'number' ? { durationMs: Math.max(0, Math.round(d.durationMs)) } : {}),
     ...(typeof d.caption === 'string' ? { caption: d.caption } : {}),
     ...(typeof d.text === 'string' ? { text: d.text } : {}),
@@ -490,6 +536,8 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       ? { mortalityAction: d.mortalityAction }
       : {}),
     ...(d.partyAction === 'recruit' || d.partyAction === 'dismiss' ? { partyAction: d.partyAction } : {}),
+    ...(str(d.verb).trim() ? { verb: str(d.verb).trim() } : {}),
+    ...(Array.isArray(d.pieces) ? { pieces: cleanComponents(d.pieces) } : {}),
     ...(str(d.triggerActionId).trim() ? { triggerActionId: str(d.triggerActionId).trim() } : {}),
     ...(str(d.spawnerId).trim() ? { spawnerId: str(d.spawnerId).trim() } : {}),
     ...(d.spawnerAction === 'enable' || d.spawnerAction === 'disable' || d.spawnerAction === 'trigger' || d.spawnerAction === 'reset'
@@ -581,6 +629,17 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       : {}),
     ...(typeof d.agentPrompt === 'string' && d.agentPrompt.trim() ? { agentPrompt: d.agentPrompt } : {}),
     ...(typeof d.openingMessage === 'string' && d.openingMessage.trim() ? { openingMessage: d.openingMessage } : {}),
+    ...(() => {
+      const cs = cleanChatSettings(d.chatSettings)
+      return cs ? { chatSettings: cs } : {}
+    })(),
+    ...(d.chatBackdropMode === 'keep' || d.chatBackdropMode === 'set' || d.chatBackdropMode === 'clear'
+      ? { chatBackdropMode: d.chatBackdropMode }
+      : {}),
+    ...(() => {
+      const cb = cleanBackdrop(d.chatBackdrop)
+      return cb ? { chatBackdrop: cb } : {}
+    })(),
     ...(str(d.choiceVar).trim() ? { choiceVar: str(d.choiceVar).trim() } : {}),
     ...(Array.isArray(d.selectOptions)
       ? {

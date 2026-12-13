@@ -77,7 +77,8 @@ registerRunNode('atmosphere', {
       ...(d.moodPreset !== undefined ? { moodPreset: d.moodPreset } : {}),
       ...(d.moodStrength !== undefined ? { moodStrength: d.moodStrength } : {}),
       ...(d.ambientTrack !== undefined ? { ambientTrack: d.ambientTrack } : {}),
-      ...(d.effects?.length ? { effects: d.effects } : {})
+      ...(d.effects?.length ? { effects: d.effects } : {}),
+      ...(audio ? { audio } : {})
     }
     if (rt.isStandalone) {
       if (rt.run.sessionId) {

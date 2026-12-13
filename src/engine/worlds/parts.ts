@@ -10,7 +10,7 @@ export interface WorldPart {
   data(world: string, key: string): unknown
   remove(world: string, key: string): void
   children(world: string): KindChildInput[]
-  search?(world: string, query: string): KindHit[]
+  search?(world: string, query: string, worldName: string): KindHit[]
   resolve?(world: string, path: string[]): string | null
   top?: boolean
   inside?(world: string, key: string): KindChildInput[]
@@ -64,12 +64,12 @@ export function worldPartChildren(world: string): KindChildInput[] {
   return [...parts.values()].flatMap((p) => p.children(world))
 }
 
-export function worldPartHits(worldIds: string[], query: string, limit: number): KindHit[] {
+export function worldPartHits(entries: { id: string; name: string }[], query: string, limit: number): KindHit[] {
   const out: KindHit[] = []
-  for (const world of worldIds) {
+  for (const { id: world, name } of entries) {
     for (const part of parts.values()) {
       if (!part.search) continue
-      for (const hit of part.search(world, query)) {
+      for (const hit of part.search(world, query, name)) {
         out.push(hit)
         if (out.length >= limit) return out
       }

@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component allowing spells or items dealing matching
@@ -7,6 +8,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class Flammable extends Component {
   static readonly type: string = 'flammable'
+  static readonly LABEL: string = 'Flammable'
+  static readonly ICON: string = 'Flame'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Ignites when struck by an ability dealing a matching damage type (e.g. fire), flipping its object state flag and optionally burning away.'
   static readonly PARAMS = {

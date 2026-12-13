@@ -534,8 +534,25 @@ export function LayerDeck({
         }
       }
       for (const id of draggedIds) {
-        next = moveInto(next, id, targetGroup)
+        if (id !== target.id) {
+          next = moveInto(next, id, targetGroup)
+        }
       }
+      // Reorder dragged items relative to target.id inside the target sibling list
+      const reorderList = (list: MapLayer[]): MapLayer[] => {
+        const targetIdx = list.findIndex((l) => l.id === target.id)
+        if (targetIdx < 0) {
+          return list.map((l) => (l.kind === 'group' ? { ...l, layers: reorderList(l.layers) } : l))
+        }
+        const draggedSet = new Set(draggedIds)
+        const movedItems = list.filter((l) => draggedSet.has(l.id))
+        const remaining = list.filter((l) => !draggedSet.has(l.id))
+        const anchorIdx = remaining.findIndex((l) => l.id === target.id)
+        if (anchorIdx < 0) return list
+        const insertAt = target.position === 'before' ? anchorIdx : anchorIdx + 1
+        return [...remaining.slice(0, insertAt), ...movedItems, ...remaining.slice(insertAt)]
+      }
+      next = reorderList(next)
     }
 
     onChangeLayers(next)

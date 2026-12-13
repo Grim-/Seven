@@ -739,3 +739,13 @@ registerSideEffectNode('trigger_combat', async (node, ctx) => {
   }
   await runStoryboardEffectDefs(ctx, node.title, [{ type: 'world.startCombat', creature }])
 })
+
+registerSideEffectNode('run_pieces', async (node, ctx) => {
+  await runStoryboardEffectDefs(ctx, node.title, node.data.pieces ?? [], node.data.actorRef)
+})
+
+registerSideEffectNode('do_verb', async (node, ctx) => {
+  const { mapId, objectId, verb } = node.data
+  if (ctx.isStandalone || !objectId || !verb) return
+  await playViewEvents([{ kind: 'do_verb', data: { map: mapId, id: objectId, verb } }], node.title, ctx.effectiveWorld)
+})

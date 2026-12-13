@@ -1,6 +1,9 @@
 import { Pencil, Trash2, Zap } from 'lucide-react'
-import { Inventory } from '@shared/game/components'
+import { MapTrigger } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
+import { makeConditionContext } from '@shared/game/rules/conditions'
+import { hasStoryboardBinding } from '@shared/game/storyboards'
+import { playViewEvents } from '../viewActs'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import type { GameSave } from '@shared/game/save'
 import {
@@ -9,21 +12,12 @@ import {
   type TriggerDef,
   type TriggerStarter
 } from '@shared/game/triggers'
-import {
-  mapThingKey,
-  mapThingOf,
-  PROP_THING,
-  TRIGGER_THING,
-  type MapData,
-  type Standing,
-  type WorldMapUse
-} from '@shared/maps'
-import { formHas, shapeBounds, type Point } from '@shared/shapes'
+import { placeSpot, forgetMapThing, mapThingKey, TRIGGER_THING, type MapData, type Standing, type WorldMapUse } from '@shared/maps'
+import { formHas, type Point } from '@shared/shapes'
 import { useLatest } from '../../../game/react/useLatest'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
-import { setWhere } from '../../maps/placeActions'
 import type { MapToken } from '../../maps/TokenLayer'
 import { confirmDelete, type MenuItem } from '../../ui'
 import { showPlay } from '../playStore'
@@ -59,16 +53,14 @@ export function useTriggerPlay(options: Options) {
     const { use, uses, onGo } = latest.current
     const target = uses.find((u) => u.map === mapId)
     if (!target) return toast.error("Can't go there", 'That map is not used in this world.')
-    const explicit = placeKey ? target.spawns?.[placeKey] : undefined
-    const form = placeKey ? target.shapes[placeKey] : undefined
-    const at: Point = explicit
-      ? explicit
-      : form
-        ? centre(shapeBounds(form))
-        : await engine('maps.get', { id: mapId }).then((m) => ({
-            x: Math.round((m?.size.w ?? 0) / 2),
-            y: Math.round((m?.size.h ?? 0) / 2)
-          }))
+    const entrance = placeSpot(target, placeKey)
+    if (placeKey && !entrance) return toast.error("Can't go there", 'The selected Place has no entrance on this map.')
+    if (entrance) {
+      await engine('worlds.moveCharacter', { sheet, world: latest.current.world, map: mapId, place: placeKey })
+      if (target.map !== use.map) onGo(mapId)
+      return
+    }
+    const at = centre({ x: 0, y: 0, ...target.instance.size })
     const standing: Standing = { at }
     if (target.map === use.map) await saveUse({ ...use, stand: { ...use.stand, [sheet]: standing } })
     else {
@@ -76,7 +68,6 @@ export function useTriggerPlay(options: Options) {
       await saveUse({ ...use, stand: rest })
       await saveUse({ ...target, stand: { ...target.stand, [sheet]: standing } })
     }
-    if (placeKey) await setWhere(sheet, placeKey)
     if (target.map !== use.map) onGo(mapId)
   }
 
@@ -85,52 +76,45 @@ export function useTriggerPlay(options: Options) {
     return saveUse({ ...use, stand: { ...use.stand, [token]: { at } } })
   }
 
-  const fire = (trigger: TriggerDef, sheet: string) => {
-    const { world, map, use, save, catalog, tokens } = latest.current
-    const visitor = tokens.find((t) => t.visitor.sheet === sheet)?.visitor
-    if (trigger.needsItem) {
-      const carried =
-        visitor?.game && catalog
-          ? (GameEntity.fromRecord(visitor.game, catalog)
-              .comp(Inventory)
-              ?.items.some((i) => i.id === trigger.needsItem) ?? false)
-          : false
-      if (!carried) {
-        return toast.info(
-          trigger.name,
-          `You need ${String(catalog?.template(ITEM_TEMPLATES, trigger.needsItem)?.label ?? trigger.needsItem)}.`
-        )
+  const activate = async (trigger: TriggerDef, sheet: string, linkPath: string[] = []) => {
+    const { world, map, save, catalog, tokens } = latest.current
+    if (trigger.once && save?.used.includes(trigger.id)) return
+    const visitor = tokens.find(t => t.visitor.sheet === sheet)?.visitor
+    const piece = MapTrigger.definition(trigger)
+    if (piece.when.length) {
+      if (!catalog) return toast.info(trigger.name, 'Waiting for game data.')
+      const actor = visitor?.game ? GameEntity.fromRecord(visitor.game, catalog) : new GameEntity(sheet, { kind: 'character_template', id: '' }, sheet, catalog)
+      const context = makeConditionContext(actor, { flags: save?.flags })
+      const blocked = new MapTrigger(piece).blockedBy(context)
+      if (blocked) {
+        if (blocked.of) return
+        const item = blocked.id ? catalog.template(ITEM_TEMPLATES, String(blocked.id)) : null
+        return toast.info(trigger.name, blocked.id ? 'You need ' + String(item?.label ?? blocked.id) + '.' : 'Not yet.')
       }
     }
-    if (trigger.needsFlag && !save?.flags[trigger.needsFlag]) return toast.info(trigger.name, 'Not yet.')
-    if (trigger.hiddenIfFlag && Boolean(save?.flags[trigger.hiddenIfFlag])) return
     if (save && (trigger.once || trigger.setsFlag)) {
-      void engine('saves.markUsed', { id: save.id, trigger: trigger.id, flag: trigger.setsFlag }).catch(
-        failed('Could not save trigger state')
-      )
+      await engine('saves.markUsed', { id: save.id, trigger: trigger.id, flag: trigger.setsFlag })
     }
 
-    const trigKey = mapThingKey(TRIGGER_THING, trigger.id)
-    const linkedProp = (use.links ?? [])
-      .map((l) => (l.from === trigKey ? l.to : l.to === trigKey ? l.from : null))
-      .filter((k): k is string => k !== null)
-      .map(mapThingOf)
-      .find((t) => t.type === PROP_THING)
-
-    void runPlayStoryboard({
+    const caster = { placed: { map: map.id, id: trigger.id } }
+    const outcome = await engine('effects.run', { world, user: caster, target: caster, defs: [piece, ...trigger.comps], linkPath, actorSheet: sheet })
+    await playViewEvents(outcome.view, trigger.name, world)
+    if (!hasStoryboardBinding(trigger)) return
+    await runPlayStoryboard({
       world,
       title: trigger.name,
-      binding: {
-        storyboardId: trigger.storyboardId,
-        subInputs: trigger.subInputs,
-        graph: trigger.graph
-      },
+      binding: trigger,
+      linkPath,
       actorSheet: sheet || null,
-      caster: linkedProp ? { placed: { map: map.id, id: linkedProp.id } } : null,
+      caster,
       onSaveInline: (next) => {
         void saveTrigger({ ...trigger, graph: next }).catch(failed('Could not save trigger Storyboard'))
       }
     })
+  }
+
+  const fire = (trigger: TriggerDef, sheet: string) => {
+    void activate(trigger, sheet).catch(failed('Could not fire trigger'))
   }
 
   const edit = (trigger: TriggerDef) =>
@@ -159,7 +143,8 @@ export function useTriggerPlay(options: Options) {
 
   const remove = (trigger: TriggerDef) => {
     const use = latest.current.use
-    return saveUse({ ...use, triggers: (use.triggers ?? []).filter((t) => t.id !== trigger.id) })
+    const next = forgetMapThing(use, mapThingKey(TRIGGER_THING, trigger.id))
+    return saveUse({ ...next, triggers: (next.triggers ?? []).filter((t) => t.id !== trigger.id) })
   }
 
   const menuItems = (point: Point): MenuItem[] => {
@@ -182,5 +167,5 @@ export function useTriggerPlay(options: Options) {
     ]
   }
 
-  return { fire, menuItems, goTo, stand, triggers: options.use.triggers ?? [] }
+  return { fire, activate, menuItems, goTo, stand, triggers: options.use.triggers ?? [] }
 }

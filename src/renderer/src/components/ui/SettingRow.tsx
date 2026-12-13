@@ -9,11 +9,12 @@ export function SettingRow({ label, hint, error, aside, wide = false, children }
     return (
       <div data-setting={label} data-wide={wide || undefined} className={cn('setting-row', wide ? 'flex flex-col gap-2' : 'grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-5 gap-y-1')}>
         <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="flex items-center gap-2 text-[13.5px] text-ink">
+          <span className="flex items-center gap-1.5 text-[13px] text-ink">
             {label}
+            <InfoTip title={label} text={hint} />
             {aside}
           </span>
-          {error ? <span className="text-[12px] text-alert">{error}</span> : hint && <span className="text-[12px] leading-snug text-faint">{hint}</span>}
+          {error && <span className="text-[12px] text-alert">{error}</span>}
         </div>
         <div className={cn('flex min-w-0 items-center', wide ? 'w-full' : 'justify-end')}>{children}</div>
       </div>

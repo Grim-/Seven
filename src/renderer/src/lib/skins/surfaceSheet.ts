@@ -23,10 +23,31 @@ export function surfaceAssets(theme: Theme): string[] {
   return ids
 }
 
+const PSEUDO_DECOR = /^&::(before|after)$/
+
+function withDecorStacking(inner: SurfaceStyle): SurfaceStyle {
+  let hasDecor = false
+  const next: SurfaceStyle = {}
+  for (const [k, v] of Object.entries(inner)) {
+    if (PSEUDO_DECOR.test(k.trim()) && v && typeof v === 'object') {
+      hasDecor = true
+      const rawZ = typeof v['z-index'] === 'string' ? v['z-index'].trim() : ''
+      const z = !rawZ || rawZ === '0' || rawZ === 'auto' ? '-1' : rawZ
+      next[k] = { ...v, 'z-index': z }
+    } else {
+      next[k] = v
+    }
+  }
+  if (hasDecor && !('isolation' in next)) {
+    next.isolation = 'isolate'
+  }
+  return next
+}
+
 function surfaceSheet(theme: Theme, id: string, style: SurfaceStyle, url: AssetUrl): CSSStyleSheet | null {
   const selector = `[data-skin-surface="${CSS.escape(id)}"]`
   const own = mapStyleValues(style, (v) => withAssets(v, url))
-  const inner = Object.fromEntries(Object.entries(own).filter(([k]) => !isTopLevel(k)))
+  const inner = withDecorStacking(Object.fromEntries(Object.entries(own).filter(([k]) => !isTopLevel(k))))
   const top = Object.fromEntries(Object.entries(own).filter(([k]) => isTopLevel(k)))
   try {
     const sheet = new CSSStyleSheet()

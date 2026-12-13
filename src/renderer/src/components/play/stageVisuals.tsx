@@ -8,6 +8,7 @@ import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import { StageCameraRig } from '../backdrop/StageCameraRig'
 import type { CharacterPortraitCrop } from '@shared/types'
 import type { Avatar } from '@shared/avatars'
+import type { AvatarPose } from '@shared/moods'
 import { AvatarArt } from '../avatars/AvatarArt'
 import { portraitCropInnerStyle } from '../data/sheet/sheetAvatar'
 import { AssetMedia } from '../pictures/AssetMedia'
@@ -130,10 +131,13 @@ export function CharacterStandee({
   onArtAction,
   artActionLabel = 'Set Portrait',
   className,
-  avatar
+  avatar,
+  avatarPose
 }: {
-  /** Draw this live avatar (an expression's pose look) instead of the flat picture; it carries its own picture, flips and crop. */
+  /** Draw this live avatar instead of the flat picture; it carries its own picture, flips, crop, motion and mood colour. */
   avatar?: Avatar | null
+  /** The mood / activity the live avatar shows. */
+  avatarPose?: AvatarPose
   image?: string | null
   name: string
   fallen?: boolean
@@ -167,7 +171,7 @@ export function CharacterStandee({
         >
           {avatar ? (
             <div className="relative h-full w-full">
-              <AvatarArt avatar={avatar} />
+              <AvatarArt avatar={avatar} pose={avatarPose} />
             </div>
           ) : (
             <div

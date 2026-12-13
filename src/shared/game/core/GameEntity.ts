@@ -10,6 +10,7 @@ export interface TemplateRef {
 }
 
 export interface Template {
+  image?: string
   ref: TemplateRef
   name: string
   description?: string

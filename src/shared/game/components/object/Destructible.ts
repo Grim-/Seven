@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component giving a Map Object hit points, damage
@@ -7,6 +8,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class Destructible extends Component {
   static readonly type: string = 'destructible'
+  static readonly LABEL: string = 'Destructible'
+  static readonly ICON: string = 'Hammer'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Gives a Map Object hit points so abilities and attacks can damage and break it, flipping its broken state flag.'
   static readonly PARAMS = {

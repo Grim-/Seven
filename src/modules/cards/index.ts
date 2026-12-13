@@ -10,7 +10,8 @@ import { FIELD_TYPES, PLACES, cardText, fieldId, readLayout, type CardLayout, ty
 import { actionText } from '@shared/actions'
 import { decisionText } from '@shared/decisions'
 import { agentSide, totalOf, userSide, type DeckOwner, type DeckRef, type DeckEntry } from '@shared/cardDecks'
-import { chatPlayer } from '@shared/types'
+import { identity } from '../../engine/user/identity'
+import { sessionPlayerSheet } from '@shared/types'
 import { data } from '../../engine/data/hub'
 import { vaultEvents } from '../../engine/util/secure'
 import { isVaultLocked } from '@shared/sealed'
@@ -19,6 +20,7 @@ import { getSheet } from '../../engine/library/sheets'
 import { addCard, addSet, deckCards, setDeckOwner, takeCard } from '../../engine/cards/decks'
 import { playCardForAgent } from '../../engine/cards/play'
 import { agentAccess } from '../../engine/agents/access'
+import { sessionAccess } from '../../engine/sessions/access'
 import { worlds } from '../../engine/worlds/store'
 import { bindingOrNull } from '../../engine/worlds/ops'
 import { ifMissing } from '../../engine/util/report'
@@ -130,7 +132,8 @@ const factory: ModuleFactory = (sdk) =>
       if (!ctx.sessionId || !ctx.agentId) throw new sdk.ToolError('Cards can only be given or taken in a chat with an agent.')
       const agent = agentAccess.get(ctx.agentId)
       const world = bindingOrNull(ctx.agentId)?.worldId ?? null
-      return userSide(chatPlayer(agent, world ? ifMissing(() => worlds.meta(world).player, null) : null))
+      const scene = sessionAccess.get(ctx.sessionId)?.scene ?? null
+      return userSide(sessionPlayerSheet(agent, scene, world ? ifMissing(() => worlds.meta(world).player, null) : null, identity.get().playerSheet))
     }
 
     private looted(repo: string): string {

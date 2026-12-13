@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
 
 /**
@@ -10,6 +11,9 @@ import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
  */
 export class CommandTable extends Component {
   static readonly type: string = 'command_table'
+  static readonly LABEL: string = 'Command Table'
+  static readonly ICON: string = 'Crown'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Turns a Map Object, Place, or field Item into an interactive Faction Command Table for characters holding earned `faction_authority`.'
   static readonly PARAMS = {

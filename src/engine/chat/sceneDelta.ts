@@ -8,6 +8,8 @@ import { actorLink } from '@shared/worldNpcs'
 import { worldLink } from '@shared/text'
 import { formatRelationshipsMarkdown } from '@shared/relationships'
 import { worldEventRumours } from '@shared/game/worldEvents'
+import { identity } from '../user/identity'
+import { sessionPlayerSheet } from '@shared/types'
 import { effectCatalog } from '../effects/catalog'
 import { findSheet } from '../library/sheets'
 import { sheetIn } from '../library/holds'
@@ -84,7 +86,7 @@ export function buildGameplaySceneDelta(
   if (!worldId || !worlds.exists(worldId)) return { sig: prevSig ?? '', block: '' }
 
   const save = (scene.saveId ? saves.read(scene.saveId) : null) ?? saves.current(worldId)
-  const playerSheet = scene.playerSheet ?? worlds.meta(worldId).player ?? null
+  const playerSheet = sessionPlayerSheet(null, scene, worlds.meta(worldId).player ?? null, identity.get().playerSheet)
   const places = worlds.entities(worldId, PLACE_TYPE_KEY, false)
   const regions = worlds.entities(worldId, REGION_TYPE_KEY, false)
   const uses = worlds.mapUses(worldId)

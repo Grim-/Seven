@@ -20,15 +20,27 @@ class Identity {
   get(): UserIdentity {
     try {
       const raw = readJson<Partial<UserIdentity>>(FILE, {})
-      return { name: String(raw.name ?? ''), about: String(raw.about ?? '') }
+      const playerSheet = typeof raw.playerSheet === 'string' && raw.playerSheet.trim() ? raw.playerSheet.trim() : null
+      return { name: String(raw.name ?? ''), about: String(raw.about ?? ''), playerSheet }
     } catch (err) {
       noteFailure(err, 'profile', 'Could not read your profile')
-      return { name: '', about: '' }
+      return { name: '', about: '', playerSheet: null }
     }
   }
 
-  set(input: UserIdentity): UserIdentity {
-    const value: UserIdentity = { name: String(input.name ?? '').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME), about: String(input.about ?? '').trim().slice(0, MAX_ABOUT) }
+  set(input: Partial<UserIdentity>): UserIdentity {
+    const prev = this.get()
+    const nextPlayer =
+      input.playerSheet === undefined
+        ? (prev.playerSheet ?? null)
+        : typeof input.playerSheet === 'string' && input.playerSheet.trim()
+          ? input.playerSheet.trim()
+          : null
+    const value: UserIdentity = {
+      name: String(input.name ?? prev.name).replace(/\s+/g, ' ').trim().slice(0, MAX_NAME),
+      about: String(input.about ?? prev.about).trim().slice(0, MAX_ABOUT),
+      playerSheet: nextPlayer
+    }
     writeJson(FILE, value)
     return value
   }

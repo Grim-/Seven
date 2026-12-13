@@ -1,10 +1,14 @@
-import { registerComponent, test, type Component, type ConditionDef, type GameEntity } from '../core'
+import { registerComponent, test, type Component, type ConditionDef, type GameEntity, type WireSignal } from '../core'
+import { PART_TRIGGERS } from '../partGroups'
 import { Action, MAX_CHAIN_DEPTH, type EffectLane } from './Action'
 import { Buff, isPassiveHost } from './Buffs'
 import { Stats } from './Stats'
 
 export class Reaction extends Action {
   static readonly type: string = 'reaction'
+  static readonly LABEL: string = 'Reaction'
+  static readonly ICON: string = 'Radio'
+  static readonly GROUP = PART_TRIGGERS
   static readonly DESCRIPTION: string = 'Runs its pieces when the entity gets a signal and the condition holds, e.g. a skeleton that dies to any Holy damage.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Name of this reaction.' },
@@ -17,6 +21,11 @@ export class Reaction extends Action {
 
   canApply(host: GameEntity | Component): true | string {
     return 'catalog' in host || host instanceof Buff || isPassiveHost(host) ? true : 'a reaction belongs on an entity, buff, or trait'
+  }
+
+  acceptedSignals(): WireSignal[] {
+    const signal = String(this.params.signal || '').trim()
+    return signal ? [{ signal, label: String(this.params.id || signal) }] : []
   }
 
   onApplied(): void {

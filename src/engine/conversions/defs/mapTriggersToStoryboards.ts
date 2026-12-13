@@ -1,11 +1,41 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { convertLegacyTriggerToStoryboard, LEGACY_TRIGGER_TYPES } from '@shared/game/legacyTriggerConverter'
-import { mapThingKey, PROP_THING, TRIGGER_THING } from '@shared/maps'
+import { isDeepStrictEqual } from 'node:util'
+import { ALL_SIGNALS } from '@shared/game/wireActs'
+import { mapThingOf, mapThingKey, PROP_THING, TRIGGER_THING } from '@shared/maps'
 import type { ArchiveFileInput } from '../../portability/archive'
 import { readBytes, readJson, writeJson } from '../../util/fs'
 import { worlds } from '../../worlds/store'
 import { registerConversion } from '../registry'
+
+type Row = Record<string, unknown>
+const rows = (v: unknown): Row[] => Array.isArray(v) ? v.filter(x => x && typeof x === 'object' && !Array.isArray(x)) : []
+const incomplete = (link: Row) => !link.signal || !link.act
+
+export function upgradeMapWires(use: Row, worldId: string): Row {
+  const links = rows(use.links)
+  const bareLinks = links.filter(incomplete)
+  const bodies: Row[] = []
+  const triggers = rows(use.triggers).map(raw => {
+    const { trigger, caster } = isLegacyTrigger(raw) ? convertTriggerRecord(raw, worldId) : { trigger: raw, caster: null }
+    const from = mapThingKey(TRIGGER_THING, String(trigger.id))
+    const to = caster ?? bareLinks.flatMap(link => {
+      if (link.from === from) return [link.to]
+      if (link.to === from) return [link.from]
+      return []
+    }).find(key => typeof key === 'string' && mapThingOf(key).type === PROP_THING)
+    if (!to || (!trigger.graph && !trigger.storyboardId)) return trigger
+    const { graph, storyboardId, subInputs, ...rest } = trigger
+    const body = { ...(graph ? { graph } : {}), ...(storyboardId ? { storyboardId } : {}), ...(subInputs ? { subInputs } : {}) }
+    bodies.push({ id: crypto.randomUUID(), from, to, signal: trigger.fires === 'enter' ? 'OnEnter' : 'OnInteract', act: { type: 'body', body } })
+    return rest
+  })
+  const wires = links.map(l => ({
+    ...l, signal: l.signal || ALL_SIGNALS, act: l.act ?? { type: 'signal', signal: l.signal || '' }
+  }))
+  return { ...use, triggers, links: [...wires, ...bodies] }
+}
 
 interface LegacyMapUseFile {
   worldId: string
@@ -44,6 +74,7 @@ function scanLegacyMapTriggerFiles(): LegacyMapUseFile[] {
     let legacyTriggerCount = 0
     for (const u of rawMaps) {
       if (!u || typeof u !== 'object' || Array.isArray(u)) continue
+      legacyTriggerCount += rows((u as Row).links).filter(incomplete).length
       const trigs = Array.isArray((u as Record<string, unknown>).triggers)
         ? ((u as Record<string, unknown>).triggers as unknown[])
         : []
@@ -61,7 +92,7 @@ function scanLegacyMapTriggerFiles(): LegacyMapUseFile[] {
 function convertTriggerRecord(
   raw: Record<string, unknown>,
   worldId: string
-): { trigger: Record<string, unknown>; casterLink: { id: string; from: string; to: string } | null } {
+): { trigger: Record<string, unknown>; caster: string | null } {
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : crypto.randomUUID()
   const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : 'Trigger'
   const type = typeof raw.type === 'string' ? raw.type.trim() : 'note'
@@ -71,13 +102,7 @@ function convertTriggerRecord(
       : {}
   const graph = convertLegacyTriggerToStoryboard({ id, name, type, values }, worldId)
   const casterObjectId = type === 'effects' && typeof values.caster === 'string' ? values.caster.trim() : ''
-  const casterLink = casterObjectId
-    ? {
-        id: crypto.randomUUID(),
-        from: mapThingKey(PROP_THING, casterObjectId),
-        to: mapThingKey(TRIGGER_THING, id)
-      }
-    : null
+  const caster = casterObjectId ? mapThingKey(PROP_THING, casterObjectId) : null
 
   const { type: _oldType, values: _oldValues, ...rest } = raw
   return {
@@ -87,23 +112,23 @@ function convertTriggerRecord(
       name,
       graph
     },
-    casterLink
+    caster
   }
 }
 
 registerConversion({
-  id: 'map-triggers-to-storyboards-v1',
+  id: 'map-triggers-and-wires-v2',
   domain: 'map-triggers-storyboards',
-  title: 'Upgrade Map Triggers to Storyboards',
+  title: 'Upgrade Map Triggers and Wires',
   description:
-    'Map triggers (Notes, Portals, Checks, Shops, Effects, etc.) now run unified Storyboards directly. This one-time upgrade converts your existing map triggers into inline Storyboards while keeping their zones, flags, and item gates intact.',
+    'Convert map links to wires and bind trigger storyboards to explicit targets.',
   inspect() {
     const files = scanLegacyMapTriggerFiles()
     if (files.length === 0) return null
     return {
       affects: files.map(
         (f) =>
-          `worlds/${f.worldId}/maps.json (${f.legacyTriggerCount} legacy map ${f.legacyTriggerCount === 1 ? 'trigger' : 'triggers'} → inline Storyboards)`
+          `worlds/${f.worldId}/maps.json (${f.legacyTriggerCount} map triggers or links)`
       )
     }
   },
@@ -125,36 +150,16 @@ registerConversion({
       const rawMaps = Array.isArray(file.rawDoc.maps) ? file.rawDoc.maps : []
       const nextMaps = rawMaps.map((entry) => {
         if (!entry || typeof entry !== 'object' || Array.isArray(entry)) return entry
-        const u = entry as Record<string, unknown>
-        if (!Array.isArray(u.triggers)) return u
-        const addedLinks: { id: string; from: string; to: string }[] = []
-        const nextTriggers = u.triggers.map((trig) => {
-          if (!isLegacyTrigger(trig)) return trig
-          const { trigger, casterLink } = convertTriggerRecord(trig, file.worldId)
-          if (casterLink) addedLinks.push(casterLink)
-          return trigger
-        })
-        const existingLinks = Array.isArray(u.links) ? u.links : []
-        return {
-          ...u,
-          triggers: nextTriggers,
-          ...(addedLinks.length ? { links: [...existingLinks, ...addedLinks] } : {})
-        }
+        const use = entry as Row
+        if (!rows(use.links).some(incomplete) && !rows(use.triggers).some(isLegacyTrigger)) return use
+        return upgradeMapWires(use, file.worldId)
       })
 
-      writeJson(file.filePath, { ...file.rawDoc, maps: nextMaps })
+      const maps = JSON.parse(JSON.stringify(nextMaps)) as unknown[]
+      writeJson(file.filePath, { ...file.rawDoc, maps })
 
       const verified = readJson<Record<string, unknown> | null>(file.filePath, null)
-      const verifiedMaps = verified && Array.isArray(verified.maps) ? verified.maps : []
-      for (const entry of verifiedMaps) {
-        if (!entry || typeof entry !== 'object') continue
-        const trigs = Array.isArray((entry as Record<string, unknown>).triggers)
-          ? ((entry as Record<string, unknown>).triggers as unknown[])
-          : []
-        if (trigs.some(isLegacyTrigger)) {
-          throw new Error(`Verification failed: legacy map triggers still present in ${file.filePath}`)
-        }
-      }
+      if (!isDeepStrictEqual(verified?.maps, maps)) throw new Error('Map wire verification failed for ' + file.filePath)
     }
 
     worlds.emit('changed')

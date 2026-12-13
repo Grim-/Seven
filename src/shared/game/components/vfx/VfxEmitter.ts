@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 
 export type VfxTriggerMode = 'loop' | 'on_use' | 'on_hit' | 'on_equip' | 'on_apply'
 
@@ -9,6 +10,9 @@ export type VfxTriggerMode = 'loop' | 'on_use' | 'on_hit' | 'on_equip' | 'on_app
  */
 export class VfxEmitter extends Component {
   static readonly type: string = 'vfx.emitter'
+  static readonly LABEL: string = 'VFX Emitter'
+  static readonly ICON: string = 'Sparkles'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Attaches a reusable GPU VFX Prefab (particles, ribbon trail, dynamic light, SFX, camera impact) to an item, ability, buff, character, or map prop.'
   static readonly PARAMS = {

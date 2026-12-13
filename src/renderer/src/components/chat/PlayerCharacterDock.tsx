@@ -3,7 +3,6 @@ import { showName } from '@shared/ids'
 import { Popover, Field } from '../ui'
 import { SheetSelect } from '../data/sheet/SheetSelect'
 import { CharacterAvatar } from './CharacterAvatar'
-import { changeAgent } from './changeAgent'
 import { useEntryPreview } from '../entries/entryPreview'
 import { openEntry } from '../../lib/library'
 import { useWorlds } from '../worlds/Worlds'
@@ -12,6 +11,8 @@ import { useChatPlayer } from './useChatPlayer'
 import { useCharacterStatus } from './status/useCharacterStatus'
 import { HealthBar } from './status/HealthBar'
 import { StatusDetails } from './status/StatusDetails'
+import { useFocusedConversation } from '../../lib/conversation'
+import { useSessions } from '../../store/sessions'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { cn } from '../../lib/cn'
@@ -26,8 +27,11 @@ export function PlayerCharacterDock({
   className?: string
 }) {
   const worlds = useWorlds()
+  const focusedSessionId = useFocusedConversation()?.sessionId ?? null
+  const focusedSession = useSessions((s) => (focusedSessionId ? (s.list.find((x) => x.id === focusedSessionId) ?? null) : null))
   const agentWorld = useSheetWorld(agent?.sheet)
-  const boundWorld = agentWorld ? worlds.find((w) => w.id === agentWorld) ?? null : null
+  const activeWorldId = focusedSession?.scene?.worldId ?? agentWorld ?? null
+  const boundWorld = activeWorldId ? (worlds.find((w) => w.id === activeWorldId) ?? null) : null
   const activePlayer = useChatPlayer(agent)
   const preview = useEntryPreview(activePlayer ? `@sheet:${activePlayer}` : '')
   const valid = preview && !('missing' in preview) ? preview : null
@@ -35,9 +39,18 @@ export function PlayerCharacterDock({
   const status = useCharacterStatus(activePlayer)
 
   const handlePlayerChange = async (sheet: string | null) => {
-    if (agent) await changeAgent(agent, { player: sheet }, 'player character')
-    if (agentWorld) {
-      await engine('worlds.setPlayer', { id: agentWorld, sheet }).catch(failed('Could not sync world player'))
+    // Save to the user's own profile (never per-agent) so switching agents keeps your character.
+    await engine('user.set', { playerSheet: sheet }).catch(failed('Could not save your character'))
+    if (focusedSession?.scene && (focusedSession.scene.playerSheetMode || focusedSession.scene.playerSheet)) {
+      const nextScene = { ...focusedSession.scene }
+      delete nextScene.playerSheetMode
+      delete nextScene.playerSheet
+      await engine('sessions.setScene', { id: focusedSession.id, scene: nextScene }).catch(
+        failed('Could not update chat character')
+      )
+    }
+    if (activeWorldId) {
+      await engine('worlds.setPlayer', { id: activeWorldId, sheet }).catch(failed('Could not sync world player'))
     }
   }
 
@@ -79,14 +92,14 @@ export function PlayerCharacterDock({
             {playerName ?? 'No Character'}
           </div>
           <div className="truncate text-[9.5px] text-faint">
-            {boundWorld ? `World: ${boundWorld.name}` : 'Player Character'}
+            {boundWorld ? `World: ${boundWorld.name}` : 'Your Character'}
           </div>
         </div>
         {activePlayer && (
           <button
             type="button"
             onClick={() => openEntry('sheet', activePlayer)}
-            className="notch-sm border border-line/60 bg-ink/5 px-2 py-0.5 text-[10px] font-semibold caps-5 text-dim hover:border-accent hover:text-ink"
+            className="notch-sm border border-line/60 bg-ink/5 px-2 py-0.5 text-[10px] font-semibold caps-5 text-dim hover:border-accent hover:text-ink cursor-pointer"
           >
             Open
           </button>

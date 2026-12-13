@@ -1,10 +1,13 @@
+import { interactionPoint } from '@shared/game/components/InteractionPoint'
+import { STANCE_BADGE, type FactionStance } from '@shared/game/factions'
+import type { GameSave } from '@shared/game/save'
 import { Container, Graphics } from 'pixi.js'
 import { asToken, mapArea, type MapData, type ObjectLayerData, type PlaceVisitor } from '@shared/maps'
-import { formHas, shapeBounds, smallestAt, type Point, type ShapeForm } from '@shared/shapes'
+import { formHas, shapeBounds, smallestAt, type Point } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
 import { buildNavGrid, findPath, type NavGrid } from '@shared/game/nav'
 import { GameEntity, type Catalog, type ClockState } from '@shared/game/core'
-import { recordHealth, resourcesOf } from '@shared/game/components'
+import { heldItems, recordHealth, resourcesOf } from '@shared/game/components'
 import type { MapToken } from '../../components/maps/TokenLayer'
 import type { GameEngine } from '../engine/GameEngine'
 import type { PointerHit } from '../engine/Input'
@@ -22,12 +25,10 @@ import { WorldClock, type ClockView } from './WorldClock'
 
 export interface ExploreData {
   map: MapData
-  shapes: Record<string, ShapeForm>
-  names: Record<string, string>
+  entrances: Record<string, Point>
   tokens: MapToken[]
   markers: Record<string, PlaceVisitor[]>
   mine: string | null
-  selected: string | null
   catalog: Catalog | null
   save: { id: string; clockId: string; clock: ClockState; longRestAt: number | null } | null
   triggers: TriggerDef[]
@@ -40,10 +41,12 @@ export interface ExploreData {
   splashRadius?: number
   highlightedTargetIds?: readonly string[]
   activeActorId?: string | null
-  hostileFactions?: ReadonlySet<string>
+  stances?: ReadonlyMap<string, FactionStance>
+  voyages?: GameSave['voyages']
   partyIds?: readonly string[]
   partyTravelMode?: 'crest' | 'group'
   cameraFollow?: boolean
+  planWalk?: (start: Point, path: Point[]) => number | null
   walkSpeedMultiplier?: number
 }
 
@@ -54,13 +57,12 @@ export interface ExploreEvents {
   tokenMenu: { token: MapToken; hit: PointerHit }
   tokenMove: { sheet: string; at: Point }
   partyFollow: { positions: Record<string, Point> }
-  arrive: { sheet: string; at: Point; place: string | null; feet: number }
+  arrive: { sheet: string; at: Point; place: string | null; feet: number; seconds?: number }
   time: ClockView | null
   trigger: { id: string; sheet: string }
   object: { object: ObjectLayerData; hit: PointerHit }
   objectMenu: { object: ObjectLayerData; hit: PointerHit }
   objectHover: { object: ObjectLayerData | null }
-  placeHover: { key: string | null }
   blankMenu: { hit: PointerHit }
   camera: View
 }
@@ -91,13 +93,13 @@ export class ExploreScene implements Scene {
   private tokens = new Map<string, TokenView>()
   private markers = new Map<string, TokenView>()
   private label: PlaceLabel | null = null
-  private areas: PlaceAreas | null = null
   private zoom = 0
   private lastCamera: View | null = null
   private gone = false
   private nav: NavGrid | null = null
-  private navFor = ''
-  private walk: { view: TokenView; walk: Walk; onArrive?: () => void } | null = null
+  private navFor: MapData | null = null
+  private navFlags = ''
+  private walk: { seconds?: number; view: TokenView; walk: Walk; onArrive?: () => void } | null = null
   private marker: MoveMarker | null = null
   private clock: WorldClock | null = null
   private clockFor = ''
@@ -105,10 +107,8 @@ export class ExploreScene implements Scene {
   private aimOverlay = new Graphics()
   private triggerAreas: PlaceAreas | null = null
   private inside = new Set<string>()
-  private aim: string | null = null
   private leaderTrail: Point[] = []
   private lastPartyMode: 'crest' | 'group' | null = null
-  private hoverPlace: string | null = null
 
   constructor(
     private data: ExploreData,
@@ -121,16 +121,15 @@ export class ExploreScene implements Scene {
     engine.camera.setArea(area)
     if (this.start && isViewVisible(this.start, area, engine.app.screen)) engine.camera.set(this.start)
     else engine.camera.fit(false)
-    this.areas = new PlaceAreas(engine)
     this.marker = new MoveMarker(engine)
     this.triggerAreas = new PlaceAreas(engine, 'purple')
     this.aimOverlay.eventMode = 'none'
     this.night.eventMode = 'none'
-    this.root.addChild(this.areas.root, this.triggerAreas.root, this.aimOverlay, this.marker.root, this.tokenLayer, this.night)
+    this.root.addChild(this.triggerAreas.root, this.aimOverlay, this.marker.root, this.tokenLayer, this.night)
     this.label = new PlaceLabel(engine)
     engine.input.blank = {
       tap: (hit) => {
-        this.events.emit('place', { key: smallestAt(this.data.shapes, hit.world), hit })
+        this.events.emit('place', { key: null, hit })
       },
       menu: (hit) => {
         if (this.data.aiming || !this.walkTo(hit.world)) {
@@ -140,14 +139,8 @@ export class ExploreScene implements Scene {
       hover: (world) => {
         this.events.emit('tokenHover', { token: null })
         const trigger = world ? this.triggerAt(world) : null
-        const key = world && !trigger ? smallestAt(this.data.shapes, world) : null
-        this.areas?.hover(key)
         this.triggerAreas?.hover(trigger?.id ?? null)
         this.label?.show(trigger ? trigger.name : null, world)
-        if (key !== this.hoverPlace) {
-          this.hoverPlace = key
-          this.events.emit('placeHover', { key })
-        }
       }
     }
     this.drawMap(true)
@@ -226,10 +219,11 @@ export class ExploreScene implements Scene {
 
   private grid(): NavGrid {
     const map = this.data.map
-    const key = `${map.id}:${map.updatedAt}:${JSON.stringify(this.data.thingFlags ?? {})}`
-    if (!this.nav || this.navFor !== key) {
+    const key = JSON.stringify(this.data.thingFlags ?? {})
+    if (!this.nav || this.navFor !== map || this.navFlags !== key) {
       this.nav = buildNavGrid(map, this.data.thingFlags ?? {})
-      this.navFor = key
+      this.navFor = map
+      this.navFlags = key
     }
     return this.nav
   }
@@ -253,24 +247,30 @@ export class ExploreScene implements Scene {
     const view = this.data.mine ? this.tokens.get(this.data.mine) : undefined
     if (!view) return false
 
-    // Standard exploration walking
     const aimed = this.triggerAt(target)
-    this.aim = aimed && aimed.fires === 'interact' ? aimed.id : null
-    this.inside = this.zonesAt(view.at)
-    if (this.aim && this.inside.has(this.aim)) {
-      this.events.emit('trigger', { id: this.aim, sheet: view.sheet })
-      this.aim = null
-      onArrive?.()
-      return true
+    if (aimed?.fires === 'interact') {
+      const bounds = shapeBounds(aimed.shape)
+      const center = { x: bounds.x + bounds.w / 2, y: bounds.y + bounds.h / 2 }
+      return this.smartApproach(interactionPoint(center, aimed.interactionPoints, 'trigger'), () => {
+        this.events.emit('trigger', { id: aimed.id, sheet: view.sheet })
+        onArrive?.()
+      })
     }
+    this.inside = this.zonesAt(view.at)
     const path = findPath(this.grid(), view.at, target)
     if (!path) {
       this.marker?.show(target, false)
       this.engine?.invalidate()
       return true
     }
+    const seconds = this.data.planWalk?.(view.at, path)
+    if (seconds === null) {
+      this.marker?.show(target, false)
+      this.engine?.invalidate()
+      return true
+    }
     const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
-    this.walk = { view, walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w), onArrive }
+    this.walk = { seconds, view, walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w), onArrive }
     this.marker?.show(this.walk.walk.end, true)
     this.engine?.invalidate()
     return true
@@ -358,12 +358,16 @@ export class ExploreScene implements Scene {
       onReach()
       return true
     }
-    const aimed = this.triggerAt(target)
-    this.aim = aimed && aimed.fires === 'interact' ? aimed.id : null
     this.inside = this.zonesAt(view.at)
+    const seconds = this.data.planWalk?.(view.at, path)
+    if (seconds === null) {
+      this.marker?.show(target, false)
+      this.engine?.invalidate()
+      return true
+    }
     const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
     this.walk = {
-      view,
+      seconds, view,
       walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w),
       onArrive: onReach
     }
@@ -393,19 +397,17 @@ export class ExploreScene implements Scene {
     if (!inside) this.engine.camera.centerOn(at, true)
   }
 
-  private barsOf(token: MapToken): TokenBar[] | null {
-    const record = token.visitor.game
-    const catalog = this.data.catalog
-    if (!record || !catalog) return null
+  private barsOf(entity: GameEntity | null): TokenBar[] | null {
+    if (!entity) return null
     const theme = this.engine.theme
-    return resourcesOf(GameEntity.fromRecord(record, catalog)).map((r) => ({ value: r.max > 0 ? r.current / r.max : 0, colour: themeColour(theme, r.colour, theme.accent) }))
+    return resourcesOf(entity).map((r) => ({ value: r.max > 0 ? r.current / r.max : 0, colour: themeColour(theme, r.colour, theme.accent) }))
   }
 
   private tokenLook(visitor: PlaceVisitor) {
     const theme = this.engine.theme
     if (visitor.sheet && visitor.sheet === this.data.mine) return theme.accent
-    if ('source' in visitor && visitor.source === 'creature') return theme.alert
-    if (visitor.faction && this.data.hostileFactions?.has(visitor.faction)) return theme.alert
+    const stance = (visitor.faction ? this.data.stances?.get(visitor.faction) : undefined) ?? visitor.disposition
+    if (stance) return theme[STANCE_BADGE[stance].tone]
     return visitor.agent ? theme.purple : theme.cyan
   }
 
@@ -453,11 +455,13 @@ export class ExploreScene implements Scene {
   private sync(): void {
     this.syncClock()
     this.triggerAreas?.set(Object.fromEntries(this.live().map((t) => [t.id, t.shape])), null)
-    this.areas?.set(this.data.shapes, this.data.selected)
     const base = this.data.map.tile.w * 2
     const partyMode = this.data.partyTravelMode ?? 'crest'
     const followers = this.followerKeys()
     const followerSet = new Set(followers)
+    const catalog = this.data.catalog
+    const player = this.data.tokens.find((t) => t.visitor.sheet === this.data.mine)?.visitor.game
+    const viewer = player && catalog ? GameEntity.fromRecord(player, catalog) : null
     const activePartyCount = followers.length + (this.data.mine ? 1 : 0)
     const seen = new Set<string>()
     for (const token of this.data.tokens) {
@@ -467,10 +471,21 @@ export class ExploreScene implements Scene {
       const visible = !foldedInCrest && (!token.visitor.hidden || isMine)
       seen.add(key)
       const border = this.tokenLook(token.visitor)
+      const record = token.visitor.game
+      const entity = record && catalog ? GameEntity.fromRecord(record, catalog) : null
+      const voyage = this.data.voyages?.[key]
+      const course = voyage?.course
+      const heading = course && course.map === course.destinationMap ? Math.atan2(course.end.y - course.start.y, course.end.x - course.start.x) : undefined
+      const context = { viewer, heading, aboard: voyage?.aboard.length ?? 0, carried: false }
+      const glyphs = entity ? [
+        ...entity.comps.flatMap((c) => c.tokenGlyphs(context)),
+        ...heldItems(entity).flatMap((item) => item.comps.flatMap((c) => c.tokenGlyphs({ ...context, carried: true })))
+      ] : []
       const known = this.tokens.get(key)
       if (known) {
         known.setBorder(border)
-        known.setBars(this.barsOf(token))
+        known.setBars(this.barsOf(entity))
+        known.setGlyphs(glyphs)
         known.setPartySize(isMine && partyMode === 'crest' ? activePartyCount : 1)
         known.root.visible = visible
         known.root.alpha = token.visitor.hidden ? 0.45 : 1
@@ -480,7 +495,8 @@ export class ExploreScene implements Scene {
       const view = new TokenView(this.engine, token, { base, smallest: TOKEN_SMALLEST, label: true, border })
       view.root.visible = visible
       view.root.alpha = token.visitor.hidden ? 0.45 : 1
-      view.setBars(this.barsOf(token))
+      view.setBars(this.barsOf(entity))
+      view.setGlyphs(glyphs)
       view.setPartySize(isMine && partyMode === 'crest' ? activePartyCount : 1)
       this.engine.input.bind(view.root, {
         tap: (hit) => {
@@ -493,7 +509,7 @@ export class ExploreScene implements Scene {
             this.events.emit('tokenMenu', { token: view.token, hit })
           }
         },
-        drag: {
+        drag: token.being ? undefined : {
           move: (at) => {
             if (this.walk?.view === view) this.stopWalk()
             view.drag(at)
@@ -648,13 +664,12 @@ export class ExploreScene implements Scene {
     const standing = new Set(this.data.tokens.map((t) => t.visitor.sheet))
     const wanted = new Map<string, MapToken>()
     for (const [place, visitors] of Object.entries(this.data.markers)) {
-      const form = this.data.shapes[place]
-      if (!form) continue
-      const b = shapeBounds(form)
+      const at = this.data.entrances[place]
+      if (!at) continue
       const list = visitors.filter((v) => !standing.has(v.sheet))
       list.forEach((visitor, i) => {
         const gHp = recordHealth(visitor.game, this.data.catalog)
-        wanted.set(`${place}/${visitor.sheet}`, { visitor: asToken(visitor, visitor.sheet, 'sheet', gHp ? { cur: gHp.cur, max: gHp.max } : undefined), at: { x: b.x + b.w / 2 + (i - (list.length - 1) / 2) * (MARKER_SIDE + MARKER_GAP), y: b.y + b.h / 2 } })
+        wanted.set(`${place}/${visitor.sheet}`, { visitor: asToken(visitor, visitor.sheet, 'sheet', gHp ? { cur: gHp.cur, max: gHp.max } : undefined), at: { x: at.x + (i - (list.length - 1) / 2) * (MARKER_SIDE + MARKER_GAP), y: at.y } })
       })
     }
     for (const [key, token] of wanted) {
@@ -721,12 +736,10 @@ export class ExploreScene implements Scene {
       })
     }
     this.stopWalk()
-    this.events.emit('arrive', { sheet: going.view.key, at: end, place: smallestAt(this.data.shapes, end), feet: (going.walk.distance / this.data.map.tile.w) * (this.data.tileFeet ?? 5) })
+    this.events.emit('arrive', { sheet: going.view.key, seconds: going.seconds, at: end, place: null, feet: (going.walk.distance / this.data.map.tile.w) * (this.data.tileFeet ?? 5) })
     if (followers.length > 0) {
       this.events.emit('partyFollow', { positions: followPositions })
     }
-    if (this.aim && now.has(this.aim)) this.events.emit('trigger', { id: this.aim, sheet: going.view.key })
-    this.aim = null
     callback?.()
   }
 
@@ -766,7 +779,6 @@ export class ExploreScene implements Scene {
     this.tokens.clear()
     this.markers.clear()
     this.label?.destroy()
-    this.areas?.destroy()
     this.triggerAreas?.destroy()
     this.mapView?.destroy()
     this.mapView = null

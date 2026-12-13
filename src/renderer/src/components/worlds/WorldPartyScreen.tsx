@@ -46,7 +46,7 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
 
   const uses =
     useLive(() => engine('worlds.maps', { id: world.id }), ['worlds.changed', 'saves.changed'], [world.id]) ?? []
-  const places = usePlaceRecords(world.id)
+  const places = usePlaceRecords(world.id, uses)
   const regions = useRegionRecords(world.id)
   const save = useLive(() => engine('saves.current', { world: world.id }), 'saves.changed', [world.id]) ?? null
   const factions: StoredFaction[] =
@@ -213,7 +213,7 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
     try {
       const targetSave = await ensureSave()
       const mapForPlace =
-        uses.find((u) => Boolean(u.spawns?.[placeKey] || u.shapes[placeKey]))?.map ?? uses[0]?.map ?? null
+        uses.find((u) => u.entrances?.[placeKey])?.map ?? uses[0]?.map ?? null
       if (!mapForPlace) {
         toast.info('No Map Linked', 'Attach a map in Atlas before moving your party.')
         return
@@ -275,7 +275,7 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
   }
 
   const placeInfo = currentPlaceKey ? places[currentPlaceKey] : null
-  const regionKey = placeInfo && typeof placeInfo.Region === 'string' ? placeInfo.Region : ''
+  const regionKey = leaderMember?.regionKey ?? ''
   const regionName = regionKey && regions[regionKey] ? String(regions[regionKey].Name || regionKey) : ''
   const placeNow = placeInfo && typeof placeInfo.Now === 'string' ? placeInfo.Now.trim() : ''
 

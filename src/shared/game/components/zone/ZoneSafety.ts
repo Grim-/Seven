@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place controlling
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class ZoneSafety extends Component {
   static readonly type: string = 'zone.safety'
+  static readonly LABEL: string = 'Zone Safety'
+  static readonly ICON: string = 'ShieldCheck'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Defines whether a Region or Place is safe for resting, sets respawn points, counts as indoors, and adjusts ambush risk.'
   static readonly PARAMS = {

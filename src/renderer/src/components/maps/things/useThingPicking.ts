@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
 import type { Point, Size } from '@shared/shapes'
-import { thingsAt, type MapThing } from './registry'
+import { linkableThing, thingsAt, type MapThing } from './registry'
 
 export interface PickChipState {
   at: Point
@@ -16,13 +16,14 @@ interface Options {
   selection: string[]
   onSelection?: (keys: string[]) => void
   onSelectionMenu?: (e: MouseEvent, keys: string[]) => void
+  wireDrag?: (from: string, to: string) => void
   intercept?: (thing: MapThing) => boolean
 }
 
 const SAME_SPOT = 5
 const CLICK_SLOP = 4
 
-export function useThingPicking({ area, enabled, things, selection, onSelection, onSelectionMenu, intercept }: Options) {
+export function useThingPicking({ area, enabled, things, selection, onSelection, onSelectionMenu, wireDrag, intercept }: Options) {
   const down = useRef<{ x: number; y: number } | null>(null)
   const last = useRef<{ x: number; y: number; keys: string; index: number } | null>(null)
   const [chip, setChip] = useState<PickChipState | null>(null)
@@ -51,7 +52,24 @@ export function useThingPicking({ area, enabled, things, selection, onSelection,
     return index
   }
 
+  const source = useRef<string | null>(null)
+  const onPointerUpCapture = (e: PointerEvent) => {
+    const from = source.current
+    source.current = null
+    if (!wireDrag || !from || !down.current || Math.hypot(e.clientX - down.current.x, e.clientY - down.current.y) <= CLICK_SLOP) return
+    const to = thingsAt(things(), mapPoint(e)).find(t => linkableThing(t.key))
+    if (to && from !== to.key) wireDrag(from, to.key)
+  }
+
   const onPointerDownCapture = (e: PointerEvent) => {
+    source.current = null
+    if (wireDrag && !skip(e) && e.button === 0) {
+      source.current = thingsAt(things(), mapPoint(e)).find(t => linkableThing(t.key))?.key ?? null
+      if (source.current) {
+        e.stopPropagation()
+        e.currentTarget.setPointerCapture(e.pointerId)
+      }
+    }
     down.current = { x: e.clientX, y: e.clientY }
   }
 
@@ -97,5 +115,5 @@ export function useThingPicking({ area, enabled, things, selection, onSelection,
     setChip(null)
   }
 
-  return { handlers: { onPointerDownCapture, onClickCapture, onContextMenuCapture }, chip, clearChip }
+  return { handlers: { onPointerDownCapture, onPointerUpCapture, onClickCapture, onContextMenuCapture }, chip, clearChip }
 }

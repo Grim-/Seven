@@ -34,6 +34,7 @@ export function ChatList({ selected, onOpen, onNew, onDeleted }: { selected: str
 
   return (
     <Panel
+      surface="chat-list"
       className="h-full w-full"
       title="Chats"
       meta={`#${list.length}`}

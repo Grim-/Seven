@@ -42,7 +42,7 @@ const withBeing = (save: GameSave, being: BeingRecord): GameSave => ({ ...save, 
 
 /** Adds a Being, or replaces the one with the same uid. */
 export function putBeing(save: GameSave, being: BeingRecord): GameSave {
-  return withBeing(save, { entity: being.entity, presence: checkPresence(save, being.entity.uid, being.presence) })
+  return withBeing(save, { ...being, presence: checkPresence(save, being.entity.uid, being.presence) })
 }
 
 /** Moves a Being to a new presence. */

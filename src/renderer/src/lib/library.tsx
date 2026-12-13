@@ -1,9 +1,10 @@
 import { noteFailure } from '../store/problems'
 import { useEffect, useRef, useState } from 'react'
 import { icons, Box, type LucideProps } from 'lucide-react'
-import type { LibrarySection } from '@shared/types'
+import type { LibraryHit, LibrarySection } from '@shared/types'
 import type { EventName } from '@shared/protocol'
 import { engine, on } from './ipc'
+import { LruCache } from './lru'
 import type { DataSelection } from '../store/data'
 import { useApp } from '../store/app'
 import { kindUi, noteKindFamilies } from '../registries/kinds'
@@ -43,13 +44,19 @@ const EVENTS: EventName[] = [
   'storyboards.changed'
 ]
 
-export function onLibraryChange(fn: () => void): () => void {
+export function onLibraryChange(fn: (events: ReadonlySet<EventName>) => void): () => void {
   let timer: ReturnType<typeof setTimeout> | null = null
-  const fire = () => {
+  const pending = new Set<EventName>()
+  const fire = (event: EventName) => () => {
+    pending.add(event)
     if (timer) clearTimeout(timer)
-    timer = setTimeout(fn, 250)
+    timer = setTimeout(() => {
+      const batch = new Set(pending)
+      pending.clear()
+      fn(batch)
+    }, 250)
   }
-  const offs = EVENTS.map((e) => on(e, fire))
+  const offs = EVENTS.map((e) => on(e, fire(e)))
   return () => {
     if (timer) clearTimeout(timer)
     offs.forEach((off) => off())
@@ -59,6 +66,78 @@ export function onLibraryChange(fn: () => void): () => void {
 const kept = new Map<string, LibrarySection[]>()
 const stale = new Set<string>()
 let watching = false
+
+const MAX_CACHED_KINDS = 32
+const kindEntriesListeners = new Map<string, Set<(hits: LibraryHit[]) => void>>()
+const kindEntriesCache = new LruCache<string, LibraryHit[]>(MAX_CACHED_KINDS, (k) => (kindEntriesListeners.get(k)?.size ?? 0) > 0)
+const kindEntriesStale = new Set<string>()
+const kindEntriesInFlight = new Map<string, Promise<LibraryHit[]>>()
+let watchingKindEntries = false
+
+function fetchKindEntries(kind: string): Promise<LibraryHit[]> {
+  const existing = kindEntriesInFlight.get(kind)
+  if (existing) return existing
+  const req = engine('library.find', { query: '', kind })
+    .then((hits) => {
+      const filtered = hits.filter((h) => h.kind === kind)
+      kindEntriesCache.set(kind, filtered, (evicted) => kindEntriesStale.delete(evicted))
+      kindEntriesStale.delete(kind)
+      const subs = kindEntriesListeners.get(kind)
+      if (subs) for (const fn of subs) fn(filtered)
+      return filtered
+    })
+    .catch((err: unknown) => {
+      noteFailure('library', 'Could not list them')(err)
+      const fallback = kindEntriesCache.get(kind) ?? []
+      const subs = kindEntriesListeners.get(kind)
+      if (subs) for (const fn of subs) fn(fallback)
+      return fallback
+    })
+    .finally(() => {
+      kindEntriesInFlight.delete(kind)
+    })
+  kindEntriesInFlight.set(kind, req)
+  return req
+}
+
+function watchKindEntries(): void {
+  if (watchingKindEntries) return
+  watchingKindEntries = true
+  onLibraryChange((events) => {
+    const known = new Set<string>([...kindEntriesCache.keys(), ...kindEntriesListeners.keys()])
+    for (const kind of known) {
+      const filter = kindUi(kind).changeEvents
+      if (filter && !filter.some((e) => events.has(e))) continue
+      kindEntriesStale.add(kind)
+      if ((kindEntriesListeners.get(kind)?.size ?? 0) > 0) {
+        void fetchKindEntries(kind)
+      }
+    }
+  })
+}
+
+export function useKindEntries(kind: string): LibraryHit[] | null {
+  const [list, setList] = useState<LibraryHit[] | null>(() => kindEntriesCache.get(kind) ?? null)
+  useEffect(() => {
+    watchKindEntries()
+    const cached = kindEntriesCache.get(kind)
+    setList(cached ?? null)
+    let subs = kindEntriesListeners.get(kind)
+    if (!subs) {
+      subs = new Set()
+      kindEntriesListeners.set(kind, subs)
+    }
+    subs.add(setList)
+    if (!cached || kindEntriesStale.has(kind)) {
+      void fetchKindEntries(kind)
+    }
+    return () => {
+      subs.delete(setList)
+      if (subs.size === 0) kindEntriesListeners.delete(kind)
+    }
+  }, [kind])
+  return list
+}
 
 function watchKept(): void {
   if (watching) return
@@ -150,4 +229,3 @@ export function useOpenedAt(kind: string, id: string, apply: (part: string) => v
 export function openChat(id: string): void {
   openConversation(id)
 }
-

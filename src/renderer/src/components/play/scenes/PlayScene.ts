@@ -13,6 +13,8 @@ export interface PlayAim {
 export interface PlayHud {
   world: string
   saveId: string | null
+  deckWalk: number
+  exitInterior?: () => void
   mapId: string
   embedded?: boolean
   tokens: MapToken[]

@@ -20,13 +20,13 @@ export interface CreatedCharacterResult {
   image: string | null
 }
 
-const DEFAULT_STAT_KEYS: readonly { key: string; label: string }[] = [
-  { key: 'str', label: 'STR' },
-  { key: 'dex', label: 'DEX' },
-  { key: 'con', label: 'CON' },
-  { key: 'int', label: 'INT' },
-  { key: 'wis', label: 'WIS' },
-  { key: 'cha', label: 'CHA' }
+const DEFAULT_STAT_KEYS: readonly { key: string; label: string; default: number; min: number; max: number }[] = [
+  { key: 'str', label: 'Strength', default: 10, min: 1, max: 30 },
+  { key: 'dex', label: 'Dexterity', default: 10, min: 1, max: 30 },
+  { key: 'con', label: 'Constitution', default: 10, min: 1, max: 30 },
+  { key: 'int', label: 'Intelligence', default: 10, min: 1, max: 30 },
+  { key: 'wis', label: 'Wisdom', default: 10, min: 1, max: 30 },
+  { key: 'cha', label: 'Charisma', default: 10, min: 1, max: 30 }
 ]
 
 const STANDARD_ARRAY = [15, 14, 13, 12, 10, 8]
@@ -87,8 +87,16 @@ export function CharacterCreationWalkthrough({
   const items = useMemo(() => listTemplates(catalog, ITEM_TEMPLATES), [catalog])
   const abilities = useMemo(() => listTemplates(catalog, ABILITY_TEMPLATES), [catalog])
   const statDefs = useMemo(() => {
-    const fromCat = catalog?.stats() ?? []
-    if (fromCat.length) return fromCat.slice(0, 8).map((s) => ({ key: s.id, label: s.label.slice(0, 6).toUpperCase() }))
+    const fromCat = catalog?.stats('attribute') ?? []
+    if (fromCat.length) {
+      return fromCat.map((s) => ({
+        key: s.id,
+        label: s.label,
+        default: s.default,
+        min: s.min,
+        max: s.max
+      }))
+    }
     return [...DEFAULT_STAT_KEYS]
   }, [catalog])
 
@@ -165,7 +173,7 @@ export function CharacterCreationWalkthrough({
       addField('Starting Gear', pickedItemNames.join(', '))
       addField('Starting Abilities', pickedAbilityNames.join(', '))
 
-      const statSummary = statDefs.map((s) => `${s.label} ${stats[s.key] ?? 10}`).join(' · ')
+      const statSummary = statDefs.map((s) => `${s.label} ${stats[s.key] ?? s.default}`).join(' · ')
       addField('Attributes', statSummary)
 
       const saved = await engine('sheets.save', {
@@ -423,16 +431,18 @@ export function CharacterCreationWalkthrough({
               </div>
             </div>
 
-            <div className="grid grid-cols-3 gap-2 sm:grid-cols-6">
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-3 md:grid-cols-6">
               {statDefs.map((s) => {
-                const val = stats[s.key] ?? 10
+                const val = stats[s.key] ?? s.default
                 const mod = Math.floor((val - 10) / 2)
                 return (
                   <div
                     key={s.key}
                     className="flex flex-col items-center gap-1.5 border border-line/50 tone-well-70 p-2.5"
                   >
-                    <span className="font-label text-[9.5px] font-bold caps-8 text-accent">{s.label}</span>
+                    <span className="truncate max-w-full font-label text-[9.5px] font-bold caps-8 text-accent" title={s.label}>
+                      {s.label}
+                    </span>
                     <span className="font-display text-[22px] font-bold leading-none text-ink">{val}</span>
                     <span className="font-data text-[10.5px] text-dim">
                       {mod >= 0 ? `+${mod}` : String(mod)}
@@ -440,14 +450,14 @@ export function CharacterCreationWalkthrough({
                     <div className="flex items-center gap-1">
                       <button
                         type="button"
-                        onClick={() => setStats((prev) => ({ ...prev, [s.key]: Math.max(1, (prev[s.key] ?? 10) - 1) }))}
+                        onClick={() => setStats((prev) => ({ ...prev, [s.key]: Math.max(s.min, (prev[s.key] ?? s.default) - 1) }))}
                         className="flex h-6 w-6 items-center justify-center border border-line/55 tone-panel-80 text-dim hover:text-ink cursor-pointer"
                       >
                         −
                       </button>
                       <button
                         type="button"
-                        onClick={() => setStats((prev) => ({ ...prev, [s.key]: Math.min(30, (prev[s.key] ?? 10) + 1) }))}
+                        onClick={() => setStats((prev) => ({ ...prev, [s.key]: Math.min(s.max, (prev[s.key] ?? s.default) + 1) }))}
                         className="flex h-6 w-6 items-center justify-center border border-line/55 tone-panel-80 text-dim hover:text-accent cursor-pointer"
                       >
                         +

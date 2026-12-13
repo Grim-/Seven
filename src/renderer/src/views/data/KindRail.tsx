@@ -8,6 +8,7 @@ import { SETUP_GROUP, railGroups, railKind } from './groups'
 import { entryMenuAt, kindMenuAt } from './entryMenu'
 import { isFileFavouriteKind, useFavourites, whenFavouriteExists } from '../../lib/favourites'
 import { ListRow } from '../../components/ui'
+import { skinSurface } from '../../components/skins/skinSurface'
 import type { DataSelection } from '../../store/data'
 
 export function KindRail({
@@ -48,7 +49,7 @@ export function KindRail({
   }
   const favourites = useFavourites().filter((p) => !isFileFavouriteKind(p.kind))
   return (
-    <nav className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1.5">
+    <nav {...skinSurface('data-rail')} className="flex min-h-0 flex-1 flex-col overflow-y-auto py-1.5">
       <ListRow
         active={selected === null && !studio && overview === 'everything'}
         onClick={() => (onPickOverview ? onPickOverview('everything') : onPick(null))}

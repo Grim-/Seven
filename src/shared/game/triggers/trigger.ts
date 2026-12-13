@@ -1,5 +1,5 @@
 import type { ShapeForm } from '@shared/shapes'
-import { cleanComponents } from '../core/params'
+import { cleanComponents, cleanInteractionPoints } from '../core/params'
 import type { ComponentDef } from '../core/registry'
 import {
   cleanStoryboardBinding,
@@ -20,6 +20,7 @@ export interface TriggerDef extends StoryboardBinding {
   needsFlag: string
   hiddenIfFlag?: string
   setsFlag: string
+  interactionPoints?: ComponentDef[]
   comps: ComponentDef[]
 }
 
@@ -46,6 +47,7 @@ export function cleanTrigger(raw: unknown, shape: ShapeForm | null, worldId = ''
     ...(hiddenIfFlag ? { hiddenIfFlag } : {}),
     setsFlag: str(v.setsFlag).trim(),
     ...binding,
+    interactionPoints: cleanInteractionPoints(v.interactionPoints),
     comps: cleanComponents(v.comps)
   }
 }

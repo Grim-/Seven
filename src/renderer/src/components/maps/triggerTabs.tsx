@@ -1,3 +1,4 @@
+import { InteractionPoints } from '../game/InteractionPoints'
 import { Flag, GitBranch, Zap } from 'lucide-react'
 import type { TriggerDef, TriggerFires } from '@shared/game/triggers'
 import { shapeBounds, type ShapeForm } from '@shared/shapes'
@@ -51,6 +52,10 @@ export function triggerTabs(
           <Field label="Fires on">
             <Segmented value={trigger.fires} options={FIRES} onChange={(fires) => set({ fires })} />
           </Field>
+          {trigger.fires === 'interact' && (
+            <InteractionPoints value={trigger.interactionPoints} actions={['trigger']}
+              onChange={interactionPoints => set({ interactionPoints })} />
+          )}
           <div className="grid grid-cols-2 gap-2">
             <Field label="X">
               <NumberField

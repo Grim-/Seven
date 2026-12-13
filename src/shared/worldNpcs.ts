@@ -173,7 +173,7 @@ export function cleanCharacterMind(raw: unknown, legacyStory?: unknown): Charact
   }
 }
 
-function cleanDisposition(raw: unknown): CreatureDisposition | undefined {
+export function cleanDisposition(raw: unknown): CreatureDisposition | undefined {
   const s = str(raw).trim().toLowerCase()
   return s === 'hostile' || s === 'neutral' || s === 'friendly' ? s : undefined
 }

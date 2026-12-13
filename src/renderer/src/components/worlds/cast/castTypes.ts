@@ -2,7 +2,8 @@ import { Stats, recordHealth } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import type { PlaceVisitor, Standing, WorldMapUse } from '@shared/maps'
-import { smallestAt } from '@shared/shapes'
+import { placesIn } from '@shared/maps'
+import { resolveRegionAt } from '@shared/game/zones'
 import type { WorldEntity } from '@shared/world'
 import { actorEntry, actorLink, npcActorId, splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 
@@ -71,14 +72,6 @@ export function extractStatPills(
   return pills.slice(0, 6)
 }
 
-function parseWherePlace(where: string | undefined, worldId: string): string | null {
-  if (!where) return null
-  const m = /^@world:([^/#\s]+)\/place\/([^#\s]+)$/i.exec(where.trim())
-  if (m && m[1] === worldId) return m[2]
-  const legacy = /^@place:([^#\s]+)$/i.exec(where.trim())
-  return legacy ? legacy[1] : null
-}
-
 function roleLabelOrder(role: CastRoleKind): number {
   const ranks: Record<CastRoleKind, number> = {
     player: 0,
@@ -132,13 +125,16 @@ export function buildWorldCast(opts: {
 
   const resolveLoc = (actorId: string, where: string | undefined): { placeKey: string | null; regionKey: string | null; mapId: string | null } => {
     const stood = standingMap.get(actorId)
-    const fromMap = stood ? smallestAt(stood.use.shapes, stood.standing.at) : null
-    const placeKey = fromMap ?? parseWherePlace(where, worldId)
-    const validPlace = placeKey && places[placeKey] ? placeKey : placeKey
-    const rawRegion = validPlace && typeof places[validPlace]?.Region === 'string' ? String(places[validPlace].Region) : ''
+    const visit = layer === 'play' ? save?.placeVisit : undefined
+    const placeKey = visit && visit.map === stood?.mapId && partySet.has(actorId)
+      ? visit.place
+      : placesIn(where ?? '', worldId, places)[0] ?? null
+    const region = placeKey ? places[placeKey]?.Region : null
     return {
-      placeKey: validPlace ?? null,
-      regionKey: rawRegion || null,
+      placeKey,
+      regionKey: typeof region === 'string' ? region : (!placeKey && stood
+        ? resolveRegionAt(stood.standing.at, stood.use, undefined, undefined, null, stood.use.instance)
+        : null),
       mapId: stood?.mapId ?? null
     }
   }

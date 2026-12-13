@@ -92,6 +92,8 @@ export function RestModal({
             isAmbush: true
           })
         }
+      } else if (res.interrupted) {
+        toast.info('Rest interrupted', res.message)
       } else {
         toast.success(kind === 'long' ? 'Slept Until Dawn' : 'Short Rest', res.message)
       }

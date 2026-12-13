@@ -132,7 +132,7 @@ export function classifyMapTerrain(map: MapData | null | undefined): MapTerrainM
  * Returns whether `pt` (in map pixel coordinates) lies on `'land'` or `'water'`.
  */
 export function terrainDomainAt(mask: MapTerrainMask | null, pt: Point): TerrainDomain {
-  if (!mask || mask.waterCount === 0 || mask.landCount === 0) return 'land'
+  if (!mask || mask.waterCount === 0) return 'land'
   const c = Math.max(0, Math.min(mask.cols - 1, Math.floor(pt.x / mask.tileW)))
   const r = Math.max(0, Math.min(mask.rows - 1, Math.floor(pt.y / mask.tileH)))
   return mask.grid[r * mask.cols + c] === 1 ? 'water' : 'land'

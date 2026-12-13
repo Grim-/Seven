@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { cn } from '../../lib/cn'
+import { skinSurface } from '../skins/skinSurface'
 import { useEscapeLayer } from '../../lib/escape'
 import { fitNear, type NearAlign, type NearSide } from '../../lib/fitNear'
 
@@ -60,8 +61,9 @@ export function FloatLayer({
       ref={box}
       data-layer
       data-canvas-ui
+      {...skinSurface('popover')}
       style={{ position: 'fixed', left: 0, top: 0, visibility: 'hidden' }}
-      className={cn('z-[500] flex max-h-[calc(100vh-8px)] tablet:max-h-[calc(100%-12px)] tablet:max-w-[calc(100%-8px)] flex-col overflow-y-auto border border-line bg-surface shadow-xl', className)}
+      className={cn('z-[500] flex max-h-[calc(100vh-8px)] tablet:max-h-[calc(100%-12px)] tablet:max-w-[calc(100%-8px)] flex-col overflow-y-auto border border-line tone-bg-95 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]', className)}
     >
       {children}
     </div>,

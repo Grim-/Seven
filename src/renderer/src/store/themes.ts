@@ -14,6 +14,7 @@ interface ThemesState {
   list: Theme[]
   ambience: Record<string, Ambience>
   preview: Theme | null
+  lockPreview: boolean
   active: Theme
   palette: Palette
   roles: Roles | null
@@ -28,6 +29,7 @@ export const useThemes = create<ThemesState>((set) => ({
   list: [SEVEN_THEME],
   ambience: {},
   preview: null,
+  lockPreview: false,
   active: SEVEN_THEME,
   palette: SEVEN_PALETTE,
   roles: null,

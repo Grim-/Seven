@@ -114,7 +114,7 @@ export function WorldCastStage({
 
   const uses =
     useLive(() => engine('worlds.maps', { id: world.id }), ['worlds.changed', 'saves.changed'], [world.id]) ?? []
-  const places = usePlaceRecords(world.id)
+  const places = usePlaceRecords(world.id, uses)
   const regions = useRegionRecords(world.id)
   const save = useLive(() => engine('saves.current', { world: world.id }), 'saves.changed', [world.id]) ?? null
   const factions: StoredFaction[] =

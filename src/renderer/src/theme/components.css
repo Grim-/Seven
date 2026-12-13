@@ -85,6 +85,7 @@
     border-image-source: var(--frame-image);
     border-image-slice: var(--frame-slice);
     border-image-width: var(--frame-width);
+    border-image-outset: var(--frame-outset);
     backdrop-filter: blur(var(--panel-blur));
     box-shadow: var(--shadow-panel);
     transition:
@@ -152,7 +153,7 @@
 
   .record {
     position: relative;
-    background: var(--surface-texture), color-mix(in srgb, var(--color-surface) calc(92% + 8% * var(--solidity)), transparent);
+    background: var(--surface-texture), color-mix(in srgb, var(--color-bg) calc(95% + 5% * var(--solidity)), transparent);
     backdrop-filter: blur(var(--panel-blur));
     border: 1px solid var(--color-line);
     border-left: 3px solid var(--color-accent);
@@ -1175,6 +1176,13 @@
     background: linear-gradient(90deg, color-mix(in srgb, var(--color-accent) 16%, transparent), transparent 70%);
   }
 
+  .shell-slate:focus-visible,
+  .shell-row:focus-visible,
+  .shell-holo:focus-visible {
+    outline: 1px solid var(--color-accent);
+    outline-offset: -1px;
+  }
+
   .shell-dots {
     background: radial-gradient(circle at 1px 1px, color-mix(in srgb, var(--color-accent) 14%, transparent) 1px, transparent 1.5px) 0 0 / 14px 14px;
   }
@@ -1336,6 +1344,7 @@
     border-image-source: var(--frame-image);
     border-image-slice: var(--frame-slice);
     border-image-width: var(--frame-width);
+    border-image-outset: var(--frame-outset);
     backdrop-filter: blur(var(--panel-blur));
     transition: border-color 0.2s;
   }
@@ -1415,6 +1424,7 @@
     border-image-source: var(--frame-image);
     border-image-slice: var(--frame-slice);
     border-image-width: var(--frame-width);
+    border-image-outset: var(--frame-outset);
     backdrop-filter: blur(calc(var(--panel-blur) * 0.75));
     transition: border-color 0.2s;
   }

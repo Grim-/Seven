@@ -9,10 +9,13 @@ export function useLive<T>(fetch: () => Promise<T>, event: EventName | EventName
   const key = Array.isArray(event) ? event.join('|') : event
   useEffect(() => {
     let live = true
-    const load = () =>
+    let revision = 0
+    const load = () => {
+      const request = ++revision
       void fetch()
-        .then((v) => live && setValue(v))
+        .then(v => live && request === revision && setValue(v))
         .catch(noteFailure('app', 'Could not load live data'))
+    }
     load()
     const list = Array.isArray(event) ? event : [event]
     const offs = list.map((e) => on(e, load))
@@ -28,10 +31,13 @@ export function useLibraryData<T>(fetch: () => Promise<T>, key: string): T | nul
   const [value, setValue] = useState<T | null>(null)
   useEffect(() => {
     let live = true
-    const load = () =>
+    let revision = 0
+    const load = () => {
+      const request = ++revision
       void fetch()
-        .then((v) => live && setValue(v))
+        .then(v => live && request === revision && setValue(v))
         .catch(noteFailure('app', 'Could not load live data'))
+    }
     load()
     const off = onLibraryChange(load)
     return () => {

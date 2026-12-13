@@ -2,7 +2,8 @@ import { DEFAULT_CREATURE_MORTALITY_DEF, Health, Mortality } from '@shared/game/
 import { createComponent, GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import type { CreatureDisposition, WorldMapUse } from '@shared/maps'
-import { shapeBounds, smallestAt, type Point } from '@shared/shapes'
+import { placeSpot } from '@shared/maps'
+import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import {
   cleanSaveNpcState,
@@ -169,15 +170,9 @@ function placeSpawnPoint(uses: WorldMapUse[], placeKey: string, preferredMap?: s
     ? [...uses.filter((u) => u.map === preferredMap), ...uses.filter((u) => u.map !== preferredMap)]
     : uses
   for (const u of ordered) {
-    const explicit = u.spawns?.[placeKey]
-    if (explicit) return { map: u.map, at: explicit }
-    const form = u.shapes[placeKey]
-    if (form) {
-      const box = shapeBounds(form)
-      return { map: u.map, at: { x: Math.round(box.x + box.w / 2), y: Math.round(box.y + box.h / 2) } }
-    }
+    const at = placeSpot(u, placeKey)
+    if (at) return { map: u.map, at }
   }
-  if (ordered[0]) return { map: ordered[0].map, at: { x: 160, y: 160 } }
   return null
 }
 
@@ -216,10 +211,7 @@ export function stampIntoSaveState(
       resolvedAt = offsetAt(spot.at, idx)
     }
   }
-  if (!resolvedPlace && resolvedMap && resolvedAt) {
-    const use = uses.find((u) => u.map === resolvedMap)
-    resolvedPlace = use ? smallestAt(use.shapes, resolvedAt) : null
-  }
+  if (!resolvedPlace && opts.isSpawnerCreature && save.placeVisit && save.placeVisit.map === resolvedMap) resolvedPlace = save.placeVisit.place
   const where = resolvedPlace ? worldLink(worldId, PLACE_TYPE_KEY, resolvedPlace) : ''
 
   const built = opts.target.build({

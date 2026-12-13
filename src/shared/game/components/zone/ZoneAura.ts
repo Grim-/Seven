@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 
 export type ZoneAuraMode = 'apply' | 'cleanse'
 
@@ -9,6 +10,9 @@ export type ZoneAuraMode = 'apply' | 'cleanse'
  */
 export class ZoneAura extends Component {
   static readonly type: string = 'zone.aura'
+  static readonly LABEL: string = 'Zone Aura'
+  static readonly ICON: string = 'Sparkles'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Applies a catalog Buff over time or cleanses specific Buffs/tags as characters spend time in this Region or Place.'
   static readonly PARAMS = {

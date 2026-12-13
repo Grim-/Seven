@@ -1,15 +1,16 @@
-import { Input, SettingCard, SettingRow } from '../../ui'
+import { Input } from '../../ui'
+import { InspectorSection, PropRow } from './InspectorSection'
 import type { SectionProps } from './edit'
 
 export function AboutPage({ draft, set }: SectionProps) {
   return (
-    <SettingCard title="Theme">
-      <SettingRow label="Name" wide>
-        <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} />
-      </SettingRow>
-      <SettingRow label="Description" hint="What this theme is like. Agents read it when they pick a theme." wide>
-        <Input value={draft.description} onChange={(e) => set({ description: e.target.value })} />
-      </SettingRow>
-    </SettingCard>
+    <InspectorSection title="Theme metadata">
+      <PropRow label="Name">
+        <Input value={draft.name} onChange={(e) => set({ name: e.target.value })} className="h-7 w-56 text-[12px]" />
+      </PropRow>
+      <PropRow label="Description" hint="Read by agents when picking a theme." stack>
+        <Input value={draft.description} onChange={(e) => set({ description: e.target.value })} className="h-7 text-[12px]" />
+      </PropRow>
+    </InspectorSection>
   )
 }

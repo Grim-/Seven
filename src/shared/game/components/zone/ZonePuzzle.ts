@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place marking an
@@ -6,6 +7,9 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
  */
 export class ZonePuzzle extends Component {
   static readonly type: string = 'zone.puzzle'
+  static readonly LABEL: string = 'Zone Puzzle'
+  static readonly ICON: string = 'Puzzle'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Attaches an interactive area puzzle or environmental trial to a Region or Place that unlocks progress when solved.'
   static readonly PARAMS = {

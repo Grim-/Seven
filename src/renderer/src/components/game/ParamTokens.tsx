@@ -38,7 +38,7 @@ export function ParamTokens({ schema, values, onChange, title }: { schema: Param
         return editor ? (
           <div key={key} className="flex min-w-0 flex-col gap-1.5">
             {label(key, spec)}
-            <editor.Editor spec={spec} value={values[key]} onChange={set(key)} />
+            <editor.Editor spec={spec} values={values} value={values[key]} onChange={set(key)} />
           </div>
         ) : null
       })}

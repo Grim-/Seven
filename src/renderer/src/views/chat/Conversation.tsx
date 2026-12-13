@@ -20,7 +20,7 @@ import { useApp } from '../../store/app'
 import { threadProps, useOpenChat } from '../../components/chat/useOpenChat'
 import { DraftAgentSelect } from '../../components/chat/DraftAgentSelect'
 import { IncognitoMark } from '../../components/chat/IncognitoMark'
-import { agentSheets, type AvatarSize } from '@shared/types'
+import { sessionAgentSheets, type AvatarSize } from '@shared/types'
 
 const NEXT_SIZE: Record<AvatarSize, AvatarSize> = { small: 'medium', medium: 'large', large: 'xl', xl: 'small' }
 const HEADER_AVATAR: Record<AvatarSize, number> = { small: 30, medium: 40, large: 52, xl: 64 }
@@ -36,7 +36,7 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
   const updateSettings = useApp((st) => st.updateSettings)
   const avatarSize = useApp((st) => st.settings?.avatarSize ?? 'small')
 
-  const sheets = agentSheets(agent)
+  const sheets = sessionAgentSheets(agent, active?.scene)
   const count = sheets.length
 
   const extras = (
@@ -83,10 +83,11 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
           }
           actions={
             <>
-              <AgentSide agent={agent ?? null} height={HEADER_AVATAR[avatarSize]} />
+              <AgentSide agent={agent ?? null} scene={active?.scene ?? null} height={HEADER_AVATAR[avatarSize]} />
               {agent ? (
                 <ChatSettings
                   agent={agent}
+                  session={active ?? null}
                   side="bottom"
                   align="end"
                   trigger={

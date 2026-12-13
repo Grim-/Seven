@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from 'react'
 import { ChevronDown, ChevronUp } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { skinSurface } from '../skins/skinSurface'
 import { ShellSweep } from './ShellParts'
 
 export type FaceFrame = 'notched' | 'rounded' | 'playing'
@@ -113,6 +114,7 @@ export function ShellFace({ title, label, tags = [], marks = [], aside, art, typ
   const showExpand = expandable && !edit && (overflows || expanded)
   return (
     <div
+      {...skinSurface('card')}
       className={cn('shell-slate shell-face', className)}
       data-frame={edit ? 'notched' : frame}
       data-expanded={expanded ? 'true' : undefined}

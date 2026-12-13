@@ -1,3 +1,4 @@
+import type { InteractionKey } from '@shared/game/components/InteractionPoint'
 import type { Standing, WorldMapUse } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
@@ -9,12 +10,13 @@ export interface TokenContext {
   tokens: MapToken[]
   world: string
   use: WorldMapUse
+  inside: string | null
   places: Record<string, WorldEntity>
   player: string | null
   editing: boolean
   standing: Standing
   setStanding: (token: string, next: Standing | null) => void
-  approach: (cb: () => void) => void
+  approach: (cb: () => void, action?: InteractionKey) => void
   openMenu: (e: MenuEvent) => void
   onSelect?: (sheet: string) => void
 }

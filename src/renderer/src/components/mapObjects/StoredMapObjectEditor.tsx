@@ -3,7 +3,7 @@ import type { StoredMapObject } from '@shared/game/mapObjects'
 import { Field, Input, Segmented, TagInput } from '../ui'
 import { MapObjectGraphicPicker } from '../game/MapObjectGraphicPicker'
 import { EntrySelect } from '../game/EntrySelect'
-import { ZoneCompsEditor } from '../maps/ZoneCompsEditor'
+import { EntityPieces } from '../game/EntityPieces'
 import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { mapObjectImageContext, useRegisterImageContext } from '../../lib/imagePromptContext'
 import { LinkTextarea } from '../data/LinkTextarea'
@@ -93,14 +93,12 @@ export function StoredMapObjectEditor({ value, onChange }: Props) {
         />
       </div>
 
-      {/* ECS COMPONENTS */}
       <div className="border border-line/40 tone-panel-30 p-3">
         <div className="mb-2 font-label text-[10px] font-bold caps-5 text-secondary-ink">
-          ECS COMPONENTS
+          Pieces
         </div>
-        <ZoneCompsEditor
-          scope="object"
-          comps={value.comps ?? []}
+        <EntityPieces
+          value={value.comps ?? []}
           onChange={(comps) => onChange({ ...value, comps })}
         />
       </div>

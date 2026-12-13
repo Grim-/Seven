@@ -1,3 +1,4 @@
+import { isBuiltinLightId } from './lightRigs'
 import type { VisualEffectGroup } from './types'
 
 /**
@@ -7,6 +8,10 @@ import type { VisualEffectGroup } from './types'
 export interface VisualEffectSource {
   prefix: string
   group: VisualEffectGroup
+  /** The Data Kind its entries export and import as. */
+  kind: string
+  /** Built-in effect ids (placed without a prefix) that this store can hold a customised copy of. */
+  customises?: (id: string) => boolean
 }
 
 const sources = new Map<string, VisualEffectSource>()
@@ -24,6 +29,14 @@ export function visualEffectSourceOf(id: string): { source: VisualEffectSource; 
   return source && key ? { source, key } : null
 }
 
+/** The store that holds this effect: its own sourced id, or a built-in id a store can customise. */
+export function visualEffectOwnerOf(id: string): { source: VisualEffectSource; key: string } | null {
+  const sourced = visualEffectSourceOf(id)
+  if (sourced) return sourced
+  const owner = [...sources.values()].find((s) => s.customises?.(id))
+  return owner ? { source: owner, key: id } : null
+}
+
 export function visualEffectSourcesInGroup(group: VisualEffectGroup): VisualEffectSource[] {
   return [...sources.values()].filter((s) => s.group === group)
 }
@@ -32,5 +45,5 @@ export function sourcedEffectId(prefix: string, key: string): string {
   return `${prefix}:${key}`
 }
 
-registerVisualEffectSource({ prefix: 'vfx', group: 'atmosphere' })
-registerVisualEffectSource({ prefix: 'light', group: 'lighting' })
+registerVisualEffectSource({ prefix: 'vfx', group: 'atmosphere', kind: 'vfx' })
+registerVisualEffectSource({ prefix: 'light', group: 'lighting', kind: 'light_rig', customises: isBuiltinLightId })

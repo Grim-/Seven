@@ -10,6 +10,8 @@ import './recruit'
 import './cue'
 import './speak'
 import './vfx'
+import './wires'
 
 export { playViewEvents, registerViewAct, spotBeside, type ViewAct, type ViewActContext, type WorldViewHost } from './registry'
 export { useWorldViewHost } from './useWorldViewHost'
+

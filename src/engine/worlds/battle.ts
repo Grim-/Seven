@@ -16,8 +16,8 @@ import {
   type BattleSnapshot,
   type BattleVictorySummary
 } from '@shared/game/state/battle'
-import { mapArea, type CreatureDisposition, type CreatureSpawner, type MapLayer, type Standing } from '@shared/maps'
-import { smallestAt, type Point } from '@shared/shapes'
+import { mapArea, placesIn, placesOnMap, type CreatureDisposition, type CreatureSpawner, type MapLayer, type Standing } from '@shared/maps'
+import type { Point } from '@shared/shapes'
 import { rollDie } from '@shared/storyRolls'
 import { ASSET_IDS_IN } from '@shared/ids'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
@@ -32,7 +32,6 @@ import {
 import { factions } from '../factions/store'
 import { findSheet, getSheet, setGame } from '../library/sheets'
 import { lootTablesStore } from '../lootTables/store'
-import { maps } from '../maps/store'
 import { ToolError } from '../tools/types'
 import { noteFailure } from '../util/report'
 import { npcs } from './npcs'
@@ -409,9 +408,9 @@ export function startBattle(opts: {
     save = endBattle(opts.world)
   }
 
-  const mapData = maps.get(opts.map)
-  if (!mapData) throw new ToolError(`Map "${opts.map}" not found.`)
-  const use = worlds.mapUses(opts.world).find((u) => u.map === opts.map)
+  const uses = worlds.mapUses(opts.world)
+  const mapData = uses.find(u => u.map === opts.map)?.instance
+  if (!mapData) throw new ToolError('Map is not attached to this world: ' + opts.map)
   const standMap = save.stand[opts.map] ?? {}
   const cat = gameCatalog()
   const timeDef = clockOf(save)
@@ -437,7 +436,14 @@ export function startBattle(opts: {
 
   const anchorId = opts.targetIds[0] ?? opts.initiatorId
   const anchorAt = standMap[anchorId]?.at ?? standMap[opts.initiatorId]?.at ?? { x: 0, y: 0 }
-  const anchorPlace = use ? smallestAt(use.shapes, anchorAt) : null
+  const visit = save.placeVisit
+  const places = worlds.entities(opts.world, PLACE_TYPE_KEY, false)
+  const actorPlace = (id: string, where: string) => {
+    if (visit?.map === opts.map && partySheets.includes(id)) return visit.place
+    return placesOnMap(uses, opts.map, placesIn(where, opts.world, places))[0]
+  }
+  const anchorSheet = findSheet(anchorId, opts.world)
+  const anchorPlace = actorPlace(anchorId, save.characters[anchorId]?.where ?? (anchorSheet ? getSheet(anchorSheet).story.where : ''))
 
   const targetSet = new Set(opts.targetIds)
   const sheetIdsToMount = new Set<string>(partySheets)
@@ -450,7 +456,6 @@ export function startBattle(opts: {
 
   const withinEncounter = (at: Point, explicit: boolean, extraRadius = 0): boolean => {
     if (explicit) return true
-    if (anchorPlace && use && smallestAt(use.shapes, at) === anchorPlace) return true
     const radius = Math.max(timeDef.encounterJoinRadius, extraRadius)
     if (radius <= 0) return false
     return pointsDistanceFeet(anchorAt, at, mapData.tile.w, timeDef.tileFeet) <= radius
@@ -467,7 +472,8 @@ export function startBattle(opts: {
     const npcRef = splitNpcRef(resolvedId)
     const disp = npcRef ? npcs.find(npcRef.id, opts.world, 'play')?.disposition : undefined
     const side = resolveSideFor(partyFactions, sheet.faction ?? '', disp, byId, explicit)
-    if (!withinEncounter(st.at, explicit, spawnerRadiusFor(mapData.spawners, save, tokenId))) continue
+    const samePlace = anchorPlace && actorPlace(tokenId, save.characters[tokenId]?.where ?? sheet.story.where) === anchorPlace
+    if (!samePlace && !withinEncounter(st.at, explicit, spawnerRadiusFor(mapData.spawners, save, tokenId))) continue
     if (side === 'hostile' || side === 'ally' || explicit) {
       sheetIdsToMount.add(tokenId)
       candidateMeta.set(tokenId, { kind: 'sheet', faction: sheet.faction ?? '', side: explicit ? 'hostile' : side! })
@@ -743,7 +749,7 @@ function displacePartyFromHostiles(save: GameSave, battle: BattleRecord): Record
 
   const cx = hostiles.reduce((s, p) => s + p.x, 0) / hostiles.length
   const cy = hostiles.reduce((s, p) => s + p.y, 0) / hostiles.length
-  const mapData = maps.get(battle.map)
+  const mapData = worlds.mapUses(save.world).find(u => u.map === battle.map)?.instance
   const bounds = mapData ? mapArea(mapData) : { w: 2000, h: 2000 }
   const maxX = Math.max(64, bounds.w - (mapData?.tile.w ?? 32))
   const maxY = Math.max(64, bounds.h - (mapData?.tile.h ?? 32))

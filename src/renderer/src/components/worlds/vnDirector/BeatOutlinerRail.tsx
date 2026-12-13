@@ -37,6 +37,8 @@ import { CharacterAvatar } from '../../chat/CharacterAvatar'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { DraftInput, openMenu, Popover } from '../../ui'
 import { slotShort, StageCarryBadge } from './StageCarryBadge'
+import { LineChangeChips, type SceneChangeActions } from './LineChangeChips'
+import type { LineChange } from './lineChanges'
 import { useBeatPointerDrag } from './useBeatPointerDrag'
 
 let copiedLineBuffer: StoryDialogueLine | null = null
@@ -149,7 +151,9 @@ export function BeatOutlinerRail({
   onDropBeat,
   onDeleteLine,
   onDeleteBeat,
-  stageInfo
+  stageInfo,
+  lineChanges,
+  changeActions
 }: {
   rawLines: readonly StoryDialogueLine[]
   cast: readonly SceneCastMember[]
@@ -172,6 +176,9 @@ export function BeatOutlinerRail({
   onDeleteBeat: (startIdx: number, count: number) => void
   /** Per-line slot/expression carry-forward, for the held-versus-changed badges. */
   stageInfo?: readonly LineStageInfo[]
+  /** What each line changes on stage, listed as editable chips under that line. */
+  lineChanges?: readonly LineChange[][]
+  changeActions?: SceneChangeActions
 }) {
   const listRef = useRef<HTMLDivElement>(null)
   const [savedWidth, setSavedWidth] = useViewPlace<number>('vnDirector.railWidth', 310)
@@ -278,19 +285,6 @@ export function BeatOutlinerRail({
           </span>
         </div>
         <div className="flex shrink-0 items-center gap-1">
-          {(focusIndex !== null || selectedBeatIndex !== null) && (
-            <button
-              type="button"
-              title="Deselect Beat/Line to view full unobstructed scene (Wide 1×)"
-              onClick={() => {
-                onSelectBeat?.(null)
-                onFocusIndex(null)
-              }}
-              className="inline-flex h-6 shrink-0 items-center gap-1 border border-line/55 tone-well-70 px-1.5 font-ui text-[9.5px] font-semibold text-dim hover:border-accent hover:text-ink cursor-pointer"
-            >
-              Overview
-            </button>
-          )}
           <button
             type="button"
             title="Append a visual-only Beat (no dialogue box — pure image, FX, and clickable props)"
@@ -312,15 +306,8 @@ export function BeatOutlinerRail({
         </div>
       </div>
 
-      {/* Scrollable Beat Cards (click empty space to deselect for unobstructed Scene Overview) */}
       <div
         ref={listRef}
-        onClick={(e) => {
-          if (e.target === e.currentTarget) {
-            onSelectBeat?.(null)
-            onFocusIndex(null)
-          }
-        }}
         className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5"
       >
         {beatGroups.map((beat) => {
@@ -786,6 +773,10 @@ export function BeatOutlinerRail({
                                 )}
                               </div>
                             </div>
+
+                            {changeActions && lineChanges?.[idx] && (
+                              <LineChangeChips idx={idx} line={line} changes={lineChanges[idx]} act={changeActions} />
+                            )}
 
                             {showDropAfter && <div className="my-0.5 h-0.5 w-full bg-accent shadow-sm" />}
 

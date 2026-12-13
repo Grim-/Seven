@@ -1,3 +1,4 @@
+import { mapStateKey } from '@shared/game/interior'
 import { placedKey } from '@shared/effects'
 import {
   Container,
@@ -27,6 +28,7 @@ import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { WorldError, worlds } from './store'
+import { rollDie } from '@shared/storyRolls'
 
 export interface ContainerItemView {
   uid: string
@@ -66,7 +68,6 @@ export interface ObjectAbilityHitResult {
   message: string
 }
 
-const rollDie = (sides: number): number => 1 + Math.floor(Math.random() * sides)
 
 function findMapObject(mapId: string, objectId: string): ObjectLayerData | null {
   const map = maps.get(mapId)
@@ -121,11 +122,12 @@ function actorHasItem(actorSheet: string, world: string, keyItemId: string, cat:
 }
 
 function getSaveObject(save: GameSave, mapId: string, objectId: string): SaveObjectState {
-  return save.objects?.[mapId]?.[objectId] ?? {}
+  return save.objects?.[mapStateKey(save, mapId)]?.[objectId] ?? {}
 }
 
 function writeSaveObject(saveId: string, mapId: string, objectId: string, patch: Partial<SaveObjectState>, thingFlag?: { key: string; value: boolean }): GameSave {
   return saves.change(saveId, (s) => {
+    mapId = mapStateKey(s, mapId)
     const prev = s.objects?.[mapId]?.[objectId] ?? {}
     const nextObj: SaveObjectState = { ...prev, ...patch }
     const nextThingFlags = thingFlag

@@ -1,4 +1,6 @@
+import { mapStateKey } from '@shared/game/interior'
 import '@shared/game/components'
+import { beingOf, putBeing } from '@shared/game/beings'
 import { effectTargetKey, placedKey, type EffectOutcome, type PlacedRef, type EffectResult, type EffectRun, type EffectTargetRef } from '@shared/effects'
 import { Effects, type ActionEvent, type UseContext } from '@shared/game/components'
 import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord } from '@shared/game/core'
@@ -21,6 +23,7 @@ import './acts/flag'
 import './acts/loot'
 import './acts/worldState'
 import './acts/link'
+import './acts/wireRunners'
 
 interface Side {
   key: string | null
@@ -70,7 +73,9 @@ function placedSide(at: PlacedRef, world: string | null, cat: Catalog): Side {
   const found = world ? placedThing(world, at.map, at.id) : null
   if (!world || !found) throw new ToolError('That is not on the map.')
   const key = placedKey(at)
-  const kept = saveInPlay(world, true)?.placed[key]
+  const save = saveInPlay(world, true)
+  const storageKey = placedKey({ ...at, map: mapStateKey(save, at.map) })
+  const kept = save?.placed[storageKey]
   const entity = kept ? GameEntity.fromRecord(kept, cat) : built(key, found.name, found.comps, cat)
   return {
     key,
@@ -80,12 +85,30 @@ function placedSide(at: PlacedRef, world: string | null, cat: Catalog): Side {
     hittable: found.comps.length > 0,
     persist: () => {
       const now = saveInPlay(world, true)
-      if (now && found.comps.length) saves.write({ ...now, placed: { ...now.placed, [key]: entity.toRecord() } })
+      if (now && found.comps.length) saves.write({ ...now, placed: { ...now.placed, [storageKey]: entity.toRecord() } })
     }
   }
 }
 
+export function placedEntity(world: string, at: PlacedRef): GameEntity | null {
+  const cat = effectCatalog()
+  return cat ? placedSide(at, world, cat).entity : null
+}
+
 function resolveSide(ref: EffectTargetRef, world: string | null, cat: Catalog): Side {
+  const uid = ref.sheet ?? ref.creature
+  const save = world && uid ? saveInPlay(world, false) : null
+  const being = save && uid ? beingOf(save, uid) : null
+  if (being && save) {
+    const entity = GameEntity.fromRecord(being.entity, cat)
+    return {
+      entity, key: effectTargetKey(ref), token: entity.uid, sheet: null, hittable: true,
+      persist: () => saves.change(save.id, latest => {
+        const current = beingOf(latest, entity.uid)
+        return current ? putBeing(latest, { ...current, entity: entity.toRecord() }) : latest
+      })
+    }
+  }
   if (ref.placed) return placedSide(ref.placed, world, cat)
   if (ref.sheet) return sheetSide(ref.sheet, world, cat)
   if (ref.creature) return creatureSide(ref.creature, world, cat)
@@ -136,6 +159,7 @@ export function runEffects(req: EffectRun): EffectOutcome {
         caller: {
           kind: 'piece',
           ref: id,
+          linkPath: req.linkPath,
           actorSheet,
           ...(target ?? req.target ? { target: target ?? req.target ?? null } : {}),
           ...(req.user ? { caster: req.user } : {})
@@ -151,7 +175,7 @@ export function runEffects(req: EffectRun): EffectOutcome {
   const same = effectTargetKey(req.target) !== null && effectTargetKey(req.target) === effectTargetKey(req.user)
   const target = req.target && !same ? resolveSide(req.target, world, cat) : null
   const acted = target ?? user
-  const actorSheet = acted.sheet?.id ?? user.sheet?.id ?? save?.party?.[0] ?? null
+  const actorSheet = req.actorSheet ?? acted.sheet?.id ?? user.sheet?.id ?? save?.party?.[0] ?? null
 
   const defs = [...(req.pieces ?? []).map(recordDef), ...(req.defs ?? [])]
   const results: EffectResult[] = []
@@ -191,6 +215,9 @@ export function runEffects(req: EffectRun): EffectOutcome {
       }
     }
     const ctx: UseContext = {
+      actorSheet,
+      origin: req.user?.placed ? user.entity.uid : acted.entity.uid,
+      ...(req.linkPath ? { linkPath: req.linkPath } : {}),
       user: user.entity,
       target: acted.entity,
       at: null,
@@ -202,12 +229,13 @@ export function runEffects(req: EffectRun): EffectOutcome {
         const act = worldAct(event.kind)
         if (!act) return void view.push({ kind: event.kind, data: event.data, target: side.token })
         if (dry) return
-        const line = act(event.data, { world: req.world ?? null, target: side.entity, targetKey: side.key, catalog: cat })
+        const line = act(event.data, { outcome: { results, lines, view }, world: req.world ?? null, target: side.entity, targetKey: side.key, catalog: cat })
         if (line) lines.push(line)
       }
     }
     action.fire('OnUse', ctx)
     if (req.event && req.event !== 'OnUse') action.fire(req.event, ctx)
+    user.entity.remove(action)
     dropLostConcentration(acted === user ? [user.entity] : [user.entity, acted.entity])
     if (!dry) {
       user.persist()
@@ -236,7 +264,7 @@ export function signalPlaced(world: string, at: PlacedRef, signal: string, paylo
       view: (event: { kind: string; data: Record<string, unknown> }) => {
         const act = worldAct(event.kind)
         if (!act) return void view.push({ kind: event.kind, data: event.data, target: null })
-        const line = act(event.data, { world, target: side.entity, targetKey: side.key, catalog: cat })
+        const line = act(event.data, { outcome: { results, lines, view }, world, target: side.entity, targetKey: side.key, catalog: cat })
         if (line) lines.push(line)
       }
     })

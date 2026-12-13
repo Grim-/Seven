@@ -1,4 +1,5 @@
 import type { ComponentType } from 'react'
+import type { EventName } from '@shared/protocol'
 import { surfaceDefaults } from './surfaceDefaults'
 import type { MenuItem } from '../components/ui'
 import type { DataSelection } from '../store/data'
@@ -88,6 +89,8 @@ export interface KindUi {
   back?: (selected: DataSelection) => void
   openEntry?: () => { id: string; title: string } | null
   start?: boolean
+  /** Engine events that invalidate cached entry lists for this kind (omit to invalidate on any library change). */
+  changeEvents?: EventName[]
   ownView?: string
 }
 

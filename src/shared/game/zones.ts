@@ -9,9 +9,9 @@ import {
 } from './components/zone'
 import { PlaceMapPortal, PlaceScene } from './components/place'
 import { CampSite, CommandTable, Container } from './components/object'
-import { shapeBounds, smallestAt, type Point, type ShapeForm, type Size } from '../shapes'
-import type { MapData, WorldMapUse } from '../maps'
-import { classifyMapTerrain, sampleDomainSeedPoints, terrainDomainAt, type TerrainDomain } from './mapTerrain'
+import type { Point } from '../shapes'
+import { placePath, findLayer, entranceCenter, type MapData, type WorldMapUse } from '../maps'
+import { cellAt, exteriorPlace, parentOf } from './geography'
 
 /**
  * Extracts and validates ECS ComponentDefs stored in a Region or Place record's `Comps` field.
@@ -40,226 +40,48 @@ export function encodeZoneComponents(comps: ComponentDef[]): string {
   return cleaned.length ? JSON.stringify(cleaned) : ''
 }
 
-function formCenter(form: ShapeForm): Point {
-  const b = shapeBounds(form)
-  return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) }
+export interface ExteriorMap {
+  use: WorldMapUse
+  map: MapData
 }
 
-/**
- * Derives fallback Voronoi seeds for a map when explicit `regionSeeds` have not been painted yet:
- * 1. Explicit `use.regionSeeds`
- * 2. Centroids of `use.regionShapes`
- * 3. Average centroids of Places belonging to each Region on this map
- */
-export function effectiveRegionSeeds(
-  use: WorldMapUse,
-  regions?: Record<string, Record<string, unknown>>,
-  places?: Record<string, Record<string, unknown>>
-): Record<string, Point> {
-  const seeds: Record<string, Point> = {}
-  for (const [key, pt] of Object.entries(use.regionSeeds ?? {})) {
-    if (!regions || key in regions) seeds[key] = pt
-  }
-  if (Object.keys(seeds).length > 0) return seeds
-
-  for (const [key, form] of Object.entries(use.regionShapes ?? {})) {
-    if (!regions || key in regions) seeds[key] = formCenter(form)
-  }
-  if (places) {
-    const accum: Record<string, { sx: number; sy: number; count: number }> = {}
-    for (const [pKey, pRec] of Object.entries(places)) {
-      const rKey = typeof pRec?.Region === 'string' ? pRec.Region.trim() : ''
-      if (!rKey || rKey in seeds || (regions && !(rKey in regions))) continue
-      const spawn = use.spawns?.[pKey]
-      const form = use.shapes[pKey]
-      const pt = spawn ?? (form ? formCenter(form) : null)
-      if (!pt) continue
-      const cur = accum[rKey] ?? { sx: 0, sy: 0, count: 0 }
-      cur.sx += pt.x
-      cur.sy += pt.y
-      cur.count += 1
-      accum[rKey] = cur
-    }
-    for (const [rKey, c] of Object.entries(accum)) {
-      seeds[rKey] = { x: Math.round(c.sx / c.count), y: Math.round(c.sy / c.count) }
-    }
-  }
-  return seeds
-}
-
-/**
- * Deterministically generates seamless Voronoi seeds for a set of Region keys.
- * Preserves existing shape/place centroids when known. When `map` has separate land and water terrain,
- * unplaced regions are seeded strictly inside tiles of `domain` (default `'land'`) via farthest-point
- * sampling so land regions NEVER drop into the ocean.
- */
-export function autoSeedVoronoiRegions(
-  regionKeys: string[],
-  mapSize: Size,
-  existingShapes?: Record<string, ShapeForm>,
-  placeCentroidsByRegion?: Record<string, Point[]>,
-  map?: MapData | null,
-  domain: TerrainDomain = 'land'
-): Record<string, Point> {
-  const unique = [...new Set(regionKeys.filter(Boolean))]
-  const w = Math.max(64, mapSize.w)
-  const h = Math.max(64, mapSize.h)
-  const out: Record<string, Point> = {}
-  const unplaced: string[] = []
-
-  for (const key of unique) {
-    if (existingShapes?.[key]) {
-      out[key] = formCenter(existingShapes[key])
-      continue
-    }
-    const pts = placeCentroidsByRegion?.[key]
-    if (pts && pts.length > 0) {
-      const sx = pts.reduce((a, p) => a + p.x, 0) / pts.length
-      const sy = pts.reduce((a, p) => a + p.y, 0) / pts.length
-      out[key] = { x: Math.round(sx), y: Math.round(sy) }
-      continue
-    }
-    unplaced.push(key)
-  }
-
-  if (unplaced.length > 0 && map) {
-    const mask = classifyMapTerrain(map)
-    if (mask && mask.landCount > 0 && mask.waterCount > 0) {
-      const fixedInDomain = Object.values(out).filter((pt) => terrainDomainAt(mask, pt) === domain)
-      const sampled = sampleDomainSeedPoints(mask, domain, unplaced.length, fixedInDomain)
-      if (sampled.length === unplaced.length) {
-        unplaced.forEach((key, idx) => {
-          out[key] = sampled[idx]
-        })
-        return out
-      }
-    }
-  }
-
-  const total = unplaced.length
-  const goldenAngle = Math.PI * (3 - Math.sqrt(5))
-  const cx = w / 2
-  const cy = h / 2
-  const rx = w * 0.36
-  const ry = h * 0.36
-
-  unplaced.forEach((key, idx) => {
-    if (total === 1 && Object.keys(out).length === 0) {
-      out[key] = { x: Math.round(cx), y: Math.round(cy) }
-      return
-    }
-    const radius = Math.sqrt((idx + 0.5) / Math.max(1, total))
-    const angle = idx * goldenAngle
-    out[key] = {
-      x: Math.round(Math.max(16, Math.min(w - 16, cx + Math.cos(angle) * rx * radius))),
-      y: Math.round(Math.max(16, Math.min(h - 16, cy + Math.sin(angle) * ry * radius)))
-    }
-  })
-
-  return out
-}
-
-/**
- * Resolves which Region owns map coordinate `(point.x, point.y)`:
- * 1. Explicit `place.Region` when standing inside a Place assigned to a Region.
- * 2. Explicit hand-drawn `use.regionShapes` polygon override (`smallestAt`).
- * 3. Nearest Voronoi seed in `use.regionSeeds` (or derived centroids), strictly partitioned
- *    by terrain domain (Land vs. Water) when `map` is provided so land regions never cover ocean.
- * 4. If a world has exactly one Region and no seeds/shapes yet (and point is on land), that Region covers it.
- */
+/** Only the painted cell under the outermost entrance can supply a Place's Region. */
 export function resolveRegionAt(
-  point: Point,
+  point: Point | null,
   use: WorldMapUse,
   regions?: Record<string, Record<string, unknown>>,
   places?: Record<string, Record<string, unknown>>,
   placeKey?: string | null,
   map?: MapData | null
 ): string | null {
-  if (placeKey && places?.[placeKey]) {
-    const assigned = places[placeKey].Region
-    if (typeof assigned === 'string' && assigned.trim() && (!regions || assigned in regions)) {
-      return assigned.trim()
-    }
+  if (!map || map.id !== use.map) return null
+  if (placeKey) {
+    if (!places?.[placeKey]) return null
+    const entry = use.entrances?.[exteriorPlace(places, placeKey)]
+    if (!entry || !findLayer(map.layers, entry.object)) return null
+    point = entranceCenter(map, entry)
   }
-
-  const explicit = smallestAt(use.regionShapes ?? {}, point)
-  if (explicit && (!regions || explicit in regions)) return explicit
-
-  const mask = map ? classifyMapTerrain(map) : null
-  const splitTerrain = Boolean(mask && mask.landCount > 0 && mask.waterCount > 0)
-  const pointDomain: TerrainDomain = splitTerrain ? terrainDomainAt(mask, point) : 'land'
-
-  const seeds = effectiveRegionSeeds(use, regions, places)
-  let nearest: string | null = null
-  let bestDistSq = Infinity
-  for (const [key, seed] of Object.entries(seeds)) {
-    if (splitTerrain && terrainDomainAt(mask, seed) !== pointDomain) continue
-    const dx = point.x - seed.x
-    const dy = point.y - seed.y
-    const distSq = dx * dx + dy * dy
-    if (distSq < bestDistSq) {
-      bestDistSq = distSq
-      nearest = key
-    }
-  }
-  if (nearest) return nearest
-
-  if (regions && pointDomain === 'land') {
-    const keys = Object.keys(regions)
-    if (keys.length === 1) return keys[0]
-  }
-  return null
+  if (!point) return null
+  const cell = cellAt(map, point)
+  const owner = cell && use.cellRegions?.[cell.id]
+  return owner && (!regions || Object.hasOwn(regions, owner)) ? owner : null
 }
 
-/**
- * Computes the exact clipped Voronoi polygon for `seedKey` inside `[0, bounds.w] × [0, bounds.h]`
- * using Sutherland-Hodgman half-plane clipping against every other seed's perpendicular bisector.
- */
-export function voronoiCellPolygon(seedKey: string, seeds: Record<string, Point>, bounds: Size): Point[] {
-  const site = seeds[seedKey]
-  if (!site) return []
-  let poly: Point[] = [
-    { x: 0, y: 0 },
-    { x: bounds.w, y: 0 },
-    { x: bounds.w, y: bounds.h },
-    { x: 0, y: bounds.h }
-  ]
 
-  for (const [otherKey, other] of Object.entries(seeds)) {
-    if (otherKey === seedKey) continue
-    const nx = other.x - site.x
-    const ny = other.y - site.y
-    if (nx === 0 && ny === 0) continue
-    const mx = (site.x + other.x) / 2
-    const my = (site.y + other.y) / 2
-    // Point p is inside the site's half-plane iff (p - m) · (other - site) <= 0
-    const evalSide = (p: Point) => (p.x - mx) * nx + (p.y - my) * ny
-
-    const next: Point[] = []
-    for (let i = 0; i < poly.length; i++) {
-      const curr = poly[i]
-      const prev = poly[(i + poly.length - 1) % poly.length]
-      const currVal = evalSide(curr)
-      const prevVal = evalSide(prev)
-      const currIn = currVal <= 0
-      const prevIn = prevVal <= 0
-      if (currIn !== prevIn) {
-        const denom = prevVal - currVal
-        if (Math.abs(denom) > 1e-6) {
-          const t = prevVal / denom
-          next.push({
-            x: prev.x + (curr.x - prev.x) * t,
-            y: prev.y + (curr.y - prev.y) * t
-          })
-        }
-      }
-      if (currIn) next.push(curr)
+/** Resolve each exterior once. A filtered parent leaves the visible subtree unassigned. */
+export function placeRegions(places: Record<string, Record<string, unknown>>, uses: WorldMapUse[]) {
+  const sources = new Map<string, WorldMapUse>()
+  for (const use of uses) for (const key of Object.keys(use.entrances ?? {})) sources.set(key, use)
+  const owners = new Map<string, string | null>()
+  return Object.fromEntries(Object.keys(places).map(key => {
+    const root = placePath(places, key)[0]
+    if (!root || parentOf(places, root)) return [key, null]
+    if (!owners.has(root)) {
+      const use = sources.get(root)
+      owners.set(root, use ? resolveRegionAt(null, use, undefined, places, root, use.instance) : null)
     }
-    poly = next
-    if (poly.length < 3) return []
-  }
-
-  return poly
+    return [key, owners.get(root) ?? null]
+  })) as Record<string, string | null>
 }
 
 export interface ResolvedZoneStack {
@@ -311,21 +133,16 @@ export function resolveZoneStack(opts: {
   places: Record<string, Record<string, unknown>>
   placeKey?: string | null
   map?: MapData | null
+  exterior?: (root: string) => ExteriorMap | null
 }): ResolvedZoneStack {
   const { point, use, regions, places, map } = opts
-  const placeKey =
-    opts.placeKey !== undefined
-      ? opts.placeKey
-      : point && use
-        ? smallestAt(use.shapes, point)
-        : null
-  const place = placeKey && places[placeKey] ? places[placeKey] : null
-  const regionKey =
-    point && use
-      ? resolveRegionAt(point, use, regions, places, placeKey, map)
-      : place && typeof place.Region === 'string' && regions[place.Region]
-        ? place.Region
-        : null
+  const placeKey = opts.placeKey ?? null
+  const place = placeKey ? places[placeKey] : null
+  const outside = place && placeKey && opts.exterior ? opts.exterior(exteriorPlace(places, placeKey)) : null
+  const source = outside?.use ?? use
+  const regionKey = source && (point || placeKey)
+    ? resolveRegionAt(point, source, regions, places, placeKey, outside?.map ?? map)
+    : null
   const region = regionKey && regions[regionKey] ? regions[regionKey] : null
 
   const regionComps = zoneComponentsOf(region)

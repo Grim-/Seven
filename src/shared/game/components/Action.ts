@@ -23,6 +23,9 @@ export interface UseContext {
   target: GameEntity | null
   at: Point | null
   distance: number
+  actorSheet?: string | null
+  origin?: string
+  linkPath?: string[]
   chainDepth?: number
   nonTriggering?: boolean
   collect?: (result: EffectResult) => void

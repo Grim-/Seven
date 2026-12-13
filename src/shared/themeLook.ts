@@ -8,6 +8,7 @@ import './skins/options/hoverLift'
 import './skins/options/headingRule'
 import './skins/options/framePlain'
 import './skins/surfaces/app'
+import './skins/surfaces/chatList'
 import './skins/surfaces/chatInput'
 import './skins/surfaces/chatLog'
 import './skins/surfaces/chatMessages'
@@ -16,13 +17,19 @@ import './skins/surfaces/messageUser'
 import './skins/surfaces/messageAgent'
 import './skins/surfaces/panel'
 import './skins/surfaces/sidebar'
+import './skins/surfaces/dataRail'
 import './skins/surfaces/topBar'
+import './skins/surfaces/taskbar'
 import './skins/surfaces/page'
+import './skins/surfaces/card'
 import './skins/surfaces/dialog'
 import './skins/surfaces/dialogBackdrop'
+import './skins/surfaces/popover'
+import './skins/surfaces/contextMenu'
 import './skins/surfaces/toast'
 import './skins/surfaces/approval'
 import './skins/surfaces/lockScreen'
+import './skins/surfaces/lockCard'
 import './skins/surfaces/buttonPrimary'
 import './skins/surfaces/buttonSecondary'
 import './skins/surfaces/buttonDanger'
@@ -111,6 +118,7 @@ export interface LookFrame {
   image: string
   slice: LookSides
   width: LookSides
+  outset?: LookSides
 }
 
 export interface LookImages {
@@ -272,7 +280,8 @@ function frame(value: unknown): LookFrame | undefined {
   const image = asset(v.image)
   const slice = lookSides(v.slice, FRAME_BOUNDS.slice, true)
   const width = lookSides(v.width, FRAME_BOUNDS.width, false)
-  return image && slice && width ? { image, slice, width } : undefined
+  const outset = lookSides(v.outset, FRAME_BOUNDS.width, false)
+  return image && slice && width ? defined<LookFrame>({ image, slice, width, outset }) : undefined
 }
 
 function images(value: unknown): LookImages {

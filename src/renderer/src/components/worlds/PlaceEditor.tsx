@@ -15,7 +15,8 @@ import { EntryPicker } from '../library/EntryPicker'
 import { LinkTextarea } from '../data/LinkTextarea'
 import { PlaceEvents } from '../worldEvents/PlaceEvents'
 import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
-import { ZoneMapCanvas, centerOfForm } from './ZoneMapStage'
+import { AtlasMapStage } from './ZoneMapStage'
+import { parentOf } from '@shared/game/geography'
 
 function normalizeExits(raw: unknown): WorldEntry[] {
   if (!Array.isArray(raw)) return []
@@ -43,10 +44,9 @@ export function PlaceEditor({
   onOpenMap?: (mapId: string) => void
   onDeleted?: () => void
 }) {
-  const places = usePlaceRecords(world)
   const regions = useRegionRecords(world)
   const mapUses = useLive(() => engine('worlds.maps', { id: world }), 'worlds.changed') ?? []
-  const mapList = useLive(() => engine('maps.list'), 'maps.changed') ?? []
+  const places = usePlaceRecords(world, mapUses)
   const hereMap = usePresence(world)
   const player = useWorldPlayer(world)
   const [newExitLabel, setNewExitLabel] = useState('')
@@ -55,15 +55,11 @@ export function PlaceEditor({
   const active = places[placeKey]
   if (!active) return null
   const keys = Object.keys(places)
-  const mapNameOf = (id: string) => mapList.find((m) => m.id === id)?.name ?? id
-
-  const activeMapUse =
-    mapUses.find((u) => Boolean(u.shapes[placeKey])) ??
-    mapUses.find((u) => u.map === targetMapId) ??
-    mapUses[0] ??
-    null
-  const activeForm = activeMapUse ? (activeMapUse.shapes[placeKey] ?? null) : null
-  const activeSpawn = activeMapUse ? (activeMapUse.spawns?.[placeKey] ?? (activeForm ? centerOfForm(activeForm) : null)) : null
+  const parent = parentOf(places, placeKey)
+  const destinations = parent ? mapUses.find(u => u.entrances?.[parent])?.entrances?.[parent]?.doors ?? [] : []
+  const eligible = parent ? mapUses.filter(u => destinations.some(d => d.destination === u.map)) : mapUses
+  const owner = mapUses.find(u => u.entrances?.[placeKey])
+  const activeMapUse = owner ?? eligible.find(u => u.map === targetMapId) ?? eligible[0]
 
   const updateField = (key: string, patch: WorldEntity) => {
     void engine('worlds.put', { id: world, type: PLACE_TYPE_KEY, key, entity: patch }).catch(failed('Could not save place'))
@@ -71,7 +67,7 @@ export function PlaceEditor({
 
   const handleDelete = (key: string) => {
     const label = String(places[key]?.Name || key)
-    confirmDelete(`Delete "${label}"?`, 'Places inside it will move up one level, and its zone and spawn point will be removed from maps.', () =>
+    confirmDelete(`Delete "${label}"?`, 'Reassign child Places first. Deleting this Place removes its entrance binding.', () =>
       engine('worlds.remove', { id: world, type: PLACE_TYPE_KEY, key }).then(() => onDeleted?.())
     )
   }
@@ -82,19 +78,13 @@ export function PlaceEditor({
   const parentOptions = [
     { value: '', label: '— Not inside another place —' },
     ...keys
-      .filter((k) => k !== placeKey)
+      .filter(k => !placePath(places, k).includes(placeKey))
       .map((k) => ({
         value: k,
         label: placePath(places, k)
           .map((p) => String(places[p]?.Name || p))
           .join(' › ')
       }))
-      .sort((a, b) => a.label.localeCompare(b.label))
-  ]
-  const regionOptions = [
-    { value: '', label: '— Select region —' },
-    ...Object.entries(regions)
-      .map(([k, r]) => ({ value: k, label: String(r.Name || k) }))
       .sort((a, b) => a.label.localeCompare(b.label))
   ]
 
@@ -127,11 +117,7 @@ export function PlaceEditor({
           <Input value={String(active.Name ?? '')} onChange={(e) => updateField(placeKey, { Name: e.target.value })} />
         </Field>
         <Field label="Region / Area">
-          <Select
-            value={typeof active.Region === 'string' ? active.Region : ''}
-            options={regionOptions}
-            onChange={(v) => updateField(placeKey, { Region: v || null })}
-          />
+          <span className="text-sm text-dim">{typeof active.Region === 'string' ? String(regions[active.Region]?.Name ?? active.Region) : 'Unassigned'}</span>
         </Field>
         <Field label="Inside (Parent Place)">
           <Select
@@ -142,12 +128,12 @@ export function PlaceEditor({
         </Field>
       </div>
 
-      {mapUses.length > 1 && activeMapUse && (
+      {!owner && eligible.length > 1 && activeMapUse && (
         <div className="max-w-xs">
           <Field label="Map">
             <Select
               value={activeMapUse.map}
-              options={mapUses.map((u) => ({ value: u.map, label: mapNameOf(u.map) }))}
+              options={eligible.map(u => ({ value: u.map, label: u.instance.name }))}
               onChange={setTargetMapId}
             />
           </Field>
@@ -155,36 +141,9 @@ export function PlaceEditor({
       )}
 
       {activeMapUse ? (
-        <ZoneMapCanvas
-          world={world}
-          use={activeMapUse}
-          places={places}
-          regions={regions}
-          targetKind="place"
-          targetKey={placeKey}
-          targetLabel={String(active.Name || placeKey)}
-          form={activeForm}
-          onFormChange={(nextForm) => {
-            const nextSpawn = activeMapUse.spawns?.[placeKey] ?? centerOfForm(nextForm)
-            void engine('worlds.saveMapUse', {
-              id: world,
-              use: {
-                ...activeMapUse,
-                shapes: { ...activeMapUse.shapes, [placeKey]: nextForm },
-                spawns: { ...(activeMapUse.spawns ?? {}), [placeKey]: nextSpawn }
-              }
-            }).catch(failed('Could not save place zone'))
-          }}
-          spawn={activeSpawn}
-          onSpawnChange={(nextSpawn) => {
-            void engine('worlds.saveMapUse', {
-              id: world,
-              use: { ...activeMapUse, spawns: { ...(activeMapUse.spawns ?? {}), [placeKey]: nextSpawn } }
-            }).catch(failed('Could not save spawn point'))
-          }}
-        />
+        <AtlasMapStage world={world} use={activeMapUse} inside={parent} target={{ kind: 'place', key: placeKey }} />
       ) : (
-        <EmptyState title="Attach a map first">Attach a map to this world so this place has a zone and character spawn point.</EmptyState>
+        <EmptyState title="No available map">{parent ? 'Add an entrance to the parent Place first.' : 'Attach a map to this world first.'}</EmptyState>
       )}
 
       <Field label="Looks (Visual Description)">

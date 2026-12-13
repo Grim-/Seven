@@ -7,7 +7,7 @@ import { PictureBox } from './PictureBox'
 
 export function ObjectLayer({ layer }: { layer: ObjectLayerData }) {
   const handlers = useContext(MapObjects)
-  const editing = Boolean(handlers.onChange)
+  const editing = Boolean(handlers.onChange && !handlers.locked?.(layer.id))
   return (
     <PictureBox
       layer={layer}
@@ -15,7 +15,7 @@ export function ObjectLayer({ layer }: { layer: ObjectLayerData }) {
       selected={handlers.selected === layer.id}
       hit={Boolean(handlers.onPick || handlers.onMenu || handlers.onChange)}
       onChange={(patch) => handlers.onChange?.(layer.id, patch)}
-      onPress={(e) => handlers.onPick?.(layer, e)}
+      onPress={(e) => editing && handlers.onPick?.(layer, e)}
       onClick={(e) => !editing && handlers.onPick?.(layer, e)}
       onMenu={(e) => handlers.onMenu?.(layer, e)}
     />

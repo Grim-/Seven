@@ -1,6 +1,6 @@
 import { useMemo, useRef, useState, type ComponentType } from 'react'
 import { Eye, FolderOpen, MapPin, Maximize2, Minimize2, Minus, Pin, Plus, Sparkles } from 'lucide-react'
-import { agentSheets, type AgentProfile, type AvatarSize } from '@shared/types'
+import { sessionAgentSheets, type AgentProfile, type AvatarSize } from '@shared/types'
 import { showName } from '@shared/ids'
 import { actorEntry, npcActorId } from '@shared/worldNpcs'
 import { referencesIn, type TextReference } from '@shared/text'
@@ -12,6 +12,7 @@ import { HealthBar } from './status/HealthBar'
 import { Markdown } from './Markdown'
 import { findPage, useData } from '../../store/data'
 import { useApp } from '../../store/app'
+import { useSessions } from '../../store/sessions'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { useEntryPreview } from '../entries/entryPreview'
 import { EntryInspect } from '../entries/EntryInspect'
@@ -88,7 +89,9 @@ export function useSpeakerMatch(name: string, agent: AgentProfile | null) {
   const trimmed = name.trim()
   const lower = trimmed.toLowerCase()
   const isAgent = Boolean(agent && lower && agent.name.trim().toLowerCase() === lower)
-  const sheets = agentSheets(agent)
+  const conv = useConversation()
+  const sessionScene = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene ?? null) : null))
+  const sheets = sessionAgentSheets(agent, sessionScene)
 
   const matchedSheet = useMemo(() => {
     if (!lower || isAgent) return null

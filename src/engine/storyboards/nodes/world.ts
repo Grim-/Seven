@@ -1,3 +1,4 @@
+import { placedKey } from '@shared/effects'
 import type { WorldMutation } from '@shared/game/mutations'
 import { interpolateStoryVars } from '@shared/game/storyboards'
 import { noteFailure } from '../../util/report'
@@ -306,5 +307,26 @@ registerRunNode('trigger_combat', {
       return
     }
     rt.runEffectDefs(node.title, [{ type: 'world.startCombat', creature }])
+  }
+})
+
+registerRunNode('run_pieces', {
+  effect(node, rt) {
+    rt.runEffectDefs(node.title, node.data.pieces ?? [], node.data.actorRef, true)
+  }
+})
+
+registerRunNode('do_verb', {
+  effect(node, rt) {
+    const { mapId, objectId, verb } = node.data
+    if (rt.isStandalone || !objectId || !verb) return
+    const path = rt.run.caller.linkPath ?? []
+    const key = mapId && placedKey({ map: mapId, id: objectId })
+    if (key && path.includes(key)) {
+      rt.recordBeat('Stopped a wire loop at ' + node.title)
+      return
+    }
+    const data = { map: mapId, id: objectId, verb, actorSheet: rt.playerSheet(), path: key ? [...path, key] : path }
+    rt.cue('view', { events: [{ kind: 'do_verb', data }], title: node.title, world: rt.world })
   }
 })

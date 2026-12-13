@@ -37,6 +37,7 @@ import { readStored, writeStored } from '../lib/stored'
 import { OwnerDeck } from '../components/cards/OwnerDeck'
 import { RelationshipsTable, type InheritedRelationships } from '../components/relationships/RelationshipsTable'
 import { ToolCategoryToggles } from '../components/tools/ToolCategoryToggles'
+import { CharacterPicker } from '../components/chat/CharacterPicker'
 
 const CHAT_ACCESS: { value: ChatAccess; label: string }[] = [
   { value: 'none', label: 'No chats' },
@@ -391,6 +392,22 @@ function AgentEditor({ draft, onChange, onSaved }: { draft: AgentDraft; onChange
         )}
         </div>
         </EditorSection>
+        <EditorSection
+          id="roster"
+          title="Character Roster"
+          summary={
+            agentSheets(draft).length > 0
+              ? `${agentSheets(draft).length} character${agentSheets(draft).length === 1 ? '' : 's'} assigned`
+              : 'No character assigned — plain assistant'
+          }
+          isNew={!draft.id}
+        >
+          <CharacterPicker
+            bordered={false}
+            sheets={agentSheets(draft)}
+            onChange={(next) => change({ ...draft, sheets: next, sheet: next[0] ?? null })}
+          />
+        </EditorSection>
         <EditorSection id="prompt" title="System prompt" summary={draft.systemPrompt ? draft.systemPrompt.slice(0, 100) : 'None'} isNew={!draft.id}>
           <div className="grid grid-cols-2 gap-x-5 gap-y-4">
             <Field label="System prompt" className="col-span-2" hint="The agent's standing instructions. Kept at the top of every conversation.">
@@ -738,22 +755,26 @@ export function AgentsView() {
         <KindShell
           id="agents"
           layouts={['deck', 'cards', 'tiles', 'list']}
-          items={agents.map((a) => ({
-            key: a.id,
-            title: a.name,
-            subtitle: [
-              a.modelId ? `${modelName(models, a.modelId)}${models.find((m) => m.id === a.modelId)?.remote ? ' · remote' : ''}` : 'Loaded model',
-              promptTokenLabel(promptTokens[a.id])
-            ]
-              .filter(Boolean)
-              .join(' · '),
-            excerpt: a.description || 'No description',
-            icon: <AgentAvatar agent={a} size={16} />,
-            tile: <AgentAvatar agent={a} size={72} />,
-            tag: a.private ? 'LOCKED' : 'AGENT',
-            color: a.look.accent,
-            updatedAt: a.updatedAt
-          }))}
+          items={agents.map((a) => {
+            const rosterCount = agentSheets(a).length
+            return {
+              key: a.id,
+              title: a.name,
+              subtitle: [
+                a.modelId ? `${modelName(models, a.modelId)}${models.find((m) => m.id === a.modelId)?.remote ? ' · remote' : ''}` : 'Loaded model',
+                rosterCount > 0 ? `${rosterCount} character${rosterCount === 1 ? '' : 's'}` : null,
+                promptTokenLabel(promptTokens[a.id])
+              ]
+                .filter(Boolean)
+                .join(' · '),
+              excerpt: a.description || 'No description',
+              icon: <AgentAvatar agent={a} size={16} />,
+              tile: <AgentAvatar agent={a} size={72} />,
+              tag: a.private ? 'LOCKED' : 'AGENT',
+              color: a.look.accent,
+              updatedAt: a.updatedAt
+            }
+          })}
           onOpen={(item) => {
             const agent = agents.find((a) => a.id === item.key)
             if (agent) setDraft(toDraft(agent))

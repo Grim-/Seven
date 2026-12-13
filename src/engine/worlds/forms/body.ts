@@ -1,5 +1,5 @@
-import type { Forms } from '@shared/game/components'
-import type { Catalog, ComponentRecord } from '@shared/game/core'
+import type { SealedBeing, SealedHome } from '@shared/game/components'
+import type { Catalog, Component, ComponentRecord, GameEntity } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import type { Point } from '@shared/shapes'
 
@@ -16,15 +16,19 @@ export interface Spot {
 }
 
 export interface FoundBody {
-  forms: Forms
+  body: Component | GameEntity
   holder: string | null
   standing(): Spot | null
   parts(): BodyParts
   keep(save: GameSave): GameSave
   detach(save: GameSave): GameSave
+  home(): SealedHome | null
+  actor(): string | null
 }
 
 export interface BodySite {
+  id: string
+  restore(save: GameSave, sealed: SealedBeing, home: SealedHome, spot: Spot): GameSave
   find(save: GameSave, uid: string, catalog: Catalog): FoundBody | null
 }
 
@@ -68,4 +72,10 @@ export function standingOf(save: GameSave, actor: string): Spot | null {
     if (here) return { map, at: here.at }
   }
   return null
+}
+
+export function restoreBody(save: GameSave, sealed: SealedBeing, home: SealedHome, spot: Spot): GameSave {
+  const site = sites.find(entry => entry.id === home.site)
+  if (!site) throw new Error('No body site for ' + home.site)
+  return site.restore(save, sealed, home, spot)
 }

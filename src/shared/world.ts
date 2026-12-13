@@ -335,7 +335,7 @@ export const REGION_TYPE: WorldType = {
   noun: 'region',
   plural: 'regions',
   label: 'Name',
-  describe: 'A region or area on a map that groups places together.',
+  describe: 'A world area defined by cells painted on a map. Unpainted cells have no Region.',
   fields: {
     Name: { kind: 'text', lock: 'create_only', describe: "The region or area's name." },
     Parent: { kind: 'ref', to: REGION_TYPE_KEY, describe: 'Optional larger region this area sits inside.' },
@@ -343,7 +343,6 @@ export const REGION_TYPE: WorldType = {
     Comps: { kind: 'text', describe: 'JSON-encoded ECS zone components attached to this region.', display: { as: 'hidden' } }
   },
   backrefs: {
-    Places: { from: PLACE_TYPE_KEY, via: 'Region', empty: 'none' },
     Subregions: { from: REGION_TYPE_KEY, via: 'Parent', empty: 'none' }
   },
   display: { glyph: '◈', icon: 'layers' }
@@ -353,10 +352,9 @@ export const PLACE_TYPE: WorldType = {
   noun: 'place',
   plural: 'places',
   label: 'Name',
-  describe: 'A place in the world. Places are nested inside regions/areas, drawn as zones on maps, and define where characters spawn.',
+  describe: 'A Place can have a map object entrance and an interior map. It can be inside another Place and does not require a Region.',
   fields: {
     Name: { kind: 'text', lock: 'create_only', describe: "The place's name." },
-    Region: { kind: 'ref', to: REGION_TYPE_KEY, describe: 'The region or area this place belongs to.' },
     Inside: { kind: 'ref', to: PLACE_TYPE_KEY, describe: 'Optional parent place it is inside (e.g. a room inside a building).' },
     Looks: { kind: 'text', describe: 'What this place looks like visually at a glance (lighting, layout, materials, atmosphere).', display: { as: 'prose' } },
     Exits: { kind: 'list', entryRef: { to: PLACE_TYPE_KEY, resolve: true }, describe: 'Direct ways out of this place (one per line, e.g. "iron door (locked)") linked to the destination place. Only immediate exits are shown to preserve anti-clairvoyancy.' },

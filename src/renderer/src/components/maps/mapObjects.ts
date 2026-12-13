@@ -6,6 +6,7 @@ export type PicturePatch = Partial<Pick<LayerBase & PictureLayer, 'offset' | 'sc
 
 export interface MapObjectHandlers {
   selected?: string | null
+  locked?: (id: string) => boolean
   onPick?: (object: ObjectLayerData, e: MenuEvent) => void
   onMenu?: (object: ObjectLayerData, e: MenuEvent) => void
   onChange?: (id: string, patch: PicturePatch) => void

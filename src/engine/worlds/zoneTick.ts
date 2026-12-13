@@ -1,3 +1,5 @@
+import { mapUseInPlay } from '@shared/maps'
+import { presenceOf } from '@shared/game/beings'
 import { Buffs, Health, Tags } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
 import { BUFF_TEMPLATES, catalogFrom } from '@shared/game/defs'
@@ -7,7 +9,6 @@ import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
 import { gameDefs } from '../../modules/game/store'
 import { findSheet, getSheet, setGame } from '../library/sheets'
-import { maps } from '../maps/store'
 import { worlds } from './store'
 
 /**
@@ -23,8 +24,9 @@ export function resolveActorZoneStack(
   const regions = worlds.entities(save.world, REGION_TYPE_KEY, false)
   const places = worlds.entities(save.world, PLACE_TYPE_KEY, false)
 
-  let mapId = explicitLoc?.map ?? ''
-  let point: Point | null = explicitLoc?.at ?? null
+  const position = presenceOf(save.beings?.[actorId]?.presence)?.spot?.()
+  let mapId = explicitLoc?.map ?? position?.map ?? ''
+  let point: Point | null = explicitLoc?.at ?? position?.at ?? null
 
   if (!mapId || !point) {
     for (const u of uses) {
@@ -38,10 +40,11 @@ export function resolveActorZoneStack(
     }
   }
 
-  const use = uses.find((u) => u.map === mapId) ?? null
+  const current = uses.find(u => u.map === mapId)
+  const use = current ? mapUseInPlay(current, save.flags) : null
   if (!use && !explicitLoc?.placeKey) return null
 
-  const mapData = mapId ? (maps.get(mapId) ?? null) : null
+  const mapData = use?.instance ?? null
 
   return resolveZoneStack({
     point,
@@ -49,7 +52,15 @@ export function resolveActorZoneStack(
     regions,
     places,
     map: mapData,
-    ...(explicitLoc?.placeKey !== undefined ? { placeKey: explicitLoc.placeKey } : {})
+    placeKey: explicitLoc?.placeKey !== undefined ? explicitLoc.placeKey : (
+      save.placeVisit?.map === mapId && save.party?.includes(actorId) ? save.placeVisit.place : null
+    ),
+    exterior: root => {
+      const source = uses.find(u => u.entrances?.[root])
+      if (!source) return null
+      const map = source.instance
+      return map ? { use: mapUseInPlay(source, save.flags), map } : null
+    }
   })
 }
 

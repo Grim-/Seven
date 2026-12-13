@@ -1,4 +1,5 @@
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
+import { PART_IDENTITY } from '../partGroups'
 import { Buffs } from './Buffs'
 
 export interface TagSource {
@@ -58,6 +59,7 @@ export class Tags extends Component {
   static readonly type: string = 'tags'
   static readonly LABEL: string = 'Tags'
   static readonly ICON: string = 'Tags'
+  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Keyword labels on an entity, checked by conditions, classes, and traits.'
   static readonly PARAMS = {
     values: { kind: 'list' as const, default: [], description: 'Tags on this entity, e.g. undead, noble, martial.' }

@@ -1,8 +1,7 @@
 import { noteFailure } from '../util/report'
 import { GameEntity, isEntityVisible } from '@shared/game/core'
 import { catalogFrom } from '@shared/game/defs'
-import { placesIn, type PlaceVisitor, type Standing, type WorldMapUse } from '@shared/maps'
-import { smallestAt } from '@shared/shapes'
+import { placesIn, placesOnMap, type WorldMapUse, type PlaceVisitor } from '@shared/maps'
 import { PLACE_TYPE_KEY } from '@shared/world'
 import { npcActorId, npcToSheet } from '@shared/worldNpcs'
 import { gameDefs } from '../../modules/game/store'
@@ -51,7 +50,7 @@ export function visitorsOf(ids: string[]): PlaceVisitor[] {
   })
 }
 
-export function whoIsHere(world: string): Record<string, PlaceVisitor[]> {
+export function whoIsHere(world: string, mapUses?: WorldMapUse[]): Record<string, PlaceVisitor[]> {
   if (!worlds.exists(world)) return {}
   const places = worlds.entities(world, PLACE_TYPE_KEY, false)
   const agents = agentAccess.list()
@@ -59,24 +58,13 @@ export function whoIsHere(world: string): Record<string, PlaceVisitor[]> {
   const save = saveInPlay(world, false)
   const seen = new Set<string>()
 
-  // Build spatial lookup of every token currently standing on any map in this world.
-  // Spatial truth: if a token is on a map, it is ONLY at a place if its coordinates lie inside that place's zone.
-  const uses = worlds.mapUses(world)
-  const standingOnMap = new Map<string, { use: WorldMapUse; standing: Standing }>()
-  for (const use of uses) {
-    const mergedStand: Record<string, Standing> = { ...use.stand, ...(save?.stand[use.map] ?? {}) }
-    for (const [tokenKey, st] of Object.entries(mergedStand)) {
-      standingOnMap.set(tokenKey, { use, standing: st })
-    }
-  }
-
+  const uses = mapUses ?? worlds.mapUses(world)
   const resolvedPlacesFor = (actorId: string, where: string): string[] => {
-    const live = standingOnMap.get(actorId)
-    if (live) {
-      const inside = smallestAt(live.use.shapes, live.standing.at)
-      return inside ? [inside] : []
-    }
-    return placesIn(where, world, places)
+    const map = uses.find(use => save?.stand[use.map]?.[actorId] || use.stand[actorId])?.map
+    const keys = placesIn(save?.characters[actorId]?.where ?? where, world, places)
+    if (!map) return keys
+    if (save?.placeVisit?.map === map && save.party?.includes(actorId)) return [save.placeVisit.place]
+    return placesOnMap(uses, map, keys)
   }
 
   const pushSheet = (id: string, requireUnbound: boolean) => {

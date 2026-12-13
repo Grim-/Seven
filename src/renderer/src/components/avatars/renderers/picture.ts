@@ -50,22 +50,17 @@ class PictureAvatar extends BaseAvatar {
     const flipX = this.flag('flipX', key)
     const flipY = this.flag('flipY', key)
 
+    const placement = { scale: OVERSCAN * scale * cropZoom, ox, oy, focusX, focusY, flipX, flipY }
     ctx.filter = `grayscale(${grey})`
-    this.media.paint(ctx, w, h, time, {
-      scale: OVERSCAN * scale * cropZoom,
-      ox,
-      oy,
-      focusX,
-      focusY,
-      flipX,
-      flipY
-    })
+    this.media.paint(ctx, w, h, time, placement)
     ctx.filter = 'none'
 
     if (tint > 0.01) {
       ctx.globalCompositeOperation = 'color'
       ctx.fillStyle = `rgba(${rgb.join(',')},${tint})`
       ctx.fillRect(0, 0, w, h)
+      ctx.globalCompositeOperation = 'destination-in'
+      this.media.paint(ctx, w, h, time, placement)
       ctx.globalCompositeOperation = 'source-over'
     }
 

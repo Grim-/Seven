@@ -1,8 +1,21 @@
+import { ITEM_TEMPLATES } from '../../templateKinds'
+import {
+  BACKDROP_EXPORTS,
+  CAST_EXPORTS,
+  CHOICES_EXPORTS,
+  LINES_EXPORTS,
+  LINKS_EXPORTS,
+  SELECT_OPTIONS_EXPORTS,
+  SHEET_EXPORTS,
+  SHEETS_EXPORTS,
+  STAGE_EXPORTS
+} from '../exports'
 import type { StoryNodeCatalogEntry } from '../types'
 
 export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   {
     kind: 'curtain',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Scenes & Prose',
@@ -15,6 +28,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'title_card',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Scenes & Prose',
@@ -27,6 +41,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'scene_line',
+    exports: { ...STAGE_EXPORTS, speakerSheet: SHEET_EXPORTS, cast: CAST_EXPORTS, lines: LINES_EXPORTS },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Scenes & Prose',
@@ -39,6 +54,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'story_scroll',
+    exports: { ...STAGE_EXPORTS, choices: CHOICES_EXPORTS },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Scenes & Prose',
@@ -56,6 +72,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'character_card',
+    exports: { ...STAGE_EXPORTS, speakerSheet: SHEET_EXPORTS },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Comic & Visuals',
@@ -73,6 +90,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'comic_panel',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Comic & Visuals',
@@ -93,6 +111,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'location_banner',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Comic & Visuals',
@@ -110,6 +129,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'item_spotlight',
+    exports: { ...STAGE_EXPORTS, itemId: ITEM_TEMPLATES },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Comic & Visuals',
@@ -126,6 +146,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'player_input',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Player & Cards',
@@ -145,6 +166,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'character_setup',
+    exports: { ...STAGE_EXPORTS, presetSheets: SHEETS_EXPORTS, pinnedSheets: SHEETS_EXPORTS, excludeSheets: SHEETS_EXPORTS },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Player & Cards',
@@ -163,6 +185,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'character_creator',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Player & Cards',
@@ -178,6 +201,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'card_draw',
+    exports: { ...STAGE_EXPORTS, sourceId: { kindFrom: 'deckKind' } },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Player & Cards',
@@ -245,6 +269,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'ensure_model',
+    exports: STAGE_EXPORTS,
     category: 'leaf',
     menuGroup: 'Data & Chat',
     menuSubgroup: 'Agent & Model',
@@ -263,6 +288,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'agent_turn',
+    exports: { ...STAGE_EXPORTS, agentId: 'agent' },
     category: 'leaf',
     menuGroup: 'Data & Chat',
     menuSubgroup: 'Agent & Model',
@@ -284,6 +310,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'chat_context',
+    exports: { agentId: 'agent', attachRefs: LINKS_EXPORTS },
     category: 'leaf',
     menuGroup: 'Data & Chat',
     menuSubgroup: 'Chat Handoff',
@@ -295,6 +322,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'chat_handoff',
+    exports: { agentId: 'agent', playerSheetRef: SHEET_EXPORTS, agentSheetRef: SHEET_EXPORTS, chatBackdrop: BACKDROP_EXPORTS },
     category: 'leaf',
     menuGroup: 'Data & Chat',
     menuSubgroup: 'Chat Handoff',
@@ -313,6 +341,7 @@ export const STORY_LEAF_NODES: readonly StoryNodeCatalogEntry[] = [
   },
   {
     kind: 'option_select',
+    exports: { ...STAGE_EXPORTS, selectOptions: SELECT_OPTIONS_EXPORTS },
     category: 'leaf',
     menuGroup: 'Story & Stage',
     menuSubgroup: 'Player & Cards',

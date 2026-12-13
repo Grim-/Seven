@@ -1,3 +1,5 @@
+import type { InteractionKey } from '@shared/game/components/InteractionPoint'
+import { beingTalk } from '../beingTokens'
 import { useEffect, useState } from 'react'
 import { Crosshair, Crown, DoorOpen, Flame, Layers, MessageCircle, Navigation, Users } from 'lucide-react'
 import { Classes, CommandTable, Equipment, Inventory, Item, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
@@ -8,7 +10,7 @@ import { showName } from '@shared/ids'
 import { splitNpcRef } from '@shared/worldNpcs'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
-import type { MapToken } from '../../maps/TokenLayer'
+import { tokenPoint, type MapToken } from '../../maps/TokenLayer'
 import { buffChips } from '../battle/buffChips'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
@@ -31,6 +33,7 @@ import {
   type UnitCardData
 } from '../hud'
 import { ClockHud } from '../hud/ClockHud'
+import { VoyageBar } from '../hud/VoyageBar'
 import { GameMenu } from '../screens'
 import type { PlayHud, PlayScene } from './PlayScene'
 import { battleScene } from './battleScene'
@@ -131,6 +134,11 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
   const party = partyEntriesOf(hud)
   const targetUnit = target ? targetOf(target, hud) : null
   const partySet = new Set(hud.partyIds)
+  const approach = (action: InteractionKey, run: () => void) => {
+    if (target && hud.nav) hud.nav.smartApproach(tokenPoint(target, action), run)
+    else run()
+  }
+  const talkToBody = target?.being ? beingTalk(target, hud.catalog) : undefined
   const targetIsParty = Boolean(target?.visitor.sheet && partySet.has(target.visitor.sheet))
   const targetIsCreature = Boolean(
     target &&
@@ -205,6 +213,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           worldId={hud.world}
           target={targetUnit}
           game={target?.visitor.game}
+          actor={playerToken?.visitor.game}
           catalog={hud.catalog}
           isPartyMember={targetIsParty}
           isCreature={targetIsCreature}
@@ -212,10 +221,11 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
             hud.setWho(null)
             useDialogue.getState().closeDialogue()
           }}
-          onTalk={target?.visitor.sheet ? () => exploreScene.talk(target) : undefined}
+          onInteraction={approach}
+          onTalk={!target?.being && target?.visitor.sheet ? () => approach('talk', () => exploreScene.talk(target)) : undefined}
           onTrade={
-            target?.visitor.sheet
-              ? (npc) => {
+            !target?.being && target?.visitor.sheet
+              ? (npc) => approach('trade', () => {
                   const m = npc.roles?.merchant
                   enterShop({
                     shopKey: `npc:${npc.id}`,
@@ -229,12 +239,12 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
                     backdropImage: m?.backdropImage ?? null,
                     returnTo: 'explore'
                   })
-                }
+                })
               : undefined
           }
           onInn={
-            target?.visitor.sheet
-              ? (npc) => {
+            !target?.being && target?.visitor.sheet
+              ? (npc) => approach('room', () => {
                   const inn = npc.roles?.innkeeper
                   openRestModal({
                     label: inn?.innName || `${showName(target.visitor.name)} · Lodging`,
@@ -247,12 +257,12 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
                     map: hud.mapId,
                     placeKey: hud.placeKey
                   })
-                }
+                })
               : undefined
           }
-          onApproach={target ? () => hud.nav?.smartApproach(target.at, () => undefined) : undefined}
+          onApproach={target ? () => hud.nav?.smartApproach(tokenPoint(target), () => undefined) : undefined}
           onInspect={
-            target?.visitor.sheet
+            !target?.being && target?.visitor.sheet
               ? () => {
                   hud.setScreenSheet(target.visitor.sheet)
                   hud.setScreen('character')
@@ -260,16 +270,16 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
               : undefined
           }
           onLoot={
-            target?.visitor.sheet
-              ? () =>
+            !target?.being && target?.visitor.sheet
+              ? () => approach('loot', () =>
                   openLootModal({
                     sourceKind: 'npc',
                     npcSheet: target.visitor.sheet,
                     title: `Fallen · ${showName(target.visitor.name)}`
-                  })
+                  }))
               : undefined
           }
-          onEngage={target ? () => exploreScene.act(target, hud) : undefined}
+          onEngage={target && !target.being ? () => exploreScene.act(target, hud) : undefined}
         />
       )}
 
@@ -315,10 +325,10 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           )}
 
           {/* Direct Talk crest */}
-          {!hud.embedded && (
+          {!hud.embedded && (!target?.being || talkToBody) && (
             <button
               type="button"
-              onClick={() => openConversation(target?.visitor.sheet ?? null, target?.visitor.name ?? null)}
+              onClick={() => approach('talk', () => talkToBody ? void talkToBody() : openConversation(target?.visitor.sheet ?? null, target?.visitor.name ?? null))}
               title={target ? `Speak with ${showName(target.visitor.name)}` : 'Open scene dialogue'}
               className={cn(
                 'shell-slate flex h-9 items-center gap-1.5 px-3 font-display text-[12px] font-bold shadow-lg transition-all duration-150 cursor-pointer',
@@ -508,7 +518,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
             hud.setScreenSheet(inspectedSheet)
             hud.setScreen('character')
           }}
-          onEngage={target ? () => exploreScene.act(target, hud) : undefined}
+          onEngage={target && !target.being ? () => exploreScene.act(target, hud) : undefined}
         />
       )}
 
@@ -519,6 +529,13 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           offsetRight={Boolean(hud.placeKey)}
         />
       )}
+
+      {!conversationOpen && hud.exitInterior && (
+        <button type="button" data-canvas-ui className="shell-slate pointer-events-auto absolute right-3 top-16 flex items-center gap-2 px-3 py-1 text-ink" onClick={hud.exitInterior}>
+          <DoorOpen className="h-4 w-4" />Leave interior
+        </button>
+      )}
+      {!conversationOpen && !hud.exitInterior && <VoyageBar deckWalk={hud.deckWalk} world={hud.world} mapId={hud.mapId} offsetRight={Boolean(hud.placeKey)} />}
 
       {/* UNIFIED COMPACT PLAYABLE CARD HAND (ABILITIES + ITEMS + STORY DECK) */}
       {!conversationOpen && (

@@ -14,7 +14,9 @@ import { ShellGallery } from './ShellGallery'
 import { ShellDeck } from './ShellDeck'
 import { SliderNumber } from './SliderNumber'
 import { TokenFilterInput, parseTokenFilter, type FilterOption } from './TokenFilterInput'
-import type { ShellAdd, ShellBinding, ShellColumnKey, ShellColumnSort, ShellGroup, ShellItem, ShellLayout, ShellSort, ShellViewProps } from './shellTypes'
+import type { ShellAdd, ShellColumnKey, ShellColumnSort, ShellGroup, ShellHandlers, ShellItem, ShellLayout, ShellSort, ShellViewProps } from './shellTypes'
+import { useEnterOnce } from './ShellParts'
+import { useNow } from '../../lib/useNow'
 import { readStored, writeStored } from '../../lib/stored'
 
 export type { ShellAdd, ShellGroup, ShellItem, ShellLayout, ShellSort } from './shellTypes'
@@ -304,62 +306,101 @@ export function KindShell({
 
   const layout = layouts.includes(saved.layout) ? saved.layout : layouts[0]
   const View = LAYOUTS[layout].View
-  const picked = picking.picked.filter((k) => shown.some((i) => i.key === k))
-  const withPicked = (item: ShellItem) => (picked.includes(item.key) ? picked : [item.key])
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const now = useNow(60_000)
+
+  const shownKeys = useMemo(() => shown.map((i) => i.key), [shown])
+  const shownKeySet = useMemo(() => new Set(shownKeys), [shownKeys])
+  const picked = useMemo(() => picking.picked.filter((k) => shownKeySet.has(k)), [picking.picked, shownKeySet])
+  const pickedSet = useMemo(() => new Set(picked), [picked])
+  const draggingSet = useMemo(() => new Set(dragging), [dragging])
+  const shouldEnter = useEnterOnce(shownKeys)
   const tid = getTransitionId()
-  const bind = (item: ShellItem): ShellBinding => ({
-    props: {
-      ...drag(item),
-      style: tid === item.key ? ({ viewTransitionName: 'active-entry' } as React.CSSProperties) : undefined,
-      onClick: (e: React.MouseEvent) => {
-        const next = pickable ? pickWith(e, item.key, { ...picking, picked, selected: null, order: shown.map((i) => i.key) }) : null
+
+  const groupedItems = useMemo(() => {
+    if (!groups) return null
+    const buckets: ShellItem[][] = groups.map(() => [])
+    for (const item of shown) {
+      const idx = item.group ?? 0
+      if (idx >= 0 && idx < buckets.length) buckets[idx].push(item)
+    }
+    return buckets
+  }, [groups, shown])
+
+  const latestRef = useRef({
+    pickable,
+    picking,
+    picked,
+    pickedSet,
+    shown,
+    shownKeys,
+    draggingSet,
+    onOpen,
+    onMenu,
+    onDouble,
+    onMove
+  })
+  latestRef.current = {
+    pickable,
+    picking,
+    picked,
+    pickedSet,
+    shown,
+    shownKeys,
+    draggingSet,
+    onOpen,
+    onMenu,
+    onDouble,
+    onMove
+  }
+
+  const canDrag = Boolean(onMove || dragOut)
+  const canDrop = Boolean(onMove)
+  const handlers = useMemo<ShellHandlers>(() => {
+    const withPicked = (item: ShellItem) => {
+      const cur = latestRef.current
+      return cur.pickedSet.has(item.key) ? cur.picked : [item.key]
+    }
+    return {
+      draggable: canDrag,
+      canDrop,
+      onClick: (item, e) => {
+        const cur = latestRef.current
+        const next = cur.pickable ? pickWith(e, item.key, { ...cur.picking, picked: cur.picked, selected: null, order: cur.shownKeys }) : null
         if (next) return setPicking(next)
         setPicking({ picked: [], anchor: item.key })
         setTransitionId(item.key)
-        transitionView(() => onOpen?.(item, shown), item.key)
+        transitionView(() => cur.onOpen?.(item, cur.shown), item.key)
       },
-      onContextMenu: (e: React.MouseEvent) => onMenu?.(e, item, withPicked(item)),
-      onDoubleClick: () => onDouble?.(item)
-    },
-    over: over === item.key,
-    dragging: dragging.includes(item.key),
-    picked: picked.includes(item.key)
-  })
-  const drag = (item: ShellItem) =>
-    onMove || dragOut
-      ? {
-          draggable: true,
-          onDragStart: (e: React.DragEvent) => {
-            const keys = withPicked(item)
-            dragEntries(e, keys)
-            setDragging(keys)
-          },
-          onDragEnd: () => {
-            setDragging([])
-            setOver(null)
-          },
-          ...(item.target && onMove
-            ? {
-                onDragOver: (e: React.DragEvent) => {
-                  if (!isEntryDrag(e) || dragging.includes(item.key)) return
-                  e.preventDefault()
-                  e.stopPropagation()
-                  setOver(item.key)
-                },
-                onDragLeave: () => setOver((o) => (o === item.key ? null : o)),
-                onDrop: (e: React.DragEvent) => {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  const keys = droppedEntries(e).filter((k) => k !== item.key)
-                  setDragging([])
-                  setOver(null)
-                  setPicking({ picked: [], anchor: null })
-                  if (keys.length) onMove(keys, item.key)
-                }
-              }
-            : {})
-        }
-      : {}
+      onContextMenu: (item, e) => latestRef.current.onMenu?.(e, item, withPicked(item)),
+      onDoubleClick: (item) => latestRef.current.onDouble?.(item),
+      onDragStart: (item, e) => {
+        const keys = withPicked(item)
+        dragEntries(e, keys)
+        setDragging(keys)
+      },
+      onDragEnd: () => {
+        setDragging([])
+        setOver(null)
+      },
+      onDragOver: (item, e) => {
+        if (!isEntryDrag(e) || latestRef.current.draggingSet.has(item.key)) return
+        e.preventDefault()
+        e.stopPropagation()
+        setOver(item.key)
+      },
+      onDragLeave: (item) => setOver((o) => (o === item.key ? null : o)),
+      onDrop: (item, e) => {
+        e.preventDefault()
+        e.stopPropagation()
+        const keys = droppedEntries(e).filter((k) => k !== item.key)
+        setDragging([])
+        setOver(null)
+        setPicking({ picked: [], anchor: null })
+        if (keys.length) latestRef.current.onMove?.(keys, item.key)
+      }
+    }
+  }, [canDrag, canDrop])
 
   const shellRef = useRef<HTMLDivElement>(null)
   const selectAll = () => setPicking({ picked: shown.map((i) => i.key), anchor: shown[0]?.key ?? null })
@@ -449,10 +490,10 @@ export function KindShell({
             </ToolButton>
           ))}
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto p-2.5" onContextMenu={(e) => addMenu(e, [...adds, ...(groups ?? []).flatMap((g) => g.adds ?? [])])}>
-        {groups ? (
+      <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto p-2.5" onContextMenu={(e) => addMenu(e, [...adds, ...(groups ?? []).flatMap((g) => g.adds ?? [])])}>
+        {groups && groupedItems ? (
           groups.map((g, i) => {
-            const inGroup = shown.filter((item) => (item.group ?? 0) === i)
+            const inGroup = groupedItems[i]
             return (
               <section key={g.label} className="mb-4 flex flex-col gap-2">
                 <div className="flex items-baseline gap-2 border-b border-line/40 pb-1 font-label text-[10.5px] font-bold caps-16 text-accent-soft">
@@ -461,7 +502,23 @@ export function KindShell({
                 </div>
                 {g.note && <div className="text-[11.5px] leading-snug text-dim">{g.note}</div>}
                 {inGroup.length || (!query && g.adds?.length) ? (
-                  <View shellId={id} items={inGroup} adds={query ? [] : (g.adds ?? [])} bind={bind} scale={saved.size / 100} asideLabel={asideLabel} columnSort={activeColumnSort} onColumnSort={handleColumnSort} />
+                  <View
+                    shellId={id}
+                    items={inGroup}
+                    adds={query ? [] : (g.adds ?? [])}
+                    scroller={scrollerRef}
+                    handlers={handlers}
+                    pickedSet={pickedSet}
+                    draggingSet={draggingSet}
+                    overKey={over}
+                    transitionKey={tid}
+                    shouldEnter={shouldEnter}
+                    now={now}
+                    scale={saved.size / 100}
+                    asideLabel={asideLabel}
+                    columnSort={activeColumnSort}
+                    onColumnSort={handleColumnSort}
+                  />
                 ) : (
                   <div className="text-[12px] text-faint">{query ? 'No matches.' : 'None yet.'}</div>
                 )}
@@ -469,7 +526,23 @@ export function KindShell({
             )
           })
         ) : (
-          <View shellId={id} items={shown} adds={query ? [] : adds} bind={bind} scale={saved.size / 100} asideLabel={asideLabel} columnSort={activeColumnSort} onColumnSort={handleColumnSort} />
+          <View
+            shellId={id}
+            items={shown}
+            adds={query ? [] : adds}
+            scroller={scrollerRef}
+            handlers={handlers}
+            pickedSet={pickedSet}
+            draggingSet={draggingSet}
+            overKey={over}
+            transitionKey={tid}
+            shouldEnter={shouldEnter}
+            now={now}
+            scale={saved.size / 100}
+            asideLabel={asideLabel}
+            columnSort={activeColumnSort}
+            onColumnSort={handleColumnSort}
+          />
         )}
         {!groups && !shown.length && (
           <div className="px-1 py-3 text-[12.5px] text-faint">

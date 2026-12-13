@@ -1,4 +1,5 @@
 import { Component, registerComponent, rollInt, type GameEntity } from '../../core'
+import { PART_COMBAT } from '../../partGroups'
 import { BuffPiece } from '../Buffs'
 import { Stats } from '../Stats'
 
@@ -14,6 +15,9 @@ export class Concentration extends BuffPiece {
 
 export class Concentrating extends Component {
   static readonly type: string = 'concentrating'
+  static readonly LABEL: string = 'Concentrating'
+  static readonly ICON: string = 'Diamond'
+  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'The buff this caster is concentrating on.'
   static readonly PARAMS = {}
   buff = ''

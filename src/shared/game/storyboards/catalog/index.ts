@@ -1,3 +1,4 @@
+import type { ExportFields } from '../exports'
 import type { Storyboard, StoryNodeCatalogEntry, StoryNodeKind } from '../types'
 import { COMPOSITE_NODES } from './composites'
 import { CONDITION_NODES } from './conditions'
@@ -18,6 +19,14 @@ export const STORY_NODE_CATALOG: readonly StoryNodeCatalogEntry[] = [
 export const STORY_NODE_BY_KIND: Record<StoryNodeKind, StoryNodeCatalogEntry> = Object.fromEntries(
   STORY_NODE_CATALOG.map((entry) => [entry.kind, entry])
 ) as Record<StoryNodeKind, StoryNodeCatalogEntry>
+
+let anyNode: ExportFields | null = null
+
+/** Every node kind's export declarations together, for data that may belong to any node (sub-graph overrides). */
+export function anyNodeExports(): ExportFields {
+  anyNode ??= Object.assign({}, ...STORY_NODE_CATALOG.map((entry) => entry.exports ?? {})) as ExportFields
+  return anyNode
+}
 
 /** True for nodes that take over the stage, and so own a backdrop, a layout and enter/exit transitions. */
 export function isStageNode(kind: StoryNodeKind): boolean {

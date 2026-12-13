@@ -1,10 +1,12 @@
-import type { StoryboardHandoffTarget, StoryboardRunResult } from '@shared/game/storyboards'
+import type { StoryboardChatSettings, StoryboardHandoffTarget, StoryboardRunResult } from '@shared/game/storyboards'
+import type { Backdrop, SessionMeta } from '@shared/types'
 import { setChatViewMode } from '../../../lib/chatViewMode'
 import { queueComposer } from '../../../lib/composer'
 import { focusedConversation, type Conversation } from '../../../lib/conversation'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { useApp } from '../../../store/app'
+import { useBackdrops } from '../../../store/backdrops'
 import { usePlayHandoff } from '../../../store/playHandoff'
 import { useSessions } from '../../../store/sessions'
 import { applyChatAtmosphere } from '../../backdrop/backdropActions'
@@ -57,7 +59,8 @@ async function applyAgentPrompt(sessionId: string, result: StoryboardRunResult, 
 
 /** Binds the characters the output node named to the chat the run continues in. */
 async function bindSceneCharacters(sessionId: string, result: StoryboardRunResult): Promise<boolean> {
-  const wantsAgent = result.agentCharacterMode === 'set' || result.agentCharacterMode === 'unset'
+  const wantsAgent =
+    result.agentCharacterMode === 'set' || result.agentCharacterMode === 'unset' || Boolean(result.agentSheetId)
   const wantsUser =
     result.userCharacterMode === 'set' || result.userCharacterMode === 'unset' || Boolean(result.playerSheetId)
   if (!wantsAgent && !wantsUser) return false
@@ -67,7 +70,7 @@ async function bindSceneCharacters(sessionId: string, result: StoryboardRunResul
     ...prev,
     ...(result.agentCharacterMode === 'unset'
       ? { agentSheetMode: 'unset' as const, agentSheet: null }
-      : result.agentCharacterMode === 'set'
+      : result.agentCharacterMode === 'set' || result.agentSheetId
         ? { agentSheetMode: 'set' as const, agentSheet: result.agentSheetId || null }
         : {}),
     ...(result.userCharacterMode === 'unset'
@@ -77,14 +80,97 @@ async function bindSceneCharacters(sessionId: string, result: StoryboardRunResul
         : {})
   }
   return engine('sessions.setScene', { id: sessionId, scene })
-    .then(() => {
-      store.refresh()
+    .then((updated) => {
+      const current = useSessions.getState()
+      current.setList(current.list.map((s) => (s.id === updated.id ? updated : s)))
       return true
     })
     .catch((err: unknown) => {
       failed('Could not bind session characters')(err)
       return false
     })
+}
+
+/** Applies per-chat settings configured on the Launch Chat node (thinking, style, tools, permissions, incognito, DM mode). */
+async function applyChatSettings(sessionId: string, settings?: StoryboardChatSettings): Promise<boolean> {
+  if (!settings) return false
+  let latest: SessionMeta | null = null
+  const apply = (p: Promise<SessionMeta>, label: string): Promise<SessionMeta | null> =>
+    p.catch((err: unknown) => {
+      failed(label)(err)
+      return null
+    })
+
+  if (settings.thinking !== undefined) {
+    latest = (await apply(engine('sessions.setThinking', { id: sessionId, thinking: settings.thinking }), 'Could not set chat thinking level')) ?? latest
+  }
+  if (settings.reasoningStyle !== undefined) {
+    latest = (await apply(engine('sessions.setStyle', { id: sessionId, style: settings.reasoningStyle }), 'Could not set chat reasoning style')) ?? latest
+  }
+  if (settings.toolChoice !== undefined) {
+    latest = (await apply(engine('sessions.setToolChoice', { id: sessionId, toolChoice: settings.toolChoice }), 'Could not set chat tool choice')) ?? latest
+  }
+  if (settings.permissionMode !== undefined) {
+    latest = (await apply(engine('sessions.setMode', { id: sessionId, mode: settings.permissionMode }), 'Could not set chat permission mode')) ?? latest
+  }
+  if (settings.incognito !== undefined) {
+    latest = (await apply(engine('sessions.setIncognito', { id: sessionId, incognito: settings.incognito }), 'Could not set chat incognito mode')) ?? latest
+  }
+  if (settings.dmMode !== undefined) {
+    latest = (await apply(engine('sessions.setDmMode', { id: sessionId, on: settings.dmMode }), 'Could not set chat DM mode')) ?? latest
+  }
+  if (latest) {
+    const meta = latest
+    const current = useSessions.getState()
+    current.setList(current.list.map((s) => (s.id === meta.id ? meta : s)))
+  }
+  return Boolean(latest)
+}
+
+/** Applies the Launch Chat node's background and/or ambience/atmosphere to the destination chat. */
+async function applyChatBackdropAndAtmosphere(sessionId: string, result: StoryboardRunResult): Promise<void> {
+  const mode = result.chatBackdropMode
+  const atmo = result.atmosphere
+  if (mode === 'clear') {
+    const cleared = await engine('backdrop.set', { sessionId, scope: 'chat', backdrop: null })
+    useBackdrops.getState().set(sessionId, cleared)
+    if (atmo) await applyChatAtmosphere(sessionId, atmo)
+    return
+  }
+  if (mode === 'set') {
+    const base = result.chatBackdrop
+    const colors = base?.colors ?? []
+    const image = base?.image ?? null
+    const slideshow = base?.slideshow ?? null
+    const dim = base?.dim ?? (image || slideshow ? 0.4 : 0)
+    const effects = atmo?.effects?.length ? atmo.effects : (base?.effects ?? [])
+    const audio = atmo?.audio ?? base?.audio
+    const camera = atmo?.camera ?? base?.camera
+    const weather = atmo?.weather && atmo.weather !== 'clear' ? atmo.weather : (base?.weather ?? null)
+    const moodPreset = atmo?.moodPreset && atmo.moodPreset !== 'none' ? atmo.moodPreset : (base?.moodPreset ?? null)
+    const moodStrength = atmo?.moodStrength ?? base?.moodStrength
+    const next: Backdrop | null =
+      colors.length || image || slideshow || weather || moodPreset || effects.length || camera || audio
+        ? {
+            colors,
+            image,
+            slideshow,
+            dim,
+            ...(weather ? { weather } : {}),
+            ...(moodPreset ? { moodPreset } : {}),
+            ...(moodStrength !== undefined ? { moodStrength } : {}),
+            ...(effects.length ? { effects } : {}),
+            ...(camera ? { camera } : {}),
+            ...(audio ? { audio } : {})
+          }
+        : null
+    const updated = await engine('backdrop.set', { sessionId, scope: 'chat', backdrop: next })
+    useBackdrops.getState().set(sessionId, updated)
+    return
+  }
+  if (atmo) {
+    await applyChatAtmosphere(sessionId, atmo)
+  }
 }
 
 /** Continues the chat the output node pointed at: the run's own session, this chat, or a fresh one. */
@@ -116,10 +202,9 @@ function intoChat(result: StoryboardRunResult, opts: StoryboardRouteOpts): void 
   void (async () => {
     const sessionId = await store.ensureSession(nextConv)
     const rebound = await bindSceneCharacters(sessionId, result)
-    await applyAgentPrompt(sessionId, result, agentPrompt, rebound)
-    if (result.atmosphere) {
-      await applyChatAtmosphere(sessionId, result.atmosphere).catch(failed('Could not apply chat atmosphere'))
-    }
+    const settingsChanged = await applyChatSettings(sessionId, result.chatSettings)
+    await applyAgentPrompt(sessionId, result, agentPrompt, rebound || settingsChanged)
+    await applyChatBackdropAndAtmosphere(sessionId, result).catch(failed('Could not apply chat background or ambience'))
     if (sendMode === 'open_only' || !firstMessage) return
     if (sendMode === 'draft') {
       queueComposer(nextConv.key, firstMessage, true)

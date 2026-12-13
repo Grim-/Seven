@@ -1,6 +1,6 @@
 import { ChevronDown, SlidersHorizontal } from 'lucide-react'
 import type { ReactNode } from 'react'
-import { agentSheets, type AgentProfile, type AvatarSize } from '@shared/types'
+import { sessionAgentSheets, type AgentProfile, type AvatarSize, type SessionMeta } from '@shared/types'
 import { Field, Popover, Segmented, StatusBadge } from '../ui'
 import { ReasoningStylePicker } from './ReasoningStylePicker'
 import { ThinkingPicker } from './ThinkingPicker'
@@ -22,11 +22,13 @@ const PORTRAIT_SIZE_OPTIONS: { value: AvatarSize; label: string }[] = [
 
 export function ChatSettings({
   agent,
+  session,
   trigger,
   side = 'bottom',
   align = 'end'
 }: {
   agent: AgentProfile | null
+  session?: SessionMeta | null
   trigger?: ReactNode
   side?: NearSide
   align?: NearAlign
@@ -34,8 +36,10 @@ export function ChatSettings({
   const avatarSize = useApp((s) => s.settings?.avatarSize ?? 'medium')
   const updateSettings = useApp((s) => s.updateSettings)
   if (!agent) return null
-  const sheets = agentSheets(agent)
+  const scene = session?.scene ?? null
+  const sheets = sessionAgentSheets(agent, scene)
   const count = sheets.length
+  const overrideSuffix = scene?.agentSheetMode === 'set' || scene?.agentSheetMode === 'unset' ? ' (chat override)' : ''
 
   return (
     <Popover
@@ -61,7 +65,13 @@ export function ChatSettings({
             {agent.name}
           </div>
           <div className="truncate text-[10px] text-dim">
-            {count > 1 ? `Roster: ${count} characters` : count === 1 ? `In character: ${sheets[0]}` : 'Agent profile'}
+            {count > 1
+              ? `Roster: ${count} characters${overrideSuffix}`
+              : count === 1
+                ? `In character: ${sheets[0]}${overrideSuffix}`
+                : scene?.agentSheetMode === 'unset'
+                  ? 'No character (chat override)'
+                  : 'Agent profile'}
           </div>
         </div>
       </div>

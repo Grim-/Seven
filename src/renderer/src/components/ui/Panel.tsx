@@ -16,13 +16,14 @@ interface PanelProps {
   open?: boolean
   onOpen?: (open: boolean) => void
   loading?: boolean
+  surface?: string
   className?: string
   style?: CSSProperties
   bodyClassName?: string
   children: ReactNode
 }
 
-export function Panel({ lead, tail, title, meta, actions, collapsible, defaultOpen = true, open: openProp, onOpen, loading, className, style, bodyClassName, children }: PanelProps) {
+export function Panel({ lead, tail, title, meta, actions, collapsible, defaultOpen = true, open: openProp, onOpen, loading, surface = 'panel', className, style, bodyClassName, children }: PanelProps) {
   const [ownOpen, setOwnOpen] = useState(defaultOpen)
   const open = openProp ?? ownOpen
   const setOpen = (next: boolean) => {
@@ -31,7 +32,7 @@ export function Panel({ lead, tail, title, meta, actions, collapsible, defaultOp
   }
   const hasHeader = lead || tail || title || actions || meta
   return (
-    <section style={style} {...skinSurface('panel')} className={cn('panel-box relative flex min-h-0 flex-col overflow-hidden hover:border-l-accent', className)}>
+    <section style={style} {...skinSurface(surface)} className={cn('panel-box relative flex min-h-0 flex-col overflow-hidden hover:border-l-accent', className)}>
       {loading && <span className="seven-pulse" />}
       {hasHeader && (
         <header

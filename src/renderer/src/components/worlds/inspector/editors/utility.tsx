@@ -1,22 +1,34 @@
-import { Check, Globe, Plus, Trash2 } from 'lucide-react'
+import { Check, Globe, ImageIcon, Plus, Trash2, X } from 'lucide-react'
 import { resolveLegacyAudioPatch } from '@shared/audio'
 import {
   handoffTarget,
   STORYBOARD_HANDOFF_TARGETS,
   STORYBOARD_SEND_MODES,
+  type StoryboardChatSettings,
   type StoryNodeData,
   type StoryVarOp,
   type StoryVarOpKind
 } from '@shared/game/storyboards'
+import { showName } from '@shared/ids'
+import { PERMISSION_MODES, type Backdrop, type PermissionMode } from '@shared/types'
 import { resolveActiveEffects } from '@shared/visualEffects'
 import { cn } from '../../../../lib/cn'
+import { linearFill } from '../../../../lib/gradients'
 import { useAgents } from '../../../../store/agents'
 import { isRunnable, sortModels, useModels } from '../../../../store/models'
+import { BACKDROP_DIM } from '../../../backdrop/backdropActions'
+import { CameraDirectorPanel } from '../../../backdrop/CameraDirectorPanel'
 import { VisualEffectsPicker } from '../../../backdrop/VisualEffectsPicker'
+import { ThinkingSelect } from '../../../chat/ThinkingSelect'
+import { ToolChoiceSelect } from '../../../chat/ToolChoiceSelect'
 import { SheetSelect } from '../../../data/sheet/SheetSelect'
+import { useStyles } from '../../../mind/Styles'
+import { AssetMedia } from '../../../pictures/AssetMedia'
+import { openArtMenu } from '../../../play/stageVisuals'
 import { AudioCuePanel } from '../../../shell/AudioCuePanel'
+import { useSlideshows } from '../../../slideshow/useSlideshow'
 import { CardSection } from '../../../cards/CardSection'
-import { ChipInput, Segmented } from '../../../ui'
+import { ChipInput, Segmented, Select, Slider } from '../../../ui'
 import { VarKeyPicker, VisualEntityPicker } from '../pickers'
 import { registerNodeInspector } from '../registry'
 import { Field, TXT } from '../shared'
@@ -265,10 +277,45 @@ registerNodeInspector('card_swap', function CardSwapEditor({ node, onPatchData }
 
 registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, onPatchData }) {
   const agents = useAgents((s) => s.list)
+  const styles = useStyles()
+  const slideshows = useSlideshows()
   const d = node.data
   const target = handoffTarget(d.targetView)
   const activeAgent = d.agentId ?? ''
   const promptMode = d.promptMode ?? 'append'
+  const cs = d.chatSettings ?? {}
+  const hasChatSettings = Object.values(cs).some((v) => v !== undefined)
+  const patchChatSettings = (patch: Partial<StoryboardChatSettings>) => {
+    const merged: StoryboardChatSettings = { ...cs, ...patch }
+    const cleaned: StoryboardChatSettings = {}
+    if (merged.thinking !== undefined) cleaned.thinking = merged.thinking
+    if (merged.reasoningStyle) cleaned.reasoningStyle = merged.reasoningStyle
+    if (merged.toolChoice !== undefined) cleaned.toolChoice = merged.toolChoice
+    if (merged.permissionMode !== undefined) cleaned.permissionMode = merged.permissionMode
+    if (merged.incognito !== undefined) cleaned.incognito = merged.incognito
+    if (merged.dmMode !== undefined) cleaned.dmMode = merged.dmMode
+    onPatchData({ chatSettings: Object.keys(cleaned).length ? cleaned : undefined })
+  }
+  const backdropMode = d.chatBackdropMode ?? (d.chatBackdrop ? 'set' : 'keep')
+  const cb: Backdrop = d.chatBackdrop ?? { colors: [], image: null, slideshow: null, dim: BACKDROP_DIM }
+  const patchBackdrop = (patch: Partial<Backdrop>) => {
+    const next: Backdrop = { ...cb, ...patch }
+    onPatchData({ chatBackdropMode: 'set', chatBackdrop: next })
+  }
+  const activeEffects = resolveActiveEffects({
+    weather: d.weather,
+    moodPreset: d.moodPreset,
+    moodStrength: d.moodStrength,
+    effects: d.effects
+  })
+  const audioValue = resolveLegacyAudioPatch(d.audio, d.ambientTrack)
+  const hasAmbienceOrBg = Boolean(
+    (!target.needsWorld && (d.chatBackdropMode && d.chatBackdropMode !== 'keep')) ||
+      (!target.needsWorld && d.chatBackdrop) ||
+      activeEffects.length > 0 ||
+      audioValue ||
+      d.camera
+  )
   return (
     <div className="flex flex-col gap-2.5">
       <CardSection label="Destination" open>
@@ -495,6 +542,236 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
         </div>
         </CardSection>
       )}
+      {!target.needsWorld && (
+        <CardSection label="Chat Settings" open={hasChatSettings}>
+          <div className="flex flex-col gap-2">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <ThinkingSelect
+                value={cs.thinking ?? null}
+                fallback="Keep / Agent default"
+                onChange={(thinking) => patchChatSettings({ thinking: thinking ?? undefined })}
+              />
+              <ToolChoiceSelect
+                value={cs.toolChoice ?? null}
+                fallback="Keep / Agent default"
+                onChange={(toolChoice) => patchChatSettings({ toolChoice: toolChoice ?? undefined })}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Field label="Reasoning Style">
+                <Select
+                  value={cs.reasoningStyle ?? ''}
+                  options={[
+                    { value: '', label: 'Default: Keep / Agent default' },
+                    ...styles.map((s) => ({ value: s.name, label: s.name }))
+                  ]}
+                  onChange={(v) => patchChatSettings({ reasoningStyle: v || undefined })}
+                  className="h-8 text-[12px]"
+                />
+              </Field>
+              <Field label="Permissions">
+                <Select
+                  value={cs.permissionMode ?? ''}
+                  options={[
+                    { value: '', label: 'Default: Keep / Agent default' },
+                    ...PERMISSION_MODES.map((m) => ({ value: m.id, label: m.label }))
+                  ]}
+                  onChange={(v) => patchChatSettings({ permissionMode: (v || undefined) as PermissionMode | undefined })}
+                  className="h-8 text-[12px]"
+                />
+              </Field>
+            </div>
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+              <Field label="DM Mode">
+                <Segmented
+                  value={cs.dmMode === undefined ? 'keep' : cs.dmMode ? 'on' : 'off'}
+                  options={[
+                    { value: 'keep', label: 'Keep' },
+                    { value: 'on', label: 'On' },
+                    { value: 'off', label: 'Off' }
+                  ]}
+                  onChange={(v) => patchChatSettings({ dmMode: v === 'keep' ? undefined : v === 'on' })}
+                />
+              </Field>
+              <Field label="Incognito">
+                <Segmented
+                  value={cs.incognito === undefined ? 'keep' : cs.incognito ? 'on' : 'off'}
+                  options={[
+                    { value: 'keep', label: 'Keep' },
+                    { value: 'on', label: 'On' },
+                    { value: 'off', label: 'Off' }
+                  ]}
+                  onChange={(v) => patchChatSettings({ incognito: v === 'keep' ? undefined : v === 'on' })}
+                />
+              </Field>
+            </div>
+          </div>
+        </CardSection>
+      )}
+      <CardSection label={target.needsWorld ? 'Ambience & Audio' : 'Background & Ambience'} open={hasAmbienceOrBg}>
+        <div className="flex flex-col gap-2.5">
+          {!target.needsWorld && (
+            <div className="flex flex-col gap-2">
+              <Field label="Background" hint="destination chat backdrop">
+                <Segmented
+                  value={backdropMode}
+                  options={[
+                    { value: 'keep', label: 'Keep' },
+                    { value: 'set', label: 'Set' },
+                    { value: 'clear', label: 'Clear' }
+                  ]}
+                  onChange={(mode) =>
+                    onPatchData({
+                      chatBackdropMode: mode === 'keep' ? undefined : (mode as 'set' | 'clear'),
+                      ...(mode !== 'set' ? { chatBackdrop: undefined } : {})
+                    })
+                  }
+                />
+              </Field>
+              {backdropMode === 'set' && (
+                <div className="flex flex-col gap-2 border border-line/40 tone-well-40 p-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={(e) =>
+                        openArtMenu(e, {
+                          title: 'Chat Background',
+                          prompt: 'Atmospheric widescreen scene background illustration, no text',
+                          currentImage: cb.image ?? null,
+                          onPicked: (assetId) => patchBackdrop({ image: assetId || null })
+                        })
+                      }
+                      className="group relative flex h-12 w-20 shrink-0 items-center justify-center overflow-hidden border border-line/60 tone-well-70 hover:border-accent cursor-pointer"
+                      title="Pick or generate background image"
+                    >
+                      {cb.image ? (
+                        <AssetMedia id={cb.image} className="h-full w-full object-cover" />
+                      ) : (
+                        <ImageIcon className="h-4 w-4 text-dim group-hover:text-accent" />
+                      )}
+                    </button>
+                    <div className="flex min-w-0 flex-1 flex-col gap-1">
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) =>
+                            openArtMenu(e, {
+                              title: 'Chat Background',
+                              prompt: 'Atmospheric widescreen scene background illustration, no text',
+                              currentImage: cb.image ?? null,
+                              onPicked: (assetId) => patchBackdrop({ image: assetId || null })
+                            })
+                          }
+                          className="border border-line/55 tone-well-60 px-2 py-0.5 font-ui text-[10.5px] font-semibold text-ink hover:border-accent cursor-pointer"
+                        >
+                          {cb.image ? 'Change Image…' : 'Pick / Generate Image…'}
+                        </button>
+                        {cb.image && (
+                          <button
+                            type="button"
+                            onClick={() => patchBackdrop({ image: null })}
+                            title="Remove background image"
+                            className="flex h-6 w-6 items-center justify-center border border-line/45 text-dim hover:border-alert hover:text-alert cursor-pointer"
+                          >
+                            <X className="h-3 w-3" />
+                          </button>
+                        )}
+                      </div>
+                      <span className="font-ui text-[10px] text-dim">
+                        {cb.image ? 'Image or video backdrop' : 'Optional image, slideshow, or color gradient'}
+                      </span>
+                    </div>
+                  </div>
+                  {slideshows.length > 0 && (
+                    <Field label="Slideshow">
+                      <Select
+                        value={cb.slideshow ?? ''}
+                        options={[
+                          { value: '', label: 'None' },
+                          ...slideshows.map((s) => ({ value: s.id, label: showName(s.title) }))
+                        ]}
+                        onChange={(v) => patchBackdrop({ slideshow: v || null })}
+                        className="h-8 text-[12px]"
+                      />
+                    </Field>
+                  )}
+                  <Field label="Colors / Gradient" hint="up to 4">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {cb.colors.map((c, idx) => (
+                        <button
+                          key={`${c}-${idx}`}
+                          type="button"
+                          title={`Remove ${c}`}
+                          onClick={() => patchBackdrop({ colors: cb.colors.filter((_, i) => i !== idx) })}
+                          className="h-6 w-6 border border-accent cursor-pointer"
+                          style={{ background: c }}
+                        />
+                      ))}
+                      {cb.colors.length < 4 && (
+                        <input
+                          type="color"
+                          title="Add background color"
+                          className="h-6 w-8 cursor-pointer border border-line/50 bg-transparent"
+                          onChange={(e) => {
+                            const next = e.target.value
+                            if (!cb.colors.includes(next)) patchBackdrop({ colors: [...cb.colors, next].slice(-4) })
+                          }}
+                        />
+                      )}
+                      {cb.colors.length > 0 && (
+                        <div className="h-6 w-20 border border-line/50" style={{ background: linearFill(cb.colors) }} />
+                      )}
+                    </div>
+                  </Field>
+                  {(cb.image || cb.slideshow) && (
+                    <Field label={`Backdrop Dim (${Math.round((cb.dim ?? BACKDROP_DIM) * 100)}%)`}>
+                      <Slider
+                        value={Math.round((cb.dim ?? BACKDROP_DIM) * 100)}
+                        onChange={(pct) => patchBackdrop({ dim: Math.max(0, Math.min(0.9, pct / 100)) })}
+                        min={0}
+                        max={90}
+                      />
+                    </Field>
+                  )}
+                  <CameraDirectorPanel
+                    value={d.camera}
+                    backdropImage={cb.image}
+                    compact
+                    onChange={(camera) => onPatchData({ camera })}
+                  />
+                </div>
+              )}
+            </div>
+          )}
+          <div className={cn('flex flex-col gap-1', !target.needsWorld && 'border-t border-line/40 pt-2')}>
+            <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Visual Effects &amp; Ambience</span>
+            <VisualEffectsPicker
+              effects={activeEffects}
+              compact
+              onChange={(effects) =>
+                onPatchData({
+                  effects: effects.length ? effects : undefined,
+                  weather: undefined,
+                  moodPreset: undefined,
+                  moodStrength: undefined
+                })
+              }
+            />
+          </div>
+          <div className="flex flex-col gap-1 border-t border-line/40 pt-2">
+            <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Soundscape &amp; Audio</span>
+            <AudioCuePanel
+              value={audioValue}
+              onChange={(audio) =>
+                onPatchData({
+                  audio,
+                  ambientTrack: undefined
+                })
+              }
+            />
+          </div>
+        </div>
+      </CardSection>
       <CardSection label="First Message" open>
         <div className="flex flex-col gap-2">
           <Field label="On Arrival">

@@ -18,6 +18,8 @@ const TRIGGER_OPTIONS: readonly { value: StoryboardTriggerMode; label: string }[
   { value: 'manual', label: 'Manual' },
   { value: 'new_save', label: 'New Save' },
   { value: 'enter_place', label: 'Enter Place' },
+  { value: 'voyage_segment', label: 'Voyage Segment' },
+  { value: 'arrive', label: 'Arrive at Port' },
   { value: 'enter_region', label: 'Enter Region' },
   { value: 'on_flag', label: 'When Flag Set' }
 ]

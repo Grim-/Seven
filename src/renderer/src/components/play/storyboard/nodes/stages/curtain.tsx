@@ -16,8 +16,15 @@ function CurtainStage(stageProps: StageProps) {
   const caption = interpolateStoryVars(node.data.caption ?? '', mergedFlags)
 
   useEffect(() => {
-    const raf = window.requestAnimationFrame(() => setSettled(true))
-    return () => window.cancelAnimationFrame(raf)
+    setSettled(false)
+    let inner = 0
+    const outer = window.requestAnimationFrame(() => {
+      inner = window.requestAnimationFrame(() => setSettled(true))
+    })
+    return () => {
+      window.cancelAnimationFrame(outer)
+      window.cancelAnimationFrame(inner)
+    }
   }, [node.id, mode])
 
   const advance = useCallback(() => {
@@ -65,11 +72,11 @@ function CurtainStage(stageProps: StageProps) {
     >
       <div
         aria-hidden
-        style={{ transitionDuration: `${durationMs}ms` }}
-        className={cn('pointer-events-none absolute inset-0 z-[2] bg-bg transition-opacity ease-out', curtainOpacity)}
+        style={{ transitionDuration: `${durationMs}ms`, ...(node.data.curtainColor ? { backgroundColor: node.data.curtainColor } : {}) }}
+        className={cn('pointer-events-none absolute inset-0 z-[16] bg-[color:var(--color-shade)] transition-opacity ease-out', curtainOpacity)}
       />
 
-      <div className="relative z-10 flex max-w-xl flex-col items-center gap-4">
+      <div className="relative z-[17] flex max-w-xl flex-col items-center gap-4">
         {caption && <p className="font-serif text-[20px] italic leading-relaxed text-ink/90">{caption}</p>}
         <span
           className={cn(
@@ -87,7 +94,7 @@ function CurtainStage(stageProps: StageProps) {
           e.stopPropagation()
           vm.handleExit()
         }}
-        className="absolute bottom-5 right-6 z-20 font-ui text-[11px] font-semibold text-dim hover:text-ink cursor-pointer"
+        className="absolute bottom-5 right-6 z-[18] font-ui text-[11px] font-semibold text-dim hover:text-ink cursor-pointer"
       >
         Exit
       </button>

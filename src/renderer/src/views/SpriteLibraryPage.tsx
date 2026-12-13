@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Aperture,
   Check,
@@ -16,9 +16,10 @@ import { FOLDER_TYPE } from '@shared/ids'
 import type { AssetMeta } from '@shared/types'
 import { VFX_SPRITE_CATEGORIES } from '@shared/vfx'
 import { cn } from '../lib/cn'
+import { formatBytes } from '../lib/format'
 import { choosePictures } from '../lib/importFiles'
 import { engine } from '../lib/ipc'
-import { failed } from '../lib/notify'
+import { copyText, failed } from '../lib/notify'
 import { useViewPlace } from '../lib/viewPlace'
 import { openDataStudio } from '../lib/openDataStudio'
 import { assetUrl, useData } from '../store/data'
@@ -35,6 +36,7 @@ import {
   Segmented,
   Split,
   Toggle,
+  VirtualGrid,
   type BrowseOption
 } from '../components/ui'
 import { LockedState, useLocked } from '../components/vault/Vault'
@@ -45,8 +47,6 @@ type FormatFilter = 'all' | 'png' | 'webp' | 'jpg' | 'gif' | 'svg'
 type OriginFilter = 'all' | 'user' | 'agent'
 type SortMode = 'newest' | 'name' | 'smallest' | 'largest'
 type ThumbSize = 'sm' | 'md' | 'lg'
-
-const PAGE_SIZE = 60
 
 const THUMB_PX: Record<ThumbSize, { cell: number; img: number }> = {
   sm: { cell: 76, img: 48 },
@@ -74,12 +74,44 @@ function assetFormat(a: AssetMeta): FormatFilter {
   return 'all'
 }
 
-function formatBytes(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`
-}
+const BuiltinSpriteTile = memo(function BuiltinSpriteTile({
+  spriteKey,
+  label,
+  categoryLabel,
+  active,
+  cellPx,
+  imgPx,
+  onSelect,
+  onCopy
+}: {
+  spriteKey: (typeof BUILTIN_VFX_SPRITES)[number]['key']
+  label: string
+  categoryLabel: string
+  active: boolean
+  cellPx: number
+  imgPx: number
+  onSelect: (key: string, label: string, categoryLabel: string) => void
+  onCopy: (key: string) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onSelect(spriteKey, label, categoryLabel)}
+      onDoubleClick={() => onCopy(spriteKey)}
+      title={`${label} (${spriteKey}) — double-click to copy key`}
+      style={{ width: cellPx, height: cellPx + 14 }}
+      className={cn(
+        'flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
+        active
+          ? 'border-accent bg-accent/15 ring-1 ring-accent/40'
+          : 'border-line/50 tone-well-60 hover:border-accent/60'
+      )}
+    >
+      <VfxSpriteThumb sprite={spriteKey} size={imgPx} className="border-none bg-bg/90" />
+      <span className="w-full truncate text-center font-ui text-[10px] text-ink">{label}</span>
+    </button>
+  )
+})
 
 const VaultSpriteTile = memo(function VaultSpriteTile({
   asset,
@@ -108,14 +140,9 @@ const VaultSpriteTile = memo(function VaultSpriteTile({
       onClick={() => onSelect(asset)}
       onDoubleClick={() => onCopy(asset.id)}
       title={`${asset.name} (${fmt === 'all' ? asset.mime : fmt.toUpperCase()} · ${formatBytes(asset.size)}) — double-click to copy ID`}
-      style={{
-        width: cellPx,
-        height: cellPx + 14,
-        contentVisibility: 'auto',
-        containIntrinsicSize: `${cellPx}px ${cellPx + 14}px`
-      }}
+      style={{ width: cellPx, height: cellPx + 14 }}
       className={cn(
-        'relative flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer',
+        'relative flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
         active
           ? 'border-accent bg-accent/15 ring-1 ring-accent/40'
           : 'border-line/45 tone-well-60 hover:border-accent/60'
@@ -165,7 +192,7 @@ export function SpriteLibraryPage() {
   const [sort, setSort] = useState<SortMode>('newest')
   const [thumbSize, setThumbSize] = useState<ThumbSize>('md')
   const [search, setSearch] = useState('')
-  const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE)
+  const gridScrollRef = useRef<HTMLDivElement>(null)
 
   const [tileOpen, setTileOpen] = useState(false)
   const [slicedTiles, setSlicedTiles] = useState<TilePickResult[]>([])
@@ -175,11 +202,6 @@ export function SpriteLibraryPage() {
   useEffect(() => {
     if (!locked) void refreshData()
   }, [locked, refreshData])
-
-  // Reset pagination whenever filters/search/sort change so UI stays instant.
-  useEffect(() => {
-    setVisibleLimit(PAGE_SIZE)
-  }, [source, format, origin, folderId, hideSvgs, sort, search])
 
   const allImages = useMemo(() => assets.filter((a) => a.kind === 'image'), [assets])
 
@@ -257,11 +279,18 @@ export function SpriteLibraryPage() {
     return out
   }, [allImages, hideSvgs, format, origin, folderId, q, sort])
 
-  const visibleVaultImages = useMemo(
-    () => filteredVaultImages.slice(0, visibleLimit),
-    [filteredVaultImages, visibleLimit]
-  )
-  const remainingCount = Math.max(0, filteredVaultImages.length - visibleVaultImages.length)
+  const builtinByCategory = useMemo(() => {
+    const map = new Map<string, typeof filteredBuiltin>()
+    for (const s of filteredBuiltin) {
+      let bucket = map.get(s.category)
+      if (!bucket) {
+        bucket = []
+        map.set(s.category, bucket)
+      }
+      bucket.push(s)
+    }
+    return map
+  }, [filteredBuiltin])
 
   const hasActiveFilters = Boolean(
     search.trim() || source !== 'all' || format !== 'all' || origin !== 'all' || folderId || hideSvgs
@@ -276,16 +305,23 @@ export function SpriteLibraryPage() {
     setSearch('')
   }
 
-  const copyId = async (value: string) => {
-    try {
-      await navigator.clipboard.writeText(value)
-      setCopiedId(value)
-      toast.info(`Copied ${value}`)
-      window.setTimeout(() => setCopiedId((cur) => (cur === value ? null : cur)), 1500)
-    } catch {
-      toast.error('Could not copy to clipboard')
-    }
-  }
+  const copyId = useCallback(async (value: string) => {
+    await copyText(value, 'Copied', value)
+    setCopiedId(value)
+    window.setTimeout(() => setCopiedId((cur) => (cur === value ? null : cur)), 1500)
+  }, [])
+
+  const handleSelectVault = useCallback((asset: AssetMeta) => {
+    setSelected({ kind: 'vault', id: asset.id, label: asset.name, meta: 'Vault Image', asset })
+  }, [])
+
+  const handleSelectBuiltin = useCallback((id: string, label: string, categoryLabel: string) => {
+    setSelected({ kind: 'builtin', id, label, meta: `GPU Primitive · ${categoryLabel}` })
+  }, [])
+
+  const handleCopyId = useCallback((id: string) => {
+    void copyId(id)
+  }, [copyId])
 
   const handleImportDisk = async () => {
     const added = await choosePictures(['image'], true, 'sprites')
@@ -585,7 +621,7 @@ export function SpriteLibraryPage() {
         </ListPane>
 
         <MainPane id="sprite-library-grid">
-          <div className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
+          <div ref={gridScrollRef} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
             {showSlices && (
               <section className="flex flex-col gap-2">
                 <div className="flex items-center justify-between">
@@ -600,16 +636,21 @@ export function SpriteLibraryPage() {
                     Clear tray
                   </button>
                 </div>
-                <div
-                  className="grid gap-2"
-                  style={{ gridTemplateColumns: `repeat(auto-fill, ${cellPx}px)` }}
+                <VirtualGrid
+                  count={slicedTiles.length}
+                  scroller={gridScrollRef}
+                  cell={cellPx}
+                  gap={8}
+                  estimateRow={cellPx + 14}
+                  measure={false}
+                  keyOf={(i) => `${slicedTiles[i].assetId}:${slicedTiles[i].col},${slicedTiles[i].row}`}
                 >
-                  {slicedTiles.map((t) => {
+                  {(i) => {
+                    const t = slicedTiles[i]
                     const key = `${t.assetId}:${t.col},${t.row}`
                     const active = selected?.id === key
                     return (
                       <button
-                        key={key}
                         type="button"
                         onClick={() =>
                           setSelected({
@@ -622,7 +663,7 @@ export function SpriteLibraryPage() {
                         }
                         style={{ width: cellPx, height: cellPx + 14 }}
                         className={cn(
-                          'flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer',
+                          'flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
                           active
                             ? 'border-accent bg-accent/15 ring-1 ring-accent/40'
                             : 'border-line/50 tone-well-60 hover:border-accent/60'
@@ -640,8 +681,8 @@ export function SpriteLibraryPage() {
                         </span>
                       </button>
                     )
-                  })}
-                </div>
+                  }}
+                </VirtualGrid>
               </section>
             )}
 
@@ -651,47 +692,38 @@ export function SpriteLibraryPage() {
                   Built-in Procedural GPU Primitives ({filteredBuiltin.length})
                 </span>
                 {VFX_SPRITE_CATEGORIES.map((cat) => {
-                  const items = filteredBuiltin.filter((s) => s.category === cat.id)
-                  if (!items.length) return null
+                  const items = builtinByCategory.get(cat.id)
+                  if (!items?.length) return null
                   return (
                     <div key={cat.id} className="flex flex-col gap-1.5">
                       <span className="font-label text-[9px] caps-10 text-dim">
                         {cat.label} ({items.length})
                       </span>
-                      <div
-                        className="grid gap-2"
-                        style={{ gridTemplateColumns: `repeat(auto-fill, ${cellPx}px)` }}
+                      <VirtualGrid
+                        count={items.length}
+                        scroller={gridScrollRef}
+                        cell={cellPx}
+                        gap={8}
+                        estimateRow={cellPx + 14}
+                        measure={false}
+                        keyOf={(i) => items[i].key}
                       >
-                        {items.map((s) => {
-                          const active = selected?.kind === 'builtin' && selected.id === s.key
+                        {(i) => {
+                          const s = items[i]
                           return (
-                            <button
-                              key={s.key}
-                              type="button"
-                              onClick={() =>
-                                setSelected({
-                                  kind: 'builtin',
-                                  id: s.key,
-                                  label: s.label,
-                                  meta: `GPU Primitive · ${cat.label}`
-                                })
-                              }
-                              onDoubleClick={() => void copyId(s.key)}
-                              title={`${s.label} (${s.key}) — double-click to copy key`}
-                              style={{ width: cellPx, height: cellPx + 14 }}
-                              className={cn(
-                                'flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer',
-                                active
-                                  ? 'border-accent bg-accent/15 ring-1 ring-accent/40'
-                                  : 'border-line/50 tone-well-60 hover:border-accent/60'
-                              )}
-                            >
-                              <VfxSpriteThumb sprite={s.key} size={imgPx} className="border-none bg-bg/90" />
-                              <span className="w-full truncate text-center font-ui text-[10px] text-ink">{s.label}</span>
-                            </button>
+                            <BuiltinSpriteTile
+                              spriteKey={s.key}
+                              label={s.label}
+                              categoryLabel={cat.label}
+                              active={selected?.kind === 'builtin' && selected.id === s.key}
+                              cellPx={cellPx}
+                              imgPx={imgPx}
+                              onSelect={handleSelectBuiltin}
+                              onCopy={handleCopyId}
+                            />
                           )
-                        })}
-                      </div>
+                        }}
+                      </VirtualGrid>
                     </div>
                   )
                 })}
@@ -702,7 +734,7 @@ export function SpriteLibraryPage() {
               <section className="flex flex-col gap-2">
                 <div className="flex items-center justify-between gap-2">
                   <span className="font-label text-[10px] font-bold caps-12 text-dim">
-                    Vault Images &amp; Custom Sprites ({visibleVaultImages.length} shown of {filteredVaultImages.length})
+                    Vault Images &amp; Custom Sprites ({filteredVaultImages.length})
                   </span>
                 </div>
                 {filteredVaultImages.length === 0 ? (
@@ -728,48 +760,30 @@ export function SpriteLibraryPage() {
                     </div>
                   </div>
                 ) : (
-                  <>
-                    <div
-                      className="grid gap-2"
-                      style={{ gridTemplateColumns: `repeat(auto-fill, ${cellPx}px)` }}
-                    >
-                      {visibleVaultImages.map((a) => (
+                  <VirtualGrid
+                    count={filteredVaultImages.length}
+                    scroller={gridScrollRef}
+                    cell={cellPx}
+                    gap={8}
+                    estimateRow={cellPx + 14}
+                    measure={false}
+                    keyOf={(i) => filteredVaultImages[i].id}
+                  >
+                    {(i) => {
+                      const a = filteredVaultImages[i]
+                      return (
                         <VaultSpriteTile
-                          key={a.id}
                           asset={a}
                           active={selected?.kind === 'vault' && selected.id === a.id}
                           cellPx={cellPx}
                           imgPx={imgPx}
                           renderSvgPreview={renderSvgThumbs}
-                          onSelect={(asset) =>
-                            setSelected({ kind: 'vault', id: asset.id, label: asset.name, meta: 'Vault Image', asset })
-                          }
-                          onCopy={(id) => void copyId(id)}
+                          onSelect={handleSelectVault}
+                          onCopy={handleCopyId}
                         />
-                      ))}
-                    </div>
-
-                    {remainingCount > 0 && (
-                      <div className="flex items-center justify-center gap-2 pt-2">
-                        <Button
-                          size="sm"
-                          variant="secondary"
-                          onClick={() => setVisibleLimit((n) => n + PAGE_SIZE)}
-                        >
-                          Load {Math.min(PAGE_SIZE, remainingCount)} more ({remainingCount} remaining)
-                        </Button>
-                        {remainingCount <= 240 && (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            onClick={() => setVisibleLimit(filteredVaultImages.length)}
-                          >
-                            Show all ({filteredVaultImages.length})
-                          </Button>
-                        )}
-                      </div>
-                    )}
-                  </>
+                      )
+                    }}
+                  </VirtualGrid>
                 )}
               </section>
             )}

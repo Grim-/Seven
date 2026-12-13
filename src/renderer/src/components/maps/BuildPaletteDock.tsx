@@ -64,6 +64,7 @@ export function BuildPaletteDock({
   onHeightChange
 }: BuildPaletteDockProps) {
   const [savedHeight, setSavedHeight] = useViewPlace<PaletteDockHeight>(storageKey, 'compact')
+  const [customPx, setCustomPx] = useViewPlace<number | null>(`${storageKey}:px`, null)
   const height = controlledHeight ?? savedHeight
   const setHeight = (next: PaletteDockHeight) => {
     setSavedHeight(next)
@@ -137,13 +138,41 @@ export function BuildPaletteDock({
     )
   }
 
-  const bodyHeightClass = height === 'expanded' ? 'h-[348px]' : 'h-[172px]'
+  const bodyPx = customPx ?? (height === 'expanded' ? 348 : 172)
+
+  const startResize = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const startY = e.clientY
+    const startPx = bodyPx
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.max(124, Math.min(520, startPx + (startY - ev.clientY)))
+      setCustomPx(next)
+      setHeight(next > 260 ? 'expanded' : 'compact')
+    }
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+  }
 
   return (
     <div
       className="pointer-events-auto absolute inset-x-0 bottom-0 z-30 flex flex-col border-t-2 border-t-accent/65 border-line tone-panel-95 shadow-[0_-14px_38px_color-mix(in_srgb,var(--color-shade)_80%,transparent)] backdrop-blur-[calc(var(--panel-blur)*1.3)] select-none"
       onMouseLeave={() => setHovered(null)}
     >
+      {/* Top Vertical Drag-Resize Handle */}
+      <div
+        onPointerDown={startResize}
+        onDoubleClick={() => {
+          setCustomPx(null)
+          setHeight(height === 'expanded' ? 'compact' : 'expanded')
+        }}
+        title="Drag to resize catalog · Double-click to toggle height"
+        className="absolute inset-x-0 -top-1.5 z-50 h-3 cursor-ns-resize transition-colors hover:bg-accent/25"
+      />
       {/* Sims-style Floating Hover Preview Card positioned cleanly above the catalog */}
       {hovered && (
         <div className="pointer-events-none absolute bottom-full right-3 mb-2 z-40 shell-slate flex w-72 items-center gap-3 border-l-2 border-l-accent p-2.5 shadow-2xl">
@@ -238,7 +267,7 @@ export function BuildPaletteDock({
       </div>
 
       {/* Main Split Body: Left Visual Category Rail + Fixed-Square Image Grid */}
-      <div className={cn('flex min-h-0 transition-[height] duration-150', bodyHeightClass)}>
+      <div style={{ height: bodyPx }} className="flex min-h-0">
         {/* Left Category Rail */}
         <div className="flex w-[124px] shrink-0 flex-col border-r border-line/45 tone-well-50 overflow-y-auto py-1">
           {categories.map((cat) => {

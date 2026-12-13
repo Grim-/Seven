@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import type { MapData, PlaceVisitor } from '@shared/maps'
-import type { Point, ShapeForm } from '@shared/shapes'
+import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
 import type { TriggerDef } from '@shared/game/triggers'
 import { getFactionStance, type StoredFaction } from '@shared/game/factions'
@@ -8,7 +8,6 @@ import type { GameSave } from '@shared/game/save'
 import type { MenuEvent } from '../ui'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
-import { placeName } from '../maps/placeShapes'
 import type { MapObjectHandlers } from '../maps/mapObjects'
 import type { MapToken, TokenHandlers } from '../maps/TokenLayer'
 import { GameCanvas } from '../../game/react/GameCanvas'
@@ -38,13 +37,13 @@ export interface StageNavigation {
 interface Props {
   world: string
   map: MapData
-  shapes: Record<string, ShapeForm>
+  entrances: Record<string, Point>
+  placeObjects: Record<string, string>
   places: Record<string, WorldEntity>
   here: Record<string, PlaceVisitor[]>
   place: string
   tokens: MapToken[]
   mine: string | null
-  selected: string | null
   onPlace: (key: string | null) => void
   onBlankMenu: (e: MenuEvent, at: Point) => void
   tokenHandlers: TokenHandlers
@@ -54,7 +53,8 @@ interface Props {
   onTrigger: (trigger: TriggerDef, sheet: string) => void
   onTime?: (view: ClockView | null) => void
   onClock?: (controls: ClockControls | null) => void
-  onWalked?: (sheet: string, feet: number) => void
+  planWalk?: ExploreData['planWalk']
+  onWalked?: (sheet: string, feet: number, seconds?: number) => void
   onNavigation?: (nav: StageNavigation | null) => void
   onTarget?: (target: { sheet: string | null; token?: string; objectId?: string; at: Point; label: string }) => boolean
   onTokenHover?: (token: MapToken | null) => void
@@ -79,13 +79,12 @@ export function PlayStage({
   triggers,
   onTrigger,
   map,
-  shapes,
+  entrances, placeObjects,
   places,
   here,
   place,
   tokens,
   mine,
-  selected,
   onPlace,
   onBlankMenu,
   tokenHandlers,
@@ -106,6 +105,7 @@ export function PlayStage({
   partyIds,
   partyTravelMode = 'crest',
   cameraFollow = false,
+  planWalk,
   walkSpeedMultiplier = 1,
   onPartyFollow,
   className
@@ -113,24 +113,18 @@ export function PlayStage({
   const catalog = useGameCatalog()
   const factions: StoredFaction[] =
     useLive(() => engine('factions.list', { world, layer: 'play' }), ['factions.changed', 'saves.changed'], [world]) ?? []
-  const names = useMemo(() => Object.fromEntries(Object.keys(shapes).map((k) => [k, placeName(places, k)])), [shapes, places])
   const timeDef = catalog ? (catalog.time(save?.clockId ?? '') ?? catalog.times()[0] ?? null) : null
-  const hostileFactions = useMemo(() => {
-    const playerFaction = tokens.find((t) => mine && t.visitor.sheet === mine)?.visitor.faction || ''
-    if (!playerFaction) {
-      return new Set(factions.filter((f) => f.defaultStance === 'hostile').map((f) => f.id))
-    }
-    return new Set(factions.filter((f) => getFactionStance(factions, f.id, playerFaction) === 'hostile').map((f) => f.id))
+  const stances = useMemo(() => {
+    const playerFaction = tokens.find((t) => mine && t.visitor.sheet === mine)?.visitor.faction
+    return new Map(factions.map((f) => [f.id, playerFaction ? getFactionStance(factions, f.id, playerFaction) : f.defaultStance] as const))
   }, [factions, tokens, mine])
   const data = useMemo<ExploreData>(
     () => ({
       map,
-      shapes,
-      names,
+      entrances,
       tokens,
       markers: here,
       mine,
-      selected,
       catalog,
       save: save ? { id: save.id, clockId: save.clockId, clock: save.clock, longRestAt: save.longRestAt ?? null } : null,
       triggers,
@@ -143,20 +137,20 @@ export function PlayStage({
       splashRadius,
       highlightedTargetIds,
       activeActorId,
-      hostileFactions,
+      stances,
+      voyages: save?.voyages,
       partyIds,
       partyTravelMode,
       cameraFollow,
+      planWalk,
       walkSpeedMultiplier
     }),
     [
       map,
-      shapes,
-      names,
+      entrances,
       tokens,
       here,
       mine,
-      selected,
       catalog,
       save?.id,
       save?.clockId,
@@ -172,15 +166,16 @@ export function PlayStage({
       splashRadius,
       highlightedTargetIds,
       activeActorId,
-      hostileFactions,
+      stances,
+      save?.voyages,
       partyIds,
       partyTravelMode,
       cameraFollow,
+      planWalk,
       walkSpeedMultiplier
     ]
   )
   const [overCard, setOverCard] = useState<ThingCard | null>(null)
-  const [placeCard, setPlaceCard] = useState<ThingCard | null>(null)
   const overOn = useRef<unknown>(null)
   const showOver = (thing: unknown, card: () => ThingCard | null): void => {
     if (overOn.current === thing) return
@@ -190,11 +185,10 @@ export function PlayStage({
   const hideCards = (): void => {
     overOn.current = null
     setOverCard(null)
-    setPlaceCard(null)
   }
   const latest = useLatest({
     data,
-    places,
+    places, placeObjects,
     catalog,
     world,
     onTrigger,
@@ -239,19 +233,26 @@ export function PlayStage({
         })
         on.on('tokenHover', ({ token }) => {
           latest.current.onTokenHover?.(token)
-          showOver(token, () => (token ? describeToken(token, latest.current.catalog) : null))
+          showOver(token, () => {
+            const { data, catalog } = latest.current
+            const player = data.tokens.find(t => t.visitor.sheet === data.mine)
+            return token ? describeToken(token, catalog, player) : null
+          })
         })
-        on.on('objectHover', ({ object }) => showOver(object, () => (object ? describeObject(object) : null)))
-        on.on('placeHover', ({ key }) => setPlaceCard(key ? describePlace(latest.current.places, key) : null))
+        on.on('objectHover', ({ object }) => showOver(object, () => {
+          if (!object) return null
+          const key = latest.current.placeObjects[object.id]
+          return key ? describePlace(latest.current.places, key) : describeObject(object)
+        }))
         on.on('tokenMenu', ({ token, hit }) => {
           hideCards()
           latest.current.tokenHandlers.onMenu?.(token, hit.native)
         })
         on.on('tokenMove', ({ sheet, at }) => latest.current.tokenHandlers.onMove?.(sheet, at))
         on.on('partyFollow', ({ positions }) => latest.current.onPartyFollow?.(positions))
-        on.on('arrive', ({ sheet, at, place, feet }) => {
+        on.on('arrive', ({ sheet, at, place, feet, seconds }) => {
           latest.current.tokenHandlers.onMove?.(sheet, at)
-          latest.current.onWalked?.(sheet, feet)
+          latest.current.onWalked?.(sheet, feet, seconds)
           latest.current.onPlace(place)
         })
         on.on('object', ({ object, hit }) => latest.current.onTarget?.({ sheet: null, objectId: object.id, at: hit.world, label: object.name }) || latest.current.objects.onPick?.(object, hit.native))
@@ -298,7 +299,7 @@ export function PlayStage({
         }
       }}
     />
-      <ThingHoverCard card={overCard ?? placeCard} />
+      <ThingHoverCard card={overCard} />
     </>
   )
 }

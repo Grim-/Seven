@@ -1,6 +1,7 @@
 import { Forms, Inventory, Item, UniqueItem } from '@shared/game/components'
 import { GameEntity, restoreComponent } from '@shared/game/core'
-import { findSheet, getSheet, setGame } from '../../../library/sheets'
+import { keepSheet } from '../sites/sheet'
+import { findSheet, getSheet } from '../../../library/sheets'
 import { WorldError } from '../../store'
 import { registerManifestMover } from '../body'
 
@@ -19,7 +20,6 @@ registerManifestMover('item', {
     const entity = GameEntity.fromRecord(game, catalog)
     const bag = entity.comp(Inventory)
     if (!bag || bag.put(item) <= 0) throw new WorldError(`${entity.name} has no room for it.`)
-    setGame(getSheet(ref).id, entity.toRecord())
-    return save
+    return keepSheet(save, getSheet(ref).id, entity)
   }
 })

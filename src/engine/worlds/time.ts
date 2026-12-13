@@ -1,3 +1,4 @@
+import { voyageSegment } from './voyages'
 import { Buffs, Health, Inventory } from '@shared/game/components'
 import { BUFF_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import { dawnsBetween, GameEntity, type TimeDef } from '@shared/game/core'
@@ -18,6 +19,7 @@ import { assertOutOfCombat } from './battleGate'
 import { actorScope } from './scope'
 import { WorldError, worlds } from './store'
 import { npcs } from './npcs'
+import { rollDie } from '@shared/storyRolls'
 
 export interface RestOptions {
   kind: 'short' | 'long'
@@ -36,6 +38,7 @@ export interface RestOptions {
 }
 
 export interface RestResult {
+  interrupted?: boolean
   save: GameSave
   ambushed: boolean
   ambushEventId: string | null
@@ -111,7 +114,6 @@ export function advanceWorldTime(
   return latest
 }
 
-const rollDie = (sides: number): number => 1 + Math.floor(Math.random() * sides)
 
 function resolvePartySheets(save: GameSave, explicit?: string[]): string[] {
   if (explicit?.length) return explicit
@@ -206,6 +208,29 @@ function findCampAmbushEvent(worldId: string, mapId?: string, placeKey?: string 
   return tagged.find((e) => e.status === 'dormant') ?? tagged[0] ?? null
 }
 
+function restTime(id: string, seconds: number, source: string, sheets: string[]): RestResult | null {
+  let remaining = seconds
+  while (remaining > 0) {
+    const save = saves.get(id)
+    const trip = save.interior && save.voyages?.[save.interior.host]
+    if (!trip?.course) {
+      advanceWorldTime(id, remaining, source, sheets)
+      break
+    }
+    const step = voyageSegment(save, trip.vessel, remaining)
+    remaining -= step.save.clock.time - save.clock.time
+    if (step.paused && (remaining > 0 || step.encounter)) {
+      return {
+        save: step.save, ambushed: !!step.encounter, ambushEventId: step.encounter?.eventId ?? null,
+        ambushEventTitle: step.encounter?.title ?? null, wellRestedApplied: false, respawnSet: false,
+        interrupted: true, message: step.lines.join(' ') || 'The voyage interrupted your rest.'
+      }
+    }
+    if (step.save.clock.time <= save.clock.time) throw new WorldError('The voyage did not advance.')
+  }
+  return null
+}
+
 export function performRest(id: string, opts: RestOptions): RestResult {
   const initial = saves.get(id)
   assertOutOfCombat(initial, opts.kind === 'long' ? 'take a long rest' : 'take a short rest')
@@ -246,7 +271,8 @@ export function performRest(id: string, opts: RestOptions): RestResult {
         timeDef.roundSeconds || 6,
         Math.round((opts.kind === 'long' ? timeDef.longRestSeconds : timeDef.shortRestSeconds) * 0.4)
       )
-      advanceWorldTime(id, partialSeconds, 'camp_ambush', sheets)
+      const interrupted = restTime(id, partialSeconds, 'camp_ambush', sheets)
+      if (interrupted) return interrupted
       const explicitAmbushId = zoneStack?.encounters?.ambushEventId || ''
       const explicitAmbush = explicitAmbushId
         ? worldEvents.list(initial.world).find((e) => e.id === explicitAmbushId && e.status !== 'resolved') ?? null
@@ -277,7 +303,8 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   }
 
   if (opts.kind === 'short') {
-    advanceWorldTime(id, timeDef.shortRestSeconds, 'short_rest', sheets)
+    const interrupted = restTime(id, timeDef.shortRestSeconds, 'short_rest', sheets)
+    if (interrupted) return interrupted
     signalCharacters(sheets, 'OnShortRest')
     for (const [sheet, count] of Object.entries(opts.hitDice ?? {})) {
       const s = getSheet(sheet)
@@ -300,8 +327,9 @@ export function performRest(id: string, opts: RestOptions): RestResult {
     opts.wellRestedBuff !== undefined
       ? opts.wellRestedBuff
       : (zoneStack?.safety?.wellRestedBuff || (effectiveSafe ? 'well_rested' : ''))
-  const wellRestedApplied = reviveAndBuffOnRest(initial, sheets, 'long', wellRestedBuff)
-  advanceWorldTime(id, timeDef.longRestSeconds, 'long_rest', sheets)
+  const interrupted = restTime(id, timeDef.longRestSeconds, 'long_rest', sheets)
+  if (interrupted) return interrupted
+  const wellRestedApplied = reviveAndBuffOnRest(saves.get(id), sheets, 'long', wellRestedBuff)
   signalCharacters(sheets, 'OnLongRest')
   for (const sheet of sheets) {
     const s = getSheet(sheet)

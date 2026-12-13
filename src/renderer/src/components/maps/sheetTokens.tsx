@@ -1,7 +1,6 @@
 import { MessageSquarePlus, Swords, UserCheck } from 'lucide-react'
 import { defaultDialogueTree } from '@shared/game/dialogue'
 import { showName } from '@shared/ids'
-import { smallestAt } from '@shared/shapes'
 import { actorLink } from '@shared/worldNpcs'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
@@ -51,11 +50,11 @@ registerTokenSourceUi('sheet', {
     return [
       ...(!isSelf ? otherItems(ctx) : []),
       ...(!isSelf ? [{ label: 'Continue here', icon: <MessageSquarePlus />, children: startChatItems(actorLink(v.sheet), v.agent ? [v.agent] : []) }] : []),
-      ...characterItems(v, ctx.places, smallestAt(ctx.use.shapes, ctx.token.at))
+      ...characterItems(v, ctx.places, ctx.inside, ctx.world)
     ]
   },
   pick: (ctx, e) => (ctx.onSelect ? ctx.onSelect(ctx.token.visitor.sheet) : ctx.openMenu(e)),
   moved: (ctx, at) => {
-    void syncTokenLocation(ctx.token.visitor.sheet, ctx.world, ctx.use, at).catch(failed('Could not update character location'))
+    void syncTokenLocation(ctx.token.visitor.sheet, ctx.world, ctx.use, at, ctx.inside).catch(failed('Could not update character location'))
   }
 })

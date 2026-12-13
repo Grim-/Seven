@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow } from '../../core'
+import { PART_ZONES } from '../../partGroups'
 import { cleanVisualEffects, type VisualEffectInstance } from '../../../visualEffects/types'
 
 export type ZoneMoodPreset =
@@ -30,6 +31,9 @@ export const ZONE_MOOD_PRESETS: ZoneMoodPreset[] = [
  */
 export class ZoneAtmosphere extends Component {
   static readonly type: string = 'zone.atmosphere'
+  static readonly LABEL: string = 'Zone Atmosphere'
+  static readonly ICON: string = 'CloudRain'
+  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Drives ambient mood lighting (MoodGlow), soundscape music/audio, weather, and atmospheric lighting notes for a Region or Place.'
   static readonly PARAMS = {

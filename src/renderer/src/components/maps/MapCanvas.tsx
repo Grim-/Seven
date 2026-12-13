@@ -1,5 +1,5 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
-import { mapArea, type ConditionGating, type MapLink, type PlaceVisitor, type MapData, type CreatureSpawner } from '@shared/maps'
+import { mapArea, mapObjects, objectCenter, type ConditionGating, type Wire, type PlaceVisitor, type MapData, type CreatureSpawner } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
 import type { Point, Shape, ShapeForm } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
@@ -8,7 +8,7 @@ import { ShapeOverlay } from '../shapes/ShapeOverlay'
 import { TriggerOverlay } from './TriggerOverlay'
 import { SpawnerLayer } from './SpawnerLayer'
 import { LayerStack } from './LayerStack'
-import { placeShapes, regionShapesOf } from './placeShapes'
+import { placeShapes } from './placeShapes'
 import { PresenceMarkers } from './PresenceMarkers'
 import { MapObjects, type MapObjectHandlers } from './mapObjects'
 import { TokenLayer, type MapToken, type TokenHandlers } from './TokenLayer'
@@ -20,8 +20,9 @@ const NONE: string[] = []
 export interface MapCanvasProps {
   map: MapData
   shapes?: Record<string, ShapeForm>
-  regionShapes?: Record<string, ShapeForm>
+  cellRegions?: Record<string, string>
   places?: Record<string, WorldEntity>
+  placeObjects?: ReadonlyMap<string, string>
   regions?: Record<string, WorldEntity>
   here?: Record<string, PlaceVisitor[]>
   place?: string
@@ -29,12 +30,11 @@ export interface MapCanvasProps {
   focus?: { at: Point; seq: number } | null
   suspendHits?: boolean
   selected?: string | null
-  selectedRegion?: string | null
   onPick?: (shape: Shape) => void
-  onPickRegion?: (shape: Shape) => void
+  onPickRegion?: (key: string) => void
   onBlank?: (at: Point) => void
   onShapeMenu?: (e: MouseEvent, shape: Shape) => void
-  onRegionMenu?: (e: MouseEvent, shape: Shape) => void
+  onRegionMenu?: (e: MouseEvent, key: string) => void
   onBlankMenu?: (e: MouseEvent, at: Point) => void
   onCharacterMenu?: (e: MouseEvent, visitor: PlaceVisitor, place: string) => void
   onZoom?: (scale: number) => void
@@ -58,11 +58,12 @@ export interface MapCanvasProps {
   selection?: string[]
   onSelection?: (keys: string[]) => void
   onSelectionMenu?: (e: MouseEvent, keys: string[]) => void
+  wireDrag?: (from: string, to: string) => void
   intercept?: (thing: MapThing) => boolean
-  links?: MapLink[]
+  links?: Wire[]
   linkFocus?: string[]
-  linkLabel?: (link: MapLink) => string
-  onLinkMenu?: (e: MouseEvent, link: MapLink) => void
+  linkLabel?: (link: Wire) => string
+  onLinkMenu?: (e: MouseEvent, link: Wire) => void
   isOff?: (key: string) => boolean
   underlay?: ReactNode
   overlay?: ReactNode
@@ -73,16 +74,13 @@ export function MapCanvas(props: MapCanvasProps) {
   const {
     map,
     shapes = {},
-    regionShapes = {},
     places = {},
-    regions = {},
     here = {},
     place,
     still,
     focus,
     suspendHits = false,
     selected,
-    selectedRegion,
     onBlank,
     onBlankMenu,
     onCharacterMenu,
@@ -107,6 +105,7 @@ export function MapCanvas(props: MapCanvasProps) {
     selection = NONE,
     onSelection,
     onSelectionMenu,
+    wireDrag,
     intercept,
     links = [],
     linkFocus = NONE,
@@ -123,8 +122,8 @@ export function MapCanvas(props: MapCanvasProps) {
   const marked = (placeKey: string) => (here[placeKey] ?? []).filter((v) => !standing.has(v.sheet))
   const area = mapArea(map)
   const things = () => collectThings({ props, zoom })
-  const picking = useThingPicking({ area, enabled: !suspendHits, things, selection, onSelection, onSelectionMenu, intercept })
-  const shownLinks = links.filter((l) => linkFocus.includes(l.from) || linkFocus.includes(l.to))
+  const picking = useThingPicking({ area, enabled: !suspendHits, things, selection, onSelection, onSelectionMenu, wireDrag, intercept })
+  const shownLinks = wireDrag ? links : links.filter((l) => linkFocus.includes(l.from) || linkFocus.includes(l.to))
   const needThings = selection.length > 1 || shownLinks.length > 0 || Boolean(isOff)
   const all = needThings ? things() : []
   const rings = selection.length > 1 ? all.filter((t) => selection.includes(t.key)) : []
@@ -160,7 +159,6 @@ export function MapCanvas(props: MapCanvasProps) {
           <LayerStack map={map} gating={layerGating} propGating={propGating} flags={flags} />
         </MapObjects.Provider>
         {underlay}
-        <ShapeOverlay size={area} variant="region" shapes={regionShapesOf(regionShapes, regions).filter((s) => !overlay || s.id !== selectedRegion)} selected={selectedRegion} routed className="z-[2] opacity-85" />
         <ShapeOverlay
           size={area}
           variant="place"
@@ -169,6 +167,17 @@ export function MapCanvas(props: MapCanvasProps) {
           routed
           marks={(s) => (marked(s.id).length ? <PresenceMarkers visitors={marked(s.id)} onMenu={onCharacterMenu && ((e, v) => onCharacterMenu(e, v, s.id))} /> : null)}
         />
+        {props.placeObjects && mapObjects(map.layers).map(object => {
+          const key = props.placeObjects?.get(object.id)
+          if (!key || !object.visible) return null
+          const at = objectCenter(object, map.layers)
+          const visitors = marked(key)
+          return <div key={key} style={{ left: at.x, top: at.y }}
+            className="pointer-events-none absolute z-10 flex -translate-x-1/2 -translate-y-1/2 items-center gap-1">
+            <span className="tone-panel-90 px-1 text-xs text-ink">{String(places[key]?.Name ?? key)}</span>
+            {visitors.length > 0 && <PresenceMarkers visitors={visitors} onMenu={onCharacterMenu && ((e, v) => onCharacterMenu(e, v, key))} />}
+          </div>
+        })}
         {triggers.length > 0 && (
           <TriggerOverlay
             size={area}

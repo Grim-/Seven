@@ -1,11 +1,12 @@
+import { mapStateKey, spawnGroup } from '@shared/game/interior'
 import { Health } from '@shared/game/components'
-import { GameEntity } from '@shared/game/core'
+import { interactionDefs } from '@shared/game/components/InteractionPoint'
+import { createComponents, GameEntity } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import { layerOn, mapThingKey, SPAWNER_THING, type CreatureSpawner, type MapData, type WorldMapUse } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import { findSheet, getSheet } from '../library/sheets'
-import { maps } from '../maps/store'
 import { report } from '../util/report'
 import { effectCatalog } from '../effects/catalog'
 import { npcs } from './npcs'
@@ -17,15 +18,13 @@ import { worlds } from './store'
 import { resetDue, spawnDue } from './spawnRules'
 import './spawnRules/index'
 
-const SPAWNED = 'spawners'
-
 interface Spawned {
   creature: string
   at: number
 }
 
-function spawnedBy(save: GameSave, spawner: string): Spawned | null {
-  const held = save.records[SPAWNED]?.[spawner]
+function spawnedBy(save: GameSave, map: string, spawner: string): Spawned | null {
+  const held = save.records[spawnGroup(save, map)]?.[spawner]
   return held && typeof held.creature === 'string' && typeof held.at === 'number' ? { creature: held.creature, at: held.at } : null
 }
 
@@ -85,11 +84,16 @@ function place(save: GameSave, map: string, spawner: CreatureSpawner, target: Re
     at: spawner.at,
     isSpawnerCreature: true
   })
+  const game = stamped.save.npcs[stamped.npcId]?.game
+  if (game && spawner.interactionPoints?.length) {
+    const points = createComponents(interactionDefs(spawner.interactionPoints))
+    game.comps = [...game.comps, ...points.map(c => c.toJSON())]
+  }
   return {
     ...stamped.save,
     records: {
       ...stamped.save.records,
-      [SPAWNED]: { ...(stamped.save.records[SPAWNED] ?? {}), [spawner.id]: { creature: stamped.actorId, at: save.clock.time } }
+      [spawnGroup(save, map)]: { ...(stamped.save.records[spawnGroup(save, map)] ?? {}), [spawner.id]: { creature: stamped.actorId, at: save.clock.time } }
     }
   }
 }
@@ -100,32 +104,33 @@ function wake(save: GameSave, map: string, spawner: CreatureSpawner, entering: b
     report('warning', 'worlds', `Spawner ${spawner.name} on map ${map}: no archetype or bestiary has "${spawner.monsterId}".`)
     return save
   }
-  const held = spawnedBy(save, spawner.id)
+  const held = spawnedBy(save, map, spawner.id)
   const check = { spawner, save, party: partyOn(save, map), entering, spawnedAt: held?.at ?? null }
   if (!held) return spawnDue(check) ? place(save, map, spawner, target, use) : save
   if (isSpawnedNpcStanding(save, spawner.monsterId, held.creature, effectCatalog()) || !resetDue(check)) return save
   return place(clear(save, held.creature), map, spawner, target, use)
 }
 
-function rest(save: GameSave, spawner: CreatureSpawner): GameSave {
-  const held = spawnedBy(save, spawner.id)
+function rest(save: GameSave, map: string, spawner: CreatureSpawner): GameSave {
+  const held = spawnedBy(save, map, spawner.id)
   if (!held || save.battle) return save
-  const { [spawner.id]: _gone, ...kept } = save.records[SPAWNED] ?? {}
-  return { ...clear(save, held.creature), records: { ...save.records, [SPAWNED]: kept } }
+  const { [spawner.id]: _gone, ...kept } = save.records[spawnGroup(save, map)] ?? {}
+  return { ...clear(save, held.creature), records: { ...save.records, [spawnGroup(save, map)]: kept } }
 }
 
 export function wakeSpawners(save: GameSave, map: MapData, entering: boolean, use: WorldMapUse | null = null): GameSave {
-  const on = (s: CreatureSpawner) => !use || layerOn(use, mapThingKey(SPAWNER_THING, s.id), save.flags)
-  return (map.spawners ?? []).reduce((next, spawner) => (on(spawner) ? wake(next, map.id, spawner, entering, use) : rest(next, spawner)), save)
+  const on = (s: CreatureSpawner) => !save.spawnerStates?.[mapStateKey(save, map.id)]?.[s.id]?.disabled && (!use || layerOn(use, mapThingKey(SPAWNER_THING, s.id), save.flags))
+  return (map.spawners ?? []).reduce((next, spawner) => (on(spawner) ? wake(next, map.id, spawner, entering, use) : rest(next, map.id, spawner)), save)
 }
 
 export function wakeMapSpawners(world: string, mapId: string, entering: boolean): GameSave | null {
-  const map = maps.get(mapId)
+  const use = worlds.mapUses(world).find(u => u.map === mapId)
+  const map = use?.instance
   const save = saveInPlay(world, true)
   if (!map || !save) return save
   const swept = sweepDeadNpcs(save, { activeMapId: entering ? mapId : null, catalog: effectCatalog() })
   const baseSave = swept.changed ? swept.save : save
-  const next = wakeSpawners(baseSave, map, entering, worlds.mapUses(world).find((u) => u.map === mapId) ?? null)
+  const next = wakeSpawners(baseSave, map, entering, use)
   if (next === save) return save
   const written = saves.write(next)
   npcs.emit('changed', world)

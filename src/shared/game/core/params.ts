@@ -25,6 +25,8 @@ export type ParamKind =
   | 'worldFaction'
   | 'worldSpawner'
   | 'mapLayer'
+  | 'interactionPoints'
+  | 'mapPoint'
   | 'image'
   | 'visualEffects'
 
@@ -48,6 +50,18 @@ export interface ParamSpec {
 
 export type ParamSchema = Record<string, ParamSpec>
 
+export interface MapPoint {
+  map: string
+  at: { x: number; y: number }
+  place?: string
+}
+
+export function mapPoint(value: unknown): MapPoint | null {
+  const p = value as Partial<MapPoint> | null
+  if (!p?.map || typeof p.map !== 'string' || !p.at || !Number.isFinite(p.at.x) || !Number.isFinite(p.at.y)) return null
+  return { map: p.map, at: { x: p.at.x, y: p.at.y }, place: typeof p.place === 'string' ? p.place : undefined }
+}
+
 function clean(spec: ParamSpec, raw: unknown): unknown {
   if (raw === undefined || raw === null) return spec.default
   if (spec.kind === 'number' || spec.kind === 'duration') {
@@ -57,10 +71,12 @@ function clean(spec: ParamSpec, raw: unknown): unknown {
   }
   if (spec.kind === 'flag') return raw === true
   if (spec.kind === 'formula' && typeof raw === 'number' && Number.isFinite(raw)) return String(raw)
+  if (spec.kind === 'interactionPoints') return cleanInteractionPoints(raw)
   if (spec.kind === 'components') return cleanComponents(raw)
   if (spec.kind === 'conditions') return Array.isArray(raw) ? raw.filter((item) => item && typeof item === 'object' && !Array.isArray(item) && typeof (item as Record<string, unknown>).type === 'string') : spec.default
   if (spec.kind === 'classRewards') return Array.isArray(raw) ? raw.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : spec.default
   if (spec.kind === 'clutchTriggers') return Array.isArray(raw) ? raw.filter((item) => item && typeof item === 'object' && !Array.isArray(item)) : spec.default
+  if (spec.kind === 'mapPoint') return mapPoint(raw)
   if (spec.kind === 'values') return raw && typeof raw === 'object' && !Array.isArray(raw) ? Object.fromEntries(Object.entries(raw).filter(([, v]) => typeof v === 'number' && Number.isFinite(v))) : spec.default
   if (spec.kind === 'choice') return typeof raw === 'string' && spec.choices?.includes(raw) ? raw : spec.default
   if (spec.kind === 'visualEffects') return cleanVisualEffects(raw)
@@ -69,6 +85,10 @@ function clean(spec: ParamSpec, raw: unknown): unknown {
 }
 
 export const choiceLabel = (spec: ParamSpec, value: string): string => spec.labels?.[value] ?? value
+
+export function cleanInteractionPoints(raw: unknown): ComponentDef[] {
+  return cleanComponents(raw).filter(def => componentClass(def.type)?.AUTHORING === 'interactionPoints')
+}
 
 export function cleanComponents(raw: unknown): ComponentDef[] {
   if (!Array.isArray(raw)) return []

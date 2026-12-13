@@ -1,9 +1,10 @@
 import type { CSSProperties } from 'react'
-import { agentSheets, type AgentLook, type AgentProfile, type AssetMeta } from '@shared/types'
+import { sessionAgentSheets, type AgentLook, type AgentProfile, type AssetMeta } from '@shared/types'
 import type { AvatarPose } from '@shared/moods'
 import { showName } from '@shared/ids'
 import { useData, assetUrl } from '../../store/data'
 import { useAgents } from '../../store/agents'
+import { useSessions } from '../../store/sessions'
 import { useActiveTool, useAvatarReaction, useBubbles } from '../../store/reactions'
 import { cn } from '../../lib/cn'
 import { useAgentAvatar } from './avatars'
@@ -76,7 +77,8 @@ export function AgentAvatar({
     </>
   )
 
-  const sheets = agentSheets(agent)
+  const sessionScene = useSessions((s) => (sessionId ? (s.list.find((x) => x.id === sessionId)?.scene ?? null) : null))
+  const sheets = sessionAgentSheets(agent, sessionScene)
   const count = sheets.length
   const hasSheet = Boolean(showCharacterOverlay && count > 0)
   const primarySheet = sheets[0] ?? ''

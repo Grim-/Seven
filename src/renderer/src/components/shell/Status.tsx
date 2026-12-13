@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ArrowUpRight, Cpu, Cloud, Image as ImageIcon, SlidersHorizontal, Star, ChevronDown, Search, X } from 'lucide-react'
+import { ArrowUpRight, Cpu, Cloud, Image as ImageIcon, SlidersHorizontal, Star, Search, X } from 'lucide-react'
 import { FilterBar, METER_TEXT, Meter, SegmentBar, StatusDot, meterTone, type Tone, Popover } from '../ui'
 import { cn } from '../../lib/cn'
 import { useApp } from '../../store/app'
@@ -171,23 +171,33 @@ export function StatusControl() {
       trigger={
         <div
           className={cn(
-            'flex h-7 items-center gap-2 border px-2 font-label text-[10.5px] caps-5 transition-colors cursor-pointer select-none phone:gap-1 phone:px-1.5',
+            'flex h-7 items-center gap-1.5 border px-2 font-label text-[10.5px] caps-5 transition-colors cursor-pointer select-none phone:gap-1 phone:px-1.5',
             host.status === 'ready'
               ? 'border-accent/40 bg-accent/5 hover:border-accent text-ink'
               : host.status === 'loading'
               ? 'border-secondary-ink/40 bg-secondary-ink/5 hover:border-secondary-ink text-secondary-ink'
+              : engineTone === 'error' || modelTone === 'error'
+              ? 'border-alert/50 bg-alert/10 hover:border-alert text-alert'
               : 'border-line/30 hover:border-line text-ink/80'
           )}
           aria-label="Model and engine status"
-          title={`Model: ${host.status === 'ready' ? modelName(list, host.modelId) : label} · Engine: ${engine.state} · Click to manage models & telemetry`}
+          title={[
+            `Model: ${host.status === 'ready' ? modelName(list, host.modelId) : label}`,
+            `Engine: ${engine.state}`,
+            stats ? `CPU ${stats.cpu ?? '—'}% · RAM ${gigabytes(stats.ramUsed)}/${gigabytes(stats.ramTotal)} GB${stats.vramTotal ? ` · VRAM ${gigabytes(stats.vramUsed ?? 0)} GB` : ''}` : ''
+          ]
+            .filter(Boolean)
+            .join(' · ')}
         >
           <Cpu className={cn('h-3.5 w-3.5 shrink-0', worst ? METER_TEXT[worst] : 'text-dim')} />
           <StatusDot tone={modelTone} />
           <StatusDot tone={engineTone} />
-          <span className={cn('truncate max-w-44 tablet:max-w-20 phone:hidden', modelTone === 'error' || engineTone === 'error' ? 'text-alert' : modelTone === 'idle' ? 'text-faint' : 'text-ink/85')}>
-            {engineTone === 'error' ? 'Engine down' : label}
-          </span>
-          <ChevronDown className="h-3 w-3 shrink-0 text-faint phone:hidden" />
+          {host.status === 'loading' && (
+            <span className="font-data text-[9.5px] text-secondary-ink">{Math.round(host.progress * 100)}%</span>
+          )}
+          {engineTone === 'error' && (
+            <span className="font-data text-[9.5px] font-bold text-alert">!</span>
+          )}
         </div>
       }
     >

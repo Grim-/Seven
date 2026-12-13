@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react'
-import { Copy, Plus, Star, Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { Copy, PictureInPicture2, Plus, Star, Trash2 } from 'lucide-react'
 import { SEVEN_THEME, cleanTheme, type Theme, type ThemeDraft } from '@shared/theme'
 import type { SkinColour } from '@shared/themeLook'
 import { engine } from '../../lib/ipc'
@@ -8,7 +8,9 @@ import { toast } from '../../store/toasts'
 import { useApp } from '../../store/app'
 import { useAgents } from '../../store/agents'
 import { applyTheme, useThemes } from '../../store/themes'
-import { Button, EmptyState, Panel, Select, askText, MakeOrSaved, useAutosavedState, ListRow, confirmDelete } from '../ui'
+import { useScreenSlates } from '../../store/screenSlates'
+import { useHasForm } from '../../lib/form'
+import { BrowsePick, Button, EmptyState, Panel, Select, askText, MakeOrSaved, useAutosavedState, confirmDelete, type BrowseOption } from '../ui'
 import { mainColour } from '../../lib/skins/mainColour'
 import { rowMenu } from '../../views/data/entryMenu'
 import { failed } from '../../lib/notify'
@@ -16,6 +18,7 @@ import { noteFailure } from '../../store/problems'
 import { ThemeEditor } from './editor/ThemeEditor'
 
 const NEW = '_new'
+const STUDIO_SLATE_KIND = 'theme-studio'
 
 const SWATCHES: SkinColour[] = ['bg', 'accent', 'accent-soft', 'secondary']
 
@@ -34,13 +37,24 @@ export function Swatches({ theme }: { theme: Theme }) {
   )
 }
 
-export function ThemesPanel({ initial = null }: { initial?: string | null }) {
+export function openThemeStudioSlate(themeId?: string | null): void {
+  const store = useScreenSlates.getState()
+  const existing = store.slates.find((s) => s.body.kind === STUDIO_SLATE_KIND)
+  if (existing) {
+    store.activate(existing.id)
+    return
+  }
+  store.add({ kind: STUDIO_SLATE_KIND, themeId: themeId ?? null }, 'Theme Studio')
+}
+
+export function ThemeStudioContent({ initial = null, floating = false }: { initial?: string | null; floating?: boolean }) {
   const list = useThemes((s) => s.list)
   useEffect(() => {
     void useThemes.getState().refresh().catch(noteFailure('themes', 'Could not list the themes'))
   }, [])
   const settings = useApp((s) => s.settings)
   const agents = useAgents((s) => s.list)
+  const hasForm = useHasForm()
   const [selected, setSelected] = useState<string | null>(initial === NEW ? NEW : (initial ?? settings?.defaultTheme ?? SEVEN_THEME.id))
   const theme = list.find((t) => t.id === selected) ?? null
   const editor = useAutosavedState<ThemeDraft | null>(
@@ -61,7 +75,7 @@ export function ThemesPanel({ initial = null }: { initial?: string | null }) {
   useEffect(() => {
     useThemes.setState({ preview: draft ? { ...SEVEN_THEME, ...cleanTheme(draft, SEVEN_THEME), id: theme?.id ?? NEW, builtin: readOnly, createdAt: 0, updatedAt: theme?.updatedAt ?? 0 } : null })
   }, [draft, theme?.id])
-  useEffect(() => () => useThemes.setState({ preview: null }), [])
+  useEffect(() => () => useThemes.setState({ preview: null, lockPreview: false }), [])
 
   const set = (patch: Partial<ThemeDraft>) => {
     if (!readOnly) editor.set((d) => (d ? { ...d, ...patch } : d))
@@ -90,71 +104,121 @@ export function ThemesPanel({ initial = null }: { initial?: string | null }) {
     setDraft({ ...toDraft(SEVEN_THEME), name: '', description: '', createdBy: null })
   }
 
+  const defaultId = settings?.defaultTheme ?? SEVEN_THEME.id
+  const themeOptions = useMemo<BrowseOption[]>(() => {
+    const opts: BrowseOption[] = list.map((t) => ({
+      value: t.id,
+      label: t.name,
+      group: t.builtin ? 'Built-in' : 'Custom',
+      note: `${t.builtin ? 'built in' : formatRelative(t.updatedAt)}${defaultId === t.id ? ' · default' : ''}`,
+      leading: <Swatches theme={t} />
+    }))
+    if (selected === NEW) {
+      opts.unshift({
+        value: NEW,
+        label: draft?.name || 'New theme',
+        group: 'Custom',
+        note: 'unsaved draft'
+      })
+    }
+    return opts
+  }, [list, defaultId, selected, draft?.name])
+
   const users = theme ? agents.filter((a) => a.theme === theme.id).map((a) => a.name) : []
-  const isDefault = theme && (settings?.defaultTheme ?? SEVEN_THEME.id) === theme.id
+  const isDefault = theme && defaultId === theme.id
   const maker = draft?.createdBy ? (agents.find((a) => a.id === draft.createdBy)?.name ?? 'an agent') : null
+
+  return (
+    <div data-theme-studio className="flex min-h-0 min-w-0 flex-1 flex-col gap-2.5">
+      <div className="flex flex-wrap items-center gap-2 border-b border-line/40 pb-2">
+        <div
+          className="min-w-44 flex-1 max-w-64"
+          onContextMenu={theme ? rowMenu('theme', theme.id, theme.name, () => setSelected(theme.id)) : undefined}
+        >
+          <BrowsePick
+            value={selected}
+            options={themeOptions}
+            placeholder="Pick a theme"
+            clearable={false}
+            onChange={(id) => id && !switching && setSelected(id)}
+          />
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-1">
+          {draft && <MakeOrSaved made={selected !== NEW} saver={editor} what="theme" onMake={make} disabled={!draft.name.trim()} />}
+          <Button size="sm" variant="badge" icon={<Plus />} disabled={switching} onClick={create}>
+            New
+          </Button>
+          {theme && !isDefault && (
+            <Button size="sm" variant="ghost" icon={<Star />} title="Use as default theme" onClick={() => applyTheme(theme.id)}>
+              Default
+            </Button>
+          )}
+          {theme && (
+            <Button size="sm" variant="ghost" icon={<Copy />} title="Copy theme" onClick={() => copy(theme)}>
+              Copy
+            </Button>
+          )}
+          {theme && !readOnly && (
+            <Button size="sm" variant="ghost" icon={<Trash2 />} title="Delete theme" onClick={() => remove(theme)}>
+              Delete
+            </Button>
+          )}
+          {!floating && !hasForm && (
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<PictureInPicture2 />}
+              title="Float Theme Studio over Chat, Files, or Play so you edit on the real app"
+              onClick={() => openThemeStudioSlate(selected)}
+            >
+              Float over app
+            </Button>
+          )}
+        </div>
+      </div>
+      {(readOnly || maker || users.length > 0) && (
+        <div className="font-ui text-[10.5px] text-faint">
+          {readOnly ? 'Built-in theme: click Copy to make an editable version.' : maker ? `Made by ${maker}.` : ''}
+          {users.length ? ` Used by ${users.join(', ')}.` : ''}
+        </div>
+      )}
+      {!draft ? (
+        <EmptyState title="No theme selected">Pick a theme above, or make a new one.</EmptyState>
+      ) : (
+        <ThemeEditor draft={draft} set={set} readOnly={readOnly} />
+      )}
+    </div>
+  )
+}
+
+export function ThemesPanel({ initial = null }: { initial?: string | null }) {
+  const list = useThemes((s) => s.list)
+  const floatingSlate = useScreenSlates((s) => s.slates.find((sl) => sl.body.kind === STUDIO_SLATE_KIND && sl.open))
 
   return (
     <Panel
       className="min-w-0 flex-1"
-      title="Themes"
+      title="Theme Studio"
       meta={`${list.length}`}
-      actions={
-        <Button size="sm" variant="badge" icon={<Plus />} disabled={switching} onClick={create}>
-          New theme
-        </Button>
-      }
-      bodyClassName="flex min-h-0 gap-3 p-3"
+      bodyClassName="flex min-h-0 flex-col p-3"
     >
-      <div className="flex w-60 shrink-0 flex-col gap-0.5 overflow-y-auto">
-        {selected === NEW && <div className="border-l-2 border-l-accent bg-accent/10 px-2 py-1.5 text-[13px] text-ink">{draft?.name || 'New theme'}</div>}
-        {list.map((t) => (
-          <ListRow
-            key={t.id}
-            active={selected === t.id}
-            disabled={switching}
-            onClick={() => setSelected(t.id)}
-            onMenu={rowMenu('theme', t.id, t.name, () => setSelected(t.id))}
-            icon={<Swatches theme={t} />}
-            title={t.name}
-            subtitle={`${t.builtin ? 'built in' : formatRelative(t.updatedAt)}${(settings?.defaultTheme ?? SEVEN_THEME.id) === t.id ? ' · default' : ''}`}
-            tone="tag"
-          />
-        ))}
-      </div>
-      <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3">
-        {!draft ? (
-          <EmptyState title="No theme selected">Pick one on the left, or make a new one.</EmptyState>
-        ) : (
-          <>
-            <div className="flex flex-wrap items-center gap-2">
-              <span className="font-ui text-[10.5px] text-faint">
-                {readOnly ? 'Built in: copy it to make your own.' : maker ? `Made by ${maker}.` : ''}
-                {users.length ? ` Used by ${users.join(', ')}.` : ''}
-              </span>
-              <span className="ml-auto flex flex-wrap items-center gap-1.5">
-                <MakeOrSaved made={selected !== NEW} saver={editor} what="theme" onMake={make} disabled={!draft.name.trim()} />
-                {theme && !isDefault && (
-                  <Button size="sm" variant="ghost" icon={<Star />} onClick={() => applyTheme(theme.id)}>
-                    Use as default
-                  </Button>
-                )}
-                {theme && (
-                  <Button size="sm" variant="ghost" icon={<Copy />} onClick={() => copy(theme)}>
-                    Copy
-                  </Button>
-                )}
-                {theme && !readOnly && (
-                  <Button size="sm" variant="ghost" icon={<Trash2 />} onClick={() => remove(theme)}>
-                    Delete
-                  </Button>
-                )}
-              </span>
+      {floatingSlate ? (
+        <EmptyState title="Theme Studio is floating">
+          <div className="flex flex-col items-center gap-3">
+            <span>You can switch to Chat, Files, or Play and inspect elements live.</span>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="primary" onClick={() => useScreenSlates.getState().activate(floatingSlate.id)}>
+                Focus floating studio
+              </Button>
+              <Button size="sm" variant="secondary" onClick={() => useScreenSlates.getState().close(floatingSlate.id)}>
+                Dock back here
+              </Button>
             </div>
-            <ThemeEditor draft={draft} set={set} readOnly={readOnly} />
-          </>
-        )}
-      </div>
+          </div>
+        </EmptyState>
+      ) : (
+        <ThemeStudioContent initial={initial} />
+      )}
     </Panel>
   )
 }

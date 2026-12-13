@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { OutputTray } from '../side/SidePanel'
 import { TodoBar } from './TodoBar'
@@ -15,7 +15,7 @@ import {
   useAuiState
 } from '@assistant-ui/react'
 import { ArrowDown, ChevronLeft, ChevronRight, Copy, CornerDownLeft, Dices, FileIcon, GitFork, Paperclip, Pencil, RefreshCw, RotateCcw, Shuffle, Square, Volume2, X } from 'lucide-react'
-import { agentSheets, type AgentProfile, type AssetMeta, type ChatMessage, type PictureArea, type RewindPreview } from '@shared/types'
+import { sessionAgentSheets, sessionPlayerSheet, type AgentProfile, type AssetMeta, type ChatMessage, type PictureArea, type RewindPreview } from '@shared/types'
 import { AgentAvatar } from '../agents/look'
 import { cn } from '../../lib/cn'
 import { LinkTextarea } from '../data/LinkTextarea'
@@ -72,6 +72,7 @@ import { StoryboardComposerPopover } from '../../views/chat/StoryboardChatLaunch
 import { usePlayRequests } from '../../lib/playRequests'
 import { UiRequestCard } from '../../registries/ui-requests'
 import { useWorldPlayer } from '../play/useWorldPlayer'
+import { useUserPlayer } from './useChatPlayer'
 import { ComposerTool } from './ComposerTool'
 import { ChatComposer, ChatPad } from '../composer/ChatComposer'
 import { AreaAction } from '../pictures/areaAction'
@@ -293,10 +294,12 @@ function MessageRow() {
 }
 
 function VirtualMessages({ viewport }: { viewport: React.RefObject<HTMLDivElement | null> }) {
+  const aui = useAui()
   const count = useAuiState((s) => s.thread.messages.length)
   const look = useThreadLook()
+  const keyOf = useCallback((i: number) => aui.thread().getState().messages[i]?.id ?? i, [aui])
   return (
-    <VirtualList count={count} scroller={viewport} estimate={180} overscan={6} rowClassName={(i) => (i < count - 1 ? look.gap : undefined)}>
+    <VirtualList count={count} scroller={viewport} estimate={180} overscan={6} keyOf={keyOf} rowClassName={(i) => (i < count - 1 ? look.gap : undefined)}>
       {(i) => (
         <MessageByIndexProvider index={i}>
           <MessageRow />
@@ -316,9 +319,11 @@ function UserMessage({ messageId }: { messageId: string }) {
   const entrance = useEntrance(messageId)
   const cover = useTextCover(messageId)
   const text = useAuiState((s) => s.message.content.map((p) => (p.type === 'text' ? p.text : '')).join(''))
-  const sessionWorldId = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene?.worldId ?? null) : null))
+  const sessionScene = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene ?? null) : null))
+  const sessionWorldId = sessionScene?.worldId ?? null
   const worldPlayer = useWorldPlayer(sessionWorldId)
-  const player = worldPlayer || agent?.player || null
+  const userPlayer = useUserPlayer()
+  const player = sessionPlayerSheet(agent, sessionScene, worldPlayer, userPlayer)
   const preview = useEntryPreview(player ? `@sheet:${player}` : '')
   const valid = preview && !('missing' in preview) ? preview : null
   const playerName = valid ? showName(valid.title) : player ? showName(player) : null
@@ -510,7 +515,8 @@ function AssistantMessage({
     return last?.id === messageId ? conv.sessionId : null
   })
   const entrance = useEntrance(messageId)
-  const sheets = agentSheets(agent)
+  const sessionScene = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene ?? null) : null))
+  const sheets = sessionAgentSheets(agent, sessionScene)
   const rawText = conv.sessionId && messageId ? messageText(conv.sessionId, messageId) : ''
 
   const speakerSheet = useMemo(() => {
@@ -571,7 +577,7 @@ function AssistantMessage({
  </div>
  ) : !isRoleplayScene && agent && big > 0 ? (
  <div className="mr-3 shrink-0 pt-0.5">
- <AgentAvatar agent={agent} size={big} sessionId={liveSession} />
+ <AgentAvatar agent={agent} size={big} sessionId={liveSession} showCharacterOverlay={false} />
  </div>
  ) : null}
  <div className={cn('w-full min-w-0', isRoleplayScene ? 'max-w-full' : look.agent.width)}>
@@ -580,7 +586,7 @@ function AssistantMessage({
  {speakerSheet && big === 0 && look.agent.avatar > 0 ? (
  <CharacterAvatar sheetId={speakerSheet} size={look.agent.avatar} openOnClick />
  ) : agent && big === 0 && look.agent.avatar > 0 ? (
- <AgentAvatar agent={agent} size={look.agent.avatar} sessionId={liveSession} />
+ <AgentAvatar agent={agent} size={look.agent.avatar} sessionId={liveSession} showCharacterOverlay={false} />
  ) : null}
  {speakerSheet && speakerName ? (
  <span className="inline-flex items-center gap-1">

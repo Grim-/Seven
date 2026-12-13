@@ -7,4 +7,5 @@ import './loot'
 import './fight'
 
 export { bodyTargetActions } from './body'
+export { sealTargetActions } from './seal'
 export { registerTargetAction, targetActions, type ReadyTargetAction, type TargetAction, type TargetActionContext, type TargetActionHandlers, type TargetActionTone } from './registry'

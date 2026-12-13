@@ -2,6 +2,7 @@ import { resolveParams, type ParamSchema } from './params'
 import { SignalBus, type SignalHandler } from './signals'
 import type { GameEntity } from './GameEntity'
 import type { Verb } from './verbs'
+import type { WireSignal } from './wires'
 
 export interface ComponentRecord {
   uid: string
@@ -26,6 +27,20 @@ export interface TooltipRow {
 }
 
 const EPSILON = 1e-6
+
+export interface TokenContext {
+  viewer: GameEntity | null
+  aboard: number
+  heading?: number
+  carried: boolean
+}
+
+export interface TokenGlyph {
+  tone: 'accent' | 'cyan' | 'purple' | 'ok' | 'dim'
+  mark?: string
+  portrait?: string
+  hull?: { image: string; heading: number; crew: number }
+}
 
 export abstract class Component implements SignalSource {
   static readonly type: string = ''
@@ -188,11 +203,23 @@ export abstract class Component implements SignalSource {
     return []
   }
 
+  tokenGlyphs(_context: TokenContext): TokenGlyph[] {
+    return []
+  }
+
   tooltipRows(): TooltipRow[] {
     return []
   }
 
   affordances(): Verb[] {
+    return []
+  }
+
+  emits(): WireSignal[] {
+    return []
+  }
+
+  acceptedSignals(): WireSignal[] {
     return []
   }
 }

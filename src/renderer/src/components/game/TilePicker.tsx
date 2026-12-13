@@ -35,26 +35,45 @@ const TILE_SIZES = [
   { value: '64', label: '64px' }
 ]
 
+const PRESET_VALUES = new Set(TILE_SIZES.map((s) => Number(s.value)))
+
+function clampTileDim(value: number, fallback: number): number {
+  if (!Number.isFinite(value)) return fallback
+  return Math.max(1, Math.min(512, Math.trunc(value)))
+}
+
 export function TilePicker({
-  open,
-  onClose,
-  onPick,
-  initialAssetId = '',
-  initialTileW = 32,
-  initialTileH = 32
-}: TilePickerProps) {
+                             open,
+                             onClose,
+                             onPick,
+                             initialAssetId = '',
+                             initialTileW = 32,
+                             initialTileH = 32
+                           }: TilePickerProps) {
   const [assetId, setAssetId] = useState<string>(initialAssetId)
-  const [tileW, setTileW] = useState<number>(initialTileW)
-  const [tileH, setTileH] = useState<number>(initialTileH)
+  const [tileW, setTileW] = useState<number>(() => clampTileDim(initialTileW, 32))
+  const [tileH, setTileH] = useState<number>(() => clampTileDim(initialTileH, 32))
   const [hoverTile, setHoverTile] = useState<{ col: number; row: number } | null>(null)
   const [selectedTile, setSelectedTile] = useState<{ col: number; row: number } | null>(null)
   const [imageBitmap, setImageBitmap] = useState<ImageBitmap | null>(null)
   const [croppedPreview, setCroppedPreview] = useState<string | null>(null)
+  const [renderedSize, setRenderedSize] = useState<{ width: number; height: number }>({
+    width: 0,
+    height: 0
+  })
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const { colours } = useRoleColours()
 
-  // Load image whenever assetId changes
+  useEffect(() => {
+    if (!open) return
+    setAssetId(initialAssetId)
+    setTileW(clampTileDim(initialTileW, 32))
+    setTileH(clampTileDim(initialTileH, 32))
+    setSelectedTile(null)
+    setHoverTile(null)
+  }, [open, initialAssetId, initialTileW, initialTileH])
+
   useEffect(() => {
     if (!assetId) {
       setImageBitmap(null)
@@ -75,7 +94,6 @@ export function TilePicker({
     }
   }, [assetId])
 
-  // Extract cropped tile preview when selection changes
   useEffect(() => {
     if (!imageBitmap || !selectedTile) {
       setCroppedPreview(null)
@@ -89,11 +107,12 @@ export function TilePicker({
 
     const sx = selectedTile.col * tileW
     const sy = selectedTile.row * tileH
+    ctx.imageSmoothingEnabled = false
     ctx.drawImage(imageBitmap, sx, sy, tileW, tileH, 0, 0, tileW, tileH)
     setCroppedPreview(offscreen.toDataURL('image/png'))
   }, [imageBitmap, selectedTile, tileW, tileH])
 
-  // Draw tilesheet and grid on canvas
+  // Draw tilesheet, hover, and selection on canvas
   useEffect(() => {
     const canvas = canvasRef.current
     if (!canvas || !imageBitmap) return
@@ -103,44 +122,55 @@ export function TilePicker({
     canvas.width = imageBitmap.width
     canvas.height = imageBitmap.height
 
-    // 1. Draw base tilesheet
     ctx.clearRect(0, 0, canvas.width, canvas.height)
+    ctx.imageSmoothingEnabled = false
     ctx.drawImage(imageBitmap, 0, 0)
 
-    // 2. Draw subtle grid overlay
-    ctx.strokeStyle = rgba(colours.ink, 0.15)
-    ctx.lineWidth = 1
-    for (let x = 0; x <= canvas.width; x += tileW) {
-      ctx.beginPath()
-      ctx.moveTo(x + 0.5, 0)
-      ctx.lineTo(x + 0.5, canvas.height)
-      ctx.stroke()
-    }
-    for (let y = 0; y <= canvas.height; y += tileH) {
-      ctx.beginPath()
-      ctx.moveTo(0, y + 0.5)
-      ctx.lineTo(canvas.width, y + 0.5)
-      ctx.stroke()
-    }
-
-    // 3. Draw hover tile outline
     if (hoverTile) {
-      ctx.strokeStyle = rgba(colours.cyan, 0.8)
+      const hx = hoverTile.col * tileW
+      const hy = hoverTile.row * tileH
+      ctx.fillStyle = rgba(colours.cyan, 0.16)
+      ctx.fillRect(hx, hy, tileW, tileH)
+      ctx.strokeStyle = rgba(colours.cyan, 0.95)
       ctx.lineWidth = 2
-      ctx.strokeRect(hoverTile.col * tileW + 1, hoverTile.row * tileH + 1, tileW - 2, tileH - 2)
+      ctx.strokeRect(hx + 1, hy + 1, Math.max(1, tileW - 2), Math.max(1, tileH - 2))
     }
 
-    // 4. Draw selected tile outline
     if (selectedTile) {
+      const sx = selectedTile.col * tileW
+      const sy = selectedTile.row * tileH
+      ctx.fillStyle = rgba(colours.accent, 0.28)
+      ctx.fillRect(sx, sy, tileW, tileH)
       ctx.strokeStyle = colours.accent
       ctx.lineWidth = 2
-      ctx.strokeRect(selectedTile.col * tileW + 1, selectedTile.row * tileH + 1, tileW - 2, tileH - 2)
-      ctx.fillStyle = rgba(colours.accent, 0.25)
-      ctx.fillRect(selectedTile.col * tileW + 1, selectedTile.row * tileH + 1, tileW - 2, tileH - 2)
+      ctx.strokeRect(sx + 1, sy + 1, Math.max(1, tileW - 2), Math.max(1, tileH - 2))
     }
+
+    const syncRenderedSize = () => {
+      const rect = canvas.getBoundingClientRect()
+      setRenderedSize((prev) =>
+        prev.width === rect.width && prev.height === rect.height
+          ? prev
+          : { width: rect.width, height: rect.height }
+      )
+    }
+
+    syncRenderedSize()
+    const observer = new ResizeObserver(syncRenderedSize)
+    observer.observe(canvas)
+    return () => observer.disconnect()
   }, [imageBitmap, tileW, tileH, hoverTile, selectedTile, colours])
 
   if (!open) return null
+
+  const updateTileSize = (nextW: number, nextH: number) => {
+    const safeW = clampTileDim(nextW, tileW)
+    const safeH = clampTileDim(nextH, tileH)
+    setTileW(safeW)
+    setTileH(safeH)
+    setSelectedTile(null)
+    setHoverTile(null)
+  }
 
   const handleCanvasMouseMove = (e: MouseEvent<HTMLCanvasElement>) => {
     const canvas = canvasRef.current
@@ -202,32 +232,79 @@ export function TilePicker({
     onClose()
   }
 
+  const segmentedValue = tileW === tileH && PRESET_VALUES.has(tileW) ? String(tileW) : ''
+  const totalCols = imageBitmap ? Math.floor(imageBitmap.width / tileW) : 0
+  const totalRows = imageBitmap ? Math.floor(imageBitmap.height / tileH) : 0
+
+  const displayCellW =
+    imageBitmap && renderedSize.width > 0 ? (renderedSize.width / imageBitmap.width) * tileW : 0
+  const displayCellH =
+    imageBitmap && renderedSize.height > 0 ? (renderedSize.height / imageBitmap.height) * tileH : 0
+
+  const gridLineColor = rgba(colours.ink, 0.28)
+
   return (
     <Modal open={open} onClose={onClose} title="SELECT TILE FROM TILESHEET" wide>
       <div className="flex flex-col gap-3 font-ui text-[12px] select-none p-1">
         {/* Top Controls Bar */}
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line pb-2.5">
           <div className="flex items-center gap-2">
-            <Button size="sm" variant="secondary" icon={<Images className="h-3.5 w-3.5" />} onClick={handlePickSevenAsset}>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Images className="h-3.5 w-3.5" />}
+              onClick={handlePickSevenAsset}
+            >
               Tilesheet from Seven
             </Button>
-            <Button size="sm" variant="secondary" icon={<ImagePlus className="h-3.5 w-3.5" />} onClick={() => void handlePickDiskFile()}>
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<ImagePlus className="h-3.5 w-3.5" />}
+              onClick={() => void handlePickDiskFile()}
+            >
               Tilesheet from Disk...
             </Button>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <span className="text-[10px] caps text-dim font-bold">Tile Grid:</span>
             <Segmented
-              value={String(tileW)}
+              value={segmentedValue}
               options={TILE_SIZES}
               onChange={(val) => {
                 const n = Number(val)
-                setTileW(n)
-                setTileH(n)
-                setSelectedTile(null)
+                updateTileSize(n, n)
               }}
             />
+            <label className="flex items-center gap-1 text-[10px] text-dim">
+              <span>W</span>
+              <input
+                type="number"
+                min={1}
+                max={512}
+                step={1}
+                value={tileW}
+                onChange={(e) => updateTileSize(Number(e.target.value), tileH)}
+                aria-label="Custom tile width in pixels"
+                className="w-14 rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-main focus:border-accent focus:outline-none"
+              />
+            </label>
+            <span className="text-[10px] text-faint">×</span>
+            <label className="flex items-center gap-1 text-[10px] text-dim">
+              <span>H</span>
+              <input
+                type="number"
+                min={1}
+                max={512}
+                step={1}
+                value={tileH}
+                onChange={(e) => updateTileSize(tileW, Number(e.target.value))}
+                aria-label="Custom tile height in pixels"
+                className="w-14 rounded border border-line bg-surface px-1.5 py-0.5 font-mono text-[11px] text-main focus:border-accent focus:outline-none"
+              />
+              <span>px</span>
+            </label>
           </div>
         </div>
 
@@ -236,19 +313,31 @@ export function TilePicker({
           {!assetId ? (
             <div className="flex flex-col items-center gap-2 text-dim text-[11px]">
               <span>No tilesheet selected.</span>
-              <span className="text-faint text-[10px]">Select a tilesheet image above to pick a tile sprite.</span>
+              <span className="text-faint text-[10px]">
+                Select a tilesheet image above to pick a tile sprite.
+              </span>
             </div>
           ) : !imageBitmap ? (
             <span className="text-faint text-[11px]">Loading tilesheet...</span>
           ) : (
-            <div className="relative inline-block cursor-crosshair border border-line/40 [image-rendering:pixelated]">
+            <div className="relative inline-block max-h-full max-w-full border border-line/40 [image-rendering:pixelated]">
               <canvas
                 ref={canvasRef}
                 onMouseMove={handleCanvasMouseMove}
                 onMouseLeave={() => setHoverTile(null)}
                 onClick={handleCanvasClick}
-                className="max-h-full max-w-full block"
+                className="block max-h-[386px] max-w-full cursor-crosshair"
               />
+              {displayCellW > 0 && displayCellH > 0 && (
+                <div
+                  aria-hidden="true"
+                  className="pointer-events-none absolute inset-0"
+                  style={{
+                    backgroundImage: `linear-gradient(to right, ${gridLineColor} 1px, transparent 1px), linear-gradient(to bottom, ${gridLineColor} 1px, transparent 1px)`,
+                    backgroundSize: `${displayCellW}px ${displayCellH}px`
+                  }}
+                />
+              )}
             </div>
           )}
         </div>
@@ -258,7 +347,11 @@ export function TilePicker({
           <div className="flex items-center gap-3">
             {croppedPreview && (
               <div className="flex h-9 w-9 shrink-0 items-center justify-center border border-accent bg-well p-0.5">
-                <img src={croppedPreview} alt="Selected tile" className="h-full w-full object-contain [image-rendering:pixelated]" />
+                <img
+                  src={croppedPreview}
+                  alt="Selected tile"
+                  className="h-full w-full object-contain [image-rendering:pixelated]"
+                />
               </div>
             )}
             <div className="flex flex-col">
@@ -266,8 +359,16 @@ export function TilePicker({
                 <span className="text-[11px] font-bold text-accent">
                   Tile: Col {selectedTile.col}, Row {selectedTile.row} · {tileW}×{tileH}px
                 </span>
+              ) : hoverTile ? (
+                <span className="text-[11px] text-dim">
+                  Hover: Col {hoverTile.col}, Row {hoverTile.row} · {tileW}×{tileH}px
+                </span>
               ) : (
-                <span className="text-[11px] text-faint">Click any tile in the grid to select.</span>
+                <span className="text-[11px] text-faint">
+                  {imageBitmap
+                    ? `Grid: ${totalCols}×${totalRows} tiles (${tileW}×${tileH}px) — click a tile to select.`
+                    : 'Click any tile in the grid to select.'}
+                </span>
               )}
             </div>
           </div>

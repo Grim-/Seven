@@ -1,9 +1,14 @@
+import { moveThroughDoor, planPassage } from './placeDoors'
 import { resolvePlaceNav } from '@shared/game/zones'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
-import { shapeBounds } from '@shared/shapes'
-import { maps } from '../maps/store'
+import { placeSpot } from '@shared/maps'
 import { ToolError } from '../tools/types'
-import { noteFailure } from '../util/report'
+import { planTravel, transitDistance } from '@shared/game/components'
+import { GameEntity } from '@shared/game/core'
+import { gameCatalog } from '../../modules/game/characters'
+import { locateBody } from './forms/body'
+import { actorScope } from './scope'
+import { resolveActorZoneStack } from './zoneTick'
 import { travelParty } from './party'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
@@ -14,6 +19,8 @@ import { advanceWorldTime } from './time'
 export interface NavigatePlaceRequest {
   world: string
   placeKey: string
+  doorId?: string
+  leave?: boolean
   travelMinutes?: number
 }
 
@@ -46,28 +53,49 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
   const nav = resolvePlaceNav(placeKey, places, save.flags)
   const placeName = String(targetRec.Name || placeKey)
 
-  if (nav.portal?.requiredFlag && !save.flags[nav.portal.requiredFlag]) {
+  if (!req.leave && nav.portal?.requiredFlag && !save.flags[nav.portal.requiredFlag]) {
     throw new ToolError(nav.portal.lockedMessage || 'The way ahead is sealed.')
   }
 
-  const travelMinutes = Math.max(
+  const authoredMinutes = Math.max(
     0,
-    Math.round(req.travelMinutes ?? nav.portal?.travelMinutes ?? nav.scene?.travelMinutes ?? 0)
+    req.leave ? 0 : Math.round(req.travelMinutes ?? nav.portal?.travelMinutes ?? nav.scene?.travelMinutes ?? 0)
   )
   const partySheets = save.party?.length ? save.party : Object.keys(save.characters)
 
-  if (travelMinutes > 0) {
-    try {
-      advanceWorldTime(save.id, travelMinutes * 60, `travel:${placeKey}`, partySheets)
-    } catch (err) {
-      noteFailure(err, 'worlds', `Could not advance time during travel to ${placeKey}`)
+  const uses = worlds.mapUses(world)
+  const bound = uses.find(u => u.entrances?.[placeKey])
+  const passage = bound || req.doorId || req.leave
+    ? planPassage(save, placeKey, req.doorId, !!req.leave, uses, places, worlds.meta(world).player || partySheets[0])
+    : null
+  const targetPt = bound ? placeSpot(bound, placeKey, req.doorId) : null
+  const catalog = gameCatalog()
+  const movers = partySheets.flatMap(id => {
+    const record = save.characters[id]?.game
+    const body = record ? GameEntity.fromRecord(record, catalog) : locateBody(save, id, catalog)?.body
+    if (!(body instanceof GameEntity)) return []
+    body.scope = actorScope(save, id)
+    return [body]
+  })
+  const terrain = resolveActorZoneStack(save, partySheets[0] ?? '', { map: bound?.map, at: targetPt ?? undefined, placeKey })?.terrain ?? null
+  const plan = planTravel(movers, transitDistance(authoredMinutes * 60), terrain, save.flags)
+  if (typeof plan === 'string') throw new WorldError(plan)
+  const travelMinutes = Math.round(plan.seconds / 60)
+  if (plan.seconds > 0) advanceWorldTime(save.id, plan.seconds, 'travel:' + placeKey, partySheets)
+
+  if (passage) {
+    moveThroughDoor(save.id, partySheets, passage)
+    wakeMapSpawners(world, passage.map, true)
+    return {
+      mode: 'map', placeKey: passage.visit?.place ?? '', placeName, mapId: passage.map, travelMinutes,
+      message: req.leave ? 'Left ' + placeName + '.' : 'Entered ' + placeName + '.'
     }
   }
 
   // Mode A: Map Transition (`place.map_portal`)
   if (nav.portal?.targetMapId) {
     const targetMapId = nav.portal.targetMapId
-    const targetMap = maps.get(targetMapId)
+    const targetMap = uses.find(u => u.map === targetMapId)?.instance
     if (!targetMap) throw new ToolError(`Destination map "${targetMapId}" does not exist.`)
 
     const destPlace = nav.portal.spawnPlaceKey || ''
@@ -100,18 +128,8 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
     }
   }
 
-  // Mode B: Illustrated Place Scene Stage (update party `where` + stand point if this place is drawn on a map)
+  // Mode B: Illustrated Place Scene Stage
   const whereLink = worldLink(world, PLACE_TYPE_KEY, placeKey)
-  const mapUse = worlds.mapUses(world).find((u) => Boolean(u.spawns?.[placeKey] || u.shapes[placeKey])) ?? null
-  const targetPt = mapUse
-    ? mapUse.spawns?.[placeKey] ??
-      (mapUse.shapes[placeKey]
-        ? (() => {
-            const b = shapeBounds(mapUse.shapes[placeKey])
-            return { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) }
-          })()
-        : null)
-    : null
 
   saves.change(save.id, (s) => {
     const nextChars = { ...s.characters }
@@ -119,26 +137,14 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
       const prev = nextChars[actorId]
       nextChars[actorId] = { game: prev?.game ?? null, where: whereLink }
     }
-    const nextStand = { ...s.stand }
-    if (mapUse && targetPt) {
-      const mapStand = { ...(nextStand[mapUse.map] ?? {}) }
-      for (const actorId of partySheets) {
-        mapStand[actorId] = { at: targetPt }
-      }
-      nextStand[mapUse.map] = mapStand
-    }
-    return {
-      ...s,
-      characters: nextChars,
-      stand: nextStand
-    }
+    return { ...s, characters: nextChars }
   })
 
   return {
     mode: 'scene',
     placeKey,
     placeName,
-    mapId: mapUse?.map ?? null,
+    mapId: null,
     travelMinutes,
     message: travelMinutes > 0 ? `Arrived at ${placeName} (${travelMinutes} min).` : null
   }

@@ -1,11 +1,11 @@
 import { useEffect, type CSSProperties } from 'react'
-import { lightRigToneVar, type LightRig } from '@shared/visualEffects'
+import { lightRigColor, type LightRig } from '@shared/visualEffects'
 import { ensureLightRigStoreLoaded, useLightRigStore } from '../../../store/lightRigs'
 
 /** CSS for one ambient light washed over the stage (theme colours only). */
 export function lightRigStyle(rig: LightRig): CSSProperties {
-  const inner = `var(${lightRigToneVar(rig.inner)})`
-  const mid = `var(${lightRigToneVar(rig.mid)})`
+  const inner = lightRigColor(rig.innerColor, rig.inner)
+  const mid = lightRigColor(rig.midColor, rig.mid)
   return {
     background: `radial-gradient(ellipse ${rig.spreadX}% ${rig.spreadY}% at ${rig.x}% ${rig.y}%, color-mix(in srgb, ${inner} ${rig.innerMix}%, transparent) 0%, color-mix(in srgb, ${mid} ${rig.midMix}%, transparent) ${rig.falloff}%, transparent 100%)`
   }

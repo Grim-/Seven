@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Copy, ExternalLink, Flame, FolderOpen, HardDriveDownload, HardDriveUpload, Lock, LockOpen, MapPin, Play, Search, Sparkles, Target, Trash2, User, Users } from 'lucide-react'
-import { agentSheets, chatPlayer, type CachePhase, type CharacterSheet, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
+import { sessionAgentSheets, sessionPlayerSheet, type CachePhase, type CharacterSheet, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
 import type { WorldMeta } from '@shared/world'
 import { stripRef } from '@shared/ids'
 import { Button, EmptyState, Eyebrow, Input, Meter, Select, StatusBadge, openMenu, type Tone } from '../ui'
 import { useWorldPlayer } from '../play/useWorldPlayer'
+import { useUserPlayer } from '../chat/useChatPlayer'
 import { useSheetWorld } from '../worlds/useSheetWorld'
 import { OutcomeChoices } from '../worldEvents/OutcomeChoices'
 import { openMetaScene } from '../worldEvents/useMetaScene'
@@ -312,8 +313,9 @@ export function CharacterStateGlance() {
 
   const agentWorld = useSheetWorld(agent?.sheet)
   const worldPlayer = useWorldPlayer(session?.scene?.worldId ?? agentWorld ?? null)
-  const playerId = chatPlayer(agent, worldPlayer)
-  const agentSheetIds = useMemo(() => (agent ? agentSheets(agent) : []), [agent])
+  const userPlayer = useUserPlayer()
+  const playerId = sessionPlayerSheet(agent, session?.scene, worldPlayer, userPlayer)
+  const agentSheetIds = useMemo(() => (agent ? sessionAgentSheets(agent, session?.scene) : []), [agent, session?.scene])
 
   const sheetRefs = useMemo(() => {
     const fromScene = (session?.scene?.characters ?? [])

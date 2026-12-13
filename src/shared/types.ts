@@ -3,7 +3,7 @@ import type { PortabilityPrefs } from './portability'
 import type { StartColors } from './startColors'
 import type { WidgetLook } from './widgetLook'
 import type { EntityRecord } from './game/core/GameEntity'
-import { isAssetId } from './ids'
+import { isAssetId, stripRef } from './ids'
 import type { DndStats } from './dnd'
 import type { Story, StoryMemory } from './story'
 import type { RelationshipEntry } from './relationships'
@@ -913,8 +913,26 @@ export interface ChatWorld {
   sheets: { sheet: string; world: string | null }[]
 }
 
-export function chatPlayer(agent: { player?: string | null } | null | undefined, worldPlayer: string | null): string | null {
-  return agent?.player || worldPlayer || null
+export function chatPlayer(worldPlayer: string | null, userPlayer?: string | null): string | null {
+  const clean = (raw: string | null | undefined) => (raw ? stripRef(raw).replace(/^sheet:/i, '').trim() || null : null)
+  return clean(worldPlayer) || clean(userPlayer) || null
+}
+
+/**
+ * The user's character in a session, honouring any per-chat `playerSheetMode` override
+ * (`set` / `unset`) set by a storyboard's Launch Chat node, then the scene's own player sheet,
+ * then the world's player, then the user's own profile character — never per-agent.
+ */
+export function sessionPlayerSheet(
+  _agent: { player?: string | null } | null | undefined,
+  scene: Pick<SessionSceneBinding, 'playerSheetMode' | 'playerSheet'> | null | undefined,
+  worldPlayer: string | null,
+  userPlayer?: string | null
+): string | null {
+  const clean = (raw: string | null | undefined) => (raw ? stripRef(raw).replace(/^sheet:/i, '').trim() || null : null)
+  if (scene?.playerSheetMode === 'unset') return null
+  if (scene?.playerSheetMode === 'set') return clean(scene.playerSheet)
+  return clean(scene?.playerSheet) || chatPlayer(worldPlayer, userPlayer)
 }
 
 export function agentSheets(agent: { sheet?: string | null; sheets?: string[] | null } | null | undefined): string[] {
@@ -924,6 +942,22 @@ export function agentSheets(agent: { sheet?: string | null; sheets?: string[] | 
     return [agent.sheet, ...list]
   }
   return list
+}
+
+/**
+ * Effective character sheet IDs the agent is wearing in a session, honouring any per-chat
+ * `agentSheetMode` override (`set` / `unset`) set by a storyboard's Launch Chat node.
+ */
+export function sessionAgentSheets(
+  agent: { sheet?: string | null; sheets?: string[] | null } | null | undefined,
+  scene: Pick<SessionSceneBinding, 'agentSheetMode' | 'agentSheet'> | null | undefined
+): string[] {
+  if (scene?.agentSheetMode === 'unset') return []
+  if (scene?.agentSheetMode === 'set') {
+    const id = scene.agentSheet ? stripRef(scene.agentSheet).replace(/^sheet:/i, '').trim() : ''
+    return id ? [id] : []
+  }
+  return agentSheets(agent)
 }
 
 export type AvatarRef = { kind: 'file'; assetId: string } | { kind: 'coded'; type: string } | { kind: 'avatar'; id: string }
@@ -1549,7 +1583,9 @@ export interface TerminalData {
   assetIds?: string[]
 }
 
-export type UiRequestKind = 'question' | 'confirm' | 'approval' | 'form' | 'unlock' | 'gather' | 'decide' | 'rolled' | 'opposed' | 'storyboard'
+export interface AffordanceRequest { world: string; thing: string; verb?: string }
+
+export type UiRequestKind = 'affordances' | 'question' | 'confirm' | 'approval' | 'form' | 'unlock' | 'gather' | 'decide' | 'rolled' | 'opposed' | 'storyboard'
 export type UiRequestStatus = 'pending' | 'answered' | 'cancelled' | 'expired'
 
 export interface StoryboardRequestProps {
@@ -1677,7 +1713,7 @@ export interface ApprovalAnswer {
 export interface UiRequestState {
   id: string
   kind: UiRequestKind
-  props: QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps | PickDecisionProps | RolledDecisionProps | OpposedProps | StoryboardRequestProps
+  props: AffordanceRequest | QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps | PickDecisionProps | RolledDecisionProps | OpposedProps | StoryboardRequestProps
   status: UiRequestStatus
   answer?: unknown
 }
@@ -2500,6 +2536,7 @@ export interface PlayerState {
 export interface UserIdentity {
   name: string
   about: string
+  playerSheet?: string | null
 }
 
 export interface PendingRequest {
@@ -2509,6 +2546,7 @@ export interface PendingRequest {
   label: string
   tool: string
   at: number
+  props?: UiRequestState['props']
 }
 
 export interface BoardMessage {

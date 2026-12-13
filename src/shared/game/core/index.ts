@@ -11,4 +11,5 @@ export type { Catalog, StatDef, DamageTypeDef, TimeDef, CheckDef, SlotDef } from
 export { registerCondition, conditionTypes, test, type ConditionDef, type ConditionContext } from './conditions'
 export { layerHas, type ConditionScope, type ScopeInteraction, type ScopeLayer } from './scope'
 export { affordancesOf, verbLabel, type Affordance, type Verb } from './verbs'
+export { acceptsOf, emitsOf, type WireSignal } from './wires'
 export { GameClock, dawnsBetween, dayPhaseFromSeconds, type ClockConfig, type ClockState, type Calendar, type DayPhase } from './clock'

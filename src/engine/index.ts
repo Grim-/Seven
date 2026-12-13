@@ -12,7 +12,7 @@ import { getSheet, saveSheet, setSheetFaction, setSheetImage, sheetIds } from '.
 import { putRelation, relationBacks } from './library/relationsHeld'
 import { customCommands } from './commands/custom'
 import type { EngineRequestName, EngineRequests, EngineWireRequest, Events } from '@shared/protocol'
-import { agentSheets, type AgentProfile, type CompanionRole, type DownloadItem, type ImageModelConfig, type ModelKind } from '@shared/types'
+import { agentSheets, sessionPlayerSheet, type AgentProfile, type CompanionRole, type DownloadItem, type ImageModelConfig, type ModelKind } from '@shared/types'
 import { missingRecipeSlots, resolveImageArchSpec } from '@shared/imageModels'
 import { ModelRegistry } from './model/registry'
 import { ModelHost } from './model/host'
@@ -102,10 +102,10 @@ import { backdrops } from './backdrops'
 import { clearStats, summarize } from './turnstats'
 import { worlds } from './worlds/store'
 import { copyWorldItems, listWorldTransferables } from './worlds/transfer'
-import { importMap } from './maps/importMap'
+import { importMap, previewImport } from './maps/importMap'
 import { ensureDefaultMapTileset } from './maps/defaultTileset'
 import { maps } from './maps/store'
-import { mapListing, mapWithPlace } from './maps/usage'
+import { mapSpawns, mapWithPlace } from './maps/usage'
 import { rollDecision, rollFor } from './actions'
 import { cleanAction } from '@shared/actions'
 import { cleanDecision } from '@shared/decisions'
@@ -165,8 +165,11 @@ import { currentActor } from './timeline/actor'
 import { compendium } from '../modules/dnd/compendium'
 import { gameDefs } from '../modules/game/store'
 import { awardCharacterXp, changeCreatureHealth, changeHealth as changeGameHealth, characterMisfits, giveItem, takeItem, joinCharacter, leaveCharacter, onEntityMoved, saveCharacter, triggerStoryMoment } from '../modules/game/characters'
+import { destroyBeing } from './worlds/forms/containment'
 import { saves } from './worlds/saves'
-import { changeForm } from './worlds/forms'
+import { callBond, enterContainer, exitContainer, invokeBinding, changeForm, releaseBeing, sealBeing } from './worlds/forms'
+import { takeSeat } from './worlds/seats'
+import { advanceVoyage, boardVessel, currentVoyage, disembark, setSail } from './worlds/voyages'
 import { advanceWorldTime, longRest, performRest, shortRest, syncAlmanacs } from './worlds/time'
 import {
   acceptBattleDefeat,
@@ -918,18 +921,27 @@ const handlers: Handlers = {
   'worlds.saveSchema': ({ id, schema }) => worlds.saveSchema(id, schema),
   'worlds.records': ({ id, type, layer }) => worlds.entities(id, type, true, layer ?? 'play'),
   'worlds.changes': ({ id, type, layer }) => worlds.changes(id, type, layer ?? 'play'),
-  'maps.list': () => mapListing(),
+  'maps.spawns': ({ id }) => mapSpawns(id),
+  'maps.list': () => maps.list(),
+  'worlds.usingMap': ({ id }) => worlds.usingMap(id).map(w => w.name),
   'maps.get': ({ id }) => maps.get(id),
   'maps.withPlace': ({ world, place }) => mapWithPlace(world, place),
-  'places.here': ({ world }) => whoIsHere(world),
+  'places.here': ({ world }) => {
+    const { uses, errors } = worlds.atlasMaps(world)
+    if (errors.length) noteFailure(new Error(errors.join('\n')), 'maps', 'Incomplete map presence for ' + world)
+    return whoIsHere(world, uses)
+  },
   'maps.create': ({ name }) => maps.create(name),
+  'maps.previewCells': ({ map, spacing, file }) => worlds.previewCells(file ? previewImport(file, map) : map, spacing),
   'maps.save': ({ map }) => maps.save(map),
-  'maps.import': ({ path: file, map }) => importMap(file, map),
+  'maps.import': ({ path: file, map, spacing }) => importMap(file, map, spacing),
   'maps.ensureDefaultTileset': () => ensureDefaultMapTileset(),
+  'worlds.atlasMaps': ({ id }) => worlds.atlasMaps(id),
   'worlds.maps': ({ id }) => worlds.mapUses(id),
   'worlds.useMap': ({ id, map }) => worlds.useMap(id, map),
   'worlds.dropMap': ({ id, map }) => worlds.dropMap(id, map),
-  'worlds.saveMapUse': ({ id, use }) => worlds.saveMapUse(id, use),
+  'worlds.refreshMap': ({ id, map, reset }) => worlds.refreshMap(id, map, reset),
+  'worlds.saveMapUse': ({ id, use, create }) => worlds.saveMapUse(id, use, create),
   'worlds.wakeSpawners': ({ world, map, entering }) => wakeMapSpawners(world, map, Boolean(entering)),
   'worlds.navigatePlace': (req) => navigatePlace(req),
   'objects.openContainer': (req) => openContainerState(req),
@@ -1155,7 +1167,7 @@ const handlers: Handlers = {
     }
     const worldId = scene.worldId
     const save = (scene.saveId ? saves.read(scene.saveId) : null) ?? saves.current(worldId)
-    const playerSheet = scene.playerSheet ?? (worlds.exists(worldId) ? worlds.meta(worldId).player : null) ?? null
+    const playerSheet = sessionPlayerSheet(null, scene, worlds.exists(worldId) ? worlds.meta(worldId).player : null, identity.get().playerSheet)
     let livePlaceKey = scene.placeKey ?? null
     if (playerSheet && worlds.exists(worldId)) {
       const presence = whoIsHere(worldId)
@@ -1334,7 +1346,11 @@ const handlers: Handlers = {
   'sessions.compact': ({ id }) => runner.compact(id),
   'player.report': (state) => player.report(state),
   'user.get': () => identity.get(),
-  'user.set': (input) => identity.set(input),
+  'user.set': (input) => {
+    const saved = identity.set(input)
+    emit('user.changed', saved)
+    return saved
+  },
   'places.get': () => places.get(),
   'places.set': ({ key, value }) => places.set(key, value),
   'commands.list': ({ sessionId, agentId }) => commandsFor({ sessionId, agentId: sessionId ? sessions.get(sessionId).agentId : agentId }).map(commandInfo),
@@ -1482,8 +1498,30 @@ const handlers: Handlers = {
   'beings.get': ({ save, uid }) => saves.being(save, uid),
   'beings.put': ({ save, being }) => saves.putBeing(save, being),
   'beings.move': ({ save, uid, presence }) => saves.moveBeing(save, uid, presence),
-  'beings.remove': ({ save, uid }) => saves.removeBeing(save, uid),
+  'beings.remove': ({ save, uid }) => {
+    if (!saves.being(save, uid)) return false
+    saves.change(save, current => destroyBeing(current, uid))
+    return true
+  },
   'forms.change': ({ world, body, form }) => changeForm(world, body, form ?? null),
+  'bonds.call': ({ world, host, bond, out }) => callBond(world, host, bond, out),
+  'containment.enter': ({ world, vessel }) => enterContainer(world, vessel),
+  'containment.exit': ({ world }) => exitContainer(world),
+  'containment.invoke': ({ world, vessel, being }) => invokeBinding(world, vessel, being),
+  'containment.seal': ({ world, vessel, target }) => sealBeing(world, vessel, target),
+  'voyage.current': ({ world }) => currentVoyage(world),
+  'voyage.board': ({ world, vessel }) => boardVessel(world, vessel),
+  'voyage.sail': ({ world, vessel, port }) => setSail(world, vessel, port),
+  'voyage.consumeBeat': ({ save, beat }) => {
+    const current = saves.get(save)
+    if (current.voyageBeats?.[0]?.id !== beat) return false
+    saves.write({ ...current, voyageBeats: current.voyageBeats.slice(1) })
+    return true
+  },
+  'voyage.advance': ({ world, vessel }) => advanceVoyage(world, vessel),
+  'voyage.disembark': ({ world, vessel }) => disembark(world, vessel),
+  'containment.release': ({ world, vessel, being }) => releaseBeing(world, vessel, being),
+  'party.seat': ({ world, seat, controls }) => takeSeat(world, seat, controls),
   'saves.writeClock': ({ id, clockId, clock }) => {
     const saved = saves.writeClock(id, clockId, clock)
     syncAlmanacs(saved)

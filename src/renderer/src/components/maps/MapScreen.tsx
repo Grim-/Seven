@@ -1,4 +1,5 @@
-import { useEffect, useState, useMemo, useRef, type MouseEvent } from 'react'
+import { useBeingPlacements } from './BeingPlacements'
+import { useEffect, useState, useMemo, type MouseEvent } from 'react'
 import { useStore } from 'zustand'
 import {
   ArrowDownToLine,
@@ -11,18 +12,15 @@ import {
   Copy,
   Eraser,
   FileUp,
-  FolderOpen,
   FolderPlus,
   Grid,
   ImagePlus,
   Layers,
   Layers3,
-  MapPin,
   Minus,
   Mountain,
   PaintBucket,
   Paintbrush,
-  Pentagon,
   Pipette,
   Plus,
   Redo2,
@@ -40,7 +38,6 @@ import {
   ANY_ZOOM,
   changeLayer,
   findLayer,
-  mapArea,
   mapObjects,
   moveLayer,
   newGroup,
@@ -51,13 +48,14 @@ import {
   type TileLayerData,
   type CreatureSpawner
 } from '@shared/maps'
-import { shapeBounds, type Point, type Shape, type ShapeKind } from '@shared/shapes'
+import type { Point } from '@shared/shapes'
 import { showName } from '@shared/ids'
 import { classifyMapTerrain } from '@shared/game/mapTerrain'
 import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
 import type { StoredMapObject } from '@shared/game/mapObjects'
 import type { KindScreenProps } from '../../registries/kinds'
 import {
+  BrowsePick,
   Button,
   EmptyState,
   EntryHeader,
@@ -69,11 +67,11 @@ import {
   type MenuEvent
 } from '../ui'
 import {
-  CanvasEditorShell,
   CanvasLayerList,
   createCanvasStore,
   type CanvasLayerState
 } from '../canvasEditor'
+import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
@@ -83,20 +81,21 @@ import { assetUrl, useAsset, useData } from '../../store/data'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { MapCanvas } from './MapCanvas'
-import { ShapeEditor } from '../shapes/ShapeEditor'
 import { PicturePanel } from './PicturePanel'
 import { addImageLayer, pickMapPicture } from './addImageLayer'
 import { ObjectPanel } from './ObjectPanel'
 import { useEscapeLayer } from '../../lib/escape'
-import { importMapFile } from './importMapFile'
+import { chooseMapFile } from './importMapFile'
+import { CellPreviewDialog } from './CellPreviewDialog'
+import { sameTerrain } from '@shared/game/subdivision'
 import { useMapPictures } from './useMapPictures'
-import { useMap } from './useMap'
+import { useBlueprint } from './useMap'
 import { mapImageContext, useRegisterImageContext } from '../../lib/imagePromptContext'
 import { generateDungeon, generateMap, resolveDungeonTiles, resolveOverworldTiles } from 'agent_map_gen'
-import type { GenerateConfig } from './GenerateMapModal'
-import { OverlayToolbar, type MapTool } from './OverlayToolbar'
+import { GenerateMapModal, type GenerateConfig } from './GenerateMapModal'
+import { type MapTool } from './OverlayToolbar'
 import { LayerDeck } from './LayerDeck'
-import { GeneratorTray } from './GeneratorTray'
+import { TilesetManagerModal } from './TilesetManagerModal'
 import { MapInteractionOverlay, type TilePaintMode } from './MapInteractionOverlay'
 import { AddPredefinedObjectModal } from './AddPredefinedObjectModal'
 import { PlaceSpawnerModal } from './PlaceSpawnerModal'
@@ -111,8 +110,8 @@ import {
 import { buildTerrainCatalog, TilesetTileThumb } from './TilesetTileThumb'
 import { applyWangPaint, isWangTileset } from './wangAutoTile'
 
-type MapRailTabId = 'layers' | 'zones' | 'props' | 'markers'
-type BlueprintPaletteCat = 'terrain' | 'props' | 'spawners' | 'zones' | 'generate'
+type MapRailTabId = 'layers' | 'props' | 'markers'
+type BlueprintPaletteCat = 'terrain' | 'props' | 'spawners' | 'generate'
 
 function PropThumb({ image, name, sizeClass = 'h-10 w-10' }: { image?: string; name: string; sizeClass?: string }) {
   const isDirect = Boolean(image && (image.startsWith('data:') || image.startsWith('http') || image.includes('/')))
@@ -157,7 +156,19 @@ function isTypingTarget(target: EventTarget | null): boolean {
 }
 
 function MapEditor({ source }: { source: MapData }) {
-  const { draft, change, status, error } = useDraft(source, (map) => engine('maps.save', { map }))
+  const saved = useDraft(source, (map) => engine('maps.save', { map }))
+  const [pending, setPending] = useState<MapData | null>(null)
+  const [review, setReview] = useState<{ file?: string } | null>(null)
+  const draft = pending ?? saved.draft
+  const change = (update: MapData | ((current: MapData) => MapData)) => {
+    const next = typeof update === 'function' ? update(draft) : update
+    if (!sameTerrain(next, saved.draft)) {
+      setPending(next)
+      return
+    }
+    setPending(null)
+    saved.change(next)
+  }
   const [zoom, setZoom] = useState(1)
   const [selected, setSelected] = useState<string | null>(null)
   const [railTab, setRailTab] = useState<MapRailTabId>('layers')
@@ -181,7 +192,6 @@ function MapEditor({ source }: { source: MapData }) {
         initialLayers: [
           { id: 'markers', label: 'Spawners', visible: true, locked: false, opacity: 1, order: 3, color: 'var(--color-alert)' },
           { id: 'props', label: 'Props', visible: true, locked: false, opacity: 1, order: 2, color: 'var(--color-secondary-ink)' },
-          { id: 'zones', label: 'Zones', visible: true, locked: false, opacity: 1, order: 1, color: 'var(--color-accent-soft)' }
         ] satisfies CanvasLayerState[]
       }),
     [source.id]
@@ -193,8 +203,6 @@ function MapEditor({ source }: { source: MapData }) {
     return map
   }, [overlayLayers])
 
-  const showZones = overlayById.zones?.visible ?? true
-  const lockZones = overlayById.zones?.locked ?? false
   const showProps = overlayById.props?.visible ?? true
   const lockProps = overlayById.props?.locked ?? false
   const showMarkers = overlayById.markers?.visible ?? true
@@ -204,7 +212,15 @@ function MapEditor({ source }: { source: MapData }) {
   const [tool, setTool] = useState<MapTool>('select')
   const [paintMode, setPaintMode] = useState<TilePaintMode>('brush')
   const [useWang, setUseWang] = useState(true)
+  const [islandCollar, setIslandCollar] = useState(true)
   const [generatorOpen, setGeneratorOpen] = useState(false)
+  const [tilesetModalOpen, setTilesetModalOpen] = useState(false)
+  const [activeTilesetId, setActiveTilesetId] = useState<string | null>(source.tilesets[0]?.id ?? null)
+  const [openSlates, setOpenSlates] = useState<('layers' | 'catalog')[]>([])
+  const toggleSlate = (slate: 'layers' | 'catalog') =>
+    setOpenSlates((prev) => (prev.includes(slate) ? prev.filter((s) => s !== slate) : [...prev, slate]))
+  const ensureSlateOpen = (slate: 'layers' | 'catalog') =>
+    setOpenSlates((prev) => (prev.includes(slate) ? prev : [...prev, slate]))
   const [selectedGid, setSelectedGid] = useState<number>(() => {
     const firstSet = source.tilesets[0]
     if (firstSet && isWangTileset(firstSet.count, firstSet.name)) {
@@ -219,7 +235,7 @@ function MapEditor({ source }: { source: MapData }) {
   const [addSpawnerAt, setAddSpawnerAt] = useState<Point | null>(null)
   const [selectedSpawnerId, setSelectedSpawnerId] = useState<string | null>(null)
 
-  // 40-step Undo / Redo snapshot history for tile painting, rect fills, flood fills, props & zones
+  // 40-step Undo / Redo snapshot history for tile painting, rect fills, flood fills, and props
   type MapSnapshot = Pick<MapData, 'layers' | 'shapes' | 'spawners' | 'size' | 'tilesets'>
   const [undoStack, setUndoStack] = useState<MapSnapshot[]>([])
   const [redoStack, setRedoStack] = useState<MapSnapshot[]>([])
@@ -267,23 +283,18 @@ function MapEditor({ source }: { source: MapData }) {
     change({ ...draft, ...next })
   }
 
-  // Template zone designators placed on this map blueprint
-  const [drawingShape, setDrawingShape] = useState<{ kind: ShapeKind; from?: Point } | null>(null)
-  const [drawingTempShape, setDrawingTempShape] = useState<Shape | null>(null)
-  const drawingTempShapeRef = useRef<Shape | null>(null)
-  const [selectedShapeId, setSelectedShapeId] = useState<string | null>(null)
-
   const layer = selected ? findLayer(draft.layers, selected) : null
   const object = layer?.kind === 'object' ? layer : null
   const picture = layer?.kind === 'image' ? layer : null
   const selectedSpawner = draft.spawners?.find((s) => s.id === selectedSpawnerId) ?? null
-  const selectedShapeForm = selectedShapeId ? draft.shapes?.[selectedShapeId] ?? null : null
   const propList = useMemo(() => mapObjects(draft.layers), [draft.layers])
-  const zoneEntries = useMemo(() => Object.entries(draft.shapes ?? {}), [draft.shapes])
   const markerList = draft.spawners ?? []
 
   // Real sliced pixel-art terrain catalog from this blueprint's active tileset
-  const terrainCatalog = useMemo(() => buildTerrainCatalog(draft.tilesets), [draft.tilesets])
+  const terrainCatalog = useMemo(
+    () => buildTerrainCatalog(draft.tilesets, activeTilesetId),
+    [draft.tilesets, activeTilesetId]
+  )
 
   // Live Land / Water telemetry from the blueprint's tile layers
   const terrainStats = useMemo(() => {
@@ -297,36 +308,29 @@ function MapEditor({ source }: { source: MapData }) {
   }, [draft.layers, draft.tile.w, draft.tile.h, draft.tilesets])
 
   const mapContext = useMemo(() => {
-    const zoneNames = Object.keys(draft.shapes ?? {})
     const layerNames = draft.layers.map((l) => l.name).filter(Boolean)
     const fields: { label: string; text: string }[] = [
       { label: 'Map size', text: `${draft.size.w}×${draft.size.h} px` }
     ]
-    if (zoneNames.length) fields.push({ label: 'Zone Designators', text: zoneNames.slice(0, 12).join(', ') })
     if (layerNames.length) fields.push({ label: 'Layers', text: layerNames.slice(0, 10).join(', ') })
     if (object) {
       fields.push({ label: 'Prop Template', text: object.name || 'Map Prop' })
     }
     return mapImageContext(showName(draft.name) || 'Map Blueprint', fields)
-  }, [draft.name, draft.size.w, draft.size.h, draft.shapes, draft.layers, object])
+  }, [draft.name, draft.size.w, draft.size.h, draft.layers, object])
   useRegisterImageContext(mapContext)
 
-  const hasActiveCanvasMode = tool !== 'select' || Boolean(drawingShape)
+  const hasActiveCanvasMode = tool !== 'select'
 
   const cancelActiveMode = (swallowMenu = false) => {
     if (swallowMenu) armWindowContextMenuSwallow()
-    if (drawingShape) {
-      setDrawingShape(null)
-      setDrawingTempShape(null)
-      return
-    }
     if (tool !== 'select') {
       setTool('select')
     }
   }
 
   useEscapeLayer(
-    hasActiveCanvasMode || object !== null || picture !== null || selectedSpawner !== null || selectedShapeId !== null,
+    hasActiveCanvasMode || object !== null || picture !== null || selectedSpawner !== null,
     () => {
       if (hasActiveCanvasMode) {
         cancelActiveMode(false)
@@ -334,7 +338,6 @@ function MapEditor({ source }: { source: MapData }) {
       }
       setSelected(null)
       setSelectedSpawnerId(null)
-      setSelectedShapeId(null)
     }
   )
 
@@ -349,24 +352,13 @@ function MapEditor({ source }: { source: MapData }) {
     } else if (nextTool === 'spawner') {
       setPaletteCat('spawners')
       if (paletteHeight === 'collapsed') setPaletteHeight('compact')
-    } else if (nextTool === 'shape') {
-      setPaletteCat('zones')
-    }
-
-    if (nextTool !== 'shape' && nextTool !== 'select') {
-      setSelectedShapeId(null)
-      setDrawingShape(null)
-      setDrawingTempShape(null)
-    }
-    if (nextTool === 'shape' && !selectedShapeId && Object.keys(draft.shapes ?? {}).length === 0) {
-      setDrawingShape({ kind: 'box' })
     }
   }
 
-  // Hotkeys: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo/redo, V/B/U/L/G/I/E/R/O/C for tools & paint modes
+  // Hotkeys: Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y undo/redo, V/B/U/L/G/I/E/O/C for tools & paint modes
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return
+      if (review || isTypingTarget(e.target)) return
       if (e.ctrlKey || e.metaKey) {
         const key = e.key.toLowerCase()
         if (key === 'z' && !e.shiftKey) {
@@ -397,47 +389,12 @@ function MapEditor({ source }: { source: MapData }) {
         setPaintMode('eyedropper')
         handleSelectTool('paint')
       } else if (key === 'e') handleSelectTool('erase')
-      else if (key === 'r') handleSelectTool('shape')
       else if (key === 'o') handleSelectTool('object')
       else if (key === 'c') handleSelectTool('spawner')
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [paletteHeight, selectedShapeId, draft, undoStack, redoStack])
-
-  const shapeMenu = (e: MouseEvent, id: string) => {
-    openMenu(e, id, [
-      {
-        label: 'Rename Zone Designator',
-        icon: <FolderOpen className="h-4 w-4 text-secondary-ink" />,
-        onSelect: () => {
-          askText('Rename Zone Designator', 'Name', id, async (newName) => {
-            const trimmed = newName.trim()
-            if (!trimmed || trimmed === id) return
-            const form = draft.shapes?.[id]
-            if (form) {
-              const next = { ...(draft.shapes ?? {}) }
-              delete next[id]
-              next[trimmed] = form
-              change({ ...draft, shapes: next })
-              if (selectedShapeId === id) setSelectedShapeId(trimmed)
-            }
-          })
-        }
-      },
-      {
-        label: 'Delete Zone Designator',
-        icon: <Trash2 className="h-4 w-4 text-alert" />,
-        danger: true,
-        onSelect: () => {
-          const next = { ...(draft.shapes ?? {}) }
-          delete next[id]
-          change({ ...draft, shapes: next })
-          if (selectedShapeId === id) setSelectedShapeId(null)
-        }
-      }
-    ])
-  }
+  }, [paletteHeight, draft, undoStack, redoStack, review])
 
   // If a monster card is picked in the visual catalog, stamp a Spawner Marker directly on click!
   const handlePlaceSpawner = (at: Point) => {
@@ -539,7 +496,16 @@ function MapEditor({ source }: { source: MapData }) {
     setAddObjectAt(at)
   }
 
-  const usedBy = useLive(() => engine('maps.list'), 'worlds.changed')?.find((m) => m.id === source.id)?.usedBy ?? []
+  const usage = useLive(async () => {
+    const id = source.id
+    try {
+      return { id, worlds: await engine('worlds.usingMap', { id }) }
+    } catch (error) {
+      failed('Could not check blueprint usage')(error)
+      return { id, worlds: null }
+    }
+  }, 'worlds.changed', [source.id])
+  const usedBy = usage?.id === source.id ? usage.worlds : null
 
   const addPicture = (at?: Point) =>
     void addImageLayer(draft, at)
@@ -595,10 +561,13 @@ function MapEditor({ source }: { source: MapData }) {
     const target = findLayer(draft.layers, layerId)
     if (!target || target.kind !== 'tiles' || indices.length === 0) return
 
-    const firstSet = draft.tilesets[0]
-    const firstGid = firstSet?.first ?? 1
-    const isCollisionTarget = target.name.toLowerCase().includes('collision')
-    const wangReady = Boolean(!isCollisionTarget && useWang && firstSet && isWangTileset(firstSet.count, firstSet.name))
+    const activeSet =
+      (activeTilesetId ? draft.tilesets.find((t) => t.id === activeTilesetId) : null) ?? draft.tilesets[0]
+    const firstGid = activeSet?.first ?? 1
+    const lowerName = target.name.toLowerCase()
+    const isCollisionTarget = lowerName.includes('collision')
+    const isBridgeTarget = lowerName.includes('bridge')
+    const wangReady = Boolean(!isCollisionTarget && useWang && activeSet && isWangTileset(activeSet.count, activeSet.name))
 
     // If painting on a ground tile layer, also auto-sync any matching-size Collision layer!
     const collisionLayer = !isCollisionTarget
@@ -620,6 +589,8 @@ function MapEditor({ source }: { source: MapData }) {
       indices,
       paintGid: erase ? 0 : selectedGid,
       useWang: wangReady,
+      islandCollar,
+      forceWalkable: isBridgeTarget,
       collisionTiles: collisionLayer?.tiles ?? null
     })
 
@@ -720,10 +691,11 @@ function MapEditor({ source }: { source: MapData }) {
     }
   }
 
+  const placements = useBeingPlacements(draft, undefined, patch => change(m => ({ ...m, ...patch })))
   const mapMenu = (e: MouseEvent, at: Point) =>
     openMenu(e, `${showName(draft.name)} (Blueprint)`, [
       { label: 'Generate template terrain…', icon: <Sparkles />, onSelect: () => setGeneratorOpen(true) },
-      { label: 'Draw Zone Designator here', icon: <MapPin className="text-accent" />, onSelect: () => { setTool('shape'); setDrawingShape({ kind: 'box', from: at }) } },
+      placements.menu(at),
       { label: 'Place Prop Template here', icon: <Box />, onSelect: () => setAddObjectAt(at) },
       { label: 'Place Spawner Marker here', icon: <Skull className="text-alert" />, onSelect: () => setAddSpawnerAt(at) },
       { separator: true, label: '' },
@@ -731,7 +703,9 @@ function MapEditor({ source }: { source: MapData }) {
       { label: 'New layer group', icon: <FolderPlus />, onSelect: addGroup }
     ])
 
-  const importInto = () => void importMapFile(draft.id).catch(failed('Could not import the map'))
+  const importInto = () => void chooseMapFile().then(file => {
+    if (file) setReview({ file })
+  }).catch(failed('Could not import the map'))
 
   // Sims-style Expandable Bottom Visual Build Catalog categories & items (100% Blueprint Map Editor focused!)
   const buildCategories = useMemo<BuildPaletteCategory[]>(
@@ -757,18 +731,12 @@ function MapEditor({ source }: { source: MapData }) {
         count: monsters.length
       },
       {
-        id: 'zones',
-        label: 'Zones',
-        icon: <MapPin />,
-        count: zoneEntries.length
-      },
-      {
         id: 'generate',
         label: 'Generate',
         icon: <Sparkles />
       }
     ],
-    [terrainCatalog.items.length, libraryObjects.length, monsters.length, zoneEntries.length]
+    [terrainCatalog.items.length, libraryObjects.length, monsters.length]
   )
 
   const buildItems = useMemo<BuildPaletteItem[]>(() => {
@@ -848,7 +816,7 @@ function MapEditor({ source }: { source: MapData }) {
     }
 
     if (paletteCat === 'spawners') {
-      return monsters.slice(0, 80).map((m) => {
+      return monsters.map((m) => {
         const cr = m.facts?.cr !== undefined ? `CR ${String(m.facts.cr)}` : undefined
         const typeStr = m.facts?.type ? String(m.facts.type) : 'Creature'
         return {
@@ -868,56 +836,6 @@ function MapEditor({ source }: { source: MapData }) {
           }
         }
       })
-    }
-
-    if (paletteCat === 'zones') {
-      const brushCards: BuildPaletteItem[] = [
-        {
-          id: 'zone-box',
-          label: 'Box Zone',
-          badge: 'DRAW',
-          description: 'Drag on the canvas to sketch a rectangular Zone Designator footprint.',
-          active: Boolean(drawingShape?.kind === 'box'),
-          art: <Square className="h-7 w-7 text-accent" />,
-          onPick: () => {
-            setTool('shape')
-            setSelectedShapeId(null)
-            setDrawingShape({ kind: 'box' })
-          }
-        },
-        {
-          id: 'zone-outline',
-          label: 'Polygon',
-          badge: 'DRAW',
-          description: 'Click points on the canvas to trace a custom polygon Zone Designator.',
-          active: Boolean(drawingShape?.kind === 'outline'),
-          art: <Pentagon className="h-7 w-7 text-secondary-ink" />,
-          onPick: () => {
-            setTool('shape')
-            setSelectedShapeId(null)
-            setDrawingShape({ kind: 'outline' })
-          }
-        }
-      ]
-      const existingCards: BuildPaletteItem[] = zoneEntries.map(([name, form]) => {
-        const b = shapeBounds(form)
-        return {
-          id: `z-${name}`,
-          label: name,
-          badge: form.kind === 'box' ? 'BOX' : 'POLY',
-          description: `Existing Zone Designator (${Math.round(b.w)}×${Math.round(b.h)} px). Click to select and resize.`,
-          active: selectedShapeId === name,
-          art: <MapPin className="h-6 w-6 text-accent" />,
-          onPick: () => {
-            setTool('select')
-            setDrawingShape(null)
-            setSelected(null)
-            setSelectedSpawnerId(null)
-            setSelectedShapeId(name)
-          }
-        }
-      })
-      return [...brushCards, ...existingCards]
     }
 
     // Generate & Media quick cards
@@ -987,9 +905,6 @@ function MapEditor({ source }: { source: MapData }) {
     quickProp,
     monsters,
     quickMonster,
-    drawingShape,
-    zoneEntries,
-    selectedShapeId,
     generatorOpen
   ])
 
@@ -1114,7 +1029,6 @@ function MapEditor({ source }: { source: MapData }) {
 
   const railTabs: { id: MapRailTabId; label: string; heading: string; icon: typeof Layers; count: number }[] = [
     { id: 'layers', label: 'Layers', heading: 'Blueprint Layers', icon: Layers3, count: draft.layers.length },
-    { id: 'zones', label: 'Zones', heading: 'Zone Designators', icon: MapPin, count: zoneEntries.length },
     { id: 'props', label: 'Props', heading: 'Prop Templates', icon: Box, count: propList.length },
     { id: 'markers', label: 'Markers', heading: 'Spawner Markers', icon: Skull, count: markerList.length }
   ]
@@ -1123,7 +1037,7 @@ function MapEditor({ source }: { source: MapData }) {
   const leftPanel = (
     <div className="flex h-full min-h-0 flex-col select-none">
       <div className="flex flex-col gap-1.5 border-b border-line/40 tone-panel-50 p-2">
-        <div className="grid grid-cols-4 border border-line/50 tone-well-40">
+        <div className="grid grid-cols-3 border border-line/50 tone-well-40">
           {railTabs.map((t) => {
             const Icon = t.icon
             const active = railTab === t.id
@@ -1147,19 +1061,6 @@ function MapEditor({ source }: { source: MapData }) {
 
         <div className="flex items-center justify-between gap-1 px-0.5 text-[11px]">
           <span className="truncate font-bold caps text-dim">{activeRail.heading}</span>
-          {railTab === 'zones' && (
-            <button
-              type="button"
-              onClick={() => {
-                setTool('shape')
-                setSelectedShapeId(null)
-                setDrawingShape({ kind: 'box' })
-              }}
-              className="flex items-center gap-0.5 font-label text-[9.5px] font-bold caps-5 text-accent hover:text-ink cursor-pointer"
-            >
-              <Plus className="h-3 w-3" /> Zone
-            </button>
-          )}
           {railTab === 'props' && (
             <button
               type="button"
@@ -1201,7 +1102,6 @@ function MapEditor({ source }: { source: MapData }) {
                 setActiveLayerId(id)
               } else if (picked && (picked.kind === 'object' || picked.kind === 'image')) {
                 setSelected(id)
-                setSelectedShapeId(null)
                 setSelectedSpawnerId(null)
               }
             }}
@@ -1220,46 +1120,6 @@ function MapEditor({ source }: { source: MapData }) {
           />
         )}
 
-        {railTab === 'zones' && (
-          <div className="flex flex-col divide-y divide-line/25">
-            {zoneEntries.length === 0 ? (
-              <div className="p-3 text-[11px] text-faint">
-                No zone designators yet. Pick Box or Polygon in the bottom Zones catalog to sketch rooms or landmarks.
-              </div>
-            ) : (
-              zoneEntries.map(([name, form]) => {
-                const b = shapeBounds(form)
-                return (
-                  <button
-                    key={name}
-                    type="button"
-                    onClick={() => {
-                      setSelected(null)
-                      setSelectedSpawnerId(null)
-                      setSelectedShapeId(name)
-                    }}
-                    onContextMenu={(e) => shapeMenu(e, name)}
-                    className={cn(
-                      'flex items-center justify-between gap-2 px-2.5 py-2 text-left transition-colors cursor-pointer',
-                      selectedShapeId === name
-                        ? 'border-l-2 border-l-accent bg-accent/15 text-ink'
-                        : 'text-dim hover:tone-card-40 hover:text-ink'
-                    )}
-                  >
-                    <div className="flex min-w-0 flex-col">
-                      <span className="truncate text-[12px] font-semibold text-ink">{name}</span>
-                      <span className="font-data text-[9.5px] text-faint">
-                        {Math.round(b.w)}×{Math.round(b.h)} px
-                      </span>
-                    </div>
-                    <span className="shrink-0 font-data text-[9.5px] caps text-faint">{form.kind}</span>
-                  </button>
-                )
-              })
-            )}
-          </div>
-        )}
-
         {railTab === 'props' && (
           <div className="flex flex-col divide-y divide-line/25">
             {propList.length === 0 ? (
@@ -1275,7 +1135,6 @@ function MapEditor({ source }: { source: MapData }) {
                     type="button"
                     onClick={() => {
                       setSelected(o.id)
-                      setSelectedShapeId(null)
                       setSelectedSpawnerId(null)
                     }}
                     onContextMenu={(e) => propMenu(o, e)}
@@ -1293,7 +1152,7 @@ function MapEditor({ source }: { source: MapData }) {
                         <span className="caps">{o.collision ?? 'solid'}</span>
                         {compCount > 0 && (
                           <span className="border border-accent/40 bg-accent/10 px-1 text-accent">
-                            {compCount} ECS
+                            {compCount} pieces
                           </span>
                         )}
                       </div>
@@ -1318,7 +1177,6 @@ function MapEditor({ source }: { source: MapData }) {
                   type="button"
                   onClick={() => {
                     setSelected(null)
-                    setSelectedShapeId(null)
                     setSelectedSpawnerId(s.id)
                   }}
                   className={cn(
@@ -1356,7 +1214,7 @@ function MapEditor({ source }: { source: MapData }) {
             <CanvasLayerList reorderable={false} />
           </div>
         ) : (
-          <div className="grid grid-cols-3 gap-1 px-2 pb-2">
+          <div className="grid grid-cols-2 gap-1 px-2 pb-2">
             {overlayLayers.map((l) => (
               <button
                 key={l.id}
@@ -1387,9 +1245,7 @@ function MapEditor({ source }: { source: MapData }) {
       ? `Image · ${picture.name || 'Picture'}`
       : selectedSpawner
         ? `Spawner · ${selectedSpawner.name}`
-        : selectedShapeId
-          ? `Zone · ${selectedShapeId}`
-          : 'Blueprint Overview'
+        : 'Blueprint Overview'
 
   const gridCols = Math.round(draft.size.w / (draft.tile.w || 32))
   const gridRows = Math.round(draft.size.h / (draft.tile.h || 32))
@@ -1436,78 +1292,6 @@ function MapEditor({ source }: { source: MapData }) {
       onDelete={() => handleDeleteSpawner(selectedSpawner.id)}
       onClose={() => setSelectedSpawnerId(null)}
     />
-  ) : selectedShapeId && selectedShapeForm ? (
-    <div className="flex flex-col gap-3 p-3 text-[12px]">
-      <div className="flex items-center justify-between border-b border-line/40 pb-2">
-        <div>
-          <div className="font-label text-[10px] font-bold caps-8 text-accent">Zone Designator</div>
-          <div className="text-[14px] font-bold text-ink">{selectedShapeId}</div>
-        </div>
-        <span className="border border-line/50 tone-well-40 px-1.5 py-0.5 font-data text-[10px] caps text-dim">
-          {selectedShapeForm.kind}
-        </span>
-      </div>
-      <div className="grid grid-cols-2 gap-1.5 font-data text-[11px]">
-        <div className="border border-line/45 tone-well-40 px-2.5 py-1.5">
-          <div className="font-label text-[9px] caps-8 text-faint">Footprint</div>
-          <div className="text-ink">
-            {Math.round(shapeBounds(selectedShapeForm).w)}×{Math.round(shapeBounds(selectedShapeForm).h)} px
-          </div>
-        </div>
-        <div className="border border-line/45 tone-well-40 px-2.5 py-1.5">
-          <div className="font-label text-[9px] caps-8 text-faint">Origin</div>
-          <div className="text-ink">
-            ({Math.round(shapeBounds(selectedShapeForm).x)}, {Math.round(shapeBounds(selectedShapeForm).y)})
-          </div>
-        </div>
-      </div>
-      <div className="flex flex-wrap gap-1.5">
-        <Button
-          size="sm"
-          variant="secondary"
-          onClick={() => {
-            askText('Rename Zone Designator', 'Name', selectedShapeId, async (newName) => {
-              const trimmed = newName.trim()
-              if (!trimmed || trimmed === selectedShapeId) return
-              const form = draft.shapes?.[selectedShapeId]
-              if (form) {
-                const next = { ...(draft.shapes ?? {}) }
-                delete next[selectedShapeId]
-                next[trimmed] = form
-                change({ ...draft, shapes: next })
-                setSelectedShapeId(trimmed)
-              }
-            })
-          }}
-        >
-          Rename
-        </Button>
-        <Button
-          size="sm"
-          variant="secondary"
-          icon={<Plus className="h-3 w-3" />}
-          onClick={() => {
-            setSelectedShapeId(null)
-            setDrawingShape({ kind: 'box' })
-          }}
-        >
-          Draw Another
-        </Button>
-        <Button
-          size="sm"
-          variant="ghost"
-          className="text-alert hover:bg-alert/15"
-          onClick={() => {
-            const next = { ...(draft.shapes ?? {}) }
-            delete next[selectedShapeId]
-            change({ ...draft, shapes: next })
-            setSelectedShapeId(null)
-          }}
-        >
-          Delete
-        </Button>
-      </div>
-    </div>
   ) : (
     <div className="flex flex-col gap-3.5 overflow-y-auto p-3 text-[12px]">
       <div className="grid grid-cols-2 gap-1.5 font-data text-[11px]">
@@ -1520,7 +1304,7 @@ function MapEditor({ source }: { source: MapData }) {
         <div className="shell-slate border-l-2 border-l-accent px-2.5 py-2">
           <div className="font-label text-[9px] caps-8 text-faint">Contents</div>
           <div className="mt-0.5 font-bold text-ink">
-            {draft.layers.length} layers · {zoneEntries.length} zones
+            {draft.layers.length} layers
           </div>
         </div>
       </div>
@@ -1575,7 +1359,7 @@ function MapEditor({ source }: { source: MapData }) {
         </div>
         {propList.length === 0 ? (
           <div className="border border-dashed border-line/45 p-3 text-center text-[11px] text-faint">
-            Pick any prop sprite from the bottom Build Catalog to stamp it here, then attach Container, Lockable, Flammable, CampSite, or CommandTable ECS components.
+            Pick any prop sprite from the bottom Build Catalog to stamp it here, then open Pieces to add components such as Container or Lockable.
           </div>
         ) : (
           <div className="grid grid-cols-2 gap-1.5">
@@ -1587,7 +1371,6 @@ function MapEditor({ source }: { source: MapData }) {
                   type="button"
                   onClick={() => {
                     setSelected(o.id)
-                    setSelectedShapeId(null)
                     setSelectedSpawnerId(null)
                   }}
                   className="shell-slate flex items-center gap-2 border-l-2 border-l-accent/60 p-1.5 text-left transition-all hover:-translate-y-0.5 hover:border-l-accent cursor-pointer"
@@ -1598,7 +1381,7 @@ function MapEditor({ source }: { source: MapData }) {
                       {o.name || 'Prop'}
                     </span>
                     <span className="truncate font-data text-[9.5px] text-dim">
-                      {compCount > 0 ? `${compCount} ECS` : (o.collision ?? 'solid')}
+                      {compCount > 0 ? `${compCount} pieces` : (o.collision ?? 'solid')}
                     </span>
                   </div>
                 </button>
@@ -1608,30 +1391,6 @@ function MapEditor({ source }: { source: MapData }) {
         )}
       </div>
 
-      {zoneEntries.length > 0 && (
-        <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2.5">
-          <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
-            Zone Designators ({zoneEntries.length})
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {zoneEntries.map(([name]) => (
-              <button
-                key={name}
-                type="button"
-                onClick={() => {
-                  setSelected(null)
-                  setSelectedSpawnerId(null)
-                  setSelectedShapeId(name)
-                }}
-                className="shell-slate flex items-center gap-1 border-l-2 border-l-accent/60 px-2 py-1 text-[11px] font-semibold text-ink hover:border-l-accent hover:text-accent cursor-pointer"
-              >
-                <MapPin className="h-3 w-3 text-accent" />
-                <span>{name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-      )}
     </div>
   )
 
@@ -1640,221 +1399,156 @@ function MapEditor({ source }: { source: MapData }) {
       <EntryHeader
         title={showName(draft.name)}
         kind={
-          usedBy.length
+          !usage ? 'Map Blueprint'
+          : !usedBy ? 'Map Blueprint · usage unavailable'
+          : usedBy.length
             ? `Map Blueprint · imported by ${usedBy.join(', ')}`
             : 'Map Blueprint · reusable template'
         }
         onMenu={(e) => entryMenuAt(e, 'map', draft.id, draft.name)}
       >
-        <SaveState status={status} error={error} />
+        {pending && (
+          <Button size="sm" variant="ghost" onClick={() => {
+            setPending(null)
+            setUndoStack([])
+            setRedoStack([])
+          }}>Discard pending edits</Button>
+        )}
+        <Button size="sm" variant={pending ? 'primary' : 'secondary'} disabled={saved.status === 'saving'}
+          onClick={() => setReview({})}>
+          {pending ? 'Review unsaved terrain' : 'Voronoi cells'}
+        </Button>
+        {!pending && <SaveState status={saved.status} error={saved.error} />}
       </EntryHeader>
+      {review && (
+        <CellPreviewDialog map={draft} file={review.file} onClose={() => setReview(null)}
+          onApply={map => {
+            saved.reset(map)
+            setPending(null)
+            setReview(null)
+            if (review.file) {
+              setUndoStack([])
+              setRedoStack([])
+            }
+          }} />
+      )}
 
       <div className="relative min-h-0 flex-1 overflow-hidden border border-line bg-panel">
-        <CanvasEditorShell
-          editorId={`map-template.${source.id}`}
-          store={canvasStore}
-          leftTitle="Blueprint"
-          leftPanel={leftPanel}
-          defaultLeftWidth={286}
-          rightTitle={rightTitle}
-          rightPanel={rightPanel}
-          defaultRightWidth={376}
-        >
-          {draft.layers.length > 0 ? (
-            <div
-              onContextMenuCapture={(e) => {
-                if (hasActiveCanvasMode) {
-                  e.preventDefault()
-                  e.stopPropagation()
-                  cancelActiveMode(false)
-                }
+        {draft.layers.length > 0 ? (
+          <div
+            onContextMenuCapture={(e) => {
+              if (hasActiveCanvasMode) {
+                e.preventDefault()
+                e.stopPropagation()
+                cancelActiveMode(false)
+              }
+            }}
+            className="relative h-full w-full overflow-hidden"
+          >
+            <MapCanvas
+              map={draft}
+              tokens={placements.tokens}
+              onToken={hasActiveCanvasMode ? undefined : placements.handlers()}
+              place={`map.${draft.id}`}
+              suspendHits={hasActiveCanvasMode}
+              onZoom={setZoom}
+              onBlank={() => {
+                setSelected(null)
+                setSelectedSpawnerId(null)
               }}
-              className="relative h-full w-full overflow-hidden"
-            >
-              <MapCanvas
-                map={draft}
-                shapes={showZones ? (draft.shapes ?? {}) : {}}
-                place={`map.${draft.id}`}
-                suspendHits={Boolean(drawingShape || tool !== 'select')}
-                selected={selectedShapeId}
-                onPick={
-                  lockZones
-                    ? undefined
-                    : (s) => {
-                        setSelected(null)
+              onBlankMenu={hasActiveCanvasMode ? undefined : mapMenu}
+              objects={
+                !showProps || lockProps
+                  ? undefined
+                  : {
+                      selected,
+                      onPick: (o) => {
+                        setSelected(o.id)
                         setSelectedSpawnerId(null)
-                        setSelectedShapeId(s.id)
-                      }
-                }
-                onShapeMenu={hasActiveCanvasMode || lockZones ? undefined : (e, s) => shapeMenu(e, s.id)}
-                onZoom={setZoom}
-                onBlank={
-                  drawingShape
-                    ? undefined
-                    : () => {
-                        setSelected(null)
-                        setSelectedShapeId(null)
-                        setSelectedSpawnerId(null)
-                      }
-                }
-                onBlankMenu={hasActiveCanvasMode ? undefined : mapMenu}
-                objects={
-                  !showProps || lockProps
-                    ? undefined
-                    : {
-                        selected,
-                        onPick: (o) => {
-                          setSelected(o.id)
-                          setSelectedShapeId(null)
-                          setSelectedSpawnerId(null)
-                        },
-                        onMenu: (o, e) => propMenu(o, e),
-                        onChange: (id, patch) =>
-                          change({
-                            ...draft,
-                            layers: changeLayer(draft.layers, id, (l) => ({ ...l, ...patch }) as MapLayer)
-                          })
-                      }
-                }
-                overlay={
-                  <>
-                    {showZones && (selectedShapeForm || drawingShape) && (
-                      <ShapeEditor
-                        size={mapArea(draft)}
-                        shapes={
-                          drawingShape
-                            ? drawingTempShape
-                              ? [drawingTempShape]
-                              : []
-                            : selectedShapeId && selectedShapeForm
-                              ? [{ id: selectedShapeId, label: selectedShapeId, form: selectedShapeForm }]
-                              : []
-                        }
-                        onChange={(list) => {
-                          if (drawingShape) {
-                            const latest = list[list.length - 1] ?? null
-                            drawingTempShapeRef.current = latest
-                            setDrawingTempShape(latest)
-                          } else if (selectedShapeId && list[0]) {
-                            change({
-                              ...draft,
-                              shapes: {
-                                ...(draft.shapes ?? {}),
-                                [selectedShapeId]: list[0].form
-                              }
-                            })
-                          }
-                        }}
-                        selected={selectedShapeId}
-                        onSelect={(id) => setSelectedShapeId(id)}
-                        drawing={drawingShape?.kind ?? null}
-                        from={drawingShape?.from}
-                        onDrawn={(newId) => {
-                          const finished = drawingTempShapeRef.current ?? drawingTempShape
-                          drawingTempShapeRef.current = null
-                          if (!newId || !finished) {
-                            setDrawingTempShape(null)
-                            setDrawingShape(null)
-                            return
-                          }
-                          const form = finished.form
-                          setDrawingTempShape(null)
-                          setDrawingShape(null)
-                          askText(
-                            'New Zone Designator',
-                            'Name',
-                            `Zone ${Object.keys(draft.shapes ?? {}).length + 1}`,
-                            async (name) => {
-                              const trimmed = name.trim() || `Zone ${Object.keys(draft.shapes ?? {}).length + 1}`
-                              change({
-                                ...draft,
-                                shapes: {
-                                  ...(draft.shapes ?? {}),
-                                  [trimmed]: form
-                                }
-                              })
-                              setSelectedShapeId(trimmed)
+                      },
+                      onMenu: (o, e) => propMenu(o, e),
+                      onChange: (id, patch) =>
+                        commitChange({
+                          ...draft,
+                          layers: changeLayer(draft.layers, id, (l) => ({ ...l, ...patch }) as MapLayer)
+                        })
+                    }
+              }
+              overlay={
+                <>
+                  {(tool === 'paint' || tool === 'erase' || tool === 'object' || tool === 'spawner') && (
+                    <MapInteractionOverlay
+                      map={draft}
+                      tool={tool}
+                      paintMode={paintMode}
+                      useWang={useWang}
+                      activeTileLayer={activeTileLayer}
+                      selectedGid={selectedGid}
+                      brushSize={brushSize}
+                      zoom={zoom}
+                      onCommitTileIndices={handleCommitTileIndices}
+                      onSampleGid={(gid) => {
+                        setSelectedGid(gid)
+                        setPaintMode('brush')
+                        setTool('paint')
+                      }}
+                      onPlaceObject={placeObject}
+                      onPlaceSpawner={handlePlaceSpawner}
+                      onCancelTool={() => cancelActiveMode(true)}
+                    />
+                  )}
+
+                  {showMarkers && (
+                    <SpawnerLayer
+                      spawners={draft.spawners ?? []}
+                      selectedId={selectedSpawnerId}
+                      onSelect={
+                        lockMarkers
+                          ? () => undefined
+                          : (spawner) => {
+                              setSelected(null)
+                              setSelectedSpawnerId(spawner.id)
                             }
-                          )
-                        }}
-                        newLabel="New Zone"
-                        passThrough
-                        onMenu={lockZones ? undefined : (e, id) => shapeMenu(e, id)}
-                        className="absolute left-0 top-0"
-                      >
-                        <div style={{ width: mapArea(draft).w, height: mapArea(draft).h }} />
-                      </ShapeEditor>
-                    )}
+                      }
+                      onMove={lockMarkers ? () => undefined : handleMoveSpawner}
+                      onMenu={
+                        lockMarkers
+                          ? undefined
+                          : (spawner, e) => {
+                              openMenu(e, `${spawner.name} (Marker)`, [
+                                {
+                                  label: 'Rotate 90°',
+                                  icon: <RotateCw />,
+                                  onSelect: () =>
+                                    handleUpdateSpawner({
+                                      ...spawner,
+                                      facing: ((spawner.facing ?? 0) + 90) % 360
+                                    })
+                                },
+                                {
+                                  label: 'Delete Spawner Marker',
+                                  icon: <Trash2 />,
+                                  danger: true,
+                                  onSelect: () => handleDeleteSpawner(spawner.id)
+                                }
+                              ])
+                            }
+                      }
+                    />
+                  )}
+                </>
+              }
+              className="h-full"
+            />
 
-                    {(tool === 'paint' || tool === 'erase' || tool === 'object' || tool === 'spawner') && (
-                      <MapInteractionOverlay
-                        map={draft}
-                        tool={tool}
-                        paintMode={paintMode}
-                        useWang={useWang}
-                        activeTileLayer={activeTileLayer}
-                        selectedGid={selectedGid}
-                        brushSize={brushSize}
-                        zoom={zoom}
-                        onCommitTileIndices={handleCommitTileIndices}
-                        onSampleGid={(gid) => {
-                          setSelectedGid(gid)
-                          setPaintMode('brush')
-                          setTool('paint')
-                        }}
-                        onPlaceObject={placeObject}
-                        onPlaceSpawner={handlePlaceSpawner}
-                        onCancelTool={() => cancelActiveMode(true)}
-                      />
-                    )}
-
-                    {showMarkers && (
-                      <SpawnerLayer
-                        spawners={draft.spawners ?? []}
-                        selectedId={selectedSpawnerId}
-                        onSelect={
-                          lockMarkers
-                            ? () => undefined
-                            : (spawner) => {
-                                setSelected(null)
-                                setSelectedShapeId(null)
-                                setSelectedSpawnerId(spawner.id)
-                              }
-                        }
-                        onMove={lockMarkers ? () => undefined : handleMoveSpawner}
-                        onMenu={
-                          lockMarkers
-                            ? undefined
-                            : (spawner, e) => {
-                                openMenu(e, `${spawner.name} (Marker)`, [
-                                  {
-                                    label: 'Rotate 90°',
-                                    icon: <RotateCw />,
-                                    onSelect: () =>
-                                      handleUpdateSpawner({
-                                        ...spawner,
-                                        facing: ((spawner.facing ?? 0) + 90) % 360
-                                      })
-                                  },
-                                  {
-                                    label: 'Delete Spawner Marker',
-                                    icon: <Trash2 />,
-                                    danger: true,
-                                    onSelect: () => handleDeleteSpawner(spawner.id)
-                                  }
-                                ])
-                              }
-                        }
-                      />
-                    )}
-                  </>
-                }
-                className="h-full"
-              />
-
-              {/* Compact Top-Left Undo/Redo + Telemetry Bar (never collides with Bottom Visual Build Catalog) */}
-              <div className="pointer-events-auto absolute left-3 top-2.5 z-20 flex items-center gap-1.5">
-                <div className="flex items-center border border-line/60 tone-panel-90 shadow-panel divide-x divide-line/40">
+            {/* Single Clean Top Floating Toolbar (Visual Novel Director Slate Pattern — 100% Full-Bleed Canvas) */}
+            <div
+              data-slate-avoid="top"
+              className="pointer-events-auto absolute inset-x-3 top-2.5 z-30 flex flex-wrap items-center justify-between gap-2"
+            >
+              {/* Left: Undo/Redo + Telemetry */}
+              <div className="flex items-center gap-1.5">
+                <div className="flex items-center divide-x divide-line/40 border border-line/60 tone-panel-90 shadow-panel">
                   <button
                     type="button"
                     disabled={undoStack.length === 0}
@@ -1891,55 +1585,264 @@ function MapEditor({ source }: { source: MapData }) {
                 </div>
               </div>
 
-              {/* Single Sleek Top Movable/Lockable Tool Dock */}
-              <OverlayToolbar tool={tool} onSelectTool={handleSelectTool} />
-
-              {/* In-Canvas Procedural Generator Tray */}
-              <GeneratorTray
-                open={generatorOpen}
-                onClose={() => setGeneratorOpen(false)}
-                onGenerate={handleGenerate}
-              />
-
-              {/* SIMS-STYLE EXPANDABLE BOTTOM VISUAL BUILD CATALOG (Terrain Tiles · Props · Spawners · Zones · Generate) */}
-              <BuildPaletteDock
-                storageKey="mapBlueprintBuildCatalogHeight"
-                title="Blueprint Catalog"
-                categories={buildCategories}
-                activeCategory={paletteCat}
-                onSelectCategory={(id) => setPaletteCat(id as BlueprintPaletteCat)}
-                items={buildItems}
-                controls={buildControls}
-                trailing={buildTrailing}
-                height={paletteHeight}
-                onHeightChange={setPaletteHeight}
-              />
-            </div>
-          ) : (
-            <div className="relative flex h-full flex-col items-center justify-center gap-3 p-6">
-              <EmptyState title="Empty Map Blueprint">
-                Generate procedural terrain, import a Tiled map, or add an image layer. Zones, props, and spawner markers you design here come pre-wired when imported into any World.
-              </EmptyState>
-              <div className="flex items-center gap-2">
-                <Button size="sm" variant="secondary" icon={<Sparkles />} onClick={() => setGeneratorOpen(true)}>
-                  Open Map Generator
-                </Button>
-                <Button size="sm" variant="ghost" icon={<FileUp />} onClick={importInto}>
-                  Import a map
-                </Button>
+              {/* Center: Primary Canvas Mode Tools */}
+              <div className="flex items-center gap-1 border border-line/60 tone-panel-90 p-0.5 shadow-panel">
+                {(
+                  [
+                    { id: 'select', label: 'Select', icon: <Compass className="h-3 w-3" /> },
+                    { id: 'paint', label: 'Paint', icon: <Paintbrush className="h-3 w-3" /> },
+                    { id: 'erase', label: 'Erase', icon: <Eraser className="h-3 w-3" /> },
+                    { id: 'object', label: 'Prop', icon: <Box className="h-3 w-3" /> },
+                    { id: 'spawner', label: 'Spawner', icon: <Skull className="h-3 w-3" /> }
+                  ] as const
+                ).map((t) => {
+                  const active = tool === t.id
+                  return (
+                    <button
+                      key={t.id}
+                      type="button"
+                      onClick={() => {
+                        handleSelectTool(t.id)
+                        if (t.id === 'paint' || t.id === 'object' || t.id === 'spawner') {
+                          ensureSlateOpen('catalog')
+                        }
+                      }}
+                      className={cn(
+                        'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
+                        active
+                          ? 'border-accent bg-accent text-on-accent'
+                          : 'border-transparent text-dim hover:text-ink'
+                      )}
+                    >
+                      {t.icon}
+                      <span>{t.label}</span>
+                    </button>
+                  )
+                })}
               </div>
-              {generatorOpen && (
-                <GeneratorTray
-                  open={generatorOpen}
-                  onClose={() => setGeneratorOpen(false)}
-                  onGenerate={handleGenerate}
-                />
-              )}
+
+              {/* Right: Focused Slate & Modal Triggers */}
+              <div className="flex flex-wrap items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => toggleSlate('layers')}
+                  title="Toggle Layers & Outliner Slate"
+                  className={cn(
+                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
+                    openSlates.includes('layers')
+                      ? 'border-accent bg-accent text-on-accent'
+                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
+                  )}
+                >
+                  <Layers3 className="h-3 w-3" />
+                  <span>Layers</span>
+                  <span className="font-data text-[9px]">{draft.layers.length}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => toggleSlate('catalog')}
+                  title="Toggle Tiles, Props & Spawners Catalog Slate"
+                  className={cn(
+                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
+                    openSlates.includes('catalog')
+                      ? 'border-tint-cyan bg-tint-cyan text-on-accent'
+                      : 'border-line/55 tone-panel-90 text-dim hover:border-tint-cyan hover:text-ink'
+                  )}
+                >
+                  <Grid className="h-3 w-3" />
+                  <span>Catalog</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setTilesetModalOpen(true)}
+                  title="Manage per-map tilesets (Overworld, Interior, Custom PNGs)"
+                  className="inline-flex h-6 items-center gap-1 border border-line/55 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-dim shadow-panel hover:border-accent hover:text-ink cursor-pointer"
+                >
+                  <ImagePlus className="h-3 w-3 text-accent" />
+                  <span>Tilesets</span>
+                  <span className="font-data text-[9px]">{draft.tilesets.length}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setGeneratorOpen(true)}
+                  title="Open Procedural Map Generator (Single Island, Continent, Archipelago, Dungeon)"
+                  className="inline-flex h-6 items-center gap-1 border border-line/55 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-dim shadow-panel hover:border-accent hover:text-ink cursor-pointer"
+                >
+                  <Sparkles className="h-3 w-3 text-accent" />
+                  <span>Generate</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={importInto}
+                  title="Import Tiled (.tmj) or image map"
+                  className="inline-flex h-6 items-center gap-1 border border-line/55 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-dim shadow-panel hover:border-accent hover:text-ink cursor-pointer"
+                >
+                  <FileUp className="h-3 w-3" />
+                  <span>Import</span>
+                </button>
+              </div>
             </div>
-          )}
-        </CanvasEditorShell>
+
+            {/* Contextual Paint Strip (only visible while painting) */}
+            {tool === 'paint' && (
+              <div
+                data-slate-avoid="top"
+                className="pointer-events-auto absolute left-1/2 top-11 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 border border-accent/45 tone-panel-95 px-2.5 py-1 shadow-panel"
+              >
+                {buildControls}
+                <button
+                  type="button"
+                  onClick={() => setIslandCollar((v) => !v)}
+                  title="Auto-wrap a Coastal Sand shoreline when painting land islands on ocean"
+                  className={cn(
+                    'inline-flex h-6 items-center gap-1 border px-2 font-label text-[9.5px] font-bold caps cursor-pointer',
+                    islandCollar
+                      ? 'border-tint-amber/70 bg-tint-amber/15 text-tint-amber-ink'
+                      : 'border-line/50 text-dim hover:text-ink'
+                  )}
+                >
+                  <Waves className="h-3 w-3" />
+                  Island Collar {islandCollar ? 'ON' : 'OFF'}
+                </button>
+                {draft.tilesets.length > 0 && (
+                  <div className="w-44">
+                    <BrowsePick
+                      value={activeTilesetId ?? draft.tilesets[0]?.id ?? null}
+                      placeholder="Active tileset…"
+                      clearable={false}
+                      options={draft.tilesets.map((ts) => ({
+                        value: ts.id,
+                        label: ts.name,
+                        note: `${ts.tile.w}×${ts.tile.h}`,
+                        group: 'Map Tilesets'
+                      }))}
+                      onChange={(id) => {
+                        if (!id) return
+                        setActiveTilesetId(id)
+                        const ts = draft.tilesets.find((t) => t.id === id)
+                        if (ts) setSelectedGid(isWangTileset(ts.count, ts.name) ? 15657 + ts.first : ts.first)
+                      }}
+                    />
+                  </div>
+                )}
+              </div>
+            )}
+
+            {/* Dockable, Edge-Snapping, Stackable Slates (Visual Novel Director Pattern) */}
+            <GraphSlateStackProvider>
+              <GraphCanvasSlate
+                open={openSlates.includes('layers')}
+                storageKey="seven.mapBlueprint.slate.layers.v1"
+                defaultDock="float"
+                title="Blueprint Layers & Outliner"
+                shortTitle="Layers"
+                tag="LAYERS"
+                defaultWidth={310}
+                defaultHeight={520}
+                minWidth={260}
+                anchor="left"
+                zIndex={42}
+                onClose={() => toggleSlate('layers')}
+              >
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">{leftPanel}</div>
+              </GraphCanvasSlate>
+
+              <GraphCanvasSlate
+                open={openSlates.includes('catalog')}
+                storageKey="seven.mapBlueprint.slate.catalog.v1"
+                defaultDock="bottom"
+                title="Blueprint Catalog (Tiles · Props · Spawners)"
+                shortTitle="Catalog"
+                tag="CATALOG"
+                defaultWidth={760}
+                defaultHeight={280}
+                minWidth={360}
+                anchor="center"
+                zIndex={43}
+                onClose={() => toggleSlate('catalog')}
+              >
+                <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+                  <BuildPaletteDock
+                    storageKey="mapBlueprintBuildCatalogHeight"
+                    title="Blueprint Catalog"
+                    categories={buildCategories}
+                    activeCategory={paletteCat}
+                    onSelectCategory={(id) => setPaletteCat(id as BlueprintPaletteCat)}
+                    items={buildItems}
+                    controls={buildControls}
+                    trailing={buildTrailing}
+                    height="expanded"
+                    onHeightChange={() => undefined}
+                  />
+                </div>
+              </GraphCanvasSlate>
+
+              <GraphCanvasSlate
+                open={Boolean(selectedSpawner || selected)}
+                storageKey="seven.mapBlueprint.slate.inspector.v1"
+                defaultDock="float"
+                title={rightTitle}
+                shortTitle="Inspector"
+                tag="INSPECT"
+                defaultWidth={390}
+                defaultHeight={560}
+                minWidth={320}
+                anchor="right"
+                zIndex={44}
+                onClose={() => {
+                  setSelected(null)
+                  setSelectedSpawnerId(null)
+                }}
+              >
+                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">{rightPanel}</div>
+              </GraphCanvasSlate>
+            </GraphSlateStackProvider>
+          </div>
+        ) : (
+          <div className="relative flex h-full flex-col items-center justify-center gap-3 p-6">
+            <EmptyState title="Empty Map Blueprint">
+              Generate procedural terrain, import a Tiled map, or add an image layer. Props and spawner markers you design here come pre-wired when imported into any World.
+            </EmptyState>
+            <div className="flex items-center gap-2">
+              <Button size="sm" variant="secondary" icon={<Sparkles />} onClick={() => setGeneratorOpen(true)}>
+                Open Map Generator
+              </Button>
+              <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => setTilesetModalOpen(true)}>
+                Add Tileset
+              </Button>
+              <Button size="sm" variant="ghost" icon={<FileUp />} onClick={importInto}>
+                Import a map
+              </Button>
+            </div>
+          </div>
+        )}
       </div>
 
+      <GenerateMapModal
+        open={generatorOpen}
+        onClose={() => setGeneratorOpen(false)}
+        onGenerate={handleGenerate}
+      />
+
+      <TilesetManagerModal
+        open={tilesetModalOpen}
+        tilesets={draft.tilesets}
+        defaultTileSize={draft.tile}
+        activeTilesetId={activeTilesetId}
+        onSelectActive={(id) => {
+          setActiveTilesetId(id)
+          const ts = draft.tilesets.find((t) => t.id === id)
+          if (ts) setSelectedGid(isWangTileset(ts.count, ts.name) ? 15657 + ts.first : ts.first)
+        }}
+        onChange={(tilesets) => commitChange({ ...draft, tilesets })}
+        onClose={() => setTilesetModalOpen(false)}
+      />
+
+      {placements.dialog}
       {addObjectAt && (
         <AddPredefinedObjectModal
           map={draft}
@@ -1970,9 +1873,11 @@ function MapEditor({ source }: { source: MapData }) {
 }
 
 export function MapScreen({ id }: KindScreenProps) {
-  const map = useMap(id ?? '')
+  const blueprint = useBlueprint(id ?? '')
+  const map = blueprint?.map ?? null
   const pictures = useMapPictures(map)
   if (!id) return null
+  if (blueprint?.error) return <EmptyState title="Could not load blueprint">{blueprint.error}</EmptyState>
   if (map === false) return <EmptyState title="Gone">This map no longer exists.</EmptyState>
   if (!map || pictures.done < pictures.total)
     return (

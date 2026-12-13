@@ -1,5 +1,5 @@
 import { EventEmitter } from 'node:events'
-import type { PendingRequest, UiRequestKind } from '@shared/types'
+import type { PendingRequest, UiRequestKind, UiRequestState } from '@shared/types'
 import { newId } from '../util/fs'
 
 interface Pending {
@@ -8,6 +8,7 @@ interface Pending {
   label: string
   tool: string
   at: number
+  props?: UiRequestState['props']
   resolve: (value: unknown) => void
   reject: (error: Error) => void
   cleanup: () => void
@@ -22,7 +23,14 @@ export class UiCancelled extends Error {
 export class UiRequests extends EventEmitter {
   private pending = new Map<string, Pending>()
 
-  open(sessionId: string, kind: UiRequestKind, signal: AbortSignal, label = '', tool = ''): { id: string; answer: Promise<unknown> } {
+  open(
+    sessionId: string,
+    kind: UiRequestKind,
+    signal: AbortSignal,
+    label = '',
+    tool = '',
+    props?: UiRequestState['props']
+  ): { id: string; answer: Promise<unknown> } {
     const id = newId('ui')
     const answer = new Promise<unknown>((resolve, reject) => {
       if (signal.aborted) {
@@ -41,6 +49,7 @@ export class UiRequests extends EventEmitter {
         label,
         tool,
         at: Date.now(),
+        props,
         resolve,
         reject,
         cleanup: () => signal.removeEventListener('abort', onAbort)
@@ -68,7 +77,15 @@ export class UiRequests extends EventEmitter {
   }
 
   list(): PendingRequest[] {
-    return [...this.pending.entries()].map(([id, p]) => ({ id, sessionId: p.sessionId, kind: p.kind, label: p.label, tool: p.tool, at: p.at }))
+    return [...this.pending.entries()].map(([id, p]) => ({
+      id,
+      sessionId: p.sessionId,
+      kind: p.kind,
+      label: p.label,
+      tool: p.tool,
+      at: p.at,
+      ...(p.props ? { props: p.props } : {})
+    }))
   }
 
   hasPending(sessionId: string): boolean {

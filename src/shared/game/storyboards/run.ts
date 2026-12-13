@@ -25,6 +25,7 @@ export interface RunCaller {
   ref?: string
   actorSheet?: string | null
   target?: EffectTargetRef | null
+  linkPath?: string[]
   caster?: EffectTargetRef | null
 }
 
@@ -119,6 +120,7 @@ function cleanCaller(raw: unknown): RunCaller {
     ...(str(v.ref) ? { ref: str(v.ref) } : {}),
     ...(str(v.actorSheet) ? { actorSheet: str(v.actorSheet) } : {}),
     ...(target ? { target } : {}),
+    ...(Array.isArray(v.linkPath) ? { linkPath: v.linkPath.map(String) } : {}),
     ...(caster ? { caster } : {})
   }
 }

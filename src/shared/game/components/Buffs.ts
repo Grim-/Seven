@@ -1,4 +1,5 @@
 import type { EffectGroup } from '../effectGroups'
+import { PART_COMBAT } from '../partGroups'
 import type { EffectBranch, EffectLane } from './Action'
 import { Component, createComponent, registerComponent, restoreComponent, type ComponentDef, type ComponentRecord, type GameEntity, type TooltipRow } from '../core'
 
@@ -6,6 +7,7 @@ export class Buff extends Component {
   static readonly type: string = 'buff'
   static readonly LABEL: string = 'Buff'
   static readonly ICON: string = 'Sparkle'
+  static readonly GROUP = PART_COMBAT
   static readonly LANES: EffectLane[] = [{ event: 'OnUse', label: 'While it lasts' }]
   static readonly DESCRIPTION: string = 'A buff or debuff: lasts its duration and holds the pieces that do its work. The same buff from the same source adds stacks.'
   static readonly PARAMS = {
@@ -139,11 +141,16 @@ export class Buffs extends Component {
   static readonly type: string = 'buffs'
   static readonly LABEL: string = 'Buffs'
   static readonly ICON: string = 'Sparkles'
+  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'The buffs and debuffs on an entity. Ticks them, stacks repeats, and removes them when they end.'
   static readonly PARAMS = {}
 
   canApply(host: Component | GameEntity): true | string {
     return 'catalog' in host ? true : 'buffs belong on an entity'
+  }
+
+  override tokenGlyphs(context: import('../core/Component').TokenContext): import('../core/Component').TokenGlyph[] {
+    return context.carried ? [] : this.held.filter((buff) => !buff.done()).map(() => ({ tone: 'ok' as const }))
   }
 
   get held(): Buff[] {

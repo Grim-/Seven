@@ -7,6 +7,8 @@ export interface PresenceRecord {
 /** Where one Being is right now. Every Being has exactly one. */
 export interface Presence {
   readonly type: string
+  deckPoint?(): import('../../shapes').Point
+  spot?(): { map: string; at: import('../../shapes').Point }
   /** The uid of the Being this one sits inside (held by, sealed in, aboard…), or null when it is inside no Being. */
   container(): string | null
   /** A short readable description of where it is, for logs and the DM. */

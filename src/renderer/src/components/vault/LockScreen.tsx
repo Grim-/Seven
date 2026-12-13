@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Lock, Settings as SettingsIcon } from 'lucide-react'
 import { DecodeText } from '../ui'
 import { useApp } from '../../store/app'
+import { useActiveTheme, useThemes } from '../../store/themes'
 import { PassphraseForm, useLocked } from './Vault'
 import { cn } from '../../lib/cn'
 import { useRoleColours } from '../../lib/skins/useRoleColours'
@@ -80,7 +81,16 @@ export function LockScreen() {
   const setView = useApp((s) => s.setView)
   const ready = useApp((s) => s.startup.ready)
   const bootDone = useApp((s) => s.startup.settings && (s.startup.engine || s.engine.state === 'crashed'))
+  const { theme } = useActiveTheme()
+  const lockPreview = useThemes((s) => s.lockPreview)
   const [stage, setStage] = useState<'hidden' | 'shown' | 'decrypting' | 'leaving'>(locked && bootDone ? 'shown' : 'hidden')
+
+  const lockStyle = theme.surfaces?.['lock-screen']
+  const hasCustomLockBg = Boolean(
+    lockStyle &&
+      ('background' in lockStyle || 'background-image' in lockStyle || 'background-color' in lockStyle)
+  )
+  const showGlyphs = !hasCustomLockBg && (theme.ornament?.scanlines ?? 1) > 0
 
   useEffect(() => {
     if (!bootDone) return
@@ -97,14 +107,24 @@ export function LockScreen() {
     return () => clearTimeout(timer)
   }, [locked, ready, bootDone])
 
-  if (stage === 'hidden' || (stage === 'shown' && view === 'settings')) return null
+  if (!lockPreview && (stage === 'hidden' || (stage === 'shown' && view === 'settings'))) return null
 
   return (
-    <div {...skinSurface('lock-screen')} className={cn('fixed inset-x-0 bottom-0 top-10 z-[60] flex items-center justify-center overflow-hidden', stage === 'leaving' ? 'seven-decrypt pointer-events-none' : 'seven-encrypt')}>
-      <div className="absolute inset-0 bg-scrim/75 backdrop-blur-[calc(var(--panel-blur)*1.5)]" />
-      <GlyphField />
-      <div className="scanlines pointer-events-none absolute inset-0 opacity-40" />
-      <div className="notch relative z-[2] flex w-[26rem] flex-col gap-3 border border-accent/40 border-l-2 border-l-accent tone-bg-90 p-5 shadow-[0_0_40px_color-mix(in_srgb,var(--color-shade)_80%,transparent)]">
+    <div
+      {...skinSurface('lock-screen')}
+      className={cn(
+        'fixed inset-x-0 bottom-0 top-10 z-[80] flex items-center justify-center overflow-hidden bg-bg',
+        stage === 'leaving' ? 'seven-decrypt pointer-events-none' : 'seven-encrypt'
+      )}
+    >
+      {showGlyphs && <GlyphField />}
+      {showGlyphs && (
+        <div
+          className="scanlines pointer-events-none absolute inset-0"
+          style={{ opacity: 'calc(var(--scanlines) * 0.4)' }}
+        />
+      )}
+      <div {...skinSurface('lock-card')} className="notch relative z-[2] flex w-[26rem] flex-col gap-3 border border-accent/40 border-l-2 border-l-accent tone-bg-95 p-5 shadow-[0_0_40px_color-mix(in_srgb,var(--color-shade)_80%,transparent)] backdrop-blur-[var(--panel-blur)]">
         <div className="flex items-center gap-2.5">
           <Lock className="h-5 w-5 text-accent" />
           <DecodeText
@@ -112,7 +132,18 @@ export function LockScreen() {
             text={stage === 'decrypting' ? 'Decrypting & loading' : stage === 'leaving' ? 'Unlocked' : 'Vault locked'}
           />
         </div>
-        {stage === 'decrypting' ? (
+        {lockPreview ? (
+          <>
+            <p className="text-[13px] text-dim">Live lock screen preview. Edit <code className="font-mono text-[11px] text-accent">lock-screen</code> and <code className="font-mono text-[11px] text-accent">lock-card</code> in Theme Studio.</p>
+            <button
+              type="button"
+              onClick={() => useThemes.setState({ lockPreview: false })}
+              className="self-start border border-accent/60 bg-accent/15 px-3 py-1 font-label text-[10.5px] font-semibold caps-12 text-accent hover:bg-accent/25 cursor-pointer"
+            >
+              Exit lock preview
+            </button>
+          </>
+        ) : stage === 'decrypting' ? (
           <p className="font-ui text-[12px] text-secondary-ink">Loading chats, pages, agents and workspace…</p>
         ) : (
           <>

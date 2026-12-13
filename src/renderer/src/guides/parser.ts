@@ -4,8 +4,11 @@ export interface GuideHeading {
   id: string
 }
 
+export type GuideKind = 'guide' | 'prompt'
+
 export interface GuideDoc {
   slug: string
+  kind: GuideKind
   title: string
   section: string
   order: number
@@ -87,10 +90,15 @@ export function parseGuideMarkdown(slug: string, raw: string, sourceFile = `${sl
     )
     .trim()
 
+  const rawKind = (frontmatter.kind || '').toLowerCase()
+  const hasPromptBlock = /(?:^|\r?\n)```prompt(?:[:\s]|$)/i.test(cleanedBody)
+  const kind: GuideKind = rawKind === 'prompt' ? 'prompt' : rawKind === 'guide' ? 'guide' : hasPromptBlock ? 'prompt' : 'guide'
+
   const words = cleanedBody.trim().split(/\s+/).filter(Boolean).length
   const readMinutes = Math.max(1, Math.round(words / 220))
   return {
     slug,
+    kind,
     title,
     section,
     order,

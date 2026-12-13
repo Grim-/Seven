@@ -4,12 +4,12 @@ export type FactionStance = 'allied' | 'friendly' | 'neutral' | 'unfriendly' | '
 
 export const FACTION_STANCES: FactionStance[] = ['allied', 'friendly', 'neutral', 'unfriendly', 'hostile']
 
-export const STANCE_BADGE: Record<FactionStance, { label: string; cls: string }> = {
-  allied: { label: 'ALLIED', cls: 'text-ok border-ok/40 bg-ok/10' },
-  friendly: { label: 'FRIENDLY', cls: 'text-cyan border-cyan/40 bg-cyan/10' },
-  neutral: { label: 'NEUTRAL', cls: 'text-dim border-line bg-transparent' },
-  unfriendly: { label: 'UNFRIENDLY', cls: 'text-accent border-accent/40 bg-accent/10' },
-  hostile: { label: 'HOSTILE', cls: 'text-alert border-alert/40 bg-alert/10' }
+export const STANCE_BADGE: Record<FactionStance, { label: string; cls: string; tone: 'ok' | 'cyan' | 'dim' | 'accent' | 'alert' }> = {
+  allied: { tone: 'ok', label: 'ALLIED', cls: 'text-ok border-ok/40 bg-ok/10' },
+  friendly: { tone: 'cyan', label: 'FRIENDLY', cls: 'text-cyan border-cyan/40 bg-cyan/10' },
+  neutral: { tone: 'dim', label: 'NEUTRAL', cls: 'text-dim border-line bg-transparent' },
+  unfriendly: { tone: 'accent', label: 'UNFRIENDLY', cls: 'text-accent border-accent/40 bg-accent/10' },
+  hostile: { tone: 'alert', label: 'HOSTILE', cls: 'text-alert border-alert/40 bg-alert/10' }
 }
 
 export const FACTION_TEMPERAMENTS = [

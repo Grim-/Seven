@@ -30,7 +30,7 @@ export function PassphraseForm({ onDone, extra }: { onDone?: () => void; extra?:
     }
   }
   return (
-    <div className="flex flex-col gap-2">
+    <div className="flex flex-col gap-2 z-[100]">
       <div className="flex gap-2">
         <Input
           type="password"

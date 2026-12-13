@@ -11,6 +11,7 @@ export interface PlayStoryboardRunOpts {
   title: string
   binding: StoryboardBinding
   actorSheet?: string | null
+  linkPath?: string[]
   caster?: EffectTargetRef | null
   onSaveInline?: (next: Storyboard) => void
 }
@@ -35,6 +36,7 @@ export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<bo
         ref: title,
         actorSheet,
         caster,
+        linkPath: opts.linkPath,
         ...(actorSheet ? { target: { sheet: actorSheet } } : {})
       },
       initialVars: binding.subInputs ?? null,

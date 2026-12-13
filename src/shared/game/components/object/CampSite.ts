@@ -1,4 +1,5 @@
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
+import { PART_OBJECTS } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attachable to a Map Object (campfire, hearth, bedroll)
@@ -7,6 +8,9 @@ import { Component, registerComponent, type TooltipRow, type Verb } from '../../
  */
 export class CampSite extends Component {
   static readonly type: string = 'camp_site'
+  static readonly LABEL: string = 'Camp Site'
+  static readonly ICON: string = 'Flame'
+  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Turns a Map Object or Item into a usable camp / rest station with configurable safety, respawn binding, and rest buffs.'
   static readonly PARAMS = {

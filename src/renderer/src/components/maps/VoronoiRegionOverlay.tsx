@@ -1,287 +1,327 @@
-import { useId, useMemo, useState } from 'react'
-import { MapPin, Waves } from 'lucide-react'
-import { classifyMapTerrain, terrainDomainAt, traceTerrainDomainPath, type TerrainDomain } from '@shared/game/mapTerrain'
-import { voronoiCellPolygon } from '@shared/game/zones'
-import type { MapData } from '@shared/maps'
-import type { Point, Size } from '@shared/shapes'
+import { useEffect, useId, useMemo, useRef, useState, type PointerEvent } from 'react'
+import { cellAt, cellIntervals, type MapCell } from '@shared/game/geography'
+import { mapArea, type MapData } from '@shared/maps'
+import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
-import { cn } from '../../lib/cn'
+import { useEscapeLayer } from '../../lib/escape'
+import { failed } from '../../lib/notify'
+import { Button, Toggle } from '../ui'
+import { MapCanvas } from './MapCanvas'
+import { placeName } from './placeShapes'
 
-const LAND_TINT_VARS = [
-  'var(--color-accent)',
-  'var(--color-ok)',
-  'var(--color-warn)',
+type Owners = Record<string, string>
+interface Territory {
+  map: MapData
+  owners: Owners
+  regions?: Record<string, WorldEntity>
+  selectedRegion: string | null
+  showFills?: boolean
+}
+
+const REGION_TINTS = [
+  'var(--color-tint-cyan)',
   'var(--color-tint-amber)',
   'var(--color-tint-purple)',
-  'var(--color-alert)',
-  'var(--color-secondary-ink)'
-] as const
+  'var(--color-tint-green)',
+  'var(--color-tint-sky)',
+  'var(--color-tint-red)',
+  'var(--color-tint-yellow)',
+  'var(--color-accent)'
+]
 
-const WATER_TINT_VARS = [
-  'var(--color-tint-cyan)',
-  'var(--color-secondary-ink)',
-  'var(--color-tint-purple)',
-  'var(--color-accent-soft)'
-] as const
-
-function colorVarFor(domain: TerrainDomain, idx: number): string {
-  const palette = domain === 'water' ? WATER_TINT_VARS : LAND_TINT_VARS
-  return palette[idx % palette.length]
-}
-
-interface VoronoiRegionOverlayProps {
-  map: MapData
-  area: Size
-  seeds: Record<string, Point>
-  regions: Record<string, WorldEntity>
-  selectedRegion: string | null
-  editable: boolean
-  zoom?: number
-  onSelectRegion: (regionKey: string) => void
-  onMoveSeed: (regionKey: string, next: Point) => void
-}
-
-/**
- * Interactive Land/Water Domain-Separated Voronoi Region overlay rendered inside `MapCanvas`:
- * - Classifies map terrain into exact **Land** and **Water** coastline masks (`classifyMapTerrain` + `traceTerrainDomainPath`).
- * - **Land Region seeds** partition ONLY land tiles (strictly clipped to exact island/continent coastlines — ZERO ocean bleed).
- * - **Water / Sea Region seeds** partition ONLY water tiles as a completely separate polygon set (strictly clipped to ocean/sea shorelines — ZERO land bleed).
- * - Dragging any pin across a shoreline switches that region cleanly between Land and Water domains at 60 FPS.
- */
-export function VoronoiRegionOverlay({
-  map,
-  area,
-  seeds,
-  regions,
-  selectedRegion,
-  editable,
-  zoom = 1,
-  onSelectRegion,
-  onMoveSeed
-}: VoronoiRegionOverlayProps) {
-  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
-  const [dragging, setDragging] = useState<{ key: string; at: Point } | null>(null)
-
-  // Memoize coastline geometry strictly against map tile layers so dragging pins runs in microseconds
-  const terrain = useMemo(() => {
-    const mask = classifyMapTerrain(map)
-    if (!mask || mask.waterCount === 0 || mask.landCount === 0) {
-      return { mask: null, hasSplit: false, landPath: '', waterPath: '' }
-    }
-    return {
-      mask,
-      hasSplit: true,
-      landPath: traceTerrainDomainPath(mask, 'land'),
-      waterPath: traceTerrainDomainPath(mask, 'water')
-    }
-  }, [map.layers, map.tile.w, map.tile.h, map.tilesets])
-
-  const liveSeeds = useMemo(() => {
-    if (!dragging) return seeds
-    return { ...seeds, [dragging.key]: dragging.at }
-  }, [seeds, dragging])
-
-  const { landSeeds, waterSeeds, pinEntries } = useMemo(() => {
-    const land: Record<string, Point> = {}
-    const water: Record<string, Point> = {}
-    const pins: { key: string; seed: Point; domain: TerrainDomain; domainIdx: number }[] = []
-    let landIdx = 0
-    let waterIdx = 0
-
-    for (const [key, pt] of Object.entries(liveSeeds)) {
-      if (!(key in regions)) continue
-      const domain: TerrainDomain = terrain.hasSplit ? terrainDomainAt(terrain.mask, pt) : 'land'
-      if (domain === 'water') {
-        water[key] = pt
-        pins.push({ key, seed: pt, domain, domainIdx: waterIdx++ })
-      } else {
-        land[key] = pt
-        pins.push({ key, seed: pt, domain, domainIdx: landIdx++ })
-      }
-    }
-    return { landSeeds: land, waterSeeds: water, pinEntries: pins }
-  }, [liveSeeds, regions, terrain.hasSplit, terrain.mask])
-
-  if (!pinEntries.length) return null
-
-  const landClipId = `voronoi-land-${uid}`
-  const waterClipId = `voronoi-water-${uid}`
-
-  const startDrag = (e: React.PointerEvent, key: string, origin: Point) => {
-    e.preventDefault()
-    e.stopPropagation()
-    onSelectRegion(key)
-    if (!editable) return
-
-    const startClientX = e.clientX
-    const startClientY = e.clientY
-    const scale = Math.max(0.05, zoom)
-    let latest: Point = origin
-
-    setDragging({ key, at: origin })
-
-    const onMove = (ev: PointerEvent) => {
-      const dx = (ev.clientX - startClientX) / scale
-      const dy = (ev.clientY - startClientY) / scale
-      latest = {
-        x: Math.round(Math.max(8, Math.min(area.w - 8, origin.x + dx))),
-        y: Math.round(Math.max(8, Math.min(area.h - 8, origin.y + dy)))
-      }
-      setDragging({ key, at: latest })
-    }
-
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      window.removeEventListener('pointercancel', onUp)
-      setDragging(null)
-      if (latest.x !== origin.x || latest.y !== origin.y) {
-        onMoveSeed(key, latest)
-      }
-    }
-
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-    window.addEventListener('pointercancel', onUp)
+function regionTint(key: string): string {
+  let h = 2166136261
+  for (let i = 0; i < key.length; i++) {
+    h ^= key.charCodeAt(i)
+    h = Math.imul(h, 16777619)
   }
+  return REGION_TINTS[(h >>> 0) % REGION_TINTS.length]
+}
 
-  const landEntries = pinEntries.filter((p) => p.domain === 'land')
-  const waterEntries = pinEntries.filter((p) => p.domain === 'water')
+function outline(cell: MapCell) {
+  return [cell.outline, ...cell.holes].map(ring => 'M' + ring.map(p => p.x + ',' + p.y).join('L') + 'Z').join('')
+}
+
+// Split at coastline junctions before comparing neighbours. A long edge can
+// meet multiple independently owned fragments on the opposite shore.
+function borders(map: MapData, owners: Owners, selected: string | null) {
+  const normal: string[] = []
+  const active: string[] = []
+  for (const cell of map.subdivision?.cells ?? []) {
+    const owner = owners[cell.id]
+    if (!owner) continue
+    for (const ring of [cell.outline, ...cell.holes]) {
+      ring.forEach((p, i) => {
+        const q = ring[(i + 1) % ring.length]
+        const cuts = cellIntervals(map, p, q)
+        for (let j = 1; j < cuts.length; j++) {
+          const a = cuts[j - 1], b = cuts[j]
+          const dx = b.x - a.x, dy = b.y - a.y
+          const length = Math.hypot(dx, dy)
+          if (!length) continue
+          // Rings have their filled side on the right in screen coordinates.
+          const delta = Math.min(length / 4, Math.sqrt(Number.EPSILON) * Math.max(1, map.subdivision!.parameters.spacing))
+          const across = cellAt(map, { x: (a.x + b.x) / 2 + dy * delta / length, y: (a.y + b.y) / 2 - dx * delta / length })
+          const neighbour = across && owners[across.id]
+          if (neighbour === owner || (neighbour && neighbour < owner)) continue
+          const lines = selected && (selected === owner || selected === neighbour) ? active : normal
+          lines.push('M' + a.x + ',' + a.y + 'L' + b.x + ',' + b.y)
+        }
+      })
+    }
+  }
+  return [normal.join(''), active.join('')]
+}
+
+export function VoronoiRegionOverlay({ map, owners, regions, selectedRegion, showFills = true }: Territory) {
+  const [normal, active] = useMemo(() => borders(map, owners, selectedRegion), [map.subdivision, owners, selectedRegion])
+  const area = mapArea(map)
+
+  const regionShapes = useMemo(() => {
+    const byOwner = new Map<string, { paths: string[]; sumX: number; sumY: number; count: number; anchor: Point }>()
+    for (const cell of map.subdivision?.cells ?? []) {
+      const owner = owners[cell.id]
+      if (!owner) continue
+      let entry = byOwner.get(owner)
+      if (!entry) {
+        entry = { paths: [], sumX: 0, sumY: 0, count: 0, anchor: cell.site }
+        byOwner.set(owner, entry)
+      }
+      entry.paths.push(outline(cell))
+      entry.sumX += cell.site.x
+      entry.sumY += cell.site.y
+      entry.count += 1
+    }
+    return [...byOwner.entries()].map(([key, data]) => {
+      const cx = data.sumX / Math.max(1, data.count)
+      const cy = data.sumY / Math.max(1, data.count)
+      return {
+        key,
+        name: regions ? placeName(regions, key) : key,
+        tone: regionTint(key),
+        d: data.paths.join(''),
+        center: { x: cx, y: cy }
+      }
+    })
+  }, [map.subdivision, owners, regions])
 
   return (
-    <div
-      style={{ width: area.w, height: area.h }}
-      className="pointer-events-none absolute left-0 top-0 z-[1] overflow-hidden select-none"
-    >
-      <svg width={area.w} height={area.h} className="pointer-events-none absolute inset-0">
-        {terrain.hasSplit && (
-          <defs>
-            {terrain.landPath && (
-              <clipPath id={landClipId} clipPathUnits="userSpaceOnUse">
-                <path d={terrain.landPath} clipRule="evenodd" />
-              </clipPath>
-            )}
-            {terrain.waterPath && (
-              <clipPath id={waterClipId} clipPathUnits="userSpaceOnUse">
-                <path d={terrain.waterPath} clipRule="evenodd" />
-              </clipPath>
-            )}
-          </defs>
-        )}
-
-        {/* LAND VORONOI POLYGON SET (strictly clipped to land coastlines — zero ocean bleed) */}
-        {landEntries.length > 0 && (
-          <g clipPath={terrain.hasSplit && terrain.landPath ? `url(#${landClipId})` : undefined}>
-            {landEntries.map(({ key, domainIdx }) => {
-              const poly = voronoiCellPolygon(key, landSeeds, area)
-              if (poly.length < 3) return null
-              const color = colorVarFor('land', domainIdx)
-              const isSelected = selectedRegion === key
-              const pts = poly.map((p) => `${p.x},${p.y}`).join(' ')
-              return (
-                <polygon
-                  key={key}
-                  points={pts}
-                  fill={`color-mix(in srgb, ${color} ${isSelected ? '20%' : '11%'}, transparent)`}
-                  stroke={`color-mix(in srgb, ${color} ${isSelected ? '90%' : '55%'}, transparent)`}
-                  strokeWidth={isSelected ? 2.5 : 1.5}
-                  strokeDasharray={isSelected ? undefined : '8 5'}
-                />
-              )
-            })}
-            {/* Crisp shoreline border tracing the land coastline */}
-            {terrain.hasSplit && terrain.landPath && (
-              <path
-                d={terrain.landPath}
-                fill="none"
-                fillRule="evenodd"
-                stroke="color-mix(in srgb, var(--color-accent) 55%, transparent)"
-                strokeWidth={2}
-              />
-            )}
-          </g>
-        )}
-
-        {/* WATER / SEA VORONOI POLYGON SET (completely separate set of polygons for oceans & seas) */}
-        {waterEntries.length > 0 && terrain.hasSplit && terrain.waterPath && (
-          <g clipPath={`url(#${waterClipId})`}>
-            {waterEntries.map(({ key, domainIdx }) => {
-              const poly = voronoiCellPolygon(key, waterSeeds, area)
-              if (poly.length < 3) return null
-              const color = colorVarFor('water', domainIdx)
-              const isSelected = selectedRegion === key
-              const pts = poly.map((p) => `${p.x},${p.y}`).join(' ')
-              return (
-                <polygon
-                  key={key}
-                  points={pts}
-                  fill={`color-mix(in srgb, ${color} ${isSelected ? '20%' : '10%'}, transparent)`}
-                  stroke={`color-mix(in srgb, ${color} ${isSelected ? '90%' : '50%'}, transparent)`}
-                  strokeWidth={isSelected ? 2.5 : 1.5}
-                  strokeDasharray="4 6"
-                />
-              )
-            })}
-          </g>
-        )}
-
-        {/* Region Labels */}
-        {pinEntries.map(({ key, seed, domain, domainIdx }) => {
-          const color = colorVarFor(domain, domainIdx)
-          const name = String(regions[key]?.Name || key)
+    <svg width={area.w} height={area.h} className="pointer-events-none absolute inset-0 z-[1]" fill="none">
+      {showFills &&
+        regionShapes.map((r) => {
+          const isSelected = r.key === selectedRegion
           return (
-            <text
-              key={`lbl-${key}`}
-              x={seed.x}
-              y={seed.y + 24}
-              textAnchor="middle"
-              fill={`color-mix(in srgb, ${color} 92%, var(--color-ink))`}
-              fontSize={12}
-              fontWeight={700}
-              style={{
-                letterSpacing: '0.08em',
-                textTransform: 'uppercase',
-                textShadow: '0 1px 6px color-mix(in srgb, var(--color-canvas) 95%, transparent)'
-              }}
-            >
-              {domain === 'water' ? `${name} · Sea` : name}
-            </text>
+            <path
+              key={r.key}
+              d={r.d}
+              fillRule="evenodd"
+              style={{ fill: r.tone }}
+              fillOpacity={isSelected ? 0.28 : 0.16}
+            />
           )
         })}
-      </svg>
-
-      {/* Interactive Draggable Voronoi Seed Pins */}
-      {pinEntries.map(({ key, seed, domain, domainIdx }) => {
-        const color = colorVarFor(domain, domainIdx)
-        const isSelected = selectedRegion === key
-        const name = String(regions[key]?.Name || key)
-        const isWater = domain === 'water'
+      {/* Dark halo behind borders for crisp contrast over both light sand and dark ocean */}
+      <path d={normal} className="stroke-bg/80" strokeWidth={4.5} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      <path d={normal} className="stroke-ink/90" strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+      {active && (
+        <>
+          <path d={active} className="stroke-bg/90" strokeWidth={6} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+          <path d={active} className="stroke-accent" strokeWidth={3} strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
+        </>
+      )}
+      {regionShapes.map((r) => {
+        const isSelected = r.key === selectedRegion
         return (
-          <button
-            key={key}
-            type="button"
-            title={
-              editable
-                ? `Drag to reshape ${isWater ? 'Water/Sea' : 'Land'} Voronoi region "${name}"`
-                : `${name} (${isWater ? 'Water' : 'Land'})`
-            }
-            onPointerDown={(e) => startDrag(e, key, seed)}
-            style={{
-              left: seed.x,
-              top: seed.y,
-              borderColor: color,
-              color
-            }}
-            className={cn(
-              'pointer-events-auto absolute flex h-7 w-7 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border-2 bg-bg/90 shadow-lg transition-transform',
-              editable ? 'cursor-grab active:cursor-grabbing hover:scale-115' : 'cursor-pointer',
-              isSelected && 'scale-120 ring-2 ring-accent'
-            )}
-          >
-            {isWater ? <Waves className="h-3.5 w-3.5" /> : <MapPin className="h-3.5 w-3.5" />}
-          </button>
+          <g key={`lbl-${r.key}`} transform={`translate(${r.center.x}, ${r.center.y})`}>
+            <text
+              textAnchor="middle"
+              dominantBaseline="central"
+              className="font-display font-bold stroke-bg fill-bg"
+              strokeWidth={4}
+              strokeLinejoin="round"
+              style={{ fontSize: isSelected ? 15 : 13, paintOrder: 'stroke' }}
+            >
+              {r.name}
+            </text>
+            <text
+              textAnchor="middle"
+              dominantBaseline="central"
+              className={isSelected ? 'font-display font-bold fill-accent' : 'font-display font-bold fill-ink'}
+              style={{ fontSize: isSelected ? 15 : 13 }}
+            >
+              {r.name}
+            </text>
+          </g>
         )
       })}
-    </div>
+    </svg>
   )
+}
+
+interface Brush {
+  label: string
+  accepts: (owner: string | undefined, active: string) => boolean
+  assign: (owners: Owners, id: string, active: string) => void
+}
+const claim: Brush['assign'] = (owners, id, active) => { owners[id] = active }
+const brushes: Brush[] = [
+  { label: 'Claim', accepts: owner => !owner, assign: claim },
+  { label: 'Erase', accepts: (owner, active) => owner === active, assign: (owners, id) => { delete owners[id] } },
+  { label: 'Transfer', accepts: (owner, active) => !!owner && owner !== active, assign: claim }
+]
+
+export interface PaintTarget {
+  key: string
+  name: string
+  parent?: string
+}
+
+interface Props {
+  map: MapData
+  owners: Owners
+  regions: Record<string, WorldEntity>
+  target: PaintTarget
+  place: string
+  enabled: (key: string) => boolean
+  onCancel: () => void
+  onApply: (owners: Owners) => Promise<void>
+}
+
+export function TerritoryPainter({ map, owners, regions, target, place, enabled, onCancel, onApply }: Props) {
+  const pattern = useId()
+  const [history, setHistory] = useState([owners])
+  const [index, setIndex] = useState(0)
+  const [brush, setBrush] = useState(brushes[0])
+  const [highlight, setHighlight] = useState(false)
+  const [hover, setHover] = useState<MapCell | null>(null)
+  const [preview, setPreview] = useState<Owners | null>(null)
+  const [busy, setBusy] = useState(false)
+  const stroke = useRef<{ pointer: number; last: Point; next: Owners; changed: boolean } | null>(null)
+  const base = history[index]
+  const current = preview ?? base
+  const active = target.key
+  const area = mapArea(map)
+  const cells = map.subdivision!.cells
+  const land = useMemo(() => cells.filter(c => c.domain === 'land'), [cells])
+  const covered = land.filter(c => current[c.id]).length
+  const owner = hover && base[hover.id]
+  const canUndo = index > 0 && !preview && !busy
+  const canRedo = index + 1 < history.length && !preview && !busy
+
+  function cancelStroke() {
+    stroke.current = null
+    setPreview(null)
+  }
+  useEscapeLayer(!busy, () => stroke.current ? cancelStroke() : onCancel())
+  useEffect(() => {
+    const keys = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey)) return
+      const key = e.key.toLowerCase()
+      const redo = key === 'y' || (key === 'z' && e.shiftKey)
+      if (key !== 'z' && !redo) return
+      e.preventDefault()
+      if (redo ? canRedo : canUndo) setIndex(i => i + (redo ? 1 : -1))
+    }
+    window.addEventListener('keydown', keys)
+    return () => window.removeEventListener('keydown', keys)
+  }, [canUndo, canRedo])
+
+  function point(e: PointerEvent<SVGSVGElement>) {
+    const rect = e.currentTarget.getBoundingClientRect()
+    return { x: (e.clientX - rect.left) * area.w / rect.width, y: (e.clientY - rect.top) * area.h / rect.height }
+  }
+  function sample(e: PointerEvent<SVGSVGElement>) {
+    const at = point(e)
+    setHover(cellAt(map, at))
+    const drag = stroke.current
+    if (!drag || drag.pointer !== e.pointerId) return
+    let changed = false
+    const touch = (p: Point) => {
+      const cell = cellAt(map, p)
+      if (!cell) return
+      const old = drag.next[cell.id]
+      if ((old && !enabled(old)) || !brush.accepts(old, active)) return
+      brush.assign(drag.next, cell.id, active)
+      changed = drag.changed = true
+    }
+    const cuts = cellIntervals(map, drag.last, at)
+    for (let i = 1; i < cuts.length; i++) {
+      const a = cuts[i - 1], b = cuts[i]
+      touch({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 })
+    }
+    touch(at)
+    drag.last = at
+    if (changed) setPreview({ ...drag.next })
+  }
+  const paths = useMemo(() => cells.map(cell => ({ cell, d: outline(cell) })), [cells])
+  const shapes = useMemo(() => paths.map(({ cell, d }) => {
+    const key = current[cell.id]
+    const unclaimed = !key && highlight && cell.domain === 'land'
+    return <path pointerEvents="all" key={cell.id} d={d} fillRule="evenodd" vectorEffect="non-scaling-stroke"
+      className={key === active ? 'fill-accent/60 stroke-accent' : 'stroke-ink'}
+      fill={key ? 'url(#' + pattern + ')' : 'currentColor'}
+      fillOpacity={key || unclaimed ? 1 : 0.06} strokeDasharray={key ? undefined : '4 2'} />
+  }), [paths, current, highlight, active, pattern])
+  const apply = async () => {
+    setBusy(true)
+    try {
+      const initial = history[0]
+      const next = { ...owners }
+      for (const id of new Set([...Object.keys(initial), ...Object.keys(base)])) {
+        if (initial[id] === base[id]) continue
+        if (owners[id] !== initial[id]) throw new Error('Ownership changed during editing. Reopen the territory before applying.')
+        if (initial[id] && !enabled(initial[id])) throw new Error('A source Region is no longer active.')
+        if (base[id]) next[id] = base[id]
+        else delete next[id]
+      }
+      await onApply(next)
+    }
+    catch (err) {
+      setBusy(false)
+      failed('Could not save territory')(err)
+    }
+  }
+  return <div className="flex min-h-0 flex-1 flex-col">
+    <div className="flex flex-wrap items-center gap-2 border-b border-line tone-panel-80 p-2 text-xs">
+      <strong className="text-accent">{target.name}</strong>
+      {brushes.map(tool => <Button key={tool.label} size="sm" disabled={busy || !!preview}
+        variant={tool === brush ? 'primary' : 'secondary'} onClick={() => setBrush(tool)}>{tool.label}</Button>)}
+      <Button size="sm" disabled={!canUndo} onClick={() => setIndex(index - 1)}>Undo</Button>
+      <Button size="sm" disabled={!canRedo} onClick={() => setIndex(index + 1)}>Redo</Button>
+      <Toggle label="Unclaimed land" checked={highlight} onChange={setHighlight} />
+      <span>{covered}/{land.length} land cells claimed</span>
+      <span className="text-dim">{hover ? (owner ? (owner === active ? target.name : placeName(regions, owner)) : 'Unclaimed') : 'Middle drag to pan'}</span>
+      <Button size="sm" variant="ghost" disabled={busy} onClick={onCancel}>Cancel</Button>
+      <Button size="sm" disabled={busy || !!preview} onClick={() => void apply()}>Apply</Button>
+    </div>
+    <MapCanvas map={map} place={place} spawners={[]} suspendHits className="min-h-0 flex-1" overlay={
+      <svg width={area.w} height={area.h} className="absolute inset-0 z-30 touch-none cursor-crosshair text-warn"
+        onContextMenu={e => { e.preventDefault(); cancelStroke() }}
+        onPointerDown={e => {
+          if (e.button !== 0 || busy || stroke.current) return
+          e.stopPropagation()
+          e.currentTarget.setPointerCapture(e.pointerId)
+          stroke.current = { pointer: e.pointerId, last: point(e), next: { ...base }, changed: false }
+          sample(e)
+        }}
+        onPointerMove={sample} onPointerLeave={() => setHover(null)}
+        onPointerUp={e => {
+          const drag = stroke.current
+          if (!drag || drag.pointer !== e.pointerId) return
+          sample(e)
+          if (drag.changed) {
+            setHistory([...history.slice(0, index + 1), drag.next])
+            setIndex(index + 1)
+          }
+          cancelStroke()
+        }}
+        onPointerCancel={cancelStroke} onLostPointerCapture={cancelStroke}>
+        <defs><pattern id={pattern} width="10" height="10" patternUnits="userSpaceOnUse">
+          <path d="M0 10L10 0" className="stroke-secondary-ink" strokeWidth={3} />
+        </pattern></defs>
+        {shapes}
+        {hover && <path d={outline(hover)} className="stroke-warn fill-warn/20" strokeWidth={3} vectorEffect="non-scaling-stroke" fillRule="evenodd" />}
+      </svg>
+    } />
+  </div>
 }

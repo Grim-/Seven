@@ -1,5 +1,6 @@
 import { Component, createComponent, registerComponent, type ComponentDef, type GameEntity, type TooltipRow } from '../core'
 import { HARM, HELP } from '../effectGroups'
+import { PART_COMBAT } from '../partGroups'
 import { Resource } from './Resource'
 import { Action, ActionPiece, actionHasGroup, chainScore, type EffectLane, type UseContext } from './Action'
 import { Equipment, Inventory, Item, Wearable } from './Inventory'
@@ -62,6 +63,7 @@ export class Ability extends Action {
   static readonly type: string = 'ability'
   static readonly LABEL: string = 'Ability'
   static readonly ICON: string = 'Wand2'
+  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'An ability or spell. Using it pays its cost and sends OnUse to its pieces, which chain by sending further events.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which ability this is.' },
@@ -237,6 +239,7 @@ export class Abilities extends Component {
   static readonly type: string = 'abilities'
   static readonly LABEL: string = 'Abilities'
   static readonly ICON: string = 'BookOpen'
+  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'The abilities and spells an entity knows: its spell book.'
   static readonly PARAMS = {}
 

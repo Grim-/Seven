@@ -142,7 +142,7 @@ export function MapInteractionOverlay({
     clearPreview()
   }, [activeTileLayer?.id, tool, paintMode])
 
-  if (tool === 'select' || tool === 'shape') return null
+  if (tool === 'select') return null
 
   const isTileTool = tool === 'paint' || tool === 'erase'
 

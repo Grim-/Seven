@@ -7,7 +7,7 @@ export interface MoodDef {
 }
 
 export const MOODS = [
-  { name: 'idle', label: 'Calm', energy: 0, warmth: 0, description: 'neutral, at rest' },
+  { name: 'idle', label: 'Idle', energy: 0, warmth: 0, description: 'neutral, at rest' },
   { name: 'happy', label: 'Happy', energy: 0.3, warmth: 0.8, description: 'pleased, friendly' },
   { name: 'laughing', label: 'Laughing', energy: 0.9, warmth: 0.9, description: 'amused, laughing' },
   { name: 'sad', label: 'Sad', energy: -0.7, warmth: -0.2, description: 'down, sorry' },

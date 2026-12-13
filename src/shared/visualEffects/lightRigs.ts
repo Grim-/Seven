@@ -55,6 +55,10 @@ export interface LightRig {
   /** Colour it falls off into and how strong that is (0–90 %). */
   mid: LightRigTone
   midMix: number
+  /** Picked centre colour (hex); unset uses the `inner` theme colour. */
+  innerColor?: string
+  /** Picked falloff colour (hex); unset uses the `mid` theme colour. */
+  midColor?: string
   /** Where the light pools on stage, 0–100 %. */
   x: number
   y: number
@@ -74,6 +78,13 @@ const num = (v: unknown, fallback: number, lo: number, hi: number): number =>
 const tone = (v: unknown, fallback: LightRigTone): LightRigTone =>
   typeof v === 'string' && TONE_IDS.has(v) ? (v as LightRigTone) : fallback
 
+const hex = (v: unknown): string => (typeof v === 'string' && /^#[0-9a-f]{6}([0-9a-f]{2})?$/i.test(v.trim()) ? v.trim() : '')
+
+/** The CSS colour a light's centre or falloff uses: its picked colour, else its theme colour. */
+export function lightRigColor(picked: string | undefined, tone: LightRigTone): string {
+  return picked || `var(${lightRigToneVar(tone)})`
+}
+
 export function cleanLightRig(raw: unknown, fallbackId?: string): LightRig | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = raw as Record<string, unknown>
@@ -91,6 +102,8 @@ export function cleanLightRig(raw: unknown, fallbackId?: string): LightRig | nul
     innerMix: Math.round(num(v.innerMix, base?.innerMix ?? 36, 5, 90)),
     mid: tone(v.mid, base?.mid ?? 'accent'),
     midMix: Math.round(num(v.midMix, base?.midMix ?? 18, 0, 90)),
+    ...(hex(v.innerColor) ? { innerColor: hex(v.innerColor) } : {}),
+    ...(hex(v.midColor) ? { midColor: hex(v.midColor) } : {}),
     x: Math.round(num(v.x, base?.x ?? 50, 0, 100)),
     y: Math.round(num(v.y, base?.y ?? 100, 0, 100)),
     spreadX: Math.round(num(v.spreadX, base?.spreadX ?? 120, 20, 240)),

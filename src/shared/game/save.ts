@@ -1,3 +1,4 @@
+import { cleanInterior, readPlaceVisit, type PlaceVisit, type InteriorVisit } from './interior'
 import type { ClockState } from './core/clock'
 import type { ComponentRecord } from './core/Component'
 import type { EntityRecord } from './core/GameEntity'
@@ -75,7 +76,83 @@ export interface SaveObjectState {
   initialized?: boolean
 }
 
+export interface VoyageCourse {
+  destinationMap: string
+  port: string
+  portLabel: string
+  map: string
+  start: Point
+  end: Point
+  mode: string
+  total: number
+  done: number
+  departedAt: number
+}
+
+export interface Voyage {
+  vessel: string
+  name: string
+  aboard: string[]
+  course: VoyageCourse | null
+  region: string | null
+  log: string[]
+}
+
+export interface VoyageView {
+  crew: { actor: string; name: string; duty: string }[]
+  voyage: Voyage
+  hours: { done: number; total: number } | null
+  canDisembark: boolean
+  ports: { id: string; label: string }[]
+}
+
+export interface VoyageBeat {
+  id: string
+  vessel: string
+  name: string
+  map: string
+  at: Point
+  port: string
+  region: string | null
+  seconds: number
+  remaining: number
+  encounter: string | null
+  lines: string[]
+  boards: string[]
+}
+
+export interface VoyageStep {
+  paused: boolean
+  save: GameSave
+  view: VoyageView | null
+  lines: string[]
+  arrived: boolean
+  encounter: { eventId: string | null; title: string } | null
+}
+
+export interface PartySeat {
+  seatId: string
+  controls: string
+}
+
+export function seatsOf(save: Pick<GameSave, 'party' | 'seats'>): PartySeat[] {
+  const taken = new Set<string>()
+  const free = (id: string): string => {
+    let n = 1
+    let seatId = id
+    while (taken.has(seatId)) seatId = `${id}#${++n}`
+    taken.add(seatId)
+    return seatId
+  }
+  const stored = (save.seats ?? []).filter((s) => (save.party ?? []).includes(s.controls))
+  for (const s of stored) taken.add(s.seatId)
+  return (save.party ?? []).map((member) => stored.find((s) => s.controls === member) ?? { seatId: free(member), controls: member })
+}
+
 export interface GameSave {
+  voyageBeats?: VoyageBeat[]
+  placeVisit?: PlaceVisit
+  interior?: InteriorVisit
   id: string
   name: string
   world: string
@@ -89,6 +166,10 @@ export interface GameSave {
   used: string[]
   /** Actor IDs belonging to the player's actual party (player + recruited companions). Non-party NPCs are NOT in `party`. */
   party?: string[]
+  /** Who each player seat steers. Read through `seatsOf`: every party member has a seat, defaulting to steering itself. */
+  seats?: PartySeat[]
+  /** Vessels the party is aboard, keyed by the vessel body's uid, with any voyage under way. */
+  voyages?: Record<string, Voyage>
   characters: Record<string, SaveCharacter>
   stand: Record<string, Record<string, Standing>>
   records: Record<string, Record<string, SaveRecord>>
@@ -104,7 +185,7 @@ export interface GameSave {
   factions?: Record<string, SaveFactionState>
   mapLayers?: Record<string, Record<string, SaveMapLayerState>>
   spawnerStates?: Record<string, Record<string, SaveSpawnerState>>
-  /** Per-save live runtime state for interactive Map Objects (`objects[mapId][objectId]`). */
+  /** Per-save live runtime state for interactive Map Objects (`objects[mapStateKey][objectId]`). */
   objects?: Record<string, Record<string, SaveObjectState>>
   /** Save-level DM / Storyboard atmosphere & weather override. */
   atmosphere?: SaveAtmosphereState | null
@@ -134,6 +215,31 @@ export interface WorldSaves {
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+
+const cleanPoint = (v: unknown): Point => ({ x: Number(obj(v).x) || 0, y: Number(obj(v).y) || 0 })
+
+function cleanCourse(v: unknown): VoyageCourse | null {
+  const c = obj(v)
+  if (typeof c.port !== 'string' || typeof c.map !== 'string' || typeof c.destinationMap !== 'string') return null
+  return { port: c.port, portLabel: String(c.portLabel ?? c.port), map: c.map, destinationMap: c.destinationMap, start: cleanPoint(c.start), end: cleanPoint(c.end), mode: String(c.mode ?? ''), total: Math.max(0, Number(c.total) || 0), done: Math.max(0, Number(c.done) || 0), departedAt: Number(c.departedAt) || 0 }
+}
+
+function cleanVoyages(v: unknown): Record<string, Voyage> | null {
+  const out: Record<string, Voyage> = {}
+  for (const [uid, raw] of Object.entries(obj(v))) {
+    const r = obj(raw)
+    if (typeof r.vessel !== 'string') continue
+    out[uid] = {
+      vessel: r.vessel,
+      name: String(r.name ?? ''),
+      aboard: Array.isArray(r.aboard) ? r.aboard.filter((a): a is string => typeof a === 'string') : [],
+      course: cleanCourse(r.course),
+      region: typeof r.region === 'string' ? r.region : null,
+      log: Array.isArray(r.log) ? r.log.filter((l): l is string => typeof l === 'string').slice(-40) : []
+    }
+  }
+  return Object.keys(out).length ? out : null
+}
 const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 
@@ -238,6 +344,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
   const atmosphere = cleanSaveAtmosphere(v.atmosphere)
   const enactedDecrees = cleanEnactedDecrees(v.enactedDecrees)
   const beings = cleanBeings(v.beings)
+  const voyages = cleanVoyages(v.voyages)
   const storyboardRuns = Object.fromEntries(
     Object.values(obj(v.storyboardRuns))
       .map(cleanStoryboardRun)
@@ -294,6 +401,11 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     flags,
     used: Array.isArray(v.used) ? v.used.filter((u): u is string => typeof u === 'string') : [],
     ...(Array.isArray(v.party) ? { party: v.party.filter((p): p is string => typeof p === 'string' && Boolean(p.trim())) } : {}),
+    voyageBeats: Array.isArray(v.voyageBeats) ? v.voyageBeats.filter(b => b && typeof b.id === 'string' && Array.isArray(b.boards) && Array.isArray(b.lines)) : [],
+    placeVisit: readPlaceVisit(v.placeVisit),
+    interior: cleanInterior(v.interior),
+    ...(voyages ? { voyages } : {}),
+    ...(Array.isArray(v.seats) ? { seats: v.seats.map((s) => obj(s)).filter((s): s is Record<string, unknown> & PartySeat => typeof s.seatId === 'string' && typeof s.controls === 'string').map((s) => ({ seatId: s.seatId, controls: s.controls })) } : {}),
     characters: cleanCharacters(v.characters),
     stand: Object.fromEntries(Object.entries(obj(v.stand)).map(([map, s]) => [map, cleanStand(s)])),
     records: cleanRecords(v.records),

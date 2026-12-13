@@ -5,7 +5,7 @@ import type { EntityRecord } from '@shared/game/core/GameEntity'
 import type { GameSave } from '@shared/game/save'
 import { toId } from '@shared/ids'
 import type { CreatureDisposition } from '@shared/maps'
-import { smallestAt, type Point } from '@shared/shapes'
+import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import {
   cleanSaveNpcState,
@@ -229,8 +229,7 @@ export class NpcStore extends EventEmitter {
         ? rawCandidate
         : this.uniqueId(worldId, creature.name || creature.uid)
     const actorId = npcActorId(worldId, npcId)
-    const use = worlds.mapUses(worldId).find((u) => u.map === map)
-    const placeKey = use ? smallestAt(use.shapes, at) : null
+    const placeKey = save.placeVisit?.map === map ? save.placeVisit.place : null
     const where = placeKey ? worldLink(worldId, PLACE_TYPE_KEY, placeKey) : ''
     const entityRecord = creature.uid === npcId ? creature : { ...creature, uid: npcId }
     const state = entityRecordToNpcState(entityRecord, {

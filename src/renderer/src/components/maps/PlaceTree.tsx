@@ -33,7 +33,7 @@ function PlaceRow({ node, selected, onSelect, onMenu, depth }: Omit<Props, 'node
           {open ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
         </button>
         <span className="min-w-0 flex-1 truncate text-ink/90">{node.name}</span>
-        {!node.shaped && <span className="shrink-0 font-label text-[9px] caps-10 text-faint">No shape</span>}
+        {!node.shaped && <span className="shrink-0 font-label text-[9px] caps-10 text-faint">Unbound</span>}
       </div>
       {open && <PlaceTree nodes={node.children} selected={selected} onSelect={onSelect} onMenu={onMenu} depth={depth + 1} />}
     </>

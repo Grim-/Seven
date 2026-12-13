@@ -4,16 +4,21 @@ import { engine } from '../../lib/ipc'
 import { Chip } from '../../components/chat/References'
 import { MarkdownEditor } from '../../components/data/MarkdownEditor'
 import { OwnerDeck } from '../../components/cards/OwnerDeck'
+import { SheetSelect } from '../../components/data/sheet/SheetSelect'
 import { noteFailure } from '../../store/problems'
 
 export function Profile() {
   const [loaded, setLoaded] = useState(false)
-  const autosave = useAutosavedState({ name: '', about: '' }, (u) => engine('user.set', u), { when: () => loaded })
-  const { name, about } = autosave.value
+  const autosave = useAutosavedState<{ name: string; about: string; playerSheet: string | null }>(
+    { name: '', about: '', playerSheet: null },
+    (u) => engine('user.set', u),
+    { when: () => loaded }
+  )
+  const { name, about, playerSheet } = autosave.value
   useEffect(() => {
     void engine('user.get')
       .then((u) => {
-        autosave.reset({ name: u.name, about: u.about })
+        autosave.reset({ name: u.name, about: u.about, playerSheet: u.playerSheet ?? null })
         setLoaded(true)
       })
       .catch(noteFailure('settings', 'Could not read your profile', () => setLoaded(true)))
@@ -31,6 +36,15 @@ export function Profile() {
     >
       <SettingRow label="Name" hint="What every agent calls you. When you say I, me or my, this is who they take it to mean.">
         <Input value={name} disabled={!loaded} onChange={(e) => autosave.set((u) => ({ ...u, name: e.target.value }))} placeholder="Your name" maxLength={60} className="w-72" />
+      </SettingRow>
+      <SettingRow label="Default character" hint="The character sheet you play as across chats (unless a world save or chat overrides it).">
+        <div className="w-72">
+          <SheetSelect
+            value={playerSheet}
+            onChange={(sheet) => autosave.set((u) => ({ ...u, playerSheet: sheet }))}
+            noneLabel="None (Unassigned)"
+          />
+        </div>
       </SettingRow>
       <SettingRow
         wide

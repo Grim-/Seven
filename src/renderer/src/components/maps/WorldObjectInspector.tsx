@@ -1,15 +1,17 @@
-import { ArrowDownToLine, ArrowUpToLine, Box, Flag, GitBranch, Move, RotateCw, Sparkles, Trash2 } from 'lucide-react'
+import { InteractionPoints } from '../game/InteractionPoints'
+import { ArrowDownToLine, ArrowUpToLine, Box, Flag, GitBranch, Move, RotateCw, Trash2 } from 'lucide-react'
 import type { ConditionGating, ObjectLayerData, PropCollision } from '@shared/maps'
 import { Field, Segmented, confirmDelete, type MenuItem } from '../ui'
 import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
-import { ZoneCompsEditor } from './ZoneCompsEditor'
 import { FlagSelect } from '../game/FlagSelect'
 import { EntrySelect } from '../game/EntrySelect'
 import { PictureFields } from './PictureFields'
+import { CollisionFootprintEditor } from './CollisionFootprintEditor'
 import { InspectorShell, type InspectorTab } from './InspectorShell'
 
 interface Props {
   object: ObjectLayerData
+  placeBound?: boolean
   world?: string
   gating?: ConditionGating
   isExpanded?: boolean
@@ -27,10 +29,11 @@ interface Props {
 const COLLISIONS: { value: PropCollision; label: string }[] = [
   { value: 'solid', label: 'Solid' },
   { value: 'passable', label: 'Passable' },
+  { value: 'bridge', label: 'Bridge' },
   { value: 'water', label: 'Water' }
 ]
 
-export function WorldObjectInspector({ object, world = '', gating, isExpanded, onToggleExpand, onChange, onFlush, onChangeGating, onBringToFront, onSendToBack, onDelete, onClose, extraTabs = [] }: Props) {
+export function WorldObjectInspector({ object, placeBound, world = '', gating, isExpanded, onToggleExpand, onChange, onFlush, onChangeGating, onBringToFront, onSendToBack, onDelete, onClose, extraTabs = [] }: Props) {
   const gate = (patch: ConditionGating) => {
     const next = { ...gating, ...patch }
     onChangeGating(next.needsFlag || next.hiddenIfFlag ? next : null)
@@ -47,9 +50,18 @@ export function WorldObjectInspector({ object, world = '', gating, isExpanded, o
               <img src={object.image} alt={object.name} className="max-h-full max-w-full object-contain" />
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              <Segmented value={object.collision ?? 'solid'} options={COLLISIONS} onChange={(collision) => onChange({ ...object, collision })} />
+              {placeBound ? <span className="text-xs text-dim">Collision set in Entrances</span> : <Segmented value={object.collision ?? 'solid'} options={COLLISIONS} onChange={(collision) => onChange({ ...object, collision })} />}
             </div>
           </div>
+          {!placeBound && ((object.collision ?? 'solid') === 'solid' || object.collision === 'bridge') && (
+            <CollisionFootprintEditor
+              object={object}
+              onChange={(collisionBox) => onChange({ ...object, collisionBox })}
+            />
+          )}
+          <InteractionPoints value={object.interactionPoints} sources={object.comps}
+            actions={['approach', 'interact', 'storyboard', 'inspect']}
+            onChange={interactionPoints => onChange({ ...object, interactionPoints })} />
           <Field label="Library entry">
             <EntrySelect value={object.entry || null} onChange={(entry) => onChange({ ...object, entry })} />
           </Field>
@@ -79,19 +91,6 @@ export function WorldObjectInspector({ object, world = '', gating, isExpanded, o
             })
           }
           onFlush={onFlush}
-        />
-      )
-    },
-    {
-      id: 'ecs',
-      label: 'ECS',
-      icon: <Sparkles />,
-      count: (object.comps?.length ?? 0) || undefined,
-      body: (
-        <ZoneCompsEditor
-          scope="object"
-          comps={object.comps ?? []}
-          onChange={(comps) => onChange({ ...object, comps })}
         />
       )
     },

@@ -3,7 +3,7 @@ import { notFound } from '@shared/errors'
 import { EventEmitter } from 'node:events'
 import type { ChatHistoryItem } from './items'
 import path from 'node:path'
-import { agentSheets, type AgentDraft, type CacheModelClass, type CacheSaveJob, type CacheSaveReason, type MessageVersion, type HydratedRef, type HydratedRow, type HydrationView, type AgentProfile, type CacheOverview, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type SessionPromptOverride, type ToolPart } from '@shared/types'
+import { sessionAgentSheets, type AgentDraft, type CacheModelClass, type CacheSaveJob, type CacheSaveReason, type MessageVersion, type HydratedRef, type HydratedRow, type HydrationView, type AgentProfile, type CacheOverview, type FrozenPromptInfo, type ModelConfig, type SessionCacheStats, type SessionCacheStatus, type ThinkingLevel, type ToolChoiceMode, type ChatMessage, type ChatPart, type ContextSummary, type ContextUsage, type PermissionMode, type PromptCost, type PromptSection, type PromptView, type TurnPhaseKind, type RewindPreview, type SessionMeta, type SessionPromptOverride, type ToolPart } from '@shared/types'
 import type { Events } from '@shared/protocol'
 import type { ChatElement } from '@shared/chatElements'
 import type { ModelHost } from '../model/host'
@@ -932,20 +932,24 @@ export class ChatRunner extends EventEmitter {
 
   private allowedFor(sessionId: string, agent: AgentProfile): ToolDef[] {
     if (this.probeOf(sessionId)) return probeTools()
-    const hasSceneChars = (this.sessions.list().find((s) => s.id === sessionId)?.scene?.characters?.length ?? 0) > 0
+    const scene = this.sessions.list().find((s) => s.id === sessionId)?.scene ?? null
+    const effective = this.effectiveAgentFor(sessionId, agent)
+    const hasSceneChars = scene?.agentSheetMode !== 'unset' && (scene?.characters?.length ?? 0) > 0
     // Tools something is waiting on this chat for (a storyboard's reply tool) come last, so they are never shadowed.
-    return [...toolsFor(agent, hasSceneChars), ...extraToolsFor(sessionId)]
+    return [...toolsFor(effective, hasSceneChars), ...extraToolsFor(sessionId)]
   }
 
   private effectiveAgentFor(sessionId: string, agent: AgentProfile): AgentProfile {
     let chosenToolChoice: ToolChoiceMode | null = null
     let chosenStyle: string | null = null
     let override: SessionPromptOverride | null = null
+    let scene: SessionMeta['scene'] = null
     try {
       const meta = this.sessions.get(sessionId)
       chosenToolChoice = meta.toolChoice ?? null
       chosenStyle = meta.reasoningStyle ?? null
       override = meta.promptOverride?.text.trim() ? meta.promptOverride : null
+      scene = meta.scene ?? null
     } catch (err) {
       noteFailure(err, 'chat', "Could not read the chat's reasoning settings")
       chosenToolChoice = null
@@ -959,8 +963,16 @@ export class ChatRunner extends EventEmitter {
         : [override.mode === 'prepend' ? override.text : base, override.mode === 'prepend' ? base : override.text]
             .filter((part) => part.trim())
             .join('\n\n')
+    const sheetOverride =
+      scene?.agentSheetMode === 'set' || scene?.agentSheetMode === 'unset'
+        ? (() => {
+            const sheets = sessionAgentSheets(agent, scene)
+            return { sheet: sheets[0] ?? null, sheets }
+          })()
+        : {}
     return {
       ...agent,
+      ...sheetOverride,
       systemPrompt,
       ...(chosenToolChoice !== null ? { toolChoice: chosenToolChoice } : {}),
       ...(chosenStyle !== null ? { reasoningStyle: chosenStyle } : {})
@@ -1444,7 +1456,8 @@ export class ChatRunner extends EventEmitter {
           placeholder.modelPrompt = modelPrompt
         }
       }
-      if (auto.recall && agentSheets(agent).length > 0) {
+      const activeSheets = sessionAgentSheets(agent, meta.scene)
+      if (auto.recall && activeSheets.length > 0) {
         let cdMap = this.recallCooldown.get(sessionId)
         if (!cdMap) {
           cdMap = new Map()
@@ -1452,6 +1465,7 @@ export class ChatRunner extends EventEmitter {
         }
         const turnIndex = this.sessions.messages(sessionId).filter((m) => m.role === 'user').length
         const sheetRecall = characterRecallBlock(agent, prompt, campaignOf(sessionId), {
+          sheets: activeSheets,
           sceneWhere: meta.scene?.where,
           cooldownTurns: auto.cooldown,
           lastRecalled: cdMap,
@@ -1529,13 +1543,16 @@ export class ChatRunner extends EventEmitter {
     this.phase(turn, 'reading')
     if (local) this.cache.setPhase(sessionId, 'building')
     let chosenToolChoice: ToolChoiceMode | null = null
+    let sessionScene: SessionMeta['scene'] = null
     try {
-      chosenToolChoice = this.sessions.get(sessionId).toolChoice ?? null
+      const meta = this.sessions.get(sessionId)
+      chosenToolChoice = meta.toolChoice ?? null
+      sessionScene = meta.scene ?? null
     } catch (err) {
       noteFailure(err, 'chat', "Could not read the chat's tool choice")
       chosenToolChoice = null
     }
-    const charMind = characterMindFor(agentSheets(turn.agent))
+    const charMind = characterMindFor(sessionAgentSheets(turn.agent, sessionScene))
     const baseChoice = chosenToolChoice ?? turn.agent.toolChoice ?? 'auto'
     const effectiveToolChoice: ToolChoiceMode = baseChoice === 'auto' && charMind?.forceReason ? 'force_reason' : baseChoice
     let cacheCleared = false

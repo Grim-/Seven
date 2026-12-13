@@ -4,8 +4,9 @@ import {
   MessageSquareOff,
   MessageSquareText,
   Music,
+  Pause,
+  Play,
   SkipForward,
-  SlidersHorizontal,
   Volume2,
   VolumeX
 } from 'lucide-react'
@@ -27,11 +28,12 @@ import {
   setChannelVolumes,
   useAudio
 } from '../../store/audio'
-import { usePlayer } from '../../store/player'
+import { pause, resume, usePlayer } from '../../store/player'
+import { MiniPlayer } from './Player'
 import { focusedConversation } from '../../lib/conversation'
 import { noteFailure } from '../../store/problems'
 import { failed } from '../../lib/notify'
-import { Popover, Slider } from '../ui'
+import { Popover, Slider, openMenu, type MenuItem } from '../ui'
 
 export function playSound(assetId: string): void {
   playSfx(assetId)
@@ -318,6 +320,8 @@ export function SoundControl() {
   const ambienceVolume = useAudio((s) => s.ambienceVolume)
   const sfxVolume = useAudio((s) => s.sfxVolume)
   const hasOverride = useAudio((s) => Boolean(s.musicTrack || s.ambienceTrack || s.musicSilenced))
+  const queueTrack = usePlayer((s) => s.queue[s.index])
+  const queuePlaying = usePlayer((s) => s.playing)
   const volume = live ?? audio.volume
 
   const toggle = () =>
@@ -340,154 +344,209 @@ export function SoundControl() {
       .catch(failed('Could not change the voice'))
   }
 
-  const nowPlayingTip = audio.music
-    ? [playingMusic ? `Music: ${playingMusic}` : '', playingAmbience ? `Ambience: ${playingAmbience}` : '']
-        .filter(Boolean)
-        .join(' · ') || 'Audio on, nothing playing'
-    : 'Audio muted'
+  const activeSound = Boolean((queueTrack && queuePlaying) || (audio.music && (playingMusic || playingAmbience)) || hasOverride)
+  const nowPlayingTip = [
+    queueTrack ? `Player: ${queueTrack.name}${queuePlaying ? '' : ' (paused)'}` : '',
+    audio.music
+      ? [playingMusic ? `Music: ${playingMusic}` : '', playingAmbience ? `Ambience: ${playingAmbience}` : ''].filter(Boolean).join(' · ')
+      : 'Music muted',
+    `Volume ${Math.round(volume * 100)}%`,
+    voice?.on ? 'Voices on' : ''
+  ]
+    .filter(Boolean)
+    .join(' · ')
+
+  const quickMenu = (e: React.MouseEvent) => {
+    const items: MenuItem[] = [
+      { label: audio.music ? 'Mute music' : 'Unmute music', icon: audio.music ? <VolumeX /> : <Music />, onSelect: toggle }
+    ]
+    if (queueTrack) {
+      items.push({
+        label: queuePlaying ? 'Pause player' : 'Resume player',
+        icon: queuePlaying ? <Pause /> : <Play />,
+        onSelect: () => (queuePlaying ? pause() : resume())
+      })
+    }
+    if (audio.music && playingMusic) {
+      items.push({
+        label: 'Next track',
+        icon: <SkipForward />,
+        onSelect: () => useAudio.setState((s) => ({ skip: s.skip + 1 }))
+      })
+    }
+    if (voice) {
+      items.push({
+        label: voice.on ? 'Turn voices off' : 'Turn voices on',
+        icon: voice.on ? <MessageSquareOff /> : <MessageSquareText />,
+        onSelect: toggleVoice
+      })
+    }
+    items.push({
+      label: audio.sounds ? 'Mute sound effects' : 'Enable sound effects',
+      icon: <Volume2 />,
+      onSelect: toggleSounds
+    })
+    openMenu(e, 'Audio & Player', items)
+  }
 
   return (
-    <div className="flex items-center gap-1.5 normal-case" title={nowPlayingTip}>
-      <button
-        onClick={toggle}
-        className={cn(
-          'flex h-6 w-6 items-center justify-center cursor-pointer',
-          audio.music ? 'text-accent hover:text-ink' : 'text-faint hover:text-ink'
-        )}
-      >
-        {audio.music ? <Music className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
-      </button>
-      <button
-        onClick={toggleVoice}
-        title={voice?.on ? 'Voices on: agents that read aloud and scenes speak' : 'Voices off'}
-        className={cn(
-          'flex h-6 w-6 items-center justify-center cursor-pointer',
-          voice?.on ? 'text-accent hover:text-ink' : 'text-faint hover:text-ink'
-        )}
-      >
-        {voice?.on ? <MessageSquareText className="h-3.5 w-3.5" /> : <MessageSquareOff className="h-3.5 w-3.5" />}
-      </button>
-      <input
-        type="range"
-        min={0}
-        max={100}
-        value={Math.round(volume * 100)}
-        onChange={(e) => setVolume(Number(e.target.value) / 100)}
-        className="h-1 w-16 cursor-pointer appearance-none bg-line accent-[var(--color-accent)]"
-      />
-      {audio.music && playingMusic && (
-        <button
-          title="Next track"
-          onClick={() => useAudio.setState((s) => ({ skip: s.skip + 1 }))}
-          className="text-dim hover:text-ink cursor-pointer"
+    <Popover
+      side="top"
+      align="end"
+      title={nowPlayingTip}
+      trigger={
+        <span
+          onContextMenu={quickMenu}
+          className={cn(
+            'relative flex h-6 w-6 items-center justify-center cursor-pointer transition-colors',
+            activeSound ? 'text-accent hover:text-ink' : audio.music ? 'text-dim hover:text-ink' : 'text-faint hover:text-ink'
+          )}
         >
-          <SkipForward className="h-3 w-3" />
-        </button>
-      )}
-      <Popover
-        side="top"
-        align="end"
-        title="3-Channel Audio Mixer"
-        trigger={
-          <span
-            className={cn(
-              'flex h-6 w-6 items-center justify-center cursor-pointer',
-              playingAmbience || hasOverride ? 'text-accent hover:text-ink' : 'text-dim hover:text-ink'
-            )}
-          >
-            <SlidersHorizontal className="h-3 w-3" />
-          </span>
-        }
-        className="w-64 p-3"
-      >
-        <div className="flex flex-col gap-3">
-          <div className="flex items-center justify-between border-b border-line/40 pb-1.5">
-            <span className="font-label text-[10px] font-bold caps-8 text-accent">Audio Mixer</span>
+          {audio.music || queuePlaying ? <Volume2 className="h-3.5 w-3.5" /> : <VolumeX className="h-3.5 w-3.5" />}
+          {activeSound && <span className="absolute right-0.5 top-0.5 h-1.5 w-1.5 bg-accent" />}
+        </span>
+      }
+      className="w-72 p-3 normal-case"
+    >
+      <div className="flex flex-col gap-3">
+        <div className="flex items-center justify-between border-b border-line/40 pb-1.5">
+          <span className="font-label text-[10px] font-bold caps-8 text-accent">Audio &amp; Player</span>
+          <div className="flex items-center gap-1.5">
             {hasOverride && (
               <button
                 type="button"
                 onClick={clearPlayAudio}
-                className="font-ui text-[10.5px] font-semibold text-dim hover:text-accent cursor-pointer"
+                className="font-ui text-[10px] font-semibold text-dim hover:text-accent cursor-pointer"
               >
-                Reset stage audio
+                Reset stage
               </button>
             )}
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                <Music className="h-3 w-3 text-accent" /> Music
-              </span>
-              <span className="max-w-[130px] truncate font-ui text-[10.5px] text-dim">
-                {playingMusic ?? 'Silent'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Slider
-                value={Math.round(musicVolume * 100)}
-                onChange={(v) => setChannelVolumes({ musicVolume: v / 100 })}
-                min={0}
-                max={100}
-              />
-              <span className="w-8 text-right font-data text-[10.5px] text-dim">
-                {Math.round(musicVolume * 100)}%
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                <CloudRain className="h-3 w-3 text-accent" /> Ambience
-              </span>
-              <span className="max-w-[130px] truncate font-ui text-[10.5px] text-dim">
-                {playingAmbience ?? 'None'}
-              </span>
-            </div>
-            <div className="flex items-center gap-2">
-              <Slider
-                value={Math.round(ambienceVolume * 100)}
-                onChange={(v) => setChannelVolumes({ ambienceVolume: v / 100 })}
-                min={0}
-                max={100}
-              />
-              <span className="w-8 text-right font-data text-[10.5px] text-dim">
-                {Math.round(ambienceVolume * 100)}%
-              </span>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-1">
-            <div className="flex items-center justify-between text-[11px]">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-                <Volume2 className="h-3 w-3 text-accent" /> One-Shot SFX
-              </span>
-              <button
-                type="button"
-                onClick={toggleSounds}
-                className={cn(
-                  'font-ui text-[10.5px] font-semibold cursor-pointer',
-                  audio.sounds ? 'text-ok' : 'text-dim'
-                )}
-              >
-                {audio.sounds ? 'On' : 'Muted'}
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <Slider
-                value={Math.round(sfxVolume * 100)}
-                onChange={(v) => setChannelVolumes({ sfxVolume: v / 100 })}
-                min={0}
-                max={100}
-              />
-              <span className="w-8 text-right font-data text-[10.5px] text-dim">
-                {Math.round(sfxVolume * 100)}%
-              </span>
-            </div>
+            <button
+              type="button"
+              onClick={toggle}
+              title={audio.music ? 'Mute music' : 'Unmute music'}
+              className={cn(
+                'flex h-6 w-6 items-center justify-center border border-line/40 cursor-pointer',
+                audio.music ? 'text-accent hover:border-accent' : 'text-faint hover:text-ink'
+              )}
+            >
+              {audio.music ? <Music className="h-3 w-3" /> : <VolumeX className="h-3 w-3" />}
+            </button>
+            <button
+              type="button"
+              onClick={toggleVoice}
+              title={voice?.on ? 'Voices on: agents that read aloud and scenes speak' : 'Voices off'}
+              className={cn(
+                'flex h-6 w-6 items-center justify-center border border-line/40 cursor-pointer',
+                voice?.on ? 'text-accent hover:border-accent' : 'text-faint hover:text-ink'
+              )}
+            >
+              {voice?.on ? <MessageSquareText className="h-3 w-3" /> : <MessageSquareOff className="h-3 w-3" />}
+            </button>
           </div>
         </div>
-      </Popover>
-    </div>
+
+        {queueTrack && (
+          <div className="border-b border-line/35 pb-2.5">
+            <MiniPlayer layout="menu" />
+          </div>
+        )}
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Volume2 className="h-3 w-3 text-accent" /> Master
+            </span>
+            <span className="font-data text-[10.5px] text-dim">{Math.round(volume * 100)}%</span>
+          </div>
+          <Slider value={Math.round(volume * 100)} onChange={(v) => setVolume(v / 100)} min={0} max={100} />
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Music className="h-3 w-3 text-accent" /> Music
+            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="max-w-[125px] truncate font-ui text-[10.5px] text-dim">
+                {playingMusic ?? 'Silent'}
+              </span>
+              {audio.music && playingMusic && (
+                <button
+                  type="button"
+                  title="Next track"
+                  onClick={() => useAudio.setState((s) => ({ skip: s.skip + 1 }))}
+                  className="text-dim hover:text-ink cursor-pointer"
+                >
+                  <SkipForward className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <Slider
+              value={Math.round(musicVolume * 100)}
+              onChange={(v) => setChannelVolumes({ musicVolume: v / 100 })}
+              min={0}
+              max={100}
+            />
+            <span className="w-8 text-right font-data text-[10.5px] text-dim">
+              {Math.round(musicVolume * 100)}%
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <CloudRain className="h-3 w-3 text-accent" /> Ambience
+            </span>
+            <span className="max-w-[130px] truncate font-ui text-[10.5px] text-dim">
+              {playingAmbience ?? 'None'}
+            </span>
+          </div>
+          <div className="flex items-center gap-2">
+            <Slider
+              value={Math.round(ambienceVolume * 100)}
+              onChange={(v) => setChannelVolumes({ ambienceVolume: v / 100 })}
+              min={0}
+              max={100}
+            />
+            <span className="w-8 text-right font-data text-[10.5px] text-dim">
+              {Math.round(ambienceVolume * 100)}%
+            </span>
+          </div>
+        </div>
+
+        <div className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-[11px]">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <Volume2 className="h-3 w-3 text-accent" /> One-Shot SFX
+            </span>
+            <button
+              type="button"
+              onClick={toggleSounds}
+              className={cn(
+                'font-ui text-[10.5px] font-semibold cursor-pointer',
+                audio.sounds ? 'text-ok' : 'text-dim'
+              )}
+            >
+              {audio.sounds ? 'On' : 'Muted'}
+            </button>
+          </div>
+          <div className="flex items-center gap-2">
+            <Slider
+              value={Math.round(sfxVolume * 100)}
+              onChange={(v) => setChannelVolumes({ sfxVolume: v / 100 })}
+              min={0}
+              max={100}
+            />
+            <span className="w-8 text-right font-data text-[10.5px] text-dim">
+              {Math.round(sfxVolume * 100)}%
+            </span>
+          </div>
+        </div>
+      </div>
+    </Popover>
   )
 }

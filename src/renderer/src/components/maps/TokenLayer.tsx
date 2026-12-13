@@ -1,3 +1,5 @@
+import { interactionPoint, type InteractionKey } from '@shared/game/components/InteractionPoint'
+import type { ComponentDef } from '@shared/game/core'
 import type { MenuEvent } from '../ui/ContextMenu'
 import type { TokenVisitor } from '@shared/maps'
 import type { Point } from '@shared/shapes'
@@ -9,7 +11,13 @@ import { SheetPortrait } from '../data/SheetPortrait'
 import { useVfx } from '../vfx'
 import { HpBar } from './HpBar'
 
+export function tokenPoint(token: MapToken, action: InteractionKey = 'approach'): Point {
+  return interactionPoint(token.at, [...(token.visitor.game?.comps ?? []), ...(token.interactionPoints ?? [])], action)
+}
+
 export interface MapToken {
+  interactionPoints?: ComponentDef[]
+  being?: string
   visitor: TokenVisitor
   at: Point
 }

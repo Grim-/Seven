@@ -2,6 +2,7 @@ import type { ComponentType } from 'react'
 import type { ParamKind, ParamSpec } from '@shared/game/core/params'
 
 export interface ParamEditorProps {
+  values?: Record<string, unknown>
   spec: ParamSpec
   value: unknown
   onChange: (value: unknown) => void

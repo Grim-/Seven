@@ -1,4 +1,5 @@
 import { Component, createComponent, registerComponent, restoreComponent, type Catalog, type ComponentDef, type ComponentRecord, type GameEntity, type SlotDef, type TooltipRow } from '../core'
+import { PART_GEAR } from '../partGroups'
 import { defId } from '../defs/defs'
 import { Action, type UseContext } from './Action'
 import { Stats } from './Stats'
@@ -51,6 +52,7 @@ export class Item extends Action implements Carried {
   static readonly type: string = 'item'
   static readonly LABEL: string = 'Item'
   static readonly ICON: string = 'Package'
+  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'An item. Its pieces decide what it does: used, worn or wielded.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which item this is; same ids stack.' },
@@ -152,6 +154,7 @@ export class UniqueItem extends Item {
   static readonly type: string = 'item.unique'
   static readonly LABEL: string = 'Unique item'
   static readonly ICON: string = 'Gem'
+  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'One particular item with its own identity. It never stacks with others, even of the same kind.'
 
   stackKey(): string | null {
@@ -166,6 +169,16 @@ export class UniqueItem extends Item {
     super.loadState(state)
     this.count = 1
   }
+}
+
+export function heldItems(entity: GameEntity): Item[] {
+  const worn = entity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
+  return [...(entity.comp(Inventory)?.items ?? []), ...worn]
+}
+
+export function isCarried(comp: Component): boolean {
+  for (let at = comp.parent; at; at = at.parent) if (at instanceof ItemHolder) return true
+  return false
 }
 
 /** Where items are kept: an inventory or equipment. Each decides how an item leaves, is spent or is swapped in place. */
@@ -184,6 +197,7 @@ export class Inventory extends ItemHolder {
   static readonly type: string = 'inventory'
   static readonly LABEL: string = 'Inventory'
   static readonly ICON: string = 'Backpack'
+  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'Items and gold carried.'
   static readonly PARAMS = { slots: { kind: 'number' as const, default: 20, min: 0, description: 'Stacks it can hold.' } }
   gold = 0
@@ -300,6 +314,7 @@ export class Equipment extends ItemHolder {
   static readonly type: string = 'equipment'
   static readonly LABEL: string = 'Equipment'
   static readonly ICON: string = 'Shield'
+  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'What is worn and wielded, by slot. Worn items change stats.'
   static readonly PARAMS = {
     slots: { kind: 'list' as const, default: ['head', 'chest', 'legs', 'mainHand', 'offHand', 'bag', 'belt'], of: { kind: 'template' as const, templateKind: 'slot', default: '', description: 'A slot.' }, description: 'Slots it has, in order. A slot whose definition takes its number from a stat gives that many.' }

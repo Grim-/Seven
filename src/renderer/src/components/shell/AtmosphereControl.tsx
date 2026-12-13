@@ -25,7 +25,7 @@ import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../../store/vfxPr
 import { useResolvedChatAtmosphere } from '../backdrop/Backdrop'
 import { applyAllChatsAtmosphere, applyChatAtmosphere, type AtmospherePatch } from '../backdrop/backdropActions'
 import { openVfxStudio } from '../vfx/VfxStudioView'
-import { BrowsePick, Slider, type BrowseOption } from '../ui'
+import { BrowsePick, FloatLayer, Slider, type BrowseOption } from '../ui'
 
 const WEATHER_ICONS: Record<string, ReactNode> = {
   clear: <Sun className="h-3.5 w-3.5" />,
@@ -68,22 +68,6 @@ export function AtmosphereButton() {
   useEffect(() => {
     setScope(sessionId ? 'chat' : 'chats')
   }, [sessionId])
-
-  useEffect(() => {
-    if (!open) return
-    const close = (e: MouseEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target?.closest('[data-layer]')) return
-      if (!box.current?.contains(target)) setOpen(false)
-    }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', key)
-    }
-  }, [open])
 
   const chatBackdrop = useBackdrops((s) => (sessionId ? (s.chats[sessionId]?.chat ?? null) : null))
   const allChatsBackdrop = useApp((s) => s.settings?.chatBackdrop ?? null)
@@ -156,7 +140,13 @@ export function AtmosphereButton() {
       </button>
 
       {open && (
-        <div className="absolute right-0 bottom-full z-50 mb-2 flex w-72 flex-col gap-2.5 border border-line tone-bg-95 p-2.5 normal-case tracking-normal shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)]">
+        <FloatLayer
+          anchor={box}
+          onClose={() => setOpen(false)}
+          side="top"
+          align="end"
+          className="w-72 gap-2.5 p-2.5 normal-case tracking-normal"
+        >
           <div className="flex items-center justify-between gap-2">
             <span className="font-label text-[10px] font-bold caps-12 text-ink">Atmosphere</span>
             <div className="flex items-center gap-1">
@@ -315,7 +305,7 @@ export function AtmosphereButton() {
           {scope === 'chat' && sessionId && !chatBackdrop?.weather && !chatBackdrop?.moodPreset && resolved.source === 'chats' && (
             <p className="font-body text-[10.5px] text-faint">Inheriting atmosphere from All chats. Pick any option to override this chat.</p>
           )}
-        </div>
+        </FloatLayer>
       )}
     </div>
   )

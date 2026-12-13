@@ -298,10 +298,10 @@ function DesktopSearch() {
     else setQuery('')
   }
 
-  const wide = open || displayQuery.length > 0
+  const active = open || displayQuery.length > 0
 
   return (
-    <Command ref={box} shouldFilter={false} loop vimBindings={false} label="Search and commands" className="relative flex min-w-0 shrink items-center px-2">
+    <Command ref={box} shouldFilter={false} loop vimBindings={false} label="Search and commands" className="relative flex shrink-0 items-center px-1.5">
       <div className={open ? 'contents' : undefined}>
         <div
           title={
@@ -311,8 +311,8 @@ function DesktopSearch() {
           }
           onClick={() => input.current?.focus()}
           className={cn(
-            'flex h-7 max-w-full cursor-text items-center gap-1.5 border px-2 transition-[width,border-color,background-color] duration-200',
-            wide ? (viewTarget ? 'w-80 min-w-36' : 'w-64 min-w-28') : viewTarget ? 'w-44' : 'w-24',
+            'flex h-7 max-w-full cursor-text items-center gap-1.5 border px-2 transition-[border-color,background-color] duration-150',
+            viewTarget ? 'w-44' : 'w-32',
             open ? 'border-accent/50 bg-accent/[0.04]' : 'border-line/40 hover:border-line'
           )}
         >
@@ -366,10 +366,10 @@ function DesktopSearch() {
             }}
             placeholder={
               inContext && viewTarget
-                ? wide
+                ? active
                   ? (viewTarget.placeholder ?? `Filter ${viewTarget.label.toLowerCase()}…`)
                   : 'Filter'
-                : wide
+                : active
                   ? 'Search or /command'
                   : 'Search'
             }
@@ -396,7 +396,6 @@ function DesktopSearch() {
               <X className="h-3 w-3" />
             </button>
           )}
-          {wide && !open && !displayQuery && <span className="shrink-0 font-mono text-[9.5px] tracking-widest text-faint">CTRL K</span>}
         </div>
         {open && inContext && viewTarget && (
           <div className="absolute bottom-full left-2 z-50 mb-2 flex w-[24rem] items-center justify-between gap-2 border border-line tone-bg-95 px-2.5 py-1.5 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]">

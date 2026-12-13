@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { memo, useCallback, useMemo, useRef, useState } from 'react'
 import {
   BookOpen,
   Clock,
@@ -11,7 +11,7 @@ import {
   Sparkles
 } from 'lucide-react'
 import { Classes, Traits, usableAbilities, type Ability, type Trait } from '@shared/game/components'
-import { EmptyState, openMenu } from '../../ui'
+import { EmptyState, VirtualGrid, VirtualList, openMenu } from '../../ui'
 import { hideTip, showTip } from '../../ui/TooltipHost'
 import { GameArtTile } from '../../../game/ui'
 import { cn } from '../../../lib/cn'
@@ -28,6 +28,158 @@ import {
 import { toast } from '../../../store/toasts'
 import { abilityBlockReason, runAbilityUse } from '../state/combatGate'
 import { useGameState } from '../state/gameStateStore'
+
+interface AbilityView {
+  meta: ReturnType<typeof abilityMeta>
+  damageValue?: string
+  tip: ReturnType<typeof abilityTip>
+  firstCost?: number
+  reach: number
+  costEntries: [string, number][]
+}
+
+const AbilityTile = memo(function AbilityTile({
+  ability,
+  view,
+  selected,
+  blocked,
+  onDragStart,
+  onSelect,
+  onCast,
+  onMenu
+}: {
+  ability: Ability
+  view: AbilityView
+  selected: boolean
+  blocked: boolean
+  onDragStart: (e: React.DragEvent, a: Ability) => void
+  onSelect: (uid: string) => void
+  onCast: (a: Ability) => void
+  onMenu: (e: React.MouseEvent, a: Ability) => void
+}) {
+  return (
+    <div
+      draggable
+      onDragStart={(e) => onDragStart(e, ability)}
+      onClick={() => onSelect(ability.uid)}
+      onDoubleClick={() => !blocked && onCast(ability)}
+      onContextMenu={(e) => onMenu(e, ability)}
+      onMouseEnter={(e) => showTip(e.currentTarget, view.tip.title, view.tip.body, 'top')}
+      onMouseLeave={() => hideTip('component')}
+      className={cn(
+        'relative h-[54px] w-[54px] shrink-0 cursor-pointer transition-transform hover:scale-105',
+        blocked && 'opacity-45 grayscale-[35%]'
+      )}
+    >
+      <GameArtTile
+        image={view.meta.image}
+        label={view.meta.label}
+        category="ability"
+        damageType={view.damageValue}
+        badge={view.firstCost ? `${view.firstCost}` : null}
+        size="lg"
+        selected={selected}
+        className="h-full w-full"
+      />
+    </div>
+  )
+})
+
+const AbilityListRow = memo(function AbilityListRow({
+  ability,
+  view,
+  selected,
+  blocked,
+  onDragStart,
+  onSelect,
+  onCast,
+  onMenu
+}: {
+  ability: Ability
+  view: AbilityView
+  selected: boolean
+  blocked: boolean
+  onDragStart: (e: React.DragEvent, a: Ability) => void
+  onSelect: (uid: string) => void
+  onCast: (a: Ability) => void
+  onMenu: (e: React.MouseEvent, a: Ability) => void
+}) {
+  return (
+    <div
+      draggable
+      onDragStart={(e) => onDragStart(e, ability)}
+      onClick={() => onSelect(ability.uid)}
+      onDoubleClick={() => !blocked && onCast(ability)}
+      onContextMenu={(e) => onMenu(e, ability)}
+      className={cn(
+        'flex items-center gap-2.5 border-b border-line/15 px-1.5 py-1 text-[11.5px] transition-colors cursor-pointer',
+        selected ? 'bg-accent/12 text-accent' : 'hover:bg-panel/40 text-ink',
+        blocked && 'opacity-50'
+      )}
+    >
+      <GameArtTile
+        image={view.meta.image}
+        label={view.meta.label}
+        category="ability"
+        damageType={view.damageValue}
+        size="xs"
+        selected={selected}
+      />
+      <span className="min-w-0 flex-1 truncate font-medium">{view.meta.label}</span>
+      {view.damageValue && (
+        <span className="shrink-0 font-data text-[10px] text-tint-amber-ink">{view.damageValue}</span>
+      )}
+      <span className="w-10 shrink-0 text-right font-data text-[10px] text-faint">
+        {view.reach === 0 ? 'Self' : `${view.reach}ft`}
+      </span>
+      <span className="w-14 shrink-0 text-right font-data text-[10px] text-tint-purple">
+        {view.costEntries.length ? `${view.costEntries[0][1]} ${view.costEntries[0][0].slice(0, 3)}` : 'Free'}
+      </span>
+    </div>
+  )
+})
+
+const TraitTile = memo(function TraitTile({
+  trait,
+  meta,
+  active,
+  selected,
+  onSelect
+}: {
+  trait: Trait
+  meta: ReturnType<typeof traitMeta>
+  active: boolean
+  selected: boolean
+  onSelect: (uid: string) => void
+}) {
+  return (
+    <div
+      onClick={() => onSelect(trait.uid)}
+      onMouseEnter={(e) =>
+        showTip(
+          e.currentTarget,
+          meta.label,
+          <span className="text-[11px] text-dim">{meta.description || 'Passive trait'}</span>,
+          'top'
+        )
+      }
+      onMouseLeave={() => hideTip('component')}
+      className={cn(
+        'h-[54px] w-[54px] shrink-0 cursor-pointer transition-transform hover:scale-105',
+        !active && 'opacity-45 grayscale'
+      )}
+    >
+      <GameArtTile
+        image={meta.image}
+        label={meta.label}
+        category="trait"
+        size="lg"
+        selected={selected}
+        className="h-full w-full"
+      />
+    </div>
+  )
+})
 
 function targetBadge(a: Ability): string {
   const spec = a.targeting()
@@ -238,6 +390,44 @@ function SpellBookScreen(props: ScreenProps) {
     )
   }
 
+  const scrollerRef = useRef<HTMLDivElement>(null)
+
+  const abilityViews = useMemo(() => {
+    const map = new Map<string, AbilityView>()
+    for (const a of all) {
+      const meta = abilityMeta(a, catalog)
+      const rows = a.comps.flatMap((c) => c.tooltipRows())
+      const damageRow = rows.find((r) => r.label.toLowerCase() === 'damage')
+      map.set(a.uid, {
+        meta,
+        damageValue: damageRow?.value,
+        tip: abilityTip(a, catalog),
+        firstCost: Object.values(a.cost)[0],
+        reach: a.reach(),
+        costEntries: Object.entries(a.cost)
+      })
+    }
+    return map
+  }, [all, catalog])
+
+  const blockMap = useMemo(() => {
+    const map = new Map<string, string | null>()
+    for (const a of all) {
+      map.set(a.uid, abilityBlockReason({ battle, sheet: visitor.sheet, entity, ability: a, catalog }))
+    }
+    return map
+  }, [all, battle, visitor.sheet, entity, catalog])
+
+  const traitViews = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof traitMeta>>()
+    for (const t of traits) map.set(t.uid, traitMeta(t, catalog))
+    return map
+  }, [traits, catalog])
+
+  const stableDragStart = useCallback(handleDragStart, [catalog])
+  const stableCast = useCallback(handleCast, [battle, visitor.sheet, entity, catalog, act])
+  const stableOpenSlotMenu = useCallback(handleOpenSlotMenu, [visitor.sheet])
+
   const isFacet = (f: FacetFilter) => JSON.stringify(facet) === JSON.stringify(f)
 
   return (
@@ -375,7 +565,7 @@ function SpellBookScreen(props: ScreenProps) {
           </div>
         </div>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-4">
+        <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto pr-1 space-y-4">
           {groupedAbilities.map(([groupName, groupList]) => (
             <div key={groupName} className="flex flex-col gap-2">
               <div className="flex items-baseline justify-between">
@@ -384,95 +574,56 @@ function SpellBookScreen(props: ScreenProps) {
               </div>
 
               {viewMode === 'grid' ? (
-                <div
-                  className="grid justify-start gap-2"
-                  style={{ gridTemplateColumns: 'repeat(auto-fill, 54px)' }}
+                <VirtualGrid
+                  count={groupList.length}
+                  scroller={scrollerRef}
+                  cell={54}
+                  gap={8}
+                  estimateRow={54}
+                  measure={false}
+                  keyOf={(i) => groupList[i].uid}
                 >
-                  {groupList.map((a) => {
-                    const meta = abilityMeta(a, catalog)
-                    const rows = a.comps.flatMap((c) => c.tooltipRows())
-                    const damageRow = rows.find((r) => r.label.toLowerCase() === 'damage')
-                    const isSelected = selectedAbility?.uid === a.uid
-                    const blocked = abilityBlockReason({ battle, sheet: visitor.sheet, entity, ability: a, catalog })
-                    const tip = abilityTip(a, catalog)
-                    const firstCost = Object.values(a.cost)[0]
-
+                  {(i) => {
+                    const a = groupList[i]
+                    const view = abilityViews.get(a.uid)!
                     return (
-                      <div
-                        key={a.uid}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, a)}
-                        onClick={() => setSelectedUid(a.uid)}
-                        onDoubleClick={() => !blocked && handleCast(a)}
-                        onContextMenu={(e) => handleOpenSlotMenu(e, a)}
-                        onMouseEnter={(e) => showTip(e.currentTarget, tip.title, tip.body, 'top')}
-                        onMouseLeave={() => hideTip('component')}
-                        className={cn(
-                          'relative h-[54px] w-[54px] shrink-0 cursor-pointer transition-transform hover:scale-105',
-                          blocked && 'opacity-45 grayscale-[35%]'
-                        )}
-                      >
-                        <GameArtTile
-                          image={meta.image}
-                          label={meta.label}
-                          category="ability"
-                          damageType={damageRow?.value}
-                          badge={firstCost ? `${firstCost}` : null}
-                          size="lg"
-                          selected={isSelected}
-                          className="h-full w-full"
-                        />
-                      </div>
+                      <AbilityTile
+                        ability={a}
+                        view={view}
+                        selected={selectedAbility?.uid === a.uid}
+                        blocked={Boolean(blockMap.get(a.uid))}
+                        onDragStart={stableDragStart}
+                        onSelect={setSelectedUid}
+                        onCast={stableCast}
+                        onMenu={stableOpenSlotMenu}
+                      />
                     )
-                  })}
-                </div>
+                  }}
+                </VirtualGrid>
               ) : (
-                <div className="flex flex-col">
-                  {groupList.map((a) => {
-                    const meta = abilityMeta(a, catalog)
-                    const reach = a.reach()
-                    const rows = a.comps.flatMap((c) => c.tooltipRows())
-                    const damageRow = rows.find((r) => r.label.toLowerCase() === 'damage')
-                    const isSelected = selectedAbility?.uid === a.uid
-                    const costEntries = Object.entries(a.cost)
-                    const blocked = abilityBlockReason({ battle, sheet: visitor.sheet, entity, ability: a, catalog })
-
+                <VirtualList
+                  count={groupList.length}
+                  scroller={scrollerRef}
+                  estimate={34}
+                  keyOf={(i) => groupList[i].uid}
+                >
+                  {(i) => {
+                    const a = groupList[i]
+                    const view = abilityViews.get(a.uid)!
                     return (
-                      <div
-                        key={a.uid}
-                        draggable
-                        onDragStart={(e) => handleDragStart(e, a)}
-                        onClick={() => setSelectedUid(a.uid)}
-                        onDoubleClick={() => !blocked && handleCast(a)}
-                        onContextMenu={(e) => handleOpenSlotMenu(e, a)}
-                        className={cn(
-                          'flex items-center gap-2.5 border-b border-line/15 px-1.5 py-1 text-[11.5px] transition-colors cursor-pointer',
-                          isSelected ? 'bg-accent/12 text-accent' : 'hover:bg-panel/40 text-ink',
-                          blocked && 'opacity-50'
-                        )}
-                      >
-                        <GameArtTile
-                          image={meta.image}
-                          label={meta.label}
-                          category="ability"
-                          damageType={damageRow?.value}
-                          size="xs"
-                          selected={isSelected}
-                        />
-                        <span className="min-w-0 flex-1 truncate font-medium">{meta.label}</span>
-                        {damageRow && (
-                          <span className="shrink-0 font-data text-[10px] text-tint-amber-ink">{damageRow.value}</span>
-                        )}
-                        <span className="w-10 shrink-0 text-right font-data text-[10px] text-faint">
-                          {reach === 0 ? 'Self' : `${reach}ft`}
-                        </span>
-                        <span className="w-14 shrink-0 text-right font-data text-[10px] text-tint-purple">
-                          {costEntries.length ? `${costEntries[0][1]} ${costEntries[0][0].slice(0, 3)}` : 'Free'}
-                        </span>
-                      </div>
+                      <AbilityListRow
+                        ability={a}
+                        view={view}
+                        selected={selectedAbility?.uid === a.uid}
+                        blocked={Boolean(blockMap.get(a.uid))}
+                        onDragStart={stableDragStart}
+                        onSelect={setSelectedUid}
+                        onCast={stableCast}
+                        onMenu={stableOpenSlotMenu}
+                      />
                     )
-                  })}
-                </div>
+                  }}
+                </VirtualList>
               )}
             </div>
           ))}
@@ -483,44 +634,29 @@ function SpellBookScreen(props: ScreenProps) {
                 <span className="font-display text-[13.5px] font-semibold text-tint-purple">Passive Traits</span>
                 <span className="font-data text-[9.5px] text-faint">{filteredTraits.length}</span>
               </div>
-              <div
-                className="grid justify-start gap-2"
-                style={{ gridTemplateColumns: 'repeat(auto-fill, 54px)' }}
+              <VirtualGrid
+                count={filteredTraits.length}
+                scroller={scrollerRef}
+                cell={54}
+                gap={8}
+                estimateRow={54}
+                measure={false}
+                keyOf={(i) => filteredTraits[i].uid}
               >
-                {filteredTraits.map((t) => {
-                  const tMeta = traitMeta(t, catalog)
-                  const active = t.isActive()
-                  const isSelected = selectedTrait?.uid === t.uid
+                {(i) => {
+                  const t = filteredTraits[i]
+                  const tMeta = traitViews.get(t.uid)!
                   return (
-                    <div
-                      key={t.uid}
-                      onClick={() => setSelectedUid(t.uid)}
-                      onMouseEnter={(e) =>
-                        showTip(
-                          e.currentTarget,
-                          tMeta.label,
-                          <span className="text-[11px] text-dim">{tMeta.description || 'Passive trait'}</span>,
-                          'top'
-                        )
-                      }
-                      onMouseLeave={() => hideTip('component')}
-                      className={cn(
-                        'h-[54px] w-[54px] shrink-0 cursor-pointer transition-transform hover:scale-105',
-                        !active && 'opacity-45 grayscale'
-                      )}
-                    >
-                      <GameArtTile
-                        image={tMeta.image}
-                        label={tMeta.label}
-                        category="trait"
-                        size="lg"
-                        selected={isSelected}
-                        className="h-full w-full"
-                      />
-                    </div>
+                    <TraitTile
+                      trait={t}
+                      meta={tMeta}
+                      active={t.isActive()}
+                      selected={selectedTrait?.uid === t.uid}
+                      onSelect={setSelectedUid}
+                    />
                   )
-                })}
-              </div>
+                }}
+              </VirtualGrid>
             </div>
           )}
 

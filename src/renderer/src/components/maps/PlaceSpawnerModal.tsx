@@ -5,9 +5,11 @@ import { showName } from '@shared/ids'
 import type { CreatureDisposition, CreatureSpawner, SpawnerResetMode, SpawnerTriggerMode } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import type { WorldNpc } from '@shared/worldNpcs'
-import { Button, EmptyState, Field, ListRow, Modal, NumberField, SearchListPanel, Segmented, Select } from '../ui'
+import { BrowsePick, Button, EmptyState, Field, ListRow, Modal, NumberField, SearchListPanel, Segmented } from '../ui'
 import { LinkTextarea } from '../data/LinkTextarea'
 import { useCompendiumList } from '../dnd/useCompendiumList'
+import { FactionSelect } from '../factions/FactionSelect'
+import { FlagSelect } from '../game/FlagSelect'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 
@@ -63,6 +65,8 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
   const [spawnWhen, setSpawnWhen] = useState<SpawnerTriggerMode>('map_load')
   const [triggerRadius, setTriggerRadius] = useState(128)
   const [resetWhen, setResetWhen] = useState<SpawnerResetMode>('never')
+  const [spawnFlag, setSpawnFlag] = useState('')
+  const [resetFlag, setResetFlag] = useState('')
 
   const filteredNpcs = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -136,7 +140,9 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
       disposition,
       spawnWhen,
       triggerRadius: spawnWhen === 'proximity' ? triggerRadius : undefined,
-      resetWhen
+      resetWhen,
+      spawnFlag: spawnWhen === 'on_flag' && spawnFlag ? spawnFlag : undefined,
+      resetFlag: resetWhen === 'on_flag' && resetFlag ? resetFlag : undefined
     }
     onPlaced(spawner)
     onClose()
@@ -218,7 +224,7 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
 
           <div className="flex flex-col justify-between border border-line/60 tone-panel-50 p-4 lg:col-span-7">
             <div className="flex flex-col gap-3.5">
-              <Field label="Spawned Instance Name" tip="Type @ to link a repo with :roll.">
+              <Field label="Spawned Instance Name" tip="Type @ to link an entry.">
                 <LinkTextarea
                   rolls={false}
                   rows={1}
@@ -234,36 +240,56 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
                   <Segmented value={disposition} onChange={setDisposition} options={DISPOSITION_OPTIONS} />
                 </Field>
                 <Field label="Faction">
-                  <Select
-                    value={faction}
-                    options={[
-                      { value: '', label: 'None (Independent)' },
-                      ...factions.map((f) => ({ value: f.id, label: `${f.name} (${f.id})` }))
-                    ]}
-                    onChange={setFactionId}
-                    className="h-8 text-[11px]"
+                  <FactionSelect
+                    worldId={world || undefined}
+                    value={faction || null}
+                    onChange={(f) => setFactionId(f ?? '')}
                   />
                 </Field>
               </div>
 
               <div className="grid grid-cols-1 gap-3 border-t border-line/40 pt-3 md:grid-cols-2">
                 <Field label="Spawn When">
-                  <Select
+                  <BrowsePick
                     value={spawnWhen}
-                    options={SPAWN_WHEN_OPTIONS}
-                    onChange={(sw) => setSpawnWhen(sw as SpawnerTriggerMode)}
-                    className="h-8 text-[11.5px]"
+                    placeholder="Spawn trigger…"
+                    clearable={false}
+                    options={SPAWN_WHEN_OPTIONS.map((o) => ({ ...o, group: 'Activation' }))}
+                    onChange={(sw) => sw && setSpawnWhen(sw as SpawnerTriggerMode)}
                   />
                 </Field>
                 <Field label="Reset When">
-                  <Select
+                  <BrowsePick
                     value={resetWhen}
-                    options={RESET_WHEN_OPTIONS}
-                    onChange={(rw) => setResetWhen(rw as SpawnerResetMode)}
-                    className="h-8 text-[11.5px]"
+                    placeholder="Reset trigger…"
+                    clearable={false}
+                    options={RESET_WHEN_OPTIONS.map((o) => ({ ...o, group: 'Respawn' }))}
+                    onChange={(rw) => rw && setResetWhen(rw as SpawnerResetMode)}
                   />
                 </Field>
               </div>
+
+              {spawnWhen === 'on_flag' && (
+                <Field label="Required World Flag">
+                  <FlagSelect
+                    world={world}
+                    value={spawnFlag}
+                    onChange={(f) => setSpawnFlag(f ?? '')}
+                    placeholder="Select or enter flag…"
+                  />
+                </Field>
+              )}
+
+              {resetWhen === 'on_flag' && (
+                <Field label="Reset World Flag">
+                  <FlagSelect
+                    world={world}
+                    value={resetFlag}
+                    onChange={(f) => setResetFlag(f ?? '')}
+                    placeholder="Flag that resets this spawner…"
+                  />
+                </Field>
+              )}
 
               {spawnWhen === 'proximity' && (
                 <div className="flex items-center gap-2">

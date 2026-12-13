@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Compass, RefreshCw, RotateCcw, Sliders, Sparkles } from 'lucide-react'
 import { generateDungeon, generateMap, renderMapToCanvas } from 'agent_map_gen'
-import { Button, Field, Input, Modal, NumberField, Segmented, Select, Toggle } from '../ui'
+import { BrowsePick, Button, Field, Input, Modal, NumberField, Segmented, Toggle } from '../ui'
 import { noteFailure } from '../../store/problems'
 
 export interface GenerateConfig {
@@ -27,6 +27,7 @@ const DUNGEON_KINDS = [
 ]
 
 const OVERWORLD_KINDS = [
+  { value: 'single_island', label: 'Single Island (Solo Landmass)' },
   { value: 'stamped', label: 'Continent (Stamped Landmass)' },
   { value: 'archipelago', label: 'Archipelago (Island Clusters)' },
   { value: 'enclosed', label: 'Enclosed (Mountain Ringed Valley)' },
@@ -315,6 +316,16 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
       c.riverwidth = overworldParams.riverWidth
       c.wander = overworldParams.riverWander
       c.elevationnoise = overworldParams.elevationNoise
+    } else if (overworldKind === 'single_island') {
+      c.minislands = 1
+      c.maxislands = 1
+      c.minislandsize = Math.max(24, overworldParams.minIslandSize ?? 32)
+      c.islandmargin = Math.max(8, overworldParams.islandMargin ?? 10)
+      c.mainisland = true
+      c.minrivers = overworldParams.minRivers
+      c.maxrivers = overworldParams.maxRivers
+      c.riverwidth = overworldParams.riverWidth
+      c.wander = overworldParams.riverWander
     } else if (overworldKind === 'archipelago') {
       c.minislands = overworldParams.minIslands
       c.maxislands = overworldParams.maxIslands
@@ -356,7 +367,7 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
                 config
               })
             : await generateMap({
-                shaper: overworldKind,
+                shaper: overworldKind === 'single_island' ? 'archipelago' : overworldKind,
                 width: safeW,
                 height: safeH,
                 seed,
@@ -394,7 +405,7 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
     try {
       await onGenerate({
         type,
-        kind: activeKind,
+        kind: activeKind === 'single_island' ? 'archipelago' : activeKind,
         width,
         height,
         seed,
@@ -437,10 +448,16 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
           </Field>
 
           <Field label="Archetype">
-            <Select
+            <BrowsePick
               value={activeKind}
-              options={type === 'dungeon' ? DUNGEON_KINDS : OVERWORLD_KINDS}
+              placeholder="Choose archetype…"
+              clearable={false}
+              options={(type === 'dungeon' ? DUNGEON_KINDS : OVERWORLD_KINDS).map((o) => ({
+                ...o,
+                group: type === 'dungeon' ? 'Dungeon' : 'Overworld'
+              }))}
               onChange={(val) => {
+                if (!val) return
                 if (type === 'dungeon') handleSelectDungeonKind(val)
                 else handleSelectOverworldKind(val)
               }}
@@ -555,10 +572,12 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
               </div>
 
               <Field label="Corridor Routing Style">
-                <Select
+                <BrowsePick
                   value={dungeonParams.corridorStyle}
-                  options={CORRIDOR_STYLES}
-                  onChange={(val) => setDungeonParams((p) => ({ ...p, corridorStyle: val }))}
+                  placeholder="Corridor style…"
+                  clearable={false}
+                  options={CORRIDOR_STYLES.map((o) => ({ ...o, group: 'Corridors' }))}
+                  onChange={(val) => val && setDungeonParams((p) => ({ ...p, corridorStyle: val }))}
                 />
               </Field>
 

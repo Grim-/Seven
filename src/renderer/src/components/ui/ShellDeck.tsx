@@ -1,42 +1,88 @@
-import type { ShellViewProps } from './shellTypes'
-import { FaceCount, FaceGrid, ShellAddTile, asideOf, enterStyle, shellState } from './ShellParts'
+import { memo, useMemo } from 'react'
+import { cn } from '../../lib/cn'
+import type { ShellHandlers, ShellItem, ShellViewProps } from './shellTypes'
+import { FaceCount, ShellAction, asideOf, draggingIndices, enterStyle, itemInteractionProps, shellState, useShellAddTiles } from './ShellParts'
 import { ShellFace } from './ShellFace'
 import { Pressable } from './Pressable'
+import { VirtualGrid } from './VirtualGrid'
 
-export function ShellDeck({ items, adds, bind, scale }: ShellViewProps) {
+const DeckCell = memo(function DeckCell({
+  item,
+  index,
+  picked,
+  dragging,
+  over,
+  isTransition,
+  enter,
+  now,
+  handlers
+}: {
+  item: ShellItem
+  index: number
+  picked: boolean
+  dragging: boolean
+  over: boolean
+  isTransition: boolean
+  enter: boolean
+  now: number
+  handlers: ShellHandlers
+}) {
+  const props = itemInteractionProps(item, handlers, isTransition)
   return (
-    <FaceGrid scale={scale}>
-      {items.map((item, i) => {
-        const b = bind(item)
+    <Pressable
+      {...props}
+      {...shellState(picked, over, dragging)}
+      title={item.title}
+      style={enter ? enterStyle(index, props.style) : props.style}
+      className={cn('group relative block min-w-0 w-full cursor-pointer text-left', enter && 'shell-enter')}
+    >
+      {item.face ?? (
+        <ShellFace
+          title={item.title}
+          label={item.tag}
+          aside={asideOf(item, now)}
+          color={item.color}
+          art={item.thumb ?? item.tile}
+          type={item.subtitle}
+          body={item.excerpt}
+        />
+      )}
+      <FaceCount count={item.count} />
+      {item.action && <ShellAction className="absolute right-2 top-2 z-10">{item.action}</ShellAction>}
+    </Pressable>
+  )
+})
+
+export function ShellDeck({ items, adds, scroller, handlers, pickedSet, draggingSet, overKey, transitionKey, shouldEnter, now, scale }: ShellViewProps) {
+  const after = useShellAddTiles(adds)
+  const keepMounted = useMemo(() => draggingIndices(items, draggingSet), [items, draggingSet])
+  return (
+    <VirtualGrid
+      count={items.length}
+      scroller={scroller}
+      cellMin={200 * scale}
+      gap={14}
+      estimateRow={Math.round(280 * scale)}
+      keyOf={(i) => items[i].key}
+      keepMounted={keepMounted}
+      after={after}
+    >
+      {(i) => {
+        const item = items[i]
         return (
-          <Pressable key={item.key} {...b.props} {...shellState(b)} title={item.title} style={enterStyle(i, b.props.style)} className="shell-enter group relative block min-w-0 cursor-pointer text-left">
-            {item.face ?? (
-              <ShellFace
-                title={item.title}
-                label={item.tag}
-                aside={asideOf(item)}
-                color={item.color}
-                art={item.thumb ?? item.tile}
-                type={item.subtitle}
-                body={item.excerpt}
-              />
-            )}
-            <FaceCount count={item.count} />
-            {item.action && (
-              <span
-                className="absolute right-2 top-2 z-10"
-                onClick={(e) => e.stopPropagation()}
-                onKeyDown={(e) => e.stopPropagation()}
-              >
-                {item.action}
-              </span>
-            )}
-          </Pressable>
+          <DeckCell
+            item={item}
+            index={i}
+            picked={pickedSet.has(item.key)}
+            dragging={draggingSet.has(item.key)}
+            over={overKey === item.key}
+            isTransition={transitionKey === item.key}
+            enter={shouldEnter(item.key)}
+            now={now}
+            handlers={handlers}
+          />
         )
-      })}
-      {adds.map((a) => (
-        <ShellAddTile key={a.label} add={a} />
-      ))}
-    </FaceGrid>
+      }}
+    </VirtualGrid>
   )
 }
