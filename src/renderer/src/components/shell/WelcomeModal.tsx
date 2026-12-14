@@ -1,11 +1,12 @@
 import { useEffect, type ReactNode } from 'react'
 import { create } from 'zustand'
-import { Compass, Cpu, Download, FolderOpen, MessageSquare, Server, Wrench } from 'lucide-react'
+import { Compass, Cpu, Download, FolderOpen, MessageSquare, Package, Server, Wrench } from 'lucide-react'
 import { Button, DecodeText, Modal } from '../ui'
 import { useApp } from '../../store/app'
 import { usePlaces } from '../../store/places'
 import { useLocked } from '../vault/Vault'
 import { openHelperInstaller, openModelDownloads } from '../../lib/openServer'
+import { openContentPacksSettings } from '../../views/settings/ContentPacks'
 
 const DISMISSED_KEY = 'app.welcomeDismissed'
 
@@ -162,6 +163,9 @@ export function WelcomeModalHost() {
                   </Button>
                   <Button size="sm" variant="secondary" icon={<Download />} onClick={() => jumpTo(() => openModelDownloads())}>
                     Download models
+                  </Button>
+                  <Button size="sm" variant="secondary" icon={<Package />} onClick={() => jumpTo(() => openContentPacksSettings())}>
+                    Starter art &amp; content packs
                   </Button>
                 </div>
               )}

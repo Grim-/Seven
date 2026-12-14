@@ -4,7 +4,9 @@ directories:
   buildResources: build
 files:
   - out/**
-  - resources/**
+  - resources/maps/**
+  - resources/packs/**
+  - resources/tools/**
   - agent_map_gen/**
   - package.json
 extraFiles:
@@ -13,7 +15,9 @@ extraFiles:
     filter:
       - '*.json'
 asarUnpack:
-  - resources/**
+  - resources/maps/**
+  - resources/packs/**
+  - resources/tools/**
   - '**/node_modules/@vscode/ripgrep/bin/**/*'
 win:
   executableName: seven

@@ -1,4 +1,5 @@
 import type { CellPreview } from './game/subdivision'
+import type { ContentPackCatalog, ContentPackProgress } from './contentPacks'
 import type { SaveFolder, SaveFolderAnswer, SaveFolderRow } from './saveFolders'
 import type { StCardImport, StPresetImport, StPresetImported } from './sillytavern'
 import type { ConversionBackupResult, ConversionChoices, ConversionRunResult, PendingConversion } from './conversions'
@@ -969,6 +970,8 @@ export interface EngineRequests {
   'portability.export': Req<PortableExportRequest, PortableExportResult>
   'portability.peek': Req<{ sources: PortableSource[]; targetKind?: string | null; password?: string }, PortablePeekResult[]>
   'portability.import': Req<PortableImportRequest, PortableImportResult>
+  'contentPacks.catalog': Req<void, ContentPackCatalog>
+  'contentPacks.install': Req<{ packIds: string[] }, { installed: string[]; importedFiles: number; failed: { id: string; error: string }[] }>
   'sheets.list': Req<void, CharacterSheet[]>
   'sheets.get': Req<{ id: string }, CharacterSheet>
   'repos.list': Req<void, RepoEntry[]>
@@ -1110,6 +1113,7 @@ export const LONG_REQUESTS: ReadonlySet<EngineRequestName> = new Set<EngineReque
   'install.activate',
   'install.verify',
   'install.addExisting',
+  'contentPacks.install',
   'server.restart',
   'models.fillInfo',
   'vault.migrate',
@@ -1213,6 +1217,7 @@ export interface Events {
   'module.view': { id: string }
   'toolsets.changed': { list: Toolset[] }
   'worlds.changed': { id: string }
+  'contentPacks.progress': ContentPackProgress
   'user.changed': UserIdentity
   'maps.changed': { id: string }
   'backdrop.changed': { sessionId: string; state: ChatBackdrops }

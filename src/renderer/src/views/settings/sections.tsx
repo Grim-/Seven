@@ -1,4 +1,4 @@
-import { ArchiveRestore, Brain, Command, Download, FolderOpen, Info, Keyboard, Lock, Palette, Scale, ShieldCheck, UserRound, Volume2 } from 'lucide-react'
+import { ArchiveRestore, Brain, Command, Download, FolderOpen, Info, Keyboard, Lock, Package, Palette, Scale, ShieldCheck, UserRound, Volume2 } from 'lucide-react'
 import { registerSettings } from '../../registries/settings'
 import { MemoryPanel } from '../MemoryPanel'
 import { PermissionsPanel } from '../PermissionsPanel'
@@ -12,6 +12,7 @@ import { Startup } from './Startup'
 import { FilesFolders } from './FilesFolders'
 import { Upkeep } from './Upkeep'
 import { Helpers } from './Helpers'
+import { ContentPacks } from './ContentPacks'
 import { Credits } from './Credits'
 import { About } from './About'
 
@@ -67,6 +68,15 @@ export function registerCoreSettings(): void {
     icon: <Download />,
     words: ['helpers', 'installers', 'llama-server', 'sd-server', 'llama.cpp', 'stable-diffusion.cpp', 'cuda', 'vulkan', 'cpu', 'versions', 'updates', 'binaries'],
     Page: Helpers
+  })
+  registerSettings({
+    id: 'content-packs',
+    group: 'Seven',
+    label: 'Content packs',
+    hint: 'Optional character art, game art, backgrounds & starter packs',
+    icon: <Package />,
+    words: ['content packs', 'starter packs', 'character art', 'game art', 'backgrounds', 'tarot', 'portraits', 'download', 'assets'],
+    Page: ContentPacks
   })
   registerSettings({
     id: 'credits',

@@ -74,6 +74,7 @@ import { setAgentAccess } from './agents/access'
 import { setToolsFolderCheck } from './tools/workspace'
 import { secure, setPrivateKey, vaultEvents } from './util/secure'
 import { installStarterPacks } from './portability/starterPacks'
+import { fetchContentPackCatalog, installContentPacks } from './portability/contentPacks'
 import { clearIndexes } from './util/dirIndex'
 import { checkFiles, migrate, vaultStatus } from './vault'
 import { minds } from './mind/store'
@@ -1597,6 +1598,9 @@ const handlers: Handlers = {
   'portability.export': (input) => portabilityExport(input),
   'portability.peek': (input) => portabilityPeek(input),
   'portability.import': (input) => portabilityImport(input),
+  'contentPacks.catalog': () => fetchContentPackCatalog(),
+  'contentPacks.install': ({ packIds }) =>
+    installContentPacks(packIds, (progress) => emit('contentPacks.progress', progress)),
   'sheets.list': () => sheetIds().map((s) => getSheet(s.id)),
   'sheets.get': ({ id }) => getSheet(id),
   'repos.list': () => allRepos(),
