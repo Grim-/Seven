@@ -1,7 +1,7 @@
 import { Plus, X } from 'lucide-react'
 import { DND_STATS, type DndExtra, type DndStats } from '@shared/dnd'
 import type { GameDef } from '@shared/game/defs/defs'
-import { InlineNumber, SegmentBar, Select, openMenu, type MenuEvent, type MenuItem } from '../../../ui'
+import { BrowsePick, InlineNumber, SegmentBar, openMenu, type MenuEvent, type MenuItem } from '../../../ui'
 import { useGameDefs } from '../../../game/useGameDefs'
 import { Section } from './Section'
 
@@ -65,7 +65,19 @@ export function ExtraStats({ dnd, onChange }: { dnd: DndStats; onChange: (patch:
       <Section
         title="More stats"
         aside={entries.length ? undefined : 'none yet'}
-        action={addable.length ? <Select value="" options={[{ value: '', label: 'Add stat…' }, ...addable.map((d) => ({ value: d.id, label: d.name }))]} onChange={add} className="h-7 w-40 text-[12px]" /> : undefined}
+        action={
+          addable.length ? (
+            <div className="w-44">
+              <BrowsePick
+                value={null}
+                placeholder="Add stat…"
+                clearable={false}
+                options={addable.map((d) => ({ value: d.id, label: d.name, group: 'Stats' }))}
+                onChange={(id) => id && add(id)}
+              />
+            </div>
+          ) : undefined
+        }
       >
         {entries.length > 0 && (
           <div className="flex flex-col">

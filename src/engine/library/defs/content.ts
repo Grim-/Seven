@@ -7,6 +7,8 @@ import { data } from '../../data/hub'
 import type { PageTree } from '../../data/pages'
 import { modules } from '../../modules/registry'
 import { PAGE_HAND_TO } from '../../exporting/pages'
+import { avatarPreviewMedia, characterAvatarOf } from '@shared/avatars'
+import { avatars } from '../../avatars/store'
 import { SHEET_HAND_TO } from '../../exporting/sheets'
 import { cardRefsFor, collectStoryboardRefs, sheetRefs, swapStoryboardRefs } from '../../portability/kindPackers'
 import { ToolError } from '../../tools/types'
@@ -448,7 +450,10 @@ export const sheetKind: Kind = {
   presents: { chat: true, widget: ENTRY_WIDGET },
   group: 'Yours',
   kind: 'sheet',
-  image: (id) => getSheet(id).image,
+  image: (id) => {
+    const s = getSheet(id)
+    return s.image || avatarPreviewMedia(characterAvatarOf(s, avatars.list()))
+  },
   relations: {
     list: (id) => getSheet(id).relationships ?? [],
     save: (id, list) => void setSheetRelationships(id, list)

@@ -1,6 +1,5 @@
 import { PlaceDoors } from './PlaceDoors'
 import { EntranceOverlay, type EntranceCanvas } from './EntrancePointPicker'
-import { useBeingPlacements } from './BeingPlacements'
 import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from 'react'
 import { useStore } from 'zustand'
 import {
@@ -670,6 +669,7 @@ function PlacesOnMap({
 
   const [entranceCanvas, setEntranceCanvas] = useState<EntranceCanvas | null>(null)
   const canvasZoom = useRef(1)
+  const [zoom, setZoom] = useState(1)
   const [entranceZoom, setEntranceZoom] = useState<number | null>(null)
   const liveFlags = useLive(() => engine('worlds.flags', { id: world }), 'worlds.changed')
   const flags = liveFlags ?? {}
@@ -1022,7 +1022,6 @@ function PlacesOnMap({
   const characterMenu = (e: MouseEvent, v: PlaceVisitor, at: string) =>
     openMenu(e, v.name, characterItems(v, places, at, world))
 
-  const placements = useBeingPlacements(mapDraft, draft, patch => change(u => ({ ...u, ...patch })))
   const people = useMapTokens({
     world,
     use: draft,
@@ -1132,7 +1131,6 @@ function PlacesOnMap({
 
   const mapMenu = (e: MouseEvent, at: Point) =>
     openMenu(e, showName(mapDraft.name), [
-      ...(!isPlayerMode && !layerLocked.tokens ? [placements.menu(at), ...placements.restore] : []),
       {
         label: 'Stamp NPC / Creature here…',
         icon: <Stamp className="h-4 w-4 text-accent" />,
@@ -1502,39 +1500,47 @@ function PlacesOnMap({
     )
   }
 
+  const gridCols = mapDraft.tile.w > 0 ? Math.round(mapDraft.size.w / mapDraft.tile.w) : mapDraft.size.w
+  const gridRows = mapDraft.tile.h > 0 ? Math.round(mapDraft.size.h / mapDraft.tile.h) : mapDraft.size.h
+
   return (
     <CanvasStoreContext.Provider value={canvasStore}>
     <div className={cn('min-h-0 flex-1 flex-col overflow-hidden tone-panel-40', paint && painting ? 'hidden' : 'flex')}>
-      {/* SINGLE DOCKED TOP STUDIO TOOLBAR (ZERO FLOATING BARS OVER THE MAP) */}
-      <AtlasTopToolbar
-        worldId={world}
-        isPlayerMode={isPlayerMode}
-        outlinerOpen={treeOpen}
-        onToggleOutliner={() => setTreeOpen(!treeOpen)}
-        catalogOpen={catalogOpen}
-        onToggleCatalog={() => setCatalogOpen(!catalogOpen)}
-        activeTool={activeTool}
-        onSelectTool={handleSelectCanvasTool}
-        stampBrush={stampBrush}
-        onStampBrushChange={setStampBrush}
-        linkingSourceLabel={org.linking ? nameOf(org.linking) : null}
-        onCancelLink={() => org.setLinking(null)}
-        onEditTerritory={selectedRegion ? () => editTerritory(selectedRegion) : undefined}
-        showVoronoi={showVoronoi}
-        onToggleVoronoi={() => setShowVoronoi((v) => !v)}
-        onOpenGating={() => setGatingOpen(true)}
-        relevantFlags={relevantFlags}
-        flags={flags}
-        onToggleFlag={(flagKey) =>
-          void engine('worlds.setFlag', { id: world, key: flagKey, value: !flags[flagKey] }).catch(
-            failed('Could not toggle flag')
-          )
-        }
-        pendingCreateActive={Boolean(pendingCreate)}
-      />
-
       <div className="relative flex min-h-0 min-w-0 flex-1 overflow-hidden">
         <GraphSlateStackProvider>
+          <AtlasTopToolbar
+            worldId={world}
+            isPlayerMode={isPlayerMode}
+            zoom={zoom}
+            gridCols={gridCols}
+            gridRows={gridRows}
+            regionCount={Object.keys(regions).length}
+            placeCount={Object.keys(places).length}
+            backToPlace={inside ? { label: placeName(places, inside), mapName: mapDraft.name, onBack: () => select(inside) } : null}
+            outlinerOpen={treeOpen}
+            onToggleOutliner={() => setTreeOpen(!treeOpen)}
+            catalogOpen={catalogOpen}
+            onToggleCatalog={() => setCatalogOpen(!catalogOpen)}
+            activeTool={activeTool}
+            onSelectTool={handleSelectCanvasTool}
+            stampBrush={stampBrush}
+            onStampBrushChange={setStampBrush}
+            linkingSourceLabel={org.linking ? nameOf(org.linking) : null}
+            onCancelLink={() => org.setLinking(null)}
+            onEditTerritory={selectedRegion ? () => editTerritory(selectedRegion) : undefined}
+            showVoronoi={showVoronoi}
+            onToggleVoronoi={() => setShowVoronoi((v) => !v)}
+            onOpenGating={() => setGatingOpen(true)}
+            relevantFlags={relevantFlags}
+            flags={flags}
+            onToggleFlag={(flagKey) =>
+              void engine('worlds.setFlag', { id: world, key: flagKey, value: !flags[flagKey] }).catch(
+                failed('Could not toggle flag')
+              )
+            }
+            pendingCreateLabel={pendingCreate?.name ?? null}
+            onCancelPendingCreate={cancelActiveCanvasMode}
+          />
           <GraphCanvasSlate
             open={treeOpen}
             storageKey="seven.worldAtlas.slate.outliner.v1"
@@ -2006,15 +2012,7 @@ function PlacesOnMap({
 
         {/* FULL-BLEED MAP VIEWPORT */}
         <div className="relative flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
-            {saveError && <p role="alert" className="text-alert">{saveError}</p>}
-            {inside && <div className="flex items-center gap-2 border-b border-line px-2 py-1 text-sm">
-              <Button size="sm" onClick={() => select(inside)}>Back to {placeName(places, inside)}</Button>
-              <span className="text-dim">{mapDraft.name}</span>
-            </div>}
-            {pendingCreate && <div className="flex items-center gap-2 border-b border-line px-2 py-1 text-sm">
-              <span>Click to place {pendingCreate.name}</span>
-              <Button size="sm" variant="ghost" onClick={cancelActiveCanvasMode}>Cancel</Button>
-            </div>}
+            {saveError && <p role="alert" className="absolute bottom-2 left-3 z-30 border border-alert/60 tone-panel-95 px-2.5 py-1 text-xs text-alert shadow-panel">{saveError}</p>}
 
               <div
                 onContextMenuCapture={(e) => {
@@ -2040,6 +2038,7 @@ function PlacesOnMap({
                     suspendHits
                     onZoom={scale => {
                       canvasZoom.current = scale
+                      setZoom(scale)
                       setEntranceZoom(scale)
                     }}
                     onBlank={({ x, y }) => entranceCanvas.change({ x: Math.round(x), y: Math.round(y) })}
@@ -2051,6 +2050,7 @@ function PlacesOnMap({
                   map={displayMap}
                   onZoom={scale => {
                     canvasZoom.current = scale
+                    setZoom(scale)
                     setEntranceZoom(null)
                   }}
                   cellRegions={showVoronoi && layerVis.regions ? visibleOwners : undefined}
@@ -2073,8 +2073,8 @@ function PlacesOnMap({
                   onBlankMenu={isPlayerMode || hasActiveCanvasMode ? undefined : mapMenu}
                   onCharacterMenu={hasActiveCanvasMode || layerLocked.tokens ? undefined : characterMenu}
                   objects={worldObjectHandlers}
-                  tokens={layerVis.tokens ? [...people.tokens, ...(!isPlayerMode ? placements.tokens : [])] : []}
-                  onToken={layerLocked.tokens ? undefined : (isPlayerMode ? people.handlers : placements.handlers(people.handlers))}
+                  tokens={layerVis.tokens ? people.tokens : []}
+                  onToken={layerLocked.tokens ? undefined : people.handlers}
                   triggers={layerVis.triggers ? (draft.triggers ?? []) : []}
                   selectedTrigger={selectedTriggerId}
                   onPickTrigger={
@@ -2513,7 +2513,6 @@ function PlacesOnMap({
         change(u => org.linked(u, next))
         setWire(null)
       }} />}
-      {!isPlayerMode && placements.dialog}
       {gatingOpen && (
         <Modal open={true} title="Layer Visibility &amp; Flag Gating" onClose={() => setGatingOpen(false)} wide>
           <div className="flex flex-col gap-4 font-ui select-none">

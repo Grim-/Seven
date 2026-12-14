@@ -37,7 +37,7 @@ export class LruCache<K, V> {
     return this.map.get(key)
   }
 
-  set(key: K, value: V, onEvict?: (key: K) => void): void {
+  set(key: K, value: V, onEvict?: (key: K, value: V) => void): void {
     this.map.delete(key)
     this.map.set(key, value)
     this.evict(onEvict)
@@ -51,7 +51,7 @@ export class LruCache<K, V> {
     return this.map.keys()
   }
 
-  evict(onEvict?: (key: K) => void): void {
+  evict(onEvict?: (key: K, value: V) => void): void {
     let unpinned = 0
     for (const k of this.map.keys()) {
       if (!this.isPinned?.(k)) unpinned++
@@ -60,8 +60,9 @@ export class LruCache<K, V> {
     for (const k of [...this.map.keys()]) {
       if (unpinned <= this.maxUnpinned) break
       if (this.isPinned?.(k)) continue
+      const val = this.map.get(k)!
       this.map.delete(k)
-      onEvict?.(k)
+      onEvict?.(k, val)
       unpinned--
     }
   }

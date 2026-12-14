@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react'
+import { avatarBaseMedia, characterAvatarOf, hasNonDefaultCrop, readAvatarFraming } from '@shared/avatars'
 import type { CharacterExpressionMedia, CharacterPortraitCrop, CharacterSheet } from '@shared/types'
 import { splitNpcRef } from '@shared/worldNpcs'
 import { engine, on } from '../../../lib/ipc'
@@ -17,6 +18,31 @@ const sheetWatchers = new Map<string, Set<(sheet: CharacterSheet | null) => void
 
 function toVisuals(s: CharacterSheet | null): SheetVisuals | null {
   if (!s) return null
+  const av = characterAvatarOf(s)
+  if (av) {
+    const base = readAvatarFraming(av.settings)
+    const expressions: Record<string, CharacterExpressionMedia> = {}
+    for (const [k, pose] of Object.entries(av.poses ?? {})) {
+      const pic = typeof pose.picture === 'string' ? pose.picture.trim() : ''
+      const f = readAvatarFraming(pose, base)
+      const hasPoseCrop = (pose.cropZoom !== undefined || pose.focusX !== undefined || pose.focusY !== undefined) && hasNonDefaultCrop(f)
+      if (pic || hasPoseCrop || pose.flipX !== undefined || pose.flipY !== undefined) {
+        expressions[k] = {
+          assetId: pic,
+          ...(pose.flipX !== undefined ? { flipX: Boolean(pose.flipX) } : {}),
+          ...(pose.flipY !== undefined ? { flipY: Boolean(pose.flipY) } : {}),
+          ...(hasPoseCrop ? { crop: { focusX: f.focusX, focusY: f.focusY, zoom: f.cropZoom } } : {})
+        }
+      }
+    }
+    return {
+      image: avatarBaseMedia(av) ?? s.image ?? null,
+      ...(base.flipX ? { portraitFlipX: true } : {}),
+      ...(base.flipY ? { portraitFlipY: true } : {}),
+      ...(hasNonDefaultCrop(base) ? { portraitCrop: { focusX: base.focusX, focusY: base.focusY, zoom: base.cropZoom } } : {}),
+      ...(Object.keys(expressions).length ? { expressions } : {})
+    }
+  }
   return {
     image: s.image ?? null,
     ...(s.portraitFlipX ? { portraitFlipX: true } : {}),

@@ -1,4 +1,4 @@
-import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { RotateCcw } from 'lucide-react'
 import { cn } from '../../lib/cn'
 
@@ -37,8 +37,33 @@ export function ScrubNumber({
 }: ScrubNumberProps) {
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState('')
+  const [live, setLive] = useState(value)
+  const liveRef = useRef(live)
+  liveRef.current = live
+  const latestOnChange = useRef(onChange)
+  latestOnChange.current = onChange
+  const pendingRef = useRef<number | null>(null)
+  const timerRef = useRef<number | null>(null)
   const drag = useRef<{ x: number; start: number; moved: boolean } | null>(null)
   const decimals = decimalsOf(step)
+
+  useEffect(() => {
+    if (!drag.current && timerRef.current === null) setLive(value)
+  }, [value])
+
+  const flush = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (pendingRef.current !== null) {
+      const next = pendingRef.current
+      pendingRef.current = null
+      latestOnChange.current(next)
+    }
+  }
+
+  useEffect(() => flush, [])
 
   const snap = (n: number): number => {
     const clamped = Math.min(max, Math.max(min, n))
@@ -47,14 +72,34 @@ export function ScrubNumber({
   const commit = (n: number) => {
     if (!Number.isFinite(n)) return
     const next = snap(n)
-    if (next !== value) onChange(next)
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    pendingRef.current = null
+    setLive(next)
+    if (next !== value) latestOnChange.current(next)
+  }
+  const schedule = (n: number) => {
+    if (!Number.isFinite(n)) return
+    const next = snap(n)
+    if (next === liveRef.current) return
+    setLive(next)
+    pendingRef.current = next
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      const v = pendingRef.current
+      pendingRef.current = null
+      if (v !== null) latestOnChange.current(v)
+    }, 65)
   }
 
-  const pct = max > min ? ((Math.min(max, Math.max(min, value)) - min) / (max - min)) * 100 : 0
-  const canReset = defaultValue !== undefined && snap(defaultValue) !== snap(value)
+  const pct = max > min ? ((Math.min(max, Math.max(min, live)) - min) / (max - min)) * 100 : 0
+  const canReset = defaultValue !== undefined && snap(defaultValue) !== snap(live)
 
   const beginEdit = () => {
-    setDraft(value.toFixed(decimals))
+    setDraft(liveRef.current.toFixed(decimals))
     setEditing(true)
   }
   const finishEdit = (save: boolean) => {
@@ -63,9 +108,10 @@ export function ScrubNumber({
   }
 
   const onPointerDown = (e: PointerEvent<HTMLDivElement>) => {
+    e.stopPropagation()
     if (editing || e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.clientX, start: value, moved: false }
+    drag.current = { x: e.clientX, start: liveRef.current, moved: false }
   }
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
@@ -74,21 +120,22 @@ export function ScrubNumber({
     if (!d.moved && Math.abs(dx) < 3) return
     d.moved = true
     const rate = ((max - min) / SCRUB_PX_FOR_FULL_RANGE) * (e.shiftKey ? 0.1 : 1)
-    commit(d.start + dx * rate)
+    schedule(d.start + dx * rate)
   }
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
     drag.current = null
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
-    if (d && !d.moved) beginEdit()
+    if (d?.moved) flush()
+    else if (d) beginEdit()
   }
 
   const keyStep = (e: KeyboardEvent): number => step * (e.shiftKey ? 10 : 1) * (e.altKey ? 0.1 : 1)
   const KEY_ACTIONS: Record<string, (e: KeyboardEvent) => void> = {
-    ArrowUp: (e) => commit(value + keyStep(e)),
-    ArrowRight: (e) => commit(value + keyStep(e)),
-    ArrowDown: (e) => commit(value - keyStep(e)),
-    ArrowLeft: (e) => commit(value - keyStep(e)),
+    ArrowUp: (e) => commit(liveRef.current + keyStep(e)),
+    ArrowRight: (e) => commit(liveRef.current + keyStep(e)),
+    ArrowDown: (e) => commit(liveRef.current - keyStep(e)),
+    ArrowLeft: (e) => commit(liveRef.current - keyStep(e)),
     Home: () => commit(min),
     End: () => commit(max),
     Enter: () => beginEdit(),
@@ -100,7 +147,7 @@ export function ScrubNumber({
       role="spinbutton"
       tabIndex={editing ? -1 : 0}
       aria-label={label}
-      aria-valuenow={value}
+      aria-valuenow={live}
       aria-valuemin={min}
       aria-valuemax={max}
       title={title ?? 'Drag to scrub (Shift = fine) · click to type · arrows step (Shift ×10, Alt ÷10)'}
@@ -109,6 +156,7 @@ export function ScrubNumber({
       onPointerUp={onPointerUp}
       onPointerCancel={() => {
         drag.current = null
+        flush()
       }}
       onKeyDown={(e) => {
         if (editing) return
@@ -136,6 +184,7 @@ export function ScrubNumber({
           autoFocus
           inputMode="decimal"
           value={draft}
+          onPointerDown={(e) => e.stopPropagation()}
           onChange={(e) => setDraft(e.target.value)}
           onFocus={(e) => e.currentTarget.select()}
           onBlur={() => finishEdit(true)}
@@ -147,7 +196,7 @@ export function ScrubNumber({
         />
       ) : (
         <span className="relative z-[1] ml-auto flex items-baseline gap-0.5 pr-2 font-data text-[11.5px] text-ink">
-          {value.toFixed(decimals)}
+          {live.toFixed(decimals)}
           {unit && <span className="text-[9.5px] text-faint">{unit}</span>}
         </span>
       )}

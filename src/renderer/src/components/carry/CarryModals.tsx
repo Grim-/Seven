@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Copy } from 'lucide-react'
+import { AlertTriangle, Copy } from 'lucide-react'
 import type { CarryMode } from '@shared/carry'
 import { Button, Modal, Textarea, Toggle } from '../ui'
 import { AssetMedia } from '../pictures/AssetMedia'
@@ -59,12 +59,15 @@ function Arrived({ arrival }: { arrival: Arrival }) {
             </Button>
           ) : about.kind ? (
             <>
+              <Button variant="ghost" disabled={busy} onClick={nextArrived}>
+                Don&apos;t import
+              </Button>
               <Button variant={found.exists ? 'secondary' : 'primary'} disabled={busy} onClick={() => void open('copy')}>
-                Import as a copy
+                {found.exists ? 'Import as 2nd copy' : 'Import'}
               </Button>
               {found.exists && (
                 <Button variant="primary" disabled={busy} onClick={() => void open('replace')}>
-                  Replace {about.title}
+                  Overwrite original
                 </Button>
               )}
             </>
@@ -87,7 +90,15 @@ function Arrived({ arrival }: { arrival: Arrival }) {
           </div>
           {!about && <div className="text-[12px] text-faint">Unlock your vault to see what it carries.</div>}
           {about && about.also.length > 0 && <div className="text-[12px] text-dim">Also carries {about.also.join(', ')}</div>}
-          {about && found.exists && <div className="text-[12px] text-faint">{`A ${about.label.toLowerCase()} called ${about.title} already exists.`}</div>}
+          {about && found.exists && (
+            <div className="mt-1.5 flex items-start gap-1.5 border border-warn/50 bg-warn/10 px-2.5 py-1.5 text-[11.5px] text-ink">
+              <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-warn" />
+              <span>
+                A {about.label.toLowerCase()} named <strong>{about.title}</strong> already exists. Choose{' '}
+                <strong>Import as 2nd copy</strong>, <strong>Overwrite original</strong>, or <strong>Don&apos;t import</strong>.
+              </span>
+            </div>
+          )}
         </div>
       </div>
       {dropped && about && text === null && (

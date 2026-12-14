@@ -1,5 +1,5 @@
 import { DND_STATS, signed, spellAttack, spellDc, spellFrom, type DndSpell, type DndStat, type DndStats } from '@shared/dnd'
-import { RecordRows, Select } from '../../../ui'
+import { BrowsePick, RecordRows } from '../../../ui'
 import { useCompendiumList } from '../../../dnd/useCompendiumList'
 import { CompendiumAdd } from './CompendiumAdd'
 import { detailFor } from './CompendiumDetail'
@@ -17,7 +17,16 @@ export function Spells({ dnd, onChange }: { dnd: DndStats; onChange: (patch: Par
     <Section
       title="Spells"
       aside={dc !== null ? `save DC ${dc} · attack ${signed(spellAttack(dnd) ?? 0)}` : undefined}
-      action={<Select value={dnd.spellAbility ?? ''} options={[{ value: '', label: 'No spellcasting' }, ...DND_STATS.map((s) => ({ value: s, label: `Casts with ${s.toUpperCase()}` }))]} onChange={(v) => onChange({ spellAbility: (v || null) as DndStat | null })} className="h-7 w-40 text-[11.5px]" />}
+      action={
+        <div className="w-44">
+          <BrowsePick
+            value={dnd.spellAbility ?? null}
+            placeholder="No spellcasting"
+            options={DND_STATS.map((s) => ({ value: s, label: `Casts with ${s.toUpperCase()}`, group: 'Ability' }))}
+            onChange={(v) => onChange({ spellAbility: (v || null) as DndStat | null })}
+          />
+        </div>
+      }
     >
       {dnd.spellAbility ? (
         <>

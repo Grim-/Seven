@@ -10,6 +10,7 @@ import { useBackdrops } from '../../../store/backdrops'
 import { usePlayHandoff } from '../../../store/playHandoff'
 import { useSessions } from '../../../store/sessions'
 import { applyChatAtmosphere } from '../../backdrop/backdropActions'
+import { applyChatPlaceStage } from '../../backdrop/ChatPlaceStage'
 
 export interface StoryboardRouteOpts {
   /** The chat this run belongs to, when a chat started it. */
@@ -184,33 +185,39 @@ function intoChat(result: StoryboardRunResult, opts: StoryboardRouteOpts): void 
     result.newSession !== undefined
       ? result.newSession || (!conv.sessionId && !boardSessionId)
       : opts.launchMode === 'new_chat' || (!boardSessionId && !conv.sessionId)
-  const nextConv = startFresh
-    ? (() => {
-        store.startNew(conv, result.agentId)
-        return { ...conv, sessionId: null }
-      })()
-    : boardSessionId
-      ? (() => {
-          conv.go(boardSessionId)
-          return { ...conv, sessionId: boardSessionId }
-        })()
-      : conv
   const sendMode = result.handoffSendMode ?? 'send'
   const agentPrompt = agentPromptOf(result, !startFresh)
   const firstMessage = result.openingMessage?.trim() ?? ''
 
   void (async () => {
-    const sessionId = await store.ensureSession(nextConv)
+    const sessionId = startFresh
+      ? await store.startNew(conv, result.agentId)
+      : boardSessionId
+        ? (() => {
+            conv.go(boardSessionId)
+            return boardSessionId
+          })()
+        : await store.ensureSession(conv)
+    if (!sessionId) return
+    const activeConv: Conversation = { ...conv, sessionId }
     const rebound = await bindSceneCharacters(sessionId, result)
+    if (result.chatPlaceStageRef) {
+      const currentScene = useSessions.getState().list.find((s) => s.id === sessionId)?.scene ?? null
+      await applyChatPlaceStage({
+        sessionId,
+        scene: currentScene,
+        nextPlaceRef: result.chatPlaceStageRef
+      }).catch(failed('Could not apply chat Place Stage'))
+    }
     const settingsChanged = await applyChatSettings(sessionId, result.chatSettings)
     await applyAgentPrompt(sessionId, result, agentPrompt, rebound || settingsChanged)
     await applyChatBackdropAndAtmosphere(sessionId, result).catch(failed('Could not apply chat background or ambience'))
     if (sendMode === 'open_only' || !firstMessage) return
     if (sendMode === 'draft') {
-      queueComposer(nextConv.key, firstMessage, true)
+      queueComposer(activeConv.key, firstMessage, true)
       return
     }
-    await store.send({ ...nextConv, sessionId }, firstMessage)
+    await store.send(activeConv, firstMessage)
   })().catch(failed('Could not continue chat from storyboard'))
 }
 

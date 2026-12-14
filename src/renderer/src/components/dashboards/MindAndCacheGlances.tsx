@@ -16,7 +16,7 @@ import { engine, on } from '../../lib/ipc'
 import { formatBytes, formatRelative } from '../../lib/format'
 import { copyText, failed } from '../../lib/notify'
 import { onLibraryChange, openEntry, showInData } from '../../lib/library'
-import { useConversation } from '../../lib/conversation'
+import { useOptionalConversation } from '../../lib/conversation'
 import { useSessions } from '../../store/sessions'
 import { useModels } from '../../store/models'
 import { useAgents } from '../../store/agents'
@@ -47,7 +47,7 @@ function fmtTok(n: number): string {
 
 /** Live prompt/KV cache status, disk cache size, hit rate, frozen-prompt savings, and manual warm/save/restore. */
 export function ModelCacheGlance() {
-  const { sessionId } = useConversation()
+  const sessionId = useOptionalConversation()?.sessionId ?? null
   const usage = useSessions((s) => (sessionId ? (s.usage[sessionId] ?? null) : null))
   const busy = useSessions((s) => (sessionId ? s.running[sessionId] === true || s.compacting[sessionId] === true : false))
   const loaded = useModels((s) => s.host.status === 'ready')
@@ -304,7 +304,9 @@ export function ImageHistoryGlance() {
 
 /** Live present-state glance ('where I am right now and who I am') for active chat/scene characters. */
 export function CharacterStateGlance() {
-  const { sessionId, key: convKey } = useConversation()
+  const conv = useOptionalConversation()
+  const sessionId = conv?.sessionId ?? null
+  const convKey = conv?.key ?? ''
   const session = useSessions((s) => (sessionId ? (s.list.find((x) => x.id === sessionId) ?? null) : null))
   const draftAgentId = useSessions((s) => s.drafts[convKey]?.agentId ?? null)
   const agents = useAgents((s) => s.list)
@@ -388,7 +390,7 @@ export function CharacterStateGlance() {
 
 /** Meta narrative events glance: activate, open Round Table, or resolve outcomes directly. */
 export function WorldEventsGlance() {
-  const { sessionId } = useConversation()
+  const sessionId = useOptionalConversation()?.sessionId ?? null
   const sceneWorld = useSessions((s) => (sessionId ? (s.list.find((x) => x.id === sessionId)?.scene?.worldId ?? null) : null))
   const [worlds, setWorlds] = useState<WorldMeta[]>([])
   const [pickedWorld, setPickedWorld] = useState('')

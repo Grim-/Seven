@@ -16,6 +16,7 @@ export function useAvatarSignals(sessionId: string | null, pose: AvatarPose | un
   useEffect(() => source.setMood(pose?.mood ?? mood, energy !== undefined && warmth !== undefined ? { energy, warmth } : undefined), [source, pose?.mood, mood, energy, warmth])
   useEffect(() => source.setRate(pose?.rate ?? null), [source, pose?.rate])
   useEffect(() => source.setActivity(pose?.activity ?? activity), [source, pose?.activity, activity])
+  useEffect(() => source.setState(pose?.state ?? null), [source, pose?.state])
   useEffect(() => source.setTool(tool), [source, tool])
   useEffect(() => {
     if (pose?.reaction) source.triggerReaction(pose.reaction)

@@ -28,6 +28,8 @@ export interface AvatarSignals {
   rate: number
   mood: AvatarMood
   reaction: AvatarReactionSignal | null
+  /** Optional explicit pose / custom state key (e.g. "smirk", "hooded"). */
+  state: string | null
   tool: AvatarToolSignal | null
   gaze: { x: number; y: number } | null
   colors: AnimatedColors
@@ -68,6 +70,7 @@ export class SignalSource {
   private activityAt = performance.now()
   private blend: Blend = { from: { energy: 0, warmth: 0, strength: 0, name: NEUTRAL_MOOD }, to: { energy: 0, warmth: 0, strength: 0, name: NEUTRAL_MOOD }, at: 0 }
   private reaction: AvatarReactionSignal | null = null
+  private state: string | null = null
   private tool: AvatarToolSignal | null = null
   private spoken = 0
   private spokenAt = 0
@@ -115,6 +118,13 @@ export class SignalSource {
     this.changed?.()
   }
 
+  setState(state: string | null): void {
+    const clean = state?.trim().toLowerCase() || null
+    if (this.state === clean) return
+    this.state = clean
+    this.changed?.()
+  }
+
   noteSpoken(length: number): void {
     const now = performance.now()
     const added = length - this.spoken
@@ -135,6 +145,7 @@ export class SignalSource {
       rate: this.forcedRate ?? this.rate * quiet,
       mood: this.moodAt(time),
       reaction: this.reaction,
+      state: this.state,
       tool: this.tool,
       gaze: this.gazeFrom(el),
       colors: useThemes.getState().palette,

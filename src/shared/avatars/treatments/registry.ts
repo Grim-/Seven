@@ -1,5 +1,6 @@
 import { pickSettings, settingsFor, type SettingSpec, type SettingValues } from '../../settingSpec'
-import { AVATAR_SIZES, POSE_KEYS, type AvatarSize } from '../basics'
+import { AVATAR_SIZES, type AvatarSize } from '../basics'
+import { isValidStateKey, normalizeStateKey } from '../framing'
 
 export interface TreatmentEntry {
   key: string
@@ -80,8 +81,10 @@ function cleanTreatmentPoses(info: AvatarTreatmentInfo, value: unknown): Record<
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const v = value as Record<string, unknown>
   const out: Record<string, SettingValues> = {}
-  for (const key of POSE_KEYS) {
-    const picked = pickSettings(info.settings, v[key], info.poseSettings)
+  for (const [rawKey, rawPose] of Object.entries(v)) {
+    const key = normalizeStateKey(rawKey)
+    if (!key || !isValidStateKey(key)) continue
+    const picked = pickSettings(info.settings, rawPose, info.poseSettings)
     if (Object.keys(picked).length) out[key] = picked
   }
   return out

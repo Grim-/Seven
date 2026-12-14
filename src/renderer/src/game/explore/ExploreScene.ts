@@ -2,7 +2,7 @@ import { interactionPoint } from '@shared/game/components/InteractionPoint'
 import { STANCE_BADGE, type FactionStance } from '@shared/game/factions'
 import type { GameSave } from '@shared/game/save'
 import { Container, Graphics } from 'pixi.js'
-import { asToken, mapArea, type MapData, type ObjectLayerData, type PlaceVisitor } from '@shared/maps'
+import { asToken, isBeingMapObject, mapArea, type MapData, type ObjectLayerData, type PlaceVisitor } from '@shared/maps'
 import { formHas, shapeBounds, smallestAt, type Point } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
 import { buildNavGrid, findPath, type NavGrid } from '@shared/game/nav'
@@ -160,7 +160,11 @@ export class ExploreScene implements Scene {
     const engine = this.engine
     if (!engine) return
     const map = this.data.map
-    void MapView.load(map, engine.assets, (target, object) =>
+    void MapView.load(map, engine.assets, (target, object) => {
+      if (isBeingMapObject(object)) {
+        target.visible = false
+        return
+      }
       engine.input.bind(target, {
         tap: (hit) => {
           this.events.emit('object', { object, hit })
@@ -174,7 +178,7 @@ export class ExploreScene implements Scene {
         },
         hover: (over) => this.events.emit('objectHover', { object: over ? object : null })
       })
-    ).then((view) => {
+    }).then((view) => {
       if (this.gone || this.data.map !== map) return view.destroy()
       this.mapView?.destroy()
       this.mapView = view

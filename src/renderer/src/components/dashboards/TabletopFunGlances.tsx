@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Bookmark, Film, Link2, Play, Sparkles, UserRound, Volume2, X } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Bookmark, ChevronDown, ChevronUp, Film, Link2, Play, Sparkles, UserRound, Volume2, X } from 'lucide-react'
 import { sessionAgentSheets, type Widget } from '@shared/types'
 import { showName } from '@shared/ids'
 import { BrowsePick, Button, Input, type BrowseOption } from '../ui'
@@ -7,11 +7,12 @@ import { usePlaces } from '../../store/places'
 import { useSessions } from '../../store/sessions'
 import { useAgents } from '../../store/agents'
 import { useData } from '../../store/data'
-import { useFocusedConversation } from '../../lib/conversation'
+import { useOptionalConversation } from '../../lib/conversation'
 import { openEntry } from '../../lib/library'
 import { useSpeech } from '../../lib/speech'
 import { useEntryPreview } from '../entries/entryPreview'
 import { CharacterAvatar } from '../chat/CharacterAvatar'
+import { Markdown } from '../chat/Markdown'
 import { AgentAvatar } from '../agents/look'
 import { firstSpeakerIn } from '../chat/Roleplay'
 import { cn } from '../../lib/cn'
@@ -20,21 +21,11 @@ interface SpeakingHeadPrefs {
   target: string // 'auto' | 'sheet:<id>' | 'agent:<id>'
 }
 
-function lastAssistantSnippet(sessionId: string | null): string {
-  if (!sessionId) return ''
-  const messages = useSessions.getState().messages[sessionId] ?? []
-  for (let i = messages.length - 1; i >= 0; i--) {
-    const m = messages[i]
-    if (m.role !== 'assistant') continue
-    const text = m.parts
-      .map((p) => (p.type === 'text' ? p.text : ''))
-      .join(' ')
-      .replace(/\[[^\]]+\]/g, '')
-      .replace(/\s+/g, ' ')
-      .trim()
-    if (text) return text.length > 140 ? `${text.slice(0, 140)}…` : text
-  }
-  return ''
+function cleanDialogueMarkdown(raw: string): string {
+  return raw
+    .replace(/\[(?:mood|expression|state|pose):[^\]]+\]/gi, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
 }
 
 export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
@@ -43,7 +34,7 @@ export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
   const target = saved?.target || 'auto'
   const setTarget = (next: string) => usePlaces.getState().save(key, { target: next || 'auto' })
 
-  const conv = useFocusedConversation()
+  const conv = useOptionalConversation()
   const sessionId = conv?.sessionId ?? null
   const sessions = useSessions((s) => s.list)
   const runningMap = useSessions((s) => s.running)
@@ -51,6 +42,8 @@ export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
   const agents = useAgents((s) => s.list)
   const pages = useData((s) => s.pages)
   const speech = useSpeech()
+  const [expandedText, setExpandedText] = useState(false)
+  const scrollRef = useRef<HTMLDivElement>(null)
 
   const activeSession = sessionId ? sessions.find((s) => s.id === sessionId) : null
   const activeAgent = activeSession
@@ -110,7 +103,14 @@ export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
       (resolved.kind === 'sheet' && resolved.id === detectedSpeakerSheet) ||
       (resolved.kind === 'agent' && resolved.agent?.id === activeAgent?.id))
 
-  const snippet = useMemo(() => (sessionId ? lastAssistantSnippet(sessionId) : ''), [sessionId, messagesBySession])
+  const dialogueMd = useMemo(() => cleanDialogueMarkdown(latestText), [latestText])
+
+  // Auto-scroll smoothly to the newest streamed lines while speaking
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el || !isSpeaking) return
+    el.scrollTop = el.scrollHeight
+  }, [dialogueMd, isSpeaking])
 
   const pickerOptions = useMemo<BrowseOption[]>(() => {
     const out: BrowseOption[] = [
@@ -126,9 +126,9 @@ export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
   }, [sheets, agents])
 
   return (
-    <div className="group/head relative flex h-full min-h-[150px] w-full flex-col items-center justify-center overflow-hidden p-3">
-      {/* Hover character switcher */}
-      <div className="absolute right-2 top-8 z-20 w-44 opacity-0 transition-opacity group-hover/head:opacity-100 focus-within:opacity-100">
+    <div className="group/head relative flex h-full min-h-[200px] w-full flex-col justify-end overflow-hidden bg-transparent">
+      {/* Hover-only speaker switcher tucked top-right */}
+      <div className="absolute right-2 top-8 z-30 w-44 opacity-0 transition-opacity duration-200 group-hover/head:opacity-100 focus-within:opacity-100">
         <BrowsePick
           value={target}
           options={pickerOptions}
@@ -141,49 +141,89 @@ export function SpeakingHeadGlance({ widget }: { widget?: Widget }) {
         />
       </div>
 
-      {/* Expressive portrait */}
-      <button
-        type="button"
-        onClick={() => {
-          if (resolved.kind === 'sheet' && resolved.id) openEntry('sheet', resolved.id)
-        }}
-        title={resolved.kind === 'sheet' ? `Open ${displayName} sheet` : displayName}
+      {/* Unboxed, edge-feathered character standee emerging above the dialogue plaque */}
+      <div
         className={cn(
-          'relative flex items-center justify-center rounded-full border-2 p-1 transition-all duration-300 cursor-pointer',
-          isSpeaking
-            ? 'border-accent shadow-[0_0_28px_color-mix(in_srgb,var(--color-accent)_calc(55%*var(--glow)),transparent)] scale-[1.03]'
-            : 'border-line/60 hover:border-accent/60'
+          'relative flex min-h-0 flex-1 items-end justify-center overflow-hidden px-3 pt-2 transition-all duration-300',
+          expandedText && 'max-h-[34%]'
         )}
       >
-        <div className="overflow-hidden rounded-full">
+        <button
+          type="button"
+          onClick={() => {
+            if (resolved.kind === 'sheet' && resolved.id) openEntry('sheet', resolved.id)
+          }}
+          title={resolved.kind === 'sheet' ? `Open ${displayName} sheet` : displayName}
+          className={cn(
+            'relative flex h-full max-h-[260px] items-end justify-center transition-transform duration-300 cursor-pointer',
+            isSpeaking ? 'scale-[1.03]' : 'hover:scale-[1.015]'
+          )}
+          style={{
+            maskImage: 'linear-gradient(to bottom, black 72%, transparent 100%)',
+            WebkitMaskImage: 'linear-gradient(to bottom, black 72%, transparent 100%)',
+            filter: isSpeaking
+              ? 'drop-shadow(0 0 22px color-mix(in srgb, var(--color-accent) 45%, transparent))'
+              : 'drop-shadow(0 8px 18px color-mix(in srgb, var(--color-shade) 55%, transparent))'
+          }}
+        >
           {resolved.kind === 'sheet' && resolved.id ? (
-            <CharacterAvatar sheetId={resolved.id} size={112} />
+            <CharacterAvatar sheetId={resolved.id} size={200} />
           ) : resolved.agent ? (
-            <AgentAvatar agent={resolved.agent} size={112} sessionId={sessionId} showCharacterOverlay={false} />
+            <AgentAvatar agent={resolved.agent} size={200} sessionId={sessionId} showCharacterOverlay={false} />
           ) : (
-            <div className="flex h-28 w-28 items-center justify-center tone-well-60 text-dim">
-              <UserRound className="h-10 w-10" />
+            <div className="flex h-36 w-36 items-center justify-center rounded-full border border-line/40 tone-panel-60 text-dim">
+              <UserRound className="h-14 w-14" />
             </div>
           )}
-        </div>
-        {isSpeaking && (
-          <span className="absolute -bottom-1 right-1 flex h-6 items-center gap-0.5 rounded-full border border-accent bg-panel px-1.5 text-accent shadow-panel">
-            <Volume2 className="h-3 w-3 animate-pulse" />
-          </span>
-        )}
-      </button>
+        </button>
+      </div>
 
-      {/* Nameplate + live beat caption */}
-      <div className="mt-2.5 flex w-full flex-col items-center gap-1 text-center">
-        <div className="flex items-center gap-1.5">
-          <span className="truncate font-label text-[11px] font-bold caps-12 text-ink">{displayName}</span>
-          {target === 'auto' && <Sparkles className="h-3 w-3 text-accent/80" />}
-        </div>
-        {snippet && isSpeaking && (
-          <p className="line-clamp-2 max-w-[92%] border border-line/40 tone-panel-75 px-2 py-1 text-[11px] leading-snug text-ink/90">
-            {snippet}
-          </p>
+      {/* Sculpted Visual-Novel / Hades Dialogue Plaque overlapping the lower standee edge */}
+      <div
+        className={cn(
+          'shell-slate relative z-20 -mt-5 flex flex-col border border-line/60 tone-panel-92 shadow-panel backdrop-blur-md transition-all duration-300',
+          isSpeaking && 'border-accent/80 shadow-[0_0_24px_color-mix(in_srgb,var(--color-accent)_calc(28%*var(--glow)),transparent)]',
+          expandedText ? 'max-h-[72%] min-h-[56%]' : 'max-h-[54%] min-h-[84px]'
         )}
+      >
+        {/* Sculpted Nameplate Tab + Live Speaking Badge + Expand Toggle */}
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/40 px-3 py-1.5">
+          <div className="flex min-w-0 items-center gap-1.5">
+            <span className="truncate font-label text-[11px] font-bold caps-12 text-accent">{displayName}</span>
+            {target === 'auto' && <Sparkles className="h-3 w-3 shrink-0 text-accent/70" />}
+            {isSpeaking && (
+              <span className="inline-flex items-center gap-1 border border-accent/50 bg-accent/15 px-1.5 py-0.5 font-ui text-[9.5px] font-semibold text-accent">
+                <Volume2 className="h-2.5 w-2.5 animate-pulse" />
+                Speaking
+              </span>
+            )}
+          </div>
+          {dialogueMd.length > 140 && (
+            <button
+              type="button"
+              onClick={() => setExpandedText((v) => !v)}
+              title={expandedText ? 'Compact dialogue plaque' : 'Expand dialogue plaque to read full reply'}
+              className="inline-flex items-center gap-0.5 font-ui text-[10px] text-dim hover:text-ink cursor-pointer"
+            >
+              {expandedText ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronUp className="h-3.5 w-3.5" />}
+              <span>{expandedText ? 'Compact' : 'Expand'}</span>
+            </button>
+          )}
+        </div>
+
+        {/* Rich Markdown LLM Output Area */}
+        <div
+          ref={scrollRef}
+          className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5 text-[13px] leading-[1.6] text-ink"
+        >
+          {dialogueMd ? (
+            <Markdown text={dialogueMd} />
+          ) : (
+            <span className="font-ui text-[12px] italic text-dim">
+              {isRunning ? 'Thinking…' : 'Listening…'}
+            </span>
+          )}
+        </div>
       </div>
     </div>
   )

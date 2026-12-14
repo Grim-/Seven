@@ -16,7 +16,9 @@ import { AgentAvatar, LookBackground, lookVars } from '../../components/agents/l
 import { VaultVeil } from '../../components/vault/Vault'
 import { SidePanel, SidePanelToggle } from '../../components/side/SidePanel'
 import { BackdropButton, ChatAtmosphereOverlay, ChatBackdrop, ChatsBackdrop, SurfaceBackdrop } from '../../components/backdrop/Backdrop'
+import { ChatPlaceButton } from '../../components/backdrop/ChatPlaceStage'
 import { useApp } from '../../store/app'
+import { useSessions } from '../../store/sessions'
 import { threadProps, useOpenChat } from '../../components/chat/useOpenChat'
 import { DraftAgentSelect } from '../../components/chat/DraftAgentSelect'
 import { IncognitoMark } from '../../components/chat/IncognitoMark'
@@ -35,6 +37,7 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
   const surfaceTarget = dashboard ? { dashboardId: dashboard.id, surfaceId: activeSlot.id, label: activeSlot.label } : null
   const updateSettings = useApp((st) => st.updateSettings)
   const avatarSize = useApp((st) => st.settings?.avatarSize ?? 'small')
+  const isEmptyChat = useSessions((st) => !activeId || (st.messages[activeId]?.length ?? 0) === 0)
 
   const sheets = sessionAgentSheets(agent, active?.scene)
   const count = sheets.length
@@ -46,11 +49,12 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
       <PromptPeek />
       <ThinkingChip />
       <LinksInPromptButton />
-      {!active && (
+      {isEmptyChat && (
         <div className="w-48">
           <DraftAgentSelect conv={conv} agentId={agentId} />
         </div>
       )}
+      <ChatPlaceButton sessionId={activeId} conv={conv} />
       <BackdropButton
         sessionId={activeId}
         surfaceTarget={tabletopMode.windowed ? surfaceTarget : null}
@@ -64,6 +68,7 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
     <>
       <MainPane id="chat">
         <Panel
+          surface="chat-log"
           className="h-full min-w-0 flex-1"
           style={lookVars(agent?.look)}
           lead={lead}
@@ -116,6 +121,7 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
           {tabletopMode.windowed && dashboard ? (
             <>
               <SurfaceBackdrop dashboardId={dashboard.id} surfaceId={activeSlot.id} />
+              <ChatBackdrop sessionId={activeId} skipAtmosphere />
               <ChatAtmosphereOverlay sessionId={activeId} />
             </>
           ) : (
@@ -127,19 +133,21 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
             </>
           )}
           <VaultVeil agentId={agentId ?? null} />
-          <ChatTabletop sessionId={activeId} agent={agent ?? null}>
-            {active?.scene?.mode === 'meta' && active.scene.eventId ? (
-              <MetaSceneStage session={active} />
-            ) : (
-              <SceneStrip session={active ?? null} />
-            )}
-            <InstructionsBanner />
-            <Thread
-              key={activeId ?? 'new'}
-              look={tabletopMode.windowed ? 'tabletop' : 'panel'}
-              {...threadProps(chat, 'No model is loaded. Load one in Models, or give this agent a model, then start typing.')}
-            />
-          </ChatTabletop>
+          <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+            <ChatTabletop sessionId={activeId} agent={agent ?? null}>
+              {active?.scene?.mode === 'meta' && active.scene.eventId ? (
+                <MetaSceneStage session={active} />
+              ) : (
+                <SceneStrip session={active ?? null} />
+              )}
+              <InstructionsBanner />
+              <Thread
+                key={activeId ?? 'new'}
+                look={tabletopMode.windowed ? 'tabletop' : 'panel'}
+                {...threadProps(chat, 'No model is loaded. Load one in Models, or give this agent a model, then start typing.')}
+              />
+            </ChatTabletop>
+          </div>
         </Panel>
       </MainPane>
       <SidePanel />

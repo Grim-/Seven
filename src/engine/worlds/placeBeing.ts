@@ -1,10 +1,11 @@
 import { aboard, onMap, putBeing } from '@shared/game/beings'
 import { Vessel } from '@shared/game/components'
 import { interactionDefs } from '@shared/game/components/InteractionPoint'
-import { createComponents, spawn, type ComponentDef } from '@shared/game/core'
+import { spawn, type GameEntity, type Template } from '@shared/game/core'
 import type { MapPoint } from '@shared/game/core/params'
-import { BEING_TEMPLATES, CHARACTER_TEMPLATES } from '@shared/game/templateKinds'
-import { mapArea } from '@shared/maps'
+import { CHARACTER_TEMPLATES } from '@shared/game/templateKinds'
+import { mapArea, type ObjectLayerData } from '@shared/maps'
+import type { Point } from '@shared/shapes'
 import { gameCatalog } from '../../modules/game/characters'
 import { maps } from '../maps/store'
 import { formation } from './interiors'
@@ -20,30 +21,36 @@ export function validatePoint(world: string, point: MapPoint) {
   return data
 }
 
-export function placeBeing(save: GameSave, template: string, spot: MapPoint, crew: string[], points?: ComponentDef[]): GameSave {
-  validatePoint(save.world, spot)
+function registerBeingBody(
+  save: GameSave,
+  body: GameEntity,
+  spot: MapPoint,
+  image: string | null,
+  crewOverrides: string[] | undefined,
+  strictCrewLength: boolean
+): GameSave {
   const catalog = gameCatalog()
-  function instantiate(kind: string, key: string) {
-    const def = catalog.entity(kind, key)
-    if (!def) throw new WorldError('Missing template: ' + key)
-    return spawn(def, catalog)
-  }
-  const body = instantiate(BEING_TEMPLATES, template)
-  for (const point of createComponents(interactionDefs(points))) body.add(point)
   const vessel = body.comp(Vessel)
   const deck = vessel?.interior
   if (vessel && !deck) throw new WorldError('Choose a boarding spawn for this vehicle.')
   const roles = vessel?.crew ?? []
-  if (roles.length !== crew.length) throw new WorldError('The crew roster changed. Select the template again.')
+  if (strictCrewLength && roles.length !== (crewOverrides?.length ?? 0)) {
+    throw new WorldError('The crew roster changed. Select the template again.')
+  }
   const staff = roles.map((member, index) => {
-    member.params.member = crew[index]
-    const person = instantiate(CHARACTER_TEMPLATES, member.member)
+    const chosen = crewOverrides?.[index] || member.member
+    if (!chosen) throw new WorldError(`Assign a character template for crew role ${index + 1} on ${body.name}.`)
+    member.params.member = chosen
+    const def = catalog.entity(CHARACTER_TEMPLATES, chosen)
+    if (!def) throw new WorldError('Missing template: ' + chosen)
+    const person = spawn(def, catalog)
     member.actor = person.uid
     return { member, person }
   })
   let next = putBeing(save, {
-    entity: body.toRecord(), presence: onMap(spot.map, spot.at),
-    image: catalog.entity(BEING_TEMPLATES, template)?.image || String(vessel?.params.hullImage || '') || null
+    entity: body.toRecord(),
+    presence: onMap(spot.map, spot.at),
+    image: image || String(vessel?.params.hullImage || '') || null
   })
   if (deck && vessel) {
     const data = validatePoint(save.world, deck)
@@ -58,4 +65,18 @@ export function placeBeing(save: GameSave, template: string, spot: MapPoint, cre
     }
   }
   return next
+}
+
+export function placeBeingFromObject(save: GameSave, mapId: string, obj: ObjectLayerData, at: Point): GameSave {
+  const spot: MapPoint = { map: mapId, at }
+  validatePoint(save.world, spot)
+  const catalog = gameCatalog()
+  const template: Template = {
+    ref: { kind: 'map_object', id: obj.id },
+    name: obj.name,
+    image: obj.image,
+    components: [...(obj.comps ?? []), ...interactionDefs(obj.interactionPoints)]
+  }
+  const body = spawn(template, catalog)
+  return registerBeingBody(save, body, spot, obj.image || null, obj.crew, false)
 }

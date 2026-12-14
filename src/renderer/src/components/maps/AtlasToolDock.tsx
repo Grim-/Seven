@@ -5,10 +5,11 @@ import {
   Compass,
   Eye,
   Flag,
+  Grid,
   Layers,
+  Layers3,
   MapPin,
   MousePointer2,
-  PanelLeft,
   Skull,
   Stamp,
   UserPlus,
@@ -211,25 +212,30 @@ interface ToolItem {
   label: string
   shortcut?: string
   group: 'nav' | 'zones' | 'place' | 'wire'
-  compact?: boolean
   icon: typeof MousePointer2
 }
 
 const ATLAS_TOOLS: readonly ToolItem[] = [
-  { id: 'select', label: 'Select', shortcut: 'V', group: 'nav', compact: true, icon: MousePointer2 },
-  { id: 'region', label: 'Paint Region', shortcut: 'R', group: 'zones', icon: Layers },
+  { id: 'select', label: 'Select', shortcut: 'V', group: 'nav', icon: MousePointer2 },
+  { id: 'region', label: 'Region', shortcut: 'R', group: 'zones', icon: Layers },
   { id: 'place', label: 'Place', shortcut: 'P', group: 'zones', icon: MapPin },
   { id: 'stamp', label: 'Stamp', shortcut: 'S', group: 'place', icon: Stamp },
-  { id: 'character', label: 'Actor', group: 'place', compact: true, icon: UserPlus },
-  { id: 'spawner', label: 'Spawner', group: 'place', compact: true, icon: Skull },
-  { id: 'trigger', label: 'Trigger', group: 'place', compact: true, icon: Zap },
-  { id: 'prop', label: 'Prop', group: 'place', compact: true, icon: Box },
-  { id: 'link', label: 'Link', shortcut: 'L', group: 'wire', compact: true, icon: Cable }
+  { id: 'character', label: 'Actor', group: 'place', icon: UserPlus },
+  { id: 'spawner', label: 'Spawner', group: 'place', icon: Skull },
+  { id: 'trigger', label: 'Trigger', group: 'place', icon: Zap },
+  { id: 'prop', label: 'Prop', group: 'place', icon: Box },
+  { id: 'link', label: 'Link', shortcut: 'L', group: 'wire', icon: Cable }
 ]
 
 export interface AtlasTopToolbarProps {
   worldId: string
   isPlayerMode: boolean
+  zoom: number
+  gridCols: number
+  gridRows: number
+  regionCount?: number
+  placeCount?: number
+  backToPlace?: { label: string; mapName: string; onBack: () => void } | null
   outlinerOpen: boolean
   onToggleOutliner: () => void
   catalogOpen?: boolean
@@ -247,17 +253,23 @@ export interface AtlasTopToolbarProps {
   relevantFlags: string[]
   flags: Record<string, unknown>
   onToggleFlag: (flagKey: string) => void
-  pendingCreateActive?: boolean
+  pendingCreateLabel?: string | null
+  onCancelPendingCreate?: () => void
 }
 
 /**
- * Single docked, non-floating Studio Toolbar flush above the World Atlas canvas.
- * Replaces the old floating bottom pill bar, top-left floating Voronoi bar, and
- * bottom-left overlay chip pile with crisp docked controls and anchored popovers.
+ * Single clean floating top toolbar matching MapScreen's Director Slate Pattern
+ * over a 100% full-bleed World Atlas canvas.
  */
 export function AtlasTopToolbar({
   worldId,
   isPlayerMode,
+  zoom,
+  gridCols,
+  gridRows,
+  regionCount = 0,
+  placeCount = 0,
+  backToPlace,
   outlinerOpen,
   onToggleOutliner,
   catalogOpen = false,
@@ -275,7 +287,8 @@ export function AtlasTopToolbar({
   relevantFlags,
   flags,
   onToggleFlag,
-  pendingCreateActive
+  pendingCreateLabel,
+  onCancelPendingCreate
 }: AtlasTopToolbarProps) {
   const [stampOpen, setStampOpen] = useState(false)
   const stampAnchorRef = useRef<HTMLDivElement>(null)
@@ -306,7 +319,12 @@ export function AtlasTopToolbar({
   }
 
   const activeModeBanner = useMemo(() => {
-    if (pendingCreateActive) return null
+    if (pendingCreateLabel) {
+      return {
+        text: `Click map to place ${pendingCreateLabel}`,
+        onDone: onCancelPendingCreate
+      }
+    }
     if (linkingSourceLabel) {
       return {
         text: `Link from ${linkingSourceLabel} → click destination prop or trigger`,
@@ -343,7 +361,8 @@ export function AtlasTopToolbar({
     }
     return null
   }, [
-    pendingCreateActive,
+    pendingCreateLabel,
+    onCancelPendingCreate,
     linkingSourceLabel,
     onCancelLink,
     activeTool,
@@ -354,23 +373,133 @@ export function AtlasTopToolbar({
   const activeFlagCount = relevantFlags.filter((k) => Boolean(flags[k])).length
 
   return (
-    <div className="z-20 flex shrink-0 flex-col border-b border-line/60 tone-panel-90 font-ui select-none">
-      {/* PRIMARY DOCKED 36px STUDIO BAR */}
-      <div className="flex h-9 items-center justify-between gap-2 px-2">
-        {/* LEFT: Outliner toggle + Grouped Canvas Tools */}
-        <div className="flex min-w-0 items-center gap-1">
+    <>
+      {/* Single Clean Top Floating Toolbar (Visual Novel Director Slate Pattern — 100% Full-Bleed Canvas) */}
+      <div
+        data-slate-avoid="top"
+        className="pointer-events-none absolute inset-x-3 top-2.5 z-30 flex flex-wrap items-center justify-between gap-2 font-ui select-none"
+      >
+        {/* Left: Back (when inside a sub-map) + Zoom & Atlas Telemetry */}
+        <div className="pointer-events-auto flex items-center gap-1.5">
+          {backToPlace && (
+            <button
+              type="button"
+              onClick={backToPlace.onBack}
+              className="inline-flex h-7 items-center gap-1.5 border border-line/60 tone-panel-90 px-2.5 text-[10.5px] font-semibold text-ink shadow-panel hover:border-accent cursor-pointer"
+            >
+              <span>← {backToPlace.label}</span>
+              <span className="text-faint">·</span>
+              <span className="text-dim">{backToPlace.mapName}</span>
+            </button>
+          )}
+          <div className="pointer-events-none flex h-7 items-center gap-2 border border-line/60 tone-panel-90 px-2.5 font-data text-[10px] text-dim shadow-panel">
+            <strong className="text-ink">{Math.round(zoom * 100)}%</strong>
+            <span className="text-line/70">·</span>
+            <strong className="text-secondary-ink">
+              {gridCols}×{gridRows}
+            </strong>
+            {(regionCount > 0 || placeCount > 0) && (
+              <>
+                <span className="text-line/70">·</span>
+                <span className="text-ok">{regionCount}R</span>
+                <span className="text-tint-cyan">{placeCount}P</span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Center: Primary Canvas Mode Tools */}
+        {!isPlayerMode && (
+          <div className="pointer-events-auto flex items-center gap-0.5 border border-line/60 tone-panel-90 p-0.5 shadow-panel">
+            {ATLAS_TOOLS.map((t, idx) => {
+              const Icon = t.icon
+              const prevGroup = idx > 0 ? ATLAS_TOOLS[idx - 1].group : t.group
+              const groupBreak = idx > 0 && prevGroup !== t.group
+              const active = activeTool === t.id || (t.id === 'link' && Boolean(linkingSourceLabel))
+              const btn = (
+                <button
+                  type="button"
+                  title={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
+                  onClick={() => handleToolClick(t.id)}
+                  className={cn(
+                    'inline-flex h-6 shrink-0 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
+                    active
+                      ? 'border-accent bg-accent text-on-accent'
+                      : 'border-transparent text-dim hover:text-ink'
+                  )}
+                >
+                  <Icon className="h-3 w-3 shrink-0" />
+                  <span>{t.label}</span>
+                </button>
+              )
+
+              if (t.id === 'stamp') {
+                return (
+                  <div key={t.id} className="flex items-center">
+                    {groupBreak && <div className="mx-0.5 h-3.5 w-px bg-line/45" />}
+                    <div ref={stampAnchorRef} className="relative">
+                      {btn}
+                      {activeTool === 'stamp' && stampOpen && (
+                        <FloatLayer
+                          anchor={stampAnchorRef}
+                          onClose={() => setStampOpen(false)}
+                          side="bottom"
+                          align="start"
+                          className="p-0"
+                        >
+                          <div className="flex items-center justify-between border-b border-line/50 px-2.5 py-1.5">
+                            <span className="font-label text-[10px] font-bold caps-10 text-accent-soft">
+                              Pick Stamp Brush
+                            </span>
+                            <Button
+                              size="sm"
+                              variant="ghost"
+                              onClick={() => setStampOpen(false)}
+                              className="h-5 px-1 text-[10px]"
+                            >
+                              Hide
+                            </Button>
+                          </div>
+                          <StampPickerPanel
+                            worldId={worldId}
+                            value={stampBrush}
+                            onPick={(brush) => {
+                              onStampBrushChange(brush)
+                              setStampOpen(false)
+                            }}
+                            actionHint="Pick one, then click map to stamp · Right-click cancels"
+                          />
+                        </FloatLayer>
+                      )}
+                    </div>
+                  </div>
+                )
+              }
+
+              return (
+                <div key={t.id} className="flex items-center">
+                  {groupBreak && <div className="mx-0.5 h-3.5 w-px bg-line/45" />}
+                  {btn}
+                </div>
+              )
+            })}
+          </div>
+        )}
+
+        {/* Right: Focused Slate & View Triggers */}
+        <div className="pointer-events-auto flex flex-wrap items-center gap-1">
           <button
             type="button"
             onClick={onToggleOutliner}
-            title={outlinerOpen ? 'Hide Atlas Outliner' : 'Show Atlas Outliner'}
+            title={outlinerOpen ? 'Hide Atlas Outliner Slate' : 'Show Atlas Outliner Slate'}
             className={cn(
-              'flex h-7 shrink-0 items-center gap-1.5 border px-2 text-[11px] font-semibold transition-colors cursor-pointer',
+              'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
               outlinerOpen
-                ? 'border-accent/50 bg-accent/12 text-ink'
-                : 'border-line/50 tone-well-40 text-dim hover:border-line hover:text-ink'
+                ? 'border-accent bg-accent text-on-accent'
+                : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
             )}
           >
-            <PanelLeft className={cn('h-3.5 w-3.5', outlinerOpen ? 'text-accent' : 'text-dim')} />
+            <Layers3 className="h-3 w-3" />
             <span>Outliner</span>
           </button>
 
@@ -380,128 +509,42 @@ export function AtlasTopToolbar({
               onClick={onToggleCatalog}
               title={catalogOpen ? 'Hide Atlas Catalog Slate' : 'Show Atlas Catalog Slate'}
               className={cn(
-                'flex h-7 shrink-0 items-center gap-1.5 border px-2 text-[11px] font-semibold transition-colors cursor-pointer',
+                'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
                 catalogOpen
-                  ? 'border-tint-cyan/70 bg-tint-cyan/15 text-ink'
-                  : 'border-line/50 tone-well-40 text-dim hover:border-line hover:text-ink'
+                  ? 'border-tint-cyan bg-tint-cyan text-on-accent'
+                  : 'border-line/55 tone-panel-90 text-dim hover:border-tint-cyan hover:text-ink'
               )}
             >
-              <Layers className={cn('h-3.5 w-3.5', catalogOpen ? 'text-tint-cyan' : 'text-dim')} />
+              <Grid className="h-3 w-3" />
               <span>Catalog</span>
             </button>
           )}
 
-          {!isPlayerMode && (
-            <>
-              <div className="mx-1 h-4 w-px shrink-0 bg-line/50" />
-              <div className="flex items-center gap-0.5">
-                {ATLAS_TOOLS.map((t, idx) => {
-                  const Icon = t.icon
-                  const prevGroup = idx > 0 ? ATLAS_TOOLS[idx - 1].group : t.group
-                  const groupBreak = idx > 0 && prevGroup !== t.group
-                  const active = activeTool === t.id || (t.id === 'link' && Boolean(linkingSourceLabel))
-                  const btn = (
-                    <button
-                      type="button"
-                      title={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
-                      onClick={() => handleToolClick(t.id)}
-                      className={cn(
-                        'flex h-7 shrink-0 items-center justify-center gap-1.5 border transition-colors cursor-pointer',
-                        t.compact ? 'px-1.5 2xl:px-2' : 'px-2',
-                        active
-                          ? 'border-accent/70 bg-accent/18 text-accent'
-                          : 'border-transparent text-dim hover:border-line/50 hover:tone-card-40 hover:text-ink'
-                      )}
-                    >
-                      <Icon className="h-3.5 w-3.5 shrink-0" />
-                      <span
-                        className={cn(
-                          'text-[11px] font-semibold',
-                          t.id !== 'region' && (t.compact ? 'hidden 2xl:inline' : 'hidden lg:inline')
-                        )}
-                      >
-                        {t.label}
-                      </span>
-                    </button>
-                  )
-
-                  if (t.id === 'stamp') {
-                    return (
-                      <div key={t.id} className="flex items-center">
-                        {groupBreak && <div className="mx-1 h-4 w-px bg-line/45" />}
-                        <div ref={stampAnchorRef} className="relative">
-                          {btn}
-                          {activeTool === 'stamp' && stampOpen && (
-                            <FloatLayer
-                              anchor={stampAnchorRef}
-                              onClose={() => setStampOpen(false)}
-                              side="bottom"
-                              align="start"
-                              className="p-0"
-                            >
-                              <div className="flex items-center justify-between border-b border-line/50 px-2.5 py-1.5">
-                                <span className="font-label text-[10px] font-bold caps-10 text-accent-soft">
-                                  Pick Stamp Brush
-                                </span>
-                                <Button
-                                  size="sm"
-                                  variant="ghost"
-                                  onClick={() => setStampOpen(false)}
-                                  className="h-5 px-1 text-[10px]"
-                                >
-                                  Hide
-                                </Button>
-                              </div>
-                              <StampPickerPanel
-                                worldId={worldId}
-                                value={stampBrush}
-                                onPick={(brush) => {
-                                  onStampBrushChange(brush)
-                                  setStampOpen(false)
-                                }}
-                                actionHint="Pick one, then click map to stamp · Right-click cancels"
-                              />
-                            </FloatLayer>
-                          )}
-                        </div>
-                      </div>
-                    )
-                  }
-
-                  return (
-                    <div key={t.id} className="flex items-center">
-                      {groupBreak && <div className="mx-1 h-4 w-px bg-line/45" />}
-                      {btn}
-                    </div>
-                  )
-                })}
-              </div>
-            </>
-          )}
-        </div>
-
-        <div className="flex shrink-0 items-center gap-1">
           {!isPlayerMode && onEditTerritory && (
-            <button type="button" title="Edit selected territory (G)" onClick={onEditTerritory}
-              className="h-7 shrink-0 border border-line tone-well-40 px-2 text-xs text-accent hover:border-accent">
-              Edit territory
+            <button
+              type="button"
+              title="Edit selected territory (G)"
+              onClick={onEditTerritory}
+              className="inline-flex h-6 items-center gap-1 border border-accent/60 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-accent shadow-panel hover:border-accent cursor-pointer"
+            >
+              <span>Edit territory</span>
             </button>
           )}
+
           <button
             type="button"
             onClick={onToggleVoronoi}
             title="Toggle Land & Water Voronoi region borders"
             className={cn(
-              'flex h-7 items-center gap-1.5 border px-2 text-[11px] font-semibold transition-colors cursor-pointer',
+              'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel transition-colors cursor-pointer',
               showVoronoi
-                ? 'border-ok/45 bg-ok/10 text-ok'
-                : 'border-line/45 tone-well-40 text-dim hover:text-ink'
+                ? 'border-ok/60 bg-ok/15 text-ok tone-panel-90'
+                : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
             )}
           >
-            <Compass className="h-3.5 w-3.5" />
-            <span className="hidden md:inline">Borders</span>
+            <Compass className="h-3 w-3" />
+            <span>Borders</span>
           </button>
-
 
           <Popover
             align="end"
@@ -511,16 +554,16 @@ export function AtlasTopToolbar({
             trigger={
               <span
                 className={cn(
-                  'flex h-7 items-center gap-1.5 border px-2 text-[11px] font-semibold transition-colors cursor-pointer',
+                  'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel transition-colors cursor-pointer',
                   hiddenOrLockedCount > 0
-                    ? 'border-warn/55 bg-warn/10 text-warn'
-                    : 'border-line/45 tone-well-40 text-dim hover:border-line hover:text-ink'
+                    ? 'border-warn/60 bg-warn/15 text-warn tone-panel-90'
+                    : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
                 )}
               >
-                <Eye className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Layers</span>
+                <Eye className="h-3 w-3" />
+                <span>Layers</span>
                 {hiddenOrLockedCount > 0 && (
-                  <span className="font-data text-[10px]">{hiddenOrLockedCount}</span>
+                  <span className="font-data text-[9px]">{hiddenOrLockedCount}</span>
                 )}
               </span>
             }
@@ -563,15 +606,15 @@ export function AtlasTopToolbar({
               trigger={
                 <span
                   className={cn(
-                    'flex h-7 items-center gap-1.5 border px-2 text-[11px] font-semibold transition-colors cursor-pointer',
+                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel transition-colors cursor-pointer',
                     activeFlagCount > 0
-                      ? 'border-ok/50 bg-ok/10 text-ok'
-                      : 'border-line/45 tone-well-40 text-dim hover:text-ink'
+                      ? 'border-ok/60 bg-ok/15 text-ok tone-panel-90'
+                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
                   )}
                 >
-                  <Flag className="h-3.5 w-3.5" />
-                  <span className="hidden xl:inline">Flags</span>
-                  <span className="font-data text-[10px]">
+                  <Flag className="h-3 w-3" />
+                  <span>Flags</span>
+                  <span className="font-data text-[9px]">
                     {activeFlagCount}/{relevantFlags.length}
                   </span>
                 </span>
@@ -603,34 +646,29 @@ export function AtlasTopToolbar({
               </div>
             </Popover>
           )}
-
-
         </div>
       </div>
 
-      {/* CONTEXTUAL DOCKED MODE SUB-STRIP (only visible while a tool / draw / link / spawn mode is active) */}
+      {/* Floating Contextual Mode Strip (only visible while a tool / draw / link / spawn mode is active) */}
       {activeModeBanner && (
         <div
-          className="flex items-center justify-between gap-2 border-t border-accent/35 bg-accent/10 px-3 py-1 text-[11px] text-accent"
+          data-slate-avoid="top"
+          className="pointer-events-auto absolute left-1/2 top-11 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 border border-accent/45 tone-panel-95 px-2.5 py-1 text-[11px] text-accent shadow-panel font-ui select-none"
         >
-          <div className="flex min-w-0 items-center gap-2">
-            <span className="truncate font-semibold">{activeModeBanner.text}</span>
-            <span className="hidden text-[10px] text-dim sm:inline">· Right-click or Esc cancels</span>
-          </div>
-          <div className="flex shrink-0 items-center gap-1.5">
-            {activeModeBanner.stamp && (
-              <Button size="sm" variant="secondary" onClick={() => setStampOpen((v) => !v)}>
-                Brush…
-              </Button>
-            )}
-            {activeModeBanner.onDone && (
-              <Button size="sm" variant="ghost" icon={<X />} onClick={activeModeBanner.onDone}>
-                Done
-              </Button>
-            )}
-          </div>
+          <span className="truncate font-semibold">{activeModeBanner.text}</span>
+          <span className="hidden text-[10px] text-dim sm:inline">· Right-click or Esc cancels</span>
+          {activeModeBanner.stamp && (
+            <Button size="sm" variant="secondary" onClick={() => setStampOpen((v) => !v)}>
+              Brush…
+            </Button>
+          )}
+          {activeModeBanner.onDone && (
+            <Button size="sm" variant="ghost" icon={<X />} onClick={activeModeBanner.onDone}>
+              Done
+            </Button>
+          )}
         </div>
       )}
-    </div>
+    </>
   )
 }

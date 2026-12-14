@@ -5,6 +5,13 @@ import { skinSurface } from '../skins/skinSurface'
 import { useEscapeLayer } from '../../lib/escape'
 import { fitNear, type NearAlign, type NearSide } from '../../lib/fitNear'
 
+const CLOSE_FLOATS_EVENT = 'seven:close-float-layers'
+
+/** Closes every open `FloatLayer` popover/dropdown (e.g. when a Modal opens or a context-menu action fires). */
+export function closeAllFloatLayers(): void {
+  window.dispatchEvent(new Event(CLOSE_FLOATS_EVENT))
+}
+
 export function FloatLayer({
   anchor,
   onClose,
@@ -45,13 +52,16 @@ export function FloatLayer({
   useEffect(() => {
     const inside = (e: Event) => anchor.current?.contains(e.target as Node) || box.current?.contains(e.target as Node) || !!(e.target as Element | null)?.closest?.('[data-layer], [data-seven-menu]')
     const away = (e: Event) => !inside(e) && close.current()
+    const forceClose = () => close.current()
     window.addEventListener('pointerdown', away, true)
     window.addEventListener('scroll', away, true)
     window.addEventListener('resize', place)
+    window.addEventListener(CLOSE_FLOATS_EVENT, forceClose)
     return () => {
       window.removeEventListener('pointerdown', away, true)
       window.removeEventListener('scroll', away, true)
       window.removeEventListener('resize', place)
+      window.removeEventListener(CLOSE_FLOATS_EVENT, forceClose)
     }
   }, [])
 

@@ -1,12 +1,11 @@
-import { newTreatment, newTreatmentKey, type TreatmentEntry } from '@shared/avatars'
+import { newTreatment, newTreatmentKey, withPose, type TreatmentEntry } from '@shared/avatars'
 import type { SettingValue } from '@shared/settingSpec'
 import { useViewPlace } from '../../../../lib/viewPlace'
 import { moved } from '../../../ui'
-import { BASE_POSE, withPose } from '../poses'
 
 export function useTreatmentStack(entries: TreatmentEntry[], onChange: (next: TreatmentEntry[]) => void, editing: string) {
   const [picked, pick] = useViewPlace<string | null>('avatarStudio.treatment', null)
-  const posed = editing !== BASE_POSE
+  const posed = Boolean(editing)
   const index = (key: string) => entries.findIndex((e) => e.key === key)
   const current = entries.find((e) => e.key === picked) ?? null
   const replace = (key: string, change: (e: TreatmentEntry) => TreatmentEntry) => onChange(entries.map((e) => (e.key === key ? change(e) : e)))
@@ -17,7 +16,15 @@ export function useTreatmentStack(entries: TreatmentEntry[], onChange: (next: Tr
 
   const add = (type: string) => {
     const entry = newTreatment(type, entries.map((e) => e.key))
-    if (entry) insert(entry, current ? index(current.key) + 1 : entries.length)
+    if (!entry) return
+    const scoped: TreatmentEntry = posed
+      ? {
+          ...entry,
+          settings: { ...entry.settings, on: false },
+          poses: { [editing]: { on: true } }
+        }
+      : entry
+    insert(scoped, current ? index(current.key) + 1 : entries.length)
   }
   const duplicate = (key: string) => {
     const from = entries[index(key)]

@@ -1,4 +1,5 @@
 import { Plus } from 'lucide-react'
+import { isGameplayScene } from '@shared/almanac'
 import { ListRow } from '../ui'
 import { AgentAvatar } from '../agents/look'
 import { useSessions } from '../../store/sessions'
@@ -7,7 +8,8 @@ import { formatRelative } from '../../lib/format'
 import type { Conversation } from '../../lib/conversation'
 
 export function RecentChats({ conv, onPick }: { conv: Conversation; onPick: () => void }) {
-  const list = useSessions((s) => s.list)
+  const allSessions = useSessions((s) => s.list)
+  const list = allSessions.filter((s) => !isGameplayScene(s.scene))
   const running = useSessions((s) => s.running)
   const agents = useAgents((s) => s.list)
   return (

@@ -211,6 +211,15 @@ export interface ObjectLayerData extends LayerBase, PictureLayer, StoryboardBind
   entry?: string | null
   states?: ObjectStateRule[]
   comps?: ComponentDef[]
+  /** Optional per-placement crew character template overrides (indexed by VesselCrew roles). */
+  crew?: string[]
+}
+
+const BEING_COMP_TYPES = new Set(['vessel', 'locomotion', 'forms', 'bond', 'containment'])
+
+/** True when a placed map object spawns as an independent dynamic Being (e.g. a Vessel) in Play. */
+export function isBeingMapObject(obj: Pick<ObjectLayerData, 'comps'>): boolean {
+  return (obj.comps ?? []).some((c) => BEING_COMP_TYPES.has(c.type))
 }
 
 export type MapLayer = TileLayerData | ImageLayerData | GroupLayerData | ObjectLayerData
@@ -251,7 +260,6 @@ export interface CreatureSpawner {
 
 export interface MapData {
   subdivision?: MapSubdivision
-  beingPlacements?: BeingPlacement[]
   id: string
   name: string
   size: Size
@@ -283,21 +291,6 @@ export function checkConditionGating(
   return true
 }
 
-export interface BeingPlacement {
-  interactionPoints?: ComponentDef[]
-  id: string
-  template: string
-  at: Point
-  crew: string[]
-}
-
-export function placedBeings(map: MapData, use?: WorldMapUse): BeingPlacement[] {
-  const entries = new Map((map.beingPlacements ?? []).map(p => [p.id, p]))
-  for (const id of use?.excludedBeings ?? []) entries.delete(id)
-  for (const entry of use?.beingPlacements ?? []) entries.set(entry.id, entry)
-  return [...entries.values()]
-}
-
 export interface AtlasCreationRecord {
   type: 'region' | 'place'
   key: string
@@ -311,8 +304,6 @@ export interface WorldMapUse {
   cellRegions?: Record<string, string>
   entrances?: Record<string, PlaceEntrance>
   tokenInteractions?: Record<string, ComponentDef[]>
-  beingPlacements?: BeingPlacement[]
-  excludedBeings?: string[]
   map: string
   stand: Record<string, Standing>
   triggers?: TriggerDef[]
@@ -524,7 +515,8 @@ function cleanLayer(raw: unknown): MapLayer | null {
       ...cleanStoryboardBinding(v, '', `prop_${base.id}`),
       states: cleanStateRules(v.states),
       interactionPoints: cleanInteractionPoints(v.interactionPoints),
-      comps: cleanComponents(v.comps)
+      comps: cleanComponents(v.comps),
+      ...(Array.isArray(v.crew) && v.crew.length ? { crew: v.crew.map((c) => str(c)) } : {})
     }
   }
   return null
@@ -599,15 +591,6 @@ function cleanGating(raw: unknown): Record<string, ConditionGating> {
   return out
 }
 
-function cleanBeingPlacements(raw: unknown): BeingPlacement[] {
-  if (!Array.isArray(raw)) return []
-  return raw.map(obj).filter(v => str(v.id) && str(v.template)).map(v => ({
-    id: str(v.id), template: str(v.template), at: point(v.at),
-    interactionPoints: cleanInteractionPoints(v.interactionPoints),
-    crew: Array.isArray(v.crew) ? v.crew.map(c => str(c)) : []
-  }))
-}
-
 export interface WorldMapRead {
   uses: WorldMapUse[]
   errors: string[]
@@ -671,8 +654,6 @@ function cleanMapUse(u: Record<string, unknown>, id: string): WorldMapUse {
     ...readGeography(u),
     stand: cleanStand(u.stand),
     tokenInteractions: Object.fromEntries(Object.entries(obj(u.tokenInteractions)).map(([id, points]) => [id, cleanInteractionPoints(points)])),
-    beingPlacements: cleanBeingPlacements(u.beingPlacements),
-    excludedBeings: Array.isArray(u.excludedBeings) ? u.excludedBeings.map(id => str(id)).filter(Boolean) : [],
     triggers: cleanTriggers(u.triggers),
     layerGating: cleanGating(u.layerGating),
     propGating: cleanGating(u.propGating),
@@ -777,8 +758,7 @@ export function cleanMap(raw: unknown, id: string): MapData {
     layers: cleanLayers(v.layers),
     shapes: cleanShapes(v.shapes),
     triggers: cleanTriggers(v.triggers),
-    spawners: cleanSpawners(v.spawners),
-    beingPlacements: cleanBeingPlacements(v.beingPlacements)
+    spawners: cleanSpawners(v.spawners)
   }
 }
 

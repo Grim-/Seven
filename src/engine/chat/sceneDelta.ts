@@ -1,6 +1,8 @@
-import { formatAlmanacClock, type SessionSceneBinding } from '@shared/almanac'
+import { formatAlmanacClock, isGameplayScene, type SessionSceneBinding } from '@shared/almanac'
 import { Stats, recordHealth } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
+import { renderStandaloneStageCue, renderWorldPulseDigest } from '@shared/game/worldPulse'
+import { formatPlaceStageRef, parsePlaceStageRef } from '@shared/stageSet'
 import { localPlaceMermaid, placePath, placesIn } from '@shared/maps'
 import { resolveZoneStack, summarizeZoneConditions } from '@shared/game/zones'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
@@ -19,6 +21,7 @@ import { maps } from '../maps/store'
 import { saves } from '../worlds/saves'
 import { whoIsHere } from '../worlds/presence'
 import { worldEvents } from '../worlds/events'
+import { readWorldBeatsSince, resolveWorldPulseConfig } from '../worlds/worldPulse'
 
 const ACTOR_REF_RE = /@(?:sheet:([a-z0-9_/-]+)|world:([a-z0-9_-]+\/npc\/[a-z0-9_/-]+))/gi
 
@@ -188,4 +191,83 @@ export function buildGameplaySceneDelta(
     sig,
     block: lines.length > 1 ? `\n\n${lines.join('\n')}` : ''
   }
+}
+
+export interface WorldPulseTurnDelta {
+  block: string
+  nextBeatSeq?: number
+  stageCueKey?: string
+  fromSeq?: number
+  toSeq?: number
+  omittedCount?: number
+}
+
+/**
+ * Builds the KV-cache-safe per-turn `WorldPulse` digest (for live World sessions)
+ * or optional standalone scene-dressing cue (for standalone chats with a Place Stage).
+ * Zero hardcoded prompt prose — all formatting comes from `WorldPulseConfig`.
+ */
+export function buildWorldPulseTurnDelta(
+  scene: SessionSceneBinding | null | undefined,
+  worldId: string | null,
+  viewerAgentId: string | null,
+  prevStageCueKey?: string | null
+): WorldPulseTurnDelta {
+  if (!scene) return { block: '' }
+
+  // 1. Live World session -> unread WorldPulse Beats since session cursor
+  if (isGameplayScene(scene) && worldId && worlds.exists(worldId)) {
+    const save = (scene.saveId ? saves.read(scene.saveId) : null) ?? saves.current(worldId)
+    if (!save) return { block: '' }
+    const config = resolveWorldPulseConfig(worldId)
+    const afterSeq = scene.lastBeatSeq ?? 0
+    const { beats, latestSeq } = readWorldBeatsSince(save.id, afterSeq)
+    if (!beats.length) return { block: '', nextBeatSeq: latestSeq }
+
+    const relevantActors = [
+      ...(save.party ?? []),
+      ...(scene.playerSheet ? [scene.playerSheet] : []),
+      ...(scene.agentSheet ? [scene.agentSheet] : []),
+      ...(scene.characters ?? [])
+    ]
+    const digest = renderWorldPulseDigest(beats, config, {
+      viewerAgentId,
+      currentPlaceKey: scene.placeKey ?? save.placeVisit?.place ?? null,
+      relevantActors
+    })
+    if (!digest) return { block: '', nextBeatSeq: latestSeq }
+    return {
+      block: `\n\n${digest.text}`,
+      nextBeatSeq: latestSeq,
+      fromSeq: digest.fromSeq,
+      toSeq: digest.toSeq,
+      omittedCount: digest.omittedCount
+    }
+  }
+
+  // 2. Standalone chat with Place Stage -> optional single-line scene-dressing cue (once per Place change)
+  if (scene.stagePlaceRef) {
+    const parsed = parsePlaceStageRef(scene.stagePlaceRef)
+    if (!parsed || !worlds.exists(parsed.worldId)) return { block: '' }
+    const stageCueKey = `${parsed.worldId}/${parsed.placeKey}`
+    if (prevStageCueKey === stageCueKey) return { block: '', stageCueKey }
+    const places = worlds.entities(parsed.worldId, PLACE_TYPE_KEY, false)
+    const place = places[parsed.placeKey]
+    if (!place) return { block: '', stageCueKey }
+    const placeName = String(place.Name || parsed.placeKey)
+    const worldName = worlds.meta(parsed.worldId).name || parsed.worldId
+    const placeRef = formatPlaceStageRef(parsed.worldId, parsed.placeKey)
+    const config = resolveWorldPulseConfig(parsed.worldId)
+    const cue = renderStandaloneStageCue(placeName, config, {
+      worldId: parsed.worldId,
+      worldName,
+      placeRef
+    })
+    return {
+      block: cue ? `\n\n${cue}` : '',
+      stageCueKey
+    }
+  }
+
+  return { block: '' }
 }

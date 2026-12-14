@@ -1,6 +1,7 @@
 import type { ProblemPrefs } from './problems'
 import type { PortabilityPrefs } from './portability'
 import type { StartColors } from './startColors'
+import type { Theme } from './theme'
 import type { WidgetLook } from './widgetLook'
 import type { EntityRecord } from './game/core/GameEntity'
 import { isAssetId, stripRef } from './ids'
@@ -14,8 +15,10 @@ import type { ParamSchema } from './game/core/params'
 import type { MoodName } from './moods'
 import type { ChatElement } from './chatElements'
 import type { SessionSceneBinding } from './almanac'
+import type { WorldPulseConfig } from './game/worldPulse'
 import { cleanStageAudioPatch, type StageAudioPatch } from './audio'
 import type { SettingValues } from './settingSpec'
+import type { Avatar } from './avatars/registry'
 import type { TreatmentEntry } from './avatars/treatments'
 import type { StageCamera } from './stageCamera'
 import { cleanStageCamera } from './stageCamera'
@@ -960,7 +963,11 @@ export function sessionAgentSheets(
   return agentSheets(agent)
 }
 
-export type AvatarRef = { kind: 'file'; assetId: string } | { kind: 'coded'; type: string } | { kind: 'avatar'; id: string }
+export type AvatarRef =
+  | { kind: 'file'; assetId: string }
+  | { kind: 'coded'; type: string }
+  | { kind: 'avatar'; id: string }
+  | { kind: 'sheet'; sheetId: string }
 
 export interface AgentLook {
   avatar: AvatarRef | null
@@ -2026,6 +2033,8 @@ export interface DropPrefs {
 export interface Settings {
   backdrop: Backdrop | null
   chatBackdrop: Backdrop | null
+  /** Global default presentation settings for how WorldPulse Beats & Place Stages are surfaced to agents. */
+  worldPulse?: WorldPulseConfig
   defaultTheme: string
   audio: AudioPrefs
   voice: VoicePrefs
@@ -2049,6 +2058,8 @@ export interface Settings {
   portability: PortabilityPrefs
   startColors: StartColors | null
   widgetLook: WidgetLook | null
+  /** Safe visual snapshot of the active theme for rendering the lock screen while the vault is sealed. */
+  lockTheme: Theme | null
 }
 
 export interface AppInfo {
@@ -2207,14 +2218,15 @@ export interface CharacterSheet {
   mind?: CharacterMind | null
   relationships?: RelationshipEntry[]
   image: string | null
-  /** Mirror/flip base portrait horizontally or vertically. */
+  /** Unified Avatar (renderer, base settings, built-in + custom poses, framing, treatments). */
+  avatar?: Avatar | null
+  /** Optional link to a shared Library Avatar instead of an embedded character avatar. */
+  avatarRef?: AvatarRef | null
+  /** Legacy fields (migrated into `avatar` by `unifyCharacterAvatars` conversion). */
   portraitFlipX?: boolean
   portraitFlipY?: boolean
-  /** Optional non-destructive focal-point zoom/crop framing for the base portrait. */
   portraitCrop?: CharacterPortraitCrop
-  /** Optional mood / expression state media overrides (e.g. happy, angry, sad, or custom keys). */
   expressions?: Record<string, CharacterExpressionMedia>
-  /** Optional unified Avatar motion, pose, and signal treatment stack (reuses Seven's Avatar engine). */
   avatarLook?: CharacterAvatarLook
   updatedAt: number
 }

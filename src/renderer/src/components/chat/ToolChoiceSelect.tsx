@@ -1,18 +1,22 @@
 import type { ToolChoiceMode } from '@shared/types'
-import { Field, Select } from '../ui'
+import { BrowsePick, Field, type BrowseOption } from '../ui'
+
+const TOOL_CHOICE_LABELS: Record<ToolChoiceMode, string> = {
+  auto: 'Auto (Model decides)',
+  force_reason: 'Force Reason (Deliberate first)',
+  required: 'Require Tool (Any tool first)',
+  none: 'No Tools (Pure chat)'
+}
+
+const TOOL_CHOICE_OPTIONS: BrowseOption[] = [
+  { value: 'auto', label: 'Auto', group: 'Tool Execution Mode', note: 'Model decides when to call tools' },
+  { value: 'force_reason', label: 'Force Reason', group: 'Tool Execution Mode', note: 'Deliberate before calling tools' },
+  { value: 'required', label: 'Require Tool', group: 'Tool Execution Mode', note: 'Must call at least one tool first' },
+  { value: 'none', label: 'No Tools', group: 'Tool Execution Mode', note: 'Pure chat — tools disabled' }
+]
 
 export function toolChoiceLabel(mode: ToolChoiceMode): string {
-  switch (mode) {
-    case 'force_reason':
-      return 'Force Reason (Deliberate first)'
-    case 'required':
-      return 'Require Tool (Any tool first)'
-    case 'none':
-      return 'No Tools (Pure chat)'
-    case 'auto':
-    default:
-      return 'Auto (Model decides)'
-  }
+  return TOOL_CHOICE_LABELS[mode] ?? TOOL_CHOICE_LABELS.auto
 }
 
 export function ToolChoiceSelect({
@@ -26,20 +30,17 @@ export function ToolChoiceSelect({
   hint?: string
   onChange: (mode: ToolChoiceMode | null) => void
 }) {
-  const options: { value: string; label: string }[] = [
-    { value: '', label: `Default: ${fallback}` },
-    { value: 'auto', label: 'Auto (Model decides)' },
-    { value: 'force_reason', label: 'Force Reason (Deliberate first)' },
-    { value: 'required', label: 'Require Tool (Any tool first)' },
-    { value: 'none', label: 'No Tools (Pure chat)' }
-  ]
   return (
     <Field label="Tool Execution Mode" hint={hint}>
-      <Select
-        value={value ?? ''}
-        options={options}
+      <BrowsePick
+        value={value}
+        options={TOOL_CHOICE_OPTIONS}
+        placeholder={`Default: ${fallback}`}
+        clearable
+        searchable={false}
         onChange={(v) => onChange((v || null) as ToolChoiceMode | null)}
         className="h-8 text-[12px]"
+        popoverClassName="w-72 p-2"
       />
     </Field>
   )

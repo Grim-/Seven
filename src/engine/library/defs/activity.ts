@@ -111,6 +111,10 @@ export const themeKind: Kind = {
   ...storePacking({ find: (id) => themes.find(id), names: () => themes.list().map((t) => t.name), save: (x) => themes.save(x), everywhere: (t) => Boolean(t.builtin), drop: ['builtin'] }),
   group: 'Tools',
   kind: 'theme',
+  image: (id) => {
+    const t = themes.find(id)
+    return t ? (t.backdrop?.image || t.images.ground || t.images.surface || null) : null
+  },
   rename: (id, name) => void themes.save({ id, name }),
   remove: (id) => themes.delete(id),
   label: 'Theme',

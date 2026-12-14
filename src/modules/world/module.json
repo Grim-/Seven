@@ -9,6 +9,8 @@
     "world_recall": "none",
     "world_search": "none",
     "world_board": "none",
+    "world_pulse": "none",
+    "set_chat_stage": "none",
     "world_remember": "ask",
     "world_post": "ask",
     "world_create": "ask",

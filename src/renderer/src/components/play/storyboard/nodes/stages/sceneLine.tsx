@@ -86,7 +86,7 @@ function StageSlotStandee({
   })
   const live = useStageCharacterAvatar(resolvedSheet, actor.speakerExpression, resolved, actor.speaking, actor.speakerMotion)
   const portrait = resolved.assetId || null
-  if (!portrait) return null
+  if (!portrait && !live?.avatar) return null
 
   const label = actor.speakerName || (sheetEntry ? showName(sheetEntry.title) : '')
   const pos = STANDEE_POSITIONS.get(actor.slot) ?? STANDEE_POSITIONS.get('left')!

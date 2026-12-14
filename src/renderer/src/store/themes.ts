@@ -51,6 +51,7 @@ export function useActiveTheme(): { theme: Theme; ambience: Ambience; sessionId:
   const agentId = useAgentIdOf(conv)
   const agentTheme = useAgents((s) => s.list.find((a) => a.id === agentId)?.theme ?? null)
   const fallback = useApp((s) => s.settings?.defaultTheme ?? DEFAULT_THEME_ID)
+  const rememberedLock = useApp((s) => s.settings?.lockTheme ?? null)
   const list = useThemes((s) => s.list)
   const preview = useThemes((s) => s.preview)
   const plain = useThemes((s) => s.plain)
@@ -68,7 +69,13 @@ export function useActiveTheme(): { theme: Theme; ambience: Ambience; sessionId:
   const ambience = stored && (!stored.until || stored.until > Date.now()) ? stored : NO_AMBIENCE
   const find = (id: string | null) => (id ? list.find((t) => t.id === id) : undefined)
   if (plain) return { theme: SEVEN_THEME, ambience: NO_AMBIENCE, sessionId }
-  const theme = preview ?? find(ambience.theme) ?? find(agentTheme) ?? find(fallback) ?? SEVEN_THEME
+  const theme =
+    preview ??
+    find(ambience.theme) ??
+    find(agentTheme) ??
+    find(fallback) ??
+    (rememberedLock && rememberedLock.id === fallback ? rememberedLock : null) ??
+    SEVEN_THEME
   return { theme, ambience: preview ? NO_AMBIENCE : ambience, sessionId }
 }
 

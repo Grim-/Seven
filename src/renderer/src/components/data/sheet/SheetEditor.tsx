@@ -12,6 +12,7 @@ import { pickPicture } from '../PicturePicker'
 import { cn } from '../../../lib/cn'
 import { openCharacterStudio } from '../../../lib/openCharacterStudio'
 import { AddSystemSelect } from './AddSystemSelect'
+import { characterAvatarOf } from '@shared/avatars'
 import { useSheetDraft } from './useSheetDraft'
 import { useSheetTabs } from './useSheetTabs'
 
@@ -21,7 +22,7 @@ export function SheetEditor({ start, compact: compactProp, only, campaign = null
   const ctl = useSheetDraft(start)
   const tabs = useSheetTabs(ctl, { compact, campaign })
   const { draft: sheet, change, image, setPicture, preview } = ctl
-  const expressionCount = Object.keys(sheet.expressions ?? {}).length
+  const expressionCount = Object.keys(characterAvatarOf(ctl.full)?.poses ?? {}).length
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-2.5">

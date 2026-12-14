@@ -464,6 +464,16 @@ function PropItemView({
 }) {
   const animRef = useRef<HTMLDivElement>(null)
   const [clickTick, setClickTick] = useState(0)
+  const [dragPatch, setDragPatch] = useState<Partial<StageProp> | null>(null)
+  const draggingRef = useRef(false)
+  const curX = dragPatch?.x ?? prop.x
+  const curY = dragPatch?.y ?? prop.y
+  const curW = dragPatch?.widthPct ?? prop.widthPct
+  const curH = dragPatch?.heightPct ?? prop.heightPct
+
+  useEffect(() => {
+    if (!draggingRef.current) setDragPatch(null)
+  }, [prop.x, prop.y, prop.widthPct, prop.heightPct])
 
   // Enter + Cue animations (strictly cleaned up on unmount/retrigger)
   useEffect(() => {
@@ -535,8 +545,10 @@ function PropItemView({
     if (!stageRect || stageRect.width <= 0 || stageRect.height <= 0) return
     const startX = e.clientX
     const startY = e.clientY
-    const originX = prop.x
-    const originY = prop.y
+    const originX = curX
+    const originY = curY
+    let latest: Partial<StageProp> | null = null
+    draggingRef.current = true
 
     const onMove = (ev: globalThis.PointerEvent) => {
       const dxPct = ((ev.clientX - startX) / stageRect.width) * 100
@@ -547,12 +559,15 @@ function PropItemView({
         if (Math.abs(nextX - 50) < 1.8) nextX = 50
         if (Math.abs(nextY - 50) < 1.8) nextY = 50
       }
-      onMoveResize(prop.id, { x: Math.round(nextX * 10) / 10, y: Math.round(nextY * 10) / 10 })
+      latest = { x: Math.round(nextX * 10) / 10, y: Math.round(nextY * 10) / 10 }
+      setDragPatch(latest)
     }
     const onUp = () => {
+      draggingRef.current = false
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      if (latest) onMoveResize(prop.id, latest)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -566,17 +581,80 @@ function PropItemView({
     const stageRect = stageElRef.current?.getBoundingClientRect()
     if (!stageRect || stageRect.width <= 0) return
     const startX = e.clientX
-    const originW = prop.widthPct
+    const startY = e.clientY
+    const originW = curW
+    const originH = curH ?? 24
+    let latest: Partial<StageProp> | null = null
+    draggingRef.current = true
 
     const onMove = (ev: globalThis.PointerEvent) => {
       const dwPct = ((ev.clientX - startX) / stageRect.width) * 100 * 2
       const nextW = Math.max(4, Math.min(95, Math.round((originW + dwPct) * 10) / 10))
-      onMoveResize(prop.id, { widthPct: nextW })
+      if (prop.kind === 'hotspot' && stageRect.height > 0) {
+        const dhPct = ((ev.clientY - startY) / stageRect.height) * 100 * 2
+        const nextH = Math.max(4, Math.min(95, Math.round((originH + dhPct) * 10) / 10))
+        latest = { widthPct: nextW, heightPct: nextH }
+      } else {
+        latest = { widthPct: nextW }
+      }
+      setDragPatch(latest)
     }
     const onUp = () => {
+      draggingRef.current = false
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
+      if (latest) onMoveResize(prop.id, latest)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const startZoneEdgeResize = (edge: 'nw' | 'n' | 'ne' | 'e' | 'se' | 's' | 'sw' | 'w', e: PointerEvent) => {
+    if (!editorMode || e.button !== 0 || !onMoveResize) return
+    e.preventDefault()
+    e.stopPropagation()
+    const stageRect = stageElRef.current?.getBoundingClientRect()
+    if (!stageRect || stageRect.width <= 0 || stageRect.height <= 0) return
+    const startX = e.clientX
+    const startY = e.clientY
+    const left0 = curX - curW / 2
+    const right0 = curX + curW / 2
+    const h0 = curH ?? 24
+    const top0 = curY - h0 / 2
+    const bottom0 = curY + h0 / 2
+    const hasW = edge.includes('w')
+    const hasE = edge.includes('e')
+    const hasN = edge.includes('n')
+    const hasS = edge.includes('s')
+    let latest: Partial<StageProp> | null = null
+    draggingRef.current = true
+
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const dx = ((ev.clientX - startX) / stageRect.width) * 100
+      const dy = ((ev.clientY - startY) / stageRect.height) * 100
+      let l = left0
+      let r = right0
+      let t = top0
+      let b = bottom0
+      if (hasW) l = Math.max(0, Math.min(r - 4, left0 + dx))
+      if (hasE) r = Math.min(100, Math.max(l + 4, right0 + dx))
+      if (hasN) t = Math.max(0, Math.min(b - 4, top0 + dy))
+      if (hasS) b = Math.min(100, Math.max(t + 4, bottom0 + dy))
+      const widthPct = Math.round((r - l) * 10) / 10
+      const heightPct = Math.round((b - t) * 10) / 10
+      const x = Math.round(((l + r) / 2) * 10) / 10
+      const y = Math.round(((t + b) / 2) * 10) / 10
+      latest = { x, y, widthPct, heightPct }
+      setDragPatch(latest)
+    }
+    const onUp = () => {
+      draggingRef.current = false
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      if (latest) onMoveResize(prop.id, latest)
     }
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
@@ -609,9 +687,30 @@ function PropItemView({
   }
 
   const textPreset = PROP_TEXT_CLASSES[prop.textStyle ?? 'signpost']
+  const isHotspot = prop.kind === 'hotspot'
   const formatStyle = stagePropFormatStyle(prop.format)
   const content =
-    prop.kind === 'text' ? (
+    isHotspot ? (
+      <div
+        className={cn(
+          'flex h-full w-full items-center justify-center transition-all duration-150',
+          editorMode
+            ? cn(
+                'border-2 border-dashed',
+                selected
+                  ? 'border-accent bg-accent/18'
+                  : 'border-accent/65 bg-accent/8 hover:border-accent hover:bg-accent/15'
+              )
+            : 'border border-transparent bg-transparent group-hover/prop:border-accent/55 group-hover/prop:bg-accent/10 group-hover/prop:shadow-[0_0_18px_color-mix(in_srgb,var(--color-accent)_30%,transparent)]'
+        )}
+      >
+        {editorMode && (
+          <span className="pointer-events-none truncate border border-accent/60 tone-panel-90 px-1.5 py-0.5 font-label text-[9.5px] font-bold caps-8 text-accent">
+            {prop.label || 'Click Zone'}
+          </span>
+        )}
+      </div>
+    ) : prop.kind === 'text' ? (
       <div
         style={formatStyle}
         className={cn('w-full', textPreset.box, prop.format?.font ? resolveTextFontClass(prop.format.font) : textPreset.font)}
@@ -659,9 +758,10 @@ function PropItemView({
   return (
     <div
       style={{
-        left: `${prop.x}%`,
-        top: `${prop.y}%`,
-        width: `${prop.widthPct}%`,
+        left: `${curX}%`,
+        top: `${curY}%`,
+        width: `${curW}%`,
+        ...(isHotspot ? { height: `${curH ?? 24}%` } : {}),
         opacity: prop.opacity ?? 1,
         transform: `translate(-50%, -50%)${prop.rotationDeg ? ` rotate(${prop.rotationDeg}deg)` : ''}${
           prop.flipX || prop.flipY ? ` scale(${prop.flipX ? -1 : 1}, ${prop.flipY ? -1 : 1})` : ''
@@ -678,16 +778,23 @@ function PropItemView({
             : 'pointer-events-none'
       )}
     >
-      <div ref={animRef} className="relative w-full">
+      <div ref={animRef} className={cn('relative w-full', isHotspot && 'h-full')}>
         {!editorMode && isInteractive ? (
           <button
             type="button"
             onClick={handleRuntimeClick}
-            className={cn('group/prop relative block w-full cursor-pointer text-left focus:outline-none', hoverCls)}
+            className={cn('group/prop relative block w-full cursor-pointer text-left focus:outline-none', isHotspot && 'h-full', hoverCls)}
           >
             {content}
             {(hoverCaption || rollBadge) && (
-              <div className="pointer-events-none mt-1.5 flex items-center justify-center gap-1.5 opacity-90 transition-opacity group-hover/prop:opacity-100">
+              <div
+                className={cn(
+                  'pointer-events-none flex items-center justify-center gap-1.5 transition-opacity',
+                  isHotspot
+                    ? 'absolute inset-x-0 bottom-1.5 opacity-0 group-hover/prop:opacity-100'
+                    : 'mt-1.5 opacity-90 group-hover/prop:opacity-100'
+                )}
+              >
                 <span className="shell-slate inline-flex items-center gap-1 border-l-2 border-l-accent px-2.5 py-0.5 font-display text-[11.5px] font-bold text-ink shadow-xl group-hover/prop:text-accent">
                   <Sparkles className="h-3 w-3 text-accent" />
                   <span>{hoverCaption}</span>
@@ -705,8 +812,9 @@ function PropItemView({
             onClick={editorMode ? handleRuntimeClick : undefined}
             className={cn(
               'relative w-full',
-              editorMode && selected && 'outline-2 outline-offset-2 outline-accent',
-              editorMode && !selected && 'hover:outline-1 hover:outline-dashed hover:outline-accent/70'
+              isHotspot && 'h-full',
+              editorMode && selected && !isHotspot && 'outline-2 outline-offset-2 outline-accent',
+              editorMode && !selected && !isHotspot && 'hover:outline-1 hover:outline-dashed hover:outline-accent/70'
             )}
           >
             {content}
@@ -716,7 +824,30 @@ function PropItemView({
                 {inter?.mode === 'branch' ? 'Choice' : inter?.mode === 'agent_action' ? 'DM Action' : 'FX Click'}
               </span>
             )}
-            {editorMode && selected && (
+            {editorMode && selected && isHotspot && (
+              <>
+                {(
+                  [
+                    { id: 'nw', cls: '-left-1.5 -top-1.5 cursor-nwse-resize' },
+                    { id: 'n', cls: 'left-1/2 -top-1.5 -translate-x-1/2 cursor-ns-resize' },
+                    { id: 'ne', cls: '-right-1.5 -top-1.5 cursor-nesw-resize' },
+                    { id: 'e', cls: '-right-1.5 top-1/2 -translate-y-1/2 cursor-ew-resize' },
+                    { id: 'se', cls: '-right-1.5 -bottom-1.5 cursor-nwse-resize' },
+                    { id: 's', cls: 'left-1/2 -bottom-1.5 -translate-x-1/2 cursor-ns-resize' },
+                    { id: 'sw', cls: '-left-1.5 -bottom-1.5 cursor-nesw-resize' },
+                    { id: 'w', cls: '-left-1.5 top-1/2 -translate-y-1/2 cursor-ew-resize' }
+                  ] as const
+                ).map((h) => (
+                  <div
+                    key={h.id}
+                    title="Drag to shape click zone"
+                    onPointerDown={(e) => startZoneEdgeResize(h.id, e)}
+                    className={cn('absolute h-3 w-3 border border-bg bg-accent shadow', h.cls)}
+                  />
+                ))}
+              </>
+            )}
+            {editorMode && selected && !isHotspot && (
               <div
                 title="Drag to resize prop"
                 onPointerDown={startResize}
@@ -734,6 +865,290 @@ function PropItemView({
  * Renders free-placed Stage Props (images, text signs/callouts, animated gags, and
  * clickable image-wrapped choices) for a specific z-band (`behind_cast`, `over_cast`, `over_ui`).
  */
+function hotspotPolygonOf(prop: StageProp): { x: number; y: number }[] {
+  if (prop.points && prop.points.length >= 3) return prop.points
+  const hw = prop.widthPct / 2
+  const hh = (prop.heightPct ?? 24) / 2
+  return [
+    { x: Math.max(0, prop.x - hw), y: Math.max(0, prop.y - hh) },
+    { x: Math.min(100, prop.x + hw), y: Math.max(0, prop.y - hh) },
+    { x: Math.min(100, prop.x + hw), y: Math.min(100, prop.y + hh) },
+    { x: Math.max(0, prop.x - hw), y: Math.min(100, prop.y + hh) }
+  ]
+}
+
+function polygonCentroid(pts: readonly { x: number; y: number }[]): { x: number; y: number } {
+  if (!pts.length) return { x: 50, y: 50 }
+  let sx = 0
+  let sy = 0
+  for (const p of pts) {
+    sx += p.x
+    sy += p.y
+  }
+  return {
+    x: Math.round((sx / pts.length) * 10) / 10,
+    y: Math.round((sy / pts.length) * 10) / 10
+  }
+}
+
+function StageHotspotPolygon({
+  prop,
+  flags,
+  editorMode,
+  selected,
+  stageElRef,
+  onInteract,
+  onSelect,
+  onMoveResize,
+  onContextMenu,
+  vfxHostRef
+}: {
+  prop: StageProp
+  flags: Record<string, string | number | boolean>
+  editorMode: boolean
+  selected: boolean
+  stageElRef: React.RefObject<HTMLDivElement | null>
+  onInteract?: (prop: StageProp) => void
+  onSelect?: (id: string) => void
+  onMoveResize?: (id: string, patch: Partial<StageProp>) => void
+  onContextMenu?: (e: MouseEvent, prop: StageProp) => void
+  vfxHostRef?: React.RefObject<VfxHostHandle | null>
+}) {
+  const [hovered, setHovered] = useState(false)
+  const [dragPts, setDragPts] = useState<{ x: number; y: number }[] | null>(null)
+  const draggingRef = useRef(false)
+  const basePts = hotspotPolygonOf(prop)
+  const pts = dragPts ?? basePts
+  const center = polygonCentroid(pts)
+
+  // Clear local optimistic points once persisted prop updates arrive (when not actively dragging)
+  useEffect(() => {
+    if (!draggingRef.current) setDragPts(null)
+  }, [prop.points, prop.x, prop.y, prop.widthPct, prop.heightPct])
+  const inter = prop.interaction
+  const isInteractive = Boolean(inter)
+  const hoverCaption = interpolateStoryVars(inter?.hoverCaption || prop.label || '', flags).trim()
+  const rollBadge =
+    inter?.checkId && (inter.dc ?? 0) > 0
+      ? `DC ${inter.dc}`
+      : inter?.chancePercent && inter.chancePercent > 0
+        ? `${inter.chancePercent}%`
+        : null
+
+  const commitPoints = (nextPts: { x: number; y: number }[]) => {
+    if (!onMoveResize) return
+    const c = polygonCentroid(nextPts)
+    const xs = nextPts.map((p) => p.x)
+    const ys = nextPts.map((p) => p.y)
+    const widthPct = Math.max(4, Math.min(95, Math.round((Math.max(...xs) - Math.min(...xs)) * 10) / 10))
+    const heightPct = Math.max(4, Math.min(95, Math.round((Math.max(...ys) - Math.min(...ys)) * 10) / 10))
+    onMoveResize(prop.id, { points: nextPts, x: c.x, y: c.y, widthPct, heightPct })
+  }
+
+  const startDragPolygon = (e: PointerEvent) => {
+    if (!editorMode || e.button !== 0 || !onMoveResize) return
+    e.preventDefault()
+    e.stopPropagation()
+    onSelect?.(prop.id)
+    const rect = stageElRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
+    const startX = e.clientX
+    const startY = e.clientY
+    const origin = pts.map((p) => ({ ...p }))
+    let latest: { x: number; y: number }[] | null = null
+    draggingRef.current = true
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const dx = ((ev.clientX - startX) / rect.width) * 100
+      const dy = ((ev.clientY - startY) / rect.height) * 100
+      latest = origin.map((p) => ({
+        x: Math.round(Math.max(0, Math.min(100, p.x + dx)) * 10) / 10,
+        y: Math.round(Math.max(0, Math.min(100, p.y + dy)) * 10) / 10
+      }))
+      setDragPts(latest)
+    }
+    const onUp = () => {
+      draggingRef.current = false
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      if (latest) commitPoints(latest)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const startDragVertex = (idx: number, e: PointerEvent) => {
+    if (!editorMode || e.button !== 0 || !onMoveResize) return
+    e.preventDefault()
+    e.stopPropagation()
+    onSelect?.(prop.id)
+    const rect = stageElRef.current?.getBoundingClientRect()
+    if (!rect || rect.width <= 0 || rect.height <= 0) return
+    const origin = pts.map((p) => ({ ...p }))
+    let latest: { x: number; y: number }[] | null = null
+    draggingRef.current = true
+    const onMove = (ev: globalThis.PointerEvent) => {
+      const nx = Math.round(Math.max(0, Math.min(100, ((ev.clientX - rect.left) / rect.width) * 100)) * 10) / 10
+      const ny = Math.round(Math.max(0, Math.min(100, ((ev.clientY - rect.top) / rect.height) * 100)) * 10) / 10
+      latest = origin.map((p, i) => (i === idx ? { x: nx, y: ny } : p))
+      setDragPts(latest)
+    }
+    const onUp = () => {
+      draggingRef.current = false
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      if (latest) commitPoints(latest)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  const insertVertexAfter = (idx: number, e: MouseEvent) => {
+    if (!editorMode) return
+    e.preventDefault()
+    e.stopPropagation()
+    const a = pts[idx]
+    const b = pts[(idx + 1) % pts.length]
+    const mid = {
+      x: Math.round(((a.x + b.x) / 2) * 10) / 10,
+      y: Math.round(((a.y + b.y) / 2) * 10) / 10
+    }
+    const next = [...pts.slice(0, idx + 1), mid, ...pts.slice(idx + 1)]
+    setDragPts(next)
+    commitPoints(next)
+  }
+
+  const removeVertex = (idx: number, e: MouseEvent) => {
+    if (!editorMode || pts.length <= 3) return
+    e.preventDefault()
+    e.stopPropagation()
+    const next = pts.filter((_, i) => i !== idx)
+    setDragPts(next)
+    commitPoints(next)
+  }
+
+  const handleRuntimeClick = (e: MouseEvent) => {
+    e.stopPropagation()
+    if (editorMode) {
+      onSelect?.(prop.id)
+      return
+    }
+    if (!inter) return
+    if (inter.clickEffectId) triggerStageEffect({ id: inter.clickEffectId })
+    if (inter.clickVfxId && vfxHostRef?.current) {
+      const sz = vfxHostRef.current.getSize()
+      vfxHostRef.current.playPrefab(inter.clickVfxId, {
+        origin: { x: (center.x / 100) * sz.width, y: (center.y / 100) * sz.height },
+        scale: prop.vfxScale ?? 1,
+        intensity: prop.vfxIntensity ?? 1
+      })
+    }
+    if (inter.clickSfx?.length) {
+      for (const cue of inter.clickSfx) playSfx(cue.trackId, { volume: cue.volume, delayMs: cue.delayMs })
+    }
+    onInteract?.(prop)
+  }
+
+  const pointsAttr = pts.map((p) => `${p.x},${p.y}`).join(' ')
+
+  return (
+    <div className="pointer-events-none absolute inset-0">
+      <svg
+        viewBox="0 0 100 100"
+        preserveAspectRatio="none"
+        className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
+      >
+        <polygon
+          points={pointsAttr}
+          onPointerDown={editorMode ? startDragPolygon : undefined}
+          onClick={!editorMode && isInteractive ? handleRuntimeClick : undefined}
+          onMouseEnter={() => setHovered(true)}
+          onMouseLeave={() => setHovered(false)}
+          onContextMenu={editorMode && onContextMenu ? (e) => { e.preventDefault(); e.stopPropagation(); onContextMenu(e, prop) } : undefined}
+          className={cn(
+            'transition-[fill,stroke] duration-100',
+            editorMode
+              ? 'pointer-events-auto cursor-grab active:cursor-grabbing'
+              : isInteractive
+                ? 'pointer-events-auto cursor-pointer'
+                : 'pointer-events-none'
+          )}
+          style={{
+            fill: editorMode
+              ? selected
+                ? 'color-mix(in srgb, var(--color-accent) 22%, transparent)'
+                : 'color-mix(in srgb, var(--color-accent) 10%, transparent)'
+              : hovered
+                ? 'color-mix(in srgb, var(--color-accent) 14%, transparent)'
+                : 'transparent',
+            stroke: editorMode
+              ? 'var(--color-accent)'
+              : hovered
+                ? 'color-mix(in srgb, var(--color-accent) 75%, transparent)'
+                : 'transparent',
+            strokeWidth: editorMode ? (selected ? 2 : 1.5) : 1.5,
+            strokeDasharray: editorMode ? '6 4' : undefined,
+            vectorEffect: 'non-scaling-stroke'
+          }}
+        />
+      </svg>
+
+      {/* Editor vertex handles (drag to reshape, double-click / right-click to delete) + edge midpoint '+' handles */}
+      {editorMode && selected && (
+        <>
+          {pts.map((p, idx) => {
+            const next = pts[(idx + 1) % pts.length]
+            const mx = (p.x + next.x) / 2
+            const my = (p.y + next.y) / 2
+            return (
+              <div key={`edge-${idx}`}>
+                <button
+                  type="button"
+                  title="Click to add a vertex on this edge"
+                  onClick={(e) => insertVertexAfter(idx, e)}
+                  style={{ left: `${mx}%`, top: `${my}%` }}
+                  className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center rounded-full border border-accent bg-bg/95 font-ui text-[10px] leading-none text-accent hover:scale-125 hover:bg-accent hover:text-on-accent cursor-pointer"
+                >
+                  +
+                </button>
+                <div
+                  title={pts.length > 3 ? 'Drag to move vertex · Double-click or right-click to remove' : 'Drag to move vertex'}
+                  onPointerDown={(e) => startDragVertex(idx, e)}
+                  onDoubleClick={(e) => removeVertex(idx, e)}
+                  onContextMenu={(e) => removeVertex(idx, e)}
+                  style={{ left: `${p.x}%`, top: `${p.y}%` }}
+                  className="pointer-events-auto absolute -translate-x-1/2 -translate-y-1/2 h-3.5 w-3.5 rounded-full border-2 border-bg bg-accent shadow cursor-move hover:scale-125"
+                />
+              </div>
+            )
+          })}
+        </>
+      )}
+
+      {/* Editor label badge or Runtime hover caption centered on the polygon */}
+      {(editorMode || (hovered && (hoverCaption || rollBadge))) && (
+        <div
+          style={{ left: `${center.x}%`, top: `${center.y}%` }}
+          className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2"
+        >
+          <span className="shell-slate inline-flex items-center gap-1 border-l-2 border-l-accent px-2 py-0.5 font-display text-[11px] font-bold text-ink shadow-xl">
+            <Sparkles className="h-3 w-3 text-accent" />
+            <span>{editorMode ? (prop.label || 'Click Polygon') : hoverCaption}</span>
+            {!editorMode && rollBadge && (
+              <span className="ml-1 border border-accent/45 bg-accent/15 px-1 font-data text-[9.5px] text-accent">
+                {rollBadge}
+              </span>
+            )}
+          </span>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function StagePropsLayer({
   props,
   zBand,
@@ -820,21 +1235,37 @@ export function StagePropsLayer({
 
   return (
     <div ref={layerRef} className={cn('pointer-events-none absolute inset-0 overflow-hidden', className)}>
-      {visible.map((prop) => (
-        <PropItemView
-          key={prop.id}
-          prop={prop}
-          triggerKey={triggerKey}
-          flags={flags}
-          editorMode={editorMode}
-          selected={selectedPropId === prop.id}
-          stageElRef={layerRef}
-          onInteract={handlePropInteract}
-          onSelect={onSelectProp}
-          onMoveResize={onMoveResizeProp}
-          onContextMenu={onContextMenuProp}
-        />
-      ))}
+      {visible.map((prop) =>
+        prop.kind === 'hotspot' ? (
+          <StageHotspotPolygon
+            key={prop.id}
+            prop={prop}
+            flags={flags}
+            editorMode={editorMode}
+            selected={selectedPropId === prop.id}
+            stageElRef={layerRef}
+            onInteract={handlePropInteract}
+            onSelect={onSelectProp}
+            onMoveResize={onMoveResizeProp}
+            onContextMenu={onContextMenuProp}
+            vfxHostRef={vfxHostRef}
+          />
+        ) : (
+          <PropItemView
+            key={prop.id}
+            prop={prop}
+            triggerKey={triggerKey}
+            flags={flags}
+            editorMode={editorMode}
+            selected={selectedPropId === prop.id}
+            stageElRef={layerRef}
+            onInteract={handlePropInteract}
+            onSelect={onSelectProp}
+            onMoveResize={onMoveResizeProp}
+            onContextMenu={onContextMenuProp}
+          />
+        )
+      )}
       {hasAnyVfx && <PixiVfxHost ref={vfxHostRef} looping={loopingVfx} className="z-10" />}
     </div>
   )

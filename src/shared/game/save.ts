@@ -13,6 +13,7 @@ import { cleanSaveAtmosphere, type SaveAtmosphereState } from './weather'
 import { cleanEnactedDecrees, type EnactedDecreeRecord } from './commandTable'
 import { cleanStoryboardRun, type StoryboardRunState } from './storyboards/run'
 import { cleanBeings, type BeingRecord } from './beings/being'
+import { cleanWorldPulseState, type WorldPulseState } from './worldPulse'
 
 export interface SaveRespawnPoint {
   map: string
@@ -188,7 +189,9 @@ export interface GameSave {
   /** Per-save live runtime state for interactive Map Objects (`objects[mapStateKey][objectId]`). */
   objects?: Record<string, Record<string, SaveObjectState>>
   /** Save-level DM / Storyboard atmosphere & weather override. */
-  atmosphere?: SaveAtmosphereState | null
+  atmosphere?: SaveAtmosphereState
+  /** WorldPulse: append-only log of WorldBeats bridging Play View, Storyboards, World Sim, and Agents. */
+  pulse?: WorldPulseState | null
   /** Storyboard IDs already completed in this save (for `once: true` triggers). */
   completedStoryboards?: string[]
   /** Storyboard runs that belong to this save and are paused or running, keyed by run id. */
@@ -397,6 +400,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     ...(Object.keys(storyboardRuns).length ? { storyboardRuns } : {}),
     ...(enactedDecrees ? { enactedDecrees } : {}),
     ...(beings ? { beings } : {}),
+    ...(v.pulse ? { pulse: cleanWorldPulseState(v.pulse) } : {}),
     npcs: cleanSaveNpcs(v.npcs),
     flags,
     used: Array.isArray(v.used) ? v.used.filter((u): u is string => typeof u === 'string') : [],

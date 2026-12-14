@@ -116,6 +116,12 @@ export interface SessionSceneBinding {
   /** Explicit per-session override for who the agent plays ('set' replaces agent's default sheet; 'unset' clears it). */
   agentSheetMode?: 'default' | 'set' | 'unset'
   agentSheet?: string | null
+  /** Optional `@world:<worldId>/place/<placeKey>` Place Stage used in Chat (scene dressing when standalone, live Place when bound to a World Save). */
+  stagePlaceRef?: string | null
+  /** WorldPulse cursor: highest `WorldBeat.seq` already surfaced to this session. */
+  lastBeatSeq?: number
+  /** Optional opt-in: nudge the DM session to take a turn immediately when a high-priority Beat arrives. */
+  notifyDmImmediately?: boolean
   where: string
   characters: string[]
   worldTime?: number | null
@@ -424,8 +430,13 @@ export function cleanSessionScene(raw: unknown): SessionSceneBinding | null {
   const agentSheetMode =
     r.agentSheetMode === 'set' || r.agentSheetMode === 'unset' ? r.agentSheetMode : undefined
   const agentSheet = str(r.agentSheet) || null
-  if (!almanacId && !worldId && !playerSheetMode && !agentSheetMode) return null
+  const stagePlaceRef = str(r.stagePlaceRef) || null
+  if (!almanacId && !worldId && !playerSheetMode && !agentSheetMode && !stagePlaceRef) return null
   const mode: SessionSceneMode | undefined = r.mode === 'meta' ? 'meta' : r.mode === 'gameplay' ? 'gameplay' : undefined
+  const lastBeatSeq =
+    typeof r.lastBeatSeq === 'number' && Number.isFinite(r.lastBeatSeq)
+      ? Math.max(0, Math.floor(r.lastBeatSeq))
+      : undefined
   return {
     almanacId,
     ...(mode ? { mode } : {}),
@@ -437,6 +448,9 @@ export function cleanSessionScene(raw: unknown): SessionSceneBinding | null {
     ...(playerSheetMode ? { playerSheetMode } : {}),
     ...(agentSheetMode ? { agentSheetMode } : {}),
     ...(agentSheetMode === 'set' && agentSheet ? { agentSheet } : agentSheetMode === 'unset' ? { agentSheet: null } : {}),
+    ...(stagePlaceRef ? { stagePlaceRef } : {}),
+    ...(lastBeatSeq !== undefined ? { lastBeatSeq } : {}),
+    ...(r.notifyDmImmediately === true ? { notifyDmImmediately: true } : {}),
     where: str(r.where),
     characters: strList(r.characters),
     worldTime: typeof r.worldTime === 'number' && Number.isFinite(r.worldTime) ? Math.max(0, Math.floor(r.worldTime)) : null,

@@ -180,6 +180,8 @@ export interface StoryboardRunResult {
   chatBackdropMode?: 'keep' | 'set' | 'clear'
   /** Background definition applied when `chatBackdropMode === 'set'`. */
   chatBackdrop?: Backdrop | null
+  /** Optional World Place Stage ref (`@world:<worldId>/place/<placeKey>`) applied to the destination chat on arrival. */
+  chatPlaceStageRef?: string
   /** Latest atmosphere state shifted during this storyboard (weather, mood glow, visual effects, audio, camera). */
   atmosphere?: {
     weather?: string | null
@@ -548,6 +550,10 @@ export interface StoryNodeData {
   frameImage?: string
   /** Foreground art laid over the backdrop — fog, rain glass, a crest on a title card. */
   overlayImage?: string
+  /** Whether this stage node authors its stage inline or inherits from a `World Place`'s canonical `StageSet`. */
+  stageSource?: 'inline' | 'place'
+  /** Canonical `@world:<worldId>/place/<placeKey>` reference when `stageSource === 'place'`. */
+  stagePlaceRef?: string
   /** Which registered layout this presentation node draws itself with. */
   layout?: string
   /** Registered transition played as this node takes the stage. */
@@ -777,6 +783,8 @@ export interface StoryNodeData {
   chatBackdropMode?: 'keep' | 'set' | 'clear'
   /** `chat_handoff`: destination chat background (image, slideshow, colors, dim, camera) when `chatBackdropMode === 'set'`. */
   chatBackdrop?: Backdrop | null
+  /** `chat_handoff`: optional World Place Stage ref (`@world:<worldId>/place/<placeKey>`) applied to the destination chat on arrival. */
+  chatPlaceStageRef?: string
 }
 
 export interface StoryNode {

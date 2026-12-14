@@ -12,6 +12,7 @@ import { resolveActorZoneStack } from './zoneTick'
 import { travelParty } from './party'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
+import { recordWorldBeat } from './worldPulse'
 import { wakeMapSpawners } from './spawners'
 import { WorldError, worlds } from './store'
 import { advanceWorldTime } from './time'
@@ -118,13 +119,27 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
     }
 
     wakeMapSpawners(world, targetMapId, true)
+    const arrivedPlace = destPlace || placeKey
+    const msg = travelMinutes > 0 ? `Travelled to ${placeName} (${travelMinutes} min).` : `Entered ${placeName}.`
+    const leadActor = partySheets[0]
+    recordWorldBeat(save.id, {
+      placeKey: arrivedPlace,
+      mapId: targetMapId,
+      category: 'travel',
+      actor: leadActor
+        ? { kind: 'sheet', id: leadActor, name: leadActor }
+        : { kind: 'world', id: 'party', name: 'Party' },
+      origin: { kind: 'user', ...(leadActor ? { asSheet: leadActor } : {}) },
+      summary: msg,
+      details: { mode: 'map', placeKey: arrivedPlace, placeName, mapId: targetMapId, travelMinutes, party: partySheets }
+    })
     return {
       mode: 'map',
-      placeKey: destPlace || placeKey,
+      placeKey: arrivedPlace,
       placeName,
       mapId: targetMapId,
       travelMinutes,
-      message: travelMinutes > 0 ? `Travelled to ${placeName} (${travelMinutes} min).` : `Entered ${placeName}.`
+      message: msg
     }
   }
 
@@ -138,6 +153,19 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
       nextChars[actorId] = { game: prev?.game ?? null, where: whereLink }
     }
     return { ...s, characters: nextChars }
+  })
+
+  const leadActor = partySheets[0]
+  const arriveMsg = travelMinutes > 0 ? `Arrived at ${placeName} (${travelMinutes} min).` : `Arrived at ${placeName}.`
+  recordWorldBeat(save.id, {
+    placeKey,
+    category: 'travel',
+    actor: leadActor
+      ? { kind: 'sheet', id: leadActor, name: leadActor }
+      : { kind: 'world', id: 'party', name: 'Party' },
+    origin: { kind: 'user', ...(leadActor ? { asSheet: leadActor } : {}) },
+    summary: arriveMsg,
+    details: { mode: 'scene', placeKey, placeName, travelMinutes, party: partySheets }
   })
 
   return {

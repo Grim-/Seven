@@ -60,7 +60,7 @@ export const VirtualGrid = forwardRef<VirtualGridHandle, VirtualGridProps>(funct
     rowGap,
     estimateRow,
     measure = true,
-    overscan = 6,
+    overscan = 4,
     keyOf,
     keepMounted,
     after,
@@ -118,13 +118,17 @@ export const VirtualGrid = forwardRef<VirtualGridHandle, VirtualGridProps>(funct
     [cell, cols, gap]
   )
 
+  const keyOfRef = useRef(keyOf)
+  keyOfRef.current = keyOf
+
   const rowKeyOf = useMemo(() => {
-    if (!keyOf) return (r: number) => r
     return (r: number) => {
+      const fn = keyOfRef.current
+      if (!fn) return r
       const start = r * cols
-      return start < count ? `row:${keyOf(start)}` : `after:${r}`
+      return start < count ? `row:${fn(start)}` : `after:${r}`
     }
-  }, [keyOf, cols, count])
+  }, [cols, count])
 
   return (
     <div ref={hostRef} className={cn('w-full min-w-0', className)}>

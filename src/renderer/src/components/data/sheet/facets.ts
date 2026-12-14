@@ -4,7 +4,7 @@ import { moduleList, type ModuleEntry } from '@shared/moduleList'
 
 export type SheetDraft = Pick<
   CharacterSheet,
-  'title' | 'fields' | 'values' | 'offPrompt' | 'dnd' | 'story' | 'mind' | 'relationships' | 'portraitFlipX' | 'portraitFlipY' | 'portraitCrop' | 'expressions' | 'avatarLook'
+  'title' | 'fields' | 'values' | 'offPrompt' | 'dnd' | 'story' | 'mind' | 'relationships' | 'avatar' | 'avatarRef' | 'portraitFlipX' | 'portraitFlipY' | 'portraitCrop' | 'expressions' | 'avatarLook'
 >
 
 export interface FacetProps {

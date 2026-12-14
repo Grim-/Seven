@@ -1,4 +1,5 @@
 import { InteractionPoints } from '../game/InteractionPoints'
+import { VesselCrewEditor } from '../game/VesselCrewEditor'
 import { useState } from 'react'
 import {
   ArrowDown,
@@ -242,6 +243,7 @@ export function ObjectPanel({
             <InteractionPoints value={object.interactionPoints} sources={object.comps}
             actions={['approach', 'interact', 'storyboard', 'inspect']}
             onChange={interactionPoints => onChange({ ...object, interactionPoints })} />
+            <VesselCrewEditor comps={object.comps} crew={object.crew} onChange={(crew) => onChange({ ...object, crew })} />
             {/* QUICK TRANSFORMS & LAYERING */}
             <div className="flex flex-col gap-1.5 border-t border-line/40 pt-2.5">
               <span className="text-[10px] caps-5 text-faint">Arrangement</span>

@@ -75,6 +75,8 @@ export interface AvatarPose {
   mood?: MoodName
   activity?: Activity
   reaction?: string | null
+  /** Explicit named pose / custom expression state key (e.g. "smirk", "hooded", "flustered"). */
+  state?: string | null
   energy?: number
   warmth?: number
   rate?: number

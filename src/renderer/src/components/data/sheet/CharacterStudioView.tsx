@@ -6,6 +6,7 @@ import { SHEET_DEFAULT_FIELDS } from '@shared/worldNpcs'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
+import { useReportActiveEntry } from '../../../store/activeKindEntry'
 import { Button } from '../../ui'
 import { SheetSelect } from './SheetSelect'
 import { CharacterStudioEditor } from './studio/CharacterStudioEditor'
@@ -71,6 +72,8 @@ export function CharacterStudioView({
       failed('Could not create character')(err)
     }
   }
+
+  useReportActiveEntry('sheet', start?.id ?? activeId, start?.title ?? sheets?.find((s) => s.id === activeId)?.title)
 
   const picker =
     !onPickSheet && sheets?.length ? (

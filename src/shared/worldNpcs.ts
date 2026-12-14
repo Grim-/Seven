@@ -15,8 +15,11 @@ import { cleanRelationships, type RelationshipEntry } from './relationships'
 import { cleanMemories, cleanStory, type Story } from './story'
 import { linkFor } from './text'
 import { cleanTreatments } from './avatars/treatments'
+import { cleanAvatarRef, type Avatar } from './avatars/registry'
+import { cleanEmbeddedAvatar } from './avatars/character'
 import type { SettingValues } from './settingSpec'
 import type {
+  AvatarRef,
   CharacterAvatarLook,
   CharacterExpressionMedia,
   CharacterMind,
@@ -196,6 +199,8 @@ export interface WorldNpc {
   worldId?: string
   title: string
   image: string | null
+  avatar?: Avatar | null
+  avatarRef?: AvatarRef | null
   portraitFlipX?: boolean
   portraitFlipY?: boolean
   portraitCrop?: CharacterPortraitCrop
@@ -231,6 +236,8 @@ export interface WorldNpc {
 export interface SaveNpcState {
   title?: string
   image?: string | null
+  avatar?: Avatar | null
+  avatarRef?: AvatarRef | null
   portraitFlipX?: boolean
   portraitFlipY?: boolean
   portraitCrop?: CharacterPortraitCrop
@@ -307,6 +314,8 @@ export function cleanWorldNpc(raw: unknown, fallbackId?: string): WorldNpc | nul
     ...(typeof d.worldId === 'string' && d.worldId.trim() ? { worldId: d.worldId.trim() } : {}),
     title,
     image,
+    ...(d.avatar ? { avatar: cleanEmbeddedAvatar(d.avatar, id, title) } : {}),
+    ...(d.avatarRef ? { avatarRef: cleanAvatarRef(d.avatarRef) ?? undefined } : {}),
     ...(portraitFlipX ? { portraitFlipX: true } : {}),
     ...(portraitFlipY ? { portraitFlipY: true } : {}),
     ...(portraitCrop ? { portraitCrop } : {}),
@@ -344,6 +353,8 @@ export function cleanSaveNpcState(raw: unknown): SaveNpcState | null {
   if (typeof d.title === 'string' && d.title.trim()) out.title = d.title.trim()
   else if (typeof d.name === 'string' && d.name.trim()) out.title = d.name.trim()
   if ('image' in d) out.image = typeof d.image === 'string' && d.image.trim() ? d.image.trim() : null
+  if ('avatar' in d) out.avatar = d.avatar ? (cleanEmbeddedAvatar(d.avatar, out.title ?? 'npc', out.title ?? 'NPC') ?? null) : null
+  if ('avatarRef' in d) out.avatarRef = cleanAvatarRef(d.avatarRef)
   if (typeof d.portraitFlipX === 'boolean') out.portraitFlipX = d.portraitFlipX
   if (typeof d.portraitFlipY === 'boolean') out.portraitFlipY = d.portraitFlipY
   if ('portraitCrop' in d) out.portraitCrop = cleanCharacterPortraitCrop(d.portraitCrop)
@@ -408,11 +419,15 @@ export function mergeNpcState(
   const portraitFlipY = state.portraitFlipY !== undefined ? state.portraitFlipY : base.portraitFlipY
   const portraitCrop = state.portraitCrop !== undefined ? state.portraitCrop : base.portraitCrop
   const avatarLook = state.avatarLook !== undefined ? state.avatarLook : base.avatarLook
+  const avatar = state.avatar !== undefined ? state.avatar : base.avatar
+  const avatarRef = state.avatarRef !== undefined ? state.avatarRef : base.avatarRef
   return {
     ...base,
     worldId,
     title: state.title ?? base.title,
     image: state.image !== undefined ? state.image : base.image,
+    ...(avatar ? { avatar } : { avatar: undefined }),
+    ...(avatarRef ? { avatarRef } : { avatarRef: undefined }),
     ...(portraitFlipX ? { portraitFlipX: true } : { portraitFlipX: undefined }),
     ...(portraitFlipY ? { portraitFlipY: true } : { portraitFlipY: undefined }),
     ...(portraitCrop ? { portraitCrop } : { portraitCrop: undefined }),
@@ -448,6 +463,8 @@ export function npcToSheet(npc: WorldNpc, worldId: string, worldRules = ''): Cha
     id: npcActorId(worldId, npc.id),
     title: npc.title,
     image: npc.image,
+    ...(npc.avatar ? { avatar: npc.avatar } : {}),
+    ...(npc.avatarRef ? { avatarRef: npc.avatarRef } : {}),
     ...(npc.portraitFlipX ? { portraitFlipX: true } : {}),
     ...(npc.portraitFlipY ? { portraitFlipY: true } : {}),
     ...(npc.portraitCrop ? { portraitCrop: npc.portraitCrop } : {}),

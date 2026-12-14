@@ -50,10 +50,11 @@ import type { CouncilDecree, EnactedDecreeRecord } from './game/commandTable'
 import type { WorldNpc } from './worldNpcs'
 import type { Destination, Whereabouts } from './whereabouts'
 import type { CharacterHold } from './characterHold'
-import type { BundledTileset, CharacterAvatarLook, CharacterExpressionMedia, CharacterPortraitCrop, ChatWorld, ImageModelInstalledEvent, ResolvedAttribution } from './types'
+import type { AvatarRef, BundledTileset, CharacterAvatarLook, CharacterExpressionMedia, CharacterPortraitCrop, ChatWorld, ImageModelInstalledEvent, ResolvedAttribution } from './types'
 import type { StoredMapObject } from './game/mapObjects'
 import type { StoredLootTable, ResolvedLootDrop } from './game/lootTables'
 import type { Almanac, AlmanacEntry, SessionSceneBinding } from './almanac'
+import type { WorldBeat, WorldBeatCategory, WorldBeatInput, WorldPulseConfig } from './game/worldPulse'
 import type { BattleSide } from './game/state/battle'
 import type { Problem, ProblemReport } from './problems'
 import type { RemoteModelInfo } from './remoteModels'
@@ -288,6 +289,7 @@ export interface EngineRequests {
   'agents.ensurePreset': Req<{ id: string }, AgentProfile>
   'sessions.list': Req<void, SessionMeta[]>
   'sessions.create': Req<{ agentId: string; incognito?: boolean }, SessionMeta>
+  'sessions.setAgent': Req<{ id: string; agentId: string }, SessionMeta>
   'sessions.setIncognito': Req<{ id: string; incognito: boolean }, SessionMeta>
   'sessions.open': Req<{ id: string }, SessionSnapshot>
   'sessions.send': Req<{ id: string; text: string; attachments?: string[]; elements?: ChatElement[] }, { userMessageId: string; assistantMessageId: string }>
@@ -352,6 +354,10 @@ export interface EngineRequests {
   'worlds.saveSchema': Req<{ id: string; schema: WorldSchema }, WorldMeta>
   'worlds.records': Req<{ id: string; type: string; layer?: 'template' | 'play' }, Record<string, WorldEntity>>
   'worlds.changes': Req<{ id: string; type: string; layer?: 'template' | 'play' }, Record<string, WorldChanges>>
+  'worlds.setPulseConfig': Req<{ id: string; config: Partial<WorldPulseConfig> | null }, WorldMeta>
+  'worlds.pulse.record': Req<{ saveId: string; beat: WorldBeatInput }, WorldBeat | null>
+  'worlds.pulse.get': Req<{ saveId: string; seq: number }, WorldBeat | null>
+  'worlds.pulse.query': Req<{ saveId: string; placeKey?: string; actorId?: string; originKind?: WorldBeat['origin']['kind']; category?: WorldBeatCategory; sinceSeq?: number; limit?: number }, WorldBeat[]>
   'maps.spawns': Req<{ id: string }, { place: string; at: Point; world: string }[]>
   'maps.list': Req<void, MapMeta[]>
   'worlds.usingMap': Req<{ id: string }, string[]>
@@ -968,7 +974,7 @@ export interface EngineRequests {
   'repos.list': Req<void, RepoEntry[]>
   'repos.get': Req<{ id: string }, RepoEntry>
   'repos.save': Req<{ id: string | null; title: string; tags: string[]; scope: 'use' | 'run'; values: string[] }, RepoEntry>
-  'sheets.save': Req<{ id: string | null; title: string; fields: string[]; values: Record<string, string>; offPrompt?: string[]; dnd?: DndStats | null; game?: EntityRecord | null; gameRules?: string; faction?: string | null; story?: Story; mind?: CharacterMind | null; relationships?: RelationshipEntry[]; portraitFlipX?: boolean; portraitFlipY?: boolean; portraitCrop?: CharacterPortraitCrop | null; expressions?: Record<string, CharacterExpressionMedia>; avatarLook?: CharacterAvatarLook | null }, CharacterSheet>
+  'sheets.save': Req<{ id: string | null; title: string; fields: string[]; values: Record<string, string>; offPrompt?: string[]; dnd?: DndStats | null; game?: EntityRecord | null; gameRules?: string; faction?: string | null; story?: Story; mind?: CharacterMind | null; relationships?: RelationshipEntry[]; avatar?: Avatar | null; avatarRef?: AvatarRef | null; portraitFlipX?: boolean; portraitFlipY?: boolean; portraitCrop?: CharacterPortraitCrop | null; expressions?: Record<string, CharacterExpressionMedia>; avatarLook?: CharacterAvatarLook | null }, CharacterSheet>
   'sheets.setFaction': Req<{ id: string; faction: string | null }, CharacterSheet>
   'sheets.setImage': Req<{ id: string; image: string | null }, CharacterSheet>
   'st.importPreset': Req<StPresetImport, StPresetImported>

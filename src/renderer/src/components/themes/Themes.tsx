@@ -8,6 +8,7 @@ import { toast } from '../../store/toasts'
 import { useApp } from '../../store/app'
 import { useAgents } from '../../store/agents'
 import { applyTheme, useThemes } from '../../store/themes'
+import { useReportActiveEntry } from '../../store/activeKindEntry'
 import { useScreenSlates } from '../../store/screenSlates'
 import { useHasForm } from '../../lib/form'
 import { BrowsePick, Button, EmptyState, Panel, Select, askText, MakeOrSaved, useAutosavedState, confirmDelete, type BrowseOption } from '../ui'
@@ -76,6 +77,7 @@ export function ThemeStudioContent({ initial = null, floating = false }: { initi
     useThemes.setState({ preview: draft ? { ...SEVEN_THEME, ...cleanTheme(draft, SEVEN_THEME), id: theme?.id ?? NEW, builtin: readOnly, createdAt: 0, updatedAt: theme?.updatedAt ?? 0 } : null })
   }, [draft, theme?.id])
   useEffect(() => () => useThemes.setState({ preview: null, lockPreview: false }), [])
+  useReportActiveEntry('theme', theme && !theme.builtin ? theme.id : null, theme?.name ?? null)
 
   const set = (patch: Partial<ThemeDraft>) => {
     if (!readOnly) editor.set((d) => (d ? { ...d, ...patch } : d))

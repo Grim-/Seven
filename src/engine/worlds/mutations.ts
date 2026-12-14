@@ -4,6 +4,7 @@ import { FactionAuthority, Inventory, Item } from '@shared/game/components'
 import { createComponent, GameEntity } from '@shared/game/core'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import { describeMutation, type WorldMutation } from '@shared/game/mutations'
+import type { WorldBeatOrigin } from '@shared/game/worldPulse'
 import { encodeZoneComponents } from '@shared/game/zones'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, worldLink, type WorldEntity } from '@shared/world'
 import { cleanStory } from '@shared/story'
@@ -18,6 +19,7 @@ import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { WorldError, worlds } from './store'
+import { recordWorldBeat } from './worldPulse'
 
 export interface MutationRunResult {
   applied: number
@@ -32,7 +34,7 @@ export interface MutationRunResult {
 export function applyWorldMutations(
   worldId: string,
   mutations: readonly WorldMutation[],
-  opts: { actorSheet?: string | null } = {}
+  opts: { actorSheet?: string | null; origin?: WorldBeatOrigin; placeKey?: string | null } = {}
 ): MutationRunResult {
   if (!worlds.exists(worldId)) throw new WorldError(`There is no world "${worldId}".`)
   const save = saveInPlay(worldId, true)
@@ -298,5 +300,18 @@ export function applyWorldMutations(
   }
 
   if (npcsDirty) npcs.emit('changed', worldId)
+  if (applied > 0) {
+    const summary = log.length === 1 ? log[0] : `${log[0]} (+${log.length - 1} more)`
+    recordWorldBeat(save.id, {
+      placeKey: opts.placeKey ?? save.placeVisit?.place ?? undefined,
+      category: mutations.some((m) => m.kind === 'set_flag' || m.kind === 'clear_flag') ? 'flag' : 'world_event',
+      actor: targetActor
+        ? { kind: 'sheet', id: targetActor, name: targetActor }
+        : { kind: 'world', id: 'world', name: 'World' },
+      origin: opts.origin ?? { kind: 'world_sim' },
+      summary,
+      details: { applied, log, mutations: [...mutations] }
+    })
+  }
   return { applied, log }
 }

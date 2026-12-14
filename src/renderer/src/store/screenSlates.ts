@@ -51,16 +51,41 @@ interface ScreenSlateState {
   front: (id: string) => void
 }
 
+/**
+ * Enforces stack invariants so a slate can never get trapped in a phantom or 1-member stack:
+ * - Closed/hidden slates (`open: false`) are detached from stacks.
+ * - Any stack with fewer than 2 open members is dissolved (`stack: null`).
+ */
+function normalizeStacks(slates: ScreenSlate[]): ScreenSlate[] {
+  const counts = new Map<string, number>()
+  for (const s of slates) {
+    if (s.open && s.stack) counts.set(s.stack, (counts.get(s.stack) ?? 0) + 1)
+  }
+  let changed = false
+  const out = slates.map((s) => {
+    if (!s.stack) return s
+    if (!s.open || (counts.get(s.stack) ?? 0) < 2) {
+      changed = true
+      return { ...s, stack: null }
+    }
+    return s
+  })
+  return changed ? out : slates
+}
+
 function keep(slates: ScreenSlate[]): ScreenSlate[] {
-  setViewPlace(KEY, slates)
-  return slates
+  const clean = normalizeStacks(slates)
+  setViewPlace(KEY, clean)
+  return clean
 }
 
 const topZ = (slates: ScreenSlate[]): number => slates.reduce((z, s) => Math.max(z, s.z), 0)
 
-/** Every slate sharing a window with this one, in the order they were added. */
+/** Every open slate sharing a window with this one, in the order they were added. */
 export function stackOf(slates: ScreenSlate[], slate: ScreenSlate): ScreenSlate[] {
-  return slate.stack ? slates.filter((s) => s.stack === slate.stack) : [slate]
+  if (!slate.stack) return [slate]
+  const members = slates.filter((s) => s.open && s.stack === slate.stack)
+  return members.length > 1 ? members : [slate]
 }
 
 export function frontOf(state: { slates: ScreenSlate[]; fronts: Record<string, string> }, slate: ScreenSlate): ScreenSlate {
@@ -70,7 +95,7 @@ export function frontOf(state: { slates: ScreenSlate[]; fronts: Record<string, s
 }
 
 export const useScreenSlates = create<ScreenSlateState>((set, get) => ({
-  slates: peekViewPlace<ScreenSlate[]>(KEY, []),
+  slates: normalizeStacks(peekViewPlace<ScreenSlate[]>(KEY, [])),
   fronts: {},
   add: (body, title) => {
     const id = `slate-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`
@@ -188,13 +213,16 @@ export const useScreenSlates = create<ScreenSlateState>((set, get) => ({
     set((s) => {
       const slate = s.slates.find((v) => v.id === id)
       if (!slate?.stack) return s
-      return { fronts: { ...s.fronts, [slate.stack]: id } }
+      return {
+        slates: slate.open ? s.slates : keep(s.slates.map((v) => (v.id === id ? { ...v, open: true } : v))),
+        fronts: { ...s.fronts, [slate.stack]: id }
+      }
     })
 }))
 
 // Places arrive from the engine after the store is made, so take what was remembered then.
 usePlaces.subscribe((s, prev) => {
   if (s.loaded === prev.loaded || !s.loaded || useScreenSlates.getState().slates.length) return
-  const saved = peekViewPlace<ScreenSlate[]>(KEY, [])
+  const saved = normalizeStacks(peekViewPlace<ScreenSlate[]>(KEY, []))
   if (saved.length) useScreenSlates.setState({ slates: saved })
 })

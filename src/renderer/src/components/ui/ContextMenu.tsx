@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { ArrowLeft, ChevronRight } from 'lucide-react'
 import { create } from 'zustand'
 import { Button } from './Button'
+import { closeAllFloatLayers } from './FloatLayer'
 import { BrowseList, type BrowseOption } from './BrowsePick'
 import { Input } from './inputs'
 import { Modal } from './Modal'
@@ -514,7 +515,18 @@ export function ContextMenuHost() {
       `}</style>
       {menu &&
         createPortal(
-          <Panel key={menu.id} title={menu.title} items={menu.items} x={menu.x} y={menu.y} onDone={close} depth={0} />,
+          <Panel
+            key={menu.id}
+            title={menu.title}
+            items={menu.items}
+            x={menu.x}
+            y={menu.y}
+            onDone={() => {
+              close()
+              closeAllFloatLayers()
+            }}
+            depth={0}
+          />,
           document.body
         )}
       <PromptDialog />

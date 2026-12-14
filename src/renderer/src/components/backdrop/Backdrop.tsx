@@ -11,7 +11,7 @@ import { useApp } from '../../store/app'
 import { applyStageAudio, clearPlayAudio } from '../../store/audio'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
-import { Button, Modal, Select, Slider, ShellTabs } from '../ui'
+import { Button, HexColor, Modal, Segmented, Select, Slider, ShellTabs } from '../ui'
 import { showName } from '@shared/ids'
 import { SlideshowPlayer } from '../slideshow/SlideshowPlayer'
 import { useSlideshows } from '../slideshow/useSlideshow'
@@ -21,6 +21,8 @@ import { CameraDirectorPanel } from './CameraDirectorPanel'
 import { StageCameraRig } from './StageCameraRig'
 import { VisualEffectsLayer, triggerStageEffect } from './VisualEffectsLayer'
 import { VisualEffectsPicker } from './VisualEffectsPicker'
+import { ChatPlaceStageProps, applyChatPlaceStage, useSessionPlaceStage } from './ChatPlaceStage'
+import { PlaceStagePicker } from '../worlds/usePlaceStage'
 import { BACKDROP_DIM, BACKDROP_SCOPES, clearAllBackdrops, setBackdrop, type BackdropScope, type SurfaceBackdropTarget } from './backdropActions'
 import { setBoardSurfaceBackdrop, useBoardSurfaces } from '../chat/tabletopStore'
 import { cn } from '../../lib/cn'
@@ -39,14 +41,19 @@ function ImageLayer({ id }: { id: string }) {
   return <img src={url} alt="" draggable={false} className="absolute inset-0 h-full w-full object-cover" />
 }
 
-export function BackdropLayer({ backdrop, className, skipAtmosphere = false }: { backdrop: Backdrop; className?: string; skipAtmosphere?: boolean }) {
+export function BackdropLayer({ backdrop, blurPx = 0, className, skipAtmosphere = false }: { backdrop: Backdrop; blurPx?: number; className?: string; skipAtmosphere?: boolean }) {
   return (
     <div className={cn('pointer-events-none absolute inset-0 isolate overflow-hidden', className)} style={{ animation: 'reveal-fade 0.8s ease-out both' }}>
-      <StageCameraRig camera={backdrop.camera}>
-        {backdrop.colors.length > 0 && <GradientLayer fill={linearFill(backdrop.colors)} />}
-        {backdrop.image && <ImageLayer id={backdrop.image} />}
-        {backdrop.slideshow && <SlideshowPlayer id={backdrop.slideshow} controls={false} className="absolute inset-0" />}
-      </StageCameraRig>
+      <div
+        className="absolute inset-0"
+        style={blurPx > 0 ? { filter: `blur(${blurPx}px)`, transform: 'scale(1.04)' } : undefined}
+      >
+        <StageCameraRig camera={backdrop.camera}>
+          {backdrop.colors.length > 0 && <GradientLayer fill={linearFill(backdrop.colors)} />}
+          {backdrop.image && <ImageLayer id={backdrop.image} />}
+          {backdrop.slideshow && <SlideshowPlayer id={backdrop.slideshow} controls={false} className="absolute inset-0" />}
+        </StageCameraRig>
+      </div>
       {backdrop.dim > 0 && <div className="absolute inset-0 bg-scrim" style={{ opacity: backdrop.dim }} />}
       {!skipAtmosphere && (
         <VisualEffectsLayer
@@ -93,8 +100,24 @@ function useActiveChatBackdrop(sessionId: string | null): Backdrop | null {
 
 export function ChatBackdrop({ sessionId, skipAtmosphere = false }: { sessionId: string | null; skipAtmosphere?: boolean }) {
   const active = useActiveChatBackdrop(sessionId)
-  if (!active) return null
-  return <BackdropLayer backdrop={active} skipAtmosphere={skipAtmosphere} />
+  const { resolved } = useSessionPlaceStage(sessionId)
+  const placeStage = resolved?.stage
+  const activeHasVisual = Boolean(active && (active.image || active.slideshow || active.colors.length > 0))
+  const effective: Backdrop | null = useMemo(() => {
+    if (activeHasVisual && active) return active
+    if (!placeStage?.backdrop) return active
+    return {
+      colors: [],
+      image: placeStage.backdrop,
+      slideshow: null,
+      dim: placeStage.dim ?? 0.35,
+      ...(active?.camera ?? placeStage.camera ? { camera: active?.camera ?? placeStage.camera } : {}),
+      ...(placeStage.effects?.length ? { effects: placeStage.effects } : {}),
+      ...(placeStage.audio ? { audio: placeStage.audio } : {})
+    }
+  }, [active, activeHasVisual, placeStage])
+  if (!effective) return null
+  return <BackdropLayer backdrop={effective} blurPx={!activeHasVisual ? (placeStage?.blur ?? 0) : 0} skipAtmosphere={skipAtmosphere} />
 }
 
 export interface ResolvedChatAtmosphere {
@@ -127,6 +150,8 @@ export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedCha
 
   const timed = state?.timed && state.timed.until > Date.now() ? state.timed.backdrop : null
   const chat = state?.chat ?? null
+  const { resolved } = useSessionPlaceStage(sessionId)
+  const placeStage = resolved?.stage
 
   const pick = (b: Backdrop | null): boolean =>
     Boolean(b && (b.weather || b.moodPreset || b.effects?.length || hasStageAudioPatch(b.audio)))
@@ -144,8 +169,17 @@ export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedCha
   const moodPreset = chosen.b?.moodPreset && chosen.b.moodPreset !== 'none' ? chosen.b.moodPreset : null
   const weatherDef = resolveWeatherDef(weather)
   const moodStrength = chosen.b?.moodStrength ?? (moodPreset ? 0.35 : (weatherDef?.moodStrength ?? 0.35))
-  const effects = useMemo(() => chosen.b?.effects ?? [], [chosen.b?.effects])
-  const audio = chosen.b?.audio ?? null
+  const effects = useMemo(() => {
+    const base = placeStage?.effects ?? []
+    const over = chosen.b?.effects ?? []
+    if (!base.length) return over
+    if (!over.length) return base
+    const byId = new Map<string, VisualEffectInstance>()
+    for (const e of base) byId.set(e.id, e)
+    for (const e of over) byId.set(e.id, e)
+    return [...byId.values()]
+  }, [placeStage?.effects, chosen.b?.effects])
+  const audio = chosen.b?.audio ?? placeStage?.audio ?? null
   return { weather, moodPreset, moodStrength, effects, audio, source: chosen.source }
 }
 
@@ -156,9 +190,9 @@ export function useResolvedChatAtmosphere(sessionId: string | null): ResolvedCha
  */
 export function ChatAtmosphereOverlay({
   sessionId,
-  lightingZ = 'z-[2]',
-  atmosphereZ = 'z-[25]',
-  impactZ = 'z-[35]'
+  lightingZ = 'z-[1]',
+  atmosphereZ = 'z-[4]',
+  impactZ = 'z-[9]'
 }: {
   sessionId: string | null
   className?: string
@@ -179,27 +213,33 @@ export function ChatAtmosphereOverlay({
 
   if (!weather && !moodPreset && !effects.length) {
     return (
-      <VisualEffectsLayer
-        effects={effects}
-        lightingZ={null}
-        atmosphereZ={null}
-        impactZ={impactZ}
-        busScope="chat"
-      />
+      <>
+        <VisualEffectsLayer
+          effects={effects}
+          lightingZ={null}
+          atmosphereZ={null}
+          impactZ={impactZ}
+          busScope="chat"
+        />
+        <ChatPlaceStageProps sessionId={sessionId} />
+      </>
     )
   }
 
   return (
-    <VisualEffectsLayer
-      effects={effects}
-      weather={weather}
-      moodPreset={moodPreset}
-      moodStrength={moodStrength}
-      lightingZ={lightingZ}
-      atmosphereZ={atmosphereZ}
-      impactZ={impactZ}
-      busScope="chat"
-    />
+    <>
+      <VisualEffectsLayer
+        effects={effects}
+        weather={weather}
+        moodPreset={moodPreset}
+        moodStrength={moodStrength}
+        lightingZ={lightingZ}
+        atmosphereZ={atmosphereZ}
+        impactZ={impactZ}
+        busScope="chat"
+      />
+      <ChatPlaceStageProps sessionId={sessionId} />
+    </>
   )
 }
 
@@ -328,6 +368,7 @@ export function BackdropPicker({
   const [audio, setAudio] = useState<StageAudioPatch | undefined>(() => initialValue?.audio)
   const slideshows = useSlideshows()
   const [dim, setDim] = useState<number>(() => initialValue?.dim ?? BACKDROP_DIM)
+  const [section, setSection] = useState<'backdrop' | 'fx' | 'camera' | 'audio'>('backdrop')
   const [minutes, setMinutes] = useState(10)
 
   const syncScope = (nextScope: BackdropScope) => {
@@ -387,9 +428,25 @@ export function BackdropPicker({
     }
   }
 
+  const { scene: activeScene, placeRef: activePlaceRef, resolved: activePlaceResolved, isLiveWorld } = useSessionPlaceStage(sessionId)
+  const applyPlaceStage = async (ref: string | null) => {
+    if (!sessionId) return
+    try {
+      await applyChatPlaceStage({
+        sessionId,
+        scene: activeScene,
+        prevPlaceName: activePlaceResolved?.placeName ?? null,
+        nextPlaceRef: ref
+      })
+    } catch (err) {
+      toast.error('Could not update Place Stage', errorText(err))
+    }
+  }
+
   return (
     <Modal
       open
+      wide
       title="Background"
       onClose={onClose}
       footer={
@@ -408,75 +465,129 @@ export function BackdropPicker({
         </>
       }
     >
-      <div className="flex flex-col gap-4">
-        <ShellTabs<BackdropScope>
-          value={scope}
-          onChange={syncScope}
-          options={availableScopes.map((value) => {
-            const baseLabel = value === 'surface' && surfaceTarget?.label ? `Surface: ${surfaceTarget.label}` : BACKDROP_SCOPES[value]
-            return {
-              value,
-              label: backdropForScope(value) ? `${baseLabel} •` : baseLabel,
-            }
-          })}
-        />
-        {scope === 'surface' && <div className="text-[12px] text-dim">Saved to this SurfaceTop in tabletop view. If a picture or slideshow is later deleted from Data, this surface clears it and returns to normal.</div>}
-        {scope === 'chats' && <div className="text-[12px] text-dim">Fills the chat window in every chat, over the app background. An agent's own background, or one set for a single chat, shows instead.</div>}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <ShellTabs<BackdropScope>
+            value={scope}
+            onChange={syncScope}
+            options={availableScopes.map((value) => {
+              const baseLabel = value === 'surface' && surfaceTarget?.label ? `Surface: ${surfaceTarget.label}` : BACKDROP_SCOPES[value]
+              return {
+                value,
+                label: backdropForScope(value) ? `${baseLabel} •` : baseLabel,
+              }
+            })}
+          />
+          <Segmented<'backdrop' | 'fx' | 'camera' | 'audio'>
+            value={section}
+            onChange={setSection}
+            options={[
+              { value: 'backdrop', label: 'Backdrop' },
+              { value: 'fx', label: effects.length ? `Visual FX (${effects.length})` : 'Visual FX' },
+              { value: 'camera', label: activeCamera ? 'Camera •' : 'Camera' },
+              { value: 'audio', label: activeAudio ? 'Audio •' : 'Audio' }
+            ]}
+          />
+        </div>
+
         {scope === 'timed' && (
-          <label className="flex items-center gap-3 text-[12.5px] text-dim">
-            Minutes
-            <Slider value={minutes} onChange={setMinutes} min={1} max={120} />
+          <label className="flex items-center gap-3 text-[12px] text-dim">
+            Duration (min)
+            <div className="w-44">
+              <Slider value={minutes} onChange={setMinutes} min={1} max={120} />
+            </div>
             <span className="w-8 font-ui text-ink">{minutes}</span>
           </label>
         )}
-        <div>
-          <div className="mb-1.5 font-label text-[10.5px] caps-14 text-accent-soft">Colours (pick up to 4 for a gradient)</div>
-          <div className="flex flex-wrap items-center gap-1.5">
-            {PRESETS.map((c) => (
-              <button key={c} onClick={() => toggleColor(c)} className={cn('h-7 w-7 border', colors.includes(c) ? 'border-accent' : 'border-line/50')} style={{ background: c }} />
-            ))}
-            <input type="color" className="h-7 w-9 cursor-pointer border border-line/50 bg-transparent" onChange={(e) => toggleColor(e.target.value)} />
-            {colors.length > 0 && <div className="ml-2 h-7 w-24 border border-line/50" style={{ background: linearFill(colors) }} />}
+
+        {section === 'backdrop' && (
+          <div className="grid grid-cols-1 gap-3 lg:grid-cols-[minmax(0,1.3fr)_minmax(240px,1fr)]">
+            {/* Left: Picture grid */}
+            <div className="flex flex-col gap-1.5">
+              <div className="font-label text-[10px] caps-14 text-accent-soft">Picture from Data</div>
+              {images.length ? (
+                <PictureGrid ids={images} min="4.5rem" isOn={(id) => id === image} onPick={(id) => setImage(image === id ? null : id)} className="max-h-72 overflow-y-auto pr-1" />
+              ) : (
+                <div className="border border-line/40 p-3 text-[12px] text-faint">No pictures in Data yet.</div>
+              )}
+            </div>
+
+            {/* Right: Place Stage, Colours, Slideshow, Darken */}
+            <div className="flex flex-col gap-3">
+              {sessionId && scope === 'chat' && (
+                <div className="flex flex-col gap-1.5 border border-line/45 tone-well-60 p-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-label text-[10px] font-bold caps-8 text-accent-soft">
+                      Place Stage {isLiveWorld ? '(Live World)' : '(Scene Dressing)'}
+                    </span>
+                    {activePlaceRef && (
+                      <button
+                        type="button"
+                        onClick={() => void applyPlaceStage(null)}
+                        className="font-ui text-[10.5px] text-dim hover:text-ink cursor-pointer"
+                      >
+                        Clear
+                      </button>
+                    )}
+                  </div>
+                  <PlaceStagePicker
+                    value={activePlaceRef}
+                    defaultWorldId={activeScene?.worldId ?? null}
+                    onChange={(ref) => void applyPlaceStage(ref)}
+                  />
+                </div>
+              )}
+
+              <div>
+                <div className="mb-1 font-label text-[10px] caps-14 text-accent-soft">Colours (up to 4)</div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {PRESETS.map((c) => (
+                    <button key={c} onClick={() => toggleColor(c)} className={cn('h-6 w-6 border cursor-pointer', colors.includes(c) ? 'border-accent' : 'border-line/50')} style={{ background: c }} />
+                  ))}
+                  <HexColor value={colors[colors.length - 1] ?? null} onChange={(c) => toggleColor(c)} placeholder="#3b82f6" />
+                  {colors.length > 0 && <div className="ml-1 h-6 w-16 border border-line/50" style={{ background: linearFill(colors) }} />}
+                </div>
+              </div>
+
+              <div>
+                <div className="mb-1 font-label text-[10px] caps-14 text-accent-soft">Slideshow</div>
+                {slideshows.length ? (
+                  <Select value={slideshow ?? ''} options={[{ value: '', label: 'None' }, ...slideshows.map((s) => ({ value: s.id, label: showName(s.title) }))]} onChange={(v) => setSlideshow(v || null)} />
+                ) : (
+                  <div className="text-[11.5px] text-faint">No slideshows in Data.</div>
+                )}
+              </div>
+
+              <label className="flex items-center gap-2.5 text-[12px] text-dim">
+                <span className="shrink-0">Darken</span>
+                <div className="flex-1">
+                  <Slider value={Math.round(dim * 100)} onChange={(v) => setDim(v / 100)} min={0} max={90} />
+                </div>
+                <span className="w-8 text-right font-ui text-ink">{Math.round(dim * 100)}%</span>
+              </label>
+
+              {scope === 'surface' && <div className="text-[11px] text-dim">Saved to this tabletop surface.</div>}
+              {scope === 'chats' && <div className="text-[11px] text-dim">Default background across all chats.</div>}
+            </div>
           </div>
-        </div>
-        <div>
-          <div className="mb-1.5 font-label text-[10.5px] caps-14 text-accent-soft">Picture from Data</div>
-          {images.length ? (
-            <PictureGrid ids={images} min="4.5rem" isOn={(id) => id === image} onPick={(id) => setImage(image === id ? null : id)} className="max-h-48 overflow-y-auto pr-1" />
-          ) : (
-            <div className="text-[12px] text-faint">No pictures in Data yet.</div>
-          )}
-        </div>
-        <div>
-          <div className="mb-1.5 font-label text-[10.5px] caps-14 text-accent-soft">Slideshow</div>
-          {slideshows.length ? (
-            <Select value={slideshow ?? ''} options={[{ value: '', label: 'None' }, ...slideshows.map((s) => ({ value: s.id, label: showName(s.title) }))]} onChange={(v) => setSlideshow(v || null)} className="w-64" />
-          ) : (
-            <div className="text-[12px] text-faint">No slideshows yet. Make one in Data.</div>
-          )}
-        </div>
-        <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
-          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Visual Effects Stack</div>
+        )}
+
+        {section === 'fx' && (
           <VisualEffectsPicker
             effects={effects}
             compact
             onChange={setEffects}
             onPreviewImpact={(inst) => triggerStageEffect(inst, 'chat')}
           />
-        </div>
-        <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
-          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Camera &amp; Motion</div>
+        )}
+
+        {section === 'camera' && (
           <CameraDirectorPanel value={camera} backdropImage={image} compact onChange={setCamera} />
-        </div>
-        <div className="flex flex-col gap-2.5 border-t border-line/40 pt-3">
-          <div className="font-label text-[10.5px] caps-14 text-accent-soft">Soundscape Audio</div>
+        )}
+
+        {section === 'audio' && (
           <AudioCuePanel value={audio} onChange={setAudio} showSfx={false} />
-        </div>
-        <label className="flex items-center gap-3 text-[12.5px] text-dim">
-          Darken
-          <Slider value={Math.round(dim * 100)} onChange={(v) => setDim(v / 100)} min={0} max={90} />
-          <span className="w-8 font-ui text-ink">{Math.round(dim * 100)}%</span>
-        </label>
+        )}
       </div>
     </Modal>
   )

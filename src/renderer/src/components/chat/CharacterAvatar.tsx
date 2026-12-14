@@ -1,14 +1,14 @@
 import { useMemo, type CSSProperties, type MouseEvent } from 'react'
 import { showName } from '@shared/ids'
 import type { AvatarPose } from '@shared/moods'
-import { stackBleed } from '@shared/avatars'
+import { avatarHasVisual, characterAvatarOf, normalizeStateKey, stackBleed } from '@shared/avatars'
 import { actorEntry, actorLink } from '@shared/worldNpcs'
 import { cn } from '../../lib/cn'
 import { openEntry } from '../../lib/library'
+import { useAvatars } from '../../store/avatars'
 import { AvatarArt } from '../avatars/AvatarArt'
 import { useEntryPreview } from '../entries/entryPreview'
 import { AssetMedia } from '../pictures/AssetMedia'
-import { sheetToAvatar } from '../data/sheet/sheetAvatar'
 import { useSheetCharacter } from '../data/sheet/useSheetVisuals'
 import { VfxFrame } from '../vfx'
 
@@ -40,14 +40,20 @@ export function CharacterAvatar({
   const preview = useEntryPreview(sheetId ? actorLink(sheetId) : '')
   const valid = preview && !('missing' in preview) ? preview : null
   const sheet = useSheetCharacter(sheetId)
+  const libraryAvatars = useAvatars((s) => s.list)
   const style: CSSProperties = { width: size, height: size }
 
-  // A character's portrait is an avatar in its own right: the same renderer, poses, treatments and
-  // VFX targeting an agent's avatar gets, so the two cannot drift apart.
-  const avatar = useMemo(
-    () => (sheet && (sheet.image || Object.keys(sheet.expressions ?? {}).length) ? sheetToAvatar(sheet, expression ?? null) : null),
-    [sheet, expression]
-  )
+  // A character's avatar IS a canonical Seven Avatar: same renderers, poses, framing, treatments and VFX.
+  const avatar = useMemo(() => {
+    const resolved = characterAvatarOf(sheet, libraryAvatars)
+    return resolved && avatarHasVisual(resolved) ? resolved : null
+  }, [sheet, libraryAvatars])
+
+  const effectivePose = useMemo<AvatarPose | undefined>(() => {
+    const expr = normalizeStateKey(expression)
+    if (!expr) return pose
+    return { ...(pose ?? {}), state: expr }
+  }, [pose, expression])
 
   const defaultTitle = sheetId
     ? (title ?? (valid ? showName(valid.title) : sheetId))
@@ -98,7 +104,7 @@ export function CharacterAvatar({
         )}
       >
         <span className="absolute inset-0 overflow-hidden">
-          <AvatarArt avatar={avatar} sessionId={sessionId ?? null} pose={pose} />
+          <AvatarArt avatar={avatar} sessionId={sessionId ?? null} pose={effectivePose} />
         </span>
       </VfxFrame>
     )

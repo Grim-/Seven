@@ -1,4 +1,4 @@
-import { avatarRendererInfo, avatarRenderers, avatarTreatmentInfo, type Avatar, type TreatmentEntry } from '@shared/avatars'
+import { avatarPreviewMedia, avatarRendererInfo, avatarRenderers, avatarTreatmentInfo, type Avatar, type TreatmentEntry } from '@shared/avatars'
 import { settingFiles, type SettingValues } from '@shared/settingSpec'
 import { MOODS, ACTIVITIES } from '@shared/moods'
 import type { Kind } from '../library/kinds'
@@ -62,6 +62,7 @@ export const avatarKind: Kind = {
   ...storePacking({ find: (id) => avatars.find(id), names: () => avatars.list().map((a) => a.name), save: (x) => avatars.save(x), everywhere: (a) => Boolean(a.builtin), drop: ['builtin'] }),
   group: 'Tools',
   kind: 'avatar',
+  image: (id) => avatarPreviewMedia(avatars.find(id)),
   rename: (id, name) => void avatars.save({ id, name }),
   remove: (id) => avatars.delete(id),
   label: 'Avatar',

@@ -1,9 +1,12 @@
-import { useMemo, useRef, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, type ReactNode } from 'react'
 import type { StageProp, StoryNode } from '@shared/game/storyboards'
 import type { StageCamera } from '@shared/stageCamera'
+import { mergeStageSets } from '@shared/stageSet'
 import type { VisualEffectInstance } from '@shared/visualEffects'
+import { applyStageAudio } from '../../../store/audio'
 import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../../pictures/AssetMedia'
+import { usePlaceStage } from '../../worlds/usePlaceStage'
 import { StageBackdrop, type StageDayPhase } from '../stageVisuals'
 import { StagePropsLayer } from './StagePropsLayer'
 import { StageAdvanceTell } from './StageAdvanceTell'
@@ -69,9 +72,29 @@ export function StageShell({
   children: ReactNode
 }) {
   const shellRef = useRef<HTMLDivElement>(null)
+  const placeRef = node.data.stageSource === 'place' ? node.data.stagePlaceRef : null
+  const resolvedPlace = usePlaceStage(placeRef)
+  const placeStage = resolvedPlace?.stage
+
+  useEffect(() => {
+    if (!placeStage?.audio || !listenBus) return
+    return applyStageAudio(placeStage.audio)
+  }, [placeStage?.audio, listenBus])
+
+  const mergedStage = useMemo(
+    () =>
+      mergeStageSets(placeStage, {
+        backdrop: backdropImage ?? node.data.image ?? undefined,
+        camera: camera ?? node.data.camera ?? undefined,
+        effects: node.data.effects,
+        props: node.data.props
+      }),
+    [placeStage, backdropImage, node.data.image, camera, node.data.camera, node.data.effects, node.data.props]
+  )
+
   const mergedEffects = useMemo(() => {
     if (replaceEffects) return effects ?? []
-    const base = node.data.effects ?? []
+    const base = mergedStage?.effects ?? []
     const extra = effects ?? []
     if (!base.length) return extra
     if (!extra.length) return base
@@ -79,20 +102,20 @@ export function StageShell({
     for (const e of base) byId.set(e.id, e)
     for (const e of extra) byId.set(e.id, e)
     return [...byId.values()]
-  }, [replaceEffects, node.data.effects, effects])
+  }, [replaceEffects, mergedStage?.effects, effects])
 
   const effectiveWeather = replaceEffects ? null : (node.data.weather ?? activeWeather ?? null)
-  const resolvedProps = replaceProps ? (stageProps ?? []) : (stageProps ?? node.data.props ?? [])
+  const resolvedProps = replaceProps ? (stageProps ?? []) : (stageProps ?? mergedStage?.props ?? [])
   const propTrigger = triggerKey ?? node.id
 
   return (
     <div ref={shellRef} onClick={onClick} className={className}>
       <StageBackdrop
-        backdropImage={backdropImage ?? node.data.image ?? null}
+        backdropImage={mergedStage?.backdrop ?? null}
         ambientImage={ambientImage}
         dayPhase={dayPhase}
         darken={darken}
-        camera={camera ?? node.data.camera ?? null}
+        camera={mergedStage?.camera ?? null}
         cameraMove={node.data.cameraMove}
       >
         <StagePropsLayer

@@ -45,6 +45,7 @@ import {
   type GraphNodeTemplate
 } from '../nodeGraph'
 import { openPortableExport, openPortableImportFromFiles } from '../portability/portabilityStore'
+import { useReportActiveEntry } from '../../store/activeKindEntry'
 import { Button, EmptyState, type MenuItem, confirmDelete } from '../ui'
 import { isVisualDisplayNode } from './StoryNodeVisualPreview'
 import { BoardSettingsTab } from './storyboardEditor/BoardSettingsTab'
@@ -179,6 +180,8 @@ export function StoryboardGraphEditor({
     const first = boards[0]
     return first ? (boardById.get(first.id) ?? first) : null
   }, [isEmbedded, embeddedBoard, boards, selectedBoardId, boardById])
+
+  useReportActiveEntry('storyboard', !worldId && !isEmbedded && activeBoard ? activeBoard.id : null, activeBoard?.title ?? null)
 
   // Build plain-English 2-level grouped Templates for the whole palette
   const activeTemplates = useMemo<GraphNodeTemplate[]>(() => {
@@ -752,26 +755,30 @@ export function StoryboardGraphEditor({
             >
               Board Settings
             </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              className="w-7 px-0"
-              title="Import storyboards"
-              icon={<Upload className="h-3.5 w-3.5" />}
-              onClick={() => void openPortableImportFromFiles('storyboard')}
-            />
-            <Button
-              size="sm"
-              variant="ghost"
-              className="w-7 px-0"
-              title={`Export "${activeBoard.title}"`}
-              icon={<Download className="h-3.5 w-3.5" />}
-              onClick={() =>
-                openPortableExport({
-                  items: [{ kind: 'storyboard', id: boardRef(activeBoard), title: activeBoard.title }]
-                })
-              }
-            />
+            {worldId && (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-7 px-0"
+                  title="Import storyboards"
+                  icon={<Upload className="h-3.5 w-3.5" />}
+                  onClick={() => void openPortableImportFromFiles('storyboard')}
+                />
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  className="w-7 px-0"
+                  title={`Export "${activeBoard.title}"`}
+                  icon={<Download className="h-3.5 w-3.5" />}
+                  onClick={() =>
+                    openPortableExport({
+                      items: [{ kind: 'storyboard', id: boardRef(activeBoard), title: activeBoard.title }]
+                    })
+                  }
+                />
+              </>
+            )}
             <Button
               size="sm"
               variant="ghost"

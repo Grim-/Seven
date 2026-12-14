@@ -40,6 +40,7 @@ export function useStagePreview(target: string | null, editing: string) {
     ...(dials ? { mood: nearestMood(dials.energy, dials.warmth, MOOD_NAMES) as MoodName, ...dials } : {}),
     activity,
     reaction: (isReactionPose(editing) ? editing : reaction) || null,
+    state: editing && !poseOf(editing) ? editing : null,
     rate: ACTIVITIES.find((a) => a.name === activity)?.previewRate
   }
 

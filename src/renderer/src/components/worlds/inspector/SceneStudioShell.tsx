@@ -47,6 +47,8 @@ import { applyArtPresetToPatch, useArtLayerPresets } from '../storyboardEditor/u
 import { RevealPacingEditor } from './RevealPacingEditor'
 import { StagePropsEditorPanel } from './StagePropsEditorPanel'
 import { VisualTransitionPicker } from './VisualTransitionPicker'
+import { PlaceStagePicker } from '../usePlaceStage'
+import { Segmented } from '../../ui'
 
 type StudioTab = 'content' | 'stage' | 'audio'
 type StageSubTab = 'art' | 'props' | 'fx' | 'camera' | 'transitions'
@@ -455,6 +457,38 @@ export function SceneStudioShell({
               {/* SUB-TAB 1: ART & LAYERS + VAULT PRESETS */}
               {stageSubTab === 'art' && (
                 <>
+                  {/* Stage Source: Inline vs From World Place */}
+                  <div className="flex flex-col gap-1.5 border border-line/45 tone-well-60 p-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Stage Source</span>
+                      <Segmented<'inline' | 'place'>
+                        value={d.stageSource === 'place' ? 'place' : 'inline'}
+                        options={[
+                          { value: 'inline', label: 'Inline' },
+                          { value: 'place', label: 'From Place (@place)' }
+                        ]}
+                        onChange={(next) =>
+                          onPatchData(
+                            next === 'place'
+                              ? { stageSource: 'place' }
+                              : { stageSource: 'inline', stagePlaceRef: undefined }
+                          )
+                        }
+                      />
+                    </div>
+                    {d.stageSource === 'place' && (
+                      <div className="flex flex-col gap-1">
+                        <PlaceStagePicker
+                          value={d.stagePlaceRef ?? null}
+                          onChange={(ref) => onPatchData({ stagePlaceRef: ref ?? undefined })}
+                        />
+                        <span className="font-ui text-[10px] text-dim">
+                          Inherits the Place&apos;s backdrop, camera, VFX, audio &amp; interactive props. Any settings added on this node layer on top as overrides.
+                        </span>
+                      </div>
+                    )}
+                  </div>
+
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="font-label text-[9.5px] font-bold caps-8 text-accent-soft">Art Layer Presets</span>
                     <div className="flex items-center gap-1.5">

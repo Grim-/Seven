@@ -1,33 +1,33 @@
 import { useMemo } from 'react'
-import type { Avatar } from '@shared/avatars'
+import { avatarHasVisual, characterAvatarOf, normalizeStateKey, type Avatar } from '@shared/avatars'
 import { ACTIVITIES, NEUTRAL_MOOD, moodDef, poseOf, type Activity, type AvatarPose } from '@shared/moods'
 import type { CharacterPortraitCrop } from '@shared/types'
-import { sheetToAvatar } from './sheetAvatar'
+import { useAvatars } from '../../../store/avatars'
 import { useSheetCharacter } from './useSheetVisuals'
-
 
 /**
  * The live signals a character shows for an expression: a mood key (happy, angry…) drives the avatar's mood energy,
- * warmth, colour and motion exactly as an agent's mood does; activity and reaction keys play those poses; a speaking
- * character talks.
+ * warmth, colour and motion; activity and reaction keys play those poses; custom state keys (smirk, hooded…) select
+ * that pose natively via `AvatarPose.state`; a speaking character talks.
  */
 export function expressionPose(expression: string | null | undefined, speaking: boolean): AvatarPose {
-  const p = poseOf(expression?.trim().toLowerCase())
+  const clean = normalizeStateKey(expression)
+  const p = poseOf(clean)
   const def = moodDef(p?.mood)
   const activity: Activity = p?.activity ?? (speaking ? 'talking' : 'idle')
   return {
     ...(def && def.name !== NEUTRAL_MOOD ? { mood: p?.mood, energy: def.energy, warmth: def.warmth } : {}),
     activity,
     rate: ACTIVITIES.find((a) => a.name === activity)?.previewRate ?? 0,
-    reaction: p?.reaction ?? null
+    reaction: p?.reaction ?? null,
+    state: clean && !p ? clean : null
   }
 }
 
 /**
- * A sheet character as a live avatar for a stage standee: the sheet's own renderer, poses, motion, mood colour and
- * treatments (the same projection the chat avatar uses), showing `expression`. Custom expression keys (not a mood,
- * activity or reaction) are projected onto the avatar since signals cannot select them. The picture, flips and crop
- * already resolved for the line (`resolveExpressionVisual`) are kept, so explicit portraits still apply.
+ * Resolves a character sheet's canonical `Avatar` for a stage standee (Storyboards, VN Director, Play View),
+ * preserving all renderers (Picture, SVG, Glyph, Lattice), custom states, framing, motion, mood colour,
+ * and treatments while applying per-line storyboard overrides (`assetId`, `flipX`, `flipY`, `motion`).
  */
 export function useStageCharacterAvatar(
   sheetId: string | null | undefined,
@@ -38,12 +38,12 @@ export function useStageCharacterAvatar(
   motion?: number
 ): { avatar: Avatar; pose: AvatarPose } | null {
   const sheet = useSheetCharacter(sheetId)
+  const libraryAvatars = useAvatars((s) => s.list)
   const { assetId, flipX, flipY } = resolved
-  const key = expression?.trim().toLowerCase() || ''
+  const key = normalizeStateKey(expression)
   return useMemo(() => {
-    if (!sheet || !(sheet.image || assetId || Object.keys(sheet.expressions ?? {}).length)) return null
-    const custom = key && !poseOf(key) ? key : null
-    const base = sheetToAvatar(sheet, custom)
+    const base = characterAvatarOf(sheet, libraryAvatars)
+    if (!base || (!avatarHasVisual(base) && !assetId)) return null
     const poses: Avatar['poses'] = {}
     const story: Avatar['settings'] = { flipX, flipY, ...(motion !== undefined ? { motion } : {}) }
     for (const [k, v] of Object.entries(base.poses)) poses[k] = { ...v, ...story }
@@ -52,10 +52,10 @@ export function useStageCharacterAvatar(
       poses,
       settings: {
         ...base.settings,
-        ...(assetId ? { picture: assetId } : {}),
+        ...(assetId && !base.settings.picture ? { picture: assetId } : {}),
         ...story
       }
     }
     return { avatar, pose: expressionPose(key, speaking) }
-  }, [sheet, key, assetId, flipX, flipY, speaking, motion])
+  }, [sheet, libraryAvatars, key, assetId, flipX, flipY, speaking, motion])
 }

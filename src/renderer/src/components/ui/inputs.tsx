@@ -265,14 +265,52 @@ interface SliderProps {
 }
 
 export function Slider({ value, onChange, min, max, step = 1 }: SliderProps) {
+  const [live, setLive] = useState(value)
+  const latestRef = useRef(onChange)
+  latestRef.current = onChange
+  const pendingRef = useRef<number | null>(null)
+  const timerRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    if (timerRef.current === null) setLive(value)
+  }, [value])
+
+  const flush = () => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current)
+      timerRef.current = null
+    }
+    if (pendingRef.current !== null) {
+      const next = pendingRef.current
+      pendingRef.current = null
+      latestRef.current(next)
+    }
+  }
+
+  useEffect(() => flush, [])
+
+  const schedule = (next: number) => {
+    setLive(next)
+    pendingRef.current = next
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current)
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null
+      const v = pendingRef.current
+      pendingRef.current = null
+      if (v !== null) latestRef.current(v)
+    }, 65)
+  }
+
   return (
     <input
       type="range"
-      value={value}
+      value={live}
       min={min}
       max={max}
       step={step}
-      onChange={(e) => onChange(Number(e.target.value))}
+      onChange={(e) => schedule(Number(e.target.value))}
+      onPointerUp={flush}
+      onBlur={flush}
       className="h-1 w-full cursor-pointer appearance-none bg-line accent-[var(--color-accent)]"
     />
   )

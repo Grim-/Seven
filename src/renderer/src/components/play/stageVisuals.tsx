@@ -151,10 +151,11 @@ export function CharacterStandee({
   className?: string
 }) {
   const clean = typeof image === 'string' && image.trim() ? image.trim() : null
+  const hasVisual = Boolean(avatar || clean)
 
   return (
     <div className={cn('group relative h-full w-full select-none overflow-hidden', className)}>
-      {clean ? (
+      {hasVisual ? (
         <div
           className={cn(
             'relative h-full w-full transition-all duration-500',
@@ -173,7 +174,7 @@ export function CharacterStandee({
             <div className="relative h-full w-full">
               <AvatarArt avatar={avatar} pose={avatarPose} />
             </div>
-          ) : (
+          ) : clean ? (
             <div
               className="h-full w-full"
               style={{
@@ -191,7 +192,7 @@ export function CharacterStandee({
                 />
               </div>
             </div>
-          )}
+          ) : null}
         </div>
       ) : (
         <div className="flex h-full w-full flex-col items-center justify-center gap-3 pb-16">

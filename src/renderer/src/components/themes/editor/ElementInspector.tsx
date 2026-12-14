@@ -12,6 +12,7 @@ import { BrowsePick, Button, Fold, ScrubNumber, StatusBadge, Textarea, type Brow
 import { cssProblem, cssToStyle, styleToCss } from '../../../lib/skins/surfaceCss'
 import { useRoleColours } from '../../../lib/skins/useRoleColours'
 import { useThemes } from '../../../store/themes'
+import { openThemeStudioSlate } from '../Themes'
 import { contrastRatio } from '../../../lib/cssColors'
 import { ColorTune } from './ColorTune'
 import { EdgeTiling } from './EdgeTiling'
@@ -100,7 +101,11 @@ export function ElementInspector({ draft, set, defaults }: SectionProps) {
             size="sm"
             variant={lockPreview ? 'primary' : 'secondary'}
             icon={lockPreview ? <EyeOff /> : <Eye />}
-            onClick={() => useThemes.setState({ lockPreview: !lockPreview })}
+            onClick={() => {
+              const next = !lockPreview
+              useThemes.setState({ lockPreview: next })
+              if (next) openThemeStudioSlate(useThemes.getState().preview?.id ?? useThemes.getState().active.id)
+            }}
           >
             {lockPreview ? 'Hide lock preview' : 'Preview lock'}
           </Button>

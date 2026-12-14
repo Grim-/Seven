@@ -1,5 +1,5 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react'
-import { avatarSizeOf, type Avatar, type AvatarSize } from '@shared/avatars'
+import { avatarSizeOf, framingToCssTransform, readAvatarFraming, type Avatar, type AvatarSize } from '@shared/avatars'
 import { NEUTRAL_MOOD, isMood, type Activity, type MoodName } from '@shared/moods'
 import { FRAME_MS, reducedMotion } from '../animated/Animated'
 import { startTicking, stopTicking, type Ticking } from '../animated/loop'
@@ -28,6 +28,7 @@ function stateOf(s: AvatarSignals): string {
 export function ElementAvatar({ avatar, source, children }: { avatar: Avatar; source: SignalSource; children: (view: ElementView) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null)
   const art = useRef<HTMLDivElement>(null)
+  const frame = useRef<HTMLDivElement>(null)
   const look = useRef<HTMLDivElement>(null)
   const flood = useRef<SVGFEFloodElement>(null)
   const recolour = useRef<SVGFEColorMatrixElement>(null)
@@ -44,7 +45,7 @@ export function ElementAvatar({ avatar, source, children }: { avatar: Avatar; so
     let h = el.clientHeight
     let last = 0
     let visible = true
-    const shown = { transform: '', filter: '', flood: '', colour: '', defs: '', opacity: '' }
+    const shown = { transform: '', frameTransform: '', filter: '', flood: '', colour: '', defs: '', opacity: '' }
     let viewNow: ElementView | null = null
 
     const draw = (time: number) => {
@@ -58,7 +59,13 @@ export function ElementAvatar({ avatar, source, children }: { avatar: Avatar; so
         setView(next)
       }
       const posed = (name: string) => asNumber(posedValue(avatar.settings, avatar.poses, name, pose))
-      const m = avatarMotion(s, time, w, h, { motion: posed('motion'), lean: asNumber(avatar.settings.lean), tint: posed('tint') })
+      const m = avatarMotion(s, time, w, h, {
+        motion: posed('motion'),
+        lean: asNumber(avatar.settings.lean),
+        tint: posed('tint'),
+        style: asText(posedValue(avatar.settings, avatar.poses, 'motionStyle', pose)) || 'auto',
+        speed: posed('motionSpeed') || 1
+      })
       const fx = elementTreatments(avatar.treatments ?? [], s, time, px, tintId)
       const tinted = m.tint > 0.01
       const colour = themedColor(asText(posedValue(avatar.settings, avatar.poses, 'color', pose)), s.colors)
@@ -69,6 +76,9 @@ export function ElementAvatar({ avatar, source, children }: { avatar: Avatar; so
       const filter = [coloured ? `url(#${colourId})` : '', m.grey > 0.005 ? `grayscale(${m.grey.toFixed(2)})` : '', tinted ? `url(#${tintId})` : '', fx.filter].filter(Boolean).join(' ')
       const scale = m.scale * breatheScale(time, posed('breathe'))
       const transform = `translate(${m.ox.toFixed(1)}px, ${m.oy.toFixed(1)}px) scale(${scale.toFixed(3)})`
+      const baseFraming = readAvatarFraming(avatar.settings)
+      const poseFraming = pose ? readAvatarFraming(avatar.poses[pose], baseFraming) : baseFraming
+      const frameTransform = framingToCssTransform(poseFraming)
       const opacity = pulseAlpha(time, posed('pulse'), posed('flicker')).toFixed(2)
 
       queueMicrotask(() => {
@@ -90,6 +100,10 @@ export function ElementAvatar({ avatar, source, children }: { avatar: Avatar; so
         if (art.current && transform !== shown.transform) {
           art.current.style.transform = transform
           shown.transform = transform
+        }
+        if (frame.current && frameTransform !== shown.frameTransform) {
+          frame.current.style.transform = frameTransform
+          shown.frameTransform = frameTransform
         }
         if (art.current && opacity !== shown.opacity) {
           art.current.style.opacity = opacity
@@ -145,8 +159,10 @@ export function ElementAvatar({ avatar, source, children }: { avatar: Avatar; so
       </svg>
       <svg ref={defs} aria-hidden className="absolute h-0 w-0" />
       <div ref={art} className="h-full w-full will-change-transform">
-        <div ref={look} className="h-full w-full">
-          {view && children(view)}
+        <div ref={frame} className="h-full w-full origin-center">
+          <div ref={look} className="h-full w-full">
+            {view && children(view)}
+          </div>
         </div>
       </div>
     </div>

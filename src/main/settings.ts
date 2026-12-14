@@ -2,9 +2,11 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { cleanBackdrop, cleanVoice, type AudioPrefs, type DropPrefs, type VoicePrefs, type ChatListPrefs, type Settings, type SidePanelPrefs, type TrayPin } from '@shared/types'
+import { cleanWorldPulseConfig, DEFAULT_WORLD_PULSE_CONFIG } from '@shared/game/worldPulse'
 import { cleanProblemPrefs } from '@shared/problems'
 import { cleanPortabilityPrefs } from '@shared/portability'
 import { cleanStartColors } from '@shared/startColors'
+import { SEVEN_THEME, cleanTheme, type Theme } from '@shared/theme'
 import { cleanWidgetLook } from '@shared/widgetLook'
 import { dataDir } from './paths'
 
@@ -25,6 +27,7 @@ const DEFAULTS: Settings = {
   avatarSize: 'small',
   backdrop: null,
   chatBackdrop: null,
+  worldPulse: { ...DEFAULT_WORLD_PULSE_CONFIG },
   defaultTheme: 'seven',
   audio: { music: true, sounds: true, volume: 0.6 },
   voice: { on: true, fallback: null, piperPath: '', piperVoices: '' },
@@ -36,7 +39,8 @@ const DEFAULTS: Settings = {
   problems: cleanProblemPrefs(null),
   portability: cleanPortabilityPrefs(null),
   startColors: null,
-  widgetLook: null
+  widgetLook: null,
+  lockTheme: null
 }
 
 const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
@@ -53,6 +57,7 @@ const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
   avatarSize: true,
   backdrop: true,
   chatBackdrop: true,
+  worldPulse: true,
   defaultTheme: true,
   audio: true,
   ambientBackground: true,
@@ -64,7 +69,8 @@ const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
   problems: false,
   portability: true,
   startColors: false,
-  widgetLook: false
+  widgetLook: false,
+  lockTheme: false
 }
 
 export function remoteSettingsOut(value: Settings): Settings {
@@ -136,6 +142,14 @@ function voice(value: unknown): VoicePrefs {
   }
 }
 
+function cleanLockTheme(raw: unknown): Theme | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const r = raw as Partial<Theme>
+  if (typeof r.id !== 'string' || !r.id.trim()) return null
+  const cleaned = cleanTheme(r, SEVEN_THEME)
+  return { ...cleaned, id: r.id.trim(), createdAt: 0, updatedAt: 0 }
+}
+
 function droppedPictures(value: unknown): DropPrefs {
   const v = (value && typeof value === 'object' ? value : {}) as Partial<DropPrefs>
   return {
@@ -157,6 +171,7 @@ function sanitize(input: Partial<Settings>): Settings {
     pagesWidth: typeof input.pagesWidth === 'number' && Number.isFinite(input.pagesWidth) ? Math.round(Math.min(640, Math.max(200, input.pagesWidth))) : DEFAULTS.pagesWidth,
     backdrop: cleanBackdrop(input.backdrop),
     chatBackdrop: cleanBackdrop(input.chatBackdrop),
+    worldPulse: cleanWorldPulseConfig(input.worldPulse),
     defaultTheme: typeof input.defaultTheme === 'string' && /^[\p{L}\p{N}-]{1,48}$/u.test(input.defaultTheme) ? input.defaultTheme : DEFAULTS.defaultTheme,
     audio: audio(input.audio),
     voice: voice(input.voice),
@@ -172,7 +187,8 @@ function sanitize(input: Partial<Settings>): Settings {
     problems: cleanProblemPrefs(input.problems),
     portability: cleanPortabilityPrefs(input.portability),
     startColors: cleanStartColors(input.startColors),
-    widgetLook: cleanWidgetLook(input.widgetLook)
+    widgetLook: cleanWidgetLook(input.widgetLook),
+    lockTheme: cleanLockTheme(input.lockTheme)
   }
 }
 

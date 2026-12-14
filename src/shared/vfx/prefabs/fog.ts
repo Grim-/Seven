@@ -31,8 +31,8 @@ export const FOG_PREFAB: VfxPrefab = {
       color: 'ink',
       colorStops: [
         { t: 0, color: 'ink', alpha: 0 },
-        { t: 0.35, color: 'ink', alpha: 0.14 },
-        { t: 0.7, color: 'dim', alpha: 0.12 },
+        { t: 0.35, color: 'ink', alpha: 0.28 },
+        { t: 0.7, color: 'dim', alpha: 0.24 },
         { t: 1, color: 'dim', alpha: 0 }
       ],
       shape: { kind: 'viewport_fill' },

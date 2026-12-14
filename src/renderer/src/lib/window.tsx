@@ -12,6 +12,10 @@ export function WindowProvider({ id, app, focused = false, children }: { id: str
   return <WindowContext.Provider value={id}>{children}</WindowContext.Provider>
 }
 
+export function useOptionalWindowId(): string | null {
+  return useContext(WindowContext)
+}
+
 export function useWindowId(): string {
   const id = useContext(WindowContext)
   if (!id) throw new Error('useWindowId needs a WindowProvider')

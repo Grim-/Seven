@@ -1,3 +1,4 @@
+import { cleanWorldPulseConfig, type WorldPulseConfig } from '@shared/game/worldPulse'
 import { generateSubdivision, sameTerrain, subdivisionSize, type CellPreview } from '@shared/game/subdivision'
 import { validateMapWrite } from '../maps/validation'
 import type { PlaceVisit } from '@shared/game/interior'
@@ -60,7 +61,7 @@ class WorldStore extends EventEmitter {
     return path.join(ROOT, id)
   }
 
-  private manifest(id: string): { name: string; updatedAt: number; player?: string | null; rules?: string; tags?: unknown; flags?: Record<string, string | number | boolean>; launch?: unknown; knowledgeCues?: unknown } {
+  private manifest(id: string): { name: string; updatedAt: number; player?: string | null; rules?: string; tags?: unknown; flags?: Record<string, string | number | boolean>; launch?: unknown; pulseConfig?: Partial<WorldPulseConfig>; knowledgeCues?: unknown } {
     return readJson(path.join(this.dir(id), 'manifest.json'), { name: id, updatedAt: 0 })
   }
 
@@ -107,6 +108,19 @@ class WorldStore extends EventEmitter {
   setKnowledgeCues(id: string, on: boolean): WorldMeta {
     const m = this.manifest(id)
     writeJson(path.join(this.dir(id), 'manifest.json'), { ...m, knowledgeCues: on, updatedAt: Date.now() })
+    this.emit('changed', id)
+    return this.meta(id)
+  }
+
+  setPulseConfig(id: string, pulseConfig: Partial<WorldPulseConfig> | null): WorldMeta {
+    const m = this.manifest(id)
+    const next = { ...m, updatedAt: Date.now() }
+    if (pulseConfig && Object.keys(pulseConfig).length > 0) {
+      next.pulseConfig = cleanWorldPulseConfig(pulseConfig)
+    } else {
+      delete next.pulseConfig
+    }
+    writeJson(path.join(this.dir(id), 'manifest.json'), next)
     this.emit('changed', id)
     return this.meta(id)
   }
@@ -170,6 +184,7 @@ class WorldStore extends EventEmitter {
       tags: Array.isArray(m.tags) ? m.tags.filter((t): t is string => typeof t === 'string') : [],
       flags: m.flags && typeof m.flags === 'object' ? m.flags : {},
       launch: cleanWorldLaunch(m.launch),
+      ...(m.pulseConfig ? { pulseConfig: cleanWorldPulseConfig(m.pulseConfig) } : {}),
       ...(m.knowledgeCues === true ? { knowledgeCues: true } : {}),
       updatedAt: m.updatedAt
     }

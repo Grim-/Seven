@@ -11,6 +11,9 @@ import { MarkdownEditor } from '../data/MarkdownEditor'
 import { SheetSelect } from '../data/sheet/SheetSelect'
 import { LinkFaceList } from '../entries/LinkFaces'
 import { BrowsePick, Eyebrow, Field, InlineNumber } from '../ui'
+import { cleanWorldPulseConfig } from '@shared/game/worldPulse'
+import { useApp } from '../../store/app'
+import { WorldPulseConfigPanel } from './WorldPulseConfigPanel'
 import { WorldPlacePick } from './WorldPlacePick'
 
 interface Props {
@@ -271,6 +274,31 @@ export function WorldOpening({ world }: Props) {
           </div>
         </section>
       </div>
+
+      <WorldPulseSection world={world} />
     </div>
+  )
+}
+
+function WorldPulseSection({ world }: { world: WorldMeta }) {
+  const globalPulse = useApp((s) => s.settings?.worldPulse)
+  const effective = cleanWorldPulseConfig({ ...globalPulse, ...world.pulseConfig })
+  const hasOverride = Boolean(world.pulseConfig && Object.keys(world.pulseConfig).length > 0)
+  return (
+    <WorldPulseConfigPanel
+      title={hasOverride ? 'World Pulse & Place Stage (World Override)' : 'World Pulse & Place Stage (Inheriting Global Default)'}
+      value={effective}
+      resetLabel={hasOverride ? 'Use Global Default' : 'Reset defaults'}
+      onChange={(next) => {
+        void engine('worlds.setPulseConfig', { id: world.id, config: next }).catch(
+          failed('Could not save World Pulse settings')
+        )
+      }}
+      onReset={() => {
+        void engine('worlds.setPulseConfig', { id: world.id, config: null }).catch(
+          failed('Could not reset World Pulse settings')
+        )
+      }}
+    />
   )
 }

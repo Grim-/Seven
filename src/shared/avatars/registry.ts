@@ -1,7 +1,8 @@
 import { isAssetId } from '../ids'
 import { pickSettings, settingsFor, type SettingSpec, type SettingValues } from '../settingSpec'
 import type { AvatarRef } from '../types'
-import { POSE_KEYS, type AvatarSize } from './basics'
+import { type AvatarSize } from './basics'
+import { isValidStateKey, normalizeStateKey } from './framing'
 import { cleanTreatments, type TreatmentEntry } from './treatments'
 
 export { AVATAR_SIZES, POSE_KEYS, avatarSizeOf, sizeRank, type AvatarSize } from './basics'
@@ -69,8 +70,10 @@ function cleanPoses(info: AvatarRendererInfo, value: unknown): Record<string, Se
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const v = value as Record<string, unknown>
   const out: Record<string, SettingValues> = {}
-  for (const key of POSE_KEYS) {
-    const picked = pickSettings(info.settings, v[key], info.poseSettings)
+  for (const [rawKey, rawPose] of Object.entries(v)) {
+    const key = normalizeStateKey(rawKey)
+    if (!key || !isValidStateKey(key)) continue
+    const picked = pickSettings(info.settings, rawPose, info.poseSettings)
     if (Object.keys(picked).length) out[key] = picked
   }
   return out
@@ -118,9 +121,10 @@ const CODED_TYPE = /^[a-z][a-z0-9_-]{0,40}$/
 const MAX_ID = 80
 
 export function cleanAvatarRef(value: unknown): AvatarRef | null {
-  const a = value as Partial<{ kind: string; assetId: string; type: string; id: string }> | null | undefined
+  const a = value as Partial<{ kind: string; assetId: string; type: string; id: string; sheetId: string }> | null | undefined
   if (!a || typeof a !== 'object') return null
   if (a.kind === 'avatar' && typeof a.id === 'string' && a.id && a.id.length <= MAX_ID) return { kind: 'avatar', id: a.id }
+  if (a.kind === 'sheet' && typeof a.sheetId === 'string' && a.sheetId.trim() && a.sheetId.length <= MAX_ID) return { kind: 'sheet', sheetId: a.sheetId.trim() }
   if (a.kind === 'file' && typeof a.assetId === 'string' && isAssetId(a.assetId)) return { kind: 'file', assetId: a.assetId }
   if (a.kind === 'coded' && typeof a.type === 'string' && CODED_TYPE.test(a.type)) return { kind: 'coded', type: a.type }
   return null

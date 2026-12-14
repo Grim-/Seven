@@ -1,6 +1,6 @@
-import { placeBeing } from './placeBeing'
+import { placeBeingFromObject } from './placeBeing'
 import { noteFailure } from '../util/report'
-import { layerOn, mapArea, mapThingKey, offMaps, placedBeings, PLACE_THING, placesIn, placeSpot, standOn } from '@shared/maps'
+import { isBeingMapObject, layerOn, mapArea, mapObjects, mapThingKey, objectCenter, offMaps, PLACE_THING, placesIn, placeSpot, standOn } from '@shared/maps'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import type { GameSave, SaveCreateOptions, SaveLoadoutOverride } from '@shared/game/save'
@@ -201,8 +201,9 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
     for (const use of uses) {
       const map = use.instance
       if (!map) continue
-      for (const placement of placedBeings(map, use)) {
-        next = placeBeing(next, placement.template, { map: use.map, at: placement.at }, placement.crew, placement.interactionPoints)
+      for (const obj of mapObjects(map.layers)) {
+        if (!obj.visible || !isBeingMapObject(obj)) continue
+        next = placeBeingFromObject(next, use.map, obj, objectCenter(obj, map.layers))
       }
     }
     return next

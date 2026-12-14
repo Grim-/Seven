@@ -21,6 +21,8 @@ function draftOf(s: CharacterSheet): SheetDraft {
     story: s.story,
     mind: s.mind ?? null,
     relationships: s.relationships ?? [],
+    avatar: s.avatar ?? null,
+    avatarRef: s.avatarRef ?? null,
     portraitFlipX: s.portraitFlipX,
     portraitFlipY: s.portraitFlipY,
     portraitCrop: s.portraitCrop,
@@ -63,6 +65,8 @@ export function useSheetDraft(start: CharacterSheet): SheetDraftCtl {
       story: d.story,
       mind: d.mind ?? null,
       relationships: d.relationships ?? [],
+      ...(d.avatar !== undefined && d.avatar !== null ? { avatar: d.avatar } : {}),
+      ...(d.avatarRef !== undefined ? { avatarRef: d.avatarRef } : {}),
       portraitFlipX: Boolean(d.portraitFlipX),
       portraitFlipY: Boolean(d.portraitFlipY),
       portraitCrop: d.portraitCrop ?? null,
@@ -112,6 +116,8 @@ export function useSheetDraft(start: CharacterSheet): SheetDraftCtl {
           if (!same(prev.relationships ?? [], fresh.relationships ?? [])) diffTabs.push('relations')
           const visualChanged =
             prevLive.image !== fresh.image ||
+            !same(prev.avatar, fresh.avatar) ||
+            !same(prev.avatarRef, fresh.avatarRef) ||
             Boolean(prev.portraitFlipX) !== Boolean(fresh.portraitFlipX) ||
             Boolean(prev.portraitFlipY) !== Boolean(fresh.portraitFlipY) ||
             !same(prev.portraitCrop, fresh.portraitCrop) ||
@@ -162,6 +168,16 @@ export function useSheetDraft(start: CharacterSheet): SheetDraftCtl {
 
   const setPicture = (id: string | null) => {
     setImage(id)
+    if (draftRef.current.avatar) {
+      saver.set({
+        ...draftRef.current,
+        avatar: {
+          ...draftRef.current.avatar,
+          settings: { ...draftRef.current.avatar.settings, picture: id ?? '' },
+          updatedAt: Date.now()
+        }
+      })
+    }
     void engine('sheets.setImage', { id: start.id, image: id }).catch(failed('Could not set the portrait'))
   }
 

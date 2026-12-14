@@ -86,11 +86,17 @@ export function LockScreen() {
   const [stage, setStage] = useState<'hidden' | 'shown' | 'decrypting' | 'leaving'>(locked && bootDone ? 'shown' : 'hidden')
 
   const lockStyle = theme.surfaces?.['lock-screen']
+  const hasThemeBackdrop = Boolean(theme.backdrop || theme.gradient)
   const hasCustomLockBg = Boolean(
-    lockStyle &&
-      ('background' in lockStyle || 'background-image' in lockStyle || 'background-color' in lockStyle)
+    hasThemeBackdrop ||
+      (lockStyle &&
+        ('background' in lockStyle ||
+          'background-image' in lockStyle ||
+          'background-color' in lockStyle ||
+          '&::before' in lockStyle ||
+          '&::after' in lockStyle))
   )
-  const showGlyphs = !hasCustomLockBg && (theme.ornament?.scanlines ?? 1) > 0
+  const showGlyphs = !hasCustomLockBg && (theme.ornament?.scanlines ?? 0) > 0
 
   useEffect(() => {
     if (!bootDone) return
@@ -111,49 +117,60 @@ export function LockScreen() {
 
   return (
     <div
-      {...skinSurface('lock-screen')}
       className={cn(
-        'fixed inset-x-0 bottom-0 top-10 z-[80] flex items-center justify-center overflow-hidden bg-bg',
+        'fixed inset-x-0 bottom-0 top-10 overflow-hidden',
+        lockPreview ? 'z-[45]' : 'z-[80]',
         stage === 'leaving' ? 'seven-decrypt pointer-events-none' : 'seven-encrypt'
       )}
     >
-      {showGlyphs && <GlyphField />}
-      {showGlyphs && (
-        <div
-          className="scanlines pointer-events-none absolute inset-0"
-          style={{ opacity: 'calc(var(--scanlines) * 0.4)' }}
-        />
-      )}
-      <div {...skinSurface('lock-card')} className="notch relative z-[2] flex w-[26rem] flex-col gap-3 border border-accent/40 border-l-2 border-l-accent tone-bg-95 p-5 shadow-[0_0_40px_color-mix(in_srgb,var(--color-shade)_80%,transparent)] backdrop-blur-[var(--panel-blur)]">
-        <div className="flex items-center gap-2.5">
-          <Lock className="h-5 w-5 text-accent" />
-          <DecodeText
-            className="font-label text-[15px] font-semibold caps-24 text-ink"
-            text={stage === 'decrypting' ? 'Decrypting & loading' : stage === 'leaving' ? 'Unlocked' : 'Vault locked'}
-          />
-        </div>
-        {lockPreview ? (
-          <>
-            <p className="text-[13px] text-dim">Live lock screen preview. Edit <code className="font-mono text-[11px] text-accent">lock-screen</code> and <code className="font-mono text-[11px] text-accent">lock-card</code> in Theme Studio.</p>
-            <button
-              type="button"
-              onClick={() => useThemes.setState({ lockPreview: false })}
-              className="self-start border border-accent/60 bg-accent/15 px-3 py-1 font-label text-[10.5px] font-semibold caps-12 text-accent hover:bg-accent/25 cursor-pointer"
-            >
-              Exit lock preview
-            </button>
-          </>
-        ) : stage === 'decrypting' ? (
-          <p className="font-ui text-[12px] text-secondary-ink">Loading chats, pages, agents and workspace…</p>
-        ) : (
-          <>
-            <p className="text-[13px] text-dim">Your chats, pages and agent memory are encrypted. Enter your passphrase to open them until Seven closes or you lock it.</p>
-            <PassphraseForm />
-            <button onClick={() => setView('settings')} className="flex items-center gap-1.5 self-start font-label text-[10.5px] caps-14 text-dim hover:text-accent">
-              <SettingsIcon className="h-3.5 w-3.5" /> Vault settings
-            </button>
-          </>
+      <div
+        {...skinSurface('lock-screen')}
+        className={cn(
+          'relative flex h-full w-full items-center justify-center overflow-hidden',
+          hasThemeBackdrop ? 'tone-bg-80 backdrop-blur-[var(--panel-blur)]' : 'bg-bg'
         )}
+      >
+        {showGlyphs && <GlyphField />}
+        {showGlyphs && (
+          <div
+            className="scanlines pointer-events-none absolute inset-0"
+            style={{ opacity: 'calc(var(--scanlines) * 0.4)' }}
+          />
+        )}
+        <div
+          {...skinSurface('lock-card')}
+          className="notch relative z-[2] flex w-[26rem] flex-col gap-3 border border-line/60 tone-panel-90 p-5 shadow-panel backdrop-blur-[var(--panel-blur)]"
+        >
+          <div className="flex items-center gap-2.5">
+            <Lock className="h-5 w-5 text-accent" />
+            <DecodeText
+              className="font-label text-[15px] font-semibold caps-24 text-ink"
+              text={stage === 'decrypting' ? 'Decrypting & loading' : stage === 'leaving' ? 'Unlocked' : 'Vault locked'}
+            />
+          </div>
+          {lockPreview ? (
+            <>
+              <p className="text-[13px] text-dim">Live lock screen preview. Edit <code className="font-mono text-[11px] text-accent">lock-screen</code> and <code className="font-mono text-[11px] text-accent">lock-card</code> in Theme Studio.</p>
+              <button
+                type="button"
+                onClick={() => useThemes.setState({ lockPreview: false })}
+                className="self-start border border-accent/60 bg-accent/15 px-3 py-1 font-label text-[10.5px] font-semibold caps-12 text-accent hover:bg-accent/25 cursor-pointer"
+              >
+                Exit lock preview
+              </button>
+            </>
+          ) : stage === 'decrypting' ? (
+            <p className="font-ui text-[12px] text-secondary-ink">Loading chats, pages, agents and workspace…</p>
+          ) : (
+            <>
+              <p className="text-[13px] text-dim">Your chats, pages and agent memory are encrypted. Enter your passphrase to open them until Seven closes or you lock it.</p>
+              <PassphraseForm />
+              <button onClick={() => setView('settings')} className="flex items-center gap-1.5 self-start font-label text-[10.5px] caps-14 text-dim hover:text-accent">
+                <SettingsIcon className="h-3.5 w-3.5" /> Vault settings
+              </button>
+            </>
+          )}
+        </div>
       </div>
     </div>
   )

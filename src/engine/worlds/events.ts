@@ -25,6 +25,7 @@ import { factions } from '../factions/store'
 import { startRun } from '../storyboards/runner'
 import { saves } from './saves'
 import { worlds } from './store'
+import { recordWorldBeat } from './worldPulse'
 
 export class WorldEventStore extends EventEmitter {
   fileFor(worldId: string): string {
@@ -207,11 +208,30 @@ export class WorldEventStore extends EventEmitter {
 
     if (chosen.mutations?.length) {
       try {
-        applyWorldMutations(targetWorld, chosen.mutations)
+        applyWorldMutations(targetWorld, chosen.mutations, {
+          origin: { kind: 'world_sim', eventId: ev.id },
+          placeKey: eventPlace(ev) ?? undefined
+        })
       } catch (err) {
         noteFailure(err, 'worlds', `Could not apply outcome mutations for ${ev.title}`)
       }
     }
+
+    recordWorldBeat(save.id, {
+      placeKey: eventPlace(ev) ?? undefined,
+      category: 'world_event',
+      actor: { kind: 'world', id: ev.id, name: ev.title },
+      origin: { kind: 'world_sim', eventId: ev.id },
+      summary: `World event "${ev.title}" resolved: ${chosen.label}`,
+      details: {
+        eventId: ev.id,
+        title: ev.title,
+        outcomeId: chosen.id,
+        outcomeLabel: chosen.label,
+        mode,
+        ...(opts.transcriptSummary?.trim() ? { transcriptSummary: opts.transcriptSummary.trim() } : {})
+      }
+    })
 
     if (chosen.storyboardId) {
       try {

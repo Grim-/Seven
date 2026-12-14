@@ -2,7 +2,7 @@ import { useEffect, useMemo } from 'react'
 import { useWindows, windowsOf } from '../store/windows'
 import { useSessions, draftOf } from '../store/sessions'
 import { useApp } from '../store/app'
-import { useWindowId } from './window'
+import { useOptionalWindowId, useWindowId } from './window'
 import { failed } from './notify'
 import { queueComposer } from './composer'
 import { engine } from './ipc'
@@ -32,6 +32,13 @@ function useConversationAt(windowId: string | null): Conversation | null {
 
 export function useConversation(): Conversation {
   return useConversationAt(useWindowId())!
+}
+
+/** Safe for widgets that render both inside a Chat window and on standalone Dashboards. */
+export function useOptionalConversation(): Conversation | null {
+  const winId = useOptionalWindowId()
+  const focusedChat = useWindows((s) => s.chat)
+  return useConversationAt(winId ?? focusedChat)
 }
 
 export function focusedConversation(): Conversation | null {

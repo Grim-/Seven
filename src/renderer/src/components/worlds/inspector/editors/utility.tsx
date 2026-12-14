@@ -28,8 +28,9 @@ import { openArtMenu } from '../../../play/stageVisuals'
 import { AudioCuePanel } from '../../../shell/AudioCuePanel'
 import { useSlideshows } from '../../../slideshow/useSlideshow'
 import { CardSection } from '../../../cards/CardSection'
-import { ChipInput, Segmented, Select, Slider } from '../../../ui'
+import { BrowsePick, ChipInput, HexColor, Segmented, Slider } from '../../../ui'
 import { VarKeyPicker, VisualEntityPicker } from '../pickers'
+import { PlaceStagePicker } from '../../usePlaceStage'
 import { registerNodeInspector } from '../registry'
 import { Field, TXT } from '../shared'
 import { StoryLinkInput, StoryMarkdownInput } from '../StoryLinkInput'
@@ -310,7 +311,8 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
   })
   const audioValue = resolveLegacyAudioPatch(d.audio, d.ambientTrack)
   const hasAmbienceOrBg = Boolean(
-    (!target.needsWorld && (d.chatBackdropMode && d.chatBackdropMode !== 'keep')) ||
+    (!target.needsWorld && Boolean(d.chatPlaceStageRef)) ||
+      (!target.needsWorld && (d.chatBackdropMode && d.chatBackdropMode !== 'keep')) ||
       (!target.needsWorld && d.chatBackdrop) ||
       activeEffects.length > 0 ||
       audioValue ||
@@ -559,25 +561,32 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
             </div>
             <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
               <Field label="Reasoning Style">
-                <Select
-                  value={cs.reasoningStyle ?? ''}
-                  options={[
-                    { value: '', label: 'Default: Keep / Agent default' },
-                    ...styles.map((s) => ({ value: s.name, label: s.name }))
-                  ]}
+                <BrowsePick
+                  value={cs.reasoningStyle ?? null}
+                  options={styles.map((s) => ({ value: s.name, label: s.name, group: 'Reasoning Style' }))}
+                  placeholder="Default: Keep / Agent default"
+                  clearable
+                  searchable={styles.length > 6}
                   onChange={(v) => patchChatSettings({ reasoningStyle: v || undefined })}
                   className="h-8 text-[12px]"
+                  popoverClassName="w-64 p-2"
                 />
               </Field>
               <Field label="Permissions">
-                <Select
-                  value={cs.permissionMode ?? ''}
-                  options={[
-                    { value: '', label: 'Default: Keep / Agent default' },
-                    ...PERMISSION_MODES.map((m) => ({ value: m.id, label: m.label }))
-                  ]}
+                <BrowsePick
+                  value={cs.permissionMode ?? null}
+                  options={PERMISSION_MODES.map((m) => ({
+                    value: m.id,
+                    label: m.label,
+                    group: 'Permissions',
+                    note: m.description
+                  }))}
+                  placeholder="Default: Keep / Agent default"
+                  clearable
+                  searchable={false}
                   onChange={(v) => patchChatSettings({ permissionMode: (v || undefined) as PermissionMode | undefined })}
                   className="h-8 text-[12px]"
+                  popoverClassName="w-72 p-2"
                 />
               </Field>
             </div>
@@ -608,10 +617,17 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
           </div>
         </CardSection>
       )}
-      <CardSection label={target.needsWorld ? 'Ambience & Audio' : 'Background & Ambience'} open={hasAmbienceOrBg}>
+      <CardSection label={target.needsWorld ? 'Ambience & Audio' : 'Stage, Background & Ambience'} open={hasAmbienceOrBg}>
         <div className="flex flex-col gap-2.5">
           {!target.needsWorld && (
             <div className="flex flex-col gap-2">
+              <Field label="Place Stage" hint="load a World Place stage (backdrop, VFX, audio & props) in the destination chat">
+                <PlaceStagePicker
+                  value={d.chatPlaceStageRef ?? null}
+                  defaultWorldId={d.targetWorldId || null}
+                  onChange={(ref) => onPatchData({ chatPlaceStageRef: ref || undefined })}
+                />
+              </Field>
               <Field label="Background" hint="destination chat backdrop">
                 <Segmented
                   value={backdropMode}
@@ -684,14 +700,15 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
                   </div>
                   {slideshows.length > 0 && (
                     <Field label="Slideshow">
-                      <Select
-                        value={cb.slideshow ?? ''}
-                        options={[
-                          { value: '', label: 'None' },
-                          ...slideshows.map((s) => ({ value: s.id, label: showName(s.title) }))
-                        ]}
+                      <BrowsePick
+                        value={cb.slideshow ?? null}
+                        options={slideshows.map((s) => ({ value: s.id, label: showName(s.title), group: 'Slideshows' }))}
+                        placeholder="None"
+                        clearable
+                        searchable={slideshows.length > 6}
                         onChange={(v) => patchBackdrop({ slideshow: v || null })}
                         className="h-8 text-[12px]"
+                        popoverClassName="w-64 p-2"
                       />
                     </Field>
                   )}
@@ -708,12 +725,10 @@ registerNodeInspector('chat_handoff', function ChatHandoffEditor({ node, opts, o
                         />
                       ))}
                       {cb.colors.length < 4 && (
-                        <input
-                          type="color"
-                          title="Add background color"
-                          className="h-6 w-8 cursor-pointer border border-line/50 bg-transparent"
-                          onChange={(e) => {
-                            const next = e.target.value
+                        <HexColor
+                          value={cb.colors[cb.colors.length - 1] ?? null}
+                          placeholder="#1a0f2e"
+                          onChange={(next) => {
                             if (!cb.colors.includes(next)) patchBackdrop({ colors: [...cb.colors, next].slice(-4) })
                           }}
                         />

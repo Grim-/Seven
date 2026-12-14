@@ -16,11 +16,29 @@ const COPIES = path.join(os.tmpdir(), 'seven-open')
 export const mainSecure = new SecureFs(dataDir, isPlainRel)
 
 const unlockWatchers = new Set<() => void>()
+const lockWatchers = new Set<() => void>()
 
 export function onVaultUnlocked(watch: () => void): () => void {
   unlockWatchers.add(watch)
   return () => {
     unlockWatchers.delete(watch)
+  }
+}
+
+export function onVaultLocked(watch: () => void): () => void {
+  lockWatchers.add(watch)
+  return () => {
+    lockWatchers.delete(watch)
+  }
+}
+
+function locked(): void {
+  for (const watch of lockWatchers) {
+    try {
+      watch()
+    } catch (err) {
+      noteMainFailure(err, 'vault', 'A cleanup after locking failed')
+    }
   }
 }
 
@@ -126,6 +144,7 @@ export class Vault {
 
   async lock(): Promise<VaultStatus> {
     this.wipeCopies()
+    locked()
     if (!this.file) return this.status()
     this.key?.fill(0)
     this.key = null

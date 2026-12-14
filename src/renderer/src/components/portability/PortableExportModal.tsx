@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Archive, Check, Copy, Eye, EyeOff, FileCode2, FileDown, FileText, Frame, ImageIcon, ImagePlus, Images, Layers, Loader2, Lock, LockOpen, Plus, Shield, Trash2 } from 'lucide-react'
-import { sanitizeFileName, type PortabilityEstimate, type PortabilityFormat, type PortabilitySplit, type PortableExportItemSpec, type ProtectionMode } from '@shared/portability'
+import { avatarPreviewMedia, characterAvatarOf } from '@shared/avatars'
+import { DEFAULT_PORTABILITY_PREFS, sanitizeFileName, type PortabilityEstimate, type PortabilityFormat, type PortabilitySplit, type PortableExportItemSpec, type ProtectionMode } from '@shared/portability'
 import { showName, toId } from '@shared/ids'
 import type { LibraryHit } from '@shared/types'
 import { AlertBox, Button, Input, Modal, OptionTile, Segmented, Select, Textarea, Toggle } from '../ui'
@@ -21,6 +22,9 @@ import { toast } from '../../store/toasts'
 import { useVault } from '../../store/vault'
 import { useData } from '../../store/data'
 import { useApp } from '../../store/app'
+import { useAvatars } from '../../store/avatars'
+import { useThemes } from '../../store/themes'
+import { useSheetCharacter } from '../data/sheet/useSheetVisuals'
 import { closePortableExport, type ExportBasketItem, type PortableExportState } from './portabilityStore'
 
 const PNG = 'image/png'
@@ -188,6 +192,7 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
   )
 
   const [estimate, setEstimate] = useState<PortabilityEstimate | null>(null)
+  const [ignoreCardLimit, setIgnoreCardLimit] = useState(false)
   const [estimating, setEstimating] = useState(false)
   const [estimateError, setEstimateError] = useState<string | null>(null)
   const [markdownData, setMarkdownData] = useState<{ markdown: string; count: number; skipped: number } | null>(null)
@@ -291,7 +296,7 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
           if (!live) return
           setEstimate(est)
           setEstimateError(null)
-          if (!formatTouched && !state.defaultFormat && (est.bundleRecommendedKinds.length > 0 || (format === 'card' && est.exceedsCardWarn))) {
+          if (!formatTouched && !ignoreCardLimit && !state.defaultFormat && (est.bundleRecommendedKinds.length > 0 || (format === 'card' && est.exceedsCardWarn))) {
             setFormat('bundle')
           }
         })
@@ -356,8 +361,29 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
   const firstItem = expandedItems[0]
   const firstDesc = firstItem ? described[firstItem.kind] : undefined
   const firstEntryTitle = firstItem ? (firstDesc?.entries.find((e) => e.id === firstItem.id)?.title ?? basket[0]?.title ?? firstItem.id) : ''
+  const firstSheet = useSheetCharacter(firstItem?.kind === 'sheet' ? firstItem.id : null)
+  const libraryAvatars = useAvatars((s) => s.list)
+  const themesList = useThemes((s) => s.list)
+  const pageImage = useData((s) => (firstItem ? (s.pages.find((p) => p.id === firstItem.id)?.image ?? null) : null))
+
+  const liveStoreFace = useMemo(() => {
+    if (!firstItem) return null
+    if (firstItem.kind === 'sheet') {
+      return firstSheet?.image || avatarPreviewMedia(characterAvatarOf(firstSheet, libraryAvatars)) || pageImage
+    }
+    if (firstItem.kind === 'avatar') {
+      const av = libraryAvatars.find((a) => a.id === firstItem.id)
+      return avatarPreviewMedia(av)
+    }
+    if (firstItem.kind === 'theme') {
+      const t = themesList.find((x) => x.id === firstItem.id)
+      return t ? (t.backdrop?.image || t.images.ground || t.images.surface || null) : null
+    }
+    return pageImage
+  }, [firstItem, firstSheet, libraryAvatars, themesList, pageImage])
+
   const suggestedFace = firstItem
-    ? (firstDesc?.entries.find((e) => e.id === firstItem.id)?.face ?? firstDesc?.defaultFace ?? null)
+    ? (firstDesc?.entries.find((e) => e.id === firstItem.id)?.face ?? liveStoreFace ?? firstDesc?.defaultFace ?? null)
     : null
 
   useEffect(() => {
@@ -693,10 +719,37 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
 
           {estimateError && <AlertBox>{estimateError}</AlertBox>}
 
-          {estimate && estimate.warnings.length > 0 && (
+          {estimate && estimate.warnings.length > 0 && !(format === 'card' && ignoreCardLimit && estimate.exceedsCardWarn && estimate.warnings.length === 1) && (
             <AlertBox className="flex flex-col gap-2">
               <div>{estimate.warnings.join('\n')}</div>
               <div className="flex flex-wrap gap-2">
+                {format === 'card' && estimate.exceedsCardWarn && (
+                  <>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      onClick={() => {
+                        setIgnoreCardLimit(true)
+                        setFormatTouched(true)
+                      }}
+                    >
+                      Ignore PNG limit for this export
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => {
+                        setIgnoreCardLimit(true)
+                        setFormatTouched(true)
+                        const cur = useApp.getState().settings?.portability ?? DEFAULT_PORTABILITY_PREFS
+                        void useApp.getState().updateSettings({ portability: { ...cur, warnCardMb: 0 } })
+                        toast.success('PNG card limit disabled', 'PNG card exports will no longer warn or auto-switch on size.')
+                      }}
+                    >
+                      Disable PNG size limit
+                    </Button>
+                  </>
+                )}
                 {format !== 'bundle' && (estimate.exceedsCardWarn || estimate.exceedsJsonWarn || estimate.bundleRecommendedKinds.length > 0) && (
                   <Button
                     size="sm"

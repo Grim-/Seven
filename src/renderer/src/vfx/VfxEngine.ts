@@ -173,6 +173,13 @@ export class VfxEngine {
       onComplete: ctx.onComplete ?? null
     }
 
+    const screenFactor =
+      prefab.space === 'screen'
+        ? Math.max(0.65, Math.min(2.1, Math.sqrt((this.viewportWidth * this.viewportHeight) / (800 * 450))))
+        : 1
+    const effScale = scale * screenFactor
+    const effIntensity = intensity * Math.max(0.75, Math.min(2.0, screenFactor))
+
     for (const layerDef of prefab.layers) {
       if (layerDef.enabled === false || layerDef.detached) continue
       const factory = resolveLayerFactory(layerDef.kind)
@@ -189,8 +196,8 @@ export class VfxEngine {
         palette: this.palette,
         viewportWidth: this.viewportWidth,
         viewportHeight: this.viewportHeight,
-        scale,
-        intensity,
+        scale: effScale,
+        intensity: effIntensity,
         onParticleDeath: hasDeathHook
           ? (pos) => this.fireSubEmitters(instance, 'onParticleDeath', pos, layerId)
           : undefined

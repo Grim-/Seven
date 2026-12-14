@@ -1,7 +1,9 @@
 import { notFound } from '@shared/errors'
 import fs from 'node:fs'
 import path from 'node:path'
+import { avatarBaseMedia, cleanAvatarRef, cleanEmbeddedAvatar, type Avatar } from '@shared/avatars'
 import type {
+  AvatarRef,
   CharacterAvatarLook,
   CharacterExpressionMedia,
   CharacterMind,
@@ -50,6 +52,8 @@ interface SheetData {
   story: Story
   mind: CharacterMind | null
   relationships?: RelationshipEntry[]
+  avatar?: Avatar
+  avatarRef?: AvatarRef
   portraitFlipX?: boolean
   portraitFlipY?: boolean
   portraitCrop?: CharacterPortraitCrop
@@ -57,7 +61,7 @@ interface SheetData {
   avatarLook?: CharacterAvatarLook
 }
 
-function clean(raw: unknown): SheetData {
+function clean(raw: unknown, fallbackId = 'sheet', fallbackName = 'Character'): SheetData {
   const d = (raw && typeof raw === 'object' ? raw : {}) as {
     fields?: unknown
     values?: unknown
@@ -70,6 +74,8 @@ function clean(raw: unknown): SheetData {
     story?: unknown
     mind?: unknown
     relationships?: unknown
+    avatar?: unknown
+    avatarRef?: unknown
     portraitFlipX?: unknown
     portraitFlipY?: unknown
     portraitCrop?: unknown
@@ -86,6 +92,8 @@ function clean(raw: unknown): SheetData {
   const faction = typeof d.faction === 'string' ? d.faction.trim() || null : null
   const offPrompt = Array.isArray(d.offPrompt) ? [...new Set(d.offPrompt.filter((f): f is string => typeof f === 'string' && fields.includes(f)))] : []
   const relationships = cleanRelationships(d.relationships)
+  const avatar = cleanEmbeddedAvatar(d.avatar, fallbackId, fallbackName)
+  const avatarRef = cleanAvatarRef(d.avatarRef) ?? undefined
   const portraitCrop = cleanCharacterPortraitCrop(d.portraitCrop)
   const expressions = cleanCharacterExpressions(d.expressions)
   const avatarLook = cleanCharacterAvatarLook(d.avatarLook)
@@ -101,6 +109,8 @@ function clean(raw: unknown): SheetData {
     story: cleanStory(d.story, d.dnd),
     mind: cleanCharacterMind(d.mind, d.story),
     ...(relationships.length ? { relationships } : {}),
+    ...(avatar ? { avatar } : {}),
+    ...(avatarRef ? { avatarRef } : {}),
     ...(d.portraitFlipX === true ? { portraitFlipX: true } : {}),
     ...(d.portraitFlipY === true ? { portraitFlipY: true } : {}),
     ...(portraitCrop ? { portraitCrop } : {}),
@@ -156,7 +166,7 @@ function storedPageSheet(ref: string): { page: ReturnType<typeof data.pages.get>
   adoptDnd()
   const page = data.pages.get(stripSheetPrefix(ref))
   if (page.type !== SHEET_TYPE) throw notFound(new Error(`${page.title} is not a character. find('sheet', null) lists characters.`))
-  return { page, value: clean(page.data) }
+  return { page, value: clean(page.data, page.id, page.title) }
 }
 
 function inSave(id: string, value: SheetData): SheetInSave | null {
@@ -199,13 +209,19 @@ function savePageSheet(input: SaveSheetInput): CharacterSheet {
       story,
       mind: input.mind === undefined ? current.mind : input.mind,
       relationships: input.relationships === undefined ? current.relationships : input.relationships,
-      portraitFlipX: input.portraitFlipX === undefined ? current.portraitFlipX : input.portraitFlipX,
-      portraitFlipY: input.portraitFlipY === undefined ? current.portraitFlipY : input.portraitFlipY,
-      portraitCrop: input.portraitCrop === undefined ? current.portraitCrop : input.portraitCrop,
-      expressions: input.expressions === undefined ? current.expressions : input.expressions,
-      avatarLook: input.avatarLook === undefined ? current.avatarLook : input.avatarLook
-    })
+      avatar: input.avatar === undefined ? current.avatar : (input.avatar ?? undefined),
+      avatarRef: input.avatarRef === undefined ? current.avatarRef : (input.avatarRef ?? undefined),
+      portraitFlipX: input.avatar !== undefined ? undefined : (input.portraitFlipX === undefined ? current.portraitFlipX : input.portraitFlipX),
+      portraitFlipY: input.avatar !== undefined ? undefined : (input.portraitFlipY === undefined ? current.portraitFlipY : input.portraitFlipY),
+      portraitCrop: input.avatar !== undefined ? undefined : (input.portraitCrop === undefined ? current.portraitCrop : input.portraitCrop),
+      expressions: input.avatar !== undefined ? undefined : (input.expressions === undefined ? current.expressions : input.expressions),
+      avatarLook: input.avatar !== undefined ? undefined : (input.avatarLook === undefined ? current.avatarLook : input.avatarLook)
+    }, page.id, title)
     if (title !== page.title) data.pages.write({ ref: page.id, title })
+    if (input.avatar !== undefined) {
+      const syncedImage = avatarBaseMedia(value.avatar)
+      if ((page.image ?? null) !== syncedImage) data.pages.setImage(page.id, syncedImage)
+    }
     data.pages.setData(page.id, value)
     if (!live && value.story.where !== current.story.where) notifyActorWhereChange(page.id, value.story.where)
     return getPageSheet(page.id)
@@ -221,13 +237,17 @@ function savePageSheet(input: SaveSheetInput): CharacterSheet {
     story: input.story,
     mind: input.mind ?? null,
     relationships: input.relationships,
+    avatar: input.avatar ?? undefined,
+    avatarRef: input.avatarRef ?? undefined,
     portraitFlipX: input.portraitFlipX,
     portraitFlipY: input.portraitFlipY,
     portraitCrop: input.portraitCrop,
     expressions: input.expressions,
     avatarLook: input.avatarLook
-  })
+  }, 'sheet', title)
   const page = data.pages.create({ title, type: SHEET_TYPE, data: value })
+  const initialImage = avatarBaseMedia(value.avatar)
+  if (initialImage) data.pages.setImage(page.id, initialImage)
   return getPageSheet(page.id)
 }
 

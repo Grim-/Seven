@@ -1,5 +1,5 @@
 import { placedKey } from '../../effects'
-import { mapArea, mapObjects, objectCenter, resolveObjectState, type MapData, type ObjectLayerData } from '../../maps'
+import { isBeingMapObject, mapArea, mapObjects, objectCenter, resolveObjectState, type MapData, type ObjectLayerData } from '../../maps'
 import type { Point } from '../../shapes'
 import { NavGrid } from './grid'
 
@@ -59,6 +59,7 @@ export function buildNavGrid(map: MapData, thingFlags: Record<string, Record<str
   const bridges: ObjectLayerData[] = []
 
   for (const obj of objects) {
+    if (isBeingMapObject(obj)) continue
     const flags = thingFlags[placedKey({ map: map.id, id: obj.id })] ?? {}
     const state = resolveObjectState(obj, flags)
     if (!obj.visible || !state.visible) continue

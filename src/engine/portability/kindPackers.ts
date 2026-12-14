@@ -268,12 +268,33 @@ export function gameDefSwap(type: DefType, def: GameDef, entry: Unpack['entry'])
   return { ...def, values: swapVfxRefsInValue(values, entry) }
 }
 
+function collectAvatarRef(ref: unknown, out: EntryRef[], seen: Set<string>): void {
+  if (!isObj(ref)) return
+  if (ref.kind === 'avatar' && typeof ref.id === 'string' && ref.id) {
+    pushRef(out, seen, 'avatar', ref.id)
+  } else if (ref.kind === 'sheet' && typeof ref.sheetId === 'string' && ref.sheetId) {
+    pushRef(out, seen, 'sheet', ref.sheetId)
+  }
+}
+
+function swapAvatarRef(ref: unknown, entry: Unpack['entry']): unknown {
+  if (!isObj(ref)) return ref
+  if (ref.kind === 'avatar' && typeof ref.id === 'string' && ref.id) {
+    return { ...ref, id: entry(ref.id, 'avatar') }
+  }
+  if (ref.kind === 'sheet' && typeof ref.sheetId === 'string' && ref.sheetId) {
+    return { ...ref, sheetId: entry(ref.sheetId, 'sheet') }
+  }
+  return ref
+}
+
 export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unknown, entry: Unpack['entry']): unknown } {
   return {
     uses(value: unknown): EntryRef[] {
       const out: EntryRef[] = []
       const seen = new Set<string>()
       if (!isObj(value)) return out
+      collectAvatarRef(value.avatarRef, out, seen)
       if (isObj(value.mind) && typeof value.mind.reasoningStyle === 'string') pushRef(out, seen, 'style', value.mind.reasoningStyle)
       if (typeof value.faction === 'string') pushRef(out, seen, 'faction', value.faction)
       if (Array.isArray(value.relationships)) {
@@ -293,6 +314,7 @@ export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unk
     swap(value: unknown, entry: Unpack['entry']): unknown {
       if (!isObj(value)) return value
       const next: Record<string, unknown> = { ...value }
+      if ('avatarRef' in next) next.avatarRef = swapAvatarRef(next.avatarRef, entry)
       if (isObj(next.mind) && typeof next.mind.reasoningStyle === 'string' && next.mind.reasoningStyle) {
         next.mind = { ...next.mind, reasoningStyle: entry(next.mind.reasoningStyle, 'style') }
       }
@@ -636,6 +658,7 @@ export function worldPacking(): Packing {
         const seen = new Set<string>()
         const npc = npcs.find(npcRef.id, npcRef.world, 'play')
         if (npc?.image) pushRef(out, seen, 'asset', npc.image)
+        collectAvatarRef(npc?.avatarRef, out, seen)
         if (npc?.lootTableId) pushRef(out, seen, 'loot_table', npc.lootTableId)
         for (const val of Object.values(npc?.values ?? {})) {
           for (const r of refsIn(val)) {
@@ -696,6 +719,7 @@ export function worldPacking(): Packing {
       for (const ev of worldEvents.listDefinitions(id)) collectWorldEventRefs(ev, out, seen)
       for (const npc of npcs.list(id, 'template')) {
         if (npc.image) pushRef(out, seen, 'asset', npc.image)
+        collectAvatarRef(npc.avatarRef, out, seen)
         if (npc.lootTableId) pushRef(out, seen, 'loot_table', npc.lootTableId)
         for (const val of Object.values(npc.values)) {
           for (const r of refsIn(val)) {
@@ -732,7 +756,8 @@ export function worldPacking(): Packing {
         if (!targetWorld) throw new Error('Create or select a world first to import a world NPC.')
         const rawNpc = value.npc as Record<string, unknown>
         const image = typeof rawNpc.image === 'string' && rawNpc.image ? how.entry(rawNpc.image, 'asset') : null
-        const saved = npcs.saveTemplate(targetWorld, { ...rawNpc, image })
+        const avatarRef = 'avatarRef' in rawNpc ? swapAvatarRef(rawNpc.avatarRef, how.entry) : undefined
+        const saved = npcs.saveTemplate(targetWorld, { ...rawNpc, image, ...(avatarRef !== undefined ? { avatarRef } : {}) })
         return npcActorId(targetWorld, saved.id)
       }
       if (value.segment === FACTION_SEGMENT && isObj(value.faction)) {
@@ -801,9 +826,11 @@ export function worldPacking(): Packing {
       }
       for (const k of Array.isArray(raw.knowledge) ? raw.knowledge : []) knowledge.save(target.id, k)
       for (const npc of Array.isArray(raw.npcs) ? raw.npcs : []) {
+        const avatarRef = npc.avatarRef ? (swapAvatarRef(npc.avatarRef, how.entry) as typeof npc.avatarRef) : undefined
         npcs.saveTemplate(target.id, {
           ...npc,
           image: npc.image ? how.entry(npc.image, 'asset') : null,
+          ...(avatarRef !== undefined ? { avatarRef } : {}),
           ...(npc.lootTableId ? { lootTableId: how.entry(npc.lootTableId, 'loot_table') } : {})
         })
       }
@@ -859,7 +886,7 @@ export function agentPacking(): Packing {
       pushRef(out, seen, 'style', a.reasoningStyle)
       if (a.sheet) pushRef(out, seen, pageKindOfType(a.sheet) ?? 'sheet', a.sheet)
       for (const s of a.sheets ?? []) pushRef(out, seen, pageKindOfType(s) ?? 'sheet', s)
-      if (a.look?.avatar && a.look.avatar.kind === 'avatar') pushRef(out, seen, 'avatar', a.look.avatar.id)
+      collectAvatarRef(a.look?.avatar, out, seen)
       return out
     },
     unpack(value, how) {
@@ -877,8 +904,8 @@ export function agentPacking(): Packing {
       if (typeof next.reasoningStyle === 'string' && next.reasoningStyle) next.reasoningStyle = how.entry(next.reasoningStyle, 'style')
       if (typeof next.sheet === 'string' && next.sheet) next.sheet = how.entry(next.sheet, pageKindOfType(next.sheet) ?? 'sheet')
       if (Array.isArray(next.sheets)) next.sheets = next.sheets.map((s) => (typeof s === 'string' ? how.entry(s, 'sheet') : s))
-      if (isObj(next.look) && isObj(next.look.avatar) && next.look.avatar.kind === 'avatar' && typeof next.look.avatar.id === 'string') {
-        next.look = { ...next.look, avatar: { ...next.look.avatar, id: how.entry(next.look.avatar.id, 'avatar') } }
+      if (isObj(next.look) && 'avatar' in next.look) {
+        next.look = { ...next.look, avatar: swapAvatarRef(next.look.avatar, how.entry) }
       }
       const rawName = typeof next.name === 'string' && next.name.trim() ? next.name.trim() : 'Imported Agent'
       const taken = new Set(agentAccess.list().map((a) => a.name.toLowerCase()))

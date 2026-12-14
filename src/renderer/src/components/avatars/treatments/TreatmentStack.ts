@@ -24,7 +24,7 @@ interface Layer {
 
 export function poseFor(entry: TreatmentEntry, s: AvatarSignals): string | null {
   const mood = s.mood.strength > 0.5 && s.mood.name !== NEUTRAL_MOOD ? s.mood.name : null
-  return [s.reaction?.kind, mood, s.activity].find((k): k is string => Boolean(k && entry.poses[k])) ?? null
+  return [s.state, s.reaction?.kind, mood, s.activity].find((k): k is string => Boolean(k && entry.poses[k])) ?? null
 }
 
 export function shownAt(entry: TreatmentEntry, size: AvatarSize): boolean {

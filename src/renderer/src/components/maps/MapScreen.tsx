@@ -1,4 +1,3 @@
-import { useBeingPlacements } from './BeingPlacements'
 import { useEffect, useState, useMemo, type MouseEvent } from 'react'
 import { useStore } from 'zustand'
 import {
@@ -691,11 +690,9 @@ function MapEditor({ source }: { source: MapData }) {
     }
   }
 
-  const placements = useBeingPlacements(draft, undefined, patch => change(m => ({ ...m, ...patch })))
   const mapMenu = (e: MouseEvent, at: Point) =>
     openMenu(e, `${showName(draft.name)} (Blueprint)`, [
       { label: 'Generate template terrain…', icon: <Sparkles />, onSelect: () => setGeneratorOpen(true) },
-      placements.menu(at),
       { label: 'Place Prop Template here', icon: <Box />, onSelect: () => setAddObjectAt(at) },
       { label: 'Place Spawner Marker here', icon: <Skull className="text-alert" />, onSelect: () => setAddSpawnerAt(at) },
       { separator: true, label: '' },
@@ -1447,8 +1444,6 @@ function MapEditor({ source }: { source: MapData }) {
           >
             <MapCanvas
               map={draft}
-              tokens={placements.tokens}
-              onToken={hasActiveCanvasMode ? undefined : placements.handlers()}
               place={`map.${draft.id}`}
               suspendHits={hasActiveCanvasMode}
               onZoom={setZoom}
@@ -1842,7 +1837,6 @@ function MapEditor({ source }: { source: MapData }) {
         onClose={() => setTilesetModalOpen(false)}
       />
 
-      {placements.dialog}
       {addObjectAt && (
         <AddPredefinedObjectModal
           map={draft}

@@ -327,6 +327,8 @@ function UserMessage({ messageId }: { messageId: string }) {
   const preview = useEntryPreview(player ? `@sheet:${player}` : '')
   const valid = preview && !('missing' in preview) ? preview : null
   const playerName = valid ? showName(valid.title) : player ? showName(player) : null
+  const avatarSize = useApp((s) => s.settings?.avatarSize ?? 'small')
+  const big = look.agent.bigAvatars ? (BIG_AVATAR[avatarSize] ?? 0) : 0
   return (
     <>
     <SummaryMarker messageId={messageId} />
@@ -364,7 +366,7 @@ function UserMessage({ messageId }: { messageId: string }) {
             ) : (
               'You'
             )}
-            {player && <CharacterAvatar sheetId={player} size={18} openOnClick />}
+            {player && big === 0 && <CharacterAvatar sheetId={player} size={Math.max(18, look.agent.avatar)} openOnClick />}
           </span>
         </div>
         <MessageFiles messageId={messageId} />
@@ -384,6 +386,11 @@ function UserMessage({ messageId }: { messageId: string }) {
           </>
         )}
       </div>
+      {player && big > 0 && (
+        <div className="ml-3 shrink-0 pt-0.5">
+          <CharacterAvatar sheetId={player} size={big} openOnClick />
+        </div>
+      )}
       </motion.div>
     </MessagePrimitive.Root>
     </>
@@ -573,7 +580,7 @@ function AssistantMessage({
  <motion.div className="group flex" initial={entrance} animate={{ opacity: 1, y: 0 }} transition={ENTER}>
  {!isRoleplayScene && speakerSheet && big > 0 ? (
  <div className="mr-3 shrink-0 pt-0.5">
- <CharacterAvatar sheetId={speakerSheet} size={big} openOnClick />
+ <CharacterAvatar sheetId={speakerSheet} size={big} sessionId={liveSession} openOnClick />
  </div>
  ) : !isRoleplayScene && agent && big > 0 ? (
  <div className="mr-3 shrink-0 pt-0.5">
@@ -584,7 +591,7 @@ function AssistantMessage({
  {!isRoleplayScene && (
  <div className={cn('mb-1 flex items-center gap-1.5', look.agent.label)}>
  {speakerSheet && big === 0 && look.agent.avatar > 0 ? (
- <CharacterAvatar sheetId={speakerSheet} size={look.agent.avatar} openOnClick />
+ <CharacterAvatar sheetId={speakerSheet} size={look.agent.avatar} sessionId={liveSession} openOnClick />
  ) : agent && big === 0 && look.agent.avatar > 0 ? (
  <AgentAvatar agent={agent} size={look.agent.avatar} sessionId={liveSession} showCharacterOverlay={false} />
  ) : null}
@@ -1064,7 +1071,7 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
       <AreaAction.Provider value={lookAt}>
       <AgentRef.Provider value={agent}>
       <AgentLabel.Provider value={agentName.toUpperCase()}>
-        <ThreadPrimitive.Root {...skinSurface('chat-log')}
+        <ThreadPrimitive.Root
           className="relative flex min-h-0 flex-1 flex-col"
           {...fileDrop.props}
         >

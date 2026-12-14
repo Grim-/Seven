@@ -64,7 +64,7 @@ const PictureTile = memo(function PictureTile({
         dragging && 'opacity-40'
       )}
     >
-      <AssetMedia id={id} className="h-full w-full transition-transform group-hover:scale-105" />
+      <AssetMedia id={id} thumb={320} className="h-full w-full transition-transform group-hover:scale-105" />
       {names && asset && (
         <span className="absolute inset-x-0 bottom-0 truncate tone-panel-70 px-1.5 py-0.5 text-left font-ui text-[10px] text-ink/85">
           {asset.name}

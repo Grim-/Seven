@@ -178,6 +178,7 @@ function buildResult(rt: RunContext, node: StoryNode | null): StoryboardRunResul
     ...(d?.chatSettings ? { chatSettings: { ...d.chatSettings } } : {}),
     ...(d?.chatBackdropMode ? { chatBackdropMode: d.chatBackdropMode } : {}),
     ...(d?.chatBackdrop ? { chatBackdrop: d.chatBackdrop } : {}),
+    ...(d?.chatPlaceStageRef ? { chatPlaceStageRef: d.chatPlaceStageRef } : {}),
     ...(mergedAtmosphere ? { atmosphere: mergedAtmosphere } : {})
   }
 }

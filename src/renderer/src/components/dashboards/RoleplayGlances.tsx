@@ -8,7 +8,7 @@ import { Button, EmptyState, Eyebrow, Input, NumberField, Select, StatusBadge } 
 import { SettingControls } from '../settingSpec/SettingControls'
 import { runCue } from '../shell/ThemeStage'
 import { useActiveTheme, useThemes } from '../../store/themes'
-import { useConversation } from '../../lib/conversation'
+import { useOptionalConversation } from '../../lib/conversation'
 import { useSessions } from '../../store/sessions'
 import { engine, on } from '../../lib/ipc'
 import { copyText, failed } from '../../lib/notify'
@@ -245,7 +245,7 @@ function secondsToDawn(hour: number, minute: number): number {
 
 /** Tabletop slate widget for inspecting and advancing world time in narrative leaps. */
 export function WorldClockGlance() {
-  const { sessionId } = useConversation()
+  const sessionId = useOptionalConversation()?.sessionId ?? null
   const activeSession = useSessions((s) => (sessionId ? s.list.find((x) => x.id === sessionId) ?? null : null))
   const sceneWorld = activeSession?.scene?.worldId ?? null
   const sceneSave = activeSession?.scene?.saveId ?? null

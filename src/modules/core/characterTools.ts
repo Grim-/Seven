@@ -1,3 +1,4 @@
+import { characterAvatarOf, normalizeStateKey, PICTURE_RENDERER, type Avatar } from '@shared/avatars'
 import { DND_COINS, DND_CONDITIONS, DND_SKILLS, DND_STATS, blankDnd, cleanDnd, type DndStat, type Proficiency } from '@shared/dnd'
 import { toId } from '@shared/ids'
 import { linkFor } from '@shared/text'
@@ -16,7 +17,7 @@ import {
   type StoryThreadKind,
   type StoryThreadStatus
 } from '@shared/story'
-import { findSheet, getSheet, saveSheet, setDnd, setSheetImage, setStory } from '../../engine/library/sheets'
+import { findSheet, getSheet, saveSheet, setDnd, setStory } from '../../engine/library/sheets'
 import { campaignOf, editHold, holdIn, holdsOf, saveHold, sheetIn } from '../../engine/library/holds'
 import { grantKnowledge, knowledge, knownBy, worldsOfSheet } from '../../engine/worlds/knowledge'
 import { bindingOrNull } from '../../engine/worlds/ops'
@@ -999,41 +1000,60 @@ const characterSetExpression: ToolDef = {
     const flipX = optBool(params, 'flip_x')
     const flipY = optBool(params, 'flip_y')
 
+    const baseAvatar: Avatar = characterAvatarOf(s) ?? {
+      id: `sheet:${s.id}`,
+      name: s.title,
+      description: '',
+      renderer: PICTURE_RENDERER,
+      settings: { picture: s.image ?? '', motion: 0, lean: 0, tint: 0.5, scan: 0, focusX: 50, focusY: 50, cropZoom: 1, flipX: false, flipY: false },
+      poses: {},
+      createdAt: s.updatedAt,
+      updatedAt: Date.now()
+    }
+
     if (rawState === 'base' || rawState === 'default') {
-      if (params.asset_id !== undefined) {
-        setSheetImage(s.id, assetId || null)
+      const nextSettings = {
+        ...baseAvatar.settings,
+        ...(params.asset_id !== undefined ? { picture: assetId || '' } : {}),
+        ...(flipX !== null ? { flipX } : {}),
+        ...(flipY !== null ? { flipY } : {})
       }
-      if (flipX !== null || flipY !== null) {
-        saveSheet({
-          id: s.id,
-          title: s.title,
-          fields: s.fields,
-          values: s.values,
-          portraitFlipX: flipX ?? Boolean(s.portraitFlipX),
-          portraitFlipY: flipY ?? Boolean(s.portraitFlipY)
-        })
-      }
+      saveSheet({
+        id: s.id,
+        title: s.title,
+        fields: s.fields,
+        values: s.values,
+        avatar: { ...baseAvatar, settings: nextSettings, updatedAt: Date.now() }
+      })
       return toolOk({
-        ok: `Updated base portrait settings for ${s.title} (${linkFor('sheet', s.id)}).`
+        ok: `Updated base avatar settings for ${s.title} (${linkFor('sheet', s.id)}).`
       })
     }
 
-    const nextExpressions = { ...(s.expressions ?? {}) }
+    const stateKey = normalizeStateKey(rawState)
+    if (!stateKey) {
+      throw toolFail({
+        error: `Invalid state name "${rawState}".`,
+        fix: 'Pass state as a mood/expression key like "happy", "angry", "smirk", or "base".'
+      })
+    }
+    const nextPoses = { ...baseAvatar.poses }
     if (params.asset_id === null || assetId === '') {
-      delete nextExpressions[rawState]
+      delete nextPoses[stateKey]
     } else {
-      const prev = nextExpressions[rawState]
-      const finalAsset = assetId || prev?.assetId || s.image || ''
+      const prev = nextPoses[stateKey] ?? {}
+      const finalAsset = assetId || (typeof prev.picture === 'string' ? prev.picture : '') || s.image || ''
       if (!finalAsset) {
         throw toolFail({
-          error: `No asset_id provided for state "${rawState}" and ${s.title} has no base portrait yet.`,
+          error: `No asset_id provided for state "${stateKey}" and ${s.title} has no base portrait yet.`,
           fix: 'Generate an image first with generate_image and pass its returned asset_id.'
         })
       }
-      nextExpressions[rawState] = {
-        assetId: finalAsset,
-        ...((flipX ?? prev?.flipX) ? { flipX: true } : {}),
-        ...((flipY ?? prev?.flipY) ? { flipY: true } : {})
+      nextPoses[stateKey] = {
+        ...prev,
+        picture: finalAsset,
+        ...(flipX !== null ? { flipX } : {}),
+        ...(flipY !== null ? { flipY } : {})
       }
     }
 
@@ -1042,14 +1062,14 @@ const characterSetExpression: ToolDef = {
       title: s.title,
       fields: s.fields,
       values: s.values,
-      expressions: nextExpressions
+      avatar: { ...baseAvatar, poses: nextPoses, updatedAt: Date.now() }
     })
 
     return toolOk({
       ok:
         params.asset_id === null
-          ? `Cleared "${rawState}" expression state on ${s.title} (${linkFor('sheet', s.id)}).`
-          : `Set "${rawState}" expression state on ${s.title} (${linkFor('sheet', s.id)}) to ${nextExpressions[rawState]?.assetId}.`
+          ? `Cleared "${stateKey}" avatar state on ${s.title} (${linkFor('sheet', s.id)}).`
+          : `Set "${stateKey}" avatar state on ${s.title} (${linkFor('sheet', s.id)}) to ${nextPoses[stateKey]?.picture}.`
     })
   }
 }

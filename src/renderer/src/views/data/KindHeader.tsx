@@ -8,6 +8,7 @@ import { useEntryPreview } from '../../components/entries/entryPreview'
 import { FavouriteButton } from '../../lib/favourites'
 import { KindIcon } from '../../lib/library'
 import type { DataSelection } from '../../store/data'
+import { useActiveKindEntry } from '../../store/activeKindEntry'
 import { kindUi } from '../../registries/kinds'
 import { clearKind, deleteEntry, exportMenuAt, kindMenuAt } from './entryMenu'
 
@@ -27,7 +28,8 @@ export function KindHeader({ section, selected, select, lead, canBack, onBack }:
     ? { kind: section.kind, id: selected.id, label: entryTitle, icon: section.icon }
     : { kind: section.kind, id: null, label: section.plural, icon: section.icon }
   const home = () => (ui.back ? ui.back(selected) : select({ kind: section.kind, id: 'all' }))
-  const openNow = ui.openEntry?.() ?? (hasEntry ? { id: selected.id, title: entryTitle } : null)
+  const activeEntry = useActiveKindEntry((s) => s.entries[section.kind] ?? null)
+  const openNow = activeEntry ?? ui.openEntry?.() ?? (hasEntry ? { id: selected.id, title: entryTitle } : null)
   return (
     <div className="flex shrink-0 items-center gap-3 border-b border-line/50 pb-2">
       {lead}

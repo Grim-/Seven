@@ -13,8 +13,8 @@ export interface PortabilityPrefs {
 }
 
 export const DEFAULT_PORTABILITY_PREFS: PortabilityPrefs = {
-  warnJsonMb: 10,
-  warnCardMb: 5,
+  warnJsonMb: 25,
+  warnCardMb: 25,
   maxUnpackMb: 250,
   maxPictureSide: 8192,
   includeDependenciesByDefault: true
@@ -25,8 +25,8 @@ export function cleanPortabilityPrefs(raw: unknown): PortabilityPrefs {
   const num = (x: unknown, fallback: number, min: number, max: number) =>
     typeof x === 'number' && Number.isFinite(x) ? Math.min(max, Math.max(min, Math.round(x * 10) / 10)) : fallback
   return {
-    warnJsonMb: num(v.warnJsonMb, DEFAULT_PORTABILITY_PREFS.warnJsonMb, 1, 500),
-    warnCardMb: num(v.warnCardMb, DEFAULT_PORTABILITY_PREFS.warnCardMb, 1, 500),
+    warnJsonMb: num(v.warnJsonMb, DEFAULT_PORTABILITY_PREFS.warnJsonMb, 0, 4096),
+    warnCardMb: num(v.warnCardMb, DEFAULT_PORTABILITY_PREFS.warnCardMb, 0, 4096),
     maxUnpackMb: num(v.maxUnpackMb, DEFAULT_PORTABILITY_PREFS.maxUnpackMb, 10, 4096),
     maxPictureSide: Math.round(num(v.maxPictureSide, DEFAULT_PORTABILITY_PREFS.maxPictureSide, 256, 32768)),
     includeDependenciesByDefault:

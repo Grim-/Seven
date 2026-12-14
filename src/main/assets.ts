@@ -1,12 +1,12 @@
 import { isAssetId } from '@shared/ids'
-import { net, protocol } from 'electron'
+import { nativeImage, net, protocol } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ServerResponse } from 'node:http'
 import { pathToFileURL } from 'node:url'
 import { isSealed, isVaultLocked } from '@shared/sealed'
 import { dataDir } from './paths'
-import { mainSecure } from './vault'
+import { mainSecure, onVaultLocked } from './vault'
 
 export const ASSET_SCHEME = 'seven-asset'
 
@@ -47,18 +47,80 @@ interface StoredAsset {
   mime: string
 }
 
+const MAX_THUMB_CACHE = 256
+const thumbCache = new Map<string, { bytes: Uint8Array<ArrayBuffer>; mime: string }>()
+const metaCache = new Map<string, StoredAsset>()
+
+onVaultLocked(() => {
+  thumbCache.clear()
+  metaCache.clear()
+})
+
+function cacheThumb(key: string, entry: { bytes: Uint8Array<ArrayBuffer>; mime: string }): void {
+  if (thumbCache.has(key)) thumbCache.delete(key)
+  thumbCache.set(key, entry)
+  while (thumbCache.size > MAX_THUMB_CACHE) {
+    const oldest = thumbCache.keys().next().value
+    if (oldest === undefined) break
+    thumbCache.delete(oldest)
+  }
+}
+
+function parseThumbWidth(raw: string | null): number | null {
+  if (!raw) return null
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 32) return null
+  const clamped = Math.min(640, Math.max(64, Math.round(n / 64) * 64))
+  return clamped
+}
+
+function serveThumbnail(id: string, found: StoredAsset, width: number, sealed: boolean): Response | null {
+  if (!found.mime.startsWith('image/') || found.mime === 'image/gif' || found.mime === 'image/svg+xml') return null
+  const key = `${id}@${width}`
+  let entry = thumbCache.get(key)
+  if (entry) {
+    thumbCache.delete(key)
+    thumbCache.set(key, entry)
+  } else {
+    const raw = sealed ? mainSecure.readBytes(found.file) : fs.readFileSync(found.file)
+    const img = nativeImage.createFromBuffer(Buffer.from(raw))
+    if (img.isEmpty()) return null
+    const sz = img.getSize()
+    if (sz.width <= width) {
+      entry = { bytes: Uint8Array.from(raw), mime: found.mime }
+    } else {
+      const resized = img.resize({ width, quality: 'good' }).toPNG()
+      entry = { bytes: Uint8Array.from(resized), mime: 'image/png' }
+    }
+    cacheThumb(key, entry)
+  }
+  return new Response(entry.bytes, {
+    status: 200,
+    headers: {
+      'Content-Type': entry.mime,
+      'Content-Length': String(entry.bytes.length),
+      'Cache-Control': sealed ? 'no-store' : 'private, max-age=3600, immutable'
+    }
+  })
+}
+
 function assetRoot(): string {
   return path.join(dataDir, 'data', 'assets')
 }
 
 function storedAsset(id: string): StoredAsset | null {
   if (!isAssetId(id)) return null
+  const cached = metaCache.get(id)
+  if (cached && fs.existsSync(cached.file)) return cached
   const root = assetRoot()
   const meta = JSON.parse(mainSecure.readText(path.join(root, id, 'meta.json'))) as { file: string; mime: string; stored?: string }
   const file = path.join(root, id, meta.stored ?? meta.file)
   const rel = path.relative(root, file)
   if (rel.startsWith('..') || path.isAbsolute(rel) || !fs.existsSync(file)) return null
-  return { name: meta.file, file, mime: meta.mime || 'application/octet-stream' }
+  const found: StoredAsset = { name: meta.file, file, mime: meta.mime || 'application/octet-stream' }
+  if (metaCache.size > 2000) metaCache.clear()
+  metaCache.set(id, found)
+  return found
 }
 
 export function readImage(id: string): { bytes: Uint8Array<ArrayBuffer>; mime: string } | null {
@@ -69,7 +131,7 @@ export function readImage(id: string): { bytes: Uint8Array<ArrayBuffer>; mime: s
 }
 
 export function handleAssets(): void {
-  protocol.handle(ASSET_SCHEME, (request) => {
+  protocol.handle(ASSET_SCHEME, async (request) => {
     const url = new URL(request.url)
     const id = url.hostname
     const name = decodeURIComponent(url.pathname.replace(/^\/+/, ''))
@@ -79,7 +141,15 @@ export function handleAssets(): void {
     try {
       const found = storedAsset(id)
       if (!found || found.name !== name) return new Response('Not found', { status: 404 })
-      if (!sealedFile(found.file)) return net.fetch(pathToFileURL(found.file).toString(), { headers: request.headers })
+      const sealed = sealedFile(found.file)
+      const thumbWidth = parseThumbWidth(url.searchParams.get('w'))
+      if (thumbWidth) {
+        const thumbRes = serveThumbnail(id, found, thumbWidth, sealed)
+        if (thumbRes) return thumbRes
+      }
+      if (!sealed) {
+        return net.fetch(pathToFileURL(found.file).toString(), { headers: request.headers })
+      }
       return serveSealed(found.file, found.mime, request.headers.get('range'))
     } catch (err) {
       if (isVaultLocked(err)) return new Response('Locked', { status: 423 })

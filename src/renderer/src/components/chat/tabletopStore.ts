@@ -387,7 +387,7 @@ export function useWidgetTokenPoses(dashboard: Dashboard | null): Record<string,
       h: typeof cur?.h === 'number' && cur.h >= MIN_SLATE_H ? cur.h : fallback.h,
       expanded: Boolean(cur?.expanded),
       surfaceId: typeof cur?.surfaceId === 'string' && cur.surfaceId ? cur.surfaceId : '0',
-      chrome: cur?.chrome === 'ghost' ? 'ghost' : 'slate',
+      chrome: cur?.chrome === 'ghost' ? 'ghost' : cur?.chrome === 'slate' ? 'slate' : undefined,
       stackId: typeof cur?.stackId === 'string' && cur.stackId ? cur.stackId : null,
       stackOrder: typeof cur?.stackOrder === 'number' && Number.isFinite(cur.stackOrder) ? cur.stackOrder : i,
       snapped: cur?.snapped ?? null,
@@ -449,7 +449,7 @@ export function updateWidgetTokenPose(
     refH = Math.round(canvas.h)
   }
 
-  const chrome = patch.chrome ?? (cur?.chrome === 'ghost' ? 'ghost' : 'slate')
+  const chrome = patch.chrome ?? cur?.chrome
   const stackId = patch.stackId !== undefined ? patch.stackId : (typeof cur?.stackId === 'string' && cur.stackId ? cur.stackId : null)
   const stackOrder = patch.stackOrder !== undefined ? patch.stackOrder : (typeof cur?.stackOrder === 'number' ? cur.stackOrder : index)
   const snapped = patch.snapped !== undefined ? patch.snapped : (cur?.snapped ?? null)
@@ -462,7 +462,7 @@ export function updateWidgetTokenPose(
     h,
     expanded,
     surfaceId,
-    ...(chrome === 'ghost' ? { chrome } : {}),
+    ...(chrome ? { chrome } : {}),
     ...(stackId ? { stackId, stackOrder } : {}),
     ...(snapped ? { snapped } : {}),
     ...(restoreSize ? { restoreSize } : {}),
@@ -495,7 +495,7 @@ export function patchWidgetTokenPoses(
     const h = Math.max(MIN_SLATE_H, Math.round(patch.h ?? (typeof cur?.h === 'number' ? cur.h : fallback.h)))
     const expanded = patch.expanded ?? Boolean(cur?.expanded)
     const surfaceId = patch.surfaceId ?? (typeof cur?.surfaceId === 'string' && cur.surfaceId ? cur.surfaceId : fallback.surfaceId)
-    const chrome = patch.chrome ?? (cur?.chrome === 'ghost' ? 'ghost' : 'slate')
+    const chrome = patch.chrome ?? cur?.chrome
     const stackId = patch.stackId !== undefined ? patch.stackId : (typeof cur?.stackId === 'string' && cur.stackId ? cur.stackId : null)
     const stackOrder = patch.stackOrder !== undefined ? patch.stackOrder : (typeof cur?.stackOrder === 'number' ? cur.stackOrder : idx)
     const snapped = patch.snapped !== undefined ? patch.snapped : (cur?.snapped ?? null)
@@ -523,7 +523,7 @@ export function patchWidgetTokenPoses(
       h,
       expanded,
       surfaceId,
-      ...(chrome === 'ghost' ? { chrome } : {}),
+      ...(chrome ? { chrome } : {}),
       ...(stackId ? { stackId, stackOrder } : {}),
       ...(snapped ? { snapped } : {}),
       ...(restoreSize ? { restoreSize } : {}),

@@ -9,7 +9,7 @@ import type { ChatElement } from '@shared/chatElements'
 import type { ModelHost } from '../model/host'
 import { checkFits } from './fit'
 import { buildHydratedInstructions, buildInstructionSections, buildInstructionSetup, buildInstructions, parseFrozenInstructionSections, withState } from './context'
-import { buildGameplaySceneDelta } from './sceneDelta'
+import { buildGameplaySceneDelta, buildWorldPulseTurnDelta } from './sceneDelta'
 import { chatWorld } from '../worlds/chatWorld'
 import { isGameplayScene } from '@shared/almanac'
 import { TurnMeter, usageOf } from './stats'
@@ -196,6 +196,7 @@ export class ChatRunner extends EventEmitter {
   }
   private grants = new Map<string, SessionGrants>()
   private lastSceneSig = new Map<string, string>()
+  private lastStageCue = new Map<string, string>()
 
   constructor(
     private host: ModelHost,
@@ -1421,10 +1422,19 @@ export class ChatRunner extends EventEmitter {
     const boardBlock = tools.some((t) => t.name === 'read_messages') ? board.unseen(sessionId, 3) : ''
     const meta = this.sessions.get(sessionId)
     let sceneDeltaBlock = ''
+    const resolvedWorld = meta.scene ? chatWorld(meta.scene, agent).world : null
     if (isGameplayScene(meta.scene) && meta.scene) {
-      const delta = buildGameplaySceneDelta(meta.scene, chatWorld(meta.scene, agent).world, resolvedModelText ?? prompt, this.lastSceneSig.get(sessionId) ?? null)
+      const delta = buildGameplaySceneDelta(meta.scene, resolvedWorld, resolvedModelText ?? prompt, this.lastSceneSig.get(sessionId) ?? null)
       this.lastSceneSig.set(sessionId, delta.sig)
       sceneDeltaBlock = delta.block
+    }
+    if (meta.scene) {
+      const pulseDelta = buildWorldPulseTurnDelta(meta.scene, resolvedWorld, agent.id, this.lastStageCue.get(sessionId) ?? null)
+      if (pulseDelta.block) sceneDeltaBlock += pulseDelta.block
+      if (pulseDelta.stageCueKey) this.lastStageCue.set(sessionId, pulseDelta.stageCueKey)
+      if (typeof pulseDelta.nextBeatSeq === 'number' && pulseDelta.nextBeatSeq > (meta.scene.lastBeatSeq ?? 0)) {
+        this.sessions.update(sessionId, { scene: { ...meta.scene, lastBeatSeq: pulseDelta.nextBeatSeq } })
+      }
     }
     const hold = { memory: this.contextMemory(sessionId, agent), record: new HydrationRecord() }
     const stated = withState(resolvedModelText ?? prompt) + sceneDeltaBlock + referenceBlock(resolvedModelText ?? prompt, agent.id, sessionId, hold) + fileBlock + todoBlock + boardBlock + (probe ? probeState(probe.pageId, this.sessions.messages(sessionId)) : '')
@@ -1948,6 +1958,7 @@ export class ChatRunner extends EventEmitter {
     const nextSummaries = pending > -1 ? summaries.slice(0, pending + 1) : summaries
     this.sessions.saveContext(sessionId, { usage: null, summaries: nextSummaries })
     this.lastSceneSig.delete(sessionId)
+    this.lastStageCue.delete(sessionId)
 
     const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
     const { systemPrompt } = this.instructionsFor(sessionId, agent)

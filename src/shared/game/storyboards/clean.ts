@@ -444,6 +444,8 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.image === 'string' && d.image.trim() ? { image: d.image.trim() } : {}),
     ...(str(d.frameImage) ? { frameImage: str(d.frameImage) } : {}),
     ...(str(d.overlayImage) ? { overlayImage: str(d.overlayImage) } : {}),
+    ...(d.stageSource === 'place' || d.stageSource === 'inline' ? { stageSource: d.stageSource } : {}),
+    ...(str(d.stagePlaceRef) ? { stagePlaceRef: str(d.stagePlaceRef) } : {}),
     ...(str(d.layout) ? { layout: str(d.layout) } : {}),
     ...(str(d.enterFx) ? { enterFx: str(d.enterFx) } : {}),
     ...(typeof d.enterMs === 'number' ? { enterMs: Math.max(0, Math.min(8000, Math.round(d.enterMs))) } : {}),
@@ -640,6 +642,7 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
       const cb = cleanBackdrop(d.chatBackdrop)
       return cb ? { chatBackdrop: cb } : {}
     })(),
+    ...(str(d.chatPlaceStageRef).trim() ? { chatPlaceStageRef: str(d.chatPlaceStageRef).trim() } : {}),
     ...(str(d.choiceVar).trim() ? { choiceVar: str(d.choiceVar).trim() } : {}),
     ...(Array.isArray(d.selectOptions)
       ? {

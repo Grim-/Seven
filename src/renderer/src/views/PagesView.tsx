@@ -203,9 +203,15 @@ export function showPage(id: string | null): void {
 
 export function PagesBrowser({ section, select: selectData, onBack }: { section: LibrarySection; select: (s: DataSelection | null) => void; onBack?: () => void }) {
   useEffect(() => {
-    void useData.getState().refresh().catch(noteFailure('library', 'Could not refresh the library'))
+    const state = useData.getState()
+    if (!state.pages.length && !state.assets.length) {
+      void state.refresh().catch(noteFailure('library', 'Could not refresh the library'))
+    }
   }, [])
   const pages = useData((s) => s.pages)
+  const byId = useData((s) => s.pageById)
+  const assets = useData((s) => s.assets)
+  const assetsById = useData((s) => s.assetById)
   const { selected, open, shut, tab, picked, anchor, select, toggle, toggleShut, reveal, setTab, setPicked } = useTree()
   const tagMap = useTagMap()
   const icons = useKindIcons()
@@ -225,14 +231,11 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
   const [over, setOver] = useState<string | null>(null)
   const scroller = useRef<HTMLDivElement>(null)
 
-  const byId = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
   const tree = useMemo(() => childrenMap(pages), [pages])
   const current = selected ? (byId.get(selected) ?? null) : null
   const specials = useSpecials()
   const special = selected && !current ? (specials.find((s) => s.id === selected) ?? null) : null
   const path = useMemo(() => (current ? ancestorsOf(current.id, byId) : []), [current, byId])
-  const assets = useData((s) => s.assets)
-  const assetsById = useMemo(() => new Map(assets.map((a) => [a.id, a])), [assets])
   const currentAsset = selected && !current && !special ? (assetsById.get(selected) ?? null) : null
   const assetParent = currentAsset?.parent && byId.has(currentAsset.parent) ? currentAsset.parent : null
   const assetTrail = useMemo(() => (assetParent ? ancestorsOf(assetParent, byId) : []), [assetParent, byId])
@@ -250,11 +253,25 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
     if (assetParent) reveal([assetParent])
   }, [current?.id, currentAsset?.id])
 
-  const tagsOf = (p: PageMeta): string[] => tagMap[`${pageKindOf(p.type)}/${p.id}`] ?? []
-  const tagList = useMemo(() => {
-    const counts = new Map<string, number>()
-    for (const p of pages) for (const t of tagMap[`${pageKindOf(p.type)}/${p.id}`] ?? []) counts.set(t, (counts.get(t) ?? 0) + 1)
-    return [...counts.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+  const { tagList, pagesByTag, untaggedPages } = useMemo(() => {
+    const byTag = new Map<string, PageMeta[]>()
+    const untagged: PageMeta[] = []
+    for (const p of pages) {
+      const tags = tagMap[`${pageKindOf(p.type)}/${p.id}`] ?? []
+      if (!tags.length) {
+        untagged.push(p)
+        continue
+      }
+      for (const t of tags) {
+        const list = byTag.get(t) ?? []
+        list.push(p)
+        byTag.set(t, list)
+      }
+    }
+    const list = [...byTag.entries()]
+      .map(([t, arr]) => [t, arr.length] as [string, number])
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))
+    return { tagList: list, pagesByTag: byTag, untaggedPages: untagged }
   }, [pages, tagMap])
   const order = useMemo(() => {
     const out: string[] = []
@@ -325,6 +342,15 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
       .sort((a, b) => b.createdAt - a.createdAt)
   }, [assets, activeAssetTypes, hasTagFilter, activeTags, tagMap, q])
 
+  const searchIndex = useMemo(() => {
+    const index = new MiniSearch<{ id: string; title: string }>({
+      fields: ['title'],
+      searchOptions: { prefix: (t) => t.length > 2, fuzzy: (t) => (t.length > 3 ? 0.2 : false), combineWith: 'AND' }
+    })
+    index.addAll(pages.map((p) => ({ id: p.id, title: p.title })))
+    return index
+  }, [pages])
+
   const visible = useMemo(() => {
     if (!q && !hasAnyPill) return null
     const keep = new Set<string>()
@@ -339,9 +365,7 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
     if (hasTypeFilter && activePageTypes.length === 0) return { keep, expand, matches }
     const near = new Set<string>()
     if (q.length > 2) {
-      const index = new MiniSearch<{ id: string; title: string }>({ fields: ['title'], searchOptions: { prefix: (t) => t.length > 2, fuzzy: (t) => (t.length > 3 ? 0.2 : false), combineWith: 'AND' } })
-      index.addAll(pages.map((p) => ({ id: p.id, title: p.title })))
-      for (const r of index.search(q)) near.add(String(r.id))
+      for (const r of searchIndex.search(q)) near.add(String(r.id))
     }
     for (const p of pages) {
       const k = pageKindOf(p.type)
@@ -359,7 +383,7 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
       }
     }
     return { keep, expand, matches }
-  }, [q, hasAnyPill, hasTypeFilter, hasTagFilter, activePageTypes, activeTags, pages, byId, tagMap])
+  }, [q, hasAnyPill, hasTypeFilter, hasTagFilter, activePageTypes, activeTags, pages, byId, tagMap, searchIndex])
 
   const made = (parent: string | null) => (id: string) => {
     select(id)
@@ -559,11 +583,10 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
     }
   }
   if (tab === BY_TAG) {
-    for (const [t, n] of tagList) if (addSection(`tag:${t}`, <Hash className="h-3.5 w-3.5 shrink-0 text-dim" />, t, n, Boolean(q) || !shut[`tag:${t}`], () => toggleShut(`tag:${t}`))) for (const p of pages.filter((p) => tagsOf(p).includes(t))) addPage(p, 1, `tag:${t}`)
-    const untagged = pages.filter((p) => !tagsOf(p).length)
-    if (untagged.length && addSection('tag:', <Hash className="h-3.5 w-3.5 shrink-0 text-faint" />, 'Untagged', untagged.length, Boolean(q) || !shut['tag:'], () => toggleShut('tag:'))) for (const p of untagged) addPage(p, 1, 'untagged')
+    for (const [t, n] of tagList) if (addSection(`tag:${t}`, <Hash className="h-3.5 w-3.5 shrink-0 text-dim" />, t, n, Boolean(q) || !shut[`tag:${t}`], () => toggleShut(`tag:${t}`))) for (const p of pagesByTag.get(t) ?? []) addPage(p, 1, `tag:${t}`)
+    if (untaggedPages.length && addSection('tag:', <Hash className="h-3.5 w-3.5 shrink-0 text-faint" />, 'Untagged', untaggedPages.length, Boolean(q) || !shut['tag:'], () => toggleShut('tag:'))) for (const p of untaggedPages) addPage(p, 1, 'untagged')
   }
-  if (tab !== ALL && tab !== BY_TAG) for (const p of pages.filter((p) => tagsOf(p).includes(tab))) addPage(p, 0, `only:${tab}`)
+  if (tab !== ALL && tab !== BY_TAG) for (const p of pagesByTag.get(tab) ?? []) addPage(p, 0, `only:${tab}`)
   if (tab === ALL && specials.length > 0 && (!q || specials.some((s) => s.title.toLowerCase().includes(q))) && addSection(SEVEN, <BookOpen className="h-3.5 w-3.5 shrink-0 text-dim" />, 'Seven', specials.length, Boolean(q) || Boolean(open[SEVEN]), () => toggle(SEVEN)))
     for (const sp of specials.filter((s) => !q || s.title.toLowerCase().includes(q)))
       lines.push({
@@ -660,7 +683,7 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
           }}
           onDrop={drop(null)}
         >
-          <VirtualList count={lines.length} scroller={scroller} estimate={26} overscan={16} keyOf={(i) => lines[i].key}>
+          <VirtualList count={lines.length} scroller={scroller} estimate={28} overscan={10} keyOf={(i) => lines[i].key}>
             {(i) => lines[i].node()}
           </VirtualList>
           {visible && visible.matches === 0 && <div className="px-3 py-1.5 text-[12px] text-faint">Nothing matches "{filter.trim()}".</div>}
@@ -702,7 +725,7 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
             </ReadingPane>
           </div>
         ) : current && current.type === FOLDER_TYPE ? (
-          <PageExplorer key={current.id} folder={current.id} onOpen={(id) => transitionView(() => select(id))} onMenu={menu} />
+          <PageExplorer key={current.id} folder={current.id} tagMap={tagMap} onOpen={(id) => transitionView(() => select(id))} onMenu={menu} />
         ) : current ? (
           <div style={{ viewTransitionName: 'active-entry' }} className="flex h-full min-h-0 flex-1 flex-col">
             <ReadingPane className="p-0 flex-1">
@@ -740,7 +763,7 @@ export function PagesBrowser({ section, select: selectData, onBack }: { section:
             <GeneratedPage id={INDEX_ID} onEntry={openLink} />
           </AddressPane>
         ) : (
-          <PageExplorer folder={null} onOpen={(id) => transitionView(() => select(id))} onMenu={menu} />
+          <PageExplorer folder={null} tagMap={tagMap} onOpen={(id) => transitionView(() => select(id))} onMenu={menu} />
         )}
       </section>
       </MainPane>

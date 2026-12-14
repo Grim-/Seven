@@ -469,9 +469,11 @@ function WidgetSlate({
     })
   }
 
+  const defaultChrome = widget.source.kind === 'tool' && widget.source.tool === 'speaking_head' ? 'ghost' : 'slate'
+  const effectiveChrome = inGrid ? 'slate' : (pose.chrome ?? defaultChrome)
   const toggleChrome = () => {
     if (inGrid) return
-    patchGroup({ chrome: pose.chrome === 'ghost' ? 'slate' : 'ghost' })
+    patchGroup({ chrome: effectiveChrome === 'ghost' ? 'slate' : 'ghost' })
   }
 
   const toggleExpand = () => {
@@ -676,7 +678,7 @@ function WidgetSlate({
 
   const openSlateMenu = (event: { preventDefault(): void; stopPropagation(): void; clientX: number; clientY: number }) => {
     const otherSlots = slots.filter((s) => s.id !== pose.surfaceId)
-    const isGhost = pose.chrome === 'ghost'
+    const isGhost = effectiveChrome === 'ghost'
     openMenu(event, widget.title, [
       ...(!inGrid
         ? [
@@ -823,7 +825,7 @@ function WidgetSlate({
       entryKey={entryKind && entryId ? `${entryKind}/${entryId}` : undefined}
       expanded={inGrid ? true : pose.expanded}
       maximized={maximized}
-      chrome={inGrid ? 'slate' : (pose.chrome ?? 'slate')}
+      chrome={effectiveChrome}
       flush={isFlushMediaWidget(widget)}
       stackHighlight={stackHighlight}
       stackTabs={inGrid ? undefined : stackTabs}

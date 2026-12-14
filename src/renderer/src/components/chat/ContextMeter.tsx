@@ -2,6 +2,10 @@ import { useCallback, useEffect, useState } from 'react'
 import { Flame, FolderOpen, HardDriveDownload, HardDriveUpload, Layers, Lock, LockOpen, RefreshCw, Square, Trash2, X } from 'lucide-react'
 import { DEFAULT_CONTEXT, type CacheModelClass, type CachePhase, type CacheSaveJob, type CacheSaveMode, type CacheSavePhase, type ChatMessage, type ContextSettings, type ContextUsage, type ModelFacts, type SavedCacheMatch, type SessionCacheStatus } from '@shared/types'
 import { Button, Modal, SegmentBar, Segmented, StatusBadge, Tooltip, meterTone, type Tone } from '../ui'
+import { isGameplayScene } from '@shared/almanac'
+import { cleanWorldPulseConfig } from '@shared/game/worldPulse'
+import { useApp } from '../../store/app'
+import { WorldPulseConfigPanel } from '../worlds/WorldPulseConfigPanel'
 import { draftOf, useSessions } from '../../store/sessions'
 import { useAgentIdOf, useConversation } from '../../lib/conversation'
 import { useModels } from '../../store/models'
@@ -170,6 +174,10 @@ function StatTile({ label, value, sub, badge }: { label: string; value: string; 
 
 function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTotal, onClose }: { sessionId: string | null; usage: ContextUsage | null; cacheState: CachePhase; saveJob: CacheSaveJob | null; restored: number | null; restoreTotal: number | null; onClose: () => void }) {
   const messages = useSessions((s) => (sessionId ? (s.messages[sessionId] ?? EMPTY) : EMPTY))
+  const sessionMeta = useSessions((s) => (sessionId ? (s.list.find((x) => x.id === sessionId) ?? null) : null))
+  const globalPulse = useApp((s) => s.settings?.worldPulse)
+  const updateSettings = useApp((s) => s.updateSettings)
+  const [pulseEditorOpen, setPulseEditorOpen] = useState(false)
   const ctx = useContextSettings()
   const summaries = useSessions((s) => (sessionId ? (s.summaries[sessionId]?.length ?? 0) : 0))
   const busy = useSessions((s) => (sessionId ? s.running[sessionId] === true || s.compacting[sessionId] === true : true))
@@ -356,6 +364,31 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
                 </span>
               )}
             </div>
+
+            {(sessionMeta?.scene?.worldId || sessionMeta?.scene?.stagePlaceRef) && (
+              <div className="flex flex-col gap-2 border border-line/35 tone-panel-40 px-2.5 py-2 text-[11px] text-dim">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span>
+                    <strong className="text-ink">World Pulse &amp; Place Stage:</strong>{' '}
+                    {isGameplayScene(sessionMeta.scene)
+                      ? `Live World · Cursor #${sessionMeta.scene.lastBeatSeq ?? 0} · Scope: ${cleanWorldPulseConfig(globalPulse).scope} (KV-cache-safe turn delta)`
+                      : `Standalone Scene Dressing (${sessionMeta.scene.stagePlaceRef}) — no world gates or save mutations`}
+                  </span>
+                  <Button size="sm" variant="ghost" onClick={() => setPulseEditorOpen((v) => !v)}>
+                    {pulseEditorOpen ? 'Hide Templates' : 'Edit Templates'}
+                  </Button>
+                </div>
+                {pulseEditorOpen && (
+                  <WorldPulseConfigPanel
+                    title="Global World Pulse Templates"
+                    value={cleanWorldPulseConfig(globalPulse)}
+                    onChange={(next) => {
+                      void updateSettings({ worldPulse: next }).catch(failed('Could not save World Pulse templates'))
+                    }}
+                  />
+                )}
+              </div>
+            )}
 
             {!status.isRemote && (
               <div className="flex flex-col gap-1.5 border border-line/35 tone-panel-40 px-2.5 py-2 text-[11px] text-dim">

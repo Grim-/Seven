@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Archive, Copy, Eye, EyeOff, FileCode2, Image as ImageIcon, KeyRound, Loader2, Lock, PackageOpen, ShieldAlert, Unlock } from 'lucide-react'
+import { AlertTriangle, Archive, Copy, Eye, EyeOff, FileCode2, Image as ImageIcon, KeyRound, Loader2, Lock, PackageOpen, ShieldAlert, Unlock } from 'lucide-react'
 import { showName } from '@shared/ids'
 import type { PortableConflictResolution, PortableImportResolution, PortablePeekItem } from '@shared/portability'
-import { AlertBox, Button, Input, ListRow, Modal, Segmented, Select, StatusBadge, Textarea, Toggle } from '../ui'
+import { AlertBox, BrowsePick, Button, Input, ListRow, Modal, Segmented, StatusBadge, Textarea, Toggle } from '../ui'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { engine, main } from '../../lib/ipc'
 import { errorText } from '../../lib/format'
@@ -37,11 +37,25 @@ function containerBadge(container: PortableArrival['peek']['container']): string
   return 'JSON package'
 }
 
-function itemOptions(item: PortablePeekItem): { value: PortableConflictResolution; label: string }[] {
-  const opts: { value: PortableConflictResolution; label: string }[] = [{ value: 'copy', label: 'Copy' }]
-  if (item.exists) opts.push({ value: 'replace', label: 'Replace' })
-  opts.push({ value: 'skip', label: 'Skip' })
-  return opts
+function itemOptions(item: PortablePeekItem): { value: PortableConflictResolution; label: string; hint: string }[] {
+  if (item.exists) {
+    return [
+      { value: 'copy', label: 'Import as 2nd copy', hint: 'Keep the original and import this as a separate second copy' },
+      { value: 'replace', label: 'Overwrite original', hint: 'Update / overwrite the existing entry in place' },
+      { value: 'skip', label: "Don't import", hint: 'Skip this item and leave the existing entry untouched' }
+    ]
+  }
+  return [
+    { value: 'copy', label: 'Import', hint: 'Import this new item into your library' },
+    { value: 'skip', label: "Don't import", hint: 'Skip this item' }
+  ]
+}
+
+function resolutionOutcome(item: PortablePeekItem, mode: PortableConflictResolution): { text: string; tone: string } {
+  if (mode === 'skip') return { text: 'Will not be imported', tone: 'text-faint' }
+  if (item.exists && mode === 'replace') return { text: 'Will overwrite the existing entry', tone: 'text-warn' }
+  if (item.exists && mode === 'copy') return { text: 'Will keep original & create a 2nd copy', tone: 'text-ok' }
+  return { text: 'Will import as new', tone: 'text-dim' }
 }
 
 function buildInitialResolutions(items: PortablePeekItem[]): Record<number, PortableConflictResolution> {
@@ -102,10 +116,20 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
   const hasRawJsonFallback = Boolean(peek.error && !peek.locked && (peek.container === 'json' || peek.container === 'raw-json') && importableSections.length > 0)
 
   const conflicts = useMemo(() => peek.items.filter((i) => i.importable && !i.missingModule && i.exists), [peek.items])
-  const selectedImportCount = useMemo(
-    () => peek.items.filter((i) => i.importable && !i.missingModule && resolutions[i.index] !== 'skip').length,
-    [peek.items, resolutions]
-  )
+  const actionCounts = useMemo(() => {
+    let copies = 0
+    let replaces = 0
+    let skipped = 0
+    for (const item of peek.items) {
+      if (!item.importable || item.missingModule) continue
+      const mode = resolutions[item.index] ?? item.resolution
+      if (mode === 'skip') skipped++
+      else if (item.exists && mode === 'replace') replaces++
+      else copies++
+    }
+    return { copies, replaces, skipped, totalImport: copies + replaces }
+  }, [peek.items, resolutions])
+  const selectedImportCount = actionCounts.totalImport
 
   const rePeek = async (opts: { nextPassword?: string; nextTargetKind?: string | null }) => {
     setBusy(true)
@@ -300,7 +324,11 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
             </Button>
           ) : (
             <Button variant="primary" icon={busy ? <Loader2 className="animate-spin" /> : <PackageOpen />} disabled={busy || selectedImportCount === 0 || Boolean(peek.missingFiles?.length)} onClick={() => void runImport()}>
-              {selectedImportCount === 0 ? 'Nothing selected' : `Import ${selectedImportCount} ${selectedImportCount === 1 ? 'item' : 'items'}`}
+              {selectedImportCount === 0
+                ? 'Nothing selected'
+                : actionCounts.replaces > 0
+                  ? `Import ${selectedImportCount} (${actionCounts.replaces} overwrite)`
+                  : `Import ${selectedImportCount} ${selectedImportCount === 1 ? 'item' : 'items'}`}
             </Button>
           )}
         </>
@@ -341,10 +369,12 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
         {hasRawJsonFallback && (
           <div className="flex flex-col gap-2 border border-line/60 tone-panel-40 p-3">
             <div className="font-label text-[10.5px] font-bold caps-18 text-accent-soft">Pick a kind for raw JSON</div>
-            <Select
-              value={chosenTargetKind}
-              onChange={(v) => void handleTargetKindPick(v)}
-              options={[{ value: '', label: 'Select target kind…' }, ...importableSections.map((s) => ({ value: s.kind, label: s.plural }))]}
+            <BrowsePick
+              value={chosenTargetKind || null}
+              placeholder="Select target kind…"
+              clearable={false}
+              onChange={(v) => v && void handleTargetKindPick(v)}
+              options={importableSections.map((s) => ({ value: s.kind, label: s.plural, group: 'Kinds' }))}
             />
           </div>
         )}
@@ -429,24 +459,55 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
 
         {!peek.locked && !peek.error && peek.items.length > 0 && (
           <div className="flex flex-col gap-2">
+            {conflicts.length > 0 && (
+              <div className="flex flex-col gap-2 border border-warn/55 bg-warn/10 p-3 font-ui">
+                <div className="flex flex-wrap items-start justify-between gap-2">
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+                    <div className="flex flex-col gap-0.5">
+                      <span className="text-[12px] font-semibold text-ink">
+                        {conflicts.length === 1
+                          ? '1 item in this import already exists in your library'
+                          : `${conflicts.length} items in this import already exist in your library`}
+                      </span>
+                      <span className="text-[11px] text-dim">
+                        Choose per item below: <strong className="text-ink">Import as 2nd copy</strong> (keep both),{' '}
+                        <strong className="text-ink">Overwrite original</strong> (update existing), or{' '}
+                        <strong className="text-ink">Don&apos;t import</strong> (skip).
+                      </span>
+                    </div>
+                  </div>
+                </div>
+                {conflicts.length > 1 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-warn/25 pt-2 text-[11px]">
+                    <span className="text-dim">Set all {conflicts.length} existing items to:</span>
+                    <Button size="sm" variant="secondary" onClick={() => applyAllConflicts('copy')}>
+                      Import as 2nd copy
+                    </Button>
+                    <Button size="sm" variant="secondary" onClick={() => applyAllConflicts('replace')}>
+                      Overwrite original
+                    </Button>
+                    <Button size="sm" variant="ghost" onClick={() => applyAllConflicts('skip')}>
+                      Don&apos;t import
+                    </Button>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-label text-[10.5px] font-bold caps-18 text-accent-soft">
                 Contents ({peek.items.length} {peek.items.length === 1 ? 'item' : 'items'})
               </span>
-              {conflicts.length > 1 && (
-                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                  <span className="text-dim">Conflicts ({conflicts.length}):</span>
-                  <Button size="sm" variant="ghost" onClick={() => applyAllConflicts('copy')}>
-                    Copy all
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => applyAllConflicts('replace')}>
-                    Replace all
-                  </Button>
-                  <Button size="sm" variant="ghost" onClick={() => applyAllConflicts('skip')}>
-                    Skip all
-                  </Button>
-                </div>
-              )}
+              <span className="font-data text-[10.5px] text-dim">
+                {[
+                  actionCounts.copies > 0 ? `${actionCounts.copies} new/copy` : '',
+                  actionCounts.replaces > 0 ? `${actionCounts.replaces} overwrite` : '',
+                  actionCounts.skipped > 0 ? `${actionCounts.skipped} skipped` : ''
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </span>
             </div>
 
             <div className="max-h-72 overflow-y-auto border border-line/60 tone-panel-30 divide-y divide-line/30">
@@ -455,26 +516,34 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
                 const currentMode = resolutions[item.index] ?? item.resolution
                 const subtitleParts = [item.label]
                 if (item.isDependency) subtitleParts.push('linked dependency')
-                if (item.exists && !blocked) subtitleParts.push('already exists in library')
                 if (blocked) subtitleParts.push(item.missingModule ? 'module unavailable' : 'read-only kind')
+                const outcome = resolutionOutcome(item, currentMode)
 
                 return (
                   <ListRow
                     key={`${item.index}:${item.kind ?? 'unknown'}:${item.id}`}
                     active={!blocked && currentMode !== 'skip'}
                     onClick={() => {}}
-                    title={showName(item.title)}
+                    title={
+                      <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span>{showName(item.title)}</span>
+                        {item.exists && !blocked && <StatusBadge tone="warn">Already exists</StatusBadge>}
+                      </span>
+                    }
                     subtitle={subtitleParts.join(' · ')}
                   >
-                    <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                    <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">
                       {blocked ? (
                         <StatusBadge tone="warn">{item.missingModule ? 'Missing module' : 'Cannot import'}</StatusBadge>
                       ) : (
-                        <Segmented
-                          value={currentMode}
-                          options={itemOptions(item)}
-                          onChange={(nextMode) => setResolutions((prev) => ({ ...prev, [item.index]: nextMode }))}
-                        />
+                        <>
+                          <Segmented
+                            value={currentMode}
+                            options={itemOptions(item)}
+                            onChange={(nextMode) => setResolutions((prev) => ({ ...prev, [item.index]: nextMode }))}
+                          />
+                          <span className={`text-[10.5px] ${outcome.tone}`}>{outcome.text}</span>
+                        </>
                       )}
                     </div>
                   </ListRow>
@@ -488,10 +557,12 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
           <div className="flex flex-col gap-1.5 border border-line/60 tone-panel-40 p-3">
             <div className="font-label text-[10.5px] font-bold caps-18 text-accent-soft">Destination world</div>
             {worlds.length > 0 ? (
-              <Select
-                value={targetWorld}
-                onChange={setTargetWorld}
-                options={worlds.map((w) => ({ value: w.id, label: w.name }))}
+              <BrowsePick
+                value={targetWorld || null}
+                placeholder="Choose destination world…"
+                clearable={false}
+                onChange={(v) => v && setTargetWorld(v)}
+                options={worlds.map((w) => ({ value: w.id, label: w.name, group: 'Worlds' }))}
               />
             ) : (
               <AlertBox>Create a world first before importing world factions, places, lore, events, or NPCs.</AlertBox>

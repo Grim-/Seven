@@ -258,9 +258,11 @@ const MIN_W = 320
 const MIN_H = 220
 const COLLAPSED_W = 288
 /** Distance at which a Slate's edge clings to the free area's edge. */
-const MAGNET_PX = 16
-/** How far an expanded Slate must be pushed past an edge before it offers to dock there. */
-const DOCK_PUSH_PX = 48
+const MAGNET_PX = 14
+/** Distance from the actual host viewport edge at which the pointer offers to dock. */
+const DOCK_EDGE_PX = 22
+/** Minimum vertical clearance kept for a floating Slate's header so it always stays clickable. */
+const HEADER_KEEP_PX = 48
 const NO_ANCHOR: SlateAnchor = { x: null, y: null }
 
 type Inset = { top: number; right: number; bottom: number; left: number }
@@ -299,7 +301,7 @@ function slateArea(host: HTMLElement | null): SlateArea {
   return { ...b, inset }
 }
 
-/** Where a box of `w`×`h` may sit (host-relative top-left), inside the free area. */
+/** Where a box of `w`×`h` may sit (host-relative top-left), keeping the header reachable and never behind top chrome. */
 function floatBounds(a: SlateArea, w: number, h: number) {
   const minX = a.inset.left + PAD
   const minY = a.inset.top + PAD
@@ -307,7 +309,7 @@ function floatBounds(a: SlateArea, w: number, h: number) {
     minX,
     minY,
     maxX: Math.max(minX, a.vw - a.inset.right - PAD - w),
-    maxY: Math.max(minY, a.vh - a.inset.bottom - PAD - h)
+    maxY: Math.max(minY, a.vh - a.inset.bottom - PAD - Math.min(h, HEADER_KEEP_PX))
   }
 }
 
@@ -438,9 +440,9 @@ function saveLayout(storageKey: string | undefined, layout: PersistedLayout): vo
 }
 
 /**
- * Edge behaviour while dragging, from the Slate's own box (not the cursor): its edges cling to the free
- * area's edges within `MAGNET_PX` (corners too), and an expanded Slate pushed `DOCK_PUSH_PX` past an edge
- * offers to dock there. Returns the clamped top-left, the edges it is tucked against, and any dock offer.
+ * Edge behaviour while dragging: the Slate floats freely within the reachable bounds (header always above
+ * top chrome and on-screen), softly clings within `MAGNET_PX` of outer edges, and ONLY offers to dock when
+ * the pointer itself is pushed into the `DOCK_EDGE_PX` strip at the actual host viewport edge.
  */
 function dragPlacement(
   desiredX: number,
@@ -448,18 +450,22 @@ function dragPlacement(
   w: number,
   h: number,
   a: SlateArea,
-  canDock: boolean
+  canDock: boolean,
+  clientX: number,
+  clientY: number
 ): { x: number; y: number; anchor: SlateAnchor; dock: Exclude<GraphSlateDock, 'float'> | null } {
   const b = floatBounds(a, w, h)
+  const relX = clientX - a.left
+  const relY = clientY - a.top
   const dock: Exclude<GraphSlateDock, 'float'> | null = !canDock
     ? null
-    : desiredY > b.maxY + DOCK_PUSH_PX
-      ? 'bottom'
-      : desiredX < b.minX - DOCK_PUSH_PX
-        ? 'left'
-        : desiredX > b.maxX + DOCK_PUSH_PX
-          ? 'right'
-          : desiredY < b.minY - DOCK_PUSH_PX
+    : relX <= DOCK_EDGE_PX
+      ? 'left'
+      : relX >= a.vw - DOCK_EDGE_PX
+        ? 'right'
+        : relY >= a.vh - DOCK_EDGE_PX
+          ? 'bottom'
+          : relY <= Math.max(DOCK_EDGE_PX, a.inset.top + 8)
             ? 'top'
             : null
   const x = clampTo(desiredX, b.minX, b.maxX)
@@ -728,7 +734,7 @@ export function GraphCanvasSlate({
       stackCtx?.setDropTarget(stackHit)
 
       const a = slateArea(wrapRef.current?.parentElement ?? null)
-      const placed = dragPlacement(floatOrigin.x + dx, floatOrigin.y + dy, visW, visH, a, isExpanded && !stackHit)
+      const placed = dragPlacement(floatOrigin.x + dx, floatOrigin.y + dy, visW, visH, a, isExpanded && !stackHit, ev.clientX, ev.clientY)
       latestSnap = placed.dock
       setSnapPreview(placed.dock)
 

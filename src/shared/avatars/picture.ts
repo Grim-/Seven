@@ -1,5 +1,6 @@
 import type { Avatar } from './registry'
-import { LEAN_SETTING, MEDIA_FRAMES_SETTING, MEDIA_SPEED_SETTING, MOTION_SETTING, SCAN_SETTING, TINT_SETTING } from './lookSettings'
+import { FRAMING_SETTING_NAMES, FRAMING_SPECS } from './framing'
+import { LEAN_SETTING, MEDIA_FRAMES_SETTING, MEDIA_SPEED_SETTING, MOTION_SETTING, MOTION_SPEED_SETTING, MOTION_STYLE_SETTING, SCAN_SETTING, TINT_SETTING } from './lookSettings'
 import { registerAvatarRenderer } from './registry'
 
 export const PICTURE_RENDERER = 'picture'
@@ -10,14 +11,17 @@ registerAvatarRenderer({
   description: 'A picture, GIF or video that breathes, leans toward the pointer and shifts colour with the mood.',
   settings: [
     { name: 'picture', label: 'Picture', type: 'picture', group: 'look', default: '' },
+    ...FRAMING_SPECS,
     MEDIA_FRAMES_SETTING,
     MEDIA_SPEED_SETTING,
+    MOTION_STYLE_SETTING,
     MOTION_SETTING,
+    MOTION_SPEED_SETTING,
     LEAN_SETTING,
     TINT_SETTING,
     SCAN_SETTING
   ],
-  poseSettings: ['picture', 'frames', 'speed', 'motion', 'tint', 'scan'],
+  poseSettings: ['picture', ...FRAMING_SETTING_NAMES, 'frames', 'speed', 'motionStyle', 'motion', 'motionSpeed', 'tint', 'scan'],
   stillAt: [],
   builtins: []
 })

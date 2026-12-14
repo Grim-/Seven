@@ -1,4 +1,4 @@
-# Seven 1.2.0
+# Seven 1.2.5
 
 > **Seven is a local desktop app for running AI agents at home — built for roleplay, writing, worldbuilding, and visual/interactive workflows, not coding.**
 

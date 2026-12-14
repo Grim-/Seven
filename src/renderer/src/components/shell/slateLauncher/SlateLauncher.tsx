@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { LayoutDashboard, Library, MessageSquare, MessageSquarePlus, Plus } from 'lucide-react'
+import { isGameplayScene } from '@shared/almanac'
 import { failed } from '../../../lib/notify'
 import { useWidgetChoices } from '../../dashboards/useWidgetChoices'
 import { keepNewOnTop, keepSourceOnTop } from './keepOnTop'
@@ -30,8 +31,20 @@ export function SlateLauncher({ onPickLibrary, onDone }: { onPickLibrary: () => 
     onDone()
   }
 
-  const windows = slates.filter((s) => has(s.title, q))
-  const chats = useMemo(() => sessions.filter((s) => has(s.title || 'Untitled chat', q)).slice(0, q ? 12 : 6), [sessions, q])
+  const liveSessionIds = useMemo(() => new Set(sessions.map((s) => s.id)), [sessions])
+  const windows = slates.filter((s) => {
+    if (s.body.kind === 'chat' && typeof s.body.sessionId === 'string' && s.body.sessionId && !liveSessionIds.has(s.body.sessionId)) {
+      return false
+    }
+    return has(s.title, q)
+  })
+  const chats = useMemo(
+    () =>
+      sessions
+        .filter((s) => !isGameplayScene(s.scene) && has(s.title || 'Untitled chat', q))
+        .slice(0, q ? 12 : 6),
+    [sessions, q]
+  )
   const widgetBoards = useMemo(
     () =>
       boards

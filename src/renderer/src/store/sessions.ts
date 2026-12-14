@@ -56,8 +56,9 @@ interface SessionsState {
   setList: (list: SessionMeta[]) => void
   refresh: (open?: string[]) => Promise<void>
   load: (id: string) => Promise<void>
-  startNew: (conv: Conversation, agentId?: string) => void
+  startNew: (conv: Conversation, agentId?: string) => Promise<string | null>
   setDraftAgent: (key: string, agentId: string) => void
+  setSessionAgent: (id: string, agentId: string) => Promise<void>
   ensureSession: (conv: Conversation) => Promise<string>
   send: (conv: Conversation, text: string, elements?: ChatElement[]) => Promise<string>
   abort: (sessionId: string) => Promise<void>
@@ -181,17 +182,37 @@ export const useSessions = create<SessionsState>((set, get) => {
     }))
   },
 
-  startNew: (conv, agentId) => {
-    patchDraft(conv.key, { agentId: agentId ?? draftOf(get(), conv.key).agentId, style: null, thinking: null })
+  startNew: async (conv, agentId) => {
+    const targetAgentId = agentId ?? draftOf(get(), conv.key).agentId
+    patchDraft(conv.key, { agentId: targetAgentId, style: null, thinking: null, toolChoice: null })
     if (agentId) set({ defaultAgentId: agentId })
-    conv.go(null)
-    void get().recheckContext({ ...conv, sessionId: null })
+    try {
+      const meta = await engine('sessions.create', { agentId: targetAgentId })
+      set((s) => ({
+        list: [meta, ...s.list.filter((x) => x.id !== meta.id)],
+        messages: { ...s.messages, [meta.id]: [] }
+      }))
+      conv.go(meta.id)
+      void get().recheckContext({ ...conv, sessionId: meta.id })
+      return meta.id
+    } catch (err) {
+      failed('Could not create a new chat')(err)
+      return null
+    }
   },
 
   setDraftAgent: (key, agentId) => {
     patchDraft(key, { agentId })
     set({ defaultAgentId: agentId })
     void get().recheckContext({ key, sessionId: null, go: () => undefined })
+  },
+
+  setSessionAgent: async (id, agentId) => {
+    const meta = await engine('sessions.setAgent', { id, agentId })
+    set((s) => ({
+      defaultAgentId: agentId,
+      list: s.list.map((x) => (x.id === id ? meta : x))
+    }))
   },
 
   ensureSession: async (conv) => {

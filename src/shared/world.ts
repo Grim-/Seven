@@ -1,3 +1,5 @@
+import type { WorldPulseConfig } from './game/worldPulse'
+
 export type WorldFieldKind = 'text' | 'number' | 'enum' | 'ref' | 'refs' | 'list' | 'log' | 'map'
 export type WorldLock = 'open' | 'locked' | 'create_only' | 'append_only'
 export type WorldDisplayAs = 'stat' | 'prose' | 'quote' | 'badge' | 'ledger' | 'timeline' | 'chips' | 'gauge' | 'hidden'
@@ -143,6 +145,8 @@ export interface WorldMeta {
   tags: string[]
   flags?: Record<string, string | number | boolean>
   launch?: WorldLaunch
+  /** Optional per-World override for WorldPulse presentation settings. */
+  pulseConfig?: Partial<WorldPulseConfig>
   knowledgeCues?: boolean
   updatedAt: number
 }
@@ -360,7 +364,8 @@ export const PLACE_TYPE: WorldType = {
     Exits: { kind: 'list', entryRef: { to: PLACE_TYPE_KEY, resolve: true }, describe: 'Direct ways out of this place (one per line, e.g. "iron door (locked)") linked to the destination place. Only immediate exits are shown to preserve anti-clairvoyancy.' },
     Files: { kind: 'text', describe: 'Links to what belongs here, e.g. @page:the_den @sheet:mara.', display: { as: 'prose' } },
     Now: { kind: 'text', describe: 'What is happening here right now. Replace it as the story moves; never add to it.', display: { as: 'prose' } },
-    Comps: { kind: 'text', describe: 'JSON-encoded ECS zone & scene components attached to this place.', display: { as: 'hidden' } }
+    Comps: { kind: 'text', describe: 'JSON-encoded ECS zone & scene components attached to this place.', display: { as: 'hidden' } },
+    Stage: { kind: 'text', describe: 'JSON-encoded Place Stage (backdrop, camera, visual effects, audio, interactive props) reused across Storyboards, Play View, and Chat.', display: { as: 'hidden' } }
   },
   backrefs: { Places_inside: { from: PLACE_TYPE_KEY, via: 'Inside', empty: 'none' } },
   display: { glyph: '⌖', icon: 'map-pin' }

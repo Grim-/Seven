@@ -39,7 +39,13 @@ class PictureAvatar extends BaseAvatar {
     const h = this.height
     ctx.clearRect(0, 0, w, h)
     const t = time / 1000
-    const { ox, oy, scale, grey, tint, rgb } = avatarMotion(s, time, w, h, { motion: this.num('motion', key), lean: this.num('lean', null), tint: this.num('tint', key) })
+    const { ox, oy, scale, grey, tint, rgb } = avatarMotion(s, time, w, h, {
+      motion: this.num('motion', key),
+      lean: this.num('lean', null),
+      tint: this.num('tint', key),
+      style: this.text('motionStyle', key) || 'auto',
+      speed: this.num('motionSpeed', key) || 1
+    })
 
     const rawZoom = this.value('cropZoom', key)
     const cropZoom = typeof rawZoom === 'number' && Number.isFinite(rawZoom) && rawZoom > 1 ? rawZoom : 1

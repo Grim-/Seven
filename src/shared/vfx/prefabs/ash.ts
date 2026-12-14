@@ -24,16 +24,17 @@ export const ASH_PREFAB: VfxPrefab = {
       lifeMaxMs: 4800,
       sizeMin: 3,
       sizeMax: 9,
-      speedMin: 38,
-      speedMax: 95,
+      speedMin: 55,
+      speedMax: 135,
       angleMinDeg: -115,
       angleMaxDeg: -65,
       color: 'amber',
       colorStops: [
         { t: 0, color: 'amber', alpha: 0 },
-        { t: 0.2, color: 'amber', alpha: 0.9 },
-        { t: 0.75, color: 'alert', alpha: 0.75 },
-        { t: 1, color: 'alert', alpha: 0 }
+        { t: 0.15, color: 'amber', alpha: 0.95 },
+        { t: 0.65, color: 'amber', alpha: 0.85 },
+        { t: 0.88, color: 'accent', alpha: 0.55 },
+        { t: 1, color: 'accent', alpha: 0 }
       ],
       shape: { kind: 'screen_edge', edge: 'bottom' },
       behaviors: [{ kind: 'wind_sway', params: { amplitude: 40, frequency: 1.9 } }]

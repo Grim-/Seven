@@ -69,7 +69,7 @@ export interface StageTextLayout {
   textTone?: StageTextTone
 }
 
-export type StagePropKind = 'image' | 'text' | 'svg'
+export type StagePropKind = 'image' | 'text' | 'svg' | 'hotspot'
 export type StagePropZBand = 'behind_cast' | 'over_cast' | 'over_ui'
 /** `plain` = standalone scene text (title / location callout) with no box at all. */
 export type StagePropTextStyle = 'signpost' | 'comic_shout' | 'plaque' | 'floating' | 'handwritten' | 'plain'
@@ -108,7 +108,7 @@ export type StagePropEnterAnim = 'none' | 'pop' | 'drop' | 'fade' | 'slide_left'
 export type StagePropIdleAnim = 'none' | 'float' | 'pulse' | 'sway' | 'wobble'
 export type StagePropCueAnim = 'none' | 'shake_light' | 'shake_heavy' | 'bounce' | 'spin' | 'flash' | 'splat'
 export type StagePropHoverEffect = 'lift' | 'glow' | 'wobble' | 'none'
-export type StagePropInteractionMode = 'branch' | 'trigger_fx' | 'agent_action'
+export type StagePropInteractionMode = 'branch' | 'trigger_fx' | 'agent_action' | 'run_storyboard'
 
 export interface StagePropInteraction {
   mode: StagePropInteractionMode
@@ -131,6 +131,8 @@ export interface StagePropInteraction {
   clickSfx?: SfxCue[]
   /** For `agent_action`: narrative action text recorded & sent to the agent / DM when clicked. */
   actionText?: string
+  /** For `run_storyboard`: Storyboard ID launched when clicked (returns directly to the calling Chat/Stage). */
+  storyboardId?: string
   /** When true, clicking triggers effects/mutations without advancing off the stage (great for gags & inspectable clues). */
   stayOnStage?: boolean
   /** For `branch`: what clicking sends — plain text, an `@kind:id` link, or `{{var}}`. Defaults to the prop label. */
@@ -149,6 +151,10 @@ export interface StageProp {
   y: number
   /** Width as percentage of stage width (4–95). */
   widthPct: number
+  /** Height as percentage of stage height (4–95), used by `hotspot` clickable zones. */
+  heightPct?: number
+  /** Freeform polygon vertices in normalized stage coordinates (0–100) for `hotspot` click polygons. */
+  points?: { x: number; y: number }[]
   rotationDeg?: number
   opacity?: number
   flipX?: boolean
@@ -199,7 +205,7 @@ const VALID_ENTER_ANIMS = new Set<string>(['none', 'pop', 'drop', 'fade', 'slide
 const VALID_IDLE_ANIMS = new Set<string>(['none', 'float', 'pulse', 'sway', 'wobble'])
 const VALID_CUE_ANIMS = new Set<string>(['none', 'shake_light', 'shake_heavy', 'bounce', 'spin', 'flash', 'splat'])
 const VALID_HOVER_EFFECTS = new Set<string>(['lift', 'glow', 'wobble', 'none'])
-const VALID_INTERACTION_MODES = new Set<string>(['branch', 'trigger_fx', 'agent_action'])
+const VALID_INTERACTION_MODES = new Set<string>(['branch', 'trigger_fx', 'agent_action', 'run_storyboard'])
 
 const str = (v: unknown): string => (typeof v === 'string' ? v : '')
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
@@ -349,6 +355,7 @@ export function cleanStagePropInteraction(raw: unknown): StagePropInteraction | 
     ...(str(v.clickVfxId).trim() ? { clickVfxId: str(v.clickVfxId).trim() } : {}),
     ...(clickSfx.length ? { clickSfx } : {}),
     ...(actionText.trim() ? { actionText } : {}),
+    ...(str(v.storyboardId).trim() ? { storyboardId: str(v.storyboardId).trim() } : {}),
     ...(typeof v.stayOnStage === 'boolean' ? { stayOnStage: v.stayOnStage } : {}),
     ...(str(v.outValue).trim() ? { outValue: str(v.outValue).trim() } : {}),
     ...(str(v.outVar).trim() ? { outVar: str(v.outVar).trim() } : {})
@@ -389,7 +396,8 @@ export function cleanStageProp(raw: unknown, idx = 0): StageProp | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = raw as Record<string, unknown>
   const id = str(v.id).trim() || `prop_${idx + 1}`
-  const kind: StagePropKind = v.kind === 'text' ? 'text' : v.kind === 'svg' ? 'svg' : 'image'
+  const kind: StagePropKind =
+    v.kind === 'text' ? 'text' : v.kind === 'svg' ? 'svg' : v.kind === 'hotspot' ? 'hotspot' : 'image'
   const label = str(v.label).trim()
   const svg = kind === 'svg' ? str(v.svg).trim().slice(0, MAX_SVG_CHARS) : ''
   const format = cleanStagePropTextFormat(v.format)
@@ -431,6 +439,21 @@ export function cleanStageProp(raw: unknown, idx = 0): StageProp | null {
       ? Math.round(clamp(v.opacity, 0.05, 1) * 100) / 100
       : undefined
 
+  const rawPoints = Array.isArray(v.points)
+    ? v.points
+        .map((pt) => {
+          if (!pt || typeof pt !== 'object') return null
+          const p = pt as { x?: unknown; y?: unknown }
+          if (typeof p.x !== 'number' || !Number.isFinite(p.x) || typeof p.y !== 'number' || !Number.isFinite(p.y)) return null
+          return {
+            x: Math.round(clamp(p.x, 0, 100) * 10) / 10,
+            y: Math.round(clamp(p.y, 0, 100) * 10) / 10
+          }
+        })
+        .filter((pt): pt is { x: number; y: number } => pt !== null)
+    : undefined
+  const points = rawPoints && rawPoints.length >= 3 ? rawPoints : undefined
+
   return {
     id,
     kind,
@@ -438,6 +461,12 @@ export function cleanStageProp(raw: unknown, idx = 0): StageProp | null {
     x: Math.round(clamp(num(v.x, 50), 2, 98) * 10) / 10,
     y: Math.round(clamp(num(v.y, 45), 2, 98) * 10) / 10,
     widthPct: Math.round(clamp(num(v.widthPct, kind === 'text' ? 28 : 20), 4, 95) * 10) / 10,
+    ...(typeof v.heightPct === 'number' && Number.isFinite(v.heightPct)
+      ? { heightPct: Math.round(clamp(v.heightPct, 4, 95) * 10) / 10 }
+      : kind === 'hotspot'
+        ? { heightPct: 24 }
+        : {}),
+    ...(points ? { points } : {}),
     ...(rotationDeg !== undefined ? { rotationDeg } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
     ...(v.flipX === true ? { flipX: true } : {}),
@@ -482,10 +511,39 @@ export const DEFAULT_STAGE_PROP_SVG =
   '<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg"><path d="M50 6 L61 38 L95 38 L67 58 L78 92 L50 71 L22 92 L33 58 L5 38 L39 38 Z" fill="currentColor"/></svg>'
 
 export function createDefaultStageProp(
-  preset: 'image' | 'text' | 'choice_image' | 'title' | 'svg',
+  preset: 'image' | 'text' | 'choice_image' | 'title' | 'svg' | 'hotspot',
   opts?: { x?: number; y?: number; image?: string; label?: string }
 ): StageProp {
   const id = `prop_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+  if (preset === 'hotspot') {
+    const cx = opts?.x ?? 50
+    const cy = opts?.y ?? 50
+    const hw = 9
+    const hh = 12
+    return {
+      id,
+      kind: 'hotspot',
+      label: opts?.label || 'Click Polygon',
+      x: cx,
+      y: cy,
+      widthPct: hw * 2,
+      heightPct: hh * 2,
+      points: [
+        { x: Math.max(2, cx - hw), y: Math.max(2, cy - hh) },
+        { x: Math.min(98, cx + hw), y: Math.max(2, cy - hh) },
+        { x: Math.min(98, cx + hw), y: Math.min(98, cy + hh) },
+        { x: Math.max(2, cx - hw), y: Math.min(98, cy + hh) }
+      ],
+      zBand: 'over_ui',
+      interaction: {
+        mode: 'agent_action',
+        hoverCaption: opts?.label || 'Inspect',
+        hoverEffect: 'glow',
+        actionText: `Inspected ${opts?.label || 'the area'}`,
+        stayOnStage: true
+      }
+    }
+  }
   if (preset === 'title') {
     return {
       id,

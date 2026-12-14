@@ -1,8 +1,10 @@
+import type { Avatar } from '@shared/avatars'
 import type { DndStats } from '@shared/dnd'
 import type { EntityRecord } from '@shared/game/core/GameEntity'
 import type { RelationshipEntry } from '@shared/relationships'
 import type { Story } from '@shared/story'
 import type {
+  AvatarRef,
   CharacterAvatarLook,
   CharacterExpressionMedia,
   CharacterMind,
@@ -23,6 +25,8 @@ export interface SaveSheetInput {
   story?: Story
   mind?: CharacterMind | null
   relationships?: RelationshipEntry[]
+  avatar?: Avatar | null
+  avatarRef?: AvatarRef | null
   portraitFlipX?: boolean
   portraitFlipY?: boolean
   portraitCrop?: CharacterPortraitCrop | null

@@ -1,6 +1,6 @@
 import { MissingFile } from './MissingFile'
 import type { ReactNode } from 'react'
-import { assetUrl, useAsset } from '../../store/data'
+import { assetUrl, useAsset, useCachedThumbUrl } from '../../store/data'
 import { cn } from '../../lib/cn'
 
 export function AssetMedia({
@@ -8,16 +8,23 @@ export function AssetMedia({
   className,
   fallback,
   usedBy,
-  autoPlay = false
+  autoPlay = false,
+  thumb
 }: {
   id: string
   className?: string
   fallback?: ReactNode
   usedBy?: string
   autoPlay?: boolean
+  /** Optional thumbnail width in px for grids/lists (resized & memory-cached so scrolling never reloads). */
+  thumb?: number
 }) {
   const asset = useAsset(id, usedBy)
-  if (asset?.kind === 'image') return <img src={assetUrl(asset)} alt={asset.name} loading="lazy" decoding="async" draggable={false} className={cn('object-cover', className)} />
+  const imgSrc = useCachedThumbUrl(asset, thumb)
+  if (asset?.kind === 'image') {
+    if (!imgSrc) return <div className={cn('tone-panel-60', className)} />
+    return <img src={imgSrc} alt={asset.name} loading="lazy" decoding="async" draggable={false} className={cn('object-cover', className)} />
+  }
   if (asset?.kind === 'video') {
     return (
       <video

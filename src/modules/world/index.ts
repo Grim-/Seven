@@ -16,6 +16,12 @@ import { npcs } from '../../engine/worlds/npcs'
 import { stampNpcs } from '../../engine/worlds/npcStamp'
 import { worldEvents } from '../../engine/worlds/events'
 import { saves } from '../../engine/worlds/saves'
+import { backdrops } from '../../engine/backdrops'
+import { getWorldBeat, queryWorldBeats, recordWorldBeat } from '../../engine/worlds/worldPulse'
+import { isGameplayScene } from '@shared/almanac'
+import { formatBeatOrigin, type WorldBeatCategory } from '@shared/game/worldPulse'
+import { formatPlaceStageRef, parsePlaceStageRef, readPlaceStage } from '@shared/stageSet'
+import { PLACE_TYPE_KEY } from '@shared/world'
 import { advanceWorldTime, clockOf } from '../../engine/worlds/time'
 import { sessionAccess } from '../../engine/sessions/access'
 import { sessionWorld } from '../../engine/worlds/chatWorld'
@@ -737,6 +743,205 @@ const tools: ToolDef[] = [
         })
       )
       return `Stamped ${res.actorIds.length} NPC(s): ${res.actorIds.map((id) => `@world:${id}`).join(', ')}.`
+    }
+  },
+  {
+    name: 'world_pulse',
+    group: 'world',
+    needsWorkspace: false,
+    description:
+      'Read from the World Pulse: inspect full details of a specific Beat by seq, or query recent Beats by place, actor, origin, or category.',
+    params: {
+      type: 'object',
+      properties: {
+        seq: { type: ['number', 'null'], description: 'Exact Beat sequence number (e.g. 42) to pull full details.' },
+        place: { type: ['string', 'null'], description: 'Optional place key or @world:<world>/place/<key> filter.' },
+        actor: { type: ['string', 'null'], description: 'Optional in-world actor sheet/faction id filter.' },
+        origin: {
+          type: ['string', 'null'],
+          enum: ['user', 'agent', 'storyboard', 'world_sim', null],
+          description: 'Optional metatextual origin filter.'
+        },
+        category: {
+          type: ['string', 'null'],
+          enum: ['prop', 'combat', 'travel', 'place', 'dialogue', 'faction', 'flag', 'world_event', null],
+          description: 'Optional Beat category filter.'
+        },
+        since_seq: { type: ['number', 'null'], description: 'Return only Beats strictly after this seq.' },
+        limit: { type: ['number', 'null'], description: 'Max Beats to return (1–50, default 15).' }
+      }
+    },
+    async execute(p, ctx) {
+      const worldId =
+        bindingOrNull(ctx.agentId)?.worldId ??
+        sessionWorld(ctx.sessionId, ctx.agentId) ??
+        null
+      if (!worldId) throw new ToolError('This session is not connected to an active World.')
+      const meta = ctx.sessionId ? sessionAccess.get(ctx.sessionId) : undefined
+      const save = (meta?.scene?.saveId ? saves.read(meta.scene.saveId) : null) ?? saves.current(worldId)
+      if (!save) throw new ToolError('No active save in play for this World.')
+
+      const seq = optInt(p, 'seq')
+      if (seq !== null) {
+        const beat = getWorldBeat(save.id, seq)
+        if (!beat) throw new ToolError(`No World Pulse Beat #${seq} found in this save.`)
+        return JSON.stringify(
+          {
+            seq: beat.seq,
+            at: new Date(beat.at).toISOString(),
+            worldTime: typeof beat.worldTime === 'number' ? formatAlmanacClock(beat.worldTime) : null,
+            place: beat.placeKey ? `@place:${beat.placeKey}` : null,
+            category: beat.category,
+            actor: beat.actor,
+            origin: beat.origin,
+            attribution: formatBeatOrigin(beat, ctx.agentId),
+            summary: beat.summary,
+            details: beat.details ?? null
+          },
+          null,
+          2
+        )
+      }
+
+      const rawPlace = optStr(p, 'place')
+      const placeKey = rawPlace ? (parsePlaceStageRef(rawPlace, worldId)?.placeKey ?? rawPlace) : undefined
+      const originRaw = optStr(p, 'origin')
+      const originKind =
+        originRaw === 'user' || originRaw === 'agent' || originRaw === 'storyboard' || originRaw === 'world_sim'
+          ? originRaw
+          : undefined
+      const catRaw = optStr(p, 'category') as WorldBeatCategory | null
+      const beats = queryWorldBeats(save.id, {
+        placeKey,
+        actorId: optStr(p, 'actor') ?? undefined,
+        originKind,
+        category: catRaw ?? undefined,
+        sinceSeq: optInt(p, 'since_seq') ?? undefined,
+        limit: Math.max(1, Math.min(50, optInt(p, 'limit') ?? 15))
+      })
+      if (!beats.length) return 'No matching Beats on the World Pulse.'
+      return JSON.stringify(
+        beats.map((b) => ({
+          seq: b.seq,
+          worldTime: typeof b.worldTime === 'number' ? formatAlmanacClock(b.worldTime) : null,
+          place: b.placeKey ? `@place:${b.placeKey}` : null,
+          category: b.category,
+          attribution: formatBeatOrigin(b, ctx.agentId),
+          summary: b.summary,
+          hasDetails: Boolean(b.details)
+        })),
+        null,
+        2
+      )
+    }
+  },
+  {
+    name: 'set_chat_stage',
+    group: 'world',
+    needsWorkspace: false,
+    description:
+      'Load a World Place Stage (backdrop, camera, VFX, audio, interactive props) onto the current chat, or clear it. Works both in live World sessions and as pure scene dressing in standalone chats.',
+    params: {
+      type: 'object',
+      properties: {
+        place: {
+          type: ['string', 'null'],
+          description: 'Place reference (`@world:<worldId>/place/<placeKey>` or bare `<placeKey>` when in a world). Pass null to clear the Place Stage.'
+        },
+        world: {
+          type: ['string', 'null'],
+          description: 'Optional world id if `place` is a bare place key.'
+        }
+      }
+    },
+    async execute(p, ctx) {
+      if (!ctx.sessionId) throw new ToolError('No active chat session.')
+      const meta = sessionAccess.get(ctx.sessionId)
+      const currentScene = meta?.scene ?? null
+      const rawPlace = optStr(p, 'place')
+
+      if (!rawPlace) {
+        sessionAccess.updateScene(
+          ctx.sessionId,
+          currentScene ? { ...currentScene, stagePlaceRef: null } : null
+        )
+        return 'Cleared the active Place Stage from this chat.'
+      }
+
+      const fallbackWorld =
+        optStr(p, 'world') ??
+        currentScene?.worldId ??
+        parsePlaceStageRef(currentScene?.stagePlaceRef)?.worldId ??
+        bindingOrNull(ctx.agentId)?.worldId ??
+        sessionWorld(ctx.sessionId, ctx.agentId) ??
+        null
+      let parsed = parsePlaceStageRef(rawPlace, fallbackWorld)
+      let placeEntity = parsed && worlds.exists(parsed.worldId)
+        ? worlds.entities(parsed.worldId, PLACE_TYPE_KEY, false)[parsed.placeKey]
+        : undefined
+      if (!placeEntity) {
+        const needle = rawPlace.replace(/^@place:/i, '').trim().toLowerCase()
+        const candidateWorlds = parsed && worlds.exists(parsed.worldId)
+          ? [{ id: parsed.worldId, name: worlds.meta(parsed.worldId).name }]
+          : worlds.list()
+        const matches: { worldId: string; worldName: string; placeKey: string; entity: ReturnType<typeof worlds.entities>[string] }[] = []
+        for (const w of candidateWorlds) {
+          const recs = worlds.entities(w.id, PLACE_TYPE_KEY, false)
+          for (const [k, ent] of Object.entries(recs)) {
+            if (k.toLowerCase() === needle || String(ent.Name || '').trim().toLowerCase() === needle) {
+              matches.push({ worldId: w.id, worldName: w.name || w.id, placeKey: k, entity: ent })
+            }
+          }
+        }
+        if (matches.length > 1) {
+          const list = matches
+            .map((m) => `- ${formatPlaceStageRef(m.worldId, m.placeKey)} ("${String(m.entity.Name || m.placeKey)}" in ${m.worldName})`)
+            .join('\n')
+          throw new ToolError(`Multiple Places match "${rawPlace}". Specify the exact ref:\n${list}`)
+        }
+        if (matches.length === 1) {
+          parsed = { worldId: matches[0].worldId, placeKey: matches[0].placeKey }
+          placeEntity = matches[0].entity
+        }
+      }
+      if (!parsed || !placeEntity) {
+        throw new ToolError(`Could not resolve Place "${rawPlace}". Pass @world:<worldId>/place/<placeKey> or an existing Place name/key.`)
+      }
+      const canonical = formatPlaceStageRef(parsed.worldId, parsed.placeKey)
+      const isLiveWorld = Boolean(currentScene && isGameplayScene(currentScene) && currentScene.saveId)
+      // Entering a Place resets stale manual chat backdrop overrides so the Place Stage takes over cleanly;
+      // subsequent ambience/weather/mood tweaks still layer on top.
+      backdrops.set(ctx.sessionId, 'chat', null)
+      const nextScene = {
+        ...(currentScene ?? { almanacId: '', where: '', characters: [] }),
+        stagePlaceRef: canonical,
+        ...(isLiveWorld ? { placeKey: parsed.placeKey } : {})
+      }
+      sessionAccess.updateScene(ctx.sessionId, nextScene)
+      const placeName = String(placeEntity.Name || parsed.placeKey)
+      if (isLiveWorld && currentScene?.saveId && parsed.placeKey !== currentScene.placeKey) {
+        const agentSheet = currentScene.agentSheet || null
+        const agentId = ctx.agentId ?? 'agent'
+        recordWorldBeat(currentScene.saveId, {
+          placeKey: parsed.placeKey,
+          mapId: currentScene.mapId ?? undefined,
+          category: 'travel',
+          actor: agentSheet
+            ? { kind: 'sheet', id: agentSheet, name: agentSheet }
+            : { kind: 'world', id: agentId, name: 'Agent' },
+          origin: { kind: 'agent', agentId, ...(agentSheet ? { asSheet: agentSheet } : {}) },
+          summary: `Scene moved to ${placeName} (@place:${parsed.placeKey})`,
+          details: {
+            source: 'set_chat_stage',
+            fromPlace: currentScene.placeKey ?? null,
+            toPlace: parsed.placeKey,
+            stagePlaceRef: canonical
+          }
+        })
+      }
+      const hasStage = Boolean(readPlaceStage(placeEntity))
+      const modeLabel = isLiveWorld ? 'live World session' : 'standalone scene dressing'
+      return `Loaded Place Stage "${placeName}" (${canonical}) as ${modeLabel}${hasStage ? '' : ' (note: this Place has no custom Stage art yet)'}.`
     }
   }
 ]

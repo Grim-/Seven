@@ -167,6 +167,7 @@ import { gameDefs } from '../modules/game/store'
 import { awardCharacterXp, changeCreatureHealth, changeHealth as changeGameHealth, characterMisfits, giveItem, takeItem, joinCharacter, leaveCharacter, onEntityMoved, saveCharacter, triggerStoryMoment } from '../modules/game/characters'
 import { destroyBeing } from './worlds/forms/containment'
 import { saves } from './worlds/saves'
+import { getWorldBeat, queryWorldBeats, recordWorldBeat } from './worlds/worldPulse'
 import { callBond, enterContainer, exitContainer, invokeBinding, changeForm, releaseBeing, sealBeing } from './worlds/forms'
 import { takeSeat } from './worlds/seats'
 import { advanceVoyage, boardVessel, currentVoyage, disembark, setSail } from './worlds/voyages'
@@ -827,6 +828,7 @@ const handlers: Handlers = {
   'sessions.list': () => sessions.list(),
   'sessions.create': ({ agentId, incognito }) =>
     sessions.create(agents.getOrDefault(agentId).id, { ...(incognito === undefined ? {} : { incognito }) }),
+  'sessions.setAgent': ({ id, agentId }) => sessions.update(id, { agentId: agents.getOrDefault(agentId).id }),
   'sessions.setIncognito': ({ id, incognito }) => sessions.setIncognito(id, incognito),
   'sessions.open': ({ id }) => ({
     meta: sessions.get(id),
@@ -921,6 +923,10 @@ const handlers: Handlers = {
   'worlds.saveSchema': ({ id, schema }) => worlds.saveSchema(id, schema),
   'worlds.records': ({ id, type, layer }) => worlds.entities(id, type, true, layer ?? 'play'),
   'worlds.changes': ({ id, type, layer }) => worlds.changes(id, type, layer ?? 'play'),
+  'worlds.setPulseConfig': ({ id, config }) => worlds.setPulseConfig(id, config),
+  'worlds.pulse.record': ({ saveId, beat }) => recordWorldBeat(saveId, beat),
+  'worlds.pulse.get': ({ saveId, seq }) => getWorldBeat(saveId, seq),
+  'worlds.pulse.query': ({ saveId, ...query }) => queryWorldBeats(saveId, query),
   'maps.spawns': ({ id }) => mapSpawns(id),
   'maps.list': () => maps.list(),
   'worlds.usingMap': ({ id }) => worlds.usingMap(id).map(w => w.name),

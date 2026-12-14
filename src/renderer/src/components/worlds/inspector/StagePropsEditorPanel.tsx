@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   AlignCenter,
   AlignLeft,
@@ -10,6 +10,7 @@ import {
   ImagePlus,
   RotateCcw,
   Shapes,
+  SquareDashedBottom,
   Layers,
   MousePointerClick,
   Move,
@@ -24,6 +25,7 @@ import {
 import {
   createDefaultStageProp,
   DEFAULT_STAGE_PROP_SVG,
+  type Storyboard,
   type StageProp,
   type StagePropCueAnim,
   type StagePropEnterAnim,
@@ -39,6 +41,9 @@ import {
 } from '@shared/game/storyboards'
 import { visualEffectsByGroup } from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
+import { engine } from '../../../lib/ipc'
+import { useLive } from '../../../lib/useLive'
+import { BrowsePick, type BrowseOption } from '../../ui'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { openArtMenu } from '../../play/stageVisuals'
 import { VfxPicker } from '../../vfx/VfxPicker'
@@ -138,7 +143,8 @@ const INTERACTION_MODES: readonly { value: 'none' | StagePropInteractionMode; la
   { value: 'none', label: 'Static' },
   { value: 'branch', label: 'Branch Choice' },
   { value: 'trigger_fx', label: 'FX Click' },
-  { value: 'agent_action', label: 'Send to DM' }
+  { value: 'agent_action', label: 'Send to DM' },
+  { value: 'run_storyboard', label: 'Run Storyboard' }
 ]
 
 /** The selected prop's settings, one concern per tab, so nothing needs scrolling up and down to find. */
@@ -195,6 +201,22 @@ export function StagePropsEditorPanel({
   }
 
   const impactDefs = visualEffectsByGroup('impact')
+  const storyboards =
+    useLive<Storyboard[]>(
+      () => engine('storyboards.list', { world: '' }).catch(() => []),
+      'storyboards.changed',
+      []
+    ) ?? []
+  const storyboardOptions = useMemo<BrowseOption[]>(
+    () =>
+      storyboards.map((b) => ({
+        value: b.id,
+        label: b.title || b.id,
+        group: b.worldId ? `World: ${b.worldId}` : 'Storyboards',
+        note: `${b.nodes.length} nodes`
+      })),
+    [storyboards]
+  )
   const selectedProp = props.find((p) => p.id === selectedId) ?? props[0] ?? null
   const [tabPick, setTab] = useState<PropTab>('click')
   const hasLook = selectedProp?.kind === 'text' || selectedProp?.kind === 'svg'
@@ -206,7 +228,7 @@ export function StagePropsEditorPanel({
     patchProp(prop.id, { format: Object.keys(merged).length ? (merged as StagePropTextFormat) : undefined })
   }
 
-  const addProp = (preset: 'image' | 'text' | 'choice_image' | 'title' | 'svg') => {
+  const addProp = (preset: 'image' | 'text' | 'choice_image' | 'title' | 'svg' | 'hotspot') => {
     const offset = (props.length % 5) * 6
     const created = createDefaultStageProp(preset, {
       x: Math.min(82, 26 + offset * 2),
@@ -261,6 +283,15 @@ export function StagePropsEditorPanel({
             <Layers className="h-3 w-3" /> Stage Props &amp; Clickable Choices ({props.length})
           </span>
           <div className="flex flex-wrap items-center gap-1">
+            <button
+              type="button"
+              title="Add a freeform clickable polygon directly over the backdrop — drag vertices, click '+' on edges to add points, double-click or right-click a vertex to remove"
+              onClick={() => addProp('hotspot')}
+              className="inline-flex h-6 items-center gap-1 border border-accent/60 bg-accent/12 px-2 font-ui text-[10px] font-semibold text-accent hover:bg-accent hover:text-on-accent cursor-pointer"
+            >
+              <SquareDashedBottom className="h-3 w-3" />
+              <span>+ Polygon</span>
+            </button>
             <button
               type="button"
               onClick={() => addProp('image')}
@@ -989,6 +1020,22 @@ export function StagePropsEditorPanel({
                       fallback={selectedProp.label || selectedProp.interaction.hoverCaption || 'this prop'}
                       onChange={(patch) => patchInteraction(selectedProp.id, 'branch', patch)}
                     />
+                  )}
+
+                  {selectedProp.interaction.mode === 'run_storyboard' && (
+                    <div className="flex flex-col gap-1">
+                      <span className="font-label text-[9px] caps-8 text-dim">Storyboard to Run (returns to this Chat)</span>
+                      <BrowsePick
+                        value={selectedProp.interaction.storyboardId ?? null}
+                        options={storyboardOptions}
+                        placeholder="Pick a storyboard…"
+                        onChange={(storyboardId) =>
+                          patchInteraction(selectedProp.id, 'run_storyboard', {
+                            storyboardId: storyboardId || undefined
+                          })
+                        }
+                      />
+                    </div>
                   )}
 
                   {selectedProp.interaction.mode === 'agent_action' && (

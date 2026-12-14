@@ -1,12 +1,13 @@
 import { noteFailure, reportProblem } from './problems'
 import { FOLDER_TYPE, idSegment, stripRef, toId } from '@shared/ids'
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { create } from 'zustand'
 import type { AssetMeta, Page, PageMeta } from '@shared/types'
 import { linkFor } from '@shared/text'
 import { engine } from '../lib/ipc'
 import { indexById, LruCache } from '../lib/lru'
 import { remoteAssetUrl } from '../lib/transport'
+import { useVault } from './vault'
 
 export type DataSelection = { kind: string; id: string }
 
@@ -203,8 +204,87 @@ export function useAsset(id: string, usedBy?: string): AssetMeta | null | undefi
   return missing ? null : undefined
 }
 
-export function assetUrl(asset: AssetMeta): string {
-  return remoteAssetUrl(asset.id, asset.file) ?? `seven-asset://${asset.id}/${encodeURIComponent(asset.file)}`
+export function assetUrl(asset: AssetMeta, thumb?: number): string {
+  const base = remoteAssetUrl(asset.id, asset.file) ?? `seven-asset://${asset.id}/${encodeURIComponent(asset.file)}`
+  if (thumb && asset.kind === 'image' && base.startsWith('seven-asset://')) {
+    return `${base}?w=${thumb}`
+  }
+  return base
+}
+
+const MAX_BLOB_THUMBS = 256
+const blobThumbCache = new LruCache<string, string>(MAX_BLOB_THUMBS)
+const blobThumbPending = new Map<string, Promise<string | null>>()
+
+function clearBlobThumbs(): void {
+  for (const key of [...blobThumbCache.keys()]) {
+    const url = blobThumbCache.peek(key)
+    blobThumbCache.delete(key)
+    if (url) URL.revokeObjectURL(url)
+  }
+}
+
+useVault.subscribe((s, prev) => {
+  if (prev.status.unlocked && !s.status.unlocked) clearBlobThumbs()
+})
+
+function fetchThumbBlob(url: string): Promise<string | null> {
+  const cached = blobThumbCache.get(url)
+  if (cached) return Promise.resolve(cached)
+  const inflight = blobThumbPending.get(url)
+  if (inflight) return inflight
+  const promise = fetch(url)
+    .then((res) => (res.ok ? res.blob() : null))
+    .then((blob) => {
+      if (!blob) return null
+      const objUrl = URL.createObjectURL(blob)
+      blobThumbCache.set(url, objUrl, (_evictedKey, oldUrl) => {
+        URL.revokeObjectURL(oldUrl)
+      })
+      return objUrl
+    })
+    .catch(() => null)
+    .finally(() => {
+      blobThumbPending.delete(url)
+    })
+  blobThumbPending.set(url, promise)
+  return promise
+}
+
+/**
+ * Returns an instant in-memory `blob:` URL for image thumbnails so scrolling a virtualised
+ * grid never re-fetches or re-decrypts images on remount (cleared automatically on vault lock).
+ */
+export function useCachedThumbUrl(asset: AssetMeta | null | undefined, thumb?: number): string | null {
+  const rawUrl = asset && asset.kind === 'image' ? assetUrl(asset, thumb) : null
+  const useBlob = Boolean(rawUrl && thumb && rawUrl.startsWith('seven-asset://'))
+  const [src, setSrc] = useState<string | null>(() => (useBlob && rawUrl ? (blobThumbCache.get(rawUrl) ?? null) : rawUrl))
+
+  useEffect(() => {
+    if (!rawUrl) {
+      setSrc(null)
+      return
+    }
+    if (!useBlob) {
+      setSrc(rawUrl)
+      return
+    }
+    const hit = blobThumbCache.get(rawUrl)
+    if (hit) {
+      setSrc(hit)
+      return
+    }
+    let live = true
+    setSrc(null)
+    void fetchThumbBlob(rawUrl).then((resolved) => {
+      if (live) setSrc(resolved ?? rawUrl)
+    })
+    return () => {
+      live = false
+    }
+  }, [rawUrl, useBlob])
+
+  return src
 }
 
 export function ancestorsOf(id: string, byId: Map<string, PageMeta>): PageMeta[] {

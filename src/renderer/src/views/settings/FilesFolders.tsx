@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { FolderOpen, RotateCcw } from 'lucide-react'
 import { DEFAULT_PORTABILITY_PREFS } from '@shared/portability'
 import type { SaveFolderRow } from '@shared/saveFolders'
-import { Button, Input, PathRow, SaveState, Segmented, SettingCard, SettingRow, Toggle, useDraft } from '../../components/ui'
+import { Button, PathRow, SaveState, ScrubNumber, Segmented, SettingCard, SettingRow, Toggle, useDraft } from '../../components/ui'
 import { engine, main } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 import { failed } from '../../lib/notify'
@@ -43,51 +43,58 @@ function DroppedPictures() {
 function ExportImportPrefs() {
   const prefs = useApp((s) => s.settings?.portability ?? DEFAULT_PORTABILITY_PREFS)
   const updateSettings = useApp((s) => s.updateSettings)
-  const saveNumber = (key: 'warnJsonMb' | 'warnCardMb' | 'maxUnpackMb' | 'maxPictureSide', raw: string) => {
-    const n = Number(raw)
-    if (!Number.isFinite(n) || n <= 0) return
+  const saveNumber = (key: 'warnJsonMb' | 'warnCardMb' | 'maxUnpackMb' | 'maxPictureSide', n: number) => {
+    if (!Number.isFinite(n) || n < 0) return
     void updateSettings({ portability: { ...prefs, [key]: n } })
   }
   return (
-    <SettingCard title="Export & import" intro="Size thresholds used for warnings when packing large entries, and the limit enforced when unpacking bundles.">
-      <SettingRow label="Warn on large JSON exports (MB)" hint="Shows a warning and recommends Bundle (.sevenpack) above this size.">
-        <Input
-          type="number"
-          min={1}
-          max={500}
+    <SettingCard title="Export & import" intro="Size thresholds used for warnings when packing large entries, and the limit enforced when unpacking bundles. Set warn thresholds to 0 to disable.">
+      <SettingRow label="Warn on large JSON exports (MB)" hint="0 = no limit. Shows a warning above this size.">
+        <ScrubNumber
+          min={0}
+          max={4096}
+          step={1}
+          unit="MB"
           value={prefs.warnJsonMb}
-          onChange={(e) => saveNumber('warnJsonMb', e.target.value)}
-          className="w-24 font-ui text-[12px]"
+          defaultValue={DEFAULT_PORTABILITY_PREFS.warnJsonMb}
+          onChange={(n) => saveNumber('warnJsonMb', n)}
+          className="w-28"
         />
       </SettingRow>
-      <SettingRow label="Warn on large PNG card exports (MB)" hint="PNG cards embed compressed payloads; large worlds belong in a bundle.">
-        <Input
-          type="number"
-          min={1}
-          max={500}
+      <SettingRow label="Warn on large PNG card exports (MB)" hint="0 = no limit. Allows arbitrarily large PNG card payloads without warning or auto-switching.">
+        <ScrubNumber
+          min={0}
+          max={4096}
+          step={1}
+          unit="MB"
           value={prefs.warnCardMb}
-          onChange={(e) => saveNumber('warnCardMb', e.target.value)}
-          className="w-24 font-ui text-[12px]"
+          defaultValue={DEFAULT_PORTABILITY_PREFS.warnCardMb}
+          onChange={(n) => saveNumber('warnCardMb', n)}
+          className="w-28"
         />
       </SettingRow>
       <SettingRow label="Maximum unpacked size (MB)" hint="The most an import can unpack: a .sevenpack, a card, or a .json with the files beside it.">
-        <Input
-          type="number"
+        <ScrubNumber
           min={10}
           max={4096}
+          step={10}
+          unit="MB"
           value={prefs.maxUnpackMb}
-          onChange={(e) => saveNumber('maxUnpackMb', e.target.value)}
-          className="w-24 font-ui text-[12px]"
+          defaultValue={DEFAULT_PORTABILITY_PREFS.maxUnpackMb}
+          onChange={(n) => saveNumber('maxUnpackMb', n)}
+          className="w-28"
         />
       </SettingRow>
       <SettingRow label="Largest theme picture (px)" hint="Theme pictures wider or taller than this are left out when the theme is saved or imported.">
-        <Input
-          type="number"
+        <ScrubNumber
           min={256}
           max={32768}
+          step={256}
+          unit="px"
           value={prefs.maxPictureSide}
-          onChange={(e) => saveNumber('maxPictureSide', e.target.value)}
-          className="w-24 font-ui text-[12px]"
+          defaultValue={DEFAULT_PORTABILITY_PREFS.maxPictureSide}
+          onChange={(n) => saveNumber('maxPictureSide', n)}
+          className="w-28"
         />
       </SettingRow>
       <SettingRow label="Include linked dependencies by default" hint="Automatically pack referenced themes, game classes, traits, abilities, and maps.">

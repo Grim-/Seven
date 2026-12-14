@@ -142,8 +142,8 @@ export function estimatePortableBundle(args: {
       compressedBytes: compressedText,
       items: [],
       dependencies: [],
-      exceedsJsonWarn: rawText > prefs.warnJsonMb * mb,
-      exceedsCardWarn: compressedText > prefs.warnCardMb * mb,
+      exceedsJsonWarn: prefs.warnJsonMb > 0 && rawText > prefs.warnJsonMb * mb,
+      exceedsCardWarn: prefs.warnCardMb > 0 && compressedText > prefs.warnCardMb * mb,
       bundleRecommendedKinds: [],
       warnings: []
     }
@@ -185,8 +185,8 @@ export function estimatePortableBundle(args: {
   const estimatedJsonBytes = entryRawTotal + Math.ceil(totalAssetBytes * 1.34)
   const compressedBytes = zlib.deflateSync(Buffer.from(JSON.stringify(bundle.entries), 'utf8')).length + totalAssetBytes
 
-  const exceedsJsonWarn = estimatedJsonBytes > prefs.warnJsonMb * mb
-  const exceedsCardWarn = compressedBytes > prefs.warnCardMb * mb
+  const exceedsJsonWarn = prefs.warnJsonMb > 0 && estimatedJsonBytes > prefs.warnJsonMb * mb
+  const exceedsCardWarn = prefs.warnCardMb > 0 && compressedBytes > prefs.warnCardMb * mb
   const bundleRecommendedKinds = [...new Set(estimateItems.filter((i) => i.preferBundle).map((i) => i.label))]
 
   const warnings: string[] = []

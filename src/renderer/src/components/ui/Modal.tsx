@@ -1,10 +1,11 @@
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 import { AnimatePresence, motion } from 'motion/react'
 import { cn } from '../../lib/cn'
 import { useEscapeLayer } from '../../lib/escape'
 import { skinSurface } from '../skins/skinSurface'
+import { closeAllFloatLayers } from './FloatLayer'
 
 interface ModalProps {
   open: boolean
@@ -19,6 +20,9 @@ interface ModalProps {
 
 export function Modal({ open, title, onClose, footer, wide, width, bodyClassName, children }: ModalProps) {
   const layer = useEscapeLayer(open, onClose)
+  useEffect(() => {
+    if (open) closeAllFloatLayers()
+  }, [open])
 
   return createPortal(
     <AnimatePresence>

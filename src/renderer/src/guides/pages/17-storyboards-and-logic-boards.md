@@ -1,6 +1,7 @@
 ---
 title: Storyboards & Logic Boards
-section: Worlds & Play
+kind: guide
+section: Storyboards
 order: 55
 summary: How to build interactive scenes with Storyboards and behind-the-scenes game rules with Logic Boards — all in the same visual editor.
 tags: [storyboards, logic-boards, worlds, triggers, mechanics, play, scenes, choices]
@@ -82,3 +83,9 @@ Open **Board Settings** to decide when and where a board runs:
 | Copy / paste / duplicate nodes | `Ctrl+C`, `Ctrl+V`, `Ctrl+D` |
 | Undo / redo | `Ctrl+Z` / `Ctrl+Shift+Z` |
 | Insert a board variable | Type `{{` in any text box to pick one |
+
+## Read Next
+- [Scenes, Choices & Pickers](guide:18-storyboard-scenes-and-choices)
+- [Storyboard Variables (Remembering What the Player Picked)](guide:19-storyboard-variables)
+- [Launch Chat: Handing Off to an AI](guide:20-storyboard-launch-chat)
+- [Using an AI Mid-Storyboard (Live Agent Turns)](guide:21-storyboard-live-agent-turns)

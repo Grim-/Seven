@@ -4,6 +4,7 @@ import { ChevronsUpDown, EyeOff, LayoutGrid, Rows3 } from 'lucide-react'
 import { SlateContainer, type SlateResizeEdge } from '../entries/EntrySlate'
 import { ErrorBoundary, openMenu, type MenuItem } from '../ui'
 import { frontOf, stackOf, useScreenSlates, type ScreenSlate } from '../../store/screenSlates'
+import { useDashboards } from '../../store/dashboards'
 import { slateBodyUi } from './slates'
 import { onScreen, resizeFrame } from '../../lib/slateFrame'
 import { computeSnapRect, detectSnapZone, SNAP_ZONES_MENU, type SlateSnapZone } from '../../lib/slateSnap'
@@ -47,6 +48,14 @@ function SlateWindow({
   const close = useScreenSlates((s) => s.close)
   const slates = useScreenSlates((s) => s.slates)
   const members = useMemo(() => stackOf(slates, slate), [slates, slate])
+  const dashboards = useDashboards((s) => s.list)
+  const isFramelessWidget = useMemo(() => {
+    if (slate.body.kind !== 'widget') return false
+    const boardId = typeof slate.body.dashboardId === 'string' ? slate.body.dashboardId : ''
+    const widgetId = typeof slate.body.widgetId === 'string' ? slate.body.widgetId : ''
+    const widget = dashboards.find((d) => d.id === boardId)?.widgets.find((w) => w.id === widgetId)
+    return Boolean(widget && widget.source.kind === 'tool' && widget.source.tool === 'speaking_head')
+  }, [slate.body, dashboards])
   const header = useRef<HTMLDivElement>(null)
   const ui = slateBodyUi(slate.body)
 
@@ -163,6 +172,7 @@ function SlateWindow({
           tag={ui?.tag ?? 'SLATE'}
           expanded={slate.expanded}
           maximized={slate.maximized}
+          chrome={isFramelessWidget ? 'ghost' : 'slate'}
           interacting={feedback?.id === slate.id}
           stackHighlight={feedback?.onto === slate.id}
           fillCell={slate.maximized}
@@ -184,7 +194,7 @@ function SlateWindow({
           onRemove={() => close(slate.id)}
           className={slate.maximized ? 'h-full w-full' : undefined}
         >
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg p-2">
+          <div className={isFramelessWidget ? 'flex min-h-0 flex-1 flex-col overflow-hidden bg-transparent p-0' : 'flex min-h-0 flex-1 flex-col overflow-hidden bg-bg p-2'}>
             <ErrorBoundary scope="view" label={slate.title} resetKey={slate.id}>
               {Body ? <Body slate={slate} /> : null}
             </ErrorBoundary>

@@ -31,3 +31,15 @@ If you have builder access, you can create, modify, and delete any world record:
 - `world_set_property(type, id, field, value)`: Set basic attributes, descriptions, or status on any record.
 - `world_entries(type, id, field, add/edit/remove/clear)`: Manage list and log entries across any record. Fixed entries are preserved.
 - `world_delete(type, id)`: Deletes any record. Asks the user for confirmation first.
+
+## World Pulse & Beats
+The **World Pulse** is the shared heartbeat between a World and its Agents. Whenever something meaningful happens outside the chat box — a player clicking a stage prop, travelling, fighting in Play View, triggering a Storyboard mutation, or a World Event resolving — the World records a **Beat** (`WorldBeat`) on the World Pulse.
+- Before your turn, you may see a short `[WORLD PULSE]` digest of unread Beats since your last turn (each with a `#seq` number, `@place`, attribution, and 1-line summary).
+- **Attribution (`origin` vs `actor`):** Every Beat tracks both who acted in-fiction and who metatextually triggered it (`you (as ...)`, `user (as ...)`, `another agent (as ...)`, `storyboard`, or `world`). Use this to tell the difference between something *you* caused in an earlier scene versus a background world shift.
+- **Pulling full details:** Call `world_pulse(seq: 42)` to inspect the full structured details of Beat `#42`, or call `world_pulse(place, actor, origin, category, since_seq, limit)` to search recent history on demand.
+
+## Place Stages (`set_chat_stage`) & Ambience Priority
+Every `World Place` can hold a canonical **Stage** (backdrop, camera framing, visual effects, audio, and interactive props) reused across Storyboards, Play View, and Chat.
+- Call `set_chat_stage(place)` with `@world:<worldId>/place/<placeKey>` (or a bare `<placeKey>` when already in a world) to enter/dress the current chat in that Place's Stage. Pass `place: null` to clear it.
+- **Visual priority:** A **Place Stage** is the base room (entering a new Place clears stale manual chat backdrop overrides so the whole room changes at once). Subsequent ambience, weather, mood, or timed backdrop tools layer cleanly **on top** of the active Place Stage as temporary scene modifiers.
+- **Standalone vs. Live World:** In a standalone chat (not bound to a live World Save), loading a Place Stage is pure **scene dressing** — no world gates, no save mutations, no World Pulse Beats. In a live World chat, switching Places (whether by you via `set_chat_stage` or by the user via the Chat Place switcher) updates the active Place and records a `travel` Beat on the **World Pulse** so everyone stays in sync.

@@ -37,6 +37,10 @@ import { usePlayMode } from '../state/playModeStore'
 import { useCurrentSave } from '../useSaves'
 import type { VisualEffectInstance } from '@shared/visualEffects'
 import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
+import { formatPlaceStageRef, mergeStageSets } from '@shared/stageSet'
+import { applyStageAudio } from '../../../store/audio'
+import { StagePropsLayer } from '../storyboard/StagePropsLayer'
+import { usePlaceStage } from '../../worlds/usePlaceStage'
 import { STAGE_DIRECTION_SPEAKER } from './AgentNarrationStream'
 import {
   CharacterStandee,
@@ -347,7 +351,17 @@ export function PlayerChatOverlay({
     return null
   }, [sessionMessages])
 
-  const effectiveBackdrop = pinnedBackdrop ?? backdropImage ?? latestSceneImage
+  const placeStage = usePlaceStage(worldId && placeKey ? formatPlaceStageRef(worldId, placeKey) : null)?.stage
+  const effectiveBackdrop = pinnedBackdrop ?? placeStage?.backdrop ?? backdropImage ?? latestSceneImage
+  const combinedEffects = useMemo(
+    () => mergeStageSets(placeStage, { effects: atmosphere?.effects ? [...atmosphere.effects] : undefined })?.effects,
+    [placeStage, atmosphere?.effects]
+  )
+
+  useEffect(() => {
+    if (!isOpen || !placeStage?.audio) return
+    return applyStageAudio(placeStage.audio)
+  }, [isOpen, placeStage?.audio])
 
   const resolvedPlayerPortrait = playerImage ?? playerToken?.visitor.image ?? null
   const displayPlayerName = showName(playerName)
@@ -699,7 +713,7 @@ export function PlayerChatOverlay({
     worldId && resolvedSpeakerSheet && !isPartyCircle && !isStageDirection && splitNpcRef(resolvedSpeakerSheet)
   )
   const canPaintScene = Boolean(worldId && placeKey)
-  const hasExplicitSceneArt = Boolean(pinnedBackdrop || latestSceneImage)
+  const hasExplicitSceneArt = Boolean(pinnedBackdrop || placeStage?.backdrop || latestSceneImage)
 
   return (
     <div ref={stageRef} className={cn('pointer-events-auto absolute inset-0 z-40 overflow-hidden font-ui text-ink', className)}>
@@ -710,8 +724,16 @@ export function PlayerChatOverlay({
           ambientImage={speakerPortrait ?? partyCompanions[0]?.visitor.image ?? null}
           dayPhase={dayPhase}
           darken="light"
+          camera={placeStage?.camera ?? null}
           blurBackdrop={!hasExplicitSceneArt && !placeKey}
-        />
+        >
+          {placeStage?.props?.length ? (
+            <>
+              <StagePropsLayer props={placeStage.props} zBand="behind_cast" triggerKey={placeKey ?? 'stage'} className="z-[1]" />
+              <StagePropsLayer props={placeStage.props} zBand="over_cast" triggerKey={placeKey ?? 'stage'} className="z-[6]" />
+            </>
+          ) : null}
+        </StageBackdrop>
       ) : (
         <div
           className="pointer-events-none absolute inset-0"
@@ -724,7 +746,7 @@ export function PlayerChatOverlay({
 
       {/* SPLIT-PASS MULTI-EFFECT VISUAL STACK: Lighting z-[1], Atmosphere/Lens z-[18] over standee z-15 & under plaque z-25, Impact z-[45] */}
       <VisualEffectsLayer
-        effects={atmosphere?.effects}
+        effects={combinedEffects}
         weather={atmosphere?.weather}
         moodPreset={atmosphere?.moodPreset}
         moodStrength={atmosphere?.moodStrength}

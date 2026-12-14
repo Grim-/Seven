@@ -23,13 +23,15 @@ const VIEWABLE = VIEWABLE_MEDIA_KINDS
 const INDEX_ID = 'all:wiki-index'
 const INDEX_TITLE = 'Wiki index'
 
-export function PageExplorer({ folder, header, onOpen, onOpenFile = onOpen, onMenu }: { folder: string | null; header?: ReactNode; onOpen: (id: string | null) => void; onOpenFile?: (id: string) => void; onMenu?: (e: React.MouseEvent, page: PageMeta) => void }) {
+export function PageExplorer({ folder, header, tagMap: externalTagMap, onOpen, onOpenFile = onOpen, onMenu }: { folder: string | null; header?: ReactNode; tagMap?: Record<string, string[]>; onOpen: (id: string | null) => void; onOpenFile?: (id: string) => void; onMenu?: (e: React.MouseEvent, page: PageMeta) => void }) {
   const pages = useData((s) => s.pages)
+  const byId = useData((s) => s.pageById)
   const assets = useData((s) => s.assets)
   const types = usePageTypes()
-  const [tagMap, setTagMap] = useState<Record<string, string[]>>({})
+  const [localTagMap, setLocalTagMap] = useState<Record<string, string[]>>({})
   useEffect(() => {
-    const load = () => void engine('tags.map').then(setTagMap).catch(() => undefined)
+    if (externalTagMap) return
+    const load = () => void engine('tags.map').then(setLocalTagMap).catch(() => undefined)
     load()
     const offTags = on('tags.changed', load)
     const offLib = onLibraryChange(load)
@@ -37,9 +39,10 @@ export function PageExplorer({ folder, header, onOpen, onOpenFile = onOpen, onMe
       offTags()
       offLib()
     }
-  }, [])
-  const { byId, kids, files, filesById, counts } = useMemo(() => {
-    const byId = new Map(pages.map((p) => [p.id, p]))
+  }, [Boolean(externalTagMap)])
+  const tagMap = externalTagMap ?? localTagMap
+  const typesById = useMemo(() => new Map(types.map((t) => [t.id, t])), [types])
+  const { kids, files, filesById, counts } = useMemo(() => {
     const counts = new Map<string, number>()
     const kids: PageMeta[] = []
     const files: AssetMeta[] = []
@@ -53,8 +56,8 @@ export function PageExplorer({ folder, header, onOpen, onOpenFile = onOpen, onMe
       if (parent) counts.set(parent, (counts.get(parent) ?? 0) + 1)
       if (parent === folder) files.push(a)
     }
-    return { byId, kids, files, filesById: new Map(files.map((a) => [a.id, a])), counts }
-  }, [pages, assets, folder])
+    return { kids, files, filesById: new Map(files.map((a) => [a.id, a])), counts }
+  }, [pages, byId, assets, folder])
 
   const currentFolder = folder ? (byId.get(folder) ?? null) : null
   const trail = useMemo(() => (folder ? ancestorsOf(folder, byId) : []), [folder, byId])
@@ -74,44 +77,47 @@ export function PageExplorer({ folder, header, onOpen, onOpenFile = onOpen, onMe
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [folder, parent, onOpen])
 
-  const items: ShellItem[] = kids.map((p) => {
-    const isFolder = p.type === FOLDER_TYPE
-    const pKind = pageKindOf(p.type)
-    const type = p.type ? types.find((t) => t.id === p.type) : undefined
-    const inside = counts.get(p.id) ?? 0
-    const Face = p.type ? presentOf(pKind).Face : undefined
-    return {
-      key: p.id,
-      title: showName(p.title),
-      subtitle: isFolder ? `${inside} inside` : type ? type.label : p.count ? `${p.count} item${p.count === 1 ? '' : 's'}` : p.summary,
-      icon: isFolder ? <Folder className="h-4 w-4" /> : type ? <KindIcon name={type.icon} className="h-4 w-4" /> : <FileText className="h-4 w-4" />,
-      tile: isFolder ? <TileIcon shape="folder" /> : <TileIcon shape="page" glyph={type ? <KindIcon name={type.icon} /> : undefined} />,
-      thumb: p.image ? <AssetMedia id={p.image} className="h-full w-full" /> : undefined,
-      face: Face ? <Face id={p.id} /> : undefined,
-      updatedAt: p.updatedAt,
-      tag: isFolder ? 'DIR' : (type?.label ?? 'Page').toUpperCase(),
-      kind: pKind,
-      tags: tagMap[`${pKind}/${p.id}`],
-      group: isFolder ? 0 : 1,
-      target: isFolder
-    }
-  })
-  for (const a of files) {
-    const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(a.name)?.[1] ?? a.kind).toUpperCase()
-    items.push({
-      key: a.id,
-      title: a.name,
-      subtitle: `${a.kind}, ${Math.max(1, Math.round(a.size / 1024))} KB`,
-      icon: <File className="h-4 w-4" />,
-      tile: <TileIcon shape="file" label={ext} />,
-      tag: ext,
-      kind: a.kind,
-      tags: tagMap[`file/${a.id}`],
-      thumb: VIEWABLE.includes(a.kind) ? <AssetMedia id={a.id} className="h-full w-full" /> : undefined,
-      updatedAt: a.createdAt,
-      group: 2
+  const items = useMemo<ShellItem[]>(() => {
+    const list: ShellItem[] = kids.map((p) => {
+      const isFolder = p.type === FOLDER_TYPE
+      const pKind = pageKindOf(p.type)
+      const type = p.type ? typesById.get(p.type) : undefined
+      const inside = counts.get(p.id) ?? 0
+      const Face = p.type ? presentOf(pKind).Face : undefined
+      return {
+        key: p.id,
+        title: showName(p.title),
+        subtitle: isFolder ? `${inside} inside` : type ? type.label : p.count ? `${p.count} item${p.count === 1 ? '' : 's'}` : p.summary,
+        icon: isFolder ? <Folder className="h-4 w-4" /> : type ? <KindIcon name={type.icon} className="h-4 w-4" /> : <FileText className="h-4 w-4" />,
+        tile: isFolder ? <TileIcon shape="folder" /> : <TileIcon shape="page" glyph={type ? <KindIcon name={type.icon} /> : undefined} />,
+        thumb: p.image ? <AssetMedia id={p.image} thumb={320} className="h-full w-full" /> : undefined,
+        face: Face ? <Face id={p.id} /> : undefined,
+        updatedAt: p.updatedAt,
+        tag: isFolder ? 'DIR' : (type?.label ?? 'Page').toUpperCase(),
+        kind: pKind,
+        tags: tagMap[`${pKind}/${p.id}`],
+        group: isFolder ? 0 : 1,
+        target: isFolder
+      }
     })
-  }
+    for (const a of files) {
+      const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(a.name)?.[1] ?? a.kind).toUpperCase()
+      list.push({
+        key: a.id,
+        title: a.name,
+        subtitle: `${a.kind}, ${Math.max(1, Math.round(a.size / 1024))} KB`,
+        icon: <File className="h-4 w-4" />,
+        tile: <TileIcon shape="file" label={ext} />,
+        tag: ext,
+        kind: a.kind,
+        tags: tagMap[`file/${a.id}`],
+        thumb: VIEWABLE.includes(a.kind) ? <AssetMedia id={a.id} thumb={320} className="h-full w-full" /> : undefined,
+        updatedAt: a.createdAt,
+        group: 2
+      })
+    }
+    return list
+  }, [kids, files, typesById, counts, tagMap])
 
   const navHeader = header ?? (
     <div className="flex min-w-0 flex-1 items-center gap-2">

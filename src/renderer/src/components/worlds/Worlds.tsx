@@ -32,6 +32,7 @@ import { CopyLinkButton } from '../data/CopyLinkButton'
 import { WorldBoard } from './Board'
 import { SchemaEditor } from './SchemaEditor'
 import { WorldOpening } from './WorldOpening'
+import { WorldPlacesTab } from './WorldPlacesTab'
 import { StoryboardGraphEditor } from './StoryboardGraphEditor'
 import { WorldPartyScreen } from './WorldPartyScreen'
 import { WorldAlmanacTab } from './WorldAlmanacTab'
@@ -63,7 +64,7 @@ import { entryMenuAt } from '../../views/data/entryMenu'
 
 type WorldMode = 'player' | 'editor'
 type PlayerTabId = 'atlas' | 'party' | 'cast' | 'events' | 'almanac' | 'factions' | 'board' | 'lore'
-type EditorTabId = 'atlas' | 'opening' | 'storyboards' | 'cast' | 'events' | 'factions' | 'lore' | 'board' | 'rules' | 'schema'
+type EditorTabId = 'atlas' | 'places' | 'opening' | 'storyboards' | 'cast' | 'events' | 'factions' | 'lore' | 'board' | 'rules' | 'schema'
 type RulesSubTabId = 'flags' | 'triggers'
 type SchemaSubTabId = 'schema' | 'records'
 
@@ -496,6 +497,12 @@ function WorldWorkspace({
       label: 'Atlas',
       count: regionCount + placeCount,
       render: () => renderAtlas('editor')
+    },
+    {
+      value: 'places',
+      label: 'Places',
+      count: placeCount,
+      render: () => <WorldPlacesTab key={world.id} world={world} />
     },
     {
       value: 'opening',

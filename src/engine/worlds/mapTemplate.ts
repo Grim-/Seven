@@ -37,7 +37,6 @@ export function refreshTemplate(use: WorldMapUse, template: MapData, reset: bool
   }
   if (before.layers !== hash(instance.layers)) next.layers = merge('layers', instance.layers, template.layers)
   next.spawners = merge('spawners', instance.spawners ?? [], template.spawners ?? [])
-  next.beingPlacements = merge('beingPlacements', instance.beingPlacements ?? [], template.beingPlacements ?? [])
   const triggers = merge('triggers', use.triggers ?? [], template.triggers ?? [])
   return { ...use, instance: next, triggers, templateHashes: templateHashes(template) }
 }

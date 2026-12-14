@@ -1,5 +1,6 @@
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
+import { avatarBaseMedia } from '@shared/avatars'
 import { notFound } from '@shared/errors'
 import type { EntityRecord } from '@shared/game/core/GameEntity'
 import type { GameSave } from '@shared/game/save'
@@ -320,11 +321,14 @@ registerActorSheetSource({
         ...(nextStory ? { story: nextStory } : {}),
         ...(input.mind !== undefined ? { mind: input.mind } : {}),
         ...(input.relationships !== undefined ? { relationships: input.relationships } : {}),
-        ...(input.portraitFlipX !== undefined ? { portraitFlipX: input.portraitFlipX } : {}),
-        ...(input.portraitFlipY !== undefined ? { portraitFlipY: input.portraitFlipY } : {}),
-        ...(input.portraitCrop !== undefined ? { portraitCrop: input.portraitCrop ?? undefined } : {}),
-        ...(input.expressions !== undefined ? { expressions: input.expressions } : {}),
-        ...(input.avatarLook !== undefined ? { avatarLook: input.avatarLook ?? undefined } : {})
+        ...(input.avatar !== undefined ? { avatar: input.avatar, image: avatarBaseMedia(input.avatar) } : {}),
+        ...(input.avatarRef !== undefined ? { avatarRef: input.avatarRef } : {}),
+        ...(input.avatar !== undefined ? { portraitFlipX: undefined, portraitFlipY: undefined, portraitCrop: undefined, expressions: undefined, avatarLook: undefined } : {}),
+        ...(input.avatar === undefined && input.portraitFlipX !== undefined ? { portraitFlipX: input.portraitFlipX } : {}),
+        ...(input.avatar === undefined && input.portraitFlipY !== undefined ? { portraitFlipY: input.portraitFlipY } : {}),
+        ...(input.avatar === undefined && input.portraitCrop !== undefined ? { portraitCrop: input.portraitCrop ?? undefined } : {}),
+        ...(input.avatar === undefined && input.expressions !== undefined ? { expressions: input.expressions } : {}),
+        ...(input.avatar === undefined && input.avatarLook !== undefined ? { avatarLook: input.avatarLook ?? undefined } : {})
       })
       if (nextWhere !== previousWhere) notifyActorWhereChange(npcActorId(split.world, updated.id), nextWhere)
       return npcToSheet(updated, split.world, rules)
@@ -343,11 +347,14 @@ registerActorSheetSource({
       story: nextStory,
       mind: input.mind === undefined ? (current?.mind ?? null) : input.mind,
       relationships: input.relationships === undefined ? current?.relationships : input.relationships,
-      portraitFlipX: input.portraitFlipX === undefined ? current?.portraitFlipX : input.portraitFlipX,
-      portraitFlipY: input.portraitFlipY === undefined ? current?.portraitFlipY : input.portraitFlipY,
-      portraitCrop: input.portraitCrop === undefined ? current?.portraitCrop : (input.portraitCrop ?? undefined),
-      expressions: input.expressions === undefined ? current?.expressions : input.expressions,
-      avatarLook: input.avatarLook === undefined ? current?.avatarLook : (input.avatarLook ?? undefined)
+      avatar: input.avatar === undefined ? current?.avatar : (input.avatar ?? undefined),
+      avatarRef: input.avatarRef === undefined ? current?.avatarRef : (input.avatarRef ?? undefined),
+      ...(input.avatar !== undefined ? { image: avatarBaseMedia(input.avatar) } : {}),
+      portraitFlipX: input.avatar !== undefined ? undefined : (input.portraitFlipX === undefined ? current?.portraitFlipX : input.portraitFlipX),
+      portraitFlipY: input.avatar !== undefined ? undefined : (input.portraitFlipY === undefined ? current?.portraitFlipY : input.portraitFlipY),
+      portraitCrop: input.avatar !== undefined ? undefined : (input.portraitCrop === undefined ? current?.portraitCrop : (input.portraitCrop ?? undefined)),
+      expressions: input.avatar !== undefined ? undefined : (input.expressions === undefined ? current?.expressions : input.expressions),
+      avatarLook: input.avatar !== undefined ? undefined : (input.avatarLook === undefined ? current?.avatarLook : (input.avatarLook ?? undefined))
     })
     if (nextWhere !== previousWhere) notifyActorWhereChange(npcActorId(split.world, saved.id), nextWhere)
     return npcToSheet(saved, split.world, rules)

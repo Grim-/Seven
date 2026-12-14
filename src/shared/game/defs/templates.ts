@@ -16,7 +16,6 @@ const NAMED = new Set(['id', 'label'])
 const TEMPLATE_HIDDEN = new Set(['id', 'label', 'description', 'sourceClass', 'permanent'])
 
 import {
-  BEING_TEMPLATES,
   ABILITY_KIND,
   ABILITY_TEMPLATES,
   BUFF_KIND,
@@ -305,18 +304,6 @@ componentTemplate({
     { id: 'shortbow', name: 'Shortbow', notes: 'A compact recurve bow built for agile ranged shots up to 80 feet.', values: { value: 25, weight: 2, comps: [{ type: 'item.weapon', slots: ['mainHand'], range: 80, damage: '1d6', damageType: 'piercing' }, ATTACK] } },
     { id: 'leather_armour', name: 'Leather armour', notes: 'Boiled and stitched hide jerkin offering light protection without hindering movement.', values: { value: 10, weight: 10, comps: [{ type: 'item.wear', slots: ['chest'], bonuses: { armour: 1 } }] } }
   ]
-})
-
-entityTemplate({
-  type: BEING_TEMPLATES,
-  kind: 'being',
-  label: 'Being template',
-  plural: 'Being templates',
-  icon: 'shapes',
-  description: 'Independent Beings placed in Play. Add Vessel and Locomotion for a vehicle.',
-  components: 'Add capabilities. A vehicle takes Port and Crew member components inside Vessel.',
-  artwork: true,
-  starter: []
 })
 
 entityTemplate({

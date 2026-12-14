@@ -61,8 +61,12 @@ export const VirtualList = forwardRef<VirtualListHandle, VirtualListProps>(funct
   ref
 ) {
   const list = useRef<HTMLDivElement>(null)
+  const keyOfRef = useRef(keyOf)
+  keyOfRef.current = keyOf
   const [scrollMargin, setScrollMargin] = useState(0)
   const [, attach] = useState(0)
+
+  const getItemKey = useMemo(() => (i: number) => keyOfRef.current ? keyOfRef.current(i) : i, [])
 
   const keepSet = useMemo(() => {
     if (!keepMounted?.length) return null
@@ -86,12 +90,13 @@ export const VirtualList = forwardRef<VirtualListHandle, VirtualListProps>(funct
     count,
     getScrollElement: () => scroller.current,
     estimateSize: () => estimate,
-    getItemKey: keyOf ?? ((i) => i),
+    getItemKey,
     overscan,
     gap,
     scrollMargin,
     rangeExtractor
   })
+  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false
 
   useImperativeHandle(
     ref,
@@ -116,7 +121,6 @@ export const VirtualList = forwardRef<VirtualListHandle, VirtualListProps>(funct
     sync()
     const ro = new ResizeObserver(sync)
     ro.observe(sc)
-    if (el.parentElement && el.parentElement !== sc) ro.observe(el.parentElement)
     return () => ro.disconnect()
   }, [scroller])
 

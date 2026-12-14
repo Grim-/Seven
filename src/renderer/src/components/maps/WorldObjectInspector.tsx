@@ -1,4 +1,5 @@
 import { InteractionPoints } from '../game/InteractionPoints'
+import { VesselCrewEditor } from '../game/VesselCrewEditor'
 import { ArrowDownToLine, ArrowUpToLine, Box, Flag, GitBranch, Move, RotateCw, Trash2 } from 'lucide-react'
 import type { ConditionGating, ObjectLayerData, PropCollision } from '@shared/maps'
 import { Field, Segmented, confirmDelete, type MenuItem } from '../ui'
@@ -62,6 +63,7 @@ export function WorldObjectInspector({ object, placeBound, world = '', gating, i
           <InteractionPoints value={object.interactionPoints} sources={object.comps}
             actions={['approach', 'interact', 'storyboard', 'inspect']}
             onChange={interactionPoints => onChange({ ...object, interactionPoints })} />
+          <VesselCrewEditor comps={object.comps} crew={object.crew} onChange={(crew) => onChange({ ...object, crew })} />
           <Field label="Library entry">
             <EntrySelect value={object.entry || null} onChange={(entry) => onChange({ ...object, entry })} />
           </Field>

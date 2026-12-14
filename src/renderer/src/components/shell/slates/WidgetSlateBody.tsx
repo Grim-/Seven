@@ -10,8 +10,9 @@ function Widget({ slate }: SlateBodyProps) {
   const dashboard = useDashboards((s) => s.list.find((d) => d.id === boardId))
   const widget = dashboard?.widgets.find((w) => w.id === widgetId)
   if (!dashboard || !widget) return <EmptyState title="Gone">That widget is no longer on its board.</EmptyState>
+  const isSpeakingHead = widget.source.kind === 'tool' && widget.source.tool === 'speaking_head'
   return (
-    <div className="h-full overflow-y-auto">
+    <div className={isSpeakingHead ? 'flex h-full min-h-0 flex-1 flex-col overflow-hidden bg-transparent' : 'h-full overflow-y-auto'}>
       <WidgetBody dashboard={dashboard} widget={widget} compact />
     </div>
   )

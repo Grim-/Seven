@@ -22,7 +22,7 @@ export function useApplyLook(theme: Theme): void {
       writeLook(look)
       const roles = readRoles()
       useThemes.setState({ active: theme, roles, palette: paletteOf(roles) })
-      rememberLook(roles)
+      rememberLook(roles, theme)
       shown.current = theme.id
     }
     lookFor(theme)
