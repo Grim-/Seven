@@ -64,15 +64,9 @@ Chat splits the agent's side at the top and yours at the bottom, and you can fli
 
 Download any card below and drag it directly into Seven to import it. You can export your own characters, worlds, storyboards, avatars, and themes the exact same way (or as JSON).
 
-#### Character Card
-| Vesper |
-| :---: |
-| <img width="260" alt="Vesper character card" src="https://github.com/user-attachments/assets/355d6946-43f4-47fe-b6ab-66a5dee32168" /> |
-
-#### Avatars & Themes
-| Avatar: Crystal Ouroboros | Theme: Lofi Rain | Theme: Edgerunner Vandal |
-| :---: | :---: | :---: |
-| <img width="180" alt="Crystal Ouroboros avatar" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/avatars/avatar_crystal_ouroboros.png" /> | <img width="180" alt="Lofi Rain theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_lofi_rain.png" /> | <img width="180" alt="Edgerunner Vandal theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_edgerunner_vandal.png" /> |
+| Character: Vesper | Avatar: Crystal Ouroboros | Theme: Lofi Rain | Theme: Edgerunner Vandal |
+| :---: | :---: | :---: | :---: |
+| <img width="180" alt="Vesper character card" src="https://github.com/user-attachments/assets/355d6946-43f4-47fe-b6ab-66a5dee32168" /> | <img width="180" alt="Crystal Ouroboros avatar" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/avatars/avatar_crystal_ouroboros.png" /> | <img width="180" alt="Lofi Rain theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_lofi_rain.png" /> | <img width="180" alt="Edgerunner Vandal theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_edgerunner_vandal.png" /> |
 
 ---
 
