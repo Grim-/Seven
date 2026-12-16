@@ -96,7 +96,6 @@ Download any card below and drag it directly into Seven to import it.
 | :---: | :---: | :---: | :---: |
 | <img width="180" alt="Vesper character card" src="https://github.com/user-attachments/assets/355d6946-43f4-47fe-b6ab-66a5dee32168" /> | <img width="180" alt="Crystal Ouroboros avatar" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/avatars/avatar_crystal_ouroboros.png" /> | <img width="180" alt="Lofi Rain theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_lofi_rain.png" /> | <img width="180" alt="Edgerunner Vandal theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_edgerunner_vandal.png" /> |
 
----
 
 ## Roadmap
 
