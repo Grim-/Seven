@@ -14,8 +14,11 @@ However bugs and issues I find that affect the apps basic purpose of running an 
 
 <img width="1920" height="1050" alt="world_meta_narrative" src="https://github.com/Grim-/Seven/raw/refs/heads/main/media/play/weather.gif" />
 
-## Note 
+## Known Bugs
 
+State:
+Known reason and cause, will be fixed soon.
+Problem : 
 **There is currently a bug in certain situations where the chat elements seem to vanish until the chat view mode is changed, caused by the UI virtulization changes, a fix is incoming shortly.**
 
 
