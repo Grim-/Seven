@@ -105,8 +105,8 @@ Because the app covers a lot of ground and evolves quickly, things occasionally 
 
 | Area | Issue | Status |
 | :--- | :--- | :--- |
-| **UI / Layout** | Occasional misaligned elements or cramped spacing in newer editors | Ongoing polish |
-| **General** | Minor visual or behavioral quirks after rapid feature updates | Tracked / iterative |
+| **UI / Layout** | Decorations can overlap AgentAvatars in the ChatView's | Ongoing polish |
+| **General** | Theme Editor UI is too busy and scales poorly down on small widths | Tracked / iterative |
 
 ---
 
