@@ -65,7 +65,6 @@ Download the card below and drag it directly into Seven to import **Vesper** (yo
 
 <img width="321" height="404" alt="vesper" src="https://github.com/user-attachments/assets/355d6946-43f4-47fe-b6ab-66a5dee32168" />
 
-
 or an Avatar!
 <img width="180" height="222" alt="avatar_example" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/avatars/avatar_crystal_ouroboros.png" />
 
@@ -77,12 +76,23 @@ Or a theme!
 
 ## Roadmap
 
-* **Stability & UX polish:** Keeping the core application solid, fast, and low-friction.
-* **Play View (2D top-down RPG):** Finishing the experimental Play mode implementation (currently testable in preview).
-* **SillyTavern preset importer:** Clean, seamless importing of existing ST presets without dumping everything onto a single cluttered page.
-* **Full localization:** Expanding language key support across the remaining UI strings.
-* **Premade content packs:** Ready-to-import worlds, characters, and storyboards so new users can jump straight in.
-* **Local network companion app:** Testing and releasing the Android LAN companion app (connects via local QR handshake over home Wi-Fi).
+### Active
+- **Stability & UX Polish** — Keeping the core application solid, fast, and low-friction.
+- **Full Localization** — Expanding language key support across the remaining UI strings.
+
+### In Testing
+- **Map Generator Graphs** — Rich graph-based map generators replacing the existing generation flow, integrated directly with the storyboard and logic graphs.
+
+### Up Next
+- **World Integration Pass** — Putting all of the world-building editors (Storyboard, Logic Board, VFX, Map Editor, Map Generators, and World Editor) to work together across a series of playable examples:
+  - **Seasonal World Mutations:** A logic board that applies dynamic seasonal changes to the main world map.
+  - **Procedural Dungeons:** A location that generates a random dungeon you can enter, explore, clear, and loot—then exit and re-enter for a fresh layout.
+  - **Isekai World:** A full intro story featuring character creation mechanics, an airship, a talking sword, a wish-granting genie in a jar, overarching meta-narrative events, and random world/roleplay encounters.
+  - **Sentience Spell:** A spell that grants sentience to inanimate objects and lets agents roleplay them using the same mind modules as characters. Give a rock a memory if you *really* want to, convince a door to open itself, barter with a bomb *not* to detonate, or tame a random chimera with a solid business proposal.
+- **Play View (2D Top-Down RPG)** — Finishing the experimental Play mode implementation (currently testable in preview).
+
+### Down the Road
+- **Android LAN Companion App** — Local network companion app connecting via QR handshake over home Wi-Fi.
 
 ---
 
