@@ -4,12 +4,18 @@
 
 Almost every agent tool out there is a terminal wrapper built for writing software. Seven is purposely not that. I built it primarily for myself because I wanted somewhere to actually *do* things with agents visually — having character sheets, notes, cards, random tables, maps, storyboards, and images sitting right there on screen where both you and the agent can see and edit them, all saved locally on your own machine.
 
+
+I am attempting with Seven to create a cohesive all-in-one application for you and agents to create worlds, stories, roleplays wether to Play out in PlayView, chat out in a regular chat, or building an elaborate, rich world in the editor, it aims to provide useful tools and primitves that a non technical can use to build Visual Novels, Game or Story Worlds, Stories and everything needed to support that, such as VFX, Useful Editors for complex tasks and agentic tooling. 
+
+Sometimes I break things, sometimes things are just just slightly wrong, or poorly laid out, these sorts of issues will be resolved with time and iteration. 
+
+However bugs and issues I find that affect the apps basic purpose of running an LLM model locally (such as the UI Virtulization bug hiding ChatView elements, will be fixed generally as soon as I am able to.
+
+
 <img width="1920" height="1050" alt="world_meta_narrative" src="https://github.com/Grim-/Seven/raw/refs/heads/main/media/play/weather.gif" />
 
-
-
-
 ## Note 
+
 **There is currently a bug in certain situations where the chat elements seem to vanish until the chat view mode is changed, caused by the UI virtulization changes, a fix is incoming shortly.**
 
 
