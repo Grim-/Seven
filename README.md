@@ -6,6 +6,13 @@ Almost every agent tool out there is a terminal wrapper built for writing softwa
 
 <img width="1920" height="1050" alt="world_meta_narrative" src="https://github.com/Grim-/Seven/raw/refs/heads/main/media/play/weather.gif" />
 
+
+
+
+## Note 
+**There is currently a bug in certain situations where the chat elements seem to vanish until the chat view mode is changed, caused by the UI virtulization changes, a fix is incoming shortly.**
+
+
 ---
 
 ## Why I Built This (User-First, Not Dev-First)
