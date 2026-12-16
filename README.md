@@ -60,18 +60,19 @@ Chat splits the agent's side at the top and yours at the bottom, and you can fli
 * **Inline Image Generation:** If you have `sd-server` set up with an image model, clicking image fields (such as on a character sheet) can pass the sheet's fields straight into generation and assign the resulting portrait automatically.
 * **Built-in Guides & Theme Cards:** Check out the **Guides** view inside Seven (or browse [`documentation/guides`](https://github.com/Grim-/Seven/tree/main/documentation/guides)) for walkthroughs on using different Kinds. You can also grab ready-to-import theme cards and extra animated avatars from [`importable-cards`](https://github.com/Grim-/Seven/tree/main/importable-cards).
 
-### Try Importing a Character Card
-Download the card below and drag it directly into Seven to import **Vesper** (you can export your own characters, worlds, and storyboards the exact same way, or as JSON/Markdown):
+### Try Drag-and-Drop Importing
 
-<img width="321" height="404" alt="vesper" src="https://github.com/user-attachments/assets/355d6946-43f4-47fe-b6ab-66a5dee32168" />
+Download any card below and drag it directly into Seven to import it. You can export your own characters, worlds, storyboards, avatars, and themes the exact same way (or as JSON).
 
-or an Avatar!
-<img width="180" height="222" alt="avatar_example" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/avatars/avatar_crystal_ouroboros.png" />
+#### Character Card
+| Vesper |
+| :---: |
+| <img width="260" alt="Vesper character card" src="https://github.com/user-attachments/assets/355d6946-43f4-47fe-b6ab-66a5dee32168" /> |
 
-Or a theme!
-<img width="180" height="222" alt="avatar_example" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_lofi_rain.png" />
-<img width="180" height="222" alt="avatar_example" src="https://github.com/Grim-/Seven/blob/main/importable-cards/themes/theme_edgerunner_vandal.png" />
-
+#### Avatars & Themes
+| Avatar: Crystal Ouroboros | Theme: Lofi Rain | Theme: Edgerunner Vandal |
+| :---: | :---: | :---: |
+| <img width="180" alt="Crystal Ouroboros avatar" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/avatars/avatar_crystal_ouroboros.png" /> | <img width="180" alt="Lofi Rain theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_lofi_rain.png" /> | <img width="180" alt="Edgerunner Vandal theme" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_edgerunner_vandal.png" /> |
 
 ---
 
