@@ -50,6 +50,11 @@ Chat splits the agent's side at the top and yours at the bottom, and you can fli
 * **Worlds & Almanacs:** Build structured settings (locations, factions, events, rumors, rules) paired with an **Almanac** story ledger that tracks session chronicles, story threads, and printable **Broadsheet** dispatches—even if you delete or swap the underlying world. Meta-narrative events can even reshape the map and state.
 * **Weather & Ambience:** Toggleable weather effects across chat and play views, animated SVG agent avatars, and agent-controlled mood lighting.
 
+<details open>
+<summary><strong>Storyboards</strong></summary>
+<br />
+<img width="1920" height="1050" alt="tabletop" src="https://github.com/Grim-/Seven/raw/refs/heads/main/media/storyboard/storyboard_character_selector.gif" />
+</details>
 
 
 <details>
