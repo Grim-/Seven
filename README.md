@@ -112,7 +112,7 @@ Download any card below and drag it directly into Seven to import it. You can ex
   - **Seasonal World Mutations:** A logic board that applies dynamic seasonal changes to the main world map.
   - **Procedural Dungeons:** A location that generates a random dungeon you can enter, explore, clear, and loot—then exit and re-enter for a fresh layout.
   - **Isekai World:** A full intro story featuring character creation mechanics, an airship, a talking sword, a wish-granting genie in a jar, overarching meta-narrative events, and random world/roleplay encounters.
-  - **Sentience Spell:** A spell that grants sentience to inanimate objects and lets agents roleplay them using the same mind modules as characters. Give a rock a memory if you *really* want to, convince a door to open itself, barter with a bomb *not* to detonate, or tame a random chimera with a solid business proposal.
+  - **Example spells using the pieces systems:** A spell that grants sentience to inanimate objects and lets agents roleplay them using the same mind modules as characters. Give a rock a memory if you *really* want to, convince a door to open itself, barter with a bomb *not* to detonate, or tame a random chimera with a solid business proposal.
 - **Play View (2D Top-Down RPG)** — Finishing the experimental Play mode implementation (currently testable in preview).
 
 ### Down the Road
