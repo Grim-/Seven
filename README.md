@@ -16,10 +16,9 @@ However bugs and issues I find that affect the apps basic purpose of running an 
 
 ## Known Bugs
 
-State:
-Known reason and cause, will be fixed soon.
-Problem : 
-**There is currently a bug in certain situations where the chat elements seem to vanish until the chat view mode is changed, caused by the UI virtulization changes, a fix is incoming shortly.**
+| Status | Problem | Cause / Notes |
+| :--- | :--- | :--- |
+| 🟡 **Fix Incoming** | Chat elements vanish in certain situations | Caused by UI virtualization changes. Switching the chat view mode restores them. |
 
 
 ---
