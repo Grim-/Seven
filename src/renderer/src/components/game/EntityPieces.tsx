@@ -3,6 +3,7 @@ import { Maximize2 } from 'lucide-react'
 import { ENTITY_HOST, type ComponentDef } from '@shared/game/core'
 import { Button, Modal } from '../ui'
 import { Pieces } from './parts/Pieces'
+import '../worlds/placeScenePartUi'
 
 export function EntityPieces({
   value,

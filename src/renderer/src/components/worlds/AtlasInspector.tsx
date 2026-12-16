@@ -6,8 +6,6 @@ import {
   Eye,
   Layers,
   MapPin,
-  Maximize2,
-  Minimize2,
   PenLine,
   Plus,
   Trash2,
@@ -47,6 +45,8 @@ import { LinkFaceList } from '../entries/LinkFaces'
 import { EntryPicker } from '../library/EntryPicker'
 import { CharacterRow } from '../maps/CharacterRow'
 import { EntityPieces } from '../game/EntityPieces'
+import { PlaceScopeProvider, WorldScopeProvider } from '../game/worldScope'
+import './placeScenePartUi'
 import { characterItems, setWhere } from '../maps/placeActions'
 import { placeName } from '../maps/placeShapes'
 import { PlaceEvents } from '../worldEvents/PlaceEvents'
@@ -385,11 +385,13 @@ function RegionInspectorBody({
         )}
 
         {tab === 'pieces' && (
-          <EntityPieces
-            title={placeName(regions, regionKey)}
-            value={comps}
-            onChange={(next) => updateRegion({ Comps: encodeZoneComponents(next) })}
-          />
+          <WorldScopeProvider worldId={world}>
+            <EntityPieces
+              title={placeName(regions, regionKey)}
+              value={comps}
+              onChange={(next) => updateRegion({ Comps: encodeZoneComponents(next) })}
+            />
+          </WorldScopeProvider>
         )}
       </div>
     </div>
@@ -740,10 +742,13 @@ function PlaceInspectorBody({
       label: 'Pieces',
       count: zoneComponentsOf(active).length || undefined,
       render: () => (
-        <EntityPieces
-          value={zoneComponentsOf(active)}
-          onChange={(next) => updateField({ Comps: encodeZoneComponents(next) })}
-        />
+        <PlaceScopeProvider worldId={world} placeKey={placeKey}>
+          <EntityPieces
+            title={String(active.Name || placeKey)}
+            value={zoneComponentsOf(active)}
+            onChange={(next) => updateField({ Comps: encodeZoneComponents(next) })}
+          />
+        </PlaceScopeProvider>
       )
     }
   ]
@@ -818,10 +823,6 @@ export function AtlasInspector({
   here,
   player,
   use,
-  width,
-  expanded,
-  onToggleExpand,
-  onResizeStart,
   back,
   forward,
   entrances,
@@ -838,10 +839,6 @@ export function AtlasInspector({
   here: Record<string, PlaceVisitor[]>
   player: string | null
   use: WorldMapUse
-  width: number
-  expanded: boolean
-  onToggleExpand: () => void
-  onResizeStart: (e: React.PointerEvent) => void
   back: (() => void) | null
   forward: (() => void) | null
   entrances: ReactNode
@@ -862,20 +859,7 @@ export function AtlasInspector({
   }
 
   return (
-    <div
-      style={{ width: `${width}px` }}
-      className="relative z-20 flex min-h-0 shrink-0 flex-col border-l border-line/60 tone-panel-95 shadow-panel backdrop-blur-[var(--panel-blur)]"
-    >
-      {/* DRAG RESIZE HANDLE */}
-      <div
-        onPointerDown={onResizeStart}
-        onDoubleClick={onToggleExpand}
-        title="Drag edge to resize (320px–960px) · Double-click to toggle width"
-        className="group absolute inset-y-0 -left-1.5 z-30 flex w-3 cursor-ew-resize items-center justify-center hover:bg-secondary-ink/30"
-      >
-        <div className="h-8 w-0.5 bg-line/60 group-hover:bg-secondary-ink" />
-      </div>
-
+    <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden tone-panel-95">
       {/* INSPECTOR HEADER BAR */}
       <div
         onContextMenu={handleContextMenu}
@@ -908,13 +892,6 @@ export function AtlasInspector({
             icon={<ArrowRightLeft />}
             title={`Copy "${title}" to another world`}
             onClick={() => openCopyToWorld({ entries: [{ ref: entryPath, title }], sourceWorld: world })}
-          />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={expanded ? <Minimize2 /> : <Maximize2 />}
-            title={expanded ? 'Compact inspector width' : 'Expand inspector width'}
-            onClick={onToggleExpand}
           />
           <Button size="sm" variant="ghost" icon={<X />} title="Close inspector (Esc)" onClick={onClose} />
         </div>

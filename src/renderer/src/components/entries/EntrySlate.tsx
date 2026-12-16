@@ -163,6 +163,7 @@ export function SlateContainer({
   expanded = true,
   maximized: controlledMaximized,
   chrome = 'slate',
+  minimal = false,
   flush = false,
   stackHighlight = false,
   stackTabs,
@@ -201,6 +202,8 @@ export function SlateContainer({
   expanded?: boolean
   maximized?: boolean
   chrome?: SlateChromeMode
+  /** Compact slim header & hairline border with zero heavy slate chrome (ideal for live previews & stages). */
+  minimal?: boolean
   flush?: boolean
   stackHighlight?: boolean
   stackTabs?: SlateStackTab[]
@@ -377,6 +380,7 @@ export function SlateContainer({
           }
 
   const isGhost = chrome === 'ghost' && !maximized && !fillCell && showBody
+  const isMinimal = minimal && !maximized && !isGhost
   const hasStack = Boolean(stackTabs && stackTabs.length > 1)
   // Only single, unstacked full-bleed media slates in frameless mode overlay their hover header;
   // all stacked slates and normal content slates keep the header in flow so content is never stuck behind the top bar.
@@ -493,6 +497,11 @@ export function SlateContainer({
                 'border border-transparent bg-transparent hover:border-line/40',
                 (interacting || stackHighlight) && 'border-accent/80 tone-surface-40'
               )
+            : isMinimal
+              ? cn(
+                  'border border-line/55 tone-panel-90 shadow-md',
+                  justUpdated && 'border-accent'
+                )
             : isCollapsed
               ? cn(
                   'notch-sm border border-l-2 backdrop-blur-[calc(var(--panel-blur)*1.2)]',
@@ -541,7 +550,8 @@ export function SlateContainer({
           }
           title={hasStack ? 'Drag to move stack · Scroll header to leaf through · Shift+Click to pop out' : undefined}
           className={cn(
-            '@container slate-drag-handle flex h-7 shrink-0 items-center gap-1.5 overflow-hidden px-2 whitespace-nowrap select-none @[160px]:px-2.5',
+            '@container slate-drag-handle flex shrink-0 items-center gap-1.5 overflow-hidden px-2 whitespace-nowrap select-none @[160px]:px-2.5',
+            isMinimal ? 'h-6' : 'h-7',
             isOverlayHeader
               ? cn(
                   'absolute inset-x-0 top-0 z-30 border-b border-line/40 tone-panel-85 backdrop-blur-[var(--panel-blur)] transition-opacity duration-150',
@@ -568,7 +578,10 @@ export function SlateContainer({
           {thumb && !showBody && <div className="h-4 w-4 shrink-0 overflow-hidden border border-line/60">{thumb}</div>}
           <span
             title={typeof subtitle === 'string' ? subtitle : undefined}
-            className="min-w-0 flex-1 truncate text-[11.5px] font-semibold caps-6 text-ink"
+            className={cn(
+              'min-w-0 flex-1 truncate font-semibold caps-6 text-ink',
+              isMinimal ? 'text-[10.5px]' : 'text-[11.5px]'
+            )}
           >
             {title}
           </span>
@@ -583,7 +596,7 @@ export function SlateContainer({
               UPDATED
             </span>
           )}
-          {!hasStack && !stackHighlight && (
+          {!hasStack && !stackHighlight && !isMinimal && (
             <span className="hidden shrink-0 border border-secondary/35 px-1 py-px font-label text-[9px] font-semibold caps-12 leading-none text-secondary @[260px]:inline-flex">
               {tag}
             </span>
@@ -680,7 +693,7 @@ export function SlateContainer({
             onClick={(e) => e.stopPropagation()}
           >
             {actions && (
-              <span className="hidden items-center gap-0.5 @[240px]:flex">
+              <span className="hidden items-center gap-0.5 @[180px]:flex">
                 {actions}
               </span>
             )}

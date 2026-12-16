@@ -1093,6 +1093,37 @@ export class ModuleRegistry extends EventEmitter {
       .sort((a, b) => (a.source === b.source ? a.name.localeCompare(b.name) : a.source === 'builtin' ? -1 : 1))
   }
 
+  activeEditorExtensions(): Array<{
+    id: string
+    name: string
+    version: string
+    description: string
+    dir: string
+    editorExtensions: Manifest['editorExtensions']
+  }> {
+    const out: Array<{
+      id: string
+      name: string
+      version: string
+      description: string
+      dir: string
+      editorExtensions: Manifest['editorExtensions']
+    }> = []
+    for (const [id, entry] of this.entries.entries()) {
+      if (entry.state !== 'on') continue
+      if (Object.keys(entry.manifest.editorExtensions).length === 0) continue
+      out.push({
+        id,
+        name: entry.manifest.name,
+        version: entry.manifest.version,
+        description: entry.manifest.description,
+        dir: entry.dir,
+        editorExtensions: entry.manifest.editorExtensions
+      })
+    }
+    return out
+  }
+
   async dispose(): Promise<void> {
     this.watcher?.close()
     for (const entry of this.entries.values()) await this.unload(entry)

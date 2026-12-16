@@ -13,8 +13,19 @@ export interface VfxPlayContext {
   anchor?: () => Point2D | null
   scale?: number
   intensity?: number
+  /** Optional entity/actor/buff ID owning this VFX instance so gameplay events (`onHit`, etc.) can target it. */
+  ownerId?: string
+  /** Optional subscriber tags (e.g. ['actor:player', 'buff:flame_aura']) for event routing. */
+  tags?: string[]
   onImpact?: () => void
   onComplete?: () => void
+}
+
+export interface VfxDispatchOptions {
+  handleId?: number
+  ownerId?: string
+  tag?: string
+  pos?: Point2D
 }
 
 export interface VfxEngineStats {
@@ -32,6 +43,8 @@ interface ActiveLayerSlot {
   emitting: boolean
   finished: boolean
   anchorPos: Point2D | null
+  /** True for one-shot layers dynamically spawned by `dispatchEvent`, auto-disposed on finish. */
+  ephemeral?: boolean
 }
 
 interface ActiveVfxInstance {
@@ -45,6 +58,10 @@ interface ActiveVfxInstance {
   anchor: (() => Point2D | null) | null
   scale: number
   intensity: number
+  effScale: number
+  effIntensity: number
+  ownerId: string | null
+  tags: readonly string[]
   depth: number
   elapsedMs: number
   travelDurationMs: number
@@ -150,6 +167,13 @@ export class VfxEngine {
       ? Number.POSITIVE_INFINITY
       : Math.max(travelDurationMs, prefab.durationMs) + maxParticleLife + 2500
 
+    const screenFactor =
+      prefab.space === 'screen'
+        ? Math.max(0.65, Math.min(2.1, Math.sqrt((this.viewportWidth * this.viewportHeight) / (800 * 450))))
+        : 1
+    const effScale = scale * screenFactor
+    const effIntensity = intensity * Math.max(0.75, Math.min(2.0, screenFactor))
+
     const instance: ActiveVfxInstance = {
       id,
       prefab,
@@ -161,6 +185,10 @@ export class VfxEngine {
       anchor: ctx.anchor ?? null,
       scale,
       intensity,
+      effScale,
+      effIntensity,
+      ownerId: ctx.ownerId ?? null,
+      tags: ctx.tags ?? [],
       depth,
       elapsedMs: 0,
       travelDurationMs,
@@ -173,47 +201,15 @@ export class VfxEngine {
       onComplete: ctx.onComplete ?? null
     }
 
-    const screenFactor =
-      prefab.space === 'screen'
-        ? Math.max(0.65, Math.min(2.1, Math.sqrt((this.viewportWidth * this.viewportHeight) / (800 * 450))))
-        : 1
-    const effScale = scale * screenFactor
-    const effIntensity = intensity * Math.max(0.75, Math.min(2.0, screenFactor))
-
     for (const layerDef of prefab.layers) {
       if (layerDef.enabled === false || layerDef.detached) continue
-      const factory = resolveLayerFactory(layerDef.kind)
-      if (!factory) continue
-      const layerId = layerDef.id
-      const hasDeathHook = Boolean(
-        prefab.subEmitters?.some(
-          (s) => !s.detached && s.event === 'onParticleDeath' && (!s.sourceLayerId || s.sourceLayerId === layerId)
-        )
-      )
-      const runtime = factory.create(layerDef, {
-        parent: container,
-        pool: this.pool,
-        palette: this.palette,
-        viewportWidth: this.viewportWidth,
-        viewportHeight: this.viewportHeight,
-        scale: effScale,
-        intensity: effIntensity,
-        onParticleDeath: hasDeathHook
-          ? (pos) => this.fireSubEmitters(instance, 'onParticleDeath', pos, layerId)
-          : undefined
-      })
-      const immediate =
-        !layerDef.afterLayerId &&
-        (!layerDef.triggerEvent || layerDef.triggerEvent === 'onSpawn' || layerDef.triggerEvent === 'onTravel')
-      instance.layers.push({
-        def: layerDef,
-        runtime,
-        activated: immediate,
-        activatedAtMs: 0,
-        emitting: immediate,
-        finished: false,
-        anchorPos: null
-      })
+      const trig = layerDef.triggerEvent
+      // Custom gameplay events (anything outside built-in lifecycle) are spawned on demand via `dispatchEvent`
+      const isCustomEvent = Boolean(trig && trig !== 'onSpawn' && trig !== 'onTravel' && trig !== 'onImpact' && trig !== 'onEnd')
+      if (isCustomEvent) continue
+      const immediate = !layerDef.afterLayerId && (!trig || trig === 'onSpawn' || trig === 'onTravel')
+      const slot = this.createLayerSlot(instance, layerDef, immediate, null, false)
+      if (slot) instance.layers.push(slot)
     }
 
     this.instances.push(instance)
@@ -245,6 +241,81 @@ export class VfxEngine {
   setInstanceIntensity(handleId: number, intensity: number): void {
     const inst = this.instances.find((x) => x.id === handleId)
     if (inst) inst.intensity = Math.max(0.05, intensity)
+  }
+
+  /**
+   * Dispatches a named gameplay/ECS event (e.g. `'onHit'`, `'onBlock'`, `'onCrit'`) to matching
+   * live VFX instances. Re-triggers any subscribed layers as fresh ephemeral one-shot bursts
+   * and fires subscribed sub-emitters without interrupting a looping aura.
+   */
+  dispatchEvent(eventName: string, opts?: VfxDispatchOptions): number {
+    if (this.disposed || !eventName) return 0
+    let triggered = 0
+    for (const inst of this.instances) {
+      if (opts?.handleId !== undefined && inst.id !== opts.handleId) continue
+      if (opts?.ownerId !== undefined && inst.ownerId !== opts.ownerId) continue
+      if (opts?.tag !== undefined && !inst.tags.includes(opts.tag)) continue
+
+      const pos = opts?.pos ? { x: opts.pos.x, y: opts.pos.y } : { x: inst.currentPos.x, y: inst.currentPos.y }
+      let hitInst = false
+
+      for (const layerDef of inst.prefab.layers) {
+        if (layerDef.enabled === false || layerDef.detached) continue
+        if (layerDef.triggerEvent !== eventName) continue
+        const slot = this.createLayerSlot(inst, layerDef, true, pos, true)
+        if (slot) {
+          inst.layers.push(slot)
+          hitInst = true
+        }
+      }
+
+      if (inst.prefab.subEmitters?.some((s) => !s.detached && s.event === eventName)) {
+        this.fireSubEmitters(inst, eventName, pos)
+        hitInst = true
+      }
+
+      if (hitInst) triggered += 1
+    }
+    return triggered
+  }
+
+  private createLayerSlot(
+    inst: ActiveVfxInstance,
+    layerDef: VfxLayerDef,
+    activated: boolean,
+    anchorPos: Point2D | null,
+    ephemeral: boolean
+  ): ActiveLayerSlot | null {
+    const factory = resolveLayerFactory(layerDef.kind)
+    if (!factory) return null
+    const layerId = layerDef.id
+    const hasDeathHook = Boolean(
+      inst.prefab.subEmitters?.some(
+        (s) => !s.detached && s.event === 'onParticleDeath' && (!s.sourceLayerId || s.sourceLayerId === layerId)
+      )
+    )
+    const runtime = factory.create(layerDef, {
+      parent: inst.container,
+      pool: this.pool,
+      palette: this.palette,
+      viewportWidth: this.viewportWidth,
+      viewportHeight: this.viewportHeight,
+      scale: inst.effScale,
+      intensity: inst.effIntensity,
+      onParticleDeath: hasDeathHook
+        ? (pos) => this.fireSubEmitters(inst, 'onParticleDeath', pos, layerId)
+        : undefined
+    })
+    return {
+      def: layerDef,
+      runtime,
+      activated,
+      activatedAtMs: activated ? inst.elapsedMs : 0,
+      emitting: activated,
+      finished: false,
+      anchorPos,
+      ephemeral
+    }
   }
 
   clear(): void {
@@ -345,12 +416,14 @@ export class VfxEngine {
 
     // 4. Step all activated layers & propagate layer-to-layer onEnd chains
     let anyAlive = false
-    for (const slot of inst.layers) {
+    for (let li = inst.layers.length - 1; li >= 0; li -= 1) {
+      const slot = inst.layers[li]
       if (!slot.activated) continue
       const localElapsed = Math.max(0, inst.elapsedMs - slot.activatedAtMs)
       const layerDur = slot.def.durationMs ?? 0
+      const trig = slot.def.triggerEvent
       const isTriggerLayer = Boolean(
-        slot.def.afterLayerId || slot.def.triggerEvent === 'onImpact' || slot.def.triggerEvent === 'onEnd'
+        slot.ephemeral || slot.def.afterLayerId || (trig && trig !== 'onSpawn' && trig !== 'onTravel')
       )
       const slotEmitting = isTriggerLayer
         ? slot.emitting && (layerDur > 0 ? localElapsed < layerDur : localElapsed < 450)
@@ -375,6 +448,10 @@ export class VfxEngine {
         slot.emitting = false
         this.activateChainedLayers(inst, slot.def.id, pos)
         this.fireSubEmitters(inst, 'onEnd', pos, slot.def.id)
+        if (slot.ephemeral) {
+          slot.runtime.dispose()
+          inst.layers.splice(li, 1)
+        }
       }
     }
 

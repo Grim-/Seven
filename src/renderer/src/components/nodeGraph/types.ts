@@ -1,13 +1,28 @@
 import type { ReactNode } from 'react'
 
-export type GraphPortTone = 'default' | 'accent' | 'ok' | 'alert' | 'cyan'
+export type GraphPortTone = 'default' | 'accent' | 'ok' | 'alert' | 'cyan' | 'sky' | 'purple' | 'orange' | 'teal' | 'pink'
 
 export interface GraphPort {
   id: string
   label: string
   tone?: GraphPortTone
-  /** When true, hovering this output port shows a compact button to remove the dynamic pin. */
+  /** When true, hovering this port shows a compact button to remove the dynamic pin (outputs and inputs). */
   removable?: boolean
+  /** A sub-port of the port above it (e.g. the X of a vector output): drawn indented and smaller. */
+  child?: boolean
+  /** The port can unfold into sub-ports: a chevron beside its label toggles them (`onTogglePortExpand`). */
+  expandable?: boolean
+  expanded?: boolean
+  /** Hover text explaining what the port takes or gives. */
+  hint?: string
+  /** Group heading drawn above the first input of each group (inputs only). */
+  section?: string
+  /** The input already has a value without a wire (a default): drawn faded while unwired, to show it needs none. */
+  preset?: boolean
+  /** A control drawn in the port's own row while nothing is wired into it (inputs only). */
+  editor?: ReactNode
+  /** Shown on nodes that run this graph (a Subgraph): a pin beside the label toggles it (`onTogglePortExposed`). */
+  exposed?: boolean
 }
 
 export interface GraphNodeItem<TData = unknown> {
@@ -31,7 +46,25 @@ export interface GraphNodeItem<TData = unknown> {
    * Clicking it spawns + wires a new node; dragging it wires onto an existing node or spawns at the drop point!
    */
   addOutputLabel?: string
+  /** When set, renders a ghost `+` row under the inputs; clicking it calls `onAddInput`. */
+  addInputLabel?: string
+  /** When set, renders a fold row above the inputs it folds (after `addInputLabel`); clicking it calls `onToggleFold`. */
+  foldLabel?: string
+  /** How many of `inputs` sit above the fold row (the rest are the folded ones). Default: all of them. */
+  foldAt?: number
+  foldOpen?: boolean
+  /** Inputs folded away under the fold row: a wire dropped on that row offers the ones it can feed. */
+  foldedInputs?: GraphPort[]
   isEntry?: boolean
+  /** Folded to its header: every wire meets the header's edge. */
+  collapsed?: boolean
+  /**
+   * Optional explicit named input channels rendered on the left edge (symmetric with `outputs`).
+   * - Omit (`undefined`) for single flow-in nodes (classic Storyboard top-left header socket).
+   * - Pass `[]` for pure source/entry nodes that take no inputs (hides the input socket).
+   * - Pass 1+ `GraphPort` items for explicit multi-channel input sockets (e.g. Base A / Overlay B).
+   */
+  inputs?: readonly GraphPort[]
   outputs: readonly GraphPort[]
   data: TData
 }
@@ -41,6 +74,8 @@ export interface GraphEdgeItem {
   fromNodeId: string
   fromPort: string
   toNodeId: string
+  /** Optional target input port ID when the destination node defines named `inputs`. */
+  toPort?: string
   label?: string
 }
 

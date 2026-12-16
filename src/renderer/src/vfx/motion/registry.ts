@@ -1,3 +1,5 @@
+import { ExtensionRegistry, type RegisteredExtension } from '@shared/extensions/registry'
+import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import type { VfxMotionConfig } from '@shared/vfx'
 
 export interface Point2D {
@@ -13,21 +15,53 @@ export interface MotionStepInput {
   config: VfxMotionConfig
 }
 
-export interface MotionDriver {
+export interface MotionDriver extends RegisteredExtension {
   readonly kind: string
+  readonly label: string
+  readonly group?: string
+  readonly icon?: string
+  readonly description?: string
+  readonly params?: readonly ExtensionParamField[]
+  readonly defaultParams?: Record<string, unknown>
+  /** The path travels from an origin to a target (the preview gives it both). */
+  readonly travels?: boolean
   evaluate(input: MotionStepInput): Point2D
 }
 
-const REGISTRY = new Map<string, MotionDriver>()
+/**
+ * Base class for drop-in VFX Motion Drivers (projectile / trajectory paths).
+ */
+export abstract class VfxMotionDriverDef implements MotionDriver {
+  abstract readonly id: string
+  abstract readonly label: string
+  readonly group: string = 'Trajectory'
+  readonly icon: string = 'Move'
+  readonly description?: string
+  readonly order?: number
+  readonly params: readonly ExtensionParamField[] = []
+  readonly defaultParams: Record<string, unknown> = {}
+  readonly travels: boolean = false
 
-export function registerMotionDriver(driver: MotionDriver): void {
-  REGISTRY.set(driver.kind, driver)
+  get kind(): string {
+    return this.id
+  }
+
+  abstract evaluate(input: MotionStepInput): Point2D
+}
+
+export const vfxMotionRegistry = new ExtensionRegistry<MotionDriver>('vfx.motion')
+
+export function registerMotionDriver(driver: MotionDriver, ownerId?: string): () => void {
+  const normalized: MotionDriver = driver.id
+    ? driver
+    : Object.assign(driver, { id: driver.kind, label: driver.label || driver.kind })
+  return vfxMotionRegistry.register(normalized, ownerId)
 }
 
 export function resolveMotionDriver(kind: string): MotionDriver | null {
-  return REGISTRY.get(kind) ?? null
+  return vfxMotionRegistry.get(kind) ?? null
 }
 
 export function listMotionDrivers(): string[] {
-  return [...REGISTRY.keys()]
+  return vfxMotionRegistry.list().map((d) => d.kind)
 }

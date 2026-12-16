@@ -1,4 +1,6 @@
-import type { VfxSpawnShapeDef } from '@shared/vfx'
+import { ExtensionRegistry, type RegisteredExtension } from '@shared/extensions/registry'
+import type { ExtensionParamField } from '@shared/extensions/paramSchema'
+import type { VfxSpawnShapeDef as VfxSpawnShapeConfig } from '@shared/vfx'
 import type { Point2D } from '../motion/registry'
 
 export interface ShapeSampleContext {
@@ -6,24 +8,54 @@ export interface ShapeSampleContext {
   viewportWidth: number
   viewportHeight: number
   scale: number
-  shape: VfxSpawnShapeDef
+  shape: VfxSpawnShapeConfig
 }
 
-export interface SpawnShape {
+export interface SpawnShape extends RegisteredExtension {
   readonly kind: string
+  readonly label: string
+  readonly group?: string
+  readonly icon?: string
+  readonly description?: string
+  readonly params?: readonly ExtensionParamField[]
+  readonly defaultParams?: Record<string, unknown>
   sample(ctx: ShapeSampleContext): Point2D
 }
 
-const REGISTRY = new Map<string, SpawnShape>()
+/**
+ * Base class for drop-in VFX Spawn Shapes.
+ * Subclass and call `registerSpawnShape(new MyShape())` (or drop into `vfx/shapes/defs/`).
+ */
+export abstract class VfxSpawnShapeDef implements SpawnShape {
+  abstract readonly id: string
+  abstract readonly label: string
+  readonly group: string = 'Emitter Volume'
+  readonly icon: string = 'Circle'
+  readonly description?: string
+  readonly order?: number
+  readonly params: readonly ExtensionParamField[] = []
+  readonly defaultParams: Record<string, unknown> = {}
 
-export function registerSpawnShape(shape: SpawnShape): void {
-  REGISTRY.set(shape.kind, shape)
+  get kind(): string {
+    return this.id
+  }
+
+  abstract sample(ctx: ShapeSampleContext): Point2D
+}
+
+export const vfxSpawnShapeRegistry = new ExtensionRegistry<SpawnShape>('vfx.shapes')
+
+export function registerSpawnShape(shape: SpawnShape, ownerId?: string): () => void {
+  const normalized: SpawnShape = shape.id
+    ? shape
+    : Object.assign(shape, { id: shape.kind, label: shape.label || shape.kind })
+  return vfxSpawnShapeRegistry.register(normalized, ownerId)
 }
 
 export function resolveSpawnShape(kind: string): SpawnShape | null {
-  return REGISTRY.get(kind) ?? null
+  return vfxSpawnShapeRegistry.get(kind) ?? null
 }
 
 export function listSpawnShapes(): string[] {
-  return [...REGISTRY.keys()]
+  return vfxSpawnShapeRegistry.list().map((s) => s.kind)
 }

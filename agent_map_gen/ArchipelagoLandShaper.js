@@ -30,7 +30,6 @@ export default class ArchipelagoLandShaper extends StampedLandShaper {
     { id: 'minislandsize', group: 'Islands', label: 'Min island size', step: 1, min: 0, max: 100000, description: 'Islands with fewer land tiles than this are sunk.' },
     { id: 'mainisland', group: 'Islands', label: 'Main island', kind: 'toggle', description: 'Set aside one large area for a main island before the rest of the map is split.' },
     { id: 'mainshare', group: 'Islands', label: 'Main share', step: 0.05, min: 0.2, max: 0.9, description: 'Share of the map long side the main island area takes.' },
-    { id: 'riversperisland', group: 'Rivers', label: 'Rivers per island', kind: 'toggle', description: 'On rolls the river count for every island.' },
   ];
 
   constructor(cfg = {}, reg = null, context = {}) {
@@ -124,16 +123,5 @@ export default class ArchipelagoLandShaper extends StampedLandShaper {
     for (let i = 0; i < mask.length; i++) {
       if (mask[i] === LAND && !keep.has(i)) mask[i] = VOID;
     }
-  }
-
-  rivers(grid, coast, elevation, water) {
-    if (!this.cfg.riversperisland) {
-      super.rivers(grid, coast, elevation, water);
-      return;
-    }
-
-    this.areas.forEach((area, island) => {
-      this.riversWithin(grid, coast, elevation, water, area, this.rollRivers(grid.seed, island), island);
-    });
   }
 }

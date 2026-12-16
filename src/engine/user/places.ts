@@ -4,7 +4,8 @@ import { readJson, writeJson } from '../util/fs'
 import { noteFailure } from '../util/report'
 import { vaultEvents } from '../util/secure'
 
-const FILE = path.join(dataRoot, 'places.json')
+export const PLACES_FILE = path.join(dataRoot, 'places.json')
+const FILE = PLACES_FILE
 const FLUSH_MS = 150
 
 function sameValue(a: unknown, b: unknown): boolean {
@@ -49,6 +50,15 @@ class Places {
     if (!this.flushTimer) {
       this.flushTimer = setTimeout(() => this.flushNow(), FLUSH_MS)
     }
+  }
+
+  remove(key: string): void {
+    const current = this.cache ?? this.get()
+    if (!(key in current)) return
+    const { [key]: _gone, ...rest } = current
+    this.cache = rest
+    this.dirty = true
+    this.flushNow()
   }
 
   flushNow(): void {

@@ -10,6 +10,7 @@ import type { ComponentDef } from './game/core/registry'
 import type { ConditionDef } from './game/core/conditions'
 import { wireActKind, type WireAct } from './game/wireActs'
 import { refsIn } from './story'
+import { cleanMapGraph, type MapGraph } from './mapGraphs'
 
 export interface LayerBase {
   id: string
@@ -269,6 +270,8 @@ export interface MapData {
   shapes?: Record<string, ShapeForm>
   triggers?: TriggerDef[]
   spawners?: CreatureSpawner[]
+  /** The map graph (with its seed and size) this Blueprint was last generated from: rerun to get its Map back. */
+  generator?: MapGraph
   updatedAt: number
 }
 
@@ -748,6 +751,11 @@ export function mapMeta(raw: unknown, id: string): MapMeta {
   return { id, name: str(v.name, id), size: size(v.size), updatedAt: num(v.updatedAt, 0) }
 }
 
+const withGenerator = (raw: unknown): { generator?: MapGraph } => {
+  const generator = raw === undefined ? null : cleanMapGraph(raw)
+  return generator ? { generator } : {}
+}
+
 export function cleanMap(raw: unknown, id: string): MapData {
   const v = obj(raw)
   return {
@@ -758,7 +766,8 @@ export function cleanMap(raw: unknown, id: string): MapData {
     layers: cleanLayers(v.layers),
     shapes: cleanShapes(v.shapes),
     triggers: cleanTriggers(v.triggers),
-    spawners: cleanSpawners(v.spawners)
+    spawners: cleanSpawners(v.spawners),
+    ...withGenerator(v.generator)
   }
 }
 

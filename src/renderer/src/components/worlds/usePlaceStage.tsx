@@ -61,23 +61,38 @@ export function usePlaceStage(
   }, [parsed, records])
 }
 
-/** Opens (or raises & retargets) a floating Place Stage Editor Slate so you can edit live over Chat or Storyboards. */
-export function openPlaceStageSlate(worldId: string, placeKey: string, placeName?: string): void {
+/** Opens (or raises & retargets) a floating Place Stage Editor Slate so you can edit live over Chat, Storyboards, or the World Editor. */
+export function openPlaceStageSlate(
+  worldId: string,
+  placeKey: string,
+  placeName?: string,
+  options?: { preview?: boolean }
+): void {
   const title = `Stage · ${placeName?.trim() || placeKey}`
+  const body = {
+    kind: 'place-stage',
+    worldId,
+    placeKey,
+    ...(options?.preview !== undefined ? { preview: options.preview } : {})
+  }
+  const size = options?.preview
+    ? { w: Math.min(880, window.innerWidth - 120), h: Math.min(620, window.innerHeight - 120) }
+    : { w: 460, h: Math.min(580, window.innerHeight - 120) }
   const store = useScreenSlates.getState()
   const existing = store.slates.find((s) => s.body.kind === 'place-stage')
   if (existing) {
     store.place(existing.id, {
-      body: { kind: 'place-stage', worldId, placeKey },
+      body,
       title,
+      ...(options?.preview && existing.w < 680 ? size : {}),
       open: true,
       expanded: true
     })
     store.raise(existing.id)
     return
   }
-  const id = store.add({ kind: 'place-stage', worldId, placeKey }, title)
-  store.place(id, { w: 460, h: Math.min(580, window.innerHeight - 120) })
+  const id = store.add(body, title)
+  store.place(id, size)
 }
 
 /**

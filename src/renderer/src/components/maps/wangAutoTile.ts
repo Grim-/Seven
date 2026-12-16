@@ -1,4 +1,6 @@
 import { WANG_TERRAIN_DATA } from 'agent_map_gen/terrainWangData.js'
+import { brushShapeOf } from '@shared/extensions/brushes'
+import { resolveTilesetHandler } from '@shared/extensions/tilesets'
 
 /**
  * Terrain color indices in `WANG_TERRAIN_DATA.colors` that block walking (open water / deep water / lava).
@@ -122,6 +124,8 @@ function pickWangTileId(tl: number, tr: number, bl: number, br: number, x: numbe
 }
 
 export function isWangTileset(tilesetCount: number, tilesetName = ''): boolean {
+  const handler = resolveTilesetHandler({ count: tilesetCount, name: tilesetName })
+  if (handler) return handler.supportsAutoTile
   return tilesetCount >= 15000 || tilesetName.toLowerCase().includes('terrain')
 }
 
@@ -147,9 +151,21 @@ function terrainFamilyKey(gid: number, firstGid: number, useWang: boolean): stri
   return `fam:${TERRAIN_FAMILY[name] ?? name}`
 }
 
+export type BrushShape = string
+
+export interface BrushOptions {
+  /** Any registered `BrushShapeDef` id (e.g. 'circle', 'square', 'diamond', 'organic', 'ring', or custom runtime brush). */
+  shape?: BrushShape
+  /** 0 = hard edge, 1 = full gradient drop-off from center to perimeter */
+  falloff?: number
+  /** 0..1 overall scatter density (1 = solid fill, <1 = noise/scatter) */
+  density?: number
+  seed?: number
+}
+
 /**
  * Computes all tile indices touched by a Bresenham line from `(c0, r0)` to `(c1, r1)`
- * stamped with a square brush of `brushSize × brushSize`.
+ * stamped with any registered `BrushShapeDef` from `brushShapeRegistry`.
  */
 export function computeLineBrushIndices(
   c0: number,
@@ -158,12 +174,23 @@ export function computeLineBrushIndices(
   r1: number,
   brushSize: number,
   columns: number,
-  rows: number
+  rows: number,
+  options?: BrushOptions
 ): number[] {
   const out = new Set<number>()
+  const shapeDef = brushShapeOf(options?.shape ?? 'circle')
+  const sampleOpts = {
+    falloff: Math.max(0, Math.min(1, options?.falloff ?? 0)),
+    density: Math.max(0.05, Math.min(1, options?.density ?? 1)),
+    seed: options?.seed ?? 1337
+  }
   const offset = Math.floor(brushSize / 2)
 
   const stamp = (cx: number, cy: number) => {
+    if (shapeDef) {
+      shapeDef.sampleInto(out, cx, cy, brushSize, columns, rows, sampleOpts)
+      return
+    }
     for (let dy = 0; dy < brushSize; dy++) {
       const r = cy - offset + dy
       if (r < 0 || r >= rows) continue
@@ -199,6 +226,37 @@ export function computeLineBrushIndices(
   }
 
   return Array.from(out)
+}
+
+/**
+ * Computes all map tile indices covered by placing a procedural stamp mask (`1` = filled)
+ * centered at `(centerCol, centerRow)`.
+ */
+export function computeStampIndices(
+  mask: Uint8Array,
+  stampW: number,
+  stampH: number,
+  centerCol: number,
+  centerRow: number,
+  columns: number,
+  rows: number
+): number[] {
+  const out: number[] = []
+  const ox = centerCol - Math.floor(stampW / 2)
+  const oy = centerRow - Math.floor(stampH / 2)
+  for (let sy = 0; sy < stampH; sy++) {
+    const r = oy + sy
+    if (r < 0 || r >= rows) continue
+    const srcRow = sy * stampW
+    const dstRow = r * columns
+    for (let sx = 0; sx < stampW; sx++) {
+      if (!mask[srcRow + sx]) continue
+      const c = ox + sx
+      if (c < 0 || c >= columns) continue
+      out.push(dstRow + c)
+    }
+  }
+  return out
 }
 
 /**
@@ -295,6 +353,24 @@ export function computeFloodFillIndices(
   return result
 }
 
+export const TILE_CHUNK_SIZE = 16
+
+const dirtyChunksByTiles = new WeakMap<number[], Set<string>>()
+
+export function tagDirtyTileChunks(tiles: number[], dirtyIndices: Iterable<number>, columns: number): void {
+  const chunks = new Set<string>()
+  for (const idx of dirtyIndices) {
+    const c = idx % columns
+    const r = (idx - c) / columns
+    chunks.add(`${Math.floor(c / TILE_CHUNK_SIZE)}_${Math.floor(r / TILE_CHUNK_SIZE)}`)
+  }
+  dirtyChunksByTiles.set(tiles, chunks)
+}
+
+export function getDirtyTileChunks(tiles: number[]): Set<string> | undefined {
+  return dirtyChunksByTiles.get(tiles)
+}
+
 /**
  * Applies a set of painted tile indices onto `tiles` with full real-time Wangset corner blending
  * (and optional automatic synchronization of the matching Collision layer!).
@@ -328,6 +404,8 @@ export function applyWangPaint(opts: {
         nextCollision[idx] = forceWalkable ? 0 : (paintGid === 1 || paintGid === 2 || paintGid === 9 ? 1 : 0)
       }
     }
+    tagDirtyTileChunks(nextTiles, indices, columns)
+    if (nextCollision) tagDirtyTileChunks(nextCollision, indices, columns)
     return { tiles: nextTiles, ...(nextCollision ? { collisionTiles: nextCollision } : {}) }
   }
 
@@ -402,5 +480,7 @@ export function applyWangPaint(opts: {
     nextTiles[idx] = tileId + firstGid
   }
 
+  tagDirtyTileChunks(nextTiles, dirtyCells, columns)
+  if (nextCollision) tagDirtyTileChunks(nextCollision, paintedMap.keys(), columns)
   return { tiles: nextTiles, ...(nextCollision ? { collisionTiles: nextCollision } : {}) }
 }

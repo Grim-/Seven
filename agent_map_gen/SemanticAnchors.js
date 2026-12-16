@@ -1,4 +1,5 @@
 import { BARRIER, LAND, VOID } from './LandShape.js';
+import { bandsOf, isDungeonMap, primaryShapes } from './MapValue.js';
 
 export class AreaKind {
   constructor(data = {}) {
@@ -373,10 +374,11 @@ function getDirection(x1, y1, x2, y2) {
   return dy > 0 ? 'south' : 'north';
 }
 
-function discoverDungeonAnchors(result, options = {}) {
-  const width = result.width;
-  const height = result.height;
-  const kind = result.kind || result.dungeonId || 'standard';
+function discoverDungeonAnchors(layers, options = {}) {
+  const width = layers.width;
+  const height = layers.height;
+  const origin = layers.attachments?.origin ?? '';
+  const kind = origin.startsWith('dungeon:') ? origin.slice('dungeon:'.length) : 'standard';
   const name = options.name || (kind ? `${kind.charAt(0).toUpperCase() + kind.slice(1)} Dungeon` : 'Procedural Dungeon');
 
   const graph = new SemanticMapGraph({
@@ -386,7 +388,8 @@ function discoverDungeonAnchors(result, options = {}) {
     height,
   });
 
-  const rooms = result.rooms || [];
+  const shapes = primaryShapes(layers);
+  const rooms = shapes?.items || [];
   const themeNames = DUNGEON_THEME_NAMES[kind] || DUNGEON_THEME_NAMES.standard;
 
   let entrancePlaceId = null;
@@ -394,9 +397,10 @@ function discoverDungeonAnchors(result, options = {}) {
 
   for (let i = 0; i < rooms.length; i++) {
     const room = rooms[i];
-    const isStart = room.type === 'start';
-    const isEnd = room.type === 'end';
-    const isCritical = Boolean(room.isOnCriticalPath);
+    const roomType = room.data?.type ?? 'normal';
+    const isStart = roomType === 'start';
+    const isEnd = roomType === 'end';
+    const isCritical = Boolean(room.data?.isOnCriticalPath);
 
     let areaName;
     if (isStart) {
@@ -420,13 +424,13 @@ function discoverDungeonAnchors(result, options = {}) {
       }
     }
 
-    const b = room.bounds || {
-      minX: room.x || 0,
-      minY: room.y || 0,
-      maxX: (room.x || 0) + (room.width || 1),
-      maxY: (room.y || 0) + (room.height || 1),
-      width: room.width || 1,
-      height: room.height || 1,
+    const b = {
+      minX: room.bounds.x,
+      minY: room.bounds.y,
+      maxX: room.bounds.x + room.bounds.width,
+      maxY: room.bounds.y + room.bounds.height,
+      width: room.bounds.width,
+      height: room.bounds.height,
     };
 
     const area = graph.addArea({
@@ -437,13 +441,13 @@ function discoverDungeonAnchors(result, options = {}) {
       bounds: b,
       properties: {
         roomId: room.id,
-        roomType: room.type,
-        criticalPathIndex: room.criticalPathIndex,
+        roomType,
+        criticalPathIndex: room.data?.criticalPathIndex,
       },
     });
 
-    const centerX = room.center ? room.center.x : Math.floor((b.minX + b.maxX) / 2);
-    const centerY = room.center ? room.center.y : Math.floor((b.minY + b.maxY) / 2);
+    const centerX = room.center.x;
+    const centerY = room.center.y;
 
     const centerPlace = graph.addPlace({
       id: `${areaId}_center`,
@@ -483,20 +487,21 @@ function discoverDungeonAnchors(result, options = {}) {
 
   const roomToAreaId = {};
   for (const r of rooms) {
-    if (r.type === 'start') roomToAreaId[r.id] = 'entrance_antechamber';
-    else if (r.type === 'end') roomToAreaId[r.id] = 'inner_sanctum';
+    const t = r.data?.type;
+    if (t === 'start') roomToAreaId[r.id] = 'entrance_antechamber';
+    else if (t === 'end') roomToAreaId[r.id] = 'inner_sanctum';
     else roomToAreaId[r.id] = `room_${r.id}`;
   }
 
-  if (result.connections?.length) {
-    for (let c = 0; c < result.connections.length; c++) {
-      const conn = result.connections[c];
-      const areaA = roomToAreaId[conn.roomA];
-      const areaB = roomToAreaId[conn.roomB];
+  if (shapes?.links?.length) {
+    for (let c = 0; c < shapes.links.length; c++) {
+      const conn = shapes.links[c];
+      const areaA = roomToAreaId[conn.a];
+      const areaB = roomToAreaId[conn.b];
       if (!areaA || !areaB) continue;
 
-      const rA = rooms.find((r) => r.id === conn.roomA);
-      const rB = rooms.find((r) => r.id === conn.roomB);
+      const rA = rooms.find((r) => r.id === conn.a);
+      const rB = rooms.find((r) => r.id === conn.b);
 
       const dirAtoB = rA && rB ? getDirection(rA.center.x, rA.center.y, rB.center.x, rB.center.y) : 'passage';
       const dirBtoA = rA && rB ? getDirection(rB.center.x, rB.center.y, rA.center.x, rA.center.y) : 'passage';
@@ -508,7 +513,7 @@ function discoverDungeonAnchors(result, options = {}) {
         toAreaId: areaB,
         type: 'corridor',
         direction: dirAtoB,
-        distance: conn.pathLength || 1,
+        distance: conn.length || 1,
       });
 
       graph.addTransition({
@@ -518,7 +523,7 @@ function discoverDungeonAnchors(result, options = {}) {
         toAreaId: areaA,
         type: 'corridor',
         direction: dirBtoA,
-        distance: conn.pathLength || 1,
+        distance: conn.length || 1,
       });
     }
   }
@@ -529,20 +534,26 @@ function discoverDungeonAnchors(result, options = {}) {
   return graph;
 }
 
-function discoverOverworldAnchors(result, options = {}) {
-  const width = result.width;
-  const height = result.height;
+function discoverOverworldAnchors(layers, options = {}) {
+  const width = layers.width;
+  const height = layers.height;
   const name = options.name || 'Overworld Region';
 
   const graph = new SemanticMapGraph({
-    kind: `overworld:${result.shaper || 'stamped'}`,
+    kind: layers.attachments?.origin?.startsWith('overworld:') ? layers.attachments.origin : 'overworld:stamped',
     name,
     width,
     height,
   });
 
-  const mask = result.mask;
-  const rivers = result.rivers || [];
+  const mask = bandsOf(layers);
+  const water = layers.channels.water;
+  let riverPoint = null;
+  if (water) {
+    for (let i = 0; i < water.length && !riverPoint; i++) {
+      if (water[i] >= 85) riverPoint = { x: i % width, y: Math.floor(i / width) };
+    }
+  }
 
   let landCount = 0;
   let highLandCount = 0;
@@ -634,7 +645,7 @@ function discoverOverworldAnchors(result, options = {}) {
     distance: 12,
   });
 
-  if (rivers.length > 0) {
+  if (riverPoint) {
     const riverArea = graph.addArea({
       id: 'river_basin',
       name: 'River Basin',
@@ -650,7 +661,6 @@ function discoverOverworldAnchors(result, options = {}) {
       },
     });
 
-    const riverPoint = rivers[0]?.points?.[0] || { x: avgX + 8, y: avgY };
     graph.addPlace({
       id: 'river_ford',
       name: 'River Ford Crossing',
@@ -677,12 +687,9 @@ function discoverOverworldAnchors(result, options = {}) {
   return graph;
 }
 
-export function discoverAnchors(mapResult, options = {}) {
-  const isDungeon = Boolean(mapResult.dungeon || mapResult.floorMask || mapResult.rooms);
-  if (isDungeon) {
-    return discoverDungeonAnchors(mapResult, options);
-  }
-  return discoverOverworldAnchors(mapResult, options);
+export function discoverAnchors(layers, options = {}) {
+  if (isDungeonMap(layers)) return discoverDungeonAnchors(layers, options);
+  return discoverOverworldAnchors(layers, options);
 }
 
 export function toAgentMarkdown(anchors, options = {}) {

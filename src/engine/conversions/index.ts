@@ -9,6 +9,7 @@ import './defs/beingBodies'
 import './defs/worldMapOwnership'
 import './defs/unifyCharacterAvatars'
 import './defs/beingTemplatesToMapObjects'
+import './defs/savedMapRecipes'
 
 export { registerConversion, registeredConversions, type ConversionInspection, type ConversionSpec } from './registry'
 export { backupConversions, pendingConversions, runConversions } from './runner'

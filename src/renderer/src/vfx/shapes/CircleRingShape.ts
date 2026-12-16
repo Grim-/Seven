@@ -1,7 +1,19 @@
-import { registerSpawnShape, type ShapeSampleContext, type SpawnShape } from './registry'
+import type { ExtensionParamField } from '@shared/extensions/paramSchema'
+import { registerSpawnShape, VfxSpawnShapeDef, type ShapeSampleContext } from './registry'
 
-export class CircleRingShape implements SpawnShape {
-  readonly kind = 'circle_ring'
+export class CircleRingShape extends VfxSpawnShapeDef {
+  readonly id = 'circle_ring'
+  readonly label = 'Circle / Ring'
+  readonly group = 'Emitter Volume'
+  readonly icon = 'Circle'
+  readonly description = 'Radial disc or hollow ring around origin'
+  readonly order = 20
+  readonly params: readonly ExtensionParamField[] = [
+    { kind: 'number', id: 'radius', label: 'Outer Radius', min: 1, max: 400, step: 2, unit: 'px', default: 28 },
+    { kind: 'number', id: 'innerRadius', label: 'Inner Radius', min: 0, max: 400, step: 2, unit: 'px', default: 0 }
+  ]
+  readonly defaultParams = { radius: 28, innerRadius: 0 }
+
   sample({ origin, scale, shape }: ShapeSampleContext) {
     const outer = (shape.radius ?? 16) * scale
     const inner = (shape.innerRadius ?? 0) * scale
@@ -14,4 +26,4 @@ export class CircleRingShape implements SpawnShape {
   }
 }
 
-registerSpawnShape(new CircleRingShape())
+registerSpawnShape(new CircleRingShape(), 'builtin')

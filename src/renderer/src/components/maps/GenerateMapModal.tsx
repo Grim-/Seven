@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Box, Compass, RefreshCw, RotateCcw, Sliders, Sparkles } from 'lucide-react'
-import { generateDungeon, generateMap, renderMapToCanvas } from 'agent_map_gen'
+import { countOn, generateDungeon, generateMap, isDungeonMap, landRatio, renderMapToCanvas, type MapValue } from 'agent_map_gen'
 import { BrowsePick, Button, Field, Input, Modal, NumberField, Segmented, Toggle } from '../ui'
 import { noteFailure } from '../../store/problems'
 
@@ -261,7 +261,7 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
   const [height, setHeight] = useState(64)
   const [seed, setSeed] = useState(() => makeSeed())
   const [working, setWorking] = useState(false)
-  const [previewResult, setPreviewResult] = useState<any>(null)
+  const [previewResult, setPreviewResult] = useState<MapValue | null>(null)
   const canvasRef = useRef<HTMLCanvasElement>(null)
 
   const [dungeonParams, setDungeonParams] = useState(() => getDungeonDefaults('standard'))
@@ -843,11 +843,11 @@ export function GenerateMapModal({ open, onClose, onGenerate }: GenerateMapModal
               {type === 'dungeon' ? <Box className="h-3.5 w-3.5" /> : <Compass className="h-3.5 w-3.5" />}
               Live Preview ({width}×{height})
             </span>
-            {previewResult?.stats && (
+            {previewResult && (
               <span className="font-ui text-[11px] text-dim">
-                {type === 'dungeon'
-                  ? `${previewResult.stats.rooms} rooms · ${Math.round(previewResult.stats.coverage * 100)}% floor`
-                  : `${Math.round(previewResult.stats.landRatio * 100)}% land`}
+                {isDungeonMap(previewResult)
+                  ? `${previewResult.collections.rooms?.items.length ?? 0} rooms · ${Math.round((countOn(previewResult.channels.floor) /Math.max(1, previewResult.width * previewResult.height)) * 100)}% floor`
+                  : `${Math.round(landRatio(previewResult) * 100)}% land`}
               </span>
             )}
           </div>

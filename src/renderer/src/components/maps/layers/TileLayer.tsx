@@ -1,12 +1,13 @@
-import { memo, useEffect, useRef, useMemo } from 'react'
+import { memo, useEffect, useRef, useMemo, type MutableRefObject } from 'react'
 import type { TileLayerData, Tileset, MapData } from '@shared/maps'
 import { useData, assetUrl } from '../../../store/data'
 import { useLoadedImages } from '../../../lib/useLoadedImages'
 import { registerLayerType } from '../layerTypes'
 import { paintTiles } from '../../../game/map/paintTiles'
+import { getDirtyTileChunks, TILE_CHUNK_SIZE } from '../wangAutoTile'
 
 const ID_MASK = 0x1fffffff
-const CHUNK_SIZE = 16 // 16x16 tiles per chunk
+const CHUNK_SIZE = TILE_CHUNK_SIZE
 
 function tilesetFor(sets: Tileset[], id: number): Tileset | undefined {
   let found: Tileset | undefined
@@ -17,19 +18,20 @@ function tilesetFor(sets: Tileset[], id: number): Tileset | undefined {
 interface ChunkCanvasProps {
   chunkX: number
   chunkY: number
-  layer: TileLayerData
-  map: MapData
+  version: number
+  layerRef: MutableRefObject<TileLayerData>
+  tilesets: Tileset[]
+  tileW: number
+  tileH: number
   images: Record<string, HTMLImageElement>
   urls: Record<string, string>
 }
 
 const ChunkCanvas = memo(
-  function ChunkCanvas({ chunkX, chunkY, layer, map, images, urls }: ChunkCanvasProps) {
+  function ChunkCanvas({ chunkX, chunkY, version, layerRef, tilesets, tileW, tileH, images, urls }: ChunkCanvasProps) {
     const canvas = useRef<HTMLCanvasElement>(null)
-    const prevKey = useRef<string>('')
+    const layer = layerRef.current
 
-    const tileW = map.tile.w
-    const tileH = map.tile.h
     const startCol = chunkX * CHUNK_SIZE
     const startRow = chunkY * CHUNK_SIZE
     const endCol = Math.min(layer.columns, startCol + CHUNK_SIZE)
@@ -40,42 +42,24 @@ const ChunkCanvas = memo(
     const pixelW = chunkCols * tileW
     const pixelH = chunkRows * tileH
 
-    // Build a quick key of this chunk's tiles + images to avoid any redraw if unchanged
-    const imageKey = Object.keys(images).sort().join(',')
-    const currentKey = useMemo(() => {
-      let hash = 0
-      for (let r = startRow; r < endRow; r++) {
-        for (let c = startCol; c < endCol; c++) {
-          const gid = layer.tiles[r * layer.columns + c] || 0
-          hash = ((hash << 5) - hash + gid) | 0
-        }
-      }
-      return `${hash}:${layer.opacity}:${imageKey}`
-    }, [layer.tiles, layer.opacity, startCol, startRow, endCol, endRow, layer.columns, imageKey])
-
     useEffect(() => {
-      if (prevKey.current === currentKey && canvas.current) return
-
       const g = canvas.current?.getContext('2d')
       if (!g) return
 
-      let skippedAnyImage = false
-
+      const cur = layerRef.current
       g.clearRect(0, 0, pixelW, pixelH)
       g.imageSmoothingEnabled = false
 
       for (let r = startRow; r < endRow; r++) {
+        const rowBase = r * cur.columns
         for (let c = startCol; c < endCol; c++) {
-          const gid = layer.tiles[r * layer.columns + c]
+          const gid = cur.tiles[rowBase + c]
           if (!gid) continue
 
           const id = gid & ID_MASK
-          const set = tilesetFor(map.tilesets, id)
+          const set = tilesetFor(tilesets, id)
           const img = set && images[urls[set.id]]
-          if (!set || !img) {
-            if (set && !img) skippedAnyImage = true
-            continue
-          }
+          if (!set || !img) continue
 
           const local = id - set.first
           const sx = set.margin + (local % set.columns) * (set.tile.w + set.spacing)
@@ -83,7 +67,6 @@ const ChunkCanvas = memo(
           const localX = (c - startCol) * tileW
           const localY = (r - startRow) * tileH + tileH - set.tile.h
 
-          // Check if flips/rotation flags exist
           const hasTransform = gid > ID_MASK
           if (!hasTransform) {
             g.drawImage(img, sx, sy, set.tile.w, set.tile.h, localX, localY, set.tile.w, set.tile.h)
@@ -100,11 +83,7 @@ const ChunkCanvas = memo(
           }
         }
       }
-
-      if (!skippedAnyImage) {
-        prevKey.current = currentKey
-      }
-    }, [currentKey, pixelW, pixelH, startRow, endRow, startCol, endCol, layer.tiles, map.tilesets, tileW, tileH, images, urls])
+    }, [version, pixelW, pixelH, startRow, endRow, startCol, endCol, tilesets, tileW, tileH, images, urls, layerRef])
 
     return (
       <canvas
@@ -123,26 +102,30 @@ const ChunkCanvas = memo(
       />
     )
   },
-  (prev, next) => {
-    return (
-      prev.chunkX === next.chunkX &&
-      prev.chunkY === next.chunkY &&
-      prev.layer === next.layer &&
-      prev.map === next.map &&
-      prev.images === next.images
-    )
-  }
+  (prev, next) =>
+    prev.chunkX === next.chunkX &&
+    prev.chunkY === next.chunkY &&
+    prev.version === next.version &&
+    prev.tilesets === next.tilesets &&
+    prev.tileW === next.tileW &&
+    prev.tileH === next.tileH &&
+    prev.images === next.images
 )
 
 export function TileLayer({ layer, map }: { layer: TileLayerData; map: MapData }) {
   const assets = useData((s) => s.assets)
-  const urls = Object.fromEntries(
-    map.tilesets.flatMap((t) => {
-      const a = assets.find((x) => x.id === t.image)
-      return a ? [[t.id, assetUrl(a)]] : []
-    })
+  const urls = useMemo(
+    () =>
+      Object.fromEntries(
+        map.tilesets.flatMap((t) => {
+          const a = assets.find((x) => x.id === t.image)
+          return a ? [[t.id, assetUrl(a)]] : []
+        })
+      ),
+    [map.tilesets, assets]
   )
-  const images = useLoadedImages(Object.values(urls))
+  const urlList = useMemo(() => Object.values(urls), [urls])
+  const images = useLoadedImages(urlList)
 
   const tileW = map.tile.w || 32
   const tileH = map.tile.h || 32
@@ -151,6 +134,26 @@ export function TileLayer({ layer, map }: { layer: TileLayerData; map: MapData }
 
   const chunkCols = Math.ceil(layer.columns / CHUNK_SIZE)
   const chunkRows = Math.ceil(layer.rows / CHUNK_SIZE)
+
+  // Track per-chunk revision numbers so painting ONLY re-renders/redraws the 1-4 dirty chunks!
+  const layerRef = useRef(layer)
+  layerRef.current = layer
+  const prevTilesRef = useRef<number[] | null>(null)
+  const globalRevRef = useRef(1)
+  const chunkVersionsRef = useRef<Map<string, number>>(new Map())
+
+  if (prevTilesRef.current !== layer.tiles) {
+    const dirty = prevTilesRef.current ? getDirtyTileChunks(layer.tiles) : undefined
+    if (dirty && dirty.size > 0) {
+      for (const key of dirty) {
+        chunkVersionsRef.current.set(key, (chunkVersionsRef.current.get(key) ?? globalRevRef.current) + 1)
+      }
+    } else {
+      globalRevRef.current += 1
+      chunkVersionsRef.current.clear()
+    }
+    prevTilesRef.current = layer.tiles
+  }
 
   const chunks = useMemo(() => {
     const list: Array<{ cx: number; cy: number; key: string }> = []
@@ -172,8 +175,11 @@ export function TileLayer({ layer, map }: { layer: TileLayerData; map: MapData }
           key={key}
           chunkX={cx}
           chunkY={cy}
-          layer={layer}
-          map={map}
+          version={chunkVersionsRef.current.get(key) ?? globalRevRef.current}
+          layerRef={layerRef}
+          tilesets={map.tilesets}
+          tileW={tileW}
+          tileH={tileH}
           images={images}
           urls={urls}
         />

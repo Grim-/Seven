@@ -1,6 +1,7 @@
 import { ParticleContainer, type Texture } from 'pixi.js'
-import type { VfxColorStop, VfxCurveStop, VfxLayerDef } from '@shared/vfx'
-import { resolveParticleBehavior } from '../behaviors'
+import { createDefaultEmitterLayer, type VfxColorStop, type VfxLayerDef } from '@shared/vfx'
+import { sampleCurve } from '@shared/curves'
+import { resolveParticleBehavior, type BehaviorStepContext, type SubParticleSpawn } from '../behaviors/registry'
 import type { SimParticle } from '../ParticlePool'
 import { resolveSpawnShape } from '../shapes'
 import { lerpTint, resolveVfxColorInt, type ResolvedVfxPalette } from '../themePalette'
@@ -13,21 +14,6 @@ import {
   type LayerUpdateContext
 } from './registry'
 
-function sampleCurve(stops: readonly VfxCurveStop[] | undefined, t: number, fallback: number): number {
-  if (!stops || !stops.length) return fallback
-  if (t <= stops[0].t) return stops[0].value
-  const last = stops[stops.length - 1]
-  if (t >= last.t) return last.value
-  for (let i = 0; i < stops.length - 1; i += 1) {
-    const a = stops[i]
-    const b = stops[i + 1]
-    if (t >= a.t && t <= b.t) {
-      const span = Math.max(0.0001, b.t - a.t)
-      return a.value + ((t - a.t) / span) * (b.value - a.value)
-    }
-  }
-  return fallback
-}
 
 function sampleColor(
   stops: readonly VfxColorStop[] | undefined,
@@ -67,6 +53,7 @@ function randRange(lo: number, hi: number): number {
 class ParticleEmitterRuntime implements LayerRuntime {
   private readonly container: ParticleContainer
   private readonly active: SimParticle[] = []
+  private readonly childParticles = new WeakSet<SimParticle>()
   private readonly firedBursts = new Set<number>()
   private texture: Texture
   private releaseCustomTex: (() => void) | null = null
@@ -195,13 +182,48 @@ class ParticleEmitterRuntime implements LayerRuntime {
     const fallbackTint = resolveVfxColorInt(this.def.color ?? 'accent', u.palette)
     const texBaseW = Math.max(1, this.texture.width)
     const behaviors = this.def.behaviors ?? []
+    const spawnChild = (spec: SubParticleSpawn) => {
+      if (this.active.length >= 600) return
+      const child = this.ctx.pool.acquire(this.texture)
+      if (!child) return
+      child.x = spec.x
+      child.y = spec.y
+      child.vx = spec.vx
+      child.vy = spec.vy
+      child.baseSize = spec.size
+      child.size = spec.size
+      child.maxLifeMs = spec.lifeMs
+      child.ageMs = 0
+      child.rotation = Math.random() * Math.PI * 2
+      child.sprite.x = child.x
+      child.sprite.y = child.y
+      this.childParticles.add(child)
+      this.container.addParticle(child.sprite)
+      this.active.push(child)
+    }
+    const baseCtx: BehaviorStepContext = {
+      origin: u.origin,
+      elapsedSec: u.elapsedMs * 0.001,
+      viewportWidth: u.viewportWidth,
+      viewportHeight: u.viewportHeight,
+      scale: u.scale,
+      spawnChild
+    }
 
     for (let i = this.active.length - 1; i >= 0; i -= 1) {
       const p = this.active[i]
+      const isChild = this.childParticles.has(p)
+      const stepCtx = isChild ? { ...baseCtx, isChild: true } : baseCtx
       p.ageMs += u.dt * 1000
       if (p.ageMs >= p.maxLifeMs) {
         const deathX = p.x
         const deathY = p.y
+        if (!isChild) {
+          for (const bDef of behaviors) {
+            resolveParticleBehavior(bDef.kind)?.onDeath?.(p, bDef.params, stepCtx)
+          }
+        }
+        this.childParticles.delete(p)
         this.container.removeParticle(p.sprite)
         this.ctx.pool.release(p)
         const lastIdx = this.active.length - 1
@@ -215,7 +237,7 @@ class ParticleEmitterRuntime implements LayerRuntime {
       p.x += p.vx * u.dt
       p.y += p.vy * u.dt
       for (const bDef of behaviors) {
-        resolveParticleBehavior(bDef.kind)?.apply(p, u.dt, bDef.params)
+        resolveParticleBehavior(bDef.kind)?.apply(p, u.dt, bDef.params, stepCtx)
       }
 
       const sizeMult = sampleCurve(this.def.sizeCurve, normT, 1)
@@ -253,10 +275,30 @@ class ParticleEmitterRuntime implements LayerRuntime {
 }
 
 export class ParticleEmitterLayerFactory implements LayerFactory {
+  readonly id = 'particle_emitter'
   readonly kind = 'particle_emitter'
+  readonly label = 'Particle Emitter'
+  readonly group = 'VFX Layers'
+  readonly icon = 'Sparkles'
+  readonly tone = 'accent' as const
+  readonly description = 'GPU-pooled particle burst or continuous stream with shapes & behaviors'
+  readonly order = 10
+  readonly outputs = [
+    { id: 'onParticleDeath', label: 'On Particle Death', tone: 'cyan' as const },
+    { id: 'onEnd', label: 'On End', tone: 'default' as const }
+  ]
+  readonly nodeBodyHeight = 44
+  readonly emitsParticles = true
+  newLayer(name?: string): VfxLayerDef {
+    return createDefaultEmitterLayer(name)
+  }
+  summarize(layer: VfxLayerDef): string {
+    const look = layer.customTileCrop ? 'Tilesheet' : layer.customAssetId ? 'Custom' : (layer.sprite ?? 'soft_orb')
+    return `${look} · ${layer.ratePerSec ?? 0}/s`
+  }
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime {
     return new ParticleEmitterRuntime(def, ctx)
   }
 }
 
-registerLayerFactory(new ParticleEmitterLayerFactory())
+registerLayerFactory(new ParticleEmitterLayerFactory(), 'builtin')

@@ -105,6 +105,7 @@ import { worlds } from './worlds/store'
 import { copyWorldItems, listWorldTransferables } from './worlds/transfer'
 import { importMap, previewImport } from './maps/importMap'
 import { ensureDefaultMapTileset } from './maps/defaultTileset'
+import { discoverEditorExtensions } from './extensions/discover'
 import { maps } from './maps/store'
 import { mapSpawns, mapWithPlace } from './maps/usage'
 import { rollDecision, rollFor } from './actions'
@@ -135,6 +136,8 @@ import { setModelReadyHost } from './storyboards/nodes/agent'
 import { storyboardRuns } from './storyboards/runs'
 import { artPresets, dialoguePresets, lightRigs } from './worlds/artPresets'
 import { vfxStore } from './vfx/store'
+import { mapGraphStore } from './mapGraphs/store'
+import './mapGraphs/host'
 import { conveneDiplomaticSummit, decrees, enactCouncilDecree } from './worlds/commandTable'
 import {
   copyNpcToSheet,
@@ -517,6 +520,7 @@ artPresets.on('changed', () => emit('artPresets.changed', {}))
 dialoguePresets.on('changed', () => emit('dialoguePresets.changed', {}))
 lightRigs.on('changed', () => emit('lightRigs.changed', {}))
 vfxStore.on('changed', () => emit('vfx.changed', {}))
+mapGraphStore.on('changed', () => emit('mapGraphs.changed', {}))
 decrees.on('changed', () => emit('decrees.changed', {}))
 npcs.on('changed', (world: string) => emit('npcs.changed', { world }))
 knowledge.on('changed', (world: string) => emit('knowledge.changed', { world }))
@@ -943,6 +947,7 @@ const handlers: Handlers = {
   'maps.save': ({ map }) => maps.save(map),
   'maps.import': ({ path: file, map, spacing }) => importMap(file, map, spacing),
   'maps.ensureDefaultTileset': () => ensureDefaultMapTileset(),
+  'extensions.list': () => discoverEditorExtensions(),
   'worlds.atlasMaps': ({ id }) => worlds.atlasMaps(id),
   'worlds.maps': ({ id }) => worlds.mapUses(id),
   'worlds.useMap': ({ id, map }) => worlds.useMap(id, map),
@@ -989,6 +994,9 @@ const handlers: Handlers = {
   'vfx.get': ({ id }) => vfxStore.get(id),
   'vfx.save': ({ prefab, previousId }) => vfxStore.save(prefab, previousId ?? null),
   'vfx.delete': ({ id }) => vfxStore.remove(id),
+  'mapGraphs.list': () => mapGraphStore.list(),
+  'mapGraphs.save': ({ graph }) => mapGraphStore.save(graph),
+  'mapGraphs.delete': ({ id }) => mapGraphStore.remove(id),
   'worlds.applyMutations': ({ world, mutations, actorSheet }) => applyWorldMutations(world, mutations, { actorSheet }),
   'decrees.list': ({ world, factionId }) => decrees.list(world, factionId ?? null),
   'decrees.save': ({ world, decree, previousId }) => decrees.save(world, decree, previousId ?? null),

@@ -5,7 +5,7 @@ import { showName } from '@shared/ids'
 import type { CreatureDisposition, CreatureSpawner, SpawnerResetMode, SpawnerTriggerMode } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import type { WorldNpc } from '@shared/worldNpcs'
-import { BrowsePick, Button, EmptyState, Field, ListRow, Modal, NumberField, SearchListPanel, Segmented } from '../ui'
+import { BrowsePick, Button, EmptyState, Field, ListRow, Modal, ScrubNumber, SearchListPanel, Segmented } from '../ui'
 import { LinkTextarea } from '../data/LinkTextarea'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { FactionSelect } from '../factions/FactionSelect'
@@ -43,7 +43,7 @@ const RESET_WHEN_OPTIONS: { value: SpawnerResetMode; label: string }[] = [
 
 type SpawnerSourceTab = 'archetypes' | 'bestiary'
 
-export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) {
+export function PlaceSpawnerPanel({ at, world = '', onClose, onPlaced }: Props) {
   const worlds = useLive(() => engine('worlds.list'), 'worlds.changed') ?? []
   const allTemplateNpcs: WorldNpc[] =
     useLive(() => engine('npcs.list', { world: world || null, layer: 'template' }), 'npcs.changed', [world]) ?? []
@@ -149,8 +149,7 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
   }
 
   return (
-    <Modal open={true} title={`Place Spawner at (${at.x}, ${at.y})`} onClose={onClose} wide>
-      <div className="flex flex-col gap-4 font-ui select-none">
+    <div className="flex h-full min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-3 font-ui select-none">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/60 pb-2.5">
           <span className="text-[12px] text-dim">
             Pick a World NPC Archetype or Bestiary Creature to spawn
@@ -292,18 +291,16 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
               )}
 
               {spawnWhen === 'proximity' && (
-                <div className="flex items-center gap-2">
-                  <span className="text-[10.5px] caps text-dim">Detection Radius:</span>
-                  <NumberField
-                    min={32}
-                    max={800}
-                    step={32}
-                    value={triggerRadius}
-                    onChange={(v) => v !== undefined && setTriggerRadius(Math.round(v))}
-                    className="h-7 w-20 text-[11px]"
-                  />
-                  <span className="text-[10.5px] text-faint">pixels ({Math.round(triggerRadius / 32)} tiles)</span>
-                </div>
+                <ScrubNumber
+                  label="Detection Radius"
+                  unit={`px (${Math.round(triggerRadius / 32)}t)`}
+                  min={32}
+                  max={800}
+                  step={32}
+                  value={triggerRadius}
+                  defaultValue={128}
+                  onChange={(v) => setTriggerRadius(Math.round(v))}
+                />
               )}
             </div>
 
@@ -320,7 +317,14 @@ export function PlaceSpawnerModal({ at, world = '', onClose, onPlaced }: Props) 
             </div>
           </div>
         </div>
-      </div>
+    </div>
+  )
+}
+
+export function PlaceSpawnerModal(props: Props) {
+  return (
+    <Modal open={true} title={`Place Spawner at (${props.at.x}, ${props.at.y})`} onClose={props.onClose} wide>
+      <PlaceSpawnerPanel {...props} />
     </Modal>
   )
 }

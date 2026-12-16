@@ -1,3 +1,4 @@
+import { registerVfxPrefab, vfxPrefabRegistry } from '../../extensions/vfx/prefabRegistry'
 import type { VfxPrefab } from '../types'
 import { ARCANE_PULSE_PREFAB } from './arcanePulse'
 import { ASH_PREFAB } from './ash'
@@ -37,9 +38,14 @@ export const BUILTIN_VFX_PREFABS: readonly VfxPrefab[] = [
   CONFETTI_BURST_PREFAB
 ]
 
+for (const p of BUILTIN_VFX_PREFABS) {
+  registerVfxPrefab(p, 'builtin')
+}
+
 const BY_ID = new Map<string, VfxPrefab>(BUILTIN_VFX_PREFABS.map((p) => [p.id, p]))
 
 export function builtinVfxPrefab(id: string | null | undefined): VfxPrefab | null {
   const key = String(id || '').trim().toLowerCase()
-  return key ? (BY_ID.get(key) ?? null) : null
+  if (!key) return null
+  return BY_ID.get(key) ?? vfxPrefabRegistry.get(key)?.prefab ?? null
 }

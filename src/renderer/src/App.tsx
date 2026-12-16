@@ -10,6 +10,9 @@ import { UnlockDialog, useLocked } from './components/vault/Vault'
 import { LockScreen } from './components/vault/LockScreen'
 import { ReminderAlarms } from './components/reminders/Reminders'
 import { bootstrap } from './store/bootstrap'
+import { useTools } from './store/tools'
+import { loadRuntimeExtensions, syncBuiltinModuleExtensions } from './lib/runtimeExtensions'
+import './extensions/registerBuiltins'
 import { listenBrowser } from './components/side/BrowserTab'
 import { useFileDrop } from './lib/useFileDrop'
 import { dropFiles } from './lib/dropFiles'
@@ -64,9 +67,21 @@ export function App() {
   const [cinemaOn] = useCinema()
   const cinema = view === 'chat' && cinemaOn
   useCinemaKey(view === 'chat', cinemaOn)
+  const enabledModulesKey = useTools((s) =>
+    s.list
+      .filter((m) => m.state === 'on')
+      .map((m) => m.id)
+      .sort()
+      .join(',')
+  )
   useEffect(() => {
     void bootstrap('app')
   }, [])
+  useEffect(() => {
+    const enabled = new Set(enabledModulesKey ? enabledModulesKey.split(',') : [])
+    syncBuiltinModuleExtensions(enabled)
+    if (startup.engine) void loadRuntimeExtensions()
+  }, [startup.engine, enabledModulesKey])
 
   useEffect(() => listenBrowser(), [])
 

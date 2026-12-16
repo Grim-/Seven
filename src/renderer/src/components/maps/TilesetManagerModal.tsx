@@ -23,26 +23,22 @@ function TilesetPreviewThumb({ image }: { image: string }) {
 }
 
 /**
- * Per-Map Tileset Manager Modal.
+ * Per-Map Tileset Manager Panel (renders directly inside a `GraphCanvasSlate` or `Modal`).
  * Lets any Blueprint Map attach multiple tilesets (e.g., Overworld Terrain + Interior/Dungeon + custom PNG tilesheets)
  * with configurable tile size, margin, and spacing, computing non-overlapping GID ranges automatically.
  */
-export function TilesetManagerModal({
-  open,
+export function TilesetManagerPanel({
   tilesets,
   defaultTileSize,
   activeTilesetId,
   onSelectActive,
-  onChange,
-  onClose
+  onChange
 }: {
-  open: boolean
   tilesets: Tileset[]
   defaultTileSize: { w: number; h: number }
   activeTilesetId: string | null
   onSelectActive: (id: string) => void
   onChange: (next: Tileset[]) => void
-  onClose: () => void
 }) {
   const [name, setName] = useState('')
   const [tileW, setTileW] = useState(defaultTileSize.w || 32)
@@ -86,14 +82,8 @@ export function TilesetManagerModal({
   }
 
   return (
-    <Modal
-      open={open}
-      wide
-      title="Map Tilesets"
-      onClose={onClose}
-      bodyClassName="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 font-ui"
-    >
-      <div className="grid grid-cols-1 gap-4 md:grid-cols-[minmax(0,1fr)_300px]">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto p-3 font-ui">
+      <div className="grid grid-cols-1 gap-3 @[560px]:grid-cols-[minmax(0,1fr)_270px]">
         {/* Attached Tilesets List */}
         <div className="flex flex-col gap-2">
           <div className="flex items-center justify-between">
@@ -103,8 +93,8 @@ export function TilesetManagerModal({
           </div>
 
           {tilesets.length === 0 ? (
-            <div className="border border-dashed border-line/60 tone-well-40 p-6 text-center text-[12px] text-dim">
-              No tilesets attached yet. Add a tilesheet on the right (Overworld, Interior, Dungeon, or any PNG grid).
+            <div className="border border-dashed border-line/60 tone-well-40 p-5 text-center text-[12px] text-dim">
+              No tilesets attached yet. Add a tilesheet below or use an Image Layer in the Canvas slate.
             </div>
           ) : (
             <div className="flex flex-col gap-2">
@@ -163,7 +153,7 @@ export function TilesetManagerModal({
         </div>
 
         {/* Add New Tileset Form */}
-        <div className="flex flex-col gap-3 border border-line/60 tone-well-60 p-3">
+        <div className="flex flex-col gap-2.5 border border-line/60 tone-well-60 p-3">
           <span className="flex items-center gap-1.5 font-label text-[10.5px] font-bold caps-10 text-accent">
             <Plus className="h-3.5 w-3.5" /> Add Tilesheet to Map
           </span>
@@ -195,6 +185,36 @@ export function TilesetManagerModal({
           </Button>
         </div>
       </div>
+    </div>
+  )
+}
+
+export function TilesetManagerModal({
+  open,
+  tilesets,
+  defaultTileSize,
+  activeTilesetId,
+  onSelectActive,
+  onChange,
+  onClose
+}: {
+  open: boolean
+  tilesets: Tileset[]
+  defaultTileSize: { w: number; h: number }
+  activeTilesetId: string | null
+  onSelectActive: (id: string) => void
+  onChange: (next: Tileset[]) => void
+  onClose: () => void
+}) {
+  return (
+    <Modal open={open} wide title="Map Tilesets" onClose={onClose} bodyClassName="flex min-h-0 flex-1 flex-col overflow-hidden">
+      <TilesetManagerPanel
+        tilesets={tilesets}
+        defaultTileSize={defaultTileSize}
+        activeTilesetId={activeTilesetId}
+        onSelectActive={onSelectActive}
+        onChange={onChange}
+      />
     </Modal>
   )
 }

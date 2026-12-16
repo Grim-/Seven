@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useSyncExternalStore } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type SetStateAction } from 'react'
 import type { CanvasHistory } from '../components/canvasEditor/types'
 
 /**
@@ -210,4 +210,32 @@ export function useCommandHistory(
     redoCount: snap.redoCount,
     canvasHistory
   }
+}
+
+/** Sets an undoable state: each call is one undo step (`label` names it; calls sharing `mergeKey` merge into one). */
+export type UndoableSetter<T> = (update: SetStateAction<T>, label?: string, mergeKey?: string) => void
+
+/**
+ * `useState` whose every change is undoable (Ctrl+Z / Ctrl+Y through the returned `CanvasHistory`).
+ * The history resets when `scopeKey` changes.
+ */
+export function useUndoableState<T>(scopeKey: string, initial: T | (() => T)): readonly [T, UndoableSetter<T>, CanvasHistory] {
+  const [state, setState] = useState(initial)
+  const latest = useRef(state)
+  latest.current = state
+  const { execute, canvasHistory } = useCommandHistory(scopeKey)
+  const set = useCallback<UndoableSetter<T>>(
+    (update, label = 'Edit', mergeKey) => {
+      const before = latest.current
+      const after = typeof update === 'function' ? (update as (prev: T) => T)(before) : update
+      if (Object.is(before, after)) return
+      const apply = (value: T) => {
+        latest.current = value
+        setState(value)
+      }
+      execute({ label, mergeKey, execute: () => apply(after), undo: () => apply(before) })
+    },
+    [execute]
+  )
+  return [state, set, canvasHistory] as const
 }

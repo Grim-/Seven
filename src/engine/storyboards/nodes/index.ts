@@ -6,3 +6,5 @@ import './world'
 import './character'
 import './handoffs'
 import './agent'
+
+import.meta.glob('./defs/*.ts', { eager: true })

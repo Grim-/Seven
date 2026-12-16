@@ -10,10 +10,11 @@ import {
   useState,
   type ReactNode
 } from 'react'
-import { PanelBottom, PanelLeft, PanelRight, Square, Ungroup } from 'lucide-react'
+import { LayoutGrid, Maximize2, Minimize2, Ungroup } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { useEscapeLayer } from '../../lib/escape'
 import { noteFailure } from '../../store/problems'
+import { Popover } from '../ui'
 import { SlateContainer, type SlateResizeEdge, type SlateStackTab } from '../entries/EntrySlate'
 
 interface RegisteredGraphSlate {
@@ -251,6 +252,7 @@ interface PersistedLayout {
   rect: SlateRect
   dockSize: { left: number; right: number; bottom: number; top: number }
   anchor?: SlateAnchor
+  minimal?: boolean
 }
 
 const PAD = 10
@@ -485,7 +487,8 @@ function dockedBoxStyle(
   dockSize: PersistedLayout['dockSize'],
   a: SlateArea,
   expanded: boolean,
-  collapsedH: number
+  collapsedH: number,
+  minWidth = MIN_W
 ): React.CSSProperties {
   const t = a.inset.top + PAD
   const r = a.inset.right + PAD
@@ -500,14 +503,15 @@ function dockedBoxStyle(
 
   const freeW = a.vw - a.inset.left - a.inset.right
   const freeH = a.vh - a.inset.top - a.inset.bottom
-  const maxSideW = Math.max(320, Math.round(freeW * 0.72))
-  const maxVertH = Math.max(220, Math.round(freeH * 0.72))
+  const effMinW = Math.min(minWidth, Math.max(220, freeW - PAD * 2))
+  const maxSideW = Math.max(effMinW, Math.round(freeW * 0.72))
+  const maxVertH = Math.max(MIN_H, Math.round(freeH * 0.72))
   if (dock === 'left') {
-    const w = Math.min(maxSideW, Math.max(MIN_W, Math.round(dockSize.left)))
+    const w = Math.min(maxSideW, Math.max(effMinW, Math.round(dockSize.left)))
     return { left: l, top: t, bottom: bt, width: w }
   }
   if (dock === 'right') {
-    const w = Math.min(maxSideW, Math.max(MIN_W, Math.round(dockSize.right)))
+    const w = Math.min(maxSideW, Math.max(effMinW, Math.round(dockSize.right)))
     return { right: r, top: t, bottom: bt, width: w }
   }
   if (dock === 'bottom') {
@@ -550,6 +554,8 @@ export function GraphCanvasSlate({
   minWidth = MIN_W,
   anchor = 'right',
   zIndex = 40,
+  minimal = false,
+  padded = false,
   actions,
   onClose,
   children
@@ -565,6 +571,10 @@ export function GraphCanvasSlate({
   minWidth?: number
   anchor?: 'right' | 'center' | 'left'
   zIndex?: number
+  /** Compact slim header + hairline border with zero heavy slate chrome (ideal for live previews & stages). */
+  minimal?: boolean
+  /** Adds standard Slate body padding (`p-3`) and vertical scrolling for inspector/form content. */
+  padded?: boolean
   actions?: ReactNode
   onClose: () => void
   children: ReactNode
@@ -846,7 +856,7 @@ export function GraphCanvasSlate({
               : startY - ev.clientY
       const limit =
         dock === 'left' || dock === 'right'
-          ? { lo: MIN_W, hi: Math.max(MIN_W, Math.round(h.vw * 0.78)) }
+          ? { lo: minWidth, hi: Math.max(minWidth, Math.round(h.vw * 0.78)) }
           : { lo: MIN_H, hi: Math.max(MIN_H, Math.round(h.vh * 0.78)) }
       const clamped = Math.max(limit.lo, Math.min(limit.hi, Math.round(originSize + delta)))
       const next: PersistedLayout = {
@@ -888,7 +898,7 @@ export function GraphCanvasSlate({
     : isDocked
       ? {
           position: 'absolute',
-          ...dockedBoxStyle(layout.dock as Exclude<GraphSlateDock, 'float'>, layout.dockSize, area, expanded, collapsedH),
+          ...dockedBoxStyle(layout.dock as Exclude<GraphSlateDock, 'float'>, layout.dockSize, area, expanded, collapsedH, minWidth),
           zIndex: effectiveZ,
           transition: moveTransition
         }
@@ -898,6 +908,68 @@ export function GraphCanvasSlate({
           zIndex: effectiveZ,
           transition: moveTransition
         }
+
+  const isMinimal = layout.minimal ?? minimal
+  const toggleMinimal = () => {
+    const next: PersistedLayout = { ...layoutRef.current, minimal: !isMinimal }
+    layoutRef.current = next
+    setLayout(next)
+    saveLayout(storageKey, next)
+  }
+
+  const snapChoices: Array<{
+    id: GraphSlateDock | 'max'
+    label: string
+    active: boolean
+    onPick: () => void
+    zoneClass: string
+  }> = [
+    {
+      id: 'left',
+      label: 'Left',
+      active: layout.dock === 'left' && !maximized,
+      onPick: () => setDockMode('left'),
+      zoneClass: 'inset-y-0.5 left-0.5 w-[38%]'
+    },
+    {
+      id: 'right',
+      label: 'Right',
+      active: layout.dock === 'right' && !maximized,
+      onPick: () => setDockMode('right'),
+      zoneClass: 'inset-y-0.5 right-0.5 w-[38%]'
+    },
+    {
+      id: 'bottom',
+      label: 'Bottom',
+      active: layout.dock === 'bottom' && !maximized,
+      onPick: () => setDockMode('bottom'),
+      zoneClass: 'inset-x-0.5 bottom-0.5 h-[40%]'
+    },
+    {
+      id: 'top',
+      label: 'Top',
+      active: layout.dock === 'top' && !maximized,
+      onPick: () => setDockMode('top'),
+      zoneClass: 'inset-x-0.5 top-0.5 h-[40%]'
+    },
+    {
+      id: 'float',
+      label: 'Float',
+      active: layout.dock === 'float' && !maximized,
+      onPick: () => setDockMode('float'),
+      zoneClass: 'inset-x-2 inset-y-1.5'
+    },
+    {
+      id: 'max',
+      label: 'Fill',
+      active: maximized,
+      onPick: () => {
+        setExpanded(true)
+        setMaximized(true)
+      },
+      zoneClass: 'inset-0.5'
+    }
+  ]
 
   const dockButtons = (
     <span className="inline-flex items-center gap-0.5">
@@ -915,50 +987,65 @@ export function GraphCanvasSlate({
           <Ungroup className="h-3 w-3" />
         </button>
       )}
-      <button
-        type="button"
-        title="Dock Left"
-        onClick={() => setDockMode('left')}
-        className={cn(
-          'p-0.5 transition-colors cursor-pointer',
-          layout.dock === 'left' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
-        )}
+      <Popover
+        align="end"
+        side="bottom"
+        className="w-[196px] p-2"
+        title="Snap layout & frame"
+        triggerClassName="flex h-5 w-5 items-center justify-center text-dim hover:text-accent cursor-pointer"
+        trigger={<LayoutGrid className="h-3 w-3" />}
       >
-        <PanelLeft className="h-3 w-3" />
-      </button>
-      <button
-        type="button"
-        title="Dock Bottom"
-        onClick={() => setDockMode('bottom')}
-        className={cn(
-          'p-0.5 transition-colors cursor-pointer',
-          layout.dock === 'bottom' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
+        {(close) => (
+          <div className="flex flex-col gap-2 font-ui">
+            <div className="grid grid-cols-3 gap-1.5">
+              {snapChoices.map((choice) => (
+                <button
+                  key={choice.id}
+                  type="button"
+                  onClick={() => {
+                    choice.onPick()
+                    close()
+                  }}
+                  title={`Snap ${choice.label}`}
+                  className={cn(
+                    'group/snap flex flex-col items-center gap-1 border p-1 transition-colors cursor-pointer',
+                    choice.active
+                      ? 'border-accent bg-accent/12 text-accent'
+                      : 'border-line/45 tone-well-60 text-dim hover:border-accent/60 hover:text-ink'
+                  )}
+                >
+                  <span className="relative block h-7 w-10 border border-line/60 bg-bg/80">
+                    <span
+                      className={cn(
+                        'absolute transition-colors',
+                        choice.zoneClass,
+                        choice.active ? 'bg-accent/80' : 'bg-dim/45 group-hover/snap:bg-accent/65'
+                      )}
+                    />
+                  </span>
+                  <span className="text-[9px] font-semibold leading-none">{choice.label}</span>
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                toggleMinimal()
+                close()
+              }}
+              className={cn(
+                'flex w-full items-center justify-between border px-2 py-1 text-[10px] font-semibold transition-colors cursor-pointer',
+                isMinimal
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line/45 tone-well-60 text-dim hover:border-accent/60 hover:text-ink'
+              )}
+            >
+              <span>Minimal Frame</span>
+              {isMinimal ? <Minimize2 className="h-3 w-3" /> : <Maximize2 className="h-3 w-3" />}
+            </button>
+          </div>
         )}
-      >
-        <PanelBottom className="h-3 w-3" />
-      </button>
-      <button
-        type="button"
-        title="Dock Right"
-        onClick={() => setDockMode('right')}
-        className={cn(
-          'p-0.5 transition-colors cursor-pointer',
-          layout.dock === 'right' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
-        )}
-      >
-        <PanelRight className="h-3 w-3" />
-      </button>
-      <button
-        type="button"
-        title="Float Window"
-        onClick={() => setDockMode('float')}
-        className={cn(
-          'p-0.5 transition-colors cursor-pointer',
-          layout.dock === 'float' && !maximized ? 'text-accent' : 'text-dim hover:text-ink'
-        )}
-      >
-        <Square className="h-2.5 w-2.5" />
-      </button>
+      </Popover>
     </span>
   )
 
@@ -970,7 +1057,7 @@ export function GraphCanvasSlate({
           aria-hidden
           style={{
             position: 'absolute',
-            ...dockedBoxStyle(snapPreview, layout.dockSize, area, true, collapsedH),
+            ...dockedBoxStyle(snapPreview, layout.dockSize, area, true, collapsedH, minWidth),
             zIndex: zIndex - 1
           }}
           className="pointer-events-none flex items-center justify-center border-2 border-dashed border-accent bg-accent/12 backdrop-blur-xs"
@@ -996,6 +1083,7 @@ export function GraphCanvasSlate({
         <SlateContainer
           title={title}
           tag={tag}
+          minimal={isMinimal}
           expanded={expanded}
           maximized={false}
           fillCell={fillMode}
@@ -1021,7 +1109,12 @@ export function GraphCanvasSlate({
           actions={dockButtons}
           className={fillMode ? 'h-full w-full' : undefined}
         >
-          <div className="@container flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+          <div
+            className={cn(
+              '@container flex min-h-0 flex-1 flex-col bg-bg',
+              padded ? 'overflow-y-auto p-3' : 'overflow-hidden'
+            )}
+          >
             {children}
           </div>
         </SlateContainer>

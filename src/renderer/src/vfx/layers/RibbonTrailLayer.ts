@@ -1,5 +1,5 @@
 import { Graphics } from 'pixi.js'
-import type { VfxLayerDef } from '@shared/vfx'
+import { createDefaultRibbonLayer, type VfxLayerDef } from '@shared/vfx'
 import type { Point2D } from '../motion/registry'
 import { resolveVfxColorInt } from '../themePalette'
 import {
@@ -71,10 +71,25 @@ class RibbonTrailRuntime implements LayerRuntime {
 }
 
 export class RibbonTrailLayerFactory implements LayerFactory {
+  readonly id = 'ribbon_trail'
   readonly kind = 'ribbon_trail'
+  readonly label = 'Ribbon Trail'
+  readonly group = 'VFX Layers'
+  readonly icon = 'Wind'
+  readonly tone = 'cyan' as const
+  readonly description = 'Tapered motion trail following projectile or anchor path'
+  readonly order = 20
+  readonly outputs = [{ id: 'onEnd', label: 'On End', tone: 'default' as const }]
+  readonly defaultTrigger = 'onTravel'
+  newLayer(name?: string): VfxLayerDef {
+    return createDefaultRibbonLayer(name)
+  }
+  summarize(layer: VfxLayerDef): string {
+    return `Width ${layer.ribbonWidth ?? 16}px · Len ${layer.ribbonLength ?? 14}`
+  }
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime {
     return new RibbonTrailRuntime(def, ctx)
   }
 }
 
-registerLayerFactory(new RibbonTrailLayerFactory())
+registerLayerFactory(new RibbonTrailLayerFactory(), 'builtin')

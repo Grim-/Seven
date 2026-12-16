@@ -1,4 +1,5 @@
 import type { AttributionEntry, ModuleActionDef, ModuleKind, ModuleSettingDef, PageTypeInfo, PanelTabInfo, ToolPermission } from '@shared/types'
+import type { EditorExtensionContributionKind } from '@shared/extensions/manifest'
 import { API_VERSION } from './sdk'
 
 export interface McpConfig {
@@ -32,6 +33,7 @@ export interface Manifest {
   presentations: TemplateSpec[]
   dependencies: string[]
   attributions: AttributionEntry[]
+  editorExtensions: Partial<Record<EditorExtensionContributionKind, string[]>>
   mcp: McpConfig | null
 }
 
@@ -208,6 +210,28 @@ function attributionsOf(value: unknown, moduleId: string): AttributionEntry[] {
   return out
 }
 
+const EXT_KINDS: readonly EditorExtensionContributionKind[] = [
+  'brushes',
+  'canvasTools',
+  'tilesets',
+  'vfx',
+  'nodes',
+  'mapGenerators'
+]
+
+function editorExtensionsOf(value: unknown): Partial<Record<EditorExtensionContributionKind, string[]>> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
+  const raw = value as Record<string, unknown>
+  const out: Partial<Record<EditorExtensionContributionKind, string[]>> = {}
+  for (const kind of EXT_KINDS) {
+    const list = raw[kind]
+    if (!Array.isArray(list)) continue
+    const clean = list.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim())
+    if (clean.length) out[kind] = clean
+  }
+  return out
+}
+
 export function parseManifest(input: unknown, folderName: string, builtin: boolean): Manifest {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new Error('module.json must be a JSON object')
   const raw = input as Record<string, unknown>
@@ -241,6 +265,7 @@ export function parseManifest(input: unknown, folderName: string, builtin: boole
     presentations: presentationsOf(raw.presentations),
     dependencies: Array.isArray(raw.dependencies) ? [...new Set(raw.dependencies.filter((d): d is string => typeof d === 'string' && ID_PATTERN.test(d) && d !== id))] : [],
     attributions: attributionsOf(raw.attributions, id),
+    editorExtensions: editorExtensionsOf(raw.editorExtensions),
     panel: panelOf(raw.panel, typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id),
     pages: pagesOf(raw.kinds ?? raw.pages, raw.view, raw.panel, id, typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id),
     mcp: kind === 'mcp' ? mcpOf((raw.mcp && typeof raw.mcp === 'object' ? raw.mcp : raw) as Record<string, unknown>) : null

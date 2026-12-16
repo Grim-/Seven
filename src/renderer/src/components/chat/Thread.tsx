@@ -1,11 +1,10 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
+import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { motion } from 'motion/react'
 import { OutputTray } from '../side/SidePanel'
 import { TodoBar } from './TodoBar'
 import {
   AssistantRuntimeProvider,
   ComposerPrimitive,
-  MessageByIndexProvider,
   MessagePrimitive,
   ThreadPrimitive,
   type EmptyMessagePartProps,
@@ -40,7 +39,7 @@ import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
 import { ComposerReferences, UserTextPart, withReferences } from './References'
 import { referencesIn } from '@shared/text'
 import { Pressable } from '../ui/Pressable'
-import { AlertBox, Button, EmptyState, Modal, VirtualList, openMenu, DropOverlay } from '../ui'
+import { AlertBox, Button, EmptyState, Modal, openMenu, DropOverlay } from '../ui'
 import { engine, main } from '../../lib/ipc'
 import { IN_APP } from '../../lib/mode'
 import { useData } from '../../store/data'
@@ -293,19 +292,18 @@ function MessageRow() {
   return <AssistantMessage messageId={id} statusType={statusType} reason={reason} error={error} notice={notice} />
 }
 
-function VirtualMessages({ viewport }: { viewport: React.RefObject<HTMLDivElement | null> }) {
-  const aui = useAui()
-  const count = useAuiState((s) => s.thread.messages.length)
+function ThreadMessages() {
   const look = useThreadLook()
-  const keyOf = useCallback((i: number) => aui.thread().getState().messages[i]?.id ?? i, [aui])
   return (
-    <VirtualList count={count} scroller={viewport} estimate={180} overscan={6} keyOf={keyOf} rowClassName={(i) => (i < count - 1 ? look.gap : undefined)}>
-      {(i) => (
-        <MessageByIndexProvider index={i}>
-          <MessageRow />
-        </MessageByIndexProvider>
-      )}
-    </VirtualList>
+    <div className="[&>*:last-child]:pb-0">
+      <ThreadPrimitive.Messages>
+        {() => (
+          <div className={look.gap}>
+            <MessageRow />
+          </div>
+        )}
+      </ThreadPrimitive.Messages>
+    </div>
   )
 }
 
@@ -1102,7 +1100,7 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
               onMouseEnter={isTabletop ? () => setChatHovered(true) : undefined}
               onMouseLeave={isTabletop ? () => setChatHovered(false) : undefined}
             >
-              <VirtualMessages viewport={viewport} />
+              <ThreadMessages />
             </div>
             <ThreadPrimitive.ScrollToBottom className="pointer-events-auto sticky bottom-2 left-full flex h-8 w-8 items-center justify-center border border-line tone-well-80 text-accent hover:border-accent disabled:invisible">
               <ArrowDown className="h-4 w-4" />

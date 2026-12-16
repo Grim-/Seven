@@ -1,4 +1,4 @@
-import type { VfxLayerDef } from '@shared/vfx'
+import { createDefaultAudioLayer, type VfxLayerDef } from '@shared/vfx'
 import { playSfx } from '../../store/audio'
 import {
   registerLayerFactory,
@@ -36,10 +36,24 @@ class AudioCueRuntime implements LayerRuntime {
 }
 
 export class AudioCueLayerFactory implements LayerFactory {
+  readonly id = 'audio_cue'
   readonly kind = 'audio_cue'
+  readonly label = 'Audio Cue'
+  readonly group = 'VFX Layers'
+  readonly icon = 'Volume2'
+  readonly tone = 'default' as const
+  readonly description = 'Triggers a sound effect synchronized with the VFX timeline'
+  readonly order = 40
+  readonly outputs = [{ id: 'onEnd', label: 'On End', tone: 'default' as const }]
+  newLayer(name?: string): VfxLayerDef {
+    return createDefaultAudioLayer(name)
+  }
+  summarize(layer: VfxLayerDef): string {
+    return layer.sfx?.trackId || 'Audio cue'
+  }
   create(def: VfxLayerDef): LayerRuntime {
     return new AudioCueRuntime(def)
   }
 }
 
-registerLayerFactory(new AudioCueLayerFactory())
+registerLayerFactory(new AudioCueLayerFactory(), 'builtin')

@@ -1,4 +1,5 @@
-import { BARRIER, LAND, VOID } from './LandShape.js';
+import { BARRIER, VOID } from './LandShape.js';
+import { BAND_BEACH, BAND_SHALLOWS, bandsOf, isDungeonMap, isLandBand, primaryShapes, shapeById } from './MapValue.js';
 
 export const DEFAULT_PALETTE = {
   void: [15, 23, 42],
@@ -23,8 +24,8 @@ export const DEFAULT_PALETTE = {
   text: '#ffffff',
 };
 
-export function renderMapToCanvas(canvas, mapResult, options = {}) {
-  if (!canvas || !mapResult) return;
+export function renderMapToCanvas(canvas, layers, options = {}) {
+  if (!canvas || !layers) return;
 
   const {
     tileSize = null,
@@ -34,10 +35,15 @@ export function renderMapToCanvas(canvas, mapResult, options = {}) {
     showLabels = true,
   } = options;
 
-  const width = mapResult.width;
-  const height = mapResult.height;
-  const isDungeon = !!mapResult.dungeon || !!mapResult.floorMask;
-  const rawMask = isDungeon ? mapResult.floorMask : mapResult.mask;
+  const width = layers.width;
+  const height = layers.height;
+  const isDungeon = isDungeonMap(layers);
+  const floor = layers.channels.floor;
+  const bands = isDungeon ? null : bandsOf(layers);
+  const elevation = layers.channels.height;
+  const water = layers.channels.water;
+  const road = layers.channels.road;
+  const rooms = primaryShapes(layers);
 
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
@@ -52,19 +58,21 @@ export function renderMapToCanvas(canvas, mapResult, options = {}) {
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = y * width + x;
-      const val = rawMask[idx];
       let color;
 
       if (isDungeon) {
-        color = val ? palette.floor : palette.wall;
+        color = floor[idx] >= 0.5 ? palette.floor : palette.wall;
       } else {
+        const val = bands[idx];
         if (val === BARRIER || val === VOID) color = palette.water;
-        else if (val === 254) color = palette.shallows;
-        else if (val === 253) color = palette.sand;
-        else if (val >= LAND && val <= 3) {
-          if (mapResult.fields?.elevation && mapResult.fields.elevation[idx] > 7) {
-            const el = mapResult.fields.elevation[idx];
+        else if (val === BAND_SHALLOWS) color = palette.shallows;
+        else if (val === BAND_BEACH) color = palette.sand;
+        else if (isLandBand(val)) {
+          if (elevation && elevation[idx] > 7) {
+            const el = elevation[idx];
             color = el > 18 ? palette.rock : (el > 12 ? palette.mudstone : palette.stone);
+          } else if (road && road[idx] >= 0.5) {
+            color = palette.stone;
           } else {
             color = palette.floor;
           }
@@ -72,9 +80,7 @@ export function renderMapToCanvas(canvas, mapResult, options = {}) {
           color = palette.rim;
         }
 
-        if (mapResult.fields?.water && !isNaN(mapResult.fields.water[idx]) && mapResult.fields.water[idx] > 50) {
-          color = palette.river;
-        }
+        if (water && water[idx] > 50) color = palette.river;
       }
 
       for (let py = 0; py < actualTileSize; py++) {
@@ -91,29 +97,33 @@ export function renderMapToCanvas(canvas, mapResult, options = {}) {
 
   ctx.putImageData(imgData, 0, 0);
 
-  if (isDungeon && mapResult.rooms?.length && showRooms) {
-    if (showCorridors && mapResult.dungeon?.connectionManager) {
+  if (rooms?.items.length && showRooms) {
+    if (showCorridors && rooms.links?.length) {
       ctx.lineWidth = Math.max(1, Math.floor(actualTileSize * 0.75));
       ctx.strokeStyle = palette.corridorLine;
 
-      for (const conn of mapResult.dungeon.connectionManager.allConnections) {
+      for (const link of rooms.links) {
+        const a = shapeById(layers, link.a);
+        const b = shapeById(layers, link.b);
+        if (!a?.center || !b?.center) continue;
         ctx.beginPath();
-        ctx.moveTo(conn.roomA.center.x * actualTileSize, conn.roomA.center.y * actualTileSize);
-        ctx.lineTo(conn.roomB.center.x * actualTileSize, conn.roomB.center.y * actualTileSize);
+        ctx.moveTo(a.center.x * actualTileSize, a.center.y * actualTileSize);
+        ctx.lineTo(b.center.x * actualTileSize, b.center.y * actualTileSize);
         ctx.stroke();
       }
     }
 
-    for (const room of mapResult.rooms) {
-      const rx = room.bounds.minX * actualTileSize;
-      const ry = room.bounds.minY * actualTileSize;
+    for (const room of rooms.items) {
+      const rx = room.bounds.x * actualTileSize;
+      const ry = room.bounds.y * actualTileSize;
       const rw = room.bounds.width * actualTileSize;
       const rh = room.bounds.height * actualTileSize;
+      const type = room.data?.type;
 
       let roomColor = palette.normalRoom;
-      if (room.type === 'start') roomColor = palette.startRoom;
-      else if (room.type === 'end') roomColor = palette.endRoom;
-      else if (room.isOnCriticalPath) roomColor = palette.criticalRoom;
+      if (type === 'start') roomColor = palette.startRoom;
+      else if (type === 'end') roomColor = palette.endRoom;
+      else if (room.data?.isOnCriticalPath) roomColor = palette.criticalRoom;
 
       ctx.strokeStyle = roomColor;
       ctx.lineWidth = Math.max(1, Math.floor(actualTileSize * 0.5));
@@ -124,26 +134,27 @@ export function renderMapToCanvas(canvas, mapResult, options = {}) {
         ctx.font = `${Math.max(10, Math.floor(actualTileSize * 2))}px monospace`;
         ctx.textAlign = 'center';
         ctx.textBaseline = 'middle';
-        const label = room.type === 'start' ? 'START' : room.type === 'end' ? 'END' : `R${room.id}`;
-        ctx.fillText(label, (room.bounds.minX + room.bounds.width / 2) * actualTileSize, (room.bounds.minY + room.bounds.height / 2) * actualTileSize);
+        const label = type === 'start' ? 'START' : type === 'end' ? 'END' : `R${room.id}`;
+        ctx.fillText(label, (room.bounds.x + room.bounds.width / 2) * actualTileSize, (room.bounds.y + room.bounds.height / 2) * actualTileSize);
       }
     }
   }
 }
 
-export function pickRoomAtCanvas(canvas, mapResult, clientX, clientY, tileSize = null) {
-  if (!canvas || !mapResult?.rooms?.length) return null;
+export function pickRoomAtCanvas(canvas, layers, clientX, clientY, tileSize = null) {
+  const rooms = layers ? primaryShapes(layers) : null;
+  if (!canvas || !rooms?.items.length) return null;
 
   const rect = canvas.getBoundingClientRect();
   const scaleX = canvas.width / rect.width;
   const scaleY = canvas.height / rect.height;
 
-  const actualTileSize = tileSize ?? Math.max(1, Math.floor(Math.min(canvas.width / mapResult.width, canvas.height / mapResult.height)));
+  const actualTileSize = tileSize ?? Math.max(1, Math.floor(Math.min(canvas.width / layers.width, canvas.height / layers.height)));
   const tileX = Math.floor(((clientX - rect.left) * scaleX) / actualTileSize);
   const tileY = Math.floor(((clientY - rect.top) * scaleY) / actualTileSize);
 
-  return mapResult.rooms.find((room) => {
+  return rooms.items.find((room) => {
     const b = room.bounds;
-    return tileX >= b.minX && tileX < b.minX + b.width && tileY >= b.minY && tileY < b.minY + b.height;
+    return tileX >= b.x && tileX < b.x + b.width && tileY >= b.y && tileY < b.y + b.height;
   }) ?? null;
 }

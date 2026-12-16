@@ -111,7 +111,7 @@ export function buildTerrainCatalog(
 
 const imageCache = new Map<string, HTMLImageElement>()
 
-function loadImageCached(url: string, onLoad: (img: HTMLImageElement) => void): void {
+export function loadImageCached(url: string, onLoad: (img: HTMLImageElement) => void): void {
   const existing = imageCache.get(url)
   if (existing && existing.complete && existing.naturalWidth > 0) {
     onLoad(existing)

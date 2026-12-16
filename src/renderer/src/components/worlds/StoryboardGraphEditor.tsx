@@ -16,12 +16,13 @@ import {
   Trash2,
   Upload
 } from 'lucide-react'
+import { graphNodeRegistry } from '@shared/extensions/nodes/registry'
 import {
   isStageNode,
+  listStoryNodeCatalog,
+  resolveStoryNodeMeta,
   storyboardEntryNodeId,
-  STORY_NODE_BY_KIND,
   storyNodeOutputPorts,
-  STORY_NODE_CATALOG,
   type Storyboard,
   type StoryEdge,
   type StoryNode,
@@ -30,6 +31,7 @@ import {
 import { engine } from '../../lib/ipc'
 import { useCommandHistory } from '../../lib/commandHistory'
 import { failed } from '../../lib/notify'
+import { useExtensions } from '../../lib/useExtensions'
 import { useLive } from '../../lib/useLive'
 import { useApp } from '../../store/app'
 import { useAgents } from '../../store/agents'
@@ -40,13 +42,14 @@ import { usePlayMode } from '../play/state/playModeStore'
 import {
   GraphCanvasSlate,
   NodeGraphEditor,
+  useGraphClipboardProps,
   type GraphEdgeItem,
   type GraphNodeItem,
   type GraphNodeTemplate
 } from '../nodeGraph'
 import { openPortableExport, openPortableImportFromFiles } from '../portability/portabilityStore'
 import { useReportActiveEntry } from '../../store/activeKindEntry'
-import { Button, EmptyState, type MenuItem, confirmDelete } from '../ui'
+import { Button, EmptyState, NamedIcon, type MenuItem, confirmDelete } from '../ui'
 import { isVisualDisplayNode } from './StoryNodeVisualPreview'
 import { BoardSettingsTab } from './storyboardEditor/BoardSettingsTab'
 import { CopyPropertiesModal } from './storyboardEditor/CopyPropertiesModal'
@@ -62,7 +65,6 @@ import {
   createPasteNodesCommand,
   createPatchNodeCommand
 } from './storyboardEditor/commands'
-import { useGraphClipboard } from './storyboardEditor/graphClipboard'
 import { NODE_ICONS } from './storyboardEditor/icons'
 import { NodeCardBody, NodeCardFooter } from './storyboardEditor/nodeCard'
 import { NodeScenePreview } from './storyboardEditor/NodeScenePreview'
@@ -146,7 +148,6 @@ export function StoryboardGraphEditor({
   const [inputsOpen, setInputsOpen] = useState(false)
   const [optimistic, setOptimistic] = useState<Record<string, Storyboard>>({})
   const liveViewportsRef = useRef<Map<string, { x: number; y: number; zoom: number }>>(new Map())
-  const hasClipboardPayload = useGraphClipboard((s) => Boolean(s.payload?.nodes.length))
 
   useEffect(() => {
     if (initialBoardId) {
@@ -183,18 +184,23 @@ export function StoryboardGraphEditor({
 
   useReportActiveEntry('storyboard', !worldId && !isEmbedded && activeBoard ? activeBoard.id : null, activeBoard?.title ?? null)
 
-  // Build plain-English 2-level grouped Templates for the whole palette
+  // Build plain-English 2-level grouped Templates for the whole palette (built-in + registered Module/extension nodes)
+  const registeredGraphNodes = useExtensions(graphNodeRegistry, (d) => d.graphScope === 'storyboard')
   const activeTemplates = useMemo<GraphNodeTemplate[]>(() => {
-    return STORY_NODE_CATALOG.map((entry) => ({
-      kind: entry.kind,
-      group: entry.menuGroup,
-      subgroup: entry.menuSubgroup,
-      label: entry.label,
-      description: entry.description,
-      tone: entry.tone,
-      icon: NODE_ICONS[entry.kind]
-    }))
-  }, [])
+    const extById = new Map(registeredGraphNodes.map((d) => [d.id, d]))
+    return listStoryNodeCatalog().map((entry) => {
+      const ext = extById.get(entry.kind)
+      return {
+        kind: entry.kind,
+        group: entry.menuGroup,
+        subgroup: entry.menuSubgroup,
+        label: entry.label,
+        description: entry.description,
+        tone: entry.tone,
+        icon: NODE_ICONS[entry.kind] ?? (ext?.icon ? <NamedIcon name={ext.icon} className="h-3.5 w-3.5" /> : undefined)
+      }
+    })
+  }, [registeredGraphNodes])
 
   // Keep newly selected/created boards hydrated immediately so `selectedBoardId` is never clobbered while `storyboards.list` refreshes.
   useEffect(() => {
@@ -447,7 +453,7 @@ export function StoryboardGraphEditor({
 
     if (spawnAndConnect) {
       const k = spawnAndConnect.kind as StoryNodeKind
-      const meta = STORY_NODE_BY_KIND[k]
+      const meta = resolveStoryNodeMeta(k)
       const newId = `${k}_${Date.now().toString(36)}`
       const spawned: StoryNode = {
         id: newId,
@@ -516,46 +522,23 @@ export function StoryboardGraphEditor({
     persistBoard({ ...cur, nodes: nextNodes, edges: nextEdges })
   }
 
-  const handleCopyNodes = (ids: readonly string[]) => {
-    if (!activeBoard || !ids.length) return
-    const { nodeCount, edgeCount } = useGraphClipboard
-      .getState()
-      .copySelection(activeBoard.nodes, activeBoard.edges, ids, activeBoard.id)
-    if (nodeCount > 0) {
-      toast.info(
-        'Copied to Clipboard',
-        `${nodeCount} node${nodeCount === 1 ? '' : 's'}${edgeCount ? ` & ${edgeCount} wire${edgeCount === 1 ? '' : 's'}` : ''}`
-      )
+  const clipboard = useGraphClipboardProps({
+    scope: 'storyboard',
+    nodes: activeBoard?.nodes ?? [],
+    edges: activeBoard?.edges ?? [],
+    insert: ({ nodes, edges }) => {
+      const cur = currentBoard()
+      if (!cur || !nodes.length) return []
+      cmdHistory.execute(createPasteNodesCommand(cur, nodes, edges, runApplyBoard))
+      const ids = nodes.map((n) => n.id)
+      setSelectedNodeId(ids[0] ?? null)
+      setSelectedNodeIds(ids)
+      return ids
     }
-  }
-
-  const handlePasteNodes = (atWorld?: { x: number; y: number } | null): readonly string[] => {
-    const cur = currentBoard()
-    if (!cur) return []
-    const built = useGraphClipboard.getState().buildPaste(atWorld)
-    if (!built || !built.nodes.length) return []
-    cmdHistory.execute(createPasteNodesCommand(cur, built.nodes, built.edges, runApplyBoard))
-    const ids = built.nodes.map((n) => n.id)
-    setSelectedNodeId(ids[0] ?? null)
-    setSelectedNodeIds(ids)
-    toast.success(
-      'Pasted',
-      `${built.nodes.length} node${built.nodes.length === 1 ? '' : 's'}${built.edges.length ? ` & ${built.edges.length} wire${built.edges.length === 1 ? '' : 's'}` : ''}`
-    )
-    return ids
-  }
-
-  const handleDuplicateNodes = (ids: readonly string[]): readonly string[] => {
-    if (!activeBoard || !ids.length) return []
-    const { nodeCount } = useGraphClipboard
-      .getState()
-      .copySelection(activeBoard.nodes, activeBoard.edges, ids, activeBoard.id)
-    if (!nodeCount) return []
-    return handlePasteNodes(null)
-  }
+  })
 
   const duplicateNode = (node: StoryNode) => {
-    handleDuplicateNodes([node.id])
+    clipboard.onDuplicateNodes([node.id])
   }
 
   const alignSelectedNodes = (axis: 'left' | 'top') => {
@@ -607,7 +590,9 @@ export function StoryboardGraphEditor({
     if (!activeBoard) return []
     const entryId = storyboardEntryNodeId(activeBoard)
     return activeBoard.nodes.map((node) => {
-      const meta = STORY_NODE_BY_KIND[node.kind]
+      const meta = resolveStoryNodeMeta(node.kind)
+      const badge = meta?.badge ?? node.kind.toUpperCase()
+      const tone = meta?.tone ?? 'default'
       const isPinComposite = node.kind === 'sequence' || node.kind === 'selector' || node.kind === 'parallel'
       const isRichStage =
         node.kind === 'story_scroll' ||
@@ -619,8 +604,8 @@ export function StoryboardGraphEditor({
       return {
         id: node.id,
         title: node.title,
-        badge: node.exposedFields?.length ? `${meta.badge} · ${node.exposedFields.length} EXP` : meta.badge,
-        accentTone: meta.tone,
+        badge: node.exposedFields?.length ? `${badge} · ${node.exposedFields.length} EXP` : badge,
+        accentTone: tone,
         x: node.x,
         y: node.y,
         bodyHeight: isPinComposite ? 0 : isRichStage ? 112 : isVisual ? 82 : undefined,
@@ -695,7 +680,7 @@ export function StoryboardGraphEditor({
     group: b.worldId ? 'World Storyboards' : 'Global Storyboards',
     note: b.description || undefined
   }))
-  const selectedMeta = selectedNode ? STORY_NODE_BY_KIND[selectedNode.kind] : null
+  const selectedMeta = selectedNode ? resolveStoryNodeMeta(selectedNode.kind) : null
   const selectedNodeWires = selectedNode
     ? activeBoard.edges.filter((e) => e.fromNodeId === selectedNode.id || e.toNodeId === selectedNode.id)
     : []
@@ -875,10 +860,7 @@ export function StoryboardGraphEditor({
               viewport: { ...cam, ...(selectedNodeId ? { lastSelectedNodeId: selectedNodeId } : {}) }
             }).catch(() => undefined)
           }}
-          onCopyNodes={handleCopyNodes}
-          onPasteNodes={handlePasteNodes}
-          onDuplicateNodes={handleDuplicateNodes}
-          canPaste={hasClipboardPayload}
+          clipboard={clipboard}
           nodes={graphNodes}
           edges={graphEdges}
           entryNodeId={storyboardEntryNodeId(activeBoard)}
@@ -918,7 +900,7 @@ export function StoryboardGraphEditor({
             const cur = currentBoard()
             if (!cur) return
             const k = kind as StoryNodeKind
-            const meta = STORY_NODE_BY_KIND[k]
+            const meta = resolveStoryNodeMeta(k)
             const id = `${k}_${Date.now().toString(36)}`
             const node: StoryNode = {
               id,

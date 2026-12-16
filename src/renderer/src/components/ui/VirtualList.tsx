@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react'
 import { defaultRangeExtractor, useVirtualizer, type Range } from '@tanstack/react-virtual'
 import { cn } from '../../lib/cn'
 
@@ -64,7 +64,7 @@ export const VirtualList = forwardRef<VirtualListHandle, VirtualListProps>(funct
   const keyOfRef = useRef(keyOf)
   keyOfRef.current = keyOf
   const [scrollMargin, setScrollMargin] = useState(0)
-  const [, attach] = useState(0)
+  const [scrollEl, setScrollEl] = useState<HTMLElement | null>(null)
 
   const getItemKey = useMemo(() => (i: number) => keyOfRef.current ? keyOfRef.current(i) : i, [])
 
@@ -96,8 +96,6 @@ export const VirtualList = forwardRef<VirtualListHandle, VirtualListProps>(funct
     scrollMargin,
     rangeExtractor
   })
-  virtualizer.shouldAdjustScrollPositionOnItemSizeChange = () => false
-
   useImperativeHandle(
     ref,
     () => ({
@@ -110,25 +108,31 @@ export const VirtualList = forwardRef<VirtualListHandle, VirtualListProps>(funct
     [virtualizer, count]
   )
 
-  useLayoutEffect(() => {
+  const syncMargin = useCallback(() => {
     const el = list.current
     const sc = scroller.current
     if (!el || !sc) return
-    const sync = () => {
-      const next = Math.round(offsetIn(el, sc))
-      setScrollMargin((prev) => (prev === next ? prev : next))
-    }
-    sync()
-    const ro = new ResizeObserver(sync)
-    ro.observe(sc)
-    return () => ro.disconnect()
+    const next = Math.round(offsetIn(el, sc))
+    setScrollMargin((prev) => (prev === next ? prev : next))
   }, [scroller])
 
+  // Content above the list (an empty state, banners) can come and go without the scroller resizing,
+  // so the list's offset is re-read after every render, not only on scroller resize.
+  useLayoutEffect(syncMargin)
+
+  useLayoutEffect(() => {
+    const sc = scroller.current
+    if (!sc) return
+    const ro = new ResizeObserver(syncMargin)
+    ro.observe(sc)
+    return () => ro.disconnect()
+  }, [scroller, scrollEl, syncMargin])
+
+  // The scroller's ref attaches after this list's first layout pass; re-render once it exists so
+  // the virtualizer and the observers above pick it up.
   useEffect(() => {
-    if (scroller.current && virtualizer.scrollElement !== scroller.current) {
-      attach((n) => n + 1)
-    }
-  }, [scroller, virtualizer])
+    if (scroller.current !== scrollEl) setScrollEl(scroller.current)
+  })
 
   const items = virtualizer.getVirtualItems()
   const margin = virtualizer.options.scrollMargin

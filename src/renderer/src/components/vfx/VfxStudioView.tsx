@@ -6,27 +6,18 @@ import {
   ArrowLeft,
   Crosshair,
   Download,
-  Flame,
   GitBranch,
   Layers,
-  Music,
   Play,
   Save,
   SlidersHorizontal,
   Sparkles,
   Square,
-  Sun,
   Tv,
   Upload,
-  Wind,
   Zap
 } from 'lucide-react'
 import {
-  createDefaultAudioLayer,
-  createDefaultEmitterLayer,
-  createDefaultLightLayer,
-  createDefaultRibbonLayer,
-  createDefaultScreenFxLayer,
   createDefaultVfxPrefab,
   type VfxLayerDef,
   type VfxLayerTriggerEvent,
@@ -37,41 +28,46 @@ import {
 import { cn } from '../../lib/cn'
 import { useCommandHistory } from '../../lib/commandHistory'
 import { useEscapeLayer } from '../../lib/escape'
+import { useExtensions } from '../../lib/useExtensions'
 import { toast } from '../../store/toasts'
 import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../../store/vfxPrefabs'
 import { PixiVfxHost, type VfxEngineStats, type VfxHostHandle } from '../../vfx'
+import { emitsParticles, newLayerOf, resolveLayerFactory, vfxLayerRegistry } from '../../vfx/layers'
+import { resolveMotionDriver } from '../../vfx/motion'
 import type { Point2D } from '../canvasEditor'
 import {
   GraphCanvasSlate,
   GraphSlateStackProvider,
   NodeGraphEditor,
+  useGraphClipboardProps,
   type GraphEdgeItem,
   type GraphNodeItem,
   type GraphNodeTemplate,
-  type GraphPort,
-  type GraphPortTone
+  type GraphPort
 } from '../nodeGraph'
 import { openPortableExport, openPortableImportFromFiles } from '../portability/portabilityStore'
-import { Button, Segmented } from '../ui'
+import { Button, Input, NamedIcon, Segmented } from '../ui'
 import { VfxInspectorPanels } from './VfxInspectorPanels'
 import { VfxLibraryPanel } from './VfxLibraryPanel'
 import { VfxSpriteThumb, type VfxSpriteSelection } from './VfxSpritePicker'
 
 const ROOT_NODE_ID = '__vfx_root__'
 
-const LAYER_TONE: Record<string, GraphPortTone> = {
-  particle_emitter: 'accent',
-  ribbon_trail: 'cyan',
-  light_glow: 'ok',
-  audio_cue: 'default',
-  screen_fx: 'alert'
-}
-
 const VALID_TRIGGER_PORTS = new Set<string>(['onSpawn', 'onTravel', 'onImpact', 'onEnd'])
 const VALID_SUB_PORTS = new Set<string>(['onSpawn', 'onTravel', 'onImpact', 'onParticleDeath', 'onEnd'])
 
+const EVENT_PRESETS = [
+  { id: 'onHit', label: 'On Hit', description: 'Triggered when the owning entity takes a hit' },
+  { id: 'onCrit', label: 'On Crit', description: 'Triggered on a critical strike' },
+  { id: 'onBlock', label: 'On Block', description: 'Triggered when an attack is blocked or parried' },
+  { id: 'onHeal', label: 'On Heal', description: 'Triggered when the entity is healed' },
+  { id: 'onCast', label: 'On Cast', description: 'Triggered when an ability or spell is cast' },
+  { id: 'custom', label: 'Custom Event', description: 'Listen for any custom ECS or gameplay event name' }
+] as const
+
 type VfxGraphNodeData =
   | { kind: 'root' }
+  | { kind: 'event'; eventName: string }
   | { kind: 'layer'; layer: VfxLayerDef }
   | { kind: 'sub'; sub: VfxSubEmitterRef }
 
@@ -95,6 +91,7 @@ export function VfxStudioView({
   const prefabs = useVfxPrefabStore((s) => s.prefabs)
   const savePrefab = useVfxPrefabStore((s) => s.save)
   const removePrefab = useVfxPrefabStore((s) => s.remove)
+  const registeredLayers = useExtensions(vfxLayerRegistry)
 
   const [selectedId, setSelectedId] = useState<string>(() => initialPrefabId || 'fireball')
   const [draft, setDraft] = useState<VfxPrefab>(() => {
@@ -186,10 +183,7 @@ export function VfxStudioView({
       const { width, height } = host.getSize()
       if (draft.looping) host.clear()
       const isProj =
-        draft.space === 'projectile' ||
-        draft.motion?.kind === 'linear' ||
-        draft.motion?.kind === 'arc' ||
-        draft.motion?.kind === 'beam'
+        draft.space === 'projectile' || Boolean(draft.motion && resolveMotionDriver(draft.motion.kind)?.travels)
       const start = origin ?? (isProj ? { x: width * 0.16, y: height * 0.56 } : { x: width * 0.5, y: height * 0.52 })
       const end = target ?? (isProj ? { x: width * 0.84, y: height * 0.44 } : undefined)
       host.playPrefab(draft, { origin: start, ...(end ? { target: end } : {}) })
@@ -260,7 +254,61 @@ export function VfxStudioView({
     if (fb) selectPrefab(fb)
   }
 
-  // Build real multi-output Graph Nodes (Root + Layers with live outputs + Sub-Emitters)
+  const customEvents = useMemo(() => {
+    const set = new Set<string>()
+    for (const ev of draft.events ?? []) {
+      if (ev && !VALID_SUB_PORTS.has(ev)) set.add(ev)
+    }
+    for (const l of draft.layers) {
+      if (l.triggerEvent && !VALID_TRIGGER_PORTS.has(l.triggerEvent)) set.add(l.triggerEvent)
+    }
+    for (const s of draft.subEmitters ?? []) {
+      if (s.event && !VALID_SUB_PORTS.has(s.event)) set.add(s.event)
+    }
+    return [...set]
+  }, [draft.events, draft.layers, draft.subEmitters])
+
+  const fireLiveEvent = useCallback(
+    (eventName: string) => {
+      const host = hostRef.current
+      if (!host) return
+      setStageSlateOpen(true)
+      const count = host.emitEvent(eventName)
+      if (count === 0) {
+        playPreview()
+        window.setTimeout(() => {
+          hostRef.current?.emitEvent(eventName)
+        }, 60)
+      }
+    },
+    [playPreview]
+  )
+
+  const renameCustomEvent = (oldName: string, rawNext: string) => {
+    const nextName = rawNext.trim().replace(/[^a-zA-Z0-9_.:-]/g, '')
+    if (!nextName || nextName === oldName || VALID_SUB_PORTS.has(nextName)) return
+    const nextEvents = customEvents.map((e) => (e === oldName ? nextName : e))
+    const oldNodeId = `event:${oldName}`
+    const newNodeId = `event:${nextName}`
+    setNodePositions((prev) => {
+      if (!prev[oldNodeId]) return prev
+      const copy = { ...prev, [newNodeId]: prev[oldNodeId] }
+      delete copy[oldNodeId]
+      return copy
+    })
+    commitDraft(
+      {
+        ...draft,
+        events: [...new Set(nextEvents)],
+        layers: draft.layers.map((l) => (l.triggerEvent === oldName ? { ...l, triggerEvent: nextName } : l)),
+        subEmitters: (draft.subEmitters ?? []).map((s) => (s.event === oldName ? { ...s, event: nextName } : s))
+      },
+      `Rename event ${oldName} → ${nextName}`
+    )
+    if (selectedNodeId === oldNodeId) setSelectedNodeId(newNodeId)
+  }
+
+  // Build real multi-output Graph Nodes (Root + Custom Event Listeners + Layers + Sub-Emitters)
   const graphNodes = useMemo<GraphNodeItem<VfxGraphNodeData>[]>(() => {
     const rootPos = nodePositions[ROOT_NODE_ID] ?? { x: 80, y: 120 }
     const out: GraphNodeItem<VfxGraphNodeData>[] = [
@@ -274,6 +322,7 @@ export function VfxStudioView({
         y: rootPos.y,
         width: 248,
         isEntry: true,
+        inputs: [],
         outputs: [
           { id: 'onSpawn', label: 'onSpawn', tone: 'accent' },
           { id: 'onTravel', label: 'onTravel', tone: 'cyan' },
@@ -284,41 +333,49 @@ export function VfxStudioView({
       }
     ]
 
+    customEvents.forEach((eventName, idx) => {
+      const id = `event:${eventName}`
+      const pos = nodePositions[id] ?? { x: 80, y: 340 + idx * 116 }
+      out.push({
+        id,
+        title: `On Event: ${eventName}`,
+        subtitle: 'Emitted / ECS subscriber',
+        badge: 'EVENT',
+        accentTone: 'alert',
+        x: pos.x,
+        y: pos.y,
+        width: 236,
+        bodyHeight: 26,
+        inputs: [],
+        outputs: [{ id: 'onEvent', label: eventName, tone: 'alert' }],
+        data: { kind: 'event', eventName }
+      })
+    })
+
     draft.layers.forEach((layer, i) => {
       const id = `layer:${layer.id}`
       const defaultCol = layer.afterLayerId ? 740 : 420
       const pos = nodePositions[id] ?? { x: defaultCol, y: 40 + i * 145 }
-      const layerOutputs: GraphPort[] =
-        layer.kind === 'particle_emitter'
-          ? [
-              { id: 'onParticleDeath', label: 'onParticleDeath', tone: 'cyan' },
-              { id: 'onEnd', label: 'onEnd', tone: 'ok' }
-            ]
-          : [{ id: 'onEnd', label: 'onEnd', tone: 'ok' }]
+      const factory = resolveLayerFactory(layer.kind)
+      const layerOutputs: GraphPort[] = factory?.outputs?.length
+        ? [...factory.outputs]
+        : [{ id: 'onEnd', label: 'onEnd', tone: 'ok' }]
 
       out.push({
         id,
         title: layer.name,
-        subtitle:
-          layer.kind === 'particle_emitter'
-            ? `${layer.customTileCrop ? 'Tilesheet' : layer.customAssetId ? 'Custom' : (layer.sprite ?? 'soft_orb')} · ${layer.ratePerSec ?? 0}/s`
-            : layer.kind === 'light_glow'
-              ? `Radius ${layer.lightRadius ?? 110}px · ${(layer.lightIntensity ?? 0.65).toFixed(2)}`
-              : layer.kind === 'ribbon_trail'
-                ? `Width ${layer.ribbonWidth ?? 16}px · Len ${layer.ribbonLength ?? 14}`
-                : layer.kind === 'screen_fx'
-                  ? layer.screenImpactId ?? 'shake_light'
-                  : layer.sfx?.trackId || 'Audio cue',
+        subtitle: factory?.summarize?.(layer) ?? factory?.label ?? layer.kind,
         badge: layer.detached
           ? 'DETACHED'
           : layer.enabled === false
             ? 'MUTED'
             : layer.kind.replace('_', ' ').toUpperCase(),
-        accentTone: layer.detached ? 'default' : (LAYER_TONE[layer.kind] ?? 'default'),
+        accentTone: layer.detached ? 'default' : (factory?.tone ?? 'default'),
         x: pos.x,
         y: pos.y,
         width: 236,
-        bodyHeight: layer.kind === 'particle_emitter' ? 44 : 26,
+        bodyHeight: factory?.nodeBodyHeight ?? 26,
+        inputs: [{ id: 'trigger', label: 'Trigger', tone: 'accent' }],
         outputs: layerOutputs,
         data: { kind: 'layer', layer }
       })
@@ -343,18 +400,20 @@ export function VfxStudioView({
         y: pos.y,
         width: 232,
         bodyHeight: 26,
+        inputs: [{ id: 'trigger', label: 'Trigger', tone: 'cyan' }],
         outputs: [],
         data: { kind: 'sub', sub }
       })
     })
 
     return out
-  }, [draft, nodePositions, prefabs])
+  }, [draft, customEvents, nodePositions, prefabs])
 
-  // Real graph edges reflecting Root -> Layer, Layer -> Layer chaining, Root -> Sub, and Layer -> Sub!
+  // Real graph edges reflecting Root -> Layer, Event -> Layer, Layer -> Layer chaining, Root/Event/Layer -> Sub!
   const graphEdges = useMemo<GraphEdgeItem[]>(() => {
     const out: GraphEdgeItem[] = []
     const layerIds = new Set(draft.layers.map((l) => l.id))
+    const customEventSet = new Set(customEvents)
 
     for (const layer of draft.layers) {
       if (layer.detached) continue
@@ -366,8 +425,16 @@ export function VfxStudioView({
           toNodeId: `layer:${layer.id}`,
           label: 'then'
         })
+      } else if (layer.triggerEvent && customEventSet.has(layer.triggerEvent)) {
+        out.push({
+          id: `e_layer_${layer.id}`,
+          fromNodeId: `event:${layer.triggerEvent}`,
+          fromPort: 'onEvent',
+          toNodeId: `layer:${layer.id}`,
+          label: layer.triggerEvent
+        })
       } else {
-        const port = layer.triggerEvent ?? (layer.kind === 'ribbon_trail' ? 'onTravel' : 'onSpawn')
+        const port = layer.triggerEvent ?? resolveLayerFactory(layer.kind)?.defaultTrigger ?? 'onSpawn'
         out.push({
           id: `e_layer_${layer.id}`,
           fromNodeId: ROOT_NODE_ID,
@@ -380,58 +447,114 @@ export function VfxStudioView({
     for (const sub of draft.subEmitters ?? []) {
       if (sub.detached) continue
       const fromLayer = sub.sourceLayerId && layerIds.has(sub.sourceLayerId) ? `layer:${sub.sourceLayerId}` : null
+      const fromCustomEvent = !fromLayer && customEventSet.has(sub.event) ? `event:${sub.event}` : null
       const fallbackEmitter =
-        !fromLayer && sub.event === 'onParticleDeath'
-          ? draft.layers.find((l) => l.kind === 'particle_emitter')
+        !fromLayer && !fromCustomEvent && sub.event === 'onParticleDeath'
+          ? draft.layers.find(emitsParticles)
           : null
       out.push({
         id: `e_sub_${sub.id}`,
-        fromNodeId: fromLayer ?? (fallbackEmitter ? `layer:${fallbackEmitter.id}` : ROOT_NODE_ID),
-        fromPort: sub.event,
+        fromNodeId: fromLayer ?? fromCustomEvent ?? (fallbackEmitter ? `layer:${fallbackEmitter.id}` : ROOT_NODE_ID),
+        fromPort: fromCustomEvent ? 'onEvent' : sub.event,
         toNodeId: `sub:${sub.id}`,
         label: sub.event
       })
     }
     return out
-  }, [draft.layers, draft.subEmitters])
+  }, [draft.layers, draft.subEmitters, customEvents])
 
   const templates = useMemo<GraphNodeTemplate[]>(() => {
-    const layerTemplates: GraphNodeTemplate[] = [
-      { kind: 'layer:particle_emitter', group: 'Layers', label: 'Particle Emitter', description: 'GPU pooled particles with sprite picker & forces', tone: 'accent', icon: <Flame className="h-3.5 w-3.5" /> },
-      { kind: 'layer:ribbon_trail', group: 'Layers', label: 'Ribbon Trail', description: 'Tapered additive motion streak', tone: 'cyan', icon: <Wind className="h-3.5 w-3.5" /> },
-      { kind: 'layer:light_glow', group: 'Layers', label: 'Point Glow / Light', description: 'Soft flickering additive glow', tone: 'ok', icon: <Sun className="h-3.5 w-3.5" /> },
-      { kind: 'layer:audio_cue', group: 'Layers', label: 'Audio / SFX Cue', description: 'Timed sound effect cue', tone: 'default', icon: <Music className="h-3.5 w-3.5" /> },
-      { kind: 'layer:screen_fx', group: 'Layers', label: 'Screen / Camera Impact', description: 'Camera shake, flash, lightning, zoom punch', tone: 'alert', icon: <Zap className="h-3.5 w-3.5" /> }
-    ]
+    const eventTemplates: GraphNodeTemplate[] = EVENT_PRESETS.map((ev) => ({
+      kind: `event:${ev.id}`,
+      group: 'Events',
+      label: ev.label,
+      description: ev.description,
+      tone: 'alert',
+      icon: <Zap className="h-3.5 w-3.5" />
+    }))
+    const layerTemplates: GraphNodeTemplate[] = registeredLayers.map((factory) => ({
+      kind: `layer:${factory.kind}`,
+      group: factory.group ?? 'VFX Layers',
+      label: factory.label,
+      description: factory.description ?? `Add ${factory.label} layer`,
+      tone: factory.tone ?? 'accent',
+      icon: <NamedIcon name={factory.icon ?? 'Sparkles'} className="h-3.5 w-3.5" />
+    }))
     const subTemplates: GraphNodeTemplate[] = prefabs.map((p) => ({
       kind: `sub:${p.id}`,
       group: 'Sub-Emitters',
       subgroup: p.category,
       label: p.name,
-      description: `Spawn "${p.name}" on lifecycle event`,
+      description: `Spawn "${p.name}" on lifecycle or gameplay event`,
       tone: 'cyan',
       icon: <GitBranch className="h-3.5 w-3.5" />
     }))
-    return [...layerTemplates, ...subTemplates]
-  }, [prefabs])
+    return [...eventTemplates, ...layerTemplates, ...subTemplates]
+  }, [registeredLayers, prefabs])
+
+  /** Layers and sub-emitters copy and paste (the prefab root and event nodes do not); links inside the copied set follow the copies. */
+  const clipboard = useGraphClipboardProps({
+    scope: 'vfx',
+    nodes: graphNodes.filter((n) => n.data.kind === 'layer' || n.data.kind === 'sub'),
+    edges: graphEdges,
+    insert: ({ nodes }) => {
+      const stamp = `${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`
+      const layerIds = new Map<string, string>()
+      nodes.forEach((n, i) => {
+        if (n.data.kind === 'layer') layerIds.set(n.data.layer.id, `layer_${stamp}_${i}`)
+      })
+      const layers: VfxLayerDef[] = []
+      const subs: VfxSubEmitterRef[] = []
+      const positions: Record<string, Point2D> = {}
+      nodes.forEach((n, i) => {
+        if (n.data.kind === 'layer') {
+          const src = n.data.layer
+          const id = layerIds.get(src.id) ?? `layer_${stamp}_${i}`
+          layers.push({ ...src, id, ...(src.afterLayerId ? { afterLayerId: layerIds.get(src.afterLayerId) ?? src.afterLayerId } : {}) })
+          positions[`layer:${id}`] = { x: n.x, y: n.y }
+        } else if (n.data.kind === 'sub') {
+          const src = n.data.sub
+          const id = `sub_${stamp}_${i}`
+          subs.push({ ...src, id, ...(src.sourceLayerId ? { sourceLayerId: layerIds.get(src.sourceLayerId) ?? src.sourceLayerId } : {}) })
+          positions[`sub:${id}`] = { x: n.x, y: n.y }
+        }
+      })
+      if (!layers.length && !subs.length) return []
+      setNodePositions((prev) => ({ ...prev, ...positions }))
+      commitDraft(
+        { ...draft, layers: [...draft.layers, ...layers], subEmitters: [...(draft.subEmitters ?? []), ...subs] },
+        `Paste ${layers.length + subs.length} node${layers.length + subs.length === 1 ? '' : 's'}`
+      )
+      return Object.keys(positions)
+    }
+  })
 
   const handleAddNode = (kind: string, at: Point2D, autoConnectFrom?: { fromNodeId: string; fromPort: string }) => {
+    if (kind.startsWith('event:')) {
+      const base = kind.slice(6) === 'custom' ? 'onCustomEvent' : kind.slice(6)
+      let eventName = base
+      let n = 2
+      while (customEvents.includes(eventName)) {
+        eventName = `${base}_${n++}`
+      }
+      const nodeId = `event:${eventName}`
+      setNodePositions((prev) => ({ ...prev, [nodeId]: at }))
+      commitDraft({ ...draft, events: [...customEvents, eventName] }, `Add On Event: ${eventName}`)
+      setSelectedNodeId(nodeId)
+      setInspectorSlateOpen(true)
+      return nodeId
+    }
+
     if (kind.startsWith('layer:')) {
       const layerKind = kind.slice(6)
-      const baseLayer =
-        layerKind === 'ribbon_trail'
-          ? createDefaultRibbonLayer('Motion Trail')
-          : layerKind === 'light_glow'
-            ? createDefaultLightLayer('Point Glow')
-            : layerKind === 'audio_cue'
-              ? createDefaultAudioLayer('Sound Cue')
-              : layerKind === 'screen_fx'
-                ? createDefaultScreenFxLayer('Camera Impact')
-                : createDefaultEmitterLayer('Particles')
-
-      const layer: VfxLayerDef = { ...baseLayer }
+      const factory = resolveLayerFactory(layerKind)
+      if (!factory) return
+      const layer: VfxLayerDef = newLayerOf(factory)
       if (autoConnectFrom) {
-        if (autoConnectFrom.fromNodeId.startsWith('layer:')) {
+        if (autoConnectFrom.fromNodeId.startsWith('event:')) {
+          layer.triggerEvent = autoConnectFrom.fromNodeId.slice(6)
+          layer.afterLayerId = undefined
+        } else if (autoConnectFrom.fromNodeId.startsWith('layer:')) {
           layer.afterLayerId = autoConnectFrom.fromNodeId.slice(6)
           layer.triggerEvent = undefined
         } else if (VALID_TRIGGER_PORTS.has(autoConnectFrom.fromPort)) {
@@ -451,8 +574,9 @@ export function VfxStudioView({
       const sourceLayerId = autoConnectFrom?.fromNodeId.startsWith('layer:')
         ? autoConnectFrom.fromNodeId.slice(6)
         : undefined
-      const ev: VfxSubEmitterEvent =
-        autoConnectFrom && VALID_SUB_PORTS.has(autoConnectFrom.fromPort)
+      const ev: VfxSubEmitterEvent = autoConnectFrom?.fromNodeId.startsWith('event:')
+        ? autoConnectFrom.fromNodeId.slice(6)
+        : autoConnectFrom && VALID_SUB_PORTS.has(autoConnectFrom.fromPort)
           ? (autoConnectFrom.fromPort as VfxSubEmitterEvent)
           : sourceLayerId
             ? 'onParticleDeath'
@@ -480,6 +604,20 @@ export function VfxStudioView({
 
     if (toNodeId.startsWith('layer:')) {
       const targetLayerId = toNodeId.slice(6)
+      if (fromNodeId.startsWith('event:')) {
+        const eventName = fromNodeId.slice(6)
+        patchLayer(
+          targetLayerId,
+          {
+            triggerEvent: eventName,
+            afterLayerId: undefined,
+            detached: undefined,
+            enabled: true
+          },
+          `Wire layer to ${eventName}`
+        )
+        return
+      }
       if (fromNodeId === ROOT_NODE_ID && VALID_TRIGGER_PORTS.has(fromPort)) {
         patchLayer(
           targetLayerId,
@@ -512,6 +650,19 @@ export function VfxStudioView({
 
     if (toNodeId.startsWith('sub:')) {
       const subId = toNodeId.slice(4)
+      if (fromNodeId.startsWith('event:')) {
+        const eventName = fromNodeId.slice(6)
+        patchSub(
+          subId,
+          {
+            event: eventName,
+            sourceLayerId: undefined,
+            detached: undefined
+          },
+          `Wire sub-emitter to ${eventName}`
+        )
+        return
+      }
       if (!VALID_SUB_PORTS.has(fromPort)) return
       const sourceLayerId = fromNodeId.startsWith('layer:') ? fromNodeId.slice(6) : undefined
       patchSub(
@@ -542,16 +693,30 @@ export function VfxStudioView({
   const handleDeleteNodes = (ids: readonly string[]) => {
     const layerIds = new Set(ids.filter((id) => id.startsWith('layer:')).map((id) => id.slice(6)))
     const subIds = new Set(ids.filter((id) => id.startsWith('sub:')).map((id) => id.slice(4)))
-    if (!layerIds.size && !subIds.size) return
+    const eventNames = new Set(ids.filter((id) => id.startsWith('event:')).map((id) => id.slice(6)))
+    if (!layerIds.size && !subIds.size && !eventNames.size) return
     commitDraft(
       {
         ...draft,
+        events: customEvents.filter((e) => !eventNames.has(e)),
         layers: draft.layers
           .filter((l) => !layerIds.has(l.id))
-          .map((l) => (l.afterLayerId && layerIds.has(l.afterLayerId) ? { ...l, afterLayerId: undefined } : l)),
+          .map((l) => {
+            if (l.triggerEvent && eventNames.has(l.triggerEvent)) {
+              return { ...l, triggerEvent: 'onSpawn', detached: true }
+            }
+            if (l.afterLayerId && layerIds.has(l.afterLayerId)) {
+              return { ...l, afterLayerId: undefined }
+            }
+            return l
+          }),
         subEmitters: (draft.subEmitters ?? [])
           .filter((s) => !subIds.has(s.id))
-          .map((s) => (s.sourceLayerId && layerIds.has(s.sourceLayerId) ? { ...s, sourceLayerId: undefined } : s))
+          .map((s) => {
+            if (eventNames.has(s.event)) return { ...s, event: 'onImpact', detached: true }
+            if (s.sourceLayerId && layerIds.has(s.sourceLayerId)) return { ...s, sourceLayerId: undefined }
+            return s
+          })
       },
       'Delete VFX nodes'
     )
@@ -584,6 +749,7 @@ export function VfxStudioView({
     window.addEventListener('pointerup', onUp)
   }
 
+  const selectedEventName = selectedNodeId?.startsWith('event:') ? selectedNodeId.slice(6) : null
   const selectedLayer = selectedNodeId?.startsWith('layer:')
     ? draft.layers.find((l) => l.id === selectedNodeId.slice(6)) ?? null
     : null
@@ -593,9 +759,9 @@ export function VfxStudioView({
 
   const handleApplySpriteFromLibrary = (sel: VfxSpriteSelection) => {
     const target =
-      selectedLayer && selectedLayer.kind === 'particle_emitter'
+      selectedLayer && emitsParticles(selectedLayer)
         ? selectedLayer
-        : draft.layers.find((l) => l.kind === 'particle_emitter')
+        : draft.layers.find(emitsParticles)
     if (!target) {
       toast.info('No Particle Emitter', 'Add a Particle Emitter node first to apply a sprite.')
       return
@@ -613,16 +779,20 @@ export function VfxStudioView({
     toast.success('Sprite Applied', `Updated sprite on "${target.name}".`)
   }
 
-  const inspectorTitle = selectedLayer
-    ? selectedLayer.name
-    : selectedSub
-      ? `Sub: ${prefabs.find((p) => p.id === selectedSub.prefabId)?.name ?? selectedSub.prefabId}`
-      : draft.name || 'Prefab Settings'
-  const inspectorTag = selectedLayer
-    ? selectedLayer.kind.replace('_', ' ').toUpperCase()
-    : selectedSub
-      ? 'SUB-EMITTER'
-      : 'PREFAB'
+  const inspectorTitle = selectedEventName
+    ? `On Event: ${selectedEventName}`
+    : selectedLayer
+      ? selectedLayer.name
+      : selectedSub
+        ? `Sub: ${prefabs.find((p) => p.id === selectedSub.prefabId)?.name ?? selectedSub.prefabId}`
+        : draft.name || 'Prefab Settings'
+  const inspectorTag = selectedEventName
+    ? 'EVENT'
+    : selectedLayer
+      ? selectedLayer.kind.replace('_', ' ').toUpperCase()
+      : selectedSub
+        ? 'SUB-EMITTER'
+        : 'PREFAB'
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-bg">
@@ -683,6 +853,7 @@ export function VfxStudioView({
             if (id) setInspectorSlateOpen(true)
           }}
           onMoveNodes={(pos) => setNodePositions((prev) => ({ ...prev, ...pos }))}
+          clipboard={clipboard}
           onConnect={handleConnect}
           onDisconnect={handleDisconnect}
           onAddNode={handleAddNode}
@@ -696,8 +867,26 @@ export function VfxStudioView({
               setInspectorSlateOpen(true)
             }
           }}
+          renderNodeHeaderExtra={(item) => {
+            if (item.data.kind !== 'event') return null
+            const evName = item.data.eventName
+            return (
+              <button
+                type="button"
+                title={`Fire "${evName}" on Live Stage`}
+                onClick={(e) => {
+                  e.stopPropagation()
+                  fireLiveEvent(evName)
+                }}
+                className="inline-flex h-5 items-center gap-0.5 border border-alert/55 bg-alert/15 px-1.5 font-mono text-[9px] font-bold text-alert hover:bg-alert hover:text-bg cursor-pointer"
+              >
+                <Zap className="h-2.5 w-2.5" />
+                <span>FIRE</span>
+              </button>
+            )
+          }}
           renderNodeBody={(item) => {
-            if (item.data.kind !== 'layer' || item.data.layer.kind !== 'particle_emitter') return null
+            if (item.data.kind !== 'layer' || !emitsParticles(item.data.layer)) return null
             const l = item.data.layer
             return (
               <div className="flex items-center gap-2">
@@ -754,7 +943,7 @@ export function VfxStudioView({
                 )}
               >
                 <SlidersHorizontal className="h-3.5 w-3.5" />
-                <span>{selectedLayer || selectedSub ? `Edit: ${inspectorTitle}` : 'Inspector'}</span>
+                <span>{selectedEventName || selectedLayer || selectedSub ? `Edit: ${inspectorTitle}` : 'Inspector'}</span>
               </button>
             </>
           }
@@ -778,7 +967,7 @@ export function VfxStudioView({
                   prefabs={prefabs}
                   selectedId={selectedId}
                   draftBuiltin={Boolean(draft.builtin)}
-                  hasTargetEmitter={Boolean(selectedLayer && selectedLayer.kind === 'particle_emitter')}
+                  hasTargetEmitter={Boolean(selectedLayer && emitsParticles(selectedLayer))}
                   onSelectPrefab={selectPrefab}
                   onNew={handleNew}
                   onDuplicate={handleDuplicate}
@@ -792,6 +981,7 @@ export function VfxStudioView({
                 open={stageSlateOpen}
                 storageKey="seven.vfxSlate.stage.v1"
                 defaultDock="bottom"
+                minimal
                 title={`Live Stage — ${draft.name}`}
                 tag="GPU PREVIEW"
                 defaultWidth={680}
@@ -810,6 +1000,18 @@ export function VfxStudioView({
                       <Button size="sm" variant="ghost" icon={<Square />} onClick={() => hostRef.current?.clear()}>
                         Clear
                       </Button>
+                      {customEvents.map((ev) => (
+                        <Button
+                          key={ev}
+                          size="sm"
+                          variant="secondary"
+                          icon={<Zap />}
+                          onClick={() => fireLiveEvent(ev)}
+                          title={`Fire "${ev}" event on active VFX instance`}
+                        >
+                          {ev}
+                        </Button>
+                      ))}
                     </div>
                     <Segmented
                       value={testMode}
@@ -873,15 +1075,60 @@ export function VfxStudioView({
                 zIndex={40}
                 onClose={() => setInspectorSlateOpen(false)}
               >
-                <VfxInspectorPanels
-                  draft={draft}
-                  prefabs={prefabs}
-                  selectedLayer={selectedLayer}
-                  selectedSub={selectedSub}
-                  patchDraft={patchDraft}
-                  patchLayer={patchLayer}
-                  patchSub={patchSub}
-                />
+                {selectedEventName ? (
+                  <div className="flex flex-col gap-3 p-3 font-ui">
+                    <p className="text-[11px] leading-snug text-dim">
+                      Listens for emitted gameplay or ECS events (e.g. <span className="font-mono text-ink">onHit</span>)
+                      on a live looping aura or entity effect, firing wired layers &amp; sub-emitters as fresh one-shot
+                      bursts without interrupting the loop.
+                    </p>
+                    <div className="flex flex-col gap-1">
+                      <span className="font-label text-[9.5px] font-bold caps-10 text-dim">Event Name</span>
+                      <Input
+                        value={selectedEventName}
+                        onChange={(e) => renameCustomEvent(selectedEventName, e.target.value)}
+                        placeholder="e.g. onHit"
+                        className="h-8 font-mono text-[12px]"
+                      />
+                    </div>
+                    <div className="flex flex-wrap gap-1.5">
+                      {EVENT_PRESETS.filter((p) => p.id !== 'custom').map((p) => (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => renameCustomEvent(selectedEventName, p.id)}
+                          className={cn(
+                            'border px-2 py-0.5 font-mono text-[10px] cursor-pointer',
+                            selectedEventName === p.id
+                              ? 'border-alert bg-alert/20 text-alert'
+                              : 'border-line/50 tone-well-70 text-dim hover:border-accent hover:text-ink'
+                          )}
+                        >
+                          {p.id}
+                        </button>
+                      ))}
+                    </div>
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Zap />}
+                      onClick={() => fireLiveEvent(selectedEventName)}
+                      className="w-full justify-center"
+                    >
+                      Fire &ldquo;{selectedEventName}&rdquo; on Live Stage
+                    </Button>
+                  </div>
+                ) : (
+                  <VfxInspectorPanels
+                    draft={draft}
+                    prefabs={prefabs}
+                    selectedLayer={selectedLayer}
+                    selectedSub={selectedSub}
+                    patchDraft={patchDraft}
+                    patchLayer={patchLayer}
+                    patchSub={patchSub}
+                  />
+                )}
               </GraphCanvasSlate>
             </GraphSlateStackProvider>
           }

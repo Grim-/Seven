@@ -1,4 +1,5 @@
 import type { CellPreview } from './game/subdivision'
+import type { DiscoveredEditorExtension } from './extensions/manifest'
 import type { ContentPackCatalog, ContentPackProgress } from './contentPacks'
 import type { SaveFolder, SaveFolderAnswer, SaveFolderRow } from './saveFolders'
 import type { StCardImport, StPresetImport, StPresetImported } from './sillytavern'
@@ -401,6 +402,7 @@ export interface EngineRequests {
   'maps.save': Req<{ map: MapData }, MapData>
   'maps.import': Req<{ path: string; map: string | null; spacing?: number }, MapData>
   'maps.ensureDefaultTileset': Req<void, BundledTileset | null>
+  'extensions.list': Req<void, DiscoveredEditorExtension[]>
   'worlds.atlasMaps': Req<{ id: string }, import('./maps').WorldMapRead>
   'worlds.maps': Req<{ id: string }, WorldMapUse[]>
   'worlds.useMap': Req<{ id: string; map: string }, WorldMapUse[]>
@@ -721,6 +723,9 @@ export interface EngineRequests {
   'vfx.get': Req<{ id: string }, import('./vfx').VfxPrefab | null>
   'vfx.save': Req<{ prefab: import('./vfx').VfxPrefab; previousId?: string | null }, import('./vfx').VfxPrefab>
   'vfx.delete': Req<{ id: string }, boolean>
+  'mapGraphs.list': Req<Record<string, never>, import('./mapGraphs').MapGraph[]>
+  'mapGraphs.save': Req<{ graph: import('./mapGraphs').MapGraph }, import('./mapGraphs').MapGraph>
+  'mapGraphs.delete': Req<{ id: string }, boolean>
   'storyboards.rollCheck': Req<
     {
       world: string
@@ -1279,6 +1284,7 @@ export interface Events {
   'dialoguePresets.changed': Record<string, never>
   'lightRigs.changed': Record<string, never>
   'vfx.changed': Record<string, never>
+  'mapGraphs.changed': Record<string, never>
   'decrees.changed': Record<string, never>
   'npcs.changed': { world: string }
   'knowledge.changed': { world: string }

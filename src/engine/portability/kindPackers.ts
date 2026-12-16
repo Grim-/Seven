@@ -10,6 +10,8 @@ import { readDeckData } from '../cards/decks'
 import { data } from '../data/hub'
 import { agentAccess } from '../agents/access'
 import { maps } from '../maps/store'
+import { mapGraphStore } from '../mapGraphs/store'
+import { subgraphIds, swapSubgraphs } from '@shared/mapGraphs'
 import { worlds } from '../worlds/store'
 import { knowledge } from '../worlds/knowledge'
 import { KNOWLEDGE_SEGMENT, knowledgePart, type WorldKnowledge } from '@shared/worldKnowledge'
@@ -524,12 +526,14 @@ export function mapPacking(): Packing {
       const out: EntryRef[] = []
       const seen = new Set<string>()
       collectMapLayerRefs(found.layers, out, seen)
+      for (const sub of found.generator ? subgraphIds(found.generator) : []) if (mapGraphStore.has(sub)) out.push({ kind: 'mapgraph', id: sub })
       return out
     },
     unpack(value, how) {
       if (!isObj(value)) throw new Error('The map in this bundle is damaged')
       const base = cleanMap(value, typeof value.id === 'string' && value.id ? value.id : 'map')
       const layers = swapMapLayers(base.layers, how.entry)
+      if (base.generator) base.generator = swapSubgraphs(base.generator, (sub) => how.entry(sub, 'mapgraph'))
       const taken = new Set(maps.list().map((m) => m.name.toLowerCase()))
       const name = how.replace ? base.name : freeName(base.name, (n) => taken.has(n.toLowerCase()))
       if (how.replace && maps.get(how.replace)) {
@@ -856,6 +860,7 @@ export function worldPacking(): Packing {
         const remappedUses = raw.mapUses.map((u) => ({
           ...u,
           map: how.entry(u.map, 'map'),
+          ...(u.instance?.generator ? { instance: { ...u.instance, generator: swapSubgraphs(u.instance.generator, (sub) => how.entry(sub, 'mapgraph')) } } : {}),
           stand: Object.fromEntries(Object.entries(u.stand ?? {}).map(([sId, st]) => [remapActorId(sId), st])),
           triggers: (u.triggers ?? []).map((t) => ({
             ...t,

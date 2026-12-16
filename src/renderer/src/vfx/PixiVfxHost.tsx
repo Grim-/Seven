@@ -3,7 +3,7 @@ import { Application, type Ticker } from 'pixi.js'
 import type { VfxPrefab } from '@shared/vfx'
 import { cn } from '../lib/cn'
 import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../store/vfxPrefabs'
-import { VfxEngine, type VfxEngineStats, type VfxPlayContext } from './VfxEngine'
+import { VfxEngine, type VfxDispatchOptions, type VfxEngineStats, type VfxPlayContext } from './VfxEngine'
 
 export interface VfxLoopingSpec {
   key: string
@@ -13,10 +13,15 @@ export interface VfxLoopingSpec {
   /** Normalized 0..1 position (defaults to center 0.5, 0.5). */
   normX?: number
   normY?: number
+  /** Optional entity/actor/buff ID owning this looping aura for event routing. */
+  ownerId?: string
+  /** Optional subscriber tags for event routing. */
+  tags?: string[]
 }
 
 export interface VfxHostHandle {
   playPrefab: (prefabOrId: VfxPrefab | string, ctx: VfxPlayContext) => number | null
+  emitEvent: (eventName: string, opts?: VfxDispatchOptions) => number
   stop: (handleId: number, immediate?: boolean) => void
   clear: () => void
   getStats: () => VfxEngineStats
@@ -243,7 +248,9 @@ export const PixiVfxHost = forwardRef<
         origin: { x: sizeRef.current.width * nx, y: sizeRef.current.height * ny },
         anchor: () => ({ x: sizeRef.current.width * nx, y: sizeRef.current.height * ny }),
         intensity: spec.intensity ?? 1,
-        scale: spec.scale ?? 1
+        scale: spec.scale ?? 1,
+        ownerId: spec.ownerId,
+        tags: spec.tags
       })
       if (handleId !== null) {
         loopingHandlesRef.current.set(spec.key, { handleId, prefabId: spec.prefabId })
@@ -266,6 +273,13 @@ export const PixiVfxHost = forwardRef<
       const handleId = vfx.play(prefab, ctx)
       wakeTickerRef.current()
       return handleId
+    },
+    emitEvent: (eventName, opts) => {
+      const vfx = engineRef.current
+      if (!vfx) return 0
+      const count = vfx.dispatchEvent(eventName, opts)
+      if (count > 0) wakeTickerRef.current()
+      return count
     },
     stop: (handleId, immediate = false) => {
       engineRef.current?.stop(handleId, immediate)

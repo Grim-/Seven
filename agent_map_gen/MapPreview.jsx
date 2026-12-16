@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { pickRoomAtCanvas, renderMapToCanvas } from './renderMapToCanvas.js';
+import { primaryMaskField } from './MapValue.js';
 
 export function MapPreview({
   map = null,
@@ -42,13 +43,14 @@ export function MapPreview({
       const x = Math.floor(((e.clientX - rect.left) * scaleX) / tileSize);
       const y = Math.floor(((e.clientY - rect.top) * scaleY) / tileSize);
       if (x >= 0 && x < map.width && y >= 0 && y < map.height) {
-        onTileClick({ x, y, value: (map.floorMask ?? map.mask)[y * map.width + x] });
+        const field = map.channels[primaryMaskField(map)];
+        onTileClick({ x, y, value: field ? field[y * map.width + x] : 0 });
       }
     }
   };
 
   const handleMouseMove = (e) => {
-    if (!canvasRef.current || !map?.rooms?.length) return;
+    if (!canvasRef.current || !map) return;
     const room = pickRoomAtCanvas(canvasRef.current, map, e.clientX, e.clientY, tileSize);
     setHoveredRoom(room);
   };
@@ -85,7 +87,7 @@ export function MapPreview({
             pointerEvents: 'none',
           }}
         >
-          Room {hoveredRoom.id} ({hoveredRoom.type}) | Path: {hoveredRoom.isOnCriticalPath ? `Critical #${hoveredRoom.criticalPathIndex}` : 'Side'}
+          Room {hoveredRoom.id} ({hoveredRoom.data?.type}) | Path: {hoveredRoom.data?.isOnCriticalPath ? `Critical #${hoveredRoom.data.criticalPathIndex}` : 'Side'}
         </div>
       )}
     </div>

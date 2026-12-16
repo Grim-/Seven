@@ -61,7 +61,8 @@ export function PlaceStageEditor({
   placeName,
   place,
   onSaveStage,
-  floating = false
+  floating = false,
+  defaultPreview
 }: {
   worldId?: string
   placeKey?: string
@@ -69,7 +70,7 @@ export function PlaceStageEditor({
   place: WorldEntity
   onSaveStage: (serialized: string) => void
   floating?: boolean
-  defaultExpanded?: boolean
+  defaultPreview?: boolean
 }) {
   const persistedStage: StageSet = readPlaceStage(place) ?? {}
   const [stage, setStage] = useState<StageSet>(persistedStage)
@@ -100,9 +101,13 @@ export function PlaceStageEditor({
 
   const [tab, setTab] = useState<StageTab>('backdrop')
   const [selectedPropId, setSelectedPropId] = useState<string | null>(null)
-  const [showPreview, setShowPreview] = useState<boolean>(() => !floating)
+  const [showPreview, setShowPreview] = useState<boolean>(() => defaultPreview ?? !floating)
   const [liveEditOn, setLiveEditOn] = useState<boolean>(() => floating)
   const [inspectorWidth, setInspectorWidth] = useState(380)
+
+  useEffect(() => {
+    if (defaultPreview !== undefined) setShowPreview(defaultPreview)
+  }, [defaultPreview])
 
   const update = (patch: Partial<StageSet>, immediate = false) => {
     const next = cleanStageSet({ ...stageRef.current, ...patch }) ?? {}

@@ -1,6 +1,3 @@
-import './LinearMotion'
-import './ArcMotion'
-import './BeamMotion'
-import './OrbitMotion'
+import.meta.glob(['./*Motion.ts', './defs/*.ts'], { eager: true })
 
 export * from './registry'

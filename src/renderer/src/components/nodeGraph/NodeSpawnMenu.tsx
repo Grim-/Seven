@@ -2,7 +2,8 @@ import { useMemo } from 'react'
 import { Plus, Unlink } from 'lucide-react'
 import { CascadingPickerMenu, type CascadingPickerItem } from '../ui'
 import type { Point2D } from '../canvasEditor'
-import type { GraphNodeTemplate, GraphPortTone } from './types'
+import type { GraphNodeTemplate } from './types'
+import { TONE_COLOR } from './portTones'
 
 export interface QuickSpawnMenuState {
   screenX: number
@@ -11,14 +12,6 @@ export interface QuickSpawnMenuState {
   connectFrom?: { nodeId: string; portId: string; existingEdgeId?: string }
   /** When set, picking a node creates a brand-new dynamic output port on `nodeId` AND spawns + wires the new node! */
   addDynamicFrom?: { nodeId: string }
-}
-
-const TONE_COLOR: Record<GraphPortTone, string> = {
-  default: 'var(--color-dim)',
-  accent: 'var(--color-accent)',
-  ok: 'var(--color-ok)',
-  alert: 'var(--color-alert)',
-  cyan: 'var(--color-tint-cyan)'
 }
 
 /**

@@ -24,7 +24,7 @@ interface Props {
   onPlaced: (object: ObjectLayerData, gating?: ConditionGating) => void | Promise<void>
 }
 
-export function AddPredefinedObjectModal({ world = '', at, placeName, onClose, onPlaced }: Props) {
+export function AddPredefinedObjectPanel({ world = '', at, placeName, onClose, onPlaced }: Props) {
   const libraryObjects: StoredMapObject[] = useLive(() => engine('mapObjects.list'), 'mapObjects.changed') ?? []
 
   const [selectedTemplate, setSelectedTemplate] = useState<PredefinedObject | StoredMapObject>(PREDEFINED_OBJECTS[0])
@@ -97,8 +97,8 @@ export function AddPredefinedObjectModal({ world = '', at, placeName, onClose, o
   }
 
   return (
-    <Modal open={true} title={placeName ? `Place ${placeName}` : `Place Map Object at (${at.x}, ${at.y})`} onClose={() => { if (!saving) onClose() }} wide>
-      <fieldset disabled={saving} className="flex min-w-0 flex-col gap-4 font-ui select-none">
+    <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto p-3">
+      <fieldset disabled={saving} className="flex min-w-0 flex-1 flex-col gap-3 font-ui select-none">
         {failure && <p role="alert" className="text-sm text-alert">{failure}</p>}
         {/* CATEGORY BAR */}
         <div className="flex items-center justify-between border-b border-line pb-2.5">
@@ -268,6 +268,19 @@ export function AddPredefinedObjectModal({ world = '', at, placeName, onClose, o
           </div>
         </div>
       </fieldset>
+    </div>
+  )
+}
+
+export function AddPredefinedObjectModal(props: Props) {
+  return (
+    <Modal
+      open={true}
+      title={props.placeName ? `Place ${props.placeName}` : `Place Map Object at (${props.at.x}, ${props.at.y})`}
+      onClose={props.onClose}
+      wide
+    >
+      <AddPredefinedObjectPanel {...props} />
     </Modal>
   )
 }

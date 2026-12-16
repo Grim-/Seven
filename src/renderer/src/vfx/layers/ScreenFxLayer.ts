@@ -1,4 +1,4 @@
-import type { VfxLayerDef } from '@shared/vfx'
+import { createDefaultScreenFxLayer, type VfxLayerDef } from '@shared/vfx'
 import { triggerStageEffect } from '../../components/backdrop/VisualEffectsLayer'
 import {
   registerLayerFactory,
@@ -35,10 +35,24 @@ class ScreenFxRuntime implements LayerRuntime {
 }
 
 export class ScreenFxLayerFactory implements LayerFactory {
+  readonly id = 'screen_fx'
   readonly kind = 'screen_fx'
+  readonly label = 'Screen Impact'
+  readonly group = 'VFX Layers'
+  readonly icon = 'Zap'
+  readonly tone = 'alert' as const
+  readonly description = 'Triggers a camera shake, screen flash, or chromatic impact'
+  readonly order = 50
+  readonly outputs = [{ id: 'onEnd', label: 'On End', tone: 'default' as const }]
+  newLayer(name?: string): VfxLayerDef {
+    return createDefaultScreenFxLayer(name)
+  }
+  summarize(layer: VfxLayerDef): string {
+    return layer.screenImpactId ?? 'shake_light'
+  }
   create(def: VfxLayerDef): LayerRuntime {
     return new ScreenFxRuntime(def)
   }
 }
 
-registerLayerFactory(new ScreenFxLayerFactory())
+registerLayerFactory(new ScreenFxLayerFactory(), 'builtin')

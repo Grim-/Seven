@@ -11,13 +11,8 @@ export class PlaceScene extends Component {
   static readonly ICON: string = 'Compass'
   static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
-    'Configures a Place as an enterable illustrated scene stage with custom backdrop, subtitle, optional travel time, and room actions.'
+    'Configures a Place as an enterable illustrated scene stage with subtitle, optional travel time, and room actions. Edit visual backdrop, camera, VFX, audio, and click zones in the Place Stage editor.'
   static readonly PARAMS = {
-    backdropImage: {
-      kind: 'image' as const,
-      default: '',
-      description: 'Optional full-bleed painted scene image shown when inside this Place.'
-    },
     subtitle: {
       kind: 'text' as const,
       default: '',
@@ -46,10 +41,6 @@ export class PlaceScene extends Component {
       default: false,
       description: 'Shows a direct Notice Board / Chronicle emblem inside this Place stage.'
     }
-  }
-
-  get backdropImage(): string {
-    return String(this.params.backdropImage || '').trim()
   }
 
   get subtitle(): string {

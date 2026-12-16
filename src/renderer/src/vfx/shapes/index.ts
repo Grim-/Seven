@@ -1,8 +1,3 @@
-import './PointShape'
-import './CircleRingShape'
-import './BoxShape'
-import './LineShape'
-import './ScreenEdgeShape'
-import './ViewportFillShape'
+import.meta.glob(['./*Shape.ts', './defs/*.ts'], { eager: true })
 
 export * from './registry'

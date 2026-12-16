@@ -5,6 +5,7 @@ import { pageKindOf, type EntryPreview, type EntryViewData, type KindInfo, type 
 import { agentAccess } from '../../agents/access'
 import '../../avatars/kind'
 import '../../vfx/kind'
+import '../../mapGraphs/kind'
 import '../../worlds/lightRigKind'
 import { data } from '../../data/hub'
 import { setWidgetKinds } from '../../data/widgetSources'

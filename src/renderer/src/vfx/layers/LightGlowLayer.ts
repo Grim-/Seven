@@ -1,5 +1,5 @@
 import { Sprite } from 'pixi.js'
-import type { VfxLayerDef } from '@shared/vfx'
+import { createDefaultLightLayer, type VfxLayerDef } from '@shared/vfx'
 import { resolveVfxColorInt } from '../themePalette'
 import { VfxTextureCache } from '../VfxTextureCache'
 import {
@@ -80,10 +80,24 @@ class LightGlowRuntime implements LayerRuntime {
 }
 
 export class LightGlowLayerFactory implements LayerFactory {
+  readonly id = 'light_glow'
   readonly kind = 'light_glow'
+  readonly label = 'Light Glow'
+  readonly group = 'VFX Layers'
+  readonly icon = 'Sun'
+  readonly tone = 'ok' as const
+  readonly description = 'Additive flickering radial halo around the emitter origin'
+  readonly order = 30
+  readonly outputs = [{ id: 'onEnd', label: 'On End', tone: 'default' as const }]
+  newLayer(name?: string): VfxLayerDef {
+    return createDefaultLightLayer(name)
+  }
+  summarize(layer: VfxLayerDef): string {
+    return `Radius ${layer.lightRadius ?? 110}px · ${(layer.lightIntensity ?? 0.65).toFixed(2)}`
+  }
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime {
     return new LightGlowRuntime(def, ctx)
   }
 }
 
-registerLayerFactory(new LightGlowLayerFactory())
+registerLayerFactory(new LightGlowLayerFactory(), 'builtin')

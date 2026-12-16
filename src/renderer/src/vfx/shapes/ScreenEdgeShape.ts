@@ -1,7 +1,29 @@
-import { registerSpawnShape, type ShapeSampleContext, type SpawnShape } from './registry'
+import type { ExtensionParamField } from '@shared/extensions/paramSchema'
+import { registerSpawnShape, VfxSpawnShapeDef, type ShapeSampleContext } from './registry'
 
-export class ScreenEdgeShape implements SpawnShape {
-  readonly kind = 'screen_edge'
+export class ScreenEdgeShape extends VfxSpawnShapeDef {
+  readonly id = 'screen_edge'
+  readonly label = 'Screen Edge'
+  readonly group = 'Viewport'
+  readonly icon = 'PanelTop'
+  readonly description = 'Spawn across a viewport edge (rain, snow, ash)'
+  readonly order = 80
+  readonly params: readonly ExtensionParamField[] = [
+    {
+      kind: 'choice',
+      id: 'edge',
+      label: 'Viewport Edge',
+      options: [
+        { value: 'top', label: 'Top' },
+        { value: 'bottom', label: 'Bottom' },
+        { value: 'left', label: 'Left' },
+        { value: 'right', label: 'Right' }
+      ],
+      default: 'top'
+    }
+  ]
+  readonly defaultParams = { edge: 'top' }
+
   sample({ viewportWidth, viewportHeight, shape }: ShapeSampleContext) {
     const edge = shape.edge ?? 'top'
     if (edge === 'bottom') {
@@ -17,4 +39,4 @@ export class ScreenEdgeShape implements SpawnShape {
   }
 }
 
-registerSpawnShape(new ScreenEdgeShape())
+registerSpawnShape(new ScreenEdgeShape(), 'builtin')

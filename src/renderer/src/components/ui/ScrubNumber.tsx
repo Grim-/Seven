@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
 import { RotateCcw } from 'lucide-react'
+import { evalMathExpr } from '@shared/mathExpr'
 import { cn } from '../../lib/cn'
 
 export interface ScrubNumberProps {
@@ -65,13 +66,13 @@ export function ScrubNumber({
 
   useEffect(() => flush, [])
 
-  const snap = (n: number): number => {
-    const clamped = Math.min(max, Math.max(min, n))
-    return Number((Math.round((clamped - min) / step) * step + min).toFixed(decimals))
-  }
+  /** Scrubbing moves in whole steps; min / max only set how far a drag travels, never a limit. */
+  const snap = (n: number): number => Number((Math.round((n - min) / step) * step + min).toFixed(decimals))
+  /** Typed, stepped and reset values are kept exactly (only float noise like 0.30000000000000004 is tidied). */
+  const tidy = (n: number): number => Number(n.toPrecision(12))
   const commit = (n: number) => {
     if (!Number.isFinite(n)) return
-    const next = snap(n)
+    const next = tidy(n)
     if (timerRef.current !== null) {
       window.clearTimeout(timerRef.current)
       timerRef.current = null
@@ -96,14 +97,15 @@ export function ScrubNumber({
   }
 
   const pct = max > min ? ((Math.min(max, Math.max(min, live)) - min) / (max - min)) * 100 : 0
-  const canReset = defaultValue !== undefined && snap(defaultValue) !== snap(live)
+  const canReset = defaultValue !== undefined && tidy(defaultValue) !== tidy(live)
+  const shown = (n: number) => (tidy(n) === Number(n.toFixed(decimals)) ? n.toFixed(decimals) : String(tidy(n)))
 
   const beginEdit = () => {
-    setDraft(liveRef.current.toFixed(decimals))
+    setDraft(shown(liveRef.current))
     setEditing(true)
   }
   const finishEdit = (save: boolean) => {
-    if (save) commit(Number(draft.trim()))
+    if (save) commit(evalMathExpr(draft))
     setEditing(false)
   }
 
@@ -150,7 +152,7 @@ export function ScrubNumber({
       aria-valuenow={live}
       aria-valuemin={min}
       aria-valuemax={max}
-      title={title ?? 'Drag to scrub (Shift = fine) · click to type · arrows step (Shift ×10, Alt ÷10)'}
+      title={title ?? 'Drag to scrub (Shift = fine) · click to type a number or sum (64/2, 2*pi) · arrows step (Shift ×10, Alt ÷10)'}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}
@@ -182,7 +184,6 @@ export function ScrubNumber({
       {editing ? (
         <input
           autoFocus
-          inputMode="decimal"
           value={draft}
           onPointerDown={(e) => e.stopPropagation()}
           onChange={(e) => setDraft(e.target.value)}
@@ -196,7 +197,7 @@ export function ScrubNumber({
         />
       ) : (
         <span className="relative z-[1] ml-auto flex items-baseline gap-0.5 pr-2 font-data text-[11.5px] text-ink">
-          {live.toFixed(decimals)}
+          {shown(live)}
           {unit && <span className="text-[9.5px] text-faint">{unit}</span>}
         </span>
       )}

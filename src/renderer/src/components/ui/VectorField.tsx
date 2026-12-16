@@ -27,6 +27,8 @@ export interface VectorFieldProps<T extends number[]> {
   proportional?: boolean
   /** Optional initial link mode; otherwise inferred from current values. */
   initialLink?: VectorLinkMode
+  /** Small enough for a node's port row. */
+  dense?: boolean
   className?: string
 }
 
@@ -63,8 +65,10 @@ export function VectorField<T extends number[]>({
   pairs = false,
   proportional = false,
   initialLink,
+  dense = false,
   className
 }: VectorFieldProps<T>) {
+  const scrubClass = dense ? 'h-5' : undefined
   const [mode, setMode] = useState<VectorLinkMode>(() => initialLink ?? inferLinkMode(value, linkable, pairs))
   const effectiveMode: VectorLinkMode = linkable ? mode : 'free'
 
@@ -87,8 +91,7 @@ export function VectorField<T extends number[]>({
         onChange(
           value.map((v, i) => {
             if (i === index) return nextVal
-            const scaled = Math.min(max, Math.max(min, v * ratio))
-            return Number((Math.round((scaled - min) / step) * step + min).toFixed(decimals))
+            return Number((Math.round((v * ratio - min) / step) * step + min).toFixed(decimals))
           }) as T
         )
         return
@@ -123,13 +126,14 @@ export function VectorField<T extends number[]>({
           onClick={cycleMode}
           title={MODE_META[effectiveMode].title}
           className={cn(
-            'flex h-7 w-7 shrink-0 items-center justify-center border transition-colors cursor-pointer',
+            'flex shrink-0 items-center justify-center border transition-colors cursor-pointer',
+            dense ? 'h-5 w-5' : 'h-7 w-7',
             effectiveMode === 'free'
               ? 'border-line/45 tone-well-50 text-dim hover:border-line hover:text-ink'
               : 'border-accent/60 bg-accent/12 text-accent hover:border-accent'
           )}
         >
-          <ModeIcon className="h-3.5 w-3.5" />
+          <ModeIcon className={dense ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
         </button>
       )}
 
@@ -173,11 +177,12 @@ export function VectorField<T extends number[]>({
       ) : (
         <div
           className="grid min-w-0 flex-1 gap-1"
-          style={{ gridTemplateColumns: `repeat(${value.length}, minmax(4.25rem, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${value.length}, minmax(${dense ? '3.25rem' : '4.25rem'}, 1fr))` }}
         >
           {value.map((v, i) => (
             <ScrubNumber
               key={resolvedLabels[i] ?? i}
+              className={scrubClass}
               label={resolvedLabels[i] ?? String(i)}
               value={v}
               min={min}

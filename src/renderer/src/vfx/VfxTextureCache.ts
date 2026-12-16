@@ -1,6 +1,7 @@
 import { Texture } from 'pixi.js'
-import type { VfxSpriteCrop, VfxSpriteKey } from '@shared/vfx'
+import { VFX_SPRITE_CATALOG, type BuiltinVfxSpriteKey, type VfxSpriteCrop, type VfxSpriteKey } from '@shared/vfx'
 import { assetUrl, useData } from '../store/data'
+import { registerVfxSprite, resolveVfxSprite } from './sprites/registry'
 
 const SPRITE_SIZE = 128
 
@@ -45,7 +46,7 @@ function drawStarPolygon(ctx: CanvasRenderingContext2D, s: number, points: numbe
   ctx.fill()
 }
 
-const PROCEDURAL_DRAWERS: Record<VfxSpriteKey, ProceduralDrawer> = {
+const PROCEDURAL_DRAWERS: Record<BuiltinVfxSpriteKey, ProceduralDrawer> = {
   // ── Gradients & Glows ──
   soft_orb: (ctx, s) => {
     const half = s / 2
@@ -576,8 +577,8 @@ const EVICT_GRACE_MS = 15_000
  * and destroyed after 15s idle grace so GPU memory never leaks across scene switches.
  */
 class VfxTextureCacheImpl {
-  private procedural = new Map<VfxSpriteKey, Texture>()
-  private previewUrls = new Map<VfxSpriteKey, string>()
+  private procedural = new Map<string, Texture>()
+  private previewUrls = new Map<string, string>()
   private custom = new Map<string, CustomCacheEntry>()
   private pending = new Map<string, Promise<Texture | null>>()
 
@@ -590,7 +591,7 @@ class VfxTextureCacheImpl {
     canvas.height = SPRITE_SIZE
     const ctx = canvas.getContext('2d')
     if (ctx) {
-      const draw = PROCEDURAL_DRAWERS[key] ?? PROCEDURAL_DRAWERS.soft_orb
+      const draw = resolveVfxSprite(key)?.draw ?? PROCEDURAL_DRAWERS[key as BuiltinVfxSpriteKey] ?? PROCEDURAL_DRAWERS.soft_orb
       draw(ctx, SPRITE_SIZE)
     }
     const url = canvas.toDataURL('image/png')
@@ -606,12 +607,24 @@ class VfxTextureCacheImpl {
     canvas.height = SPRITE_SIZE
     const ctx = canvas.getContext('2d')
     if (ctx) {
-      const draw = PROCEDURAL_DRAWERS[key] ?? PROCEDURAL_DRAWERS.soft_orb
+      const draw = resolveVfxSprite(key)?.draw ?? PROCEDURAL_DRAWERS[key as BuiltinVfxSpriteKey] ?? PROCEDURAL_DRAWERS.soft_orb
       draw(ctx, SPRITE_SIZE)
     }
     const tex = Texture.from(canvas)
     this.procedural.set(key, tex)
     return tex
+  }
+
+  invalidateProcedural(key?: string): void {
+    if (key) {
+      this.procedural.get(key)?.destroy(true)
+      this.procedural.delete(key)
+      this.previewUrls.delete(key)
+      return
+    }
+    for (const tex of this.procedural.values()) tex.destroy(true)
+    this.procedural.clear()
+    this.previewUrls.clear()
   }
 
   /** Acquires a ref-counted GPU texture cropped cleanly from a tilesheet / sprite-sheet asset. */
@@ -793,3 +806,10 @@ class VfxTextureCacheImpl {
 }
 
 export const VfxTextureCache = new VfxTextureCacheImpl()
+
+for (const entry of VFX_SPRITE_CATALOG) {
+  const draw = PROCEDURAL_DRAWERS[entry.key]
+  registerVfxSprite({ id: entry.key, label: entry.label, category: entry.category, draw }, 'builtin')
+}
+
+import.meta.glob('./sprites/defs/*.ts', { eager: true })

@@ -1,4 +1,5 @@
-import { BARRIER, LAND, VOID } from './LandShape.js';
+import { BARRIER, VOID } from './LandShape.js';
+import { BAND_BEACH, BAND_SHALLOWS, bandsOf, primaryMaskField } from './MapValue.js';
 import { WANG_TERRAIN_DATA } from './terrainWangData.js';
 
 export const WANG_DUNGEON_ROCK = {
@@ -80,25 +81,110 @@ export const WANG_OVERWORLD_SAND_WATER = {
 const DEFAULT_INDEX = {};
 WANG_TERRAIN_DATA.colors.forEach((c, i) => { DEFAULT_INDEX[c] = i; });
 
+export const WANG_TERRAIN_COLORS = [...WANG_TERRAIN_DATA.colors];
+
+export const DEFAULT_OVERWORLD_TERRAIN_MAPPING = {
+  ocean: 'Water_Sea',
+  shallows: 'Water_Shallows_Sand',
+  beach: 'Sand',
+  river: 'Water',
+  riverBank: 'Water_Shallows_Dirt',
+  riverEdge: 'Dirt_Tan',
+  ground: 'Grass',
+  path: 'Dirt_Tan',
+  foothills: 'Stone_Tan',
+  highlands: 'Mudstone_Brown',
+  peaks: 'Rock_Gray',
+};
+
+export const DEFAULT_DUNGEON_TERRAIN_MAPPING = {
+  floor: 'Stone_Tan',
+  wall: 'Rock_Gray',
+};
+
+let cachedPairedTerrains = null;
+
+function getPairedTerrains() {
+  if (cachedPairedTerrains) return cachedPairedTerrains;
+  const pairs = new Set();
+  for (const key of Object.keys(WANG_TERRAIN_DATA.byCorners)) {
+    const parts = key.split(',').map(Number);
+    const uniq = [...new Set(parts)].filter((n) => Number.isFinite(n) && n >= 0);
+    if (uniq.length === 2) {
+      pairs.add(`${uniq[0]}:${uniq[1]}`);
+      pairs.add(`${uniq[1]}:${uniq[0]}`);
+    }
+  }
+  cachedPairedTerrains = pairs;
+  return pairs;
+}
+
+export function hasWangPairing(colorA, colorB) {
+  if (!colorA || !colorB || colorA === colorB) return true;
+  const a = DEFAULT_INDEX[colorA];
+  const b = DEFAULT_INDEX[colorB];
+  if (a === undefined || b === undefined) return false;
+  return getPairedTerrains().has(`${a}:${b}`);
+}
+
 function fastHash(seed, x, y) {
   let h = (seed ^ (x * 374761393) ^ (y * 668265263)) >>> 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return (h ^ (h >>> 16)) >>> 0;
 }
 
-export function resolveDungeonTiles(dungeonResult, options = {}) {
-  const { firstGid = 1, wallGid = 15653, floorGid = 15646 } = options;
-  const width = dungeonResult.width;
-  const height = dungeonResult.height;
-  const mask = dungeonResult.floorMask || dungeonResult.mask;
+export function resolveDungeonTiles(layers, options = {}) {
+  const { firstGid = 1, wallGid = 15653, floorGid = 15646, terrainMapping = null } = options;
+  const width = layers.width;
+  const height = layers.height;
+  const floor = layers.channels.floor ?? layers.channels[primaryMaskField(layers)];
+  const seed = layers.seed ?? 12345;
 
   const groundTiles = new Array(width * height);
   const collisionTiles = new Array(width * height);
 
   const getCell = (x, y) => {
-    if (x < 0 || y < 0 || x >= width || y >= height) return 0;
-    return mask[y * width + x] ? 1 : 0;
+    if (!floor || x < 0 || y < 0 || x >= width || y >= height) return 0;
+    return floor[y * width + x] >= 0.5 ? 1 : 0;
   };
+
+  // When a custom terrainMapping is provided (and differs from default rock), resolve via full Wang lookup
+  const customFloor = terrainMapping?.floor;
+  const customWall = terrainMapping?.wall;
+  const useCustomMapping =
+    Boolean(customFloor || customWall) &&
+    (customFloor !== DEFAULT_DUNGEON_TERRAIN_MAPPING.floor || customWall !== DEFAULT_DUNGEON_TERRAIN_MAPPING.wall);
+
+  if (useCustomMapping) {
+    const floorName = customFloor || DEFAULT_DUNGEON_TERRAIN_MAPPING.floor;
+    const wallName = customWall || DEFAULT_DUNGEON_TERRAIN_MAPPING.wall;
+    const byCorners = WANG_TERRAIN_DATA.byCorners;
+    const solid = WANG_TERRAIN_DATA.solid;
+    const fIdx = DEFAULT_INDEX[floorName] ?? DEFAULT_INDEX.Stone_Tan;
+    const wIdx = DEFAULT_INDEX[wallName] ?? DEFAULT_INDEX.Rock_Gray;
+
+    const pickIdx = (c, ownIdx, x, y) => {
+      const exact = byCorners[`${c[0]},${c[1]},${c[2]},${c[3]}`];
+      if (exact && exact.length > 0) return exact[fastHash(seed, x, y) % exact.length];
+      const solids = solid[ownIdx];
+      return solids && solids.length > 0 ? solids[fastHash(seed, x, y) % solids.length] : 0;
+    };
+
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const idx = y * width + x;
+        const own = getCell(x, y);
+        const toTerrain = (v) => (v ? fIdx : wIdx);
+        const tl = toTerrain(x > 0 && y > 0 ? getCell(x - 1, y - 1) : (x > 0 ? getCell(x - 1, y) : (y > 0 ? getCell(x, y - 1) : own)));
+        const tr = toTerrain(y > 0 ? getCell(x, y - 1) : own);
+        const bl = toTerrain(x > 0 ? getCell(x - 1, y) : own);
+        const br = toTerrain(own);
+        groundTiles[idx] = pickIdx([tl, tr, bl, br], br, x, y) + firstGid;
+        collisionTiles[idx] = own ? 0 : 1;
+      }
+    }
+    return { groundTiles, collisionTiles, width, height };
+  }
 
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -121,13 +207,74 @@ export function resolveDungeonTiles(dungeonResult, options = {}) {
   return { groundTiles, collisionTiles, width, height };
 }
 
-export function resolveOverworldTiles(mapResult, options = {}) {
+export function resolveOverworldTiles(layers, options = {}) {
+  const { terrainMapping = null } = options;
+  const mapping = { ...DEFAULT_OVERWORLD_TERRAIN_MAPPING, ...(terrainMapping || {}) };
+  const width = layers.width;
+  const height = layers.height;
+  const bands = bandsOf(layers);
+  const water = layers.channels.water;
+  const elevation = layers.channels.height;
+  const road = layers.channels.road;
+
+  const getTerrainAt = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return mapping.ocean;
+    const i = y * width + x;
+    const v = bands[i];
+    if (v === BARRIER || v === VOID) return mapping.ocean;
+    if (v === BAND_SHALLOWS) return mapping.shallows;
+    if (v === BAND_BEACH) return mapping.beach;
+
+    if (water && water[i] > 0) {
+      const w = water[i];
+      if (w >= 85) return mapping.river;
+      if (w >= 65) return mapping.riverBank;
+      return mapping.riverEdge;
+    }
+
+    if (elevation) {
+      const el = elevation[i];
+      if (el > 18) return mapping.peaks;
+      if (el > 12) return mapping.highlands;
+      if (el > 7) return mapping.foothills;
+    }
+
+    if (road && road[i] >= 0.5) return mapping.path;
+
+    return mapping.ground;
+  };
+
+  const blocking = new Set(['Water_Sea', 'Water', 'Water_Deep', 'Lava']);
+  return resolveTerrainGrid(layers, getTerrainAt, (terrain) => blocking.has(terrain), options);
+}
+
+/**
+ * Wang tiles for a map's Tile codes. `terrainOf`: Tile code → terrain name; `blocking`: Tile codes
+ * that block movement; beyond the map edge (and on Empty, code 0) the map's `attachments.edgeTile` is used.
+ */
+export function resolveMaterialTiles(map, options = {}) {
+  const { terrainOf = {}, blocking = [] } = options;
+  const { width, height, tiles } = map;
+  const edgeCode = map.attachments?.edgeTile ?? 0;
+  const terrainOfCode = (code) => (code ? terrainOf[code] ?? null : null);
+  const edgeTerrain = terrainOfCode(edgeCode);
+  const blocked = new Set(blocking);
+
+  const getCodeAt = (x, y) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return edgeCode;
+    return tiles[y * width + x] || edgeCode;
+  };
+  const getTerrainAt = (x, y) => terrainOfCode(getCodeAt(x, y)) ?? edgeTerrain;
+  const isBlockingAt = (_terrain, x, y) => blocked.has(getCodeAt(x, y));
+  return resolveTerrainGrid(map, getTerrainAt, isBlockingAt, options);
+}
+
+/** Corner-based Wang tile pick over any per-cell terrain lookup. */
+function resolveTerrainGrid(layers, getTerrainAt, isBlocking, options) {
   const { firstGid = 1, wangData = null, xml = null } = options;
-  const width = mapResult.width;
-  const height = mapResult.height;
-  const mask = mapResult.mask;
-  const seed = mapResult.seed ?? 12345;
-  const fields = mapResult.fields ?? {};
+  const width = layers.width;
+  const height = layers.height;
+  const seed = layers.seed ?? 12345;
 
   let activeData = WANG_TERRAIN_DATA;
   let activeIndex = DEFAULT_INDEX;
@@ -153,36 +300,6 @@ export function resolveOverworldTiles(mapResult, options = {}) {
 
   const groundTiles = new Array(width * height);
   const collisionTiles = new Array(width * height);
-
-  const getTerrainAt = (x, y) => {
-    if (x < 0 || y < 0 || x >= width || y >= height) return 'Water_Sea';
-    const v = mask[y * width + x];
-    if (v === BARRIER || v === VOID) return 'Water_Sea';
-    if (v === 254) return 'Water_Shallows_Sand';
-    if (v === 253) return 'Sand';
-
-    if (fields.water && !isNaN(fields.water[y * width + x])) {
-      const w = fields.water[y * width + x];
-      if (w >= 85) return 'Water';
-      if (w >= 65) return 'Water_Shallows_Dirt';
-      return 'Dirt_Tan';
-    }
-
-    if (fields.elevation) {
-      const el = fields.elevation[y * width + x];
-      if (el > 18) return 'Rock_Gray';
-      if (el > 12) return 'Mudstone_Brown';
-      if (el > 7) return 'Stone_Tan';
-    }
-
-    if (v === 2) return 'Dirt_Tan';
-
-    const h = (fastHash(seed, x, y) % 1000) / 1000;
-    if (h < 0.15) return 'Dirt_Tan';
-    if (h < 0.28) return 'Grass_Light';
-    if (h < 0.35) return 'Dirt_Brown';
-    return 'Grass';
-  };
 
   const cornerKey = (corners) => corners.map((n) => activeIndex[n] ?? -1).join(',');
 
@@ -234,8 +351,7 @@ export function resolveOverworldTiles(mapResult, options = {}) {
       const tileId = pickTile([tl, tr, bl, br], own, x, y);
 
       groundTiles[idx] = tileId + firstGid;
-      const isBlocking = own === 'Water_Sea' || own === 'Water' || own === 'Water_Deep' || own === 'Lava';
-      collisionTiles[idx] = isBlocking ? 1 : 0;
+      collisionTiles[idx] = isBlocking(own, x, y) ? 1 : 0;
     }
   }
 

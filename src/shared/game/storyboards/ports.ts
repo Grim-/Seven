@@ -1,3 +1,4 @@
+import { graphNodeRegistry } from '../../extensions/nodes/registry'
 import { STORY_NODE_BY_KIND } from './catalog'
 import { interactivePropPorts } from './stageElements'
 import type { StoryNode, StoryPortSpec, Storyboard } from './types'
@@ -168,6 +169,18 @@ export function storyNodeOutputPorts(node: StoryNode): StoryPortSpec[] {
     }))
     // Entries listed from a Kind share one wire.
     return node.data.pickKind ? [...own, { id: 'next', label: 'Listed entry', tone: 'default' as const }] : own
+  }
+  const extDef = graphNodeRegistry.get(node.kind)
+  if (extDef && !STORY_NODE_BY_KIND[node.kind]) {
+    const extPorts = extDef.getOutputs
+      ? extDef.getOutputs(node.data as Record<string, unknown>)
+      : extDef.outputs
+    if (extPorts.length > 0) {
+      return [
+        ...extPorts.map((p) => ({ id: p.id, label: p.label, tone: p.tone ?? 'default' })),
+        ...propPorts
+      ]
+    }
   }
   return [{ id: 'next', label: 'Next', tone: 'default' }, ...propPorts]
 }

@@ -1,4 +1,6 @@
 import {
+  countOn,
+  landRatio,
   describeAllDungeonKinds,
   describeAllShaperKinds,
   describeDungeonKind,
@@ -33,10 +35,10 @@ async function run() {
     });
     const elapsed = Date.now() - startTime;
 
-    console.log(`Shaper [${id}]: ${map.width}x${map.height}, ${map.stats.landCells} land cells (${(map.stats.landRatio * 100).toFixed(1)}%), shaped in ${elapsed}ms`);
+    console.log(`Shaper [${id}]: ${map.width}x${map.height}, ${countOn(map.channels.land)} land cells (${(landRatio(map) * 100).toFixed(1)}%), shaped in ${elapsed}ms`);
 
-    if (map.mask.length !== size * size) {
-      throw new Error(`Invalid mask size for ${id}: ${map.mask.length}`);
+    if (map.channels.land.length !== size * size || map.categories.bands.length !== size * size || map.categories.coast.length !== size * size) {
+      throw new Error(`Invalid land size for ${id}: ${map.channels.land.length}`);
     }
   }
 
@@ -62,11 +64,16 @@ async function run() {
     });
     const elapsed = Date.now() - startTime;
 
-    console.log(`Dungeon [${k.id}]: ${result.stats.totalRooms} rooms (${result.stats.criticalPathRooms} critical, ${result.stats.sidePathRooms} side, ${result.stats.hiddenRooms} hidden), ${result.stats.totalConnections} connections, ${result.stats.floorCells} floor tiles (${(result.stats.floorRatio * 100).toFixed(1)}%), generated in ${elapsed}ms`);
+    const rooms = result.collections.rooms?.items ?? [];
+    const corridors = result.collections.corridors?.items ?? [];
+    const critical = rooms.filter((r) => r.data?.isOnCriticalPath).length;
+    const hidden = rooms.filter((r) => r.data?.hidden).length;
+    const floorCells = countOn(result.channels.floor);
+    console.log(`Dungeon [${k.id}]: ${rooms.length} rooms (${critical} critical, ${rooms.length - critical} side, ${hidden} hidden), ${corridors.length} corridor areas, ${result.collections.rooms?.links?.length ?? 0} connections, ${floorCells} floor tiles (${((floorCells / (result.width * result.height)) * 100).toFixed(1)}%), generated in ${elapsed}ms`);
 
-    if (result.stats.totalRooms === 0) throw new Error(`Dungeon ${k.id} generated 0 rooms`);
-    if (result.stats.floorCells === 0) throw new Error(`Dungeon ${k.id} generated 0 floor cells`);
-    if (result.stats.criticalPathRooms === 0) throw new Error(`Dungeon ${k.id} has 0 critical path rooms`);
+    if (rooms.length === 0) throw new Error(`Dungeon ${k.id} generated 0 rooms`);
+    if (floorCells === 0) throw new Error(`Dungeon ${k.id} generated 0 floor cells`);
+    if (critical === 0) throw new Error(`Dungeon ${k.id} has 0 critical path rooms`);
   }
 
   console.log('\nAll shaper and dungeon tests passed successfully.');

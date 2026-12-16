@@ -63,9 +63,12 @@ export const VFX_SPRITE_CATALOG = [
   { key: 'shard', label: 'Shard', category: 'nature' }
 ] as const
 
-export type VfxSpriteKey = (typeof VFX_SPRITE_CATALOG)[number]['key']
+export type BuiltinVfxSpriteKey = (typeof VFX_SPRITE_CATALOG)[number]['key']
+export type VfxSpriteKey = BuiltinVfxSpriteKey | (string & {})
 
-export type VfxSubEmitterEvent = 'onSpawn' | 'onTravel' | 'onImpact' | 'onParticleDeath' | 'onEnd'
+export type BuiltinVfxSubEmitterEvent = 'onSpawn' | 'onTravel' | 'onImpact' | 'onParticleDeath' | 'onEnd'
+/** Open event name: built-in lifecycle event OR any custom/ECS gameplay event (e.g. 'onHit', 'onBlock', 'onCrit'). */
+export type VfxSubEmitterEvent = BuiltinVfxSubEmitterEvent | (string & {})
 
 /** Semantic theme token or any #rrggbb hex colour string resolved at runtime on GPU. */
 export type VfxColorToken =
@@ -82,7 +85,9 @@ export type VfxColorToken =
 
 export type VfxColorValue = VfxColorToken | `#${string}`
 
-export type VfxLayerTriggerEvent = 'onSpawn' | 'onTravel' | 'onImpact' | 'onEnd'
+export type BuiltinVfxLayerTriggerEvent = 'onSpawn' | 'onTravel' | 'onImpact' | 'onEnd'
+/** Open event name: built-in lifecycle event OR any custom/ECS gameplay event (e.g. 'onHit', 'onBlock', 'onCrit'). */
+export type VfxLayerTriggerEvent = BuiltinVfxLayerTriggerEvent | (string & {})
 
 export interface VfxSpriteCrop {
   assetId: string
@@ -119,6 +124,8 @@ export interface VfxMotionConfig {
   orbitSpeed?: number
   /** Jitter amplitude in pixels for jagged/beam motion. */
   jitter?: number
+  /** Arbitrary extra parameters for custom registered MotionDrivers. */
+  [key: string]: unknown
 }
 
 export interface VfxSpawnShapeDef {
@@ -138,6 +145,8 @@ export interface VfxSpawnShapeDef {
   direction?: number
   sides?: number
   rotation?: number
+  /** Arbitrary extra parameters for custom registered SpawnShapes. */
+  [key: string]: unknown
 }
 export interface VfxBehaviorDef {
   /** Open string ID matching a registered ParticleBehavior (e.g. 'velocity', 'gravity', 'drag', 'wind_sway', 'turbulence', 'size_curve', 'alpha_curve', 'color_curve', 'spin', 'align_velocity'). */
@@ -204,6 +213,8 @@ export interface VfxLayerDef {
   /** Screen / camera impact layer (e.g. 'shake_light', 'shake_heavy', 'flash_white', 'flash_red', 'lightning', 'zoom_punch', 'chromatic_hit') */
   screenImpactId?: string
   screenIntensity?: number
+  /** Arbitrary typed parameters for custom registered VFX Layer types. */
+  params?: Record<string, unknown>
 }
 
 export interface VfxSubEmitterRef {
@@ -235,6 +246,8 @@ export interface VfxPrefab {
   /** Marks a full-screen (`space: 'screen'`) looping prefab as a selectable Atmosphere button in the Atmosphere picker. */
   atmosphere?: boolean
   motion?: VfxMotionConfig
+  /** Custom/ECS event names this prefab listens for (e.g. ['onHit', 'onCrit']). Shown as On Event nodes in VFX Studio. */
+  events?: string[]
   layers: VfxLayerDef[]
   subEmitters?: VfxSubEmitterRef[]
   builtin?: boolean
@@ -244,7 +257,6 @@ export interface VfxPrefab {
 const VALID_CATEGORIES = new Set<string>(['weather', 'spell', 'combat', 'ambient', 'screen', 'prop'])
 const VALID_SPACES = new Set<string>(['world', 'screen', 'projectile'])
 const VALID_BLENDS = new Set<string>(['normal', 'add', 'screen', 'multiply'])
-const VALID_SPRITES = new Set<string>(VFX_SPRITE_CATALOG.map((s) => s.key))
 const VALID_COLORS = new Set<string>([
   'accent',
   'accent-soft',
@@ -257,8 +269,7 @@ const VALID_COLORS = new Set<string>([
   'purple',
   'bg'
 ])
-const VALID_SUB_EVENTS = new Set<string>(['onSpawn', 'onTravel', 'onImpact', 'onParticleDeath', 'onEnd'])
-const VALID_LAYER_TRIGGERS = new Set<string>(['onSpawn', 'onTravel', 'onImpact', 'onEnd'])
+const EVENT_NAME_RE = /^[a-zA-Z0-9_.:-]{1,48}$/
 const HEX_COLOR_RE = /^#[0-9a-fA-F]{6}$/
 
 const clamp = (n: number, lo: number, hi: number): number => Math.max(lo, Math.min(hi, n))
@@ -378,14 +389,14 @@ function cleanLayer(raw: unknown, idx: number): VfxLayerDef | null {
     name,
     kind,
     ...(r.enabled === false ? { enabled: false } : {}),
-    ...(VALID_LAYER_TRIGGERS.has(str(r.triggerEvent)) ? { triggerEvent: str(r.triggerEvent) as VfxLayerTriggerEvent } : {}),
+    ...(EVENT_NAME_RE.test(str(r.triggerEvent)) ? { triggerEvent: str(r.triggerEvent) as VfxLayerTriggerEvent } : {}),
     ...(str(r.afterLayerId) ? { afterLayerId: str(r.afterLayerId) } : {}),
     ...(r.detached === true ? { detached: true } : {}),
     ...(typeof r.startDelayMs === 'number' ? { startDelayMs: Math.round(clamp(r.startDelayMs, 0, 30000)) } : {}),
     ...(typeof r.durationMs === 'number' ? { durationMs: Math.round(clamp(r.durationMs, 0, 60000)) } : {}),
     ...(r.simulationSpace === 'local' || r.simulationSpace === 'world' ? { simulationSpace: r.simulationSpace } : {}),
     ...(VALID_BLENDS.has(str(r.blendMode)) ? { blendMode: str(r.blendMode) as VfxBlendMode } : {}),
-    ...(VALID_SPRITES.has(str(r.sprite)) ? { sprite: str(r.sprite) as VfxSpriteKey } : {}),
+    ...(str(r.sprite) ? { sprite: str(r.sprite) as VfxSpriteKey } : {}),
     ...(str(r.customAssetId) ? { customAssetId: str(r.customAssetId) } : {}),
     ...(customTileCrop ? { customTileCrop } : {}),
     ...(typeof r.ratePerSec === 'number' ? { ratePerSec: clamp(r.ratePerSec, 0, 600) } : {}),
@@ -414,7 +425,10 @@ function cleanLayer(raw: unknown, idx: number): VfxLayerDef | null {
     ...(str(r.lightColor) ? { lightColor: cleanColorValue(r.lightColor) } : {}),
     ...(sfx ? { sfx } : {}),
     ...(str(r.screenImpactId) ? { screenImpactId: str(r.screenImpactId) } : {}),
-    ...(typeof r.screenIntensity === 'number' ? { screenIntensity: clamp(r.screenIntensity, 0.05, 1) } : {})
+    ...(typeof r.screenIntensity === 'number' ? { screenIntensity: clamp(r.screenIntensity, 0.05, 1) } : {}),
+    ...(r.params && typeof r.params === 'object' && !Array.isArray(r.params)
+      ? { params: r.params as Record<string, unknown> }
+      : {})
   }
 }
 
@@ -455,12 +469,16 @@ export function cleanVfxPrefab(raw: unknown, fallbackId?: string): VfxPrefab | n
     ? r.layers.map((l, i) => cleanLayer(l, i)).filter((l): l is VfxLayerDef => l !== null)
     : []
 
+  const events: string[] | undefined = Array.isArray(r.events)
+    ? [...new Set(r.events.map((e) => str(e)).filter((e) => EVENT_NAME_RE.test(e)))]
+    : undefined
+
   const subEmitters: VfxSubEmitterRef[] | undefined = Array.isArray(r.subEmitters)
     ? r.subEmitters
         .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
         .map((s, i) => ({
           id: str(s.id) || `sub_${i + 1}`,
-          event: (VALID_SUB_EVENTS.has(str(s.event)) ? str(s.event) : 'onImpact') as VfxSubEmitterEvent,
+          event: (EVENT_NAME_RE.test(str(s.event)) ? str(s.event) : 'onImpact') as VfxSubEmitterEvent,
           prefabId: str(s.prefabId),
           ...(str(s.sourceLayerId) ? { sourceLayerId: str(s.sourceLayerId) } : {}),
           ...(s.detached === true ? { detached: true } : {}),
@@ -481,6 +499,7 @@ export function cleanVfxPrefab(raw: unknown, fallbackId?: string): VfxPrefab | n
     ...(warmupMs !== undefined && warmupMs > 0 ? { warmupMs } : {}),
     ...(r.atmosphere === true && space === 'screen' ? { atmosphere: true } : {}),
     ...(motion ? { motion } : {}),
+    ...(events?.length ? { events } : {}),
     layers,
     ...(subEmitters?.length ? { subEmitters } : {}),
     ...(r.builtin === true ? { builtin: true } : {}),

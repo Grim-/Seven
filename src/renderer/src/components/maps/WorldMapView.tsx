@@ -105,13 +105,13 @@ import { useEscapeLayer } from '../../lib/escape'
 import { useViewPlace } from '../../lib/viewPlace'
 import { useAtlasMaps } from './useMap'
 import { useWorldPlayer } from '../play/useWorldPlayer'
-import { AddPredefinedObjectModal } from './AddPredefinedObjectModal'
+import { AddPredefinedObjectPanel } from './AddPredefinedObjectModal'
 import { AddTriggerModal } from './AddTriggerModal'
 import { WorldObjectInspector } from './WorldObjectInspector'
 import { WorldTriggerInspector } from './WorldTriggerInspector'
 import { WorldCharacterInspector } from './WorldCharacterInspector'
 import { SpawnerInspector } from './SpawnerInspector'
-import { PlaceSpawnerModal } from './PlaceSpawnerModal'
+import { PlaceSpawnerPanel } from './PlaceSpawnerModal'
 import { SheetPortrait } from '../data/SheetPortrait'
 import { FlagSelect } from '../game/FlagSelect'
 import type { MapObjectHandlers } from './mapObjects'
@@ -535,32 +535,8 @@ function PlacesOnMap({
     setHistoryIdx(0)
   }, [initialTarget?.kind, initialTarget?.key])
 
-  // Resizable & Collapsible Right Inspector Drawer
+  // Inspector Slate visibility
   const [inspectorOpen, setInspectorOpen] = useViewPlace<boolean>('worldAtlasInspectorOpen', true)
-  const [drawerWidth, setDrawerWidth] = useViewPlace<number>('worldDrawerWidth', 420)
-  const [isExpanded, setIsExpanded] = useState(false)
-  const [liveDrawerWidth, setLiveDrawerWidth] = useState<number | null>(null)
-  const activeDrawerWidth = liveDrawerWidth ?? (isExpanded ? Math.max(drawerWidth, 680) : drawerWidth)
-
-  const handleDrawerResizeStart = (e: React.PointerEvent) => {
-    e.preventDefault()
-    e.stopPropagation()
-    const startX = e.clientX
-    const startW = activeDrawerWidth
-    let finalW = startW
-    const onMove = (ev: PointerEvent) => {
-      finalW = Math.max(320, Math.min(960, startW + (startX - ev.clientX)))
-      setLiveDrawerWidth(finalW)
-    }
-    const onUp = () => {
-      window.removeEventListener('pointermove', onMove)
-      window.removeEventListener('pointerup', onUp)
-      setLiveDrawerWidth(null)
-      setDrawerWidth(finalW)
-    }
-    window.addEventListener('pointermove', onMove)
-    window.addEventListener('pointerup', onUp)
-  }
 
   // Creation & Drawing States
   const [addTriggerAt, setAddTriggerAt] = useState<Point | null>(null)
@@ -1543,8 +1519,8 @@ function PlacesOnMap({
           />
           <GraphCanvasSlate
             open={treeOpen}
-            storageKey="seven.worldAtlas.slate.outliner.v1"
-            defaultDock="float"
+            storageKey="seven.worldAtlas.slate.outliner.v2"
+            defaultDock="left"
             title="Atlas Outliner"
             shortTitle="Outliner"
             tag="ATLAS"
@@ -2211,50 +2187,51 @@ function PlacesOnMap({
                   className="h-full"
                 />
                 )}
-
-                <GraphCanvasSlate
-                  open={catalogOpen && !isPlayerMode && !pendingCreate && !entranceCanvas}
-                  storageKey="seven.worldAtlas.slate.catalog.v1"
-                  defaultDock="bottom"
-                  title="Atlas Catalog (Cast · Props · Regions · Spawners · Triggers)"
-                  shortTitle="Catalog"
-                  tag="CATALOG"
-                  defaultWidth={780}
-                  defaultHeight={280}
-                  minWidth={360}
-                  anchor="center"
-                  zIndex={43}
-                  onClose={() => setCatalogOpen(false)}
-                >
-                  <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
-                    <AtlasBuildPalette
-                      worldId={world}
-                      map={mapDraft}
-                      use={draft}
-                      regions={regions}
-                      places={places}
-                      selectedRegion={selectedRegion}
-                      selectedPlace={selected}
-                      activeTool={activeTool}
-                      stampBrush={stampBrush}
-                      quickProp={quickAtlasProp}
-                      quickMonster={quickAtlasMonster}
-                      showVoronoi={showVoronoi}
-                      onSelectTool={handleSelectCanvasTool}
-                      onPickStamp={(brush) => setStampBrush(brush)}
-                      onPickProp={(prop) => setQuickAtlasProp(prop)}
-                      onPickMonster={(monster) => setQuickAtlasMonster(monster)}
-                      onSelectRegion={(rKey) => selectRegion(rKey)}
-                      onSelectPlace={(pKey) => select(pKey)}
-                      onPanTo={(pt) => panTo(pt)}
-                      onStartCreateRegion={() => startCreateRegion()}
-                      onStartCreatePlace={() => startCreatePlace()}
-                      onToggleVoronoi={() => setShowVoronoi((v) => !v)}
-                    />
-                  </div>
-                </GraphCanvasSlate>
               </div>
           </div>
+
+          {/* FLOATING / DOCKABLE LEFT CATALOG SLATE */}
+          <GraphCanvasSlate
+            open={catalogOpen && !isPlayerMode && !pendingCreate && !entranceCanvas}
+            storageKey="seven.worldAtlas.slate.catalog.v2"
+            defaultDock="left"
+            title="Atlas Catalog (Cast · Props · Regions · Spawners · Triggers)"
+            shortTitle="Catalog"
+            tag="CATALOG"
+            defaultWidth={380}
+            defaultHeight={540}
+            minWidth={320}
+            anchor="left"
+            zIndex={43}
+            onClose={() => setCatalogOpen(false)}
+          >
+            <div className="relative flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-bg">
+              <AtlasBuildPalette
+                worldId={world}
+                map={mapDraft}
+                use={draft}
+                regions={regions}
+                places={places}
+                selectedRegion={selectedRegion}
+                selectedPlace={selected}
+                activeTool={activeTool}
+                stampBrush={stampBrush}
+                quickProp={quickAtlasProp}
+                quickMonster={quickAtlasMonster}
+                showVoronoi={showVoronoi}
+                onSelectTool={handleSelectCanvasTool}
+                onPickStamp={(brush) => setStampBrush(brush)}
+                onPickProp={(prop) => setQuickAtlasProp(prop)}
+                onPickMonster={(monster) => setQuickAtlasMonster(monster)}
+                onSelectRegion={(rKey) => selectRegion(rKey)}
+                onSelectPlace={(pKey) => select(pKey)}
+                onPanTo={(pt) => panTo(pt)}
+                onStartCreateRegion={() => startCreateRegion()}
+                onStartCreatePlace={() => startCreatePlace()}
+                onToggleVoronoi={() => setShowVoronoi((v) => !v)}
+              />
+            </div>
+          </GraphCanvasSlate>
 
           {/* FLOATING / DOCKABLE RIGHT INSPECTOR SLATE */}
           {(() => {
@@ -2281,12 +2258,12 @@ function PlacesOnMap({
             return (
               <GraphCanvasSlate
                 open={inspectorOpen}
-                storageKey="seven.worldAtlas.slate.inspector.v1"
-                defaultDock="float"
+                storageKey="seven.worldAtlas.slate.inspector.v2"
+                defaultDock="right"
                 title={inspectorTitle}
                 shortTitle="Inspector"
                 tag="INSPECT"
-                defaultWidth={430}
+                defaultWidth={400}
                 defaultHeight={600}
                 minWidth={320}
                 anchor="right"
@@ -2300,207 +2277,149 @@ function PlacesOnMap({
                   setSelectedCharacterSheet(null)
                 }}
               >
-                <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+                <div className="flex h-full min-h-0 w-full flex-1 flex-col overflow-hidden bg-bg">
+                  {/* ATLAS INSPECTOR */}
+                  {activeTarget && (open || regionOpen) && !pendingCreate && (
+                    isPlayerMode ? (
+                      <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto p-3 text-sm text-ink">
+                        <strong>{placeName(regionOpen ? regions : places, activeTarget.key)}</strong>
+                        <p className="whitespace-pre-wrap">{String((regionOpen ? regions[activeTarget.key]?.Summary : places[activeTarget.key]?.Looks) ?? '')}</p>
+                        {selected && draft.entrances?.[selected]?.doors.map(door =>
+                          <Button key={door.id} size="sm" variant="ghost"
+                            onClick={() => void goMap(door.destination, selected).catch(failed('Could not open destination'))}>
+                            {enterLabel(placeName(places, selected), door, allUses.find(u => u.map === door.destination)?.instance.name ?? 'Missing map')}
+                          </Button>)}
+                        <Button size="sm" variant="ghost" onClick={() => navigateTarget(null)}>Close</Button>
+                      </div>
+                    ) : (
+                      <AtlasInspector
+                        world={world}
+                        target={activeTarget}
+                        places={places}
+                        regions={regions}
+                        here={here}
+                        player={player}
+                        use={draft}
+                        back={goBack}
+                        forward={goForward}
+                        entrances={entranceEditor()}
+                        onRedrawZone={() => selectedRegion && editTerritory(selectedRegion)}
+                        onNavigate={navigateTarget}
+                        onStartCreateRegion={(parentKey) => startCreateRegion(parentKey)}
+                        onStartCreatePlace={(regionKey, insideKey) => startCreatePlace(regionKey, insideKey)}
+                        onClose={() => navigateTarget(null)}
+                      />
+                    )
+                  )}
 
-          {/* INDEPENDENTLY SCROLLING DRAG-RESIZABLE ATLAS INSPECTOR */}
-          {activeTarget && (open || regionOpen) && !pendingCreate && (
-            isPlayerMode ? (
-            <div className="flex flex-col gap-2 overflow-auto p-3 text-sm text-ink">
-              <strong>{placeName(regionOpen ? regions : places, activeTarget.key)}</strong>
-              <p className="whitespace-pre-wrap">{String((regionOpen ? regions[activeTarget.key]?.Summary : places[activeTarget.key]?.Looks) ?? '')}</p>
-              {selected && draft.entrances?.[selected]?.doors.map(door =>
-                <Button key={door.id} size="sm" variant="ghost"
-                  onClick={() => void goMap(door.destination, selected).catch(failed('Could not open destination'))}>
-                  {enterLabel(placeName(places, selected), door, allUses.find(u => u.map === door.destination)?.instance.name ?? 'Missing map')}
-                </Button>)}
-              <Button size="sm" variant="ghost" onClick={() => navigateTarget(null)}>Close</Button>
-            </div>
-          ) : <AtlasInspector
-              world={world}
-              target={activeTarget}
-              places={places}
-              regions={regions}
-              here={here}
-              player={player}
-              use={draft}
-              width={activeDrawerWidth}
-              expanded={isExpanded}
-              onToggleExpand={() => setIsExpanded((v) => !v)}
-              onResizeStart={handleDrawerResizeStart}
-              back={goBack}
-              forward={goForward}
-              entrances={entranceEditor()}
-              onRedrawZone={() => selectedRegion && editTerritory(selectedRegion)}
-              onNavigate={navigateTarget}
-              onStartCreateRegion={(parentKey) => startCreateRegion(parentKey)}
-              onStartCreatePlace={(regionKey, insideKey) => startCreatePlace(regionKey, insideKey)}
-              onClose={() => navigateTarget(null)}
-            />
-          )}
+                  {/* TRIGGER INSPECTOR */}
+                  {selectedTrigger && (
+                    <WorldTriggerInspector
+                      key={selectedTrigger.id}
+                      trigger={selectedTrigger}
+                      world={world}
+                      onChange={(next) =>
+                        change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === next.id ? next : t)) }))
+                      }
+                      onFlush={() => void flushDraft()}
+                      onDelete={() => {
+                        setSelectedTriggerId(null)
+                        change((u) => forgetMapThing({ ...u, triggers: (u.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) }, mapThingKey(TRIGGER_THING, selectedTrigger.id)))
+                      }}
+                      onClose={() => {
+                        void flushDraft()
+                        setSelectedTriggerId(null)
+                      }}
+                      extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), selectedTrigger.comps, (comps) =>
+                        change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === selectedTrigger.id ? { ...t, comps } : t)) }))
+                      )}
+                    />
+                  )}
 
-          {/* TRIGGER INSPECTOR */}
-          {selectedTrigger && (
-            <div
-              className="relative z-20 flex min-h-0 shrink-0 flex-col border-l border-line/60 tone-panel-95 shadow-panel"
-              style={{ width: `${activeDrawerWidth}px` }}
-            >
-              <div
-                onPointerDown={handleDrawerResizeStart}
-                onDoubleClick={() => setIsExpanded((prev) => !prev)}
-                className="group absolute inset-y-0 -left-1.5 z-30 flex w-3 cursor-ew-resize items-center justify-center hover:bg-secondary-ink/30"
-              >
-                <div className="h-8 w-0.5 bg-line/60 group-hover:bg-secondary-ink" />
-              </div>
-              <WorldTriggerInspector
-                key={selectedTrigger.id}
-                trigger={selectedTrigger}
-                world={world}
-                isExpanded={isExpanded}
-                onToggleExpand={() => setIsExpanded((prev) => !prev)}
-                onChange={(next) =>
-                  change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === next.id ? next : t)) }))
-                }
-                onFlush={() => void flushDraft()}
-                onDelete={() => {
-                  setSelectedTriggerId(null)
-                  change((u) => forgetMapThing({ ...u, triggers: (u.triggers ?? []).filter((t) => t.id !== selectedTrigger.id) }, mapThingKey(TRIGGER_THING, selectedTrigger.id)))
-                }}
-                onClose={() => {
-                  void flushDraft()
-                  setSelectedTriggerId(null)
-                }}
-                extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), selectedTrigger.comps, (comps) =>
-                  change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === selectedTrigger.id ? { ...t, comps } : t)) }))
-                )}
-              />
-            </div>
-          )}
+                  {/* MAP OBJECT INSPECTOR */}
+                  {selectedObject && !lockedObject(selectedObject.id) && (
+                    <WorldObjectInspector
+                      key={selectedObject.id}
+                      object={selectedObject}
+                      placeBound={boundByObject.has(selectedObject.id)}
+                      world={world}
+                      gating={draft.propGating?.[selectedObject.id]}
+                      onChange={handleUpdateObject}
+                      onFlush={() => {
+                        void flushDraft()
+                      }}
+                      onChangeGating={(gating) => handleUpdatePropGating(selectedObject.id, gating)}
+                      onBringToFront={() => changeMap({ ...mapDraft, layers: moveLayer(mapDraft.layers, selectedObject.id, mapDraft.layers.length - 1) })}
+                      onSendToBack={() => changeMap({ ...mapDraft, layers: moveLayer(mapDraft.layers, selectedObject.id, 0) })}
+                      onDelete={() => handleDeleteObject(selectedObject.id)}
+                      onClose={() => {
+                        void flushDraft()
+                        setSelectedObjectId(null)
+                      }}
+                      extraTabs={[
+                        ...wiring(mapThingKey(PROP_THING, selectedObject.id), selectedObject.comps ?? [], (comps) => handleUpdateObject({ ...selectedObject, comps })),
+                        ...(!isPlayerMode ? [{
+                          id: 'entrances', label: 'Entrances', icon: <MapPin />,
+                          body: doorsFor(selectedObject)
+                        }] : [])
+                      ]}
+                    />
+                  )}
 
-          {/* MAP OBJECT INSPECTOR */}
-          {selectedObject && !lockedObject(selectedObject.id) && (
-            <div
-              className="relative z-20 flex min-h-0 shrink-0 flex-col border-l border-line/60 tone-panel-95 shadow-panel"
-              style={{ width: `${activeDrawerWidth}px` }}
-            >
-              <div
-                onPointerDown={handleDrawerResizeStart}
-                onDoubleClick={() => setIsExpanded((prev) => !prev)}
-                className="group absolute inset-y-0 -left-1.5 z-30 flex w-3 cursor-ew-resize items-center justify-center hover:bg-secondary-ink/30"
-              >
-                <div className="h-8 w-0.5 bg-line/60 group-hover:bg-secondary-ink" />
-              </div>
-              <WorldObjectInspector
-                key={selectedObject.id}
-                object={selectedObject}
-                placeBound={boundByObject.has(selectedObject.id)}
-                world={world}
-                gating={draft.propGating?.[selectedObject.id]}
-                isExpanded={isExpanded}
-                onToggleExpand={() => setIsExpanded((prev) => !prev)}
-                onChange={handleUpdateObject}
-                onFlush={() => {
-                  void flushDraft()
-                }}
-                onChangeGating={(gating) => handleUpdatePropGating(selectedObject.id, gating)}
-                onBringToFront={() => changeMap({ ...mapDraft, layers: moveLayer(mapDraft.layers, selectedObject.id, mapDraft.layers.length - 1) })}
-                onSendToBack={() => changeMap({ ...mapDraft, layers: moveLayer(mapDraft.layers, selectedObject.id, 0) })}
-                onDelete={() => handleDeleteObject(selectedObject.id)}
-                onClose={() => {
-                  void flushDraft()
-                  setSelectedObjectId(null)
-                }}
-                extraTabs={[
-                  ...wiring(mapThingKey(PROP_THING, selectedObject.id), selectedObject.comps ?? [], (comps) => handleUpdateObject({ ...selectedObject, comps })),
-                  ...(!isPlayerMode ? [{
-                    id: 'entrances', label: 'Entrances', icon: <MapPin />,
-                    body: doorsFor(selectedObject)
-                  }] : [])
-                ]}
-              />
-            </div>
-          )}
+                  {/* SPAWNER INSPECTOR */}
+                  {selectedSpawner && (
+                    <SpawnerInspector
+                      key={selectedSpawner.id}
+                      spawner={selectedSpawner}
+                      world={world}
+                      onChange={(next) =>
+                        changeMap((m) => ({ ...m, spawners: (m.spawners ?? []).map((s) => (s.id === next.id ? next : s)) }))
+                      }
+                      onDelete={() => {
+                        setSelectedSpawnerId(null)
+                        changeMap({ ...mapDraft, spawners: (mapDraft.spawners ?? []).filter((s) => s.id !== selectedSpawner.id) })
+                        change((u) => forgetMapThing(u, mapThingKey(SPAWNER_THING, selectedSpawner.id)))
+                      }}
+                      onClose={() => setSelectedSpawnerId(null)}
+                    />
+                  )}
 
-          {/* SPAWNER INSPECTOR */}
-          {selectedSpawner && (
-            <div
-              className="relative z-20 flex min-h-0 shrink-0 flex-col border-l border-line/60 tone-panel-95 shadow-panel"
-              style={{ width: `${activeDrawerWidth}px` }}
-            >
-              <div
-                onPointerDown={handleDrawerResizeStart}
-                onDoubleClick={() => setIsExpanded((prev) => !prev)}
-                className="group absolute inset-y-0 -left-1.5 z-30 flex w-3 cursor-ew-resize items-center justify-center hover:bg-alert/30"
-              >
-                <div className="h-8 w-0.5 bg-line/60 group-hover:bg-alert" />
-              </div>
-              <SpawnerInspector
-                key={selectedSpawner.id}
-                spawner={selectedSpawner}
-                isExpanded={isExpanded}
-                onToggleExpand={() => setIsExpanded((prev) => !prev)}
-                onChange={(next) =>
-                  changeMap((m) => ({ ...m, spawners: (m.spawners ?? []).map((s) => (s.id === next.id ? next : s)) }))
-                }
-                onDelete={() => {
-                  setSelectedSpawnerId(null)
-                  changeMap({ ...mapDraft, spawners: (mapDraft.spawners ?? []).filter((s) => s.id !== selectedSpawner.id) })
-                  change((u) => forgetMapThing(u, mapThingKey(SPAWNER_THING, selectedSpawner.id)))
-                }}
-                onClose={() => setSelectedSpawnerId(null)}
-              />
-            </div>
-          )}
-
-          {/* CHARACTER INSPECTOR */}
-          {selectedToken && (
-            <div
-              className="relative z-20 flex min-h-0 shrink-0 flex-col border-l border-line/60 tone-panel-95 shadow-panel"
-              style={{ width: `${activeDrawerWidth}px` }}
-            >
-              <div
-                onPointerDown={handleDrawerResizeStart}
-                onDoubleClick={() => setIsExpanded((prev) => !prev)}
-                className="group absolute inset-y-0 -left-1.5 z-30 flex w-3 cursor-ew-resize items-center justify-center hover:bg-accent/30"
-              >
-                <div className="h-8 w-0.5 bg-line/60 group-hover:bg-accent" />
-              </div>
-              <WorldCharacterInspector
-                key={selectedToken.visitor.sheet}
-                visitor={selectedToken.visitor}
-                world={world}
-                places={places}
-                regions={regions}
-                isPlayer={player === selectedToken.visitor.sheet}
-                standing={draft.stand[selectedToken.visitor.sheet]}
-                interactionPoints={draft.tokenInteractions?.[selectedToken.visitor.token]}
-                onInteractionPoints={isPlayerMode ? undefined : points => change(u => ({
-                  ...u, tokenInteractions: { ...u.tokenInteractions, [selectedToken.visitor.token]: points }
-                }))}
-                currentPlaceKey={selectedPlaceKeyForToken}
-                currentRegionKey={selectedRegionKeyForToken}
-                isExpanded={isExpanded}
-                onToggleExpand={() => setIsExpanded((prev) => !prev)}
-                onFocusToken={() => panTo(selectedToken.at)}
-                onSetPlayer={() => {
-                  void engine('worlds.setPlayer', { id: world, sheet: selectedToken.visitor.sheet })
-                    .then(() => toast.success('Active Player Set', `${selectedToken.visitor.name} is now active.`))
-                    .catch(failed('Could not set player'))
-                }}
-                onSetFaction={(factionId) => void assignFaction(selectedToken.visitor.sheet, factionId)}
-                onMoveToPlace={(placeKey) => {
-                  void setWhere(selectedToken.visitor.sheet, placeKey, world)
-                    .then(() => toast.success('Moved', placeKey ? `Moved to ${placeName(places, placeKey)}` : 'Removed from place'))
-                    .catch(failed('Could not move them'))
-                }}
-                onRemoveFromMap={() => {
-                  const { [selectedToken.visitor.sheet]: _del, ...rest } = draft.stand
-                  change({ ...draft, stand: rest })
-                  setSelectedCharacterSheet(null)
-                }}
-                onClose={() => setSelectedCharacterSheet(null)}
-              />
-            </div>
-          )}
+                  {/* CHARACTER INSPECTOR */}
+                  {selectedToken && (
+                    <WorldCharacterInspector
+                      key={selectedToken.visitor.sheet}
+                      visitor={selectedToken.visitor}
+                      world={world}
+                      places={places}
+                      regions={regions}
+                      isPlayer={player === selectedToken.visitor.sheet}
+                      standing={draft.stand[selectedToken.visitor.sheet]}
+                      interactionPoints={draft.tokenInteractions?.[selectedToken.visitor.token]}
+                      onInteractionPoints={isPlayerMode ? undefined : points => change(u => ({
+                        ...u, tokenInteractions: { ...u.tokenInteractions, [selectedToken.visitor.token]: points }
+                      }))}
+                      currentPlaceKey={selectedPlaceKeyForToken}
+                      currentRegionKey={selectedRegionKeyForToken}
+                      onFocusToken={() => panTo(selectedToken.at)}
+                      onSetPlayer={() => {
+                        void engine('worlds.setPlayer', { id: world, sheet: selectedToken.visitor.sheet })
+                          .then(() => toast.success('Active Player Set', `${selectedToken.visitor.name} is now active.`))
+                          .catch(failed('Could not set player'))
+                      }}
+                      onSetFaction={(factionId) => void assignFaction(selectedToken.visitor.sheet, factionId)}
+                      onMoveToPlace={(placeKey) => {
+                        void setWhere(selectedToken.visitor.sheet, placeKey, world)
+                          .then(() => toast.success('Moved', placeKey ? `Moved to ${placeName(places, placeKey)}` : 'Removed from place'))
+                          .catch(failed('Could not move them'))
+                      }}
+                      onRemoveFromMap={() => {
+                        const { [selectedToken.visitor.sheet]: _del, ...rest } = draft.stand
+                        change({ ...draft, stand: rest })
+                        setSelectedCharacterSheet(null)
+                      }}
+                      onClose={() => setSelectedCharacterSheet(null)}
+                    />
+                  )}
                 </div>
               </GraphCanvasSlate>
             )
@@ -2555,27 +2474,42 @@ function PlacesOnMap({
         </Modal>
       )}
 
-      {addObjectAt && (
-        <AddPredefinedObjectModal
-          world={world}
-          map={mapDraft}
-          at={addObjectAt}
-          onClose={() => setAddObjectAt(null)}
-          placeName={pendingCreate?.name}
-          onPlaced={(newObj, gating) => {
-            if (pendingCreate) {
-              const offset = { x: Math.round(addObjectAt.x - newObj.size.w * newObj.scale / 2), y: Math.round(addObjectAt.y - newObj.size.h * newObj.scale / 2) }
-              return placeObject(pendingCreate, { ...newObj, offset }, gating)
-            }
-            changeMap({ ...mapDraft, layers: [...mapDraft.layers, newObj] })
-            if (gating) handleUpdatePropGating(newObj.id, gating)
-            change((u) => org.claim(u, mapThingKey(PROP_THING, newObj.id)))
-            navigateTarget(null)
-            setSelectedObjectId(newObj.id)
-            return undefined
-          }}
-        />
-      )}
+      <GraphCanvasSlate
+        open={Boolean(addObjectAt)}
+        storageKey="seven.worldAtlas.slate.addObject.v1"
+        defaultDock="right"
+        title={pendingCreate?.name ? `Place ${pendingCreate.name}` : addObjectAt ? `Place Map Object (${addObjectAt.x}, ${addObjectAt.y})` : 'Place Map Object'}
+        shortTitle="Add Prop"
+        tag="PROP"
+        defaultWidth={440}
+        defaultHeight={560}
+        minWidth={340}
+        anchor="right"
+        zIndex={48}
+        onClose={() => setAddObjectAt(null)}
+      >
+        {addObjectAt && (
+          <AddPredefinedObjectPanel
+            world={world}
+            map={mapDraft}
+            at={addObjectAt}
+            onClose={() => setAddObjectAt(null)}
+            placeName={pendingCreate?.name}
+            onPlaced={(newObj, gating) => {
+              if (pendingCreate) {
+                const offset = { x: Math.round(addObjectAt.x - newObj.size.w * newObj.scale / 2), y: Math.round(addObjectAt.y - newObj.size.h * newObj.scale / 2) }
+                return placeObject(pendingCreate, { ...newObj, offset }, gating)
+              }
+              changeMap({ ...mapDraft, layers: [...mapDraft.layers, newObj] })
+              if (gating) handleUpdatePropGating(newObj.id, gating)
+              change((u) => org.claim(u, mapThingKey(PROP_THING, newObj.id)))
+              navigateTarget(null)
+              setSelectedObjectId(newObj.id)
+              return undefined
+            }}
+          />
+        )}
+      </GraphCanvasSlate>
 
       {addTriggerAt && (
         <AddTriggerModal
@@ -2590,20 +2524,35 @@ function PlacesOnMap({
         />
       )}
 
-      {addSpawnerAt && (
-        <PlaceSpawnerModal
-          at={addSpawnerAt}
-          world={world}
-          onClose={() => setAddSpawnerAt(null)}
-          onPlaced={(spawner) => {
-            changeMap({ ...mapDraft, spawners: [...(mapDraft.spawners ?? []), spawner] })
-            change((u) => org.claim(u, mapThingKey(SPAWNER_THING, spawner.id)))
-            navigateTarget(null)
-            setSelectedSpawnerId(spawner.id)
-            setAddSpawnerAt(null)
-          }}
-        />
-      )}
+      <GraphCanvasSlate
+        open={Boolean(addSpawnerAt)}
+        storageKey="seven.worldAtlas.slate.addSpawner.v1"
+        defaultDock="right"
+        title={addSpawnerAt ? `Place Spawner (${addSpawnerAt.x}, ${addSpawnerAt.y})` : 'Place Spawner'}
+        shortTitle="Spawner"
+        tag="SPAWN"
+        defaultWidth={440}
+        defaultHeight={560}
+        minWidth={340}
+        anchor="right"
+        zIndex={48}
+        onClose={() => setAddSpawnerAt(null)}
+      >
+        {addSpawnerAt && (
+          <PlaceSpawnerPanel
+            at={addSpawnerAt}
+            world={world}
+            onClose={() => setAddSpawnerAt(null)}
+            onPlaced={(spawner) => {
+              changeMap({ ...mapDraft, spawners: [...(mapDraft.spawners ?? []), spawner] })
+              change((u) => org.claim(u, mapThingKey(SPAWNER_THING, spawner.id)))
+              navigateTarget(null)
+              setSelectedSpawnerId(spawner.id)
+              setAddSpawnerAt(null)
+            }}
+          />
+        )}
+      </GraphCanvasSlate>
     </div>
     {renderPainter()}
     </CanvasStoreContext.Provider>

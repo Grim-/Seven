@@ -3,12 +3,13 @@ import { Aperture, Grid, ImagePlus, Images, Sparkles, X } from 'lucide-react'
 import {
   VFX_SPRITE_CATALOG,
   VFX_SPRITE_CATEGORIES,
-  type VfxSpriteCategory,
   type VfxSpriteCrop,
   type VfxSpriteKey
 } from '@shared/vfx'
 import { cn } from '../../lib/cn'
 import { choosePictures } from '../../lib/importFiles'
+import { useExtensions } from '../../lib/useExtensions'
+import { vfxSpriteRegistry } from '../../vfx/sprites/registry'
 import { VfxTextureCache } from '../../vfx/VfxTextureCache'
 import { pickPicture } from '../data/PicturePicker'
 import { TilePicker, type TilePickResult } from '../game/TilePicker'
@@ -96,7 +97,7 @@ function VfxSpritePopoverGrid({
   hasCustom,
   onPick
 }: {
-  sprites: readonly (typeof BUILTIN_VFX_SPRITES)[number][]
+  sprites: readonly { key: VfxSpriteKey; label: string; category: string }[]
   activeSprite: VfxSpriteKey
   hasCustom: boolean
   onPick: (key: VfxSpriteKey) => void
@@ -146,12 +147,21 @@ export function VfxSpritePicker({
   onChange: (next: VfxSpriteSelection) => void
 }) {
   const [tileOpen, setTileOpen] = useState(false)
-  const [cat, setCat] = useState<'all' | VfxSpriteCategory>('all')
+  const [cat, setCat] = useState<string>('all')
   const [query, setQuery] = useState('')
+  const registeredSprites = useExtensions(vfxSpriteRegistry)
+
+  const allSprites = useMemo(
+    () =>
+      registeredSprites.length > 0
+        ? registeredSprites.map((s) => ({ key: s.id as VfxSpriteKey, label: s.label, category: s.category }))
+        : BUILTIN_VFX_SPRITES.map((s) => ({ key: s.key as VfxSpriteKey, label: s.label, category: s.category })),
+    [registeredSprites]
+  )
 
   const visibleSprites = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return BUILTIN_VFX_SPRITES.filter((item) => {
+    return allSprites.filter((item) => {
       if (cat !== 'all' && item.category !== cat) return false
       if (q && !item.label.toLowerCase().includes(q) && !item.key.toLowerCase().includes(q)) return false
       return true

@@ -1,0 +1,44 @@
+import { bindBiome, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import type { ExtensionParamField } from '@shared/extensions/paramSchema'
+import { archetypeNodeConfig, archetypeNodeFields } from '@shared/extensions/mapGen/archetypeFields'
+import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
+import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
+import { MAP_INPUT, MAP_TYPE, SIZE_INPUT, identityIn, identityOf, numIn, sizeIn } from '../io'
+
+/** The node of one overworld land shaper archetype: its fields as inputs, the land it shapes as a Map. */
+export class LandShaperNode extends MapNodeDef {
+  readonly id: string
+  readonly label: string
+  readonly description: string
+  readonly order: number
+  readonly group = 'Generators'
+  readonly seeded = true
+  readonly inputs: readonly GraphInputSpec[]
+  readonly params: readonly ExtensionParamField[]
+  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'terrain', label: 'Map', hint: 'A world map.', type: MAP_TYPE }]
+  readonly look: GraphNodeLook = { picture: 'terrain' }
+  private readonly fields: ReturnType<typeof archetypeNodeFields>
+
+  constructor(
+    private readonly archetype: MapGeneratorArchetype,
+    index: number
+  ) {
+    super()
+    this.fields = archetypeNodeFields(archetype)
+    this.id = `shaper_${archetype.id.replace(/^overworld:/, '').replace(/[^a-z0-9_]/gi, '_')}`
+    this.label = archetype.label
+    this.order = 10 + index
+    this.description = `${archetype.description} Gives the land only (a Map with its land and coast); wire Coast & Edge Pass, Elevation, Carve Path and Climate after it for the rest.`
+    this.inputs = [MAP_INPUT, SIZE_INPUT, identityIn('biome', 'Biome', 'Biome or Tile of the land', 'temperate'), ...this.fields.inputs]
+    this.params = this.fields.params
+  }
+
+  async evaluate(io: GraphNodeIO): Promise<GraphNodeResult> {
+    const { width, height } = sizeIn(io)
+    const settings = Object.fromEntries(this.fields.params.map((p) => [p.id, io.param(p.id)]))
+    const config = archetypeNodeConfig(this.archetype, settings, (id, lane) => (io.input(id) ? numIn(io, id, 0, lane) : null))
+    const map = await this.archetype.generate({ width, height, seed: io.seed, config })
+    const biome = identityOf(io, 'biome')
+    return { terrain: { kind: 'map', map: biome ? bindBiome(map, biome) : map } }
+  }
+}

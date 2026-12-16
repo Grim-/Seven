@@ -23,15 +23,25 @@ export interface RunNodeDef {
 export type FrameUnwind = { goto: string } | { status: BranchStatus }
 export type FrameUnwinder = (frame: RunFrame, status: BranchStatus, rt: RunContext) => FrameUnwind
 
-const nodes = new Map<StoryNodeKind, RunNodeDef>()
+const nodes = new Map<string, { def: RunNodeDef; ownerId?: string }>()
 const frames = new Map<string, FrameUnwinder>()
 
-export function registerRunNode(kind: StoryNodeKind, def: RunNodeDef): void {
-  nodes.set(kind, def)
+export function registerRunNode(kind: StoryNodeKind | string, def: RunNodeDef, ownerId?: string): () => void {
+  nodes.set(kind, { def, ownerId })
+  return () => {
+    const cur = nodes.get(kind)
+    if (cur && cur.def === def) nodes.delete(kind)
+  }
 }
 
-export function getRunNode(kind: StoryNodeKind): RunNodeDef | undefined {
-  return nodes.get(kind)
+export function unregisterRunNodesByOwner(ownerId: string): void {
+  for (const [kind, entry] of nodes.entries()) {
+    if (entry.ownerId === ownerId) nodes.delete(kind)
+  }
+}
+
+export function getRunNode(kind: StoryNodeKind | string): RunNodeDef | undefined {
+  return nodes.get(kind)?.def
 }
 
 export function registerRunFrame(kind: string, unwind: FrameUnwinder): void {

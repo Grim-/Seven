@@ -24,6 +24,7 @@ import type { GameSave } from '@shared/game/save'
 import { resolvePlaceNav, resolveZoneStack, type PlacePassageOption } from '@shared/game/zones'
 import type { PlaceVisitor, WorldMapUse } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
+import { readPlaceStage } from '@shared/stageSet'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import { showName } from '@shared/ids'
 import { engine } from '../../lib/ipc'
@@ -64,8 +65,9 @@ interface PlaceSceneViewProps {
   onStepOutside: () => void
 }
 
-function backdropOf(place: WorldEntity | null | undefined, sceneBackdrop?: string | null): string | null {
-  if (sceneBackdrop && sceneBackdrop.trim()) return sceneBackdrop.trim()
+function backdropOf(place: WorldEntity | null | undefined): string | null {
+  const stageBackdrop = place ? readPlaceStage(place)?.backdrop : undefined
+  if (stageBackdrop && stageBackdrop.trim()) return stageBackdrop.trim()
   const raw = place?.Backdrop ?? place?.backdrop ?? place?.SceneImage ?? place?.Image ?? place?.image
   return typeof raw === 'string' && raw.trim() ? raw.trim() : null
 }
@@ -130,7 +132,7 @@ export function PlaceSceneView({
   )
 
   const stageRef = useRef<HTMLDivElement>(null)
-  const sceneBackdrop = backdropOf(place, nav.scene?.backdropImage) ?? fallbackBackdropImage ?? null
+  const sceneBackdrop = backdropOf(place) ?? fallbackBackdropImage ?? null
   const activeEffects = useMemo(
     () => [
       ...(zoneStack.atmosphere?.effects ?? []),

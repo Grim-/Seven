@@ -2,6 +2,7 @@ import { componentClass, componentsFor, type ComponentDef } from '@shared/game/c
 import { NamedIcon, openMenu } from '../../ui'
 import { ParamTokens } from '../ParamTokens'
 import { partActions, partKeys, type PartHandlers } from './partActions'
+import { partExtra } from './partExtras'
 import { partIcon, partLabel, partTone } from './partInfo'
 import { Pieces } from './Pieces'
 
@@ -11,6 +12,7 @@ export function PartCard({ def, index, size, onChange, handlers }: { def: Compon
   const items = partActions(handlers, index, size)
   const holds = componentsFor(def.type).length > 0
   const children = Array.isArray(def.comps) ? (def.comps as ComponentDef[]) : []
+  const Extra = partExtra(def.type)
   return (
     <div
       tabIndex={0}
@@ -36,6 +38,7 @@ export function PartCard({ def, index, size, onChange, handlers }: { def: Compon
           ))}
         </div>
       </div>
+      {Extra && <Extra def={def} onChange={onChange} />}
       {Class && Object.keys(Class.PARAMS).length > 0 && <ParamTokens schema={Class.PARAMS} values={def} onChange={(next) => onChange({ ...def, ...next })} />}
       {holds && <Pieces host={def.type} value={children} onChange={(comps) => onChange({ ...def, comps })} />}
     </div>

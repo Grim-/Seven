@@ -39,6 +39,7 @@ function PlaceStageSlateBody({ slate }: SlateBodyProps) {
         placeName={placeName}
         place={place}
         floating
+        defaultPreview={typeof slate.body.preview === 'boolean' ? slate.body.preview : undefined}
         onSaveStage={(serialized) => {
           void engine('worlds.put', {
             id: worldId,

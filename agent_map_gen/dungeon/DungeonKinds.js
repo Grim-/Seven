@@ -1,5 +1,6 @@
 import { CellRect } from '../CellRect.js';
 import { seedOf } from '../Rng.js';
+import { createMap, fieldFromBinary, shapesOfMask } from '../MapValue.js';
 import { BUILTIN_DUNGEONS, DungeonRegistry } from './DungeonRegistry.js';
 import { DungeonGenerator } from './DungeonGenerator.js';
 
@@ -70,50 +71,54 @@ export async function generateDungeon({
   const generator = new DungeonGenerator(reg, kind, bounds, numericSeed);
   const dungeon = await generator.generate(loading);
 
-  const rooms = dungeon.rooms.map((room) => ({
-    id: room.id,
-    type: room.roomType ?? 'normal',
-    tags: [...room.tags],
-    isOnCriticalPath: room.isOnCriticalPath,
-    criticalPathIndex: room.criticalPathIndex,
-    center: room.center,
-    bounds: room.roomCellRect.toJSON(),
-    connectedRooms: room.connectedRooms.map((c) => c.id),
-  }));
-
-  const connections = dungeon.connectionManager.allConnections.map((c) => ({
-    roomA: c.roomA.id,
-    roomB: c.roomB.id,
-    pathLength: c.corridoor?.path.length ?? 0,
-  }));
-
-  let floorCells = 0;
   const floorMask = dungeon.floorMask();
-  for (let i = 0; i < floorMask.length; i++) {
-    if (floorMask[i]) floorCells++;
-  }
+  const floor = fieldFromBinary(floorMask);
+  const roomIndex = new Int32Array(width * height);
 
-  const totalCells = width * height;
-  const floorRatio = totalCells ? floorCells / totalCells : 0;
+  const items = dungeon.rooms.map((room, index) => {
+    const rect = room.roomCellRect;
+    for (let y = Math.max(0, rect.minY); y < Math.min(height, rect.minY + rect.height); y++) {
+      for (let x = Math.max(0, rect.minX); x < Math.min(width, rect.minX + rect.width); x++) {
+        const i = y * width + x;
+        if (floorMask[i]) roomIndex[i] = index + 1;
+      }
+    }
+    const type = room.roomType ?? 'normal';
+    return {
+      id: String(room.id),
+      label: type === 'start' ? 'Start' : type === 'end' ? 'End' : `Room ${room.id}`,
+      tags: [...room.tags],
+      bounds: { x: rect.minX, y: rect.minY, width: rect.width, height: rect.height },
+      center: { x: room.center.x, y: room.center.y },
+      data: {
+        type,
+        isOnCriticalPath: room.isOnCriticalPath,
+        criticalPathIndex: room.criticalPathIndex,
+        hidden: dungeon.hiddenRooms.has(room),
+      },
+    };
+  });
 
-  return {
+  const links = dungeon.connectionManager.allConnections.map((c) => ({
+    a: String(c.roomA.id),
+    b: String(c.roomB.id),
+    length: c.corridoor?.path.length ?? 0,
+  }));
+
+  const corridorCells = new Uint8Array(width * height);
+  for (let i = 0; i < corridorCells.length; i++) corridorCells[i] = floorMask[i] && !roomIndex[i] ? 1 : 0;
+
+  return createMap({
     width,
     height,
     seed: numericSeed,
-    dungeonId: kind,
-    floorMask,
-    dungeon,
-    rooms,
-    connections,
-    stats: {
-      totalCells,
-      floorCells,
-      floorRatio: Number(floorRatio.toFixed(3)),
-      totalRooms: dungeon.rooms.length,
-      criticalPathRooms: dungeon.getAllCriticalPathRooms().length,
-      sidePathRooms: dungeon.getAllSidePathRooms().length,
-      hiddenRooms: dungeon.hiddenRooms.size,
-      totalConnections: dungeon.connectionManager.allConnections.length,
+    channels: { floor },
+    primary: 'floor',
+    collections: {
+      rooms: { width, height, items, index: roomIndex, links },
+      corridors: shapesOfMask(corridorCells, width, height, 'corridor'),
     },
-  };
+    primaryCollection: 'rooms',
+    attachments: { origin: `dungeon:${kind}` },
+  });
 }

@@ -1,0 +1,58 @@
+import { bindBiome, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
+import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
+import { MAP_INPUT, MAP_TYPE, SIZE_INPUT, boolIn, identityIn, identityOf, intIn, numIn, pickIn, rangeIn, sizeIn } from '../io'
+
+/** The node of one dungeon archetype: rooms and layout as inputs, the dungeon as a Map. */
+export class DungeonNode extends MapNodeDef {
+  readonly id: string
+  readonly label: string
+  readonly description: string
+  readonly order: number
+  readonly group = 'Generators'
+  readonly seeded = true
+  readonly inputs: readonly GraphInputSpec[] = [
+    MAP_INPUT,
+    SIZE_INPUT,
+    identityIn('biome', 'Biome', 'Biome or Tile of the dungeon', 'stone_dungeon'),
+    rangeIn('roomamount', 'Main Rooms', [6, 12], { min: 2, max: 40, step: 1 }, 'Rooms'),
+    rangeIn('sideroomcount', 'Side Rooms', [2, 8], { min: 0, max: 30, step: 1 }, 'Rooms'),
+    { ...rangeIn('roomsize', 'Room Size', [5, 11], { min: 3, max: 24, step: 1 }, 'Rooms'), hint: 'Smallest and largest room side, in tiles.' },
+    intIn('mapmargin', 'Map Margin', 3, { min: 1, max: 16, step: 1 }, undefined, 'Layout'),
+    rangeIn('branchingchance', 'Branching', [0.3, 0.65], { min: 0, max: 1, step: 0.05 }, 'Layout'),
+    boolIn('allowhiddensidepaths', 'Allow Hidden Rooms', true, undefined, 'Layout')
+  ]
+  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'dungeon', label: 'Map', hint: 'Dungeon map', type: MAP_TYPE }]
+  readonly look: GraphNodeLook = { picture: 'dungeon' }
+
+  constructor(
+    private readonly archetype: MapGeneratorArchetype,
+    index: number
+  ) {
+    super()
+    this.id = `dungeon_${archetype.id.replace(/^dungeon:/, '')}`
+    this.label = archetype.label
+    this.order = 20 + index
+    this.description = `${archetype.description} Gives the Map (floor, rooms and corridors as shapes); unfold it for each.`
+  }
+
+  async evaluate(io: GraphNodeIO): Promise<GraphNodeResult> {
+    const { width, height } = sizeIn(io)
+    const pair = (id: string, def: [number, number]) => [numIn(io, id, def[0], 0), numIn(io, id, def[1], 1)]
+    const map = await this.archetype.generate({
+      width,
+      height,
+      seed: io.seed,
+      config: {
+        roomamount: pair('roomamount', [6, 12]),
+        sideroomcount: pair('sideroomcount', [2, 8]),
+        roomsize: pair('roomsize', [5, 11]),
+        mapmargin: Math.round(numIn(io, 'mapmargin', 3)),
+        branchingchance: pickIn(io, 'branchingchance', 0.45),
+        allowhiddensidepaths: numIn(io, 'allowhiddensidepaths', 1) > 0
+      }
+    })
+    const biome = identityOf(io, 'biome')
+    return { dungeon: { kind: 'map', map: biome ? bindBiome(map, biome) : map } }
+  }
+}

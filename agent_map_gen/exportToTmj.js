@@ -1,7 +1,8 @@
-import { BARRIER, LAND, VOID } from './LandShape.js';
+import { BARRIER, VOID } from './LandShape.js';
+import { bandsOf, isDungeonMap, isLandBand, primaryShapes } from './MapValue.js';
 import { resolveDungeonTiles, resolveOverworldTiles } from './WangResolver.js';
 
-export function exportToTmj(mapResult, options = {}) {
+export function exportToTmj(map, options = {}) {
   const {
     tileWidth = 32,
     tileHeight = 32,
@@ -15,10 +16,11 @@ export function exportToTmj(mapResult, options = {}) {
     useWang = true,
   } = options;
 
-  const width = mapResult.width;
-  const height = mapResult.height;
-  const isDungeon = !!mapResult.dungeon || !!mapResult.floorMask;
-  const rawMask = isDungeon ? mapResult.floorMask : mapResult.mask;
+  const width = map.width;
+  const height = map.height;
+  const isDungeon = isDungeonMap(map);
+  const floor = isDungeon ? map.channels.floor : null;
+  const bands = isDungeon ? null : bandsOf(map);
 
   let groundData;
   let collisionData;
@@ -27,11 +29,11 @@ export function exportToTmj(mapResult, options = {}) {
 
   if (useWang && !isCustomGid) {
     if (isDungeon) {
-      const resolved = resolveDungeonTiles(mapResult, { firstGid });
+      const resolved = resolveDungeonTiles(map, { firstGid });
       groundData = resolved.groundTiles;
       collisionData = resolved.collisionTiles;
     } else {
-      const resolved = resolveOverworldTiles(mapResult, { firstGid });
+      const resolved = resolveOverworldTiles(map, { firstGid });
       groundData = resolved.groundTiles;
       collisionData = resolved.collisionTiles;
     }
@@ -46,10 +48,9 @@ export function exportToTmj(mapResult, options = {}) {
     for (let y = 0; y < height; y++) {
       for (let x = 0; x < width; x++) {
         const idx = y * width + x;
-        const val = rawMask[idx];
 
         if (isDungeon) {
-          if (val) {
+          if (floor[idx] >= 0.5) {
             groundData[idx] = fGid;
             collisionData[idx] = 0;
           } else {
@@ -57,10 +58,11 @@ export function exportToTmj(mapResult, options = {}) {
             collisionData[idx] = 1;
           }
         } else {
+          const val = bands[idx];
           if (val === BARRIER || val === VOID) {
             groundData[idx] = wtGid;
             collisionData[idx] = 1;
-          } else if (val >= LAND && val <= 3) {
+          } else if (isLandBand(val)) {
             groundData[idx] = fGid;
             collisionData[idx] = 0;
           } else {
@@ -134,35 +136,37 @@ export function exportToTmj(mapResult, options = {}) {
     });
   }
 
-  if (isDungeon && mapResult.rooms?.length) {
+  const rooms = primaryShapes(map);
+  if (isDungeon && rooms?.items.length) {
     const objects = [];
 
-    for (const room of mapResult.rooms) {
+    for (const room of rooms.items) {
       const b = room.bounds;
+      const roomType = room.data?.type ?? 'normal';
       const props = [
-        { name: 'roomId', type: 'int', value: room.id },
-        { name: 'roomType', type: 'string', value: room.type },
+        { name: 'roomId', type: 'int', value: Number(room.id) },
+        { name: 'roomType', type: 'string', value: roomType },
         { name: 'tags', type: 'string', value: room.tags.join(',') },
-        { name: 'criticalPath', type: 'bool', value: room.isOnCriticalPath },
-        { name: 'criticalPathIndex', type: 'int', value: room.criticalPathIndex },
+        { name: 'criticalPath', type: 'bool', value: Boolean(room.data?.isOnCriticalPath) },
+        { name: 'criticalPathIndex', type: 'int', value: room.data?.criticalPathIndex ?? -1 },
       ];
 
       objects.push({
         id: nextObjectId++,
         name: `Room_${room.id}`,
-        type: room.type === 'start' ? 'entrance' : room.type === 'end' ? 'exit' : 'area',
-        x: b.minX * tileWidth,
-        y: b.minY * tileHeight,
+        type: roomType === 'start' ? 'entrance' : roomType === 'end' ? 'exit' : 'area',
+        x: b.x * tileWidth,
+        y: b.y * tileHeight,
         width: b.width * tileWidth,
         height: b.height * tileHeight,
         visible: true,
         properties: props,
       });
 
-      if (room.type === 'start' || room.type === 'end') {
+      if (roomType === 'start' || roomType === 'end') {
         objects.push({
           id: nextObjectId++,
-          name: room.type === 'start' ? 'Dungeon_Entrance' : 'Dungeon_Exit',
+          name: roomType === 'start' ? 'Dungeon_Entrance' : 'Dungeon_Exit',
           type: 'interactor',
           x: room.center.x * tileWidth,
           y: room.center.y * tileHeight,
@@ -170,24 +174,24 @@ export function exportToTmj(mapResult, options = {}) {
           visible: true,
           properties: [
             { name: 'action', type: 'string', value: 'switch_map' },
-            { name: 'role', type: 'string', value: room.type },
+            { name: 'role', type: 'string', value: roomType },
           ],
         });
       }
     }
 
-    if (mapResult.connections?.length) {
-      for (const conn of mapResult.connections) {
+    if (rooms.links?.length) {
+      for (const conn of rooms.links) {
         objects.push({
           id: nextObjectId++,
-          name: `Corridor_${conn.roomA}_${conn.roomB}`,
+          name: `Corridor_${conn.a}_${conn.b}`,
           type: 'corridor',
           point: true,
           visible: true,
           properties: [
-            { name: 'roomA', type: 'int', value: conn.roomA },
-            { name: 'roomB', type: 'int', value: conn.roomB },
-            { name: 'length', type: 'int', value: conn.pathLength },
+            { name: 'roomA', type: 'int', value: Number(conn.a) },
+            { name: 'roomB', type: 'int', value: Number(conn.b) },
+            { name: 'length', type: 'int', value: conn.length },
           ],
         });
       }

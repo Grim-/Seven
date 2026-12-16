@@ -9,16 +9,19 @@ import {
   Trash2,
   Unlink
 } from 'lucide-react'
+import { graphNodeRegistry } from '@shared/extensions/nodes/registry'
 import {
   exposableFieldsForNode,
   isStageNode,
+  STORY_NODE_BY_KIND,
   type Storyboard,
   type StoryEdge,
   type StoryNode,
   type StoryNodeCatalogEntry
 } from '@shared/game/storyboards'
+import { ExtensionSchemaInspector } from '../../canvasEditor/ExtensionSchemaInspector'
 import { openArtMenu } from '../../play/stageVisuals'
-import { Button, DraftInput } from '../../ui'
+import { Button, DraftInput, NamedIcon } from '../../ui'
 import { StoryNodeInspectorFields } from '../StoryNodeInspectorFields'
 import { isVisualDisplayNode, StoryNodeVisualPreview } from '../StoryNodeVisualPreview'
 import { NODE_ICONS } from './icons'
@@ -75,7 +78,9 @@ export function NodeSettingsTab({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/40 pb-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 text-accent" title={selectedMeta.label}>
-              {NODE_ICONS[selectedNode.kind]}
+              {NODE_ICONS[selectedNode.kind] ?? (
+                <NamedIcon name={graphNodeRegistry.get(selectedNode.kind)?.icon ?? 'Box'} className="h-3.5 w-3.5" />
+              )}
             </span>
             <DraftInput
               value={selectedNode.title}
@@ -179,21 +184,29 @@ export function NodeSettingsTab({
           </div>
         )}
 
-        {/* Full Typed Live-Picker Node Controls (Stage nodes get full-height split studio; non-stage nodes scroll cleanly) */}
+        {/* Full Typed Live-Picker Node Controls (Stage nodes get full-height split studio; custom registered nodes auto-render via ExtensionSchemaInspector) */}
         <div className={isStageNode(selectedNode.kind) ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1'}>
-          <StoryNodeInspectorFields
-            worldId={worldId}
-            board={activeBoard}
-            node={selectedNode}
-            boardTitle={activeBoard.title}
-            allBoardOptions={allBoardOptions.filter((o) => o.value !== activeBoard.id)}
-            targetSubBoard={
-              selectedNode.kind === 'sub_storyboard' && selectedNode.data.storyboardId
-                ? (boardById.get(selectedNode.data.storyboardId) ?? null)
-                : null
-            }
-            onPatchData={(patch) => updateSelectedNode({}, patch)}
-          />
+          {!STORY_NODE_BY_KIND[selectedNode.kind] && graphNodeRegistry.get(selectedNode.kind)?.params?.length ? (
+            <ExtensionSchemaInspector
+              fields={graphNodeRegistry.get(selectedNode.kind)!.params!}
+              values={selectedNode.data as Record<string, unknown>}
+              onChange={(patch) => updateSelectedNode({}, patch as Partial<StoryNode['data']>)}
+            />
+          ) : (
+            <StoryNodeInspectorFields
+              worldId={worldId}
+              board={activeBoard}
+              node={selectedNode}
+              boardTitle={activeBoard.title}
+              allBoardOptions={allBoardOptions.filter((o) => o.value !== activeBoard.id)}
+              targetSubBoard={
+                selectedNode.kind === 'sub_storyboard' && selectedNode.data.storyboardId
+                  ? (boardById.get(selectedNode.data.storyboardId) ?? null)
+                  : null
+              }
+              onPatchData={(patch) => updateSelectedNode({}, patch)}
+            />
+          )}
         </div>
 
         {/* Compact Collapsible Sub-Graph Field Exposure Fold (collapsed by default unless pinned!) */}

@@ -1,5 +1,6 @@
 import type { Point2D, Rect2D } from '../canvasEditor'
-import type { GraphEdgeItem, GraphNodeItem } from './types'
+import { layoutDataFlow } from './dataLayout'
+import type { GraphEdgeItem, GraphNodeItem, GraphPort } from './types'
 
 export const DEFAULT_NODE_WIDTH = 256
 export const NODE_HEADER_HEIGHT = 36
@@ -14,10 +15,48 @@ export function measureFooterHeight(node: GraphNodeItem): number {
   return node.footerHeight !== undefined ? Math.max(0, node.footerHeight) : 0
 }
 
+/** One row of a node's left column. */
+export type GraphInputRow =
+  | { kind: 'port'; port: GraphPort }
+  | { kind: 'section'; label: string }
+  | { kind: 'add' }
+  | { kind: 'fold' }
+
+/**
+ * A node's left column, top to bottom: its inputs above `foldAt`, the add-input row, the fold row,
+ * then the rest of its inputs — each group (`GraphPort.section`) under its own heading row.
+ */
+export function inputRows(node: GraphNodeItem): GraphInputRow[] {
+  const inputs = node.inputs ?? []
+  const split = node.foldLabel ? Math.min(inputs.length, node.foldAt ?? inputs.length) : inputs.length
+  const withSections = (ports: GraphPort[]): GraphInputRow[] => {
+    let section: string | undefined
+    return ports.flatMap<GraphInputRow>((port) => {
+      const head: GraphInputRow[] = port.section && port.section !== section ? [{ kind: 'section', label: port.section }] : []
+      section = port.section
+      return [...head, { kind: 'port', port }]
+    })
+  }
+  return [
+    ...withSections(inputs.slice(0, split)),
+    ...(node.addInputLabel ? [{ kind: 'add' } as const] : []),
+    ...(node.foldLabel ? [{ kind: 'fold' } as const] : []),
+    ...withSections(inputs.slice(split))
+  ]
+}
+
+/** Centre Y (from the node's top) of row `idx` of the port rows. */
+export function portRowCenter(node: GraphNodeItem, idx: number): number {
+  return NODE_HEADER_HEIGHT + measureBodyHeight(node) + 5 + idx * NODE_PORT_ROW_HEIGHT + Math.round(NODE_PORT_ROW_HEIGHT / 2)
+}
+
 export function measureNodeHeight(node: GraphNodeItem): number {
+  if (node.collapsed) return NODE_HEADER_HEIGHT
   if (node.height && node.height > 0) return node.height
   const extraAddRow = node.addOutputLabel ? 1 : 0
-  const ports = Math.max(1, node.outputs.length + extraAddRow)
+  const inRows = inputRows(node).length
+  const outRows = node.outputs.length + extraAddRow
+  const ports = Math.max(1, inRows, outRows)
   return NODE_HEADER_HEIGHT + measureBodyHeight(node) + ports * NODE_PORT_ROW_HEIGHT + 10 + measureFooterHeight(node)
 }
 
@@ -25,16 +64,38 @@ export function measureNodeWidth(node: GraphNodeItem): number {
   return node.width && node.width > 0 ? node.width : DEFAULT_NODE_WIDTH
 }
 
-export function inputPortPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }): Point2D {
+export function inputPortPoint(
+  node: GraphNodeItem,
+  offset: Point2D = { x: 0, y: 0 },
+  portId?: string
+): Point2D {
+  if (node.inputs && node.inputs.length > 0 && !node.collapsed) {
+    const rows = inputRows(node)
+    const wanted = portId ?? node.inputs[0].id
+    const rawIdx = rows.findIndex((r) => r.kind === 'port' && r.port.id === wanted)
+    const idx = rawIdx >= 0 ? rawIdx : rows.findIndex((r) => r.kind === 'port')
+    return { x: node.x + offset.x, y: node.y + offset.y + portRowCenter(node, Math.max(0, idx)) }
+  }
   return {
     x: node.x + offset.x,
     y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2)
   }
 }
 
+/** Target id of a wire dropped on a node's fold row (`GraphNodeItem.foldLabel`) rather than on a port. */
+export const FOLD_DROP_PORT = '$fold'
+
+/** Centre of a node's fold row. */
+export function foldRowPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }): Point2D {
+  if (node.collapsed) return inputPortPoint(node, offset)
+  const idx = Math.max(0, inputRows(node).findIndex((r) => r.kind === 'fold'))
+  return { x: node.x + offset.x, y: node.y + offset.y + portRowCenter(node, idx) }
+}
+
 export function outputPortPoint(node: GraphNodeItem, portId: string, offset: Point2D = { x: 0, y: 0 }): Point2D {
   const idx = Math.max(0, node.outputs.findIndex((p) => p.id === portId))
   const w = measureNodeWidth(node)
+  if (node.collapsed) return { x: node.x + offset.x + w, y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2) }
   return {
     x: node.x + offset.x + w,
     y:
@@ -51,6 +112,7 @@ export function outputPortPoint(node: GraphNodeItem, portId: string, offset: Poi
 export function addOutputPortPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }): Point2D {
   const idx = node.outputs.length
   const w = measureNodeWidth(node)
+  if (node.collapsed) return { x: node.x + offset.x + w, y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2) }
   return {
     x: node.x + offset.x + w,
     y:
@@ -68,26 +130,31 @@ export function addOutputPortPoint(node: GraphNodeItem, offset: Point2D = { x: 0
  * Computes a clean horizontal cubic Bézier path between an output socket and an input socket.
  */
 export function bezierWirePath(from: Point2D, to: Point2D): string {
-  const dx = Math.abs(to.x - from.x)
-  const handle = Math.max(48, Math.min(220, dx * 0.55))
-  const c1x = from.x + handle
-  const c2x = to.x - handle
-  return `M ${from.x} ${from.y} C ${c1x} ${from.y}, ${c2x} ${to.y}, ${to.x} ${to.y}`
+  const [, c1, c2] = wireControls(from, to)
+  return `M ${from.x} ${from.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${to.x} ${to.y}`
 }
+
+/** The four control points of the wire drawn from an output socket to an input socket. */
+function wireControls(from: Point2D, to: Point2D): [Point2D, Point2D, Point2D, Point2D] {
+  const handle = Math.max(48, Math.min(220, Math.abs(to.x - from.x) * 0.55))
+  return [from, { x: from.x + handle, y: from.y }, { x: to.x - handle, y: to.y }, to]
+}
+
+/** The point at `t` (0..1) along the drawn wire. */
+export function wirePointAt(from: Point2D, to: Point2D, t: number): Point2D {
+  const [p0, p1, p2, p3] = wireControls(from, to)
+  const u = 1 - t
+  const at = (k: 'x' | 'y') => u * u * u * p0[k] + 3 * u * u * t * p1[k] + 3 * u * t * t * p2[k] + t * t * t * p3[k]
+  return { x: at('x'), y: at('y') }
+}
+
+/** `count + 1` evenly spaced points along the drawn wire, end to end. */
+export const wireSamples = (from: Point2D, to: Point2D, count: number): Point2D[] => Array.from({ length: count + 1 }, (_, k) => wirePointAt(from, to, k / count))
 
 /**
  * Exact cubic Bézier midpoint at t = 0.5 for placing interactive wire-cut badges cleanly on the curve.
  */
-export function bezierWireMidpoint(from: Point2D, to: Point2D): Point2D {
-  const dx = Math.abs(to.x - from.x)
-  const handle = Math.max(48, Math.min(220, dx * 0.55))
-  const c1x = from.x + handle
-  const c2x = to.x - handle
-  return {
-    x: 0.125 * from.x + 0.375 * c1x + 0.375 * c2x + 0.125 * to.x,
-    y: 0.125 * from.y + 0.375 * from.y + 0.375 * to.y + 0.125 * to.y
-  }
-}
+export const bezierWireMidpoint = (from: Point2D, to: Point2D): Point2D => wirePointAt(from, to, 0.5)
 
 export function graphContentBounds(nodes: readonly GraphNodeItem[]): Rect2D {
   if (!nodes.length) return { x: 0, y: 0, w: 1200, h: 720 }
@@ -113,14 +180,23 @@ export function graphContentBounds(nodes: readonly GraphNodeItem[]): Rect2D {
 }
 
 /**
- * Clean left-to-right BFS topological auto-layout for any directed node graph.
+ * How Auto Layout reads a graph. `control`: things happen from the entry node onward (storyboards);
+ * nodes sit beside what runs before them. `data`: values flow into results (map graphs): see
+ * `layoutDataFlow`.
+ */
+export type GraphLayoutFlow = 'control' | 'data'
+
+/**
+ * Clean left-to-right topological auto-layout for any directed node graph (see `GraphLayoutFlow`).
  */
 export function autoLayoutGraph<T>(
   nodes: readonly GraphNodeItem<T>[],
   edges: readonly GraphEdgeItem[],
-  entryNodeId?: string
+  entryNodeId?: string,
+  flow: GraphLayoutFlow = 'control'
 ): Record<string, Point2D> {
   if (!nodes.length) return {}
+  if (flow === 'data') return layoutDataFlow(nodes, edges)
   const incoming = new Map<string, number>()
   const outgoing = new Map<string, string[]>()
   for (const n of nodes) {
@@ -133,59 +209,84 @@ export function autoLayoutGraph<T>(
     incoming.set(e.toNodeId, (incoming.get(e.toNodeId) ?? 0) + 1)
   }
 
+  // Columns: each node one past its furthest upstream node (longest path), taken in topological order.
   const colOf = new Map<string, number>()
-  const queue: string[] = []
-  const entry = entryNodeId && incoming.has(entryNodeId) ? entryNodeId : null
-  if (entry) {
-    colOf.set(entry, 0)
-    queue.push(entry)
-  }
-  for (const n of nodes) {
-    if ((incoming.get(n.id) ?? 0) === 0 && !colOf.has(n.id)) {
-      colOf.set(n.id, 0)
-      queue.push(n.id)
+  const remaining = new Map(incoming)
+  const order: string[] = []
+  const ready = nodes.filter((n) => (incoming.get(n.id) ?? 0) === 0).map((n) => n.id)
+  if (entryNodeId && ready.includes(entryNodeId)) ready.unshift(...ready.splice(ready.indexOf(entryNodeId), 1))
+  while (order.length < nodes.length) {
+    // A cycle leaves nothing ready: break it at the unplaced node with the fewest unplaced inputs.
+    if (!ready.length) {
+      const stuck = nodes.filter((n) => !order.includes(n.id)).sort((a, b) => (remaining.get(a.id) ?? 0) - (remaining.get(b.id) ?? 0))[0]
+      ready.push(stuck.id)
     }
-  }
-  if (!queue.length) {
-    colOf.set(nodes[0].id, 0)
-    queue.push(nodes[0].id)
-  }
-
-  while (queue.length) {
-    const id = queue.shift()!
-    const col = colOf.get(id) ?? 0
+    const id = ready.shift()!
+    if (order.includes(id)) continue
+    order.push(id)
+    if (!colOf.has(id)) colOf.set(id, 0)
     for (const next of outgoing.get(id) ?? []) {
-      const prev = colOf.get(next)
-      if (prev === undefined || (prev <= col && col < nodes.length)) {
-        colOf.set(next, col + 1)
-        queue.push(next)
-      }
+      if (order.includes(next)) continue
+      colOf.set(next, Math.max(colOf.get(next) ?? 0, (colOf.get(id) ?? 0) + 1))
+      const left = (remaining.get(next) ?? 0) - 1
+      remaining.set(next, left)
+      if (left === 0) ready.push(next)
     }
   }
 
-  for (const n of nodes) {
-    if (!colOf.has(n.id)) colOf.set(n.id, 0)
+  const byId = new Map(nodes.map((n) => [n.id, n]))
+  const colCount = Math.max(...order.map((id) => colOf.get(id) ?? 0)) + 1
+  const columns: string[][] = Array.from({ length: colCount }, () => [])
+  for (const id of order) columns[colOf.get(id) ?? 0].push(id)
+
+  const parents = new Map<string, string[]>(nodes.map((n) => [n.id, []]))
+  const children = new Map<string, string[]>(nodes.map((n) => [n.id, []]))
+  for (const e of edges) {
+    if (!byId.has(e.fromNodeId) || !byId.has(e.toNodeId) || e.fromNodeId === e.toNodeId) continue
+    parents.get(e.toNodeId)!.push(e.fromNodeId)
+    children.get(e.fromNodeId)!.push(e.toNodeId)
   }
 
-  const byCol = new Map<number, GraphNodeItem<T>[]>()
-  for (const n of nodes) {
-    const c = colOf.get(n.id) ?? 0
-    const bucket = byCol.get(c) ?? []
-    bucket.push(n)
-    byCol.set(c, bucket)
+  // Order within columns by the mean place of linked nodes (down, then up, a few sweeps) to keep wires from crossing.
+  const rank = new Map<string, number>()
+  const reRank = (col: string[]) => col.forEach((id, i) => rank.set(id, i))
+  columns.forEach(reRank)
+  const sortBy = (col: string[], links: Map<string, string[]>) => {
+    const key = (id: string) => {
+      const linked = (links.get(id) ?? []).map((l) => rank.get(l)).filter((r): r is number => r !== undefined)
+      return linked.length ? linked.reduce((s, r) => s + r, 0) / linked.length : (rank.get(id) ?? 0)
+    }
+    col.sort((a, b) => key(a) - key(b))
+    reRank(col)
+  }
+  for (let sweep = 0; sweep < 4; sweep++) {
+    for (let c = 1; c < colCount; c++) sortBy(columns[c], parents)
+    for (let c = colCount - 2; c >= 0; c--) sortBy(columns[c], children)
   }
 
-  const colGap = 336
-  const rowGap = 44
+  // X: each column as wide as its widest node, then a gap wide enough for wires to read.
+  const colGap = 120
+  const rowGap = 48
+  const origin = 80
+  const colX: number[] = []
+  let x = origin
+  for (const col of columns) {
+    colX.push(x)
+    x += Math.max(...col.map((id) => measureNodeWidth(byId.get(id)!))) + colGap
+  }
+
+  // Y: each node centred on its parents where room allows, never overlapping the one above it.
   const positions: Record<string, Point2D> = {}
-  const cols = [...byCol.keys()].sort((a, b) => a - b)
-  for (const c of cols) {
-    const list = byCol.get(c) ?? []
-    let yCursor = 80
-    for (const n of list) {
-      positions[n.id] = { x: 80 + c * colGap, y: yCursor }
-      yCursor += measureNodeHeight(n) + rowGap
+  const centerY = (id: string) => positions[id].y + measureNodeHeight(byId.get(id)!) / 2
+  columns.forEach((col, c) => {
+    let cursor = origin
+    for (const id of col) {
+      const h = measureNodeHeight(byId.get(id)!)
+      const placed = (parents.get(id) ?? []).filter((p) => positions[p])
+      const wanted = placed.length ? placed.reduce((s, p) => s + centerY(p), 0) / placed.length - h / 2 : cursor
+      positions[id] = { x: colX[c], y: Math.round(Math.max(cursor, wanted)) }
+      cursor = positions[id].y + h + rowGap
     }
-  }
+  })
   return positions
 }
