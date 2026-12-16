@@ -84,7 +84,7 @@ Or a theme!
 - **Map Generator Graphs** — Rich graph-based map generators replacing the existing generation flow, integrated directly with the storyboard and logic graphs.
 
 ### Up Next
-- **World Integration Pass** — Putting all of the world-building editors (Storyboard, Logic Board, VFX, Map Editor, Map Generators, and World Editor) to work together across a series of playable examples:
+- **World Integration Pass** — Putting all of the world-building editors (Storyboard, Logic Board, VFX, Map Editor, Map Generators, and World Editor) to work together across a series of playable examples (these to be clear, in-game implementations of mechanics that *already exist*):
   - **Seasonal World Mutations:** A logic board that applies dynamic seasonal changes to the main world map.
   - **Procedural Dungeons:** A location that generates a random dungeon you can enter, explore, clear, and loot—then exit and re-enter for a fresh layout.
   - **Isekai World:** A full intro story featuring character creation mechanics, an airship, a talking sword, a wish-granting genie in a jar, overarching meta-narrative events, and random world/roleplay encounters.
