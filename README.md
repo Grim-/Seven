@@ -95,7 +95,7 @@ Chat splits the agent's side at the top and yours at the bottom, and you can fli
 
 ### Try Drag-and-Drop Importing
 
-Download any card below and drag it directly into Seven to import it.
+Download any card below and drag it directly into Seven to import it. You can create these yourself using the export and import buttons present in the top right of most displays for that *thing*, just as you can right click -> Export most things in Seven.
 
 | Character: Vesper | Avatar: Crystal Ouroboros | Theme: Lofi Rain | Theme: Edgerunner Vandal | Storyboard: Isekai Story Intro |
 | :---: | :---: | :---: | :---: | :---: |
