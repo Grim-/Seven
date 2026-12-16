@@ -90,7 +90,7 @@ Chat splits the agent's side at the top and yours at the bottom, and you can fli
 
 ### Try Drag-and-Drop Importing
 
-Download any card below and drag it directly into Seven to import it. You can export your own characters, worlds, storyboards, avatars, and themes the exact same way (or as JSON).
+Download any card below and drag it directly into Seven to import it.
 
 | Character: Vesper | Avatar: Crystal Ouroboros | Theme: Lofi Rain | Theme: Edgerunner Vandal |
 | :---: | :---: | :---: | :---: |
