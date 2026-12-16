@@ -123,6 +123,9 @@ Because the app covers a lot of ground and evolves quickly, things occasionally 
 
 ## Notes on Development, Safety & Licensing
 
-* **Architecture & AI-assisted coding:** Seven makes use of agentic coding, though I wouldn't call it vibe-coded—I've been programming long before LLMs and have applied proper modular patterns, reviewed the critical paths, and personally tested the application. That said, I'm a full-time carer building this primarily for my own use, so bugs can still slip through. Feedback, bug reports, and ideas are always welcome in the **Discussions** tab.
-* **File editing tool warning:** Please use the `edit_file` tool with care. Safeguards are in place to box destructive calls into a workspace folder, and external tool calls require permission, so the module is disabled by default—leave it off unless you're sure you need it.
-* **Free & Open Source:** Seven will always remain free, open-source, and offline-first with zero telemetry. A donation link *may* be added to the repo in the future, but it will never be required or mentioned anywhere inside the application.
+- **Architecture & AI-Assisted Coding:** Seven makes use of agentic coding, though I wouldn't call it vibe-coded—I've been programming long before LLMs and have applied proper modular patterns, reviewed the critical paths, and personally tested the application. What it *does* do is act as a force multiplier. That said, I'm a full-time carer building this primarily for my own use, so bugs can and do still slip through. Feedback, bug reports, and ideas are always welcome in the **Discussions** tab.
+- **Free & Open Source:** Seven will always remain free, open-source, and offline-first with zero telemetry. A donation link *may* be added to the repo in the future, but it will never be required or mentioned anywhere inside the application.
+
+
+> [!WARNING]
+> **File Editing Tool:** Use the `edit_file` tool with care. Safeguards are in place to box destructive calls into a workspace folder, and external tool calls require permission. Even so, the module is disabled by default—leave it off unless you're sure you need it.
