@@ -70,6 +70,7 @@ or an Avatar!
 
 Or a theme!
 <img width="180" height="222" alt="avatar_example" src="https://github.com/Grim-/Seven/raw/refs/heads/main/importable-cards/themes/theme_lofi_rain.png" />
+<img width="180" height="222" alt="avatar_example" src="https://github.com/Grim-/Seven/blob/main/importable-cards/themes/theme_edgerunner_vandal.png" />
 
 
 ---
