@@ -5,21 +5,7 @@
 Almost every agent tool out there is a terminal wrapper built for writing software. Seven is purposely not that. I built it primarily for myself because I wanted somewhere to actually *do* things with agents visually — having character sheets, notes, cards, random tables, maps, storyboards, and images sitting right there on screen where both you and the agent can see and edit them, all saved locally on your own machine.
 
 
-I am attempting with Seven to create a cohesive all-in-one application for you and agents to create worlds, stories, roleplays wether to Play out in PlayView, chat out in a regular chat, or building an elaborate, rich world in the editor, it aims to provide useful tools and primitves that a non technical can use to build Visual Novels, Game or Story Worlds, Stories and everything needed to support that, such as VFX, Useful Editors for complex tasks and agentic tooling. 
-
-Sometimes I break things, sometimes things are just just slightly wrong, or poorly laid out, these sorts of issues will be resolved with time and iteration. 
-
-However bugs and issues I find that affect the apps basic purpose of running an LLM model locally (such as the UI Virtulization bug hiding ChatView elements, will be fixed generally as soon as I am able to.
-
-
 <img width="1920" height="1050" alt="world_meta_narrative" src="https://github.com/Grim-/Seven/raw/refs/heads/main/media/play/weather.gif" />
-
-## Known Bugs
-
-| Status | Problem | Cause / Notes |
-| :--- | :--- | :--- |
-| 🟡 **Fix Incoming** | Chat elements vanish in certain situations | Caused by UI virtualization changes. Switching the chat view mode restores them. |
-
 
 ---
 
@@ -99,6 +85,31 @@ Or a theme!
 * **Local network companion app:** Testing and releasing the Android LAN companion app (connects via local QR handshake over home Wi-Fi).
 
 ---
+
+
+## Current State & Known Issues
+
+**Seven** is an active work in progress. The goal is to build a cohesive, all-in-one space for you and AI agents to create worlds, stories, and roleplays—whether you are playing them out in PlayView, running a regular chat, or building something deeper in the world editor. It aims to put accessible tools and primitives in the hands of non-technical creators for Visual Novels, story worlds, VFX, complex editing workflows, and agentic tooling.
+
+Because the app covers a lot of ground and evolves quickly, things occasionally break, feel slightly off, or have rough layouts. Nothing in the polish list below should stop core functionality, and everything here will be resolved with time and iteration.
+
+### Known Bugs
+*Functional issues with a known cause that are actively being fixed.*
+
+| Status | Problem | Cause / Notes |
+| :--- | :--- | :--- |
+| 🟡 **Fix Incoming** | Chat elements vanish in certain situations | Caused by UI virtualization changes. Switching the chat view mode restores them. |
+
+### Rough Edges & Polish Queue
+*Known layout quirks, minor visual hiccups, and non-blocking issues.*
+
+| Area | Issue | Status |
+| :--- | :--- | :--- |
+| **UI / Layout** | Occasional misaligned elements or cramped spacing in newer editors | Ongoing polish |
+| **General** | Minor visual or behavioral quirks after rapid feature updates | Tracked / iterative |
+
+---
+
 
 ## Notes on Development, Safety & Licensing
 
