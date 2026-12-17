@@ -1,4 +1,4 @@
-import { evaluateGraph, seedNumber, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { evaluateGraph, seedNumber, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { MAP_REF_CONTROL } from '../../controls'
@@ -51,8 +51,8 @@ export class GetMapNode extends MapNodeDef {
   readonly group = 'Sources'
   readonly order = 5
   readonly description = 'Any map: a Blueprint, a map in a World, or the map a World is being played on. Made again from the graph it was generated with.'
-  readonly inputs: readonly GraphInputSpec[] = []
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Map', type: { type: 'map', rank: 'value' } }]
+  readonly inputs: readonly MapInputSpec[] = []
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Map', type: { type: 'map', rank: 'value' } }]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'text', id: 'map', label: 'Map', control: { id: MAP_REF_CONTROL }, default: '', group: 'Source' }]
   readonly look: GraphNodeLook = { picture: 'out' }
 

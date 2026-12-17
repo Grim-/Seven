@@ -1,5 +1,5 @@
 import { ExtensionRegistry, type RegisteredExtension } from '../extensions/registry'
-import type { GraphInputSpec } from './graph'
+import type { MapInputSpec } from './graph'
 import { graphTypeRegistry, type PortType } from './types'
 import { numberValue, type GraphValue } from './values'
 
@@ -20,9 +20,9 @@ export interface GraphPartWriter extends RegisteredExtension {
   /** The type id this writes. */
   readonly id: string
   /** The parts offered on an input, given what reaches it (null before it has run). */
-  parts(spec: GraphInputSpec, whole: GraphValue | null): { part: string; label: string; type: PortType }[]
+  parts(spec: MapInputSpec, whole: GraphValue | null): { part: string; label: string; type: PortType }[]
   /** The type one part takes, for any part name a wire may name; null when there is no such part. */
-  partType(spec: GraphInputSpec, part: string): PortType | null
+  partType(spec: MapInputSpec, part: string): PortType | null
   /** `whole` with `part` replaced by `value`; a reason when it cannot be. */
   write(whole: GraphValue | null, part: string, value: GraphValue, size: { width: number; height: number }): GraphValue | { reason: string }
 }
@@ -34,16 +34,16 @@ export function registerPartWriter(def: GraphPartWriter, ownerId?: string | null
 }
 
 /** The parts an input unfolds into, given what reaches it; none when its type has no writer. */
-export function inputParts(spec: GraphInputSpec, whole: GraphValue | null = null): InputPart[] {
+export function inputParts(spec: MapInputSpec, whole: GraphValue | null = null): InputPart[] {
   const writer = graphPartWriterRegistry.get(spec.type.type)
   return (writer?.parts(spec, whole) ?? []).map((p) => ({ ...p, id: `${spec.id}.${p.part}` }))
 }
 
 /** The type a wire into `spec`'s `part` must reach; null when it has no such part. */
-export const inputPartType = (spec: GraphInputSpec, part: string): PortType | null => graphPartWriterRegistry.get(spec.type.type)?.partType(spec, part) ?? null
+export const inputPartType = (spec: MapInputSpec, part: string): PortType | null => graphPartWriterRegistry.get(spec.type.type)?.partType(spec, part) ?? null
 
 /** `whole` with `part` written; a reason when the type has no writer or refuses. */
-export function writeInputPart(spec: GraphInputSpec, whole: GraphValue | null, part: string, value: GraphValue, size: { width: number; height: number }): GraphValue | { reason: string } {
+export function writeInputPart(spec: MapInputSpec, whole: GraphValue | null, part: string, value: GraphValue, size: { width: number; height: number }): GraphValue | { reason: string } {
   const writer = graphPartWriterRegistry.get(spec.type.type)
   return writer ? writer.write(whole, part, value, size) : { reason: `${spec.label} has no parts to write` }
 }

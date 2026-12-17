@@ -1,5 +1,6 @@
 import { Compass, MapPin, Shield } from 'lucide-react'
 import { BUFF_TEMPLATES } from '@shared/game/defs'
+import { storyActorDisplayLabel } from '@shared/game/storyboards'
 import { Segmented, SliderNumber } from '../../../ui'
 import {
   VisualActorPicker,
@@ -7,9 +8,31 @@ import {
   VisualEntityPicker,
   VisualItemPicker
 } from '../pickers'
+import { registerNodeCard, type NodeCardBodyProps } from '../cardRegistry'
 import { registerNodeInspector } from '../registry'
 import { Field } from '../shared'
 import { StoryLinkInput } from '../StoryLinkInput'
+
+/** ` → <actor>` after a card line, when the node names its target. */
+function actorSuffix(actorRef: string | undefined): string {
+  return actorRef ? ` → ${storyActorDisplayLabel(actorRef)}` : ''
+}
+
+function TriggerDamageCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return <div className="font-data text-[11px] text-alert">Deal {d.damageAmount || '10'} {d.damageType || 'damage'}{actorSuffix(d.actorRef)}</div>
+}
+
+function TriggerHealCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return <div className="font-data text-[11px] text-ok">Heal {d.healAmount || '25'} HP{actorSuffix(d.actorRef)}</div>
+}
+
+function TriggerBuffCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return <div className="font-data text-[10.5px] text-accent">Apply buff: {d.buffId || '(unset)'}{actorSuffix(d.actorRef)}</div>
+}
+
+registerNodeCard('trigger_damage', { Body: TriggerDamageCardBody })
+registerNodeCard('trigger_heal', { Body: TriggerHealCardBody })
+registerNodeCard('trigger_buff', { Body: TriggerBuffCardBody })
 
 registerNodeInspector('trigger_damage', function TriggerDamageEditor({ node, opts, onPatchData }) {
   const d = node.data

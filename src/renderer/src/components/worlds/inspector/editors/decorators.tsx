@@ -4,9 +4,18 @@ import { VisualEffectsPicker } from '../../../backdrop/VisualEffectsPicker'
 import { AudioCuePanel } from '../../../shell/AudioCuePanel'
 import { Segmented, SliderNumber } from '../../../ui'
 import { VarKeyPicker, VisualChipPicker } from '../pickers'
+import { registerNodeCard, type NodeCardBodyProps } from '../cardRegistry'
 import { registerNodeInspector } from '../registry'
 import { CompareOpBar, Field } from '../shared'
 import { StoryLinkInput } from '../StoryLinkInput'
+import { FlagCheckCardBody } from './conditions'
+
+function ChanceCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return <div className="font-data text-[11px] text-accent">{d.percent ?? 50}% chance to trigger</div>
+}
+
+registerNodeCard('gate', { Body: FlagCheckCardBody })
+registerNodeCard('chance', { Body: ChanceCardBody })
 
 registerNodeInspector('gate', function GateEditor({ node, opts, onPatchData }) {
   const d = node.data

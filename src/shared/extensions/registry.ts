@@ -60,6 +60,11 @@ export class ExtensionRegistry<T extends RegisteredExtension> {
     return this.entries.has(id)
   }
 
+  /** Who registered `id` (null when registered without an owner, undefined when not registered). */
+  ownerOf(id: string): string | null | undefined {
+    return this.entries.get(id)?.ownerId
+  }
+
   list(): readonly T[] {
     return this.snapshotCache
   }

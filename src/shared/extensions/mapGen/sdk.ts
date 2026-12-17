@@ -1,4 +1,4 @@
-import type { GraphNodeDef } from '@shared/graphTypes'
+import type { MapNodeSpec } from '@shared/graphTypes'
 import { DistanceNodeDef } from '@shared/mapGen/nodes/kinds/DistanceNodeDef'
 import { FloodNodeDef } from '@shared/mapGen/nodes/kinds/FloodNodeDef'
 import { MathNodeDef } from '@shared/mapGen/nodes/kinds/MathNodeDef'
@@ -28,7 +28,7 @@ export function mapGenSdk(ownerId: string) {
     FloodNodeDef,
     MapRecipeDef,
     registerMapGenerator: (archetype: MapGeneratorArchetype) => registerMapGenerator(archetype, ownerId),
-    registerMapGenNode: (def: GraphNodeDef) => registerMapNode(def, ownerId),
+    registerMapGenNode: (def: MapNodeSpec) => registerMapNode(def, ownerId),
     registerMapRecipe: (def: MapRecipeDef) => registerMapRecipe(def, ownerId),
     registerMapGenMaterial: (def: MapGenMaterialDef) => registerMapGenMaterial(def, ownerId),
     registerMapGenBiome: (def: MapGenBiomeDef) => registerMapGenBiome(def, ownerId)

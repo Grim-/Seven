@@ -53,11 +53,13 @@ import { openArtMenu } from '../../../../play/stageVisuals'
 import { SfxStrip } from '../../../../shell/SfxStrip'
 import { DraftInput, Popover } from '../../../../ui'
 import { VarKeyPicker } from '../../pickers'
+import { registerNodeCard, type NodeCardFooterProps } from '../../cardRegistry'
 import { registerNodeInspector } from '../../registry'
 import { PickedVarField } from '../../OutputDataFields'
 import { Field, INP, TXT } from '../../shared'
 import { StoryLinkInput } from '../../StoryLinkInput'
 import { useBeatPointerDrag } from '../../../vnDirector/useBeatPointerDrag'
+import { VisualNovelDirector } from '../../../vnDirector/VisualNovelDirector'
 import { SceneStageDiorama } from './SceneStageDiorama'
 
 const SIDES: readonly ('left' | 'center' | 'right')[] = ['left', 'center', 'right']
@@ -571,6 +573,36 @@ function InsertLineDivider({
     </div>
   )
 }
+
+function SceneLineCardFooter({ node: n, openSceneDirector }: NodeCardFooterProps) {
+  if (!openSceneDirector) return null
+  return (
+    <button
+      type="button"
+      onPointerDown={(e) => e.stopPropagation()}
+      onClick={() => openSceneDirector(n.id)}
+      className="flex w-full items-center justify-center gap-1 font-ui text-[10.5px] font-semibold text-accent hover:text-ink cursor-pointer"
+    >
+      <Clapperboard className="h-3 w-3" />
+      Open Scene Director ↗
+    </button>
+  )
+}
+
+registerNodeCard('scene_line', {
+  Footer: SceneLineCardFooter,
+  bodyHeight: 112,
+  footerHeight: 30,
+  Director: VisualNovelDirector,
+  onOpen: ({ node, openSceneDirector }) => openSceneDirector?.(node.id),
+  menuItemsTop: ({ node, openSceneDirector }) => [
+    {
+      label: 'Open Scene Director ↗',
+      icon: <Clapperboard className="h-3.5 w-3.5 text-accent" />,
+      onSelect: () => openSceneDirector?.(node.id)
+    }
+  ]
+})
 
 registerNodeInspector('scene_line', function SceneLineEditor({
   node,

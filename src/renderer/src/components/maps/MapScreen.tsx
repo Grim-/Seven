@@ -1508,9 +1508,10 @@ function MapEditor({ source }: { source: MapData }) {
             setRedoStack([])
           }}>Discard pending edits</Button>
         )}
-        <Button size="sm" variant={pending ? 'primary' : 'secondary'} disabled={saved.status === 'saving'}
+        <Button size="sm" variant={pending || !draft.subdivision ? 'primary' : 'secondary'} disabled={saved.status === 'saving'}
+          title={draft.subdivision ? undefined : 'This map has no Voronoi cells yet. Generate them before using it.'}
           onClick={() => setReview({})}>
-          {pending ? 'Review unsaved terrain' : 'Voronoi cells'}
+          {pending ? 'Review unsaved terrain' : draft.subdivision ? 'Voronoi cells' : 'Generate Voronoi cells (required)'}
         </Button>
         {!pending && <SaveState status={saved.status} error={saved.error} />}
       </EntryHeader>

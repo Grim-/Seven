@@ -9,7 +9,7 @@ import {
   cloneMap,
   seededUnit,
   type Comp,
-  type GraphInputSpec,
+  type MapInputSpec,
   type GraphNodeIO,
   type GraphValue
 } from '@shared/graphTypes'
@@ -18,7 +18,7 @@ import {
  * The Biome / Tile input of a node that makes or carves a shape: what that shape is. Takes a Biome, or
  * a Tile (promoted to a constant Biome); unwired it is `stored`, a Biome or Tile id.
  */
-export const identityIn = (id: string, label: string, hint: string, stored: string): GraphInputSpec => ({
+export const identityIn = (id: string, label: string, hint: string, stored: string): MapInputSpec => ({
   id,
   label,
   hint,
@@ -62,8 +62,8 @@ export function intPickIn(io: GraphNodeIO, id: string, fallback = 0): number {
 
 export const RANGE_HINT = 'Low and high: the node picks a number between them by its seed. Set both the same for exactly that number.'
 
-type Span = GraphInputSpec['span']
-const valueIn = (type: string, lanes: number[]) => (id: string, label: string, def: number | [number, number], span?: Span, hint?: string, section?: string): GraphInputSpec => ({
+type Span = MapInputSpec['span']
+const valueIn = (type: string, lanes: number[]) => (id: string, label: string, def: number | [number, number], span?: Span, hint?: string, section?: string): MapInputSpec => ({
   id,
   label,
   hint,
@@ -76,7 +76,7 @@ const valueIn = (type: string, lanes: number[]) => (id: string, label: string, d
 export const floatIn = valueIn('float', [0])
 export const intIn = valueIn('int', [0])
 export const vec2In = valueIn('vec2', [0, 0])
-export const boolIn = (id: string, label: string, on: boolean, hint?: string, section?: string): GraphInputSpec => ({
+export const boolIn = (id: string, label: string, on: boolean, hint?: string, section?: string): MapInputSpec => ({
   id,
   label,
   hint,
@@ -85,10 +85,10 @@ export const boolIn = (id: string, label: string, on: boolean, hint?: string, se
   default: numberValue('bool', [on ? 1 : 0])
 })
 /** A low–high pair the node picks a number from by its seed (`pickIn`). */
-export const rangeIn = (id: string, label: string, def: [number, number], span: Span, section?: string): GraphInputSpec =>
+export const rangeIn = (id: string, label: string, def: [number, number], span: Span, section?: string): MapInputSpec =>
   vec2In(id, label, def, span, RANGE_HINT, section)
 /** The input taking one value or one per cell (`laneAt` reads it per cell). */
-export const perCell = (spec: GraphInputSpec): GraphInputSpec => ({ ...spec, type: { ...spec.type, rank: 'any' } })
+export const perCell = (spec: MapInputSpec): MapInputSpec => ({ ...spec, type: { ...spec.type, rank: 'any' } })
 
 /** One lane of an input as a per-cell reader: the cell's value when it is per cell, else the one value (or `fallback`). */
 export function laneAt(io: GraphNodeIO, id: string, fallback: number, lane = 0): (cell: number, width: number) => number {
@@ -96,8 +96,8 @@ export function laneAt(io: GraphNodeIO, id: string, fallback: number, lane = 0):
   const comp = v?.kind === 'number' ? v.lanes[lane] : undefined
   return comp === undefined ? () => fallback : (cell, width) => compAt(comp, cell, width)
 }
-/** An optional Float that differs per cell. */
-export const fieldIn = (id: string, label: string, hint: string): GraphInputSpec => ({ id, label, hint, type: { type: 'float', rank: 'field' }, optional: true })
+/** An optional Float that differs per cell; only a wire sets it. */
+export const fieldIn = (id: string, label: string, hint: string): MapInputSpec => ({ id, label, hint, type: { type: 'float', rank: 'field' }, optional: true, wireOnly: true })
 
 /** A Float input as a `width × height` grid; null when it has nothing. */
 export function gridIn(io: GraphNodeIO, id: string, width: number, height: number): Float32Array | null {
@@ -110,7 +110,7 @@ export const fieldValue = (width: number, height: number, values: Float32Array):
   numberValue('float', [gridOf(width, height, values)])
 
 /** The optional Size input of a generator. */
-export const SIZE_INPUT: GraphInputSpec = {
+export const SIZE_INPUT: MapInputSpec = {
   id: 'size',
   label: 'Size',
   hint: 'Width × height in tiles',
@@ -122,10 +122,10 @@ export const SIZE_INPUT: GraphInputSpec = {
 export const MAP_TYPE = { type: 'map', rank: 'value' } as const
 
 /** The required Map input of a node that changes a map. */
-export const MAP_TO_CHANGE: GraphInputSpec = { id: 'in', label: 'Map', hint: 'The map to change.', type: MAP_TYPE }
+export const MAP_TO_CHANGE: MapInputSpec = { id: 'in', label: 'Map', hint: 'The map to change.', type: MAP_TYPE }
 
 /** A generator's optional Map input: the map it builds on. */
-export const MAP_INPUT: GraphInputSpec = {
+export const MAP_INPUT: MapInputSpec = {
   id: 'in',
   label: 'Map',
   hint: 'Map to build on',

@@ -1,4 +1,4 @@
-import { numberValue, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 
 export class CountShapesNode extends MapNodeDef {
@@ -7,8 +7,8 @@ export class CountShapesNode extends MapNodeDef {
   readonly group = 'Math'
   readonly order = 244
   readonly description = 'How many shapes a collection holds (rooms, corridors, islands).'
-  readonly inputs: readonly GraphInputSpec[] = [{ id: 'shapes', label: 'Shapes', type: { type: 'shapes', rank: 'value' } }]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'count', label: 'Count', type: { type: 'int', rank: 'value' } }]
+  readonly inputs: readonly MapInputSpec[] = [{ id: 'shapes', label: 'Shapes', type: { type: 'shapes', rank: 'value' } }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'count', label: 'Count', type: { type: 'int', rank: 'value' } }]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const v = io.input('shapes')

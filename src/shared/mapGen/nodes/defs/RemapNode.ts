@@ -1,5 +1,5 @@
 import { sampleCurve } from '@shared/curves'
-import type { GraphInputSpec, GraphNodeIO, GraphNodeResult, GraphOutputSpec, PortType } from '@shared/graphTypes'
+import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec, PortType } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import type { VfxCurveStop } from '@shared/vfx'
@@ -18,12 +18,12 @@ export class RemapNode extends MapNodeDef {
   readonly order = 220
   readonly description =
     "Reshapes values through a curve. Input Range picks the part of the value's own low..high span that feeds the curve (0..1); Output Range scales the result."
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     POLY_IN,
     vec2In('input', 'Input Range', [0, 1], { min: 0, max: 1, step: 0.01 }),
     vec2In('output', 'Output Range', [0, 1], { min: -1, max: 1, step: 0.01 })
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Out', hint: 'The reshaped values, the same type as wired in.', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Out', hint: 'The reshaped values, the same type as wired in.', type: POLY }]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'curve', id: 'curve', label: 'Curve', min: 0, max: 1, default: LINEAR, group: 'Remap' }]
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {

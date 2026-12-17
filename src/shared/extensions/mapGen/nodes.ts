@@ -1,4 +1,4 @@
-import type { GraphInputSpec, GraphNodeDef, GraphNodeIO, GraphNodeResult, GraphOutputSpec } from '../../graphTypes'
+import type { MapInputSpec, MapNodeSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec } from '../../graphTypes'
 import { ExtensionRegistry } from '../registry'
 
 /**
@@ -7,17 +7,17 @@ import { ExtensionRegistry } from '../registry'
  * adds the node. Modules and `<SEVEN_HOME>/extensions/` add their own the same way through the editor
  * extension SDK (`sdk.MapNodeDef`, `sdk.registerMapGenNode`).
  */
-export abstract class MapNodeDef implements GraphNodeDef {
+export abstract class MapNodeDef implements MapNodeSpec {
   abstract readonly id: string
   abstract readonly label: string
-  abstract readonly inputs: readonly GraphInputSpec[]
-  abstract readonly outputs: readonly GraphOutputSpec[]
+  abstract readonly inputs: readonly MapInputSpec[]
+  abstract readonly outputs: readonly MapOutputSpec[]
   abstract evaluate(io: GraphNodeIO): GraphNodeResult | Promise<GraphNodeResult>
 }
 
 /** Every node a map graph can use: built-in ones from folder discovery, and those Modules add. */
-export const mapNodeRegistry = new ExtensionRegistry<GraphNodeDef>('mapNodes')
+export const mapNodeRegistry = new ExtensionRegistry<MapNodeSpec>('mapNodes')
 
-export function registerMapNode(def: GraphNodeDef, ownerId?: string | null): () => void {
+export function registerMapNode(def: MapNodeSpec, ownerId?: string | null): () => void {
   return mapNodeRegistry.register(def, ownerId ?? null)
 }

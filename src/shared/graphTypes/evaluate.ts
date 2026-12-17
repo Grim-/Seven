@@ -9,7 +9,7 @@ import {
   EDITOR_KEY_PREFIX,
   exposedPortId,
   type GraphDoc,
-  type GraphNodeDef,
+  type MapNodeSpec,
   type GraphNodeDoc,
   type GraphNodeResult
 } from './graph'
@@ -58,7 +58,7 @@ export function splitPort(port: string): [string, string | null] {
 const isMode = (v: unknown): v is GraphPortMode => v === 'code' || v === 'ramp'
 
 /** A node's settings with every default filled in. */
-export function nodeParams(def: GraphNodeDef, params: Record<string, unknown>): Record<string, unknown> {
+export function nodeParams(def: MapNodeSpec, params: Record<string, unknown>): Record<string, unknown> {
   return { ...buildDefaultParams(nodeParamFields(def, params)), ...params }
 }
 
@@ -104,7 +104,7 @@ const now = () => (typeof performance === 'undefined' ? Date.now() : performance
  */
 export async function evaluateGraph(
   doc: GraphDoc,
-  nodes: { get(id: string): GraphNodeDef | undefined },
+  nodes: { get(id: string): MapNodeSpec | undefined },
   startEnv: GraphEnv,
   cache?: GraphRunCache
 ): Promise<GraphRun> {
@@ -157,7 +157,7 @@ export async function evaluateGraph(
         continue
       }
       if (source === undefined) {
-        const raw = params[inlineKey(spec.id)] ?? spec.stored
+        const raw = spec.wireOnly ? undefined : (params[inlineKey(spec.id)] ?? spec.stored)
         const inline = raw === undefined ? null : graphTypeRegistry.get(spec.type.type)?.inline?.(raw) ?? null
         const value = inline ?? spec.default ?? null
         const partsWired = wires.some((e) => e.toPort?.startsWith(`${spec.id}.`))

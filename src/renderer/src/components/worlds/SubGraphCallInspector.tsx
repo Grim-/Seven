@@ -18,7 +18,7 @@ import { StoryNodeInspectorFields } from './StoryNodeInspectorFields'
 import type { StoryboardLiveOptions } from './mutations/useStoryboardLiveOptions'
 import { VisualActorPicker, VisualEntityPicker, VisualItemPicker } from './inspector/pickers'
 import { StoryLinkInput } from './inspector/StoryLinkInput'
-import { NODE_ICONS } from './storyboardEditor/icons'
+import { nodeIcon } from './storyboardEditor/icons'
 
 function deepEqual(a: unknown, b: unknown): boolean {
   if (Object.is(a, b)) return true
@@ -482,7 +482,7 @@ export function SubGraphCallInspector({
                         )}
                       >
                         <span className={cn('shrink-0', selected || hasOv ? 'text-accent' : 'text-dim')}>
-                          {NODE_ICONS[entry.child.kind]}
+                          {nodeIcon(entry.child.kind)}
                         </span>
                         <span className="max-w-[130px] truncate font-ui text-[10.5px] font-semibold">
                           {entry.child.title}
@@ -502,7 +502,7 @@ export function SubGraphCallInspector({
                   <div className="flex flex-col gap-2 border border-accent/45 tone-well-50 p-2.5">
                     <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/35 pb-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <span className="text-accent">{NODE_ICONS[selectedChildEntry.child.kind]}</span>
+                        <span className="text-accent">{nodeIcon(selectedChildEntry.child.kind)}</span>
                         <StoryLinkInput
                           value={activeVirtualChild.title}
                           onValue={(nextTitle) => patchChildOverrides(selectedChildEntry.child, {}, nextTitle)}

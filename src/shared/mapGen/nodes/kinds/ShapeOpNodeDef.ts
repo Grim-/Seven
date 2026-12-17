@@ -1,4 +1,4 @@
-import { numberValue, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec, type PortType } from '@shared/graphTypes'
+import { numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { eachField, intPickIn } from '../io'
 import { POLY, sameAsIn } from '../polyIn'
@@ -15,7 +15,7 @@ export abstract class ShapeOpNodeDef extends MapNodeDef {
   readonly hasRadius: boolean = false
   abstract run(values: Float32Array, width: number, height: number, radius: number): Float32Array
 
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Shape', hint: 'The changed shape, the same type as wired in.', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Shape', hint: 'The changed shape, the same type as wired in.', type: POLY }]
 
   get seeded(): boolean {
     return this.hasRadius
@@ -25,8 +25,8 @@ export abstract class ShapeOpNodeDef extends MapNodeDef {
     return `${this.does} Each lane of a number, or each continuous channel of a Map, is changed on its own.`
   }
 
-  get inputs(): readonly GraphInputSpec[] {
-    const shape: GraphInputSpec = { id: 'in', label: 'Shape', hint: '1 inside, 0 outside, soft between.', type: POLY }
+  get inputs(): readonly MapInputSpec[] {
+    const shape: MapInputSpec = { id: 'in', label: 'Shape', hint: '1 inside, 0 outside, soft between.', type: POLY }
     if (!this.hasRadius) return [shape]
     return [shape, { id: 'radius', label: 'Radius', hint: 'Min–max tiles', type: { type: 'vec2', rank: 'value' }, default: numberValue('vec2', [1, 3]), span: { min: 1, max: 12, step: 1 } }]
   }

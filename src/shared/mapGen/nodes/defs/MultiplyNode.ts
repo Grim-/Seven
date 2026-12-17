@@ -1,4 +1,4 @@
-import type { GraphInputSpec } from '@shared/graphTypes'
+import type { MapInputSpec } from '@shared/graphTypes'
 import { registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { A, B, MathNodeDef } from '../kinds/MathNodeDef'
 
@@ -8,7 +8,7 @@ export class MultiplyNode extends MathNodeDef {
   readonly order = 202
   readonly does = 'The product of every input (scale a value, or mask it).'
   readonly grows = true
-  readonly inputs: readonly GraphInputSpec[] = [A, B]
+  readonly inputs: readonly MapInputSpec[] = [A, B]
 
   apply(v: readonly number[]): number {
     return v.reduce((s, x) => s * x, 1)

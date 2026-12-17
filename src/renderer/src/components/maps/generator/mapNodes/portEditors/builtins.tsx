@@ -1,15 +1,15 @@
 import { biomeOfCode, mapGenBiomeRegistry, mapGenMaterialRegistry, materialOfCode } from '@shared/extensions/mapGen/materials'
-import { compAt, graphTypeRegistry, type GraphInputSpec, type GraphValue } from '@shared/graphTypes'
+import { compAt, graphTypeRegistry, type MapInputSpec, type GraphValue } from '@shared/graphTypes'
 import { useExtensions } from '../../../../../lib/useExtensions'
 import { HexColor, Popover, ScrubNumber, Toggle, VectorField } from '../../../../ui'
 import { PresetCardPicker } from '../../materials/PresetCardPicker'
 import { registerPortEditor, type PortEditorProps } from './registry'
 
 const lane = (v: GraphValue | undefined, k = 0): number => (v?.kind === 'number' && v.lanes[k] !== undefined ? compAt(v.lanes[k], 0, 1) : 0)
-const spanOf = (spec: GraphInputSpec) => ({ min: spec.span?.min ?? 0, max: spec.span?.max ?? 1, step: spec.span?.step ?? 0.01 })
+const spanOf = (spec: MapInputSpec) => ({ min: spec.span?.min ?? 0, max: spec.span?.max ?? 1, step: spec.span?.step ?? 0.01 })
 const hex = (n: number) => Math.round(Math.max(0, Math.min(1, n)) * 255).toString(16).padStart(2, '0')
-const lanesOf = (spec: GraphInputSpec) => graphTypeRegistry.get(spec.type.type)?.lanes ?? 1
-const defaultLanes = (spec: GraphInputSpec) => Array.from({ length: lanesOf(spec) }, (_, k) => lane(spec.default, k))
+const lanesOf = (spec: MapInputSpec) => graphTypeRegistry.get(spec.type.type)?.lanes ?? 1
+const defaultLanes = (spec: MapInputSpec) => Array.from({ length: lanesOf(spec) }, (_, k) => lane(spec.default, k))
 
 function ScrubEditor({ spec, value, onChange }: PortEditorProps) {
   const fallback = lane(spec.default)
@@ -44,7 +44,7 @@ function ToggleEditor({ spec, value, onChange }: PortEditorProps) {
 }
 
 /** The id a Tile / Biome port holds by default: its stored id, else its default value's registered id. */
-function defaultIdentity(spec: GraphInputSpec): string {
+function defaultIdentity(spec: MapInputSpec): string {
   if (typeof spec.stored === 'string') return spec.stored
   const d = spec.default
   if (d?.kind === 'tile') return materialOfCode(compAt(d.code, 0, 1))?.id ?? ''

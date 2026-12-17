@@ -20,9 +20,19 @@ import { SlateContainer, type SlateResizeEdge, type SlateStackTab } from '../ent
 interface RegisteredGraphSlate {
   id: string
   title: string
+  minWidth: number
   getRect: () => DOMRect | null
   applyLayout: (layout: PersistedLayout, expanded: boolean) => void
   getLayout: () => { layout: PersistedLayout; expanded: boolean }
+}
+
+/** A visible docked Slate, as its siblings see it when sharing a dock side. */
+interface DockPeer {
+  id: string
+  dock: Exclude<GraphSlateDock, 'float'>
+  dockSize: PersistedLayout['dockSize']
+  expanded: boolean
+  minWidth: number
 }
 
 interface GraphSlateStackContextValue {
@@ -38,6 +48,10 @@ interface GraphSlateStackContextValue {
   dropTargetId: string | null
   stackOnto: (draggingId: string, targetId: string) => void
   syncStackLayout: (leaderId: string, layout: PersistedLayout, expanded: boolean) => void
+  /** Visible docked Slates in opening order, so Slates on one side share it instead of covering each other. */
+  dockedPeers: () => DockPeer[]
+  /** A Slate's dock, dock size or expansion changed. */
+  layoutChanged: () => void
 }
 
 const GraphSlateStackContext = createContext<GraphSlateStackContextValue | null>(null)
@@ -211,8 +225,24 @@ export function GraphSlateStackProvider({ children }: { children: ReactNode }) {
     }
   }, [])
 
+  const layoutChanged = useCallback(() => setRegTick((t) => t + 1), [])
+
+  const dockedPeers = useCallback((): DockPeer[] => {
+    void regTick
+    const out: DockPeer[] = []
+    for (const entry of regRef.current.values()) {
+      if (isHiddenInStack(entry.id)) continue
+      const { layout, expanded } = entry.getLayout()
+      if (layout.dock === 'float') continue
+      out.push({ id: entry.id, dock: layout.dock, dockSize: layout.dockSize, expanded, minWidth: entry.minWidth })
+    }
+    return out
+  }, [regTick, isHiddenInStack])
+
   const value = useMemo<GraphSlateStackContextValue>(
     () => ({
+      dockedPeers,
+      layoutChanged,
       register,
       focus,
       zOffsetOf,
@@ -226,7 +256,7 @@ export function GraphSlateStackProvider({ children }: { children: ReactNode }) {
       stackOnto,
       syncStackLayout
     }),
-    [register, focus, zOffsetOf, stackTabsFor, isHiddenInStack, selectStackTab, unstack, findStackTarget, dropTargetId, stackOnto, syncStackLayout]
+    [register, focus, zOffsetOf, stackTabsFor, isHiddenInStack, selectStackTab, unstack, findStackTarget, dropTargetId, stackOnto, syncStackLayout, dockedPeers, layoutChanged]
   )
 
   return <GraphSlateStackContext.Provider value={value}>{children}</GraphSlateStackContext.Provider>
@@ -381,17 +411,49 @@ function initialFloatRect(
   return clampFloat({ x, y, w, h }, { left: 0, top: 0, vw, vh, inset: { top: 0, right: 0, bottom: 0, left: 0 } })
 }
 
+export type GraphSlateCorner = 'top-left' | 'top-right' | 'bottom-left' | 'bottom-right'
+
+const CORNER_ANCHOR: Record<GraphSlateCorner, SlateAnchor> = {
+  'top-left': { x: 'left', y: 'top' },
+  'top-right': { x: 'right', y: 'top' },
+  'bottom-left': { x: 'left', y: 'bottom' },
+  'bottom-right': { x: 'right', y: 'bottom' }
+}
+
+/** A corner Slate's first size: its default, at most a quarter of the free area so four corners never meet. */
+function cornerRect(rect: SlateRect, a: SlateArea, defaultWidth: number, defaultHeight: number): SlateRect {
+  const freeW = a.vw - a.inset.left - a.inset.right
+  const freeH = a.vh - a.inset.top - a.inset.bottom
+  return {
+    ...rect,
+    w: Math.max(COLLAPSED_W, Math.min(defaultWidth, Math.floor((freeW - PAD * 3) / 2))),
+    h: Math.max(MIN_H, Math.min(defaultHeight, Math.floor((freeH - PAD * 3) / 2)))
+  }
+}
+
+function hasSavedLayout(storageKey: string | undefined): boolean {
+  if (!storageKey) return false
+  try {
+    return localStorage.getItem(storageKey) !== null
+  } catch (err) {
+    noteFailure('storyboard', 'Could not read graph slate layout')(err)
+    return false
+  }
+}
+
 function loadLayout(
   storageKey: string | undefined,
   defaultDock: GraphSlateDock,
   defaultWidth: number,
   defaultHeight: number,
-  anchor: 'right' | 'center' | 'left'
+  anchor: 'right' | 'center' | 'left',
+  defaultCorner: GraphSlateCorner | undefined
 ): PersistedLayout {
   const fallback: PersistedLayout = {
-    dock: defaultDock,
+    dock: defaultCorner ? 'float' : defaultDock,
     rect: initialFloatRect(1280, 760, defaultWidth, defaultHeight, anchor),
-    dockSize: defaultDockSizes(defaultWidth)
+    dockSize: defaultDockSizes(defaultWidth),
+    ...(defaultCorner ? { anchor: CORNER_ANCHOR[defaultCorner] } : {})
   }
   if (!storageKey) return fallback
   try {
@@ -482,44 +544,61 @@ function dragPlacement(
   }
 }
 
+/** A side-docked Slate's width in the free area. */
+function sideDockWidth(size: number, a: SlateArea, minWidth: number): number {
+  const freeW = a.vw - a.inset.left - a.inset.right
+  const effMinW = Math.min(minWidth, Math.max(220, freeW - PAD * 2))
+  const maxSideW = Math.max(effMinW, Math.round(freeW * 0.72))
+  return Math.min(maxSideW, Math.max(effMinW, Math.round(size)))
+}
+
+/** `count` equal parts of `span` starting at `start`, with `PAD` between them; part `index`. */
+function sharePart(start: number, span: number, index: number, count: number): { at: number; size: number } {
+  const size = Math.max(MIN_H / 2, Math.round((span - (count - 1) * PAD) / count))
+  return { at: Math.round(start + index * (size + PAD)), size }
+}
+
+/**
+ * A docked Slate's box. Slates docked on the same side share it in opening order (left / right split it
+ * top to bottom, top / bottom split it left to right), and top / bottom docks sit between the side docks.
+ */
 function dockedBoxStyle(
+  id: string,
   dock: Exclude<GraphSlateDock, 'float'>,
   dockSize: PersistedLayout['dockSize'],
   a: SlateArea,
   expanded: boolean,
   collapsedH: number,
-  minWidth = MIN_W
+  minWidth: number,
+  peers: readonly DockPeer[]
 ): React.CSSProperties {
   const t = a.inset.top + PAD
   const r = a.inset.right + PAD
   const bt = a.inset.bottom + PAD
   const l = a.inset.left + PAD
-  if (!expanded) {
-    if (dock === 'bottom') return { left: l, right: r, bottom: bt, height: collapsedH }
-    if (dock === 'top') return { left: l, right: r, top: t, height: collapsedH }
-    if (dock === 'left') return { left: l, top: t, width: COLLAPSED_W, height: collapsedH }
-    return { right: r, top: t, width: COLLAPSED_W, height: collapsedH }
+  const same = peers.filter((p) => p.dock === dock)
+  const ownIndex = same.findIndex((p) => p.id === id)
+  const index = ownIndex < 0 ? 0 : ownIndex
+  const count = ownIndex < 0 ? 1 : same.length
+
+  if (dock === 'left' || dock === 'right') {
+    const part = sharePart(t, a.vh - t - bt, index, count)
+    const edge = dock === 'left' ? { left: l } : { right: r }
+    if (!expanded) return { ...edge, top: part.at, width: COLLAPSED_W, height: collapsedH }
+    return { ...edge, top: part.at, height: part.size, width: sideDockWidth(dockSize[dock], a, minWidth) }
   }
 
-  const freeW = a.vw - a.inset.left - a.inset.right
+  const sideWidth = (side: 'left' | 'right') =>
+    Math.max(0, ...peers.filter((p) => p.dock === side && p.expanded).map((p) => sideDockWidth(p.dockSize[side], a, p.minWidth) + PAD))
+  const from = l + sideWidth('left')
+  const span = Math.max(MIN_W, a.vw - r - sideWidth('right') - from)
+  const part = sharePart(from, span, index, count)
+  const edge = dock === 'bottom' ? { bottom: bt } : { top: t }
+  if (!expanded) return { ...edge, left: part.at, width: part.size, height: collapsedH }
   const freeH = a.vh - a.inset.top - a.inset.bottom
-  const effMinW = Math.min(minWidth, Math.max(220, freeW - PAD * 2))
-  const maxSideW = Math.max(effMinW, Math.round(freeW * 0.72))
   const maxVertH = Math.max(MIN_H, Math.round(freeH * 0.72))
-  if (dock === 'left') {
-    const w = Math.min(maxSideW, Math.max(effMinW, Math.round(dockSize.left)))
-    return { left: l, top: t, bottom: bt, width: w }
-  }
-  if (dock === 'right') {
-    const w = Math.min(maxSideW, Math.max(effMinW, Math.round(dockSize.right)))
-    return { right: r, top: t, bottom: bt, width: w }
-  }
-  if (dock === 'bottom') {
-    const h = Math.min(maxVertH, Math.max(MIN_H, Math.round(dockSize.bottom)))
-    return { left: l, right: r, bottom: bt, height: h }
-  }
-  const h = Math.min(maxVertH, Math.max(MIN_H, Math.round(dockSize.top)))
-  return { left: l, right: r, top: t, height: h }
+  const h = Math.min(maxVertH, Math.max(MIN_H, Math.round(dockSize[dock])))
+  return { ...edge, left: part.at, width: part.size, height: h }
 }
 
 /**
@@ -549,12 +628,13 @@ export function GraphCanvasSlate({
   tag = 'NODE',
   storageKey,
   defaultDock = 'right',
+  defaultCorner,
   defaultWidth = 480,
   defaultHeight = 600,
   minWidth = MIN_W,
   anchor = 'right',
   zIndex = 40,
-  minimal = false,
+  minimal = true,
   padded = false,
   actions,
   onClose,
@@ -566,12 +646,14 @@ export function GraphCanvasSlate({
   tag?: string
   storageKey?: string
   defaultDock?: GraphSlateDock
+  /** Opens floating in this corner (replaces `defaultDock`) until the Slate is moved, docked or resized. */
+  defaultCorner?: GraphSlateCorner
   defaultWidth?: number
   defaultHeight?: number
   minWidth?: number
   anchor?: 'right' | 'center' | 'left'
   zIndex?: number
-  /** Compact slim header + hairline border with zero heavy slate chrome (ideal for live previews & stages). */
+  /** Compact slim header + hairline border with zero heavy slate chrome. On by default; `false` gives the full frame. */
   minimal?: boolean
   /** Adds standard Slate body padding (`p-3`) and vertical scrolling for inspector/form content. */
   padded?: boolean
@@ -584,8 +666,10 @@ export function GraphCanvasSlate({
   const stackCtx = useContext(GraphSlateStackContext)
   const wrapRef = useRef<HTMLDivElement>(null)
   const [layout, setLayout] = useState<PersistedLayout>(() =>
-    loadLayout(storageKey, defaultDock, defaultWidth, defaultHeight, anchor)
+    loadLayout(storageKey, defaultDock, defaultWidth, defaultHeight, anchor, defaultCorner)
   )
+  /** Still the unsaved corner default, so it is sized to its corner of the real host. */
+  const freshCornerRef = useRef(defaultCorner !== undefined && !hasSavedLayout(storageKey))
   const [area, setArea] = useState<SlateArea>(() => ({
     left: 0,
     top: 0,
@@ -615,6 +699,7 @@ export function GraphCanvasSlate({
     return registerSlate({
       id: slateId,
       title: tabLabel,
+      minWidth,
       getRect: () => wrapRef.current?.getBoundingClientRect() ?? null,
       applyLayout: (nextLayout, nextExpanded) => {
         layoutRef.current = nextLayout
@@ -624,7 +709,13 @@ export function GraphCanvasSlate({
       },
       getLayout: () => ({ layout: layoutRef.current, expanded: expandedRef.current })
     })
-  }, [open, registerSlate, slateId, tabLabel, storageKey])
+  }, [open, registerSlate, slateId, tabLabel, storageKey, minWidth])
+
+  const layoutChanged = stackCtx?.layoutChanged
+  const { dock: currentDock, dockSize: currentDockSize } = layout
+  useEffect(() => {
+    if (open) layoutChanged?.()
+  }, [open, layoutChanged, currentDock, currentDockSize, expanded, hiddenInStack])
 
   useEscapeLayer(open, () => {
     if (maximized) setMaximized(false)
@@ -653,7 +744,8 @@ export function GraphCanvasSlate({
           : b
       )
       setLayout((prev) => {
-        const clamped = { ...clampFloat(prev.rect, b, minWidth), x: prev.rect.x, y: prev.rect.y }
+        const sized = freshCornerRef.current ? cornerRect(prev.rect, b, defaultWidth, defaultHeight) : prev.rect
+        const clamped = { ...clampFloat(sized, b, minWidth), x: prev.rect.x, y: prev.rect.y }
         if (
           clamped.x === prev.rect.x &&
           clamped.y === prev.rect.y &&
@@ -674,7 +766,7 @@ export function GraphCanvasSlate({
     ro.observe(host)
     for (const el of host.querySelectorAll<HTMLElement>('[data-slate-avoid]')) ro.observe(el)
     return () => ro.disconnect()
-  }, [open, minWidth])
+  }, [open, minWidth, defaultWidth, defaultHeight])
 
   useLayoutEffect(() => {
     if (!open) return
@@ -687,6 +779,7 @@ export function GraphCanvasSlate({
   if (!open || hiddenInStack) return null
 
   const commitLayout = (next: PersistedLayout, nextExpanded = expandedRef.current) => {
+    freshCornerRef.current = false
     layoutRef.current = next
     setLayout(next)
     saveLayout(storageKey, next)
@@ -898,7 +991,16 @@ export function GraphCanvasSlate({
     : isDocked
       ? {
           position: 'absolute',
-          ...dockedBoxStyle(layout.dock as Exclude<GraphSlateDock, 'float'>, layout.dockSize, area, expanded, collapsedH, minWidth),
+          ...dockedBoxStyle(
+            slateId,
+            layout.dock as Exclude<GraphSlateDock, 'float'>,
+            layout.dockSize,
+            area,
+            expanded,
+            collapsedH,
+            minWidth,
+            stackCtx?.dockedPeers() ?? []
+          ),
           zIndex: effectiveZ,
           transition: moveTransition
         }
@@ -1057,7 +1159,10 @@ export function GraphCanvasSlate({
           aria-hidden
           style={{
             position: 'absolute',
-            ...dockedBoxStyle(snapPreview, layout.dockSize, area, true, collapsedH, minWidth),
+            ...dockedBoxStyle(slateId, snapPreview, layout.dockSize, area, true, collapsedH, minWidth, [
+              ...(stackCtx?.dockedPeers() ?? []).filter((p) => p.id !== slateId),
+              { id: slateId, dock: snapPreview, dockSize: layout.dockSize, expanded: true, minWidth }
+            ]),
             zIndex: zIndex - 1
           }}
           className="pointer-events-none flex items-center justify-center border-2 border-dashed border-accent bg-accent/12 backdrop-blur-xs"

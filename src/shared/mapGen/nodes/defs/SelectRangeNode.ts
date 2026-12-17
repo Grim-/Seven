@@ -1,5 +1,5 @@
 import { blurField } from 'agent_map_gen'
-import { numberValue, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec, type PortType } from '@shared/graphTypes'
+import { numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { eachField, extentOf, floatIn, numIn, vec2In } from '../io'
 import { POLY, POLY_IN, sameAsIn } from '../polyIn'
@@ -11,13 +11,13 @@ export class SelectRangeNode extends MapNodeDef {
   readonly order = 300
   readonly description =
     'Soft selection of where values sit inside a range of their own low..high span (0..1). Falloff fades it over that much of the span outside the range; Blur softens it across tiles.'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     POLY_IN,
     vec2In('range', 'Range', [0.45, 0.7], { min: 0, max: 1, step: 0.01 }),
     floatIn('falloff', 'Falloff', 0.05, { min: 0, max: 0.5, step: 0.01 }),
     { id: 'blur', label: 'Blur', type: { type: 'int', rank: 'value' }, default: numberValue('int', [0]), span: { min: 0, max: 16, step: 1 } }
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'mask', label: 'Selection', hint: '1 in range, fading to 0', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'mask', label: 'Selection', hint: '1 in range, fading to 0', type: POLY }]
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
     return sameAsIn(inputs, 'mask')

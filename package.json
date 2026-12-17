@@ -1,7 +1,7 @@
 {
   "name": "seven",
-  "version": "1.2.5",
-  "description": "Seven: local agentic coding client",
+  "version": "1.2.6",
+  "description": "Seven: A Local, world building, writing and roleplaying harness.",
   "main": "./out/main/index.js",
   "scripts": {
     "format": "prettier --write .",

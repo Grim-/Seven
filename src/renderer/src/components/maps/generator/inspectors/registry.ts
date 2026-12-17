@@ -6,7 +6,7 @@ export interface MapGenInspectorProps {
   onPatch: (patch: Record<string, unknown>) => void
 }
 
-/** A node-specific inspector panel a map gen node names through `GraphNodeDef.inspector`. */
+/** A node-specific inspector panel a map gen node names through `MapNodeSpec.inspector`. */
 export interface MapGenInspectorDef extends RegisteredExtension {
   readonly id: string
   readonly component: ComponentType<MapGenInspectorProps>

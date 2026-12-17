@@ -981,7 +981,6 @@ export function VfxStudioView({
                 open={stageSlateOpen}
                 storageKey="seven.vfxSlate.stage.v1"
                 defaultDock="bottom"
-                minimal
                 title={`Live Stage — ${draft.name}`}
                 tag="GPU PREVIEW"
                 defaultWidth={680}

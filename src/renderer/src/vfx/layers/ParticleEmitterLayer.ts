@@ -8,7 +8,7 @@ import { lerpTint, resolveVfxColorInt, type ResolvedVfxPalette } from '../themeP
 import { VfxTextureCache } from '../VfxTextureCache'
 import {
   registerLayerFactory,
-  type LayerFactory,
+  type VfxLayerSpec,
   type LayerRuntime,
   type LayerRuntimeContext,
   type LayerUpdateContext
@@ -274,7 +274,7 @@ class ParticleEmitterRuntime implements LayerRuntime {
   }
 }
 
-export class ParticleEmitterLayerFactory implements LayerFactory {
+export class ParticleEmitterLayerFactory implements VfxLayerSpec {
   readonly id = 'particle_emitter'
   readonly kind = 'particle_emitter'
   readonly label = 'Particle Emitter'

@@ -1,4 +1,4 @@
-import type { GraphInputSpec } from '@shared/graphTypes'
+import type { MapInputSpec } from '@shared/graphTypes'
 import { registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { A, B, MathNodeDef } from '../kinds/MathNodeDef'
 
@@ -8,7 +8,7 @@ export class ScreenNode extends MathNodeDef {
   readonly order = 208
   readonly does = '1 − (1 − A)(1 − B)…: a soft join of 0..1 shapes.'
   readonly grows = true
-  readonly inputs: readonly GraphInputSpec[] = [A, B]
+  readonly inputs: readonly MapInputSpec[] = [A, B]
 
   apply(v: readonly number[]): number {
     return 1 - v.reduce((s, x) => s * (1 - x), 1)

@@ -1,5 +1,5 @@
 import { BUILTIN_CORRIDOR_STYLES, binaryOf, fieldFromBinary } from 'agent_map_gen'
-import { cloneMap, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { cloneMap, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { MAP_TYPE, boolIn, fieldIn, intPickIn, numIn, rangeIn } from '../io'
@@ -14,7 +14,7 @@ export class CorridorCarverNode extends MapNodeDef {
   readonly order = 140
   readonly seeded = true
   readonly description = 'Widens and smooths dungeon corridors.'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     requiredMap('dungeon', 'Map', 'The dungeon map whose corridors are reworked.'),
     fieldIn('floor', 'Floor', 'Replaces the map’s floor'),
     rangeIn('extraWidth', 'Widen Corridors', [0, 1], { min: 0, max: 3, step: 1 }, 'Corridors'),
@@ -31,7 +31,7 @@ export class CorridorCarverNode extends MapNodeDef {
       group: 'Corridors'
     }
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'dungeon', label: 'Map + Corridors', hint: 'The map with its floor widened and smoothed.', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'dungeon', label: 'Map + Corridors', hint: 'The map with its floor widened and smoothed.', type: MAP_TYPE }]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const src = io.input('dungeon')

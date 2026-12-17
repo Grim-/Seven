@@ -1,5 +1,5 @@
 import { discoverAnchors } from 'agent_map_gen'
-import type { GraphInputSpec, GraphNodeIO, GraphNodeResult, GraphOutputSpec, ShapeCollection } from '@shared/graphTypes'
+import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec, ShapeCollection } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { intIn, numIn } from '../io'
 import { requiredMap } from '../passKit'
@@ -10,8 +10,8 @@ export class LandmarksNode extends MapNodeDef {
   readonly group = 'Select'
   readonly order = 340
   readonly description = 'Finds named spots (spawn, boss, shrine, peaks, shores…) on a map: each a one-cell shape tagged with its role.'
-  readonly inputs: readonly GraphInputSpec[] = [requiredMap('in', 'Map', 'The map to find landmark spots on.'), intIn('maxAnchors', 'Max Markers', 12, { min: 1, max: 32, step: 1 })]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'anchors', label: 'Landmarks', hint: 'One shape per spot. Join them with Carve Path.', type: { type: 'shapes', rank: 'value' } }]
+  readonly inputs: readonly MapInputSpec[] = [requiredMap('in', 'Map', 'The map to find landmark spots on.'), intIn('maxAnchors', 'Max Markers', 12, { min: 1, max: 32, step: 1 })]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'anchors', label: 'Landmarks', hint: 'One shape per spot. Join them with Carve Path.', type: { type: 'shapes', rank: 'value' } }]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const src = io.input('in')

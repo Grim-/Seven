@@ -1,4 +1,4 @@
-import { bindBiome, blankMap, compAt, gridOf, numberValue, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec, type PortType } from '@shared/graphTypes'
+import { bindBiome, blankMap, compAt, gridOf, numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { MAP_INPUT, MAP_TYPE, boolIn, identityIn, identityOf, numIn, vec2In } from '../io'
 
@@ -9,14 +9,14 @@ export class PlaceStampNode extends MapNodeDef {
   readonly order = 220
   readonly description =
     'Puts a stamp (any number type at its own size) onto the map at a position: the Map with Fill where the stamp is 0.5 or more, and the placed stamp on its own (its values where it lands, 0 elsewhere).'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     { ...MAP_INPUT, id: 'base', hint: 'Map to stamp onto' },
     { id: 'mask', label: 'Stamp', hint: 'What to place, at its own size.', type: { type: 'poly', rank: 'any' } },
     identityIn('fill', 'Fill', 'Biome or Tile under the stamp', 'fresh_water'),
     vec2In('offset', 'Position', [0, 0], { min: -256, max: 256, step: 1 }, 'X and Y in tiles.'),
     boolIn('center', 'Center Stamp on Map', true)
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [
+  readonly outputs: readonly MapOutputSpec[] = [
     { id: 'map', label: 'Map', hint: 'The map with Fill under the stamp.', type: MAP_TYPE },
     { id: 'out', label: 'Placed', hint: 'The stamp on the map, the same type as wired in.', type: { type: 'poly', rank: 'any' } }
   ]

@@ -1,5 +1,5 @@
 import { blurField } from 'agent_map_gen'
-import { compAt, gridOf, isGrid, numberValue, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { compAt, gridOf, isGrid, numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { numIn } from '../io'
 
@@ -9,12 +9,12 @@ export class SelectTileNode extends MapNodeDef {
   readonly group = 'Select'
   readonly order = 310
   readonly description = 'Where a Tile lies: 1 in every cell holding it, 0 elsewhere, softened across tiles by Blur. Wire a Map into Tiles to read its tiles.'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     { id: 'tiles', label: 'Tiles', hint: 'The tiles to look in (a Map gives its own).', type: { type: 'tile', rank: 'field' } },
     { id: 'tile', label: 'Tile', hint: 'The Tile to find.', type: { type: 'tile', rank: 'value' } },
     { id: 'blur', label: 'Blur', type: { type: 'int', rank: 'value' }, default: numberValue('int', [0]), span: { min: 0, max: 16, step: 1 } }
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'mask', label: 'Selection', hint: '1 where the Tile is, fading with Blur.', type: { type: 'float', rank: 'field' } }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'mask', label: 'Selection', hint: '1 where the Tile is, fading with Blur.', type: { type: 'float', rank: 'field' } }]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const tiles = io.input('tiles')

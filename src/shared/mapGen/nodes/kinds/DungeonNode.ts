@@ -1,4 +1,4 @@
-import { bindBiome, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { bindBiome, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
 import { MAP_INPUT, MAP_TYPE, SIZE_INPUT, boolIn, identityIn, identityOf, intIn, numIn, pickIn, rangeIn, sizeIn } from '../io'
@@ -11,7 +11,7 @@ export class DungeonNode extends MapNodeDef {
   readonly order: number
   readonly group = 'Generators'
   readonly seeded = true
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     MAP_INPUT,
     SIZE_INPUT,
     identityIn('biome', 'Biome', 'Biome or Tile of the dungeon', 'stone_dungeon'),
@@ -22,7 +22,7 @@ export class DungeonNode extends MapNodeDef {
     rangeIn('branchingchance', 'Branching', [0.3, 0.65], { min: 0, max: 1, step: 0.05 }, 'Layout'),
     boolIn('allowhiddensidepaths', 'Allow Hidden Rooms', true, undefined, 'Layout')
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'dungeon', label: 'Map', hint: 'Dungeon map', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'dungeon', label: 'Map', hint: 'Dungeon map', type: MAP_TYPE }]
   readonly look: GraphNodeLook = { picture: 'dungeon' }
 
   constructor(

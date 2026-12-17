@@ -57,7 +57,7 @@ import { InteractiveVnStage, type StageCastPick } from './InteractiveVnStage'
 import type { CharacterLookPatch } from './CharacterLookPicker'
 import { SceneTimelineScrubber } from './SceneTimelineScrubber'
 import { sceneLineChanges } from './lineChanges'
-import { GraphCanvasSlate, GraphSlateStackProvider } from '../../nodeGraph'
+import { GraphCanvasSlate, GraphSlateStackProvider, type GraphSlateCorner } from '../../nodeGraph'
 import { VnDirectorDock, type DirectorCharacterChoice } from './VnDirectorDock'
 import { VN_DIRECTOR_TOOLS, vnDirectorTool, vnDirectorToolForKey, type VnDirectorToolModal } from './directorTools'
 import { NamedIcon } from '../../ui'
@@ -102,6 +102,9 @@ function deriveCast(
  * - Top-Right: Live 16:9 Interactive VN Stage (persistent Left/Center/Right standees, dimming, inline dialogue editing, live Play walkthrough)
  * - Bottom-Right: Visual Director Dock (single-concern Slates: Cast, Props, Line FX, Camera, Scene Stage, Audio — no duplicated sub-tab trees)
  */
+/** Where each open tool Slate first opens, in opening order. */
+const VN_SLATE_CORNERS: readonly GraphSlateCorner[] = ['top-right', 'top-left', 'bottom-right', 'bottom-left']
+
 export function VisualNovelDirector({
   worldId,
   board,
@@ -1190,15 +1193,14 @@ export function VisualNovelDirector({
                   <GraphCanvasSlate
                     key={tool}
                     open
-                    storageKey={`seven.vnDirector.slate.${tool}.v1`}
-                    defaultDock="float"
+                    storageKey={`seven.vnDirector.slate.${tool}.v2`}
+                    defaultCorner={VN_SLATE_CORNERS[idx % VN_SLATE_CORNERS.length]}
                     title={slateTitle(tool)}
                     shortTitle={meta.label}
                     tag={meta.tag}
                     defaultWidth={meta.width}
                     defaultHeight={meta.height}
                     minWidth={320}
-                    anchor={idx % 2 === 0 ? 'right' : 'left'}
                     zIndex={45 + idx}
                     onClose={() => closeToolSlate(tool)}
                   >

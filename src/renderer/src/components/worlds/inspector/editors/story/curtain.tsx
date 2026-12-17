@@ -1,6 +1,7 @@
 import type { StoryNodeData } from '@shared/game/storyboards'
 import { cn } from '../../../../../lib/cn'
 import { ColorRow } from '../../../../ui'
+import { registerNodeCard } from '../../cardRegistry'
 import { registerNodeInspector } from '../../registry'
 import { Field } from '../../shared'
 import { StoryLinkInput } from '../../StoryLinkInput'
@@ -10,6 +11,8 @@ const CURTAIN_STYLES: readonly { value: NonNullable<StoryNodeData['curtainMode']
   { value: 'fade_in', label: 'Fade In' },
   { value: 'hold', label: 'Hold Card' }
 ]
+
+registerNodeCard('curtain', { bodyHeight: 112 })
 
 registerNodeInspector('curtain', function CurtainEditor({ node, onPatchData }) {
   const d = node.data

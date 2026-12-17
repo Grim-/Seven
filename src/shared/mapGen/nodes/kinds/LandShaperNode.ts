@@ -1,4 +1,4 @@
-import { bindBiome, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { bindBiome, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { archetypeNodeConfig, archetypeNodeFields } from '@shared/extensions/mapGen/archetypeFields'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
@@ -13,9 +13,9 @@ export class LandShaperNode extends MapNodeDef {
   readonly order: number
   readonly group = 'Generators'
   readonly seeded = true
-  readonly inputs: readonly GraphInputSpec[]
+  readonly inputs: readonly MapInputSpec[]
   readonly params: readonly ExtensionParamField[]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'terrain', label: 'Map', hint: 'A world map.', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'terrain', label: 'Map', hint: 'A world map.', type: MAP_TYPE }]
   readonly look: GraphNodeLook = { picture: 'terrain' }
   private readonly fields: ReturnType<typeof archetypeNodeFields>
 

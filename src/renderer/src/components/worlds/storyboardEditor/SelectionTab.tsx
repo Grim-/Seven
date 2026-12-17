@@ -8,7 +8,7 @@ import {
 import { STORY_NODE_BY_KIND, type Storyboard, type StoryNode } from '@shared/game/storyboards'
 import { toast } from '../../../store/toasts'
 import { Button } from '../../ui'
-import { NODE_ICONS } from './icons'
+import { nodeIcon } from './icons'
 import { NODE_SECTION_LABELS, useStageClipboard, type NodeSectionKey } from './stageClipboard'
 
 export function SelectionTab({
@@ -147,7 +147,7 @@ export function SelectionTab({
             className="flex items-center justify-between gap-2 px-2 py-1.5 text-left hover:tone-card-40 cursor-pointer"
           >
             <span className="flex min-w-0 items-center gap-1.5">
-              <span className="text-accent">{NODE_ICONS[n.kind]}</span>
+              <span className="text-accent">{nodeIcon(n.kind)}</span>
               <span className="truncate text-[11.5px] font-semibold text-ink">{n.title}</span>
             </span>
             <span className="shrink-0 font-data text-[9.5px] text-faint">{STORY_NODE_BY_KIND[n.kind].badge}</span>

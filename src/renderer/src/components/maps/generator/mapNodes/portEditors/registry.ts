@@ -1,9 +1,9 @@
 import type { ComponentType } from 'react'
 import { ExtensionRegistry, type RegisteredExtension } from '@shared/extensions/registry'
-import type { GraphInputSpec } from '@shared/graphTypes'
+import type { MapInputSpec } from '@shared/graphTypes'
 
 export interface PortEditorProps {
-  spec: GraphInputSpec
+  spec: MapInputSpec
   /** The input's inline value as stored (`inlineKey(port)`), or undefined while it holds its default. */
   value: unknown
   /** Stores a new inline value, in the form the type's `inline` reads back. */

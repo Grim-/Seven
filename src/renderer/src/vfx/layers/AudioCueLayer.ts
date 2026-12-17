@@ -2,7 +2,7 @@ import { createDefaultAudioLayer, type VfxLayerDef } from '@shared/vfx'
 import { playSfx } from '../../store/audio'
 import {
   registerLayerFactory,
-  type LayerFactory,
+  type VfxLayerSpec,
   type LayerRuntime,
   type LayerUpdateContext
 } from './registry'
@@ -35,7 +35,7 @@ class AudioCueRuntime implements LayerRuntime {
   }
 }
 
-export class AudioCueLayerFactory implements LayerFactory {
+export class AudioCueLayerFactory implements VfxLayerSpec {
   readonly id = 'audio_cue'
   readonly kind = 'audio_cue'
   readonly label = 'Audio Cue'

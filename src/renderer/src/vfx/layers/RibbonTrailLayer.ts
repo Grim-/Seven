@@ -4,7 +4,7 @@ import type { Point2D } from '../motion/registry'
 import { resolveVfxColorInt } from '../themePalette'
 import {
   registerLayerFactory,
-  type LayerFactory,
+  type VfxLayerSpec,
   type LayerRuntime,
   type LayerRuntimeContext,
   type LayerUpdateContext
@@ -70,7 +70,7 @@ class RibbonTrailRuntime implements LayerRuntime {
   }
 }
 
-export class RibbonTrailLayerFactory implements LayerFactory {
+export class RibbonTrailLayerFactory implements VfxLayerSpec {
   readonly id = 'ribbon_trail'
   readonly kind = 'ribbon_trail'
   readonly label = 'Ribbon Trail'

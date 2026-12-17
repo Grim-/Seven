@@ -4,7 +4,7 @@ import type { VfxLayerDef } from '@shared/vfx'
 import { resolveVfxColorInt } from '../themePalette'
 import {
   registerLayerFactory,
-  type LayerFactory,
+  type VfxLayerSpec,
   type LayerRuntime,
   type LayerRuntimeContext,
   type LayerUpdateContext
@@ -82,7 +82,7 @@ class ShockwaveRingRuntime implements LayerRuntime {
   }
 }
 
-export class ShockwaveRingLayerFactory implements LayerFactory {
+export class ShockwaveRingLayerFactory implements VfxLayerSpec {
   readonly id = 'shockwave_ring'
   readonly kind = 'shockwave_ring'
   readonly label = 'Shockwave Ring'

@@ -1,4 +1,4 @@
-import { numberValue, type GraphInputSpec } from '../../graphTypes'
+import { numberValue, type MapInputSpec } from '../../graphTypes'
 import type { ExtensionParamField } from '../paramSchema'
 import type { MapGeneratorArchetype, MapGeneratorFieldSpec } from './registry'
 
@@ -58,9 +58,9 @@ function numberDefault(defaults: Record<string, unknown>, f: MapGeneratorFieldSp
 /** A published set of fields and their defaults: a generator's, or a node's own (Climate). */
 export type NodeFieldSet = Pick<MapGeneratorArchetype, 'fields' | 'defaultConfig'>
 
-export function archetypeNodeFields(archetype: NodeFieldSet): { inputs: GraphInputSpec[]; params: ExtensionParamField[] } {
+export function archetypeNodeFields(archetype: NodeFieldSet): { inputs: MapInputSpec[]; params: ExtensionParamField[] } {
   const defaults = archetype.defaultConfig
-  const inputs: GraphInputSpec[] = []
+  const inputs: MapInputSpec[] = []
   const params: ExtensionParamField[] = []
   for (const entry of pairMinMaxFields(archetype.fields)) {
     if (entry.kind === 'range') {

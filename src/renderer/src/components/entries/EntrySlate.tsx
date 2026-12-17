@@ -163,7 +163,7 @@ export function SlateContainer({
   expanded = true,
   maximized: controlledMaximized,
   chrome = 'slate',
-  minimal = false,
+  minimal = true,
   flush = false,
   stackHighlight = false,
   stackTabs,
@@ -202,7 +202,7 @@ export function SlateContainer({
   expanded?: boolean
   maximized?: boolean
   chrome?: SlateChromeMode
-  /** Compact slim header & hairline border with zero heavy slate chrome (ideal for live previews & stages). */
+  /** Compact slim header & hairline border with zero heavy slate chrome. On by default; `false` gives the full frame. */
   minimal?: boolean
   flush?: boolean
   stackHighlight?: boolean

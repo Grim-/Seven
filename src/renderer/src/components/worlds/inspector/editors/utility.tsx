@@ -2,6 +2,7 @@ import { Check, Globe, ImageIcon, Plus, Trash2, X } from 'lucide-react'
 import { resolveLegacyAudioPatch } from '@shared/audio'
 import {
   handoffTarget,
+  resolveVarOps,
   STORYBOARD_HANDOFF_TARGETS,
   STORYBOARD_SEND_MODES,
   type StoryboardChatSettings,
@@ -31,6 +32,7 @@ import { CardSection } from '../../../cards/CardSection'
 import { BrowsePick, ChipInput, HexColor, Segmented, Slider } from '../../../ui'
 import { VarKeyPicker, VisualEntityPicker } from '../pickers'
 import { PlaceStagePicker } from '../../usePlaceStage'
+import { registerNodeCard, type NodeCardBodyProps } from '../cardRegistry'
 import { registerNodeInspector } from '../registry'
 import { Field, TXT } from '../shared'
 import { StoryLinkInput, StoryMarkdownInput } from '../StoryLinkInput'
@@ -42,6 +44,61 @@ const VAR_OP_PILLS: readonly { value: StoryVarOpKind; label: string; tip: string
   { value: 'toggle', label: 'Toggle', tip: 'Toggle boolean' },
   { value: 'clear', label: 'Clear', tip: 'Delete variable' }
 ]
+
+function SetVarCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  const ops = resolveVarOps(d)
+  if (!ops.length) return <div className="text-[10.5px] text-dim">Add variables in Inspector</div>
+  return (
+    <div className="flex flex-col gap-0.5 font-data text-[10px] text-ok">
+      {ops.slice(0, 2).map((o, oi) => (
+        <span key={oi} className="truncate">
+          {o.varName} {o.varOp} {o.varValue}
+        </span>
+      ))}
+      {ops.length > 2 && <span className="text-[9.5px] text-dim">+{ops.length - 2} more</span>}
+    </div>
+  )
+}
+
+registerNodeCard('set_var', { Body: SetVarCardBody })
+
+function CardSwapCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  const give = d.cardSwap?.give ?? []
+  const take = d.cardSwap?.take ?? []
+  return (
+    <div className="line-clamp-2 text-[10.5px] text-ok">
+      {give.length ? `+ ${give.join(', ')}` : ''}
+      {give.length && take.length ? ' · ' : ''}
+      {take.length ? `− ${take.join(', ')}` : ''}
+      {!give.length && !take.length ? 'Configure give / take cards' : ''}
+    </div>
+  )
+}
+
+registerNodeCard('card_swap', { Body: CardSwapCardBody })
+
+function ChatHandoffCardBody({ node: { data: d }, agents }: NodeCardBodyProps) {
+  const dest = handoffTarget(d.targetView).label
+  const targetAgent = agents.find((a) => a.id === d.agentId)?.name
+  return (
+    <div className="flex flex-col gap-0.5 text-[10.5px] leading-snug text-ok">
+      <span className="font-semibold">
+        → {dest}
+        {d.targetView === 'play_view'
+          ? d.targetWorldId
+            ? ` · ${d.targetWorldId}`
+            : ''
+          : targetAgent
+            ? ` · ${targetAgent}`
+            : ''}
+        {d.targetView !== 'play_view' && (d.newSession !== false ? ' · new chat' : ' · same chat')}
+      </span>
+      {d.openingPrompt && <span className="line-clamp-2 text-dim">{d.openingPrompt}</span>}
+    </div>
+  )
+}
+
+registerNodeCard('chat_handoff', { Body: ChatHandoffCardBody })
 
 registerNodeInspector('set_var', function SetVarEditor({ node, opts, onPatchData }) {
   const d = node.data

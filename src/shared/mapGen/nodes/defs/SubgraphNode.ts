@@ -1,4 +1,4 @@
-import { evaluateGraph, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec, type GraphValue } from '@shared/graphTypes'
+import { evaluateGraph, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type GraphValue } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { SUBGRAPH_KIND, SUBGRAPH_PARAM } from '@shared/mapGraphs'
@@ -16,16 +16,16 @@ export class SubgraphNode extends MapNodeDef {
   readonly seeded = true
   readonly description =
     'Runs another map graph inside this one. Its outputs are that graph’s Map Output results plus every output exposed in it; its inputs are every input exposed in it, each starting at the value it has there.'
-  readonly inputs: readonly GraphInputSpec[] = []
-  readonly outputs: readonly GraphOutputSpec[] = []
+  readonly inputs: readonly MapInputSpec[] = []
+  readonly outputs: readonly MapOutputSpec[] = []
   readonly params: readonly ExtensionParamField[] = [{ kind: 'text', id: SUBGRAPH_PARAM, label: 'Graph', control: { id: GRAPH_CONTROL }, default: '', group: 'Subgraph' }]
 
-  inputsFor(params: Record<string, unknown>): GraphInputSpec[] {
+  inputsFor(params: Record<string, unknown>): MapInputSpec[] {
     const entry = entryOf(params)
     return entry ? labelled(exposedInputs(entry.graph)) : []
   }
 
-  outputsFor(params: Record<string, unknown>): GraphOutputSpec[] {
+  outputsFor(params: Record<string, unknown>): MapOutputSpec[] {
     const entry = entryOf(params)
     return entry ? labelled(exposedOutputs(entry.graph)) : []
   }

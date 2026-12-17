@@ -4,12 +4,15 @@ import type { StoryScrollChoice } from '@shared/game/storyboards'
 import { cn } from '../../../../../lib/cn'
 import { Segmented, SliderNumber } from '../../../../ui'
 import { VarKeyPicker, VisualChipPicker } from '../../pickers'
+import { registerNodeCard } from '../../cardRegistry'
 import { registerNodeInspector } from '../../registry'
 import { AssetMedia } from '../../../../pictures/AssetMedia'
 import { openArtMenu } from '../../../../play/stageVisuals'
 import { Field, TXT } from '../../shared'
 import { OutputSendRow, PickedVarField } from '../../OutputDataFields'
 import { StoryLinkInput, StoryMarkdownInput } from '../../StoryLinkInput'
+
+registerNodeCard('story_scroll', { bodyHeight: 112 })
 
 registerNodeInspector('story_scroll', function StoryScrollEditor({ node, opts, onPatchData }) {
   const [openRulesById, setOpenRulesById] = useState<Record<string, boolean>>({})

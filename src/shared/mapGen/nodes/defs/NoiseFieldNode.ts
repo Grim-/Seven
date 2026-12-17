@@ -1,5 +1,5 @@
 import { octavesNoise } from 'agent_map_gen/Noise.js'
-import { numberValue, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { MAP_INPUT, RANGE_HINT, SIZE_INPUT, fieldValue, intPickIn, pickIn, sizeIn } from '../io'
 
@@ -10,14 +10,14 @@ export class NoiseFieldNode extends MapNodeDef {
   readonly order = 40
   readonly seeded = true
   readonly description = 'Multi-octave procedural noise: smooth 0–1 per cell. Cut it into a shape with Step or Select Range; flip it with Invert.'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     MAP_INPUT,
     SIZE_INPUT,
     { id: 'scale', label: 'Scale', hint: RANGE_HINT, section: 'Noise', type: { type: 'vec2', rank: 'value' }, default: numberValue('vec2', [0.05, 0.12]), span: { min: 0.01, max: 0.4, step: 0.005 } },
     { id: 'octaves', label: 'Octaves', section: 'Noise', type: { type: 'int', rank: 'value' }, default: numberValue('int', [3]), span: { min: 1, max: 6, step: 1 } },
     { id: 'roughness', label: 'Roughness', hint: RANGE_HINT, section: 'Noise', type: { type: 'vec2', rank: 'value' }, default: numberValue('vec2', [0.4, 0.65]), span: { min: 0.1, max: 0.9, step: 0.05 } }
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'noise', label: 'Noise', hint: 'Smooth noise, 0–1 per cell.', type: { type: 'float', rank: 'field' } }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'noise', label: 'Noise', hint: 'Smooth noise, 0–1 per cell.', type: { type: 'float', rank: 'field' } }]
   readonly look: GraphNodeLook = { picture: 'noise' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

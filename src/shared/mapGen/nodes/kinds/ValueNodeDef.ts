@@ -1,11 +1,11 @@
 import {
   graphTypeRegistry,
   numberValue,
-  type GraphInputSpec,
+  type MapInputSpec,
   type GraphNodeIO,
   type GraphNodeLook,
   type GraphNodeResult,
-  type GraphOutputSpec,
+  type MapOutputSpec,
   type GraphValue,
   type PortType
 } from '@shared/graphTypes'
@@ -28,7 +28,7 @@ export abstract class ValueNodeDef extends MapNodeDef {
   /** The value the node holds until it is set or wired. */
   abstract readonly value: GraphValue
   /** The range its control offers. */
-  readonly span?: GraphInputSpec['span']
+  readonly span?: MapInputSpec['span']
   readonly look: GraphNodeLook = { backdrop: 'value' }
 
   /** The type's parts, when it is built from them. */
@@ -40,7 +40,7 @@ export abstract class ValueNodeDef extends MapNodeDef {
     return `${this.does} ${this.parts.length ? 'Set each part on the node, or wire any number or field into it.' : 'Set it on the node, or wire one in to pass it on.'}`
   }
 
-  get inputs(): readonly GraphInputSpec[] {
+  get inputs(): readonly MapInputSpec[] {
     const type = { type: this.valueType, rank: 'value' as const }
     if (!this.parts.length) return [{ id: 'value', label: 'Value', type, default: this.value, span: this.span }]
     const lanes = this.value.kind === 'number' ? this.value.lanes : []
@@ -53,7 +53,7 @@ export abstract class ValueNodeDef extends MapNodeDef {
     }))
   }
 
-  get outputs(): readonly GraphOutputSpec[] {
+  get outputs(): readonly MapOutputSpec[] {
     return [{ id: 'value', label: this.parts.length ? this.label : 'Value', type: { type: this.valueType, rank: 'value' } }]
   }
 

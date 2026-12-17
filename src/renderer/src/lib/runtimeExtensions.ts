@@ -20,9 +20,10 @@ import {
   type MapGenGraphCheckDef
 } from '../components/maps/generator/problems/registry'
 import {
-  graphNodeRegistry,
-  registerGraphNode,
-  type GraphNodeDef
+  BoardNodeDef,
+  boardNodeRegistry,
+  registerBoardNode,
+  type BoardNodeSpec
 } from '@shared/extensions/nodes/registry'
 import {
   registerVfxPrefab,
@@ -54,10 +55,10 @@ import {
   type MotionDriver
 } from '../vfx/motion/registry'
 import {
-  VfxLayerDefExt,
+  VfxLayerNodeDef,
   registerLayerFactory,
   vfxLayerRegistry,
-  type LayerFactory
+  type VfxLayerSpec
 } from '../vfx/layers/registry'
 import {
   registerVfxSprite,
@@ -88,15 +89,17 @@ export interface SevenEditorExtensionSdk extends MapGenSdk {
   registerMapGenGraphCheck: (def: MapGenGraphCheckDef) => () => void
   registerPartExtra: typeof registerPartExtra
   // Graph / Storyboard Nodes
-  registerGraphNode: (def: GraphNodeDef) => () => void
+  BoardNodeDef: typeof BoardNodeDef
+  registerGraphNode: (def: BoardNodeSpec) => () => void
   /** Engine-side Storyboard runner hook (no-op in renderer; executed by Engine when loaded from a Module or extension pack). */
   registerRunNode: (kind: string, def: unknown) => () => void
   // VFX Studio (All 7 Particle / Effect Registries)
   VfxBehaviorDef: typeof VfxBehaviorDef
   VfxSpawnShapeDef: typeof VfxSpawnShapeDef
   VfxMotionDriverDef: typeof VfxMotionDriverDef
-  VfxLayerDefExt: typeof VfxLayerDefExt
-  registerVfxLayer: (def: LayerFactory) => () => void
+  VfxLayerDefExt: typeof VfxLayerNodeDef
+  VfxLayerNodeDef: typeof VfxLayerNodeDef
+  registerVfxLayer: (def: VfxLayerSpec) => () => void
   registerVfxBehavior: (def: ParticleBehavior) => () => void
   registerVfxSpawnShape: (def: SpawnShape) => () => void
   registerVfxMotionDriver: (def: MotionDriver) => () => void
@@ -118,12 +121,14 @@ function makeSdk(ownerId: string): SevenEditorExtensionSdk {
     registerMapGenInspector: (def) => registerMapGenInspector(def, ownerId),
     registerMapGenGraphCheck: (def) => registerMapGenGraphCheck(def, ownerId),
     registerPartExtra,
-    registerGraphNode: (def) => registerGraphNode(def, ownerId),
+    BoardNodeDef,
+    registerGraphNode: (def) => registerBoardNode(def, ownerId),
     registerRunNode: () => () => undefined,
     VfxBehaviorDef,
     VfxSpawnShapeDef,
     VfxMotionDriverDef,
-    VfxLayerDefExt,
+    VfxLayerDefExt: VfxLayerNodeDef,
+    VfxLayerNodeDef,
     registerVfxLayer: (def) => registerLayerFactory(def, ownerId),
     registerVfxBehavior: (def) => registerParticleBehavior(def, ownerId),
     registerVfxSpawnShape: (def) => registerSpawnShape(def, ownerId),
@@ -148,7 +153,7 @@ function clearOwner(ownerId: string): void {
   clearMapGenOwner(ownerId)
   mapGenInspectorRegistry.unregisterByOwner(ownerId)
   mapGenGraphCheckRegistry.unregisterByOwner(ownerId)
-  graphNodeRegistry.unregisterByOwner(ownerId)
+  boardNodeRegistry.unregisterByOwner(ownerId)
   vfxLayerRegistry.unregisterByOwner(ownerId)
   vfxBehaviorRegistry.unregisterByOwner(ownerId)
   vfxSpawnShapeRegistry.unregisterByOwner(ownerId)

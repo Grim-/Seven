@@ -49,8 +49,8 @@ import {
   splitPort,
   valuePart,
   valueParts,
-  type GraphInputSpec,
-  type GraphNodeDef,
+  type MapInputSpec,
+  type MapNodeSpec,
   type GraphRun,
   type GraphRunCache,
   type GraphValue,
@@ -123,12 +123,12 @@ const toneOf = (type: PortType | null | undefined): GraphPortTone => (graphTypeR
 const EDITOR_NODE_WIDTH = 340
 
 /** An input the node shows only while its settings are unfolded or it is wired: one with a value of its own to fall back on. */
-const isSetting = (spec: GraphInputSpec) => spec.default !== undefined && spec.section !== undefined
+const isSetting = (spec: MapInputSpec) => spec.default !== undefined && spec.section !== undefined
 
 const stringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
 
 /** The value a node shows in the preview: its first output that gave one. */
-function firstOutput(def: GraphNodeDef | undefined, params: Record<string, unknown>, outputs: Partial<Record<string, GraphValue>> | undefined) {
+function firstOutput(def: MapNodeSpec | undefined, params: Record<string, unknown>, outputs: Partial<Record<string, GraphValue>> | undefined) {
   if (!def || !outputs) return null
   for (const o of nodeOutputs(def, params)) if (outputs[o.id]) return outputs[o.id] ?? null
   return null
@@ -200,7 +200,7 @@ export function MapGeneratorSlateBody({
   })
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() => graph.nodes[1]?.id ?? graph.nodes[0]?.id ?? null)
   const [openSlates, setOpenSlates] = useState<StudioSlateId[]>(['preview', 'inspector'])
-  const [previewMode, setPreviewMode] = useState<'selected' | 'output'>('selected')
+  const [previewMode, setPreviewMode] = useState<'selected' | 'output'>('output')
   const [previewField, setPreviewField] = useState<string | null>(null)
   /** Goes up when a built-in preset loads, so the editor lays it out by the nodes' real sizes. */
   const [layoutKey, setLayoutKey] = useState(0)
@@ -467,12 +467,12 @@ export function MapGeneratorSlateBody({
       new Set(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => splitPort(wireTarget(graph, e) ?? '')[0]))
     const foldOpen = (node: MapGraphNode) => node.params[SETTINGS_OPEN_KEY] === true
     /** The node's own inputs, then its setting inputs: all of them when unfolded, else only the wired ones. */
-    const inputPorts = (def: GraphNodeDef, node: MapGraphNode) => {
+    const inputPorts = (def: MapNodeSpec, node: MapGraphNode) => {
       const open = foldOpen(node)
       const wired = wiredInto(node)
       return nodeInputs(def, node.params).filter((p) => !isSetting(p) || open || wired.has(p.id))
     }
-    const settingsFold = (def: GraphNodeDef, node: MapGraphNode) => {
+    const settingsFold = (def: MapNodeSpec, node: MapGraphNode) => {
       const settings = nodeInputs(def, node.params).filter(isSetting)
       if (!settings.length) return {}
       const shown = inputPorts(def, node)
@@ -485,7 +485,7 @@ export function MapGeneratorSlateBody({
       }
     }
     /** Output rows: each port, then its parts when unfolded. Wired parts always stay listed so their wires stay put. */
-    const outputRows = (def: GraphNodeDef, node: MapGraphNode, outputs: Partial<Record<string, GraphValue>> | undefined): GraphPort[] => {
+    const outputRows = (def: MapNodeSpec, node: MapGraphNode, outputs: Partial<Record<string, GraphValue>> | undefined): GraphPort[] => {
       const expanded = new Set(stringList(node.params[EXPANDED_OUTPUTS_KEY]))
       return nodeOutputs(def, node.params).flatMap<GraphPort>((o) => {
         const value = outputs?.[o.id]
@@ -546,6 +546,8 @@ export function MapGeneratorSlateBody({
               const parts = inputParts(i, incoming(node, i.id))
               const unfolded = new Set(stringList(node.params[EXPANDED_INPUTS_KEY])).has(i.id)
               const partWired = new Set(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => e.toPort))
+              // A wire into the whole input replaces its inline value, so its field goes (a part wire leaves the other parts).
+              const wired = graph.edges.some((e) => e.toNodeId === node.id && wireTarget(graph, e) === i.id)
               const row: GraphPort = {
                 id: i.id,
                 label: i.label,
@@ -557,7 +559,7 @@ export function MapGeneratorSlateBody({
                 exposed: exposedPorts(node.params).includes(i.id),
                 expandable: parts.length > 0,
                 expanded: unfolded,
-                editor: hasPortEditor(i) ? (
+                editor: hasPortEditor(i) && !wired ? (
                   <InlinePortEditor spec={i} value={node.params[inlineKey(i.id)]} onChange={(raw) => setInline(node.id, i.id, raw)} />
                 ) : undefined
               }
@@ -1080,11 +1082,10 @@ export function MapGeneratorSlateBody({
               {/* 1. Minimal Pannable / Zoomable Live Preview Slate */}
               <GraphCanvasSlate
                 open={isSlateOpen('preview')}
-                storageKey="mapGen.nodePreview.v2"
+                storageKey="mapGen.nodePreview.v3"
                 title={`Preview · ${previewNodeLabel}`}
                 tag={previewMode === 'output' ? 'OUT' : 'NODE'}
-                minimal
-                defaultDock="right"
+                defaultCorner="top-right"
                 defaultWidth={340}
                 defaultHeight={320}
                 onClose={() => toggleSlate('preview')}
@@ -1158,11 +1159,11 @@ export function MapGeneratorSlateBody({
               {/* 2. Schema-Driven Node Inspector Slate */}
               <GraphCanvasSlate
                 open={isSlateOpen('inspector')}
-                storageKey="mapGen.nodeInspector.v1"
+                storageKey="mapGen.nodeInspector.v2"
                 title={selectedDef?.label ?? 'Node Inspector'}
                 tag={selectedDef?.group?.slice(0, 4).toUpperCase() ?? 'INSPECT'}
                 padded
-                defaultDock="right"
+                defaultCorner="bottom-left"
                 defaultWidth={340}
                 defaultHeight={420}
                 onClose={() => toggleSlate('inspector')}
@@ -1216,11 +1217,11 @@ export function MapGeneratorSlateBody({
               {/* 3. Recipes & Vault Persistence Slate */}
               <GraphCanvasSlate
                 open={isSlateOpen('recipes')}
-                storageKey="mapGen.recipes.v1"
+                storageKey="mapGen.recipes.v2"
                 title="Generator Recipes"
                 tag={`${allRecipes.length}`}
                 padded
-                defaultDock="left"
+                defaultCorner="top-left"
                 defaultWidth={290}
                 defaultHeight={460}
                 onClose={() => toggleSlate('recipes')}
@@ -1286,11 +1287,11 @@ export function MapGeneratorSlateBody({
               {/* 4. Graph Problems Slate */}
               <GraphCanvasSlate
                 open={isSlateOpen('problems')}
-                storageKey="mapGen.problems.v1"
+                storageKey="mapGen.problems.v2"
                 title="Graph Problems"
                 tag={`${problems.length}`}
                 padded
-                defaultDock="bottom"
+                defaultCorner="bottom-right"
                 defaultWidth={460}
                 defaultHeight={200}
                 onClose={() => toggleSlate('problems')}

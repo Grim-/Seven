@@ -1,6 +1,6 @@
 import { carvePaths } from 'agent_map_gen'
 import { sampleCurve } from '@shared/curves'
-import { bindBiome, cloneMap, rederiveTiles, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { bindBiome, cloneMap, rederiveTiles, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import type { VfxCurveStop } from '@shared/vfx'
@@ -20,7 +20,7 @@ export class CarvePathNode extends MapNodeDef {
   readonly seeded = true
   readonly description =
     'Finds the easiest paths across the map (by Difficulty) and carves them in Fill: the Map with the paths (and a `path` channel), and the Path and Depth on their own. Paths run from Starts to Ends; wire Landmarks to join those points instead (roads).'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     { ...MAP_INPUT, hint: 'Map to carve' },
     identityIn('fill', 'Fill', 'Biome or Tile of the path', 'fresh_water'),
     fieldIn('cost', 'Difficulty', 'Higher = harder to cross'),
@@ -40,7 +40,7 @@ export class CarvePathNode extends MapNodeDef {
     floatIn('bank', 'Bank', 1.5, { min: 0, max: 8, step: 0.5 }, undefined, 'Profile')
   ]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'curve', id: 'depth', label: 'Depth (center → edge)', min: 0, max: 1, default: DEPTH_PROFILE, group: 'Profile' }]
-  readonly outputs: readonly GraphOutputSpec[] = [
+  readonly outputs: readonly MapOutputSpec[] = [
     { id: 'map', label: 'Map', hint: 'Map with the paths', type: MAP_TYPE },
     { id: 'path', label: 'Path', hint: 'Path shape, 0–1', type: FIELD },
     { id: 'depth', label: 'Depth', hint: 'Path depth, 0–1', type: FIELD }

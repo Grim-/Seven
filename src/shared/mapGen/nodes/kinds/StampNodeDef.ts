@@ -1,5 +1,5 @@
 import { generateTerrainStamp } from 'agent_map_gen'
-import type { GraphInputSpec, GraphNodeIO, GraphNodeLook, GraphNodeResult, GraphOutputSpec } from '@shared/graphTypes'
+import type { MapInputSpec, GraphNodeIO, GraphNodeLook, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { fieldValue, numIn, pickIn, rangeIn, vec2In } from '../io'
 
@@ -15,12 +15,12 @@ export abstract class StampNodeDef extends MapNodeDef {
   /** What the shape is for, in a sentence. */
   abstract readonly does: string
 
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     vec2In('size', 'Stamp Size', [24, 24], { min: 4, max: 128, step: 1 }, 'Width and height in tiles.', 'Stamp'),
     rangeIn('roughness', 'Edge Roughness', [0.2, 0.45], { min: 0, max: 1, step: 0.05 }, 'Noise'),
     rangeIn('scale', 'Noise Freq', [0.1, 0.2], { min: 0.02, max: 0.5, step: 0.01 }, 'Noise')
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'mask', label: 'Stamp', hint: 'The shape at its own size, 1 inside.', type: { type: 'float', rank: 'field' } }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'mask', label: 'Stamp', hint: 'The shape at its own size, 1 inside.', type: { type: 'float', rank: 'field' } }]
   readonly look: GraphNodeLook = { picture: 'mask' }
 
   get description(): string {

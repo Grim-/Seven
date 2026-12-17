@@ -1,8 +1,8 @@
 import type { Container } from 'pixi.js'
-import { ExtensionRegistry, type RegisteredExtension } from '@shared/extensions/registry'
+import { ExtensionRegistry } from '@shared/extensions/registry'
 import { buildDefaultParams, type ExtensionParamField } from '@shared/extensions/paramSchema'
+import type { NodeDef, PortSpec, PortTone } from '@shared/extensions/nodes/nodeDef'
 import type { VfxLayerDef, VfxLayerTriggerEvent } from '@shared/vfx'
-import type { GraphPort, GraphPortTone } from '../../components/nodeGraph/types'
 import type { Point2D } from '../motion/registry'
 import type { ParticlePool } from '../ParticlePool'
 import type { ResolvedVfxPalette } from '../themePalette'
@@ -36,15 +36,9 @@ export interface LayerRuntime {
   dispose(): void
 }
 
-export interface LayerFactory extends RegisteredExtension {
+/** A kind of VFX layer node: how the studio lists and draws it, and `create` to run it. */
+export interface VfxLayerSpec extends NodeDef {
   readonly kind: string
-  readonly label: string
-  readonly group?: string
-  readonly icon?: string
-  readonly tone?: GraphPortTone
-  readonly description?: string
-  readonly outputs?: readonly GraphPort[]
-  readonly params?: readonly ExtensionParamField[]
   readonly defaultLayer?: Partial<VfxLayerDef>
   /** A fresh layer of this kind (the studio's Add Node). Default: id + name + `defaultLayer` + param defaults. */
   newLayer?(name?: string): VfxLayerDef
@@ -62,15 +56,15 @@ export interface LayerFactory extends RegisteredExtension {
 /**
  * Base class for drop-in VFX Layer Nodes (emitters, ribbons, lights, audio, screen fx, or custom GPU layers).
  */
-export abstract class VfxLayerDefExt implements LayerFactory {
+export abstract class VfxLayerNodeDef implements VfxLayerSpec {
   abstract readonly id: string
   abstract readonly label: string
   readonly group: string = 'VFX Layers'
   readonly icon: string = 'Sparkles'
-  readonly tone: GraphPortTone = 'accent'
+  readonly tone: PortTone = 'accent'
   readonly description?: string
   readonly order?: number
-  readonly outputs: readonly GraphPort[] = [{ id: 'onEnd', label: 'On End', tone: 'default' }]
+  readonly outputs: readonly PortSpec[] = [{ id: 'onEnd', label: 'On End', tone: 'default' }]
   readonly params: readonly ExtensionParamField[] = []
   readonly defaultLayer: Partial<VfxLayerDef> = {}
 
@@ -81,21 +75,21 @@ export abstract class VfxLayerDefExt implements LayerFactory {
   abstract create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime
 }
 
-export const vfxLayerRegistry = new ExtensionRegistry<LayerFactory>('vfx.layers')
+export const vfxLayerRegistry = new ExtensionRegistry<VfxLayerSpec>('vfx.layers')
 
-export function registerLayerFactory(factory: LayerFactory, ownerId?: string): () => void {
-  const normalized: LayerFactory = factory.id
+export function registerLayerFactory(factory: VfxLayerSpec, ownerId?: string): () => void {
+  const normalized: VfxLayerSpec = factory.id
     ? factory
     : Object.assign(factory, { id: factory.kind, label: factory.label || factory.kind })
   return vfxLayerRegistry.register(normalized, ownerId)
 }
 
-export function resolveLayerFactory(kind: string): LayerFactory | null {
+export function resolveLayerFactory(kind: string): VfxLayerSpec | null {
   return vfxLayerRegistry.get(kind) ?? null
 }
 
 /** A fresh layer of `factory`'s kind (its own `newLayer`, else id + name + `defaultLayer` + param defaults). */
-export function newLayerOf(factory: LayerFactory, name?: string): VfxLayerDef {
+export function newLayerOf(factory: VfxLayerSpec, name?: string): VfxLayerDef {
   if (factory.newLayer) return factory.newLayer(name)
   return {
     id: `layer_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,

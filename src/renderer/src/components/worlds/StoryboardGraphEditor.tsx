@@ -1,8 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  ArrowUpRight,
   ChevronRight,
-  Clapperboard,
   ClipboardPaste,
   Copy,
   Download,
@@ -16,7 +14,7 @@ import {
   Trash2,
   Upload
 } from 'lucide-react'
-import { graphNodeRegistry } from '@shared/extensions/nodes/registry'
+import { boardNodeRegistry } from '@shared/extensions/nodes/registry'
 import {
   isStageNode,
   listStoryNodeCatalog,
@@ -65,13 +63,13 @@ import {
   createPasteNodesCommand,
   createPatchNodeCommand
 } from './storyboardEditor/commands'
-import { NODE_ICONS } from './storyboardEditor/icons'
+import { nodeIcon } from './storyboardEditor/icons'
+import { getNodeCard, type NodeCardFooterProps } from './inspector/cardRegistry'
 import { NodeCardBody, NodeCardFooter } from './storyboardEditor/nodeCard'
 import { NodeScenePreview } from './storyboardEditor/NodeScenePreview'
 import { NodeSettingsTab } from './storyboardEditor/NodeSettingsTab'
 import { SelectionTab } from './storyboardEditor/SelectionTab'
 import { NODE_SECTION_LABELS, useStageClipboard } from './storyboardEditor/stageClipboard'
-import { VisualNovelDirector } from './vnDirector/VisualNovelDirector'
 import {
   buildDynamicOutputAddition,
   buildDynamicOutputRemoval,
@@ -185,7 +183,7 @@ export function StoryboardGraphEditor({
   useReportActiveEntry('storyboard', !worldId && !isEmbedded && activeBoard ? activeBoard.id : null, activeBoard?.title ?? null)
 
   // Build plain-English 2-level grouped Templates for the whole palette (built-in + registered Module/extension nodes)
-  const registeredGraphNodes = useExtensions(graphNodeRegistry, (d) => d.graphScope === 'storyboard')
+  const registeredGraphNodes = useExtensions(boardNodeRegistry, (d) => d.graphScope === 'storyboard')
   const activeTemplates = useMemo<GraphNodeTemplate[]>(() => {
     const extById = new Map(registeredGraphNodes.map((d) => [d.id, d]))
     return listStoryNodeCatalog().map((entry) => {
@@ -197,7 +195,7 @@ export function StoryboardGraphEditor({
         label: entry.label,
         description: entry.description,
         tone: entry.tone,
-        icon: NODE_ICONS[entry.kind] ?? (ext?.icon ? <NamedIcon name={ext.icon} className="h-3.5 w-3.5" /> : undefined)
+        icon: nodeIcon(entry.kind) ?? (ext?.icon ? <NamedIcon name={ext.icon} className="h-3.5 w-3.5" /> : undefined)
       }
     })
   }, [registeredGraphNodes])
@@ -593,14 +591,8 @@ export function StoryboardGraphEditor({
       const meta = resolveStoryNodeMeta(node.kind)
       const badge = meta?.badge ?? node.kind.toUpperCase()
       const tone = meta?.tone ?? 'default'
-      const isPinComposite = node.kind === 'sequence' || node.kind === 'selector' || node.kind === 'parallel'
-      const isRichStage =
-        node.kind === 'story_scroll' ||
-        node.kind === 'scene_line' ||
-        node.kind === 'title_card' ||
-        node.kind === 'curtain'
+      const card = getNodeCard(node.kind)
       const isVisual = isVisualDisplayNode(node.kind)
-      const hasFooter = node.kind === 'sub_storyboard'
       return {
         id: node.id,
         title: node.title,
@@ -608,9 +600,9 @@ export function StoryboardGraphEditor({
         accentTone: tone,
         x: node.x,
         y: node.y,
-        bodyHeight: isPinComposite ? 0 : isRichStage ? 112 : isVisual ? 82 : undefined,
+        bodyHeight: card?.bodyHeight ?? (isVisual ? 82 : undefined),
         bodyFlush: isVisual,
-        footerHeight: hasFooter ? 30 : 0,
+        footerHeight: card?.footerHeight ?? 0,
         addOutputLabel: dynamicAddOutputLabel(node),
         isEntry: entryId === node.id,
         outputs: storyNodeOutputPorts(node).map((p) => ({
@@ -696,10 +688,19 @@ export function StoryboardGraphEditor({
     setNodeSlateOpen(true)
   }
 
+  const cardActions = (node: StoryNode): NodeCardFooterProps => ({
+    node,
+    boardById,
+    openSubGraph,
+    createAndLinkSubGraph,
+    openSceneDirector: setDirectorNodeId
+  })
+
   const directorNode = directorNodeId ? activeBoard.nodes.find((n) => n.id === directorNodeId) ?? null : null
-  if (directorNode && directorNode.kind === 'scene_line') {
+  const Director = directorNode ? getNodeCard(directorNode.kind)?.Director : undefined
+  if (directorNode && Director) {
     return (
-      <VisualNovelDirector
+      <Director
         worldId={effectiveWorldId}
         board={activeBoard}
         node={directorNode}
@@ -936,19 +937,9 @@ export function StoryboardGraphEditor({
           }}
           onNodeDoubleClick={(item) => {
             const n = item.data
-            if (n.kind === 'scene_line') {
-              setDirectorNodeId(n.id)
-              return
-            }
-            if (n.kind === 'sub_storyboard') {
-              if (n.data.storyboardId && boardById.has(n.data.storyboardId)) {
-                openSubGraph(n.data.storyboardId)
-              } else {
-                void createAndLinkSubGraph(n)
-              }
-              return
-            }
-            openNodeSlateFor(n.id)
+            const onOpen = getNodeCard(n.kind)?.onOpen
+            if (onOpen) onOpen(cardActions(n))
+            else openNodeSlateFor(n.id)
           }}
           onEditNode={(item) => openNodeSlateFor(item.data.id)}
           extraNodeMenuItems={(item, selection): MenuItem[] => {
@@ -957,14 +948,9 @@ export function StoryboardGraphEditor({
             const clip = useStageClipboard.getState()
             const targets = selection.includes(n.id) ? selection : [n.id]
             const targetCount = targets.length
+            const card = getNodeCard(n.kind)
 
-            if (n.kind === 'scene_line') {
-              out.push({
-                label: 'Open Scene Director ↗',
-                icon: <Clapperboard className="h-3.5 w-3.5 text-accent" />,
-                onSelect: () => setDirectorNodeId(n.id)
-              })
-            }
+            if (card?.menuItemsTop) out.push(...card.menuItemsTop(cardActions(n)))
 
             if (isVisualDisplayNode(n.kind)) {
               out.push({
@@ -1013,21 +999,7 @@ export function StoryboardGraphEditor({
               })
             }
 
-            if (n.kind === 'sub_storyboard') {
-              if (n.data.storyboardId && boardById.has(n.data.storyboardId)) {
-                out.push({
-                  label: 'Open Sub-Graph ↗',
-                  icon: <ArrowUpRight className="h-3.5 w-3.5 text-tint-cyan" />,
-                  onSelect: () => openSubGraph(n.data.storyboardId!)
-                })
-              } else {
-                out.push({
-                  label: 'Create & Open Sub-Graph',
-                  icon: <Plus className="h-3.5 w-3.5 text-tint-cyan" />,
-                  onSelect: () => void createAndLinkSubGraph(n)
-                })
-              }
-            }
+            if (card?.menuItems) out.push(...card.menuItems(cardActions(n)))
             out.push({
               label:
                 selection.length > 1
@@ -1207,7 +1179,7 @@ export function StoryboardGraphEditor({
                   })
                 }
                 onClearArt={n.data.image ? () => updateNodeById(n.id, {}, { image: undefined }) : undefined}
-                onOpenDirector={n.kind === 'scene_line' ? () => setDirectorNodeId(n.id) : undefined}
+                onOpenDirector={getNodeCard(n.kind)?.Director ? () => setDirectorNodeId(n.id) : undefined}
               />
             )
           }}
@@ -1221,13 +1193,7 @@ export function StoryboardGraphEditor({
             />
           )}
           renderNodeFooter={(item) => (
-            <NodeCardFooter
-              node={item.data}
-              boardById={boardById}
-              openSubGraph={openSubGraph}
-              createAndLinkSubGraph={createAndLinkSubGraph}
-              openSceneDirector={(id) => setDirectorNodeId(id)}
-            />
+            <NodeCardFooter {...cardActions(item.data)} />
           )}
         />
       </div>

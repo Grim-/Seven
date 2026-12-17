@@ -1,17 +1,14 @@
+import type { NodeDef, PortSpec } from '../extensions/nodes/nodeDef'
 import type { ExtensionParamField } from '../extensions/paramSchema'
-import type { RegisteredExtension } from '../extensions/registry'
 import type { GraphEnv } from './evaluate'
 import type { PortType } from './types'
 import type { GraphValue } from './values'
 
 /**
- * An input of a node: its type, and the value it holds when nothing is wired and no control value
+ * An input of a map node: its type, and the value it holds when nothing is wired and no control value
  * is set. `span` is only the range its control scrubs over; values are never clamped to it.
  */
-export interface GraphInputSpec {
-  id: string
-  label: string
-  hint?: string
+export interface MapInputSpec extends PortSpec {
   type: PortType
   /** Nothing wired and nothing set is fine (the node does without). */
   optional?: boolean
@@ -26,6 +23,8 @@ export interface GraphInputSpec {
    * as a Float, it never sets the result's type, only makes the result per cell when it is.
    */
   control?: boolean
+  /** Takes only a wire, never an inline value: a per-cell override, where one number for every cell means nothing. */
+  wireOnly?: boolean
   span?: { min: number; max: number; step?: number }
   /** Heading the input is listed under on the node. */
   section?: string
@@ -36,10 +35,8 @@ export interface GraphInputSpec {
   partLabels?: readonly string[]
 }
 
-export interface GraphOutputSpec {
-  id: string
-  label: string
-  hint?: string
+/** An output of a map node: its type. */
+export interface MapOutputSpec extends PortSpec {
   type: PortType
 }
 
@@ -63,22 +60,15 @@ export interface GraphNodeIO {
 /** A node's outputs; a node may work asynchronously (generators). */
 export type GraphNodeResult = Partial<Record<string, GraphValue>>
 
-/** A kind of node any graph can run: typed inputs and outputs, settings, and how outputs follow from inputs. */
-export interface GraphNodeDef extends RegisteredExtension {
-  readonly id: string
-  readonly label: string
-  readonly description?: string
-  /** Where the node is listed in the node picker. */
-  readonly group?: string
-  readonly inputs: readonly GraphInputSpec[]
-  readonly outputs: readonly GraphOutputSpec[]
-  /** Settings that are not values (a choice of algorithm, a curve, a picture…), shown in the properties panel. */
-  readonly params?: readonly ExtensionParamField[]
+/** A kind of map node: typed inputs and outputs, settings, and how outputs follow from inputs. */
+export interface MapNodeSpec extends NodeDef<MapInputSpec, MapOutputSpec> {
+  readonly inputs: readonly MapInputSpec[]
+  readonly outputs: readonly MapOutputSpec[]
   /** Extra settings that depend on the current ones. */
   readonly paramsFor?: (params: Record<string, unknown>) => readonly ExtensionParamField[]
   /** Extra inputs / outputs that depend on the current settings. */
-  readonly inputsFor?: (params: Record<string, unknown>) => readonly GraphInputSpec[]
-  readonly outputsFor?: (params: Record<string, unknown>) => readonly GraphOutputSpec[]
+  readonly inputsFor?: (params: Record<string, unknown>) => readonly MapInputSpec[]
+  readonly outputsFor?: (params: Record<string, unknown>) => readonly MapOutputSpec[]
   /**
    * The types its outputs actually carry, from the types wired into its inputs (null where nothing
    * is wired): Math gives the widest type wired in. Outputs it leaves out keep their declared type.
@@ -86,7 +76,7 @@ export interface GraphNodeDef extends RegisteredExtension {
   readonly outputTypes?: (inputs: Readonly<Record<string, PortType | null>>, params: Record<string, unknown>) => Partial<Record<string, PortType>>
 
   /** Takes any number of extra inputs, added and removed on the node; each is `port`, labelled `label(index)`. */
-  readonly variadic?: { port: Omit<GraphInputSpec, 'id' | 'label'>; label: (index: number) => string; addLabel: string }
+  readonly variadic?: { port: Omit<MapInputSpec, 'id' | 'label'>; label: (index: number) => string; addLabel: string }
   /** Draws on randomness: gets its own Seed setting, mixed with the graph's seed. */
   readonly seeded?: boolean
   /** The node a graph starts from / gives its result through. */
@@ -160,7 +150,7 @@ export const exposedPortId = (nodeId: string, portId: string) => `${nodeId}/${po
 const stringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
 
 /** A node instance's inputs for its settings: fixed, configured, then added ones. */
-export function nodeInputs(def: GraphNodeDef, params: Record<string, unknown>): GraphInputSpec[] {
+export function nodeInputs(def: MapNodeSpec, params: Record<string, unknown>): MapInputSpec[] {
   const fixed = [...def.inputs, ...(def.inputsFor?.(params) ?? [])]
   if (!def.variadic) return fixed
   const { port, label } = def.variadic
@@ -168,7 +158,7 @@ export function nodeInputs(def: GraphNodeDef, params: Record<string, unknown>): 
 }
 
 /** A node instance's outputs for its settings. */
-export const nodeOutputs = (def: GraphNodeDef, params: Record<string, unknown>): GraphOutputSpec[] => [
+export const nodeOutputs = (def: MapNodeSpec, params: Record<string, unknown>): MapOutputSpec[] => [
   ...def.outputs,
   ...(def.outputsFor?.(params) ?? [])
 ]
@@ -186,6 +176,6 @@ const SEED_FIELD: ExtensionParamField = {
 }
 
 /** All settings of a node for its current params, its own Seed included. */
-export function nodeParamFields(def: GraphNodeDef, params: Record<string, unknown>): ExtensionParamField[] {
+export function nodeParamFields(def: MapNodeSpec, params: Record<string, unknown>): ExtensionParamField[] {
   return [...(def.params ?? []), ...(def.paramsFor?.(params) ?? []), ...(def.seeded ? [SEED_FIELD] : [])]
 }

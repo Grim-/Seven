@@ -22,7 +22,7 @@ import {
   valueParts,
   type Comp,
   type ConvertContext,
-  type GraphNodeDef,
+  type MapNodeSpec,
   type GraphValue,
   type PortType
 } from '../src/shared/graphTypes'
@@ -168,7 +168,7 @@ const frostyMap = rederiveTiles(frosty)
 }
 
 // A headless graph: Map → its temperature part → Subtract → written back, then Stamp lava where a mask is on.
-const nodes = new ExtensionRegistry<GraphNodeDef>('testNodes')
+const nodes = new ExtensionRegistry<MapNodeSpec>('testNodes')
 nodes.register({
   id: 'source',
   label: 'Source',

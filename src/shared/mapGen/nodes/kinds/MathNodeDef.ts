@@ -3,12 +3,12 @@ import {
   mathOver,
   numberValue,
   polyLift,
-  type GraphInputSpec,
-  type GraphNodeDef,
+  type MapInputSpec,
+  type MapNodeSpec,
   type GraphNodeIO,
   type GraphNodeLook,
   type GraphNodeResult,
-  type GraphOutputSpec,
+  type MapOutputSpec,
   type GraphValue,
   type PortType
 } from '@shared/graphTypes'
@@ -19,9 +19,9 @@ const HINT = 'Number, Tile, Biome or Map'
 export const SPAN = { min: -1, max: 1, step: 0.01 }
 export const UNIT = { min: 0, max: 1, step: 0.01 }
 /** An operand: any Number, Tile, Biome or Map. */
-export const operand = (id: string, label: string, def: number, span = SPAN): GraphInputSpec => ({ id, label, hint: HINT, type: ANY, default: numberValue('float', [def]), span })
+export const operand = (id: string, label: string, def: number, span = SPAN): MapInputSpec => ({ id, label, hint: HINT, type: ANY, default: numberValue('float', [def]), span })
 /** A control of the operation: a Float (a Color counts as its brightness) that never sets the result type. */
-export const control = (id: string, label: string, def: number, span = SPAN): GraphInputSpec => ({
+export const control = (id: string, label: string, def: number, span = SPAN): MapInputSpec => ({
   ...operand(id, label, def, span),
   type: { type: 'float', rank: 'any' },
   control: true,
@@ -47,14 +47,14 @@ export abstract class MathNodeDef extends MapNodeDef {
   /** The result for one cell from its inputs in order: operands first, then controls. */
   abstract apply(values: readonly number[]): number
 
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Result', hint: 'The widest type wired in.', type: ANY }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Result', hint: 'The widest type wired in.', type: ANY }]
   readonly look: GraphNodeLook = { types: true, picture: 'out', backdrop: 'out' }
 
   get description(): string {
     return `${this.does} Its controls never set the result type. Gives the widest type wired in: a Map when any input is one (each cell's Biome picked from the maps), a Tile / Biome when any is one (its continuous channels worked; every cell’s Tile re-resolves from its Biome), else the widest number type, per cell when any input differs per cell.`
   }
 
-  get variadic(): GraphNodeDef['variadic'] {
+  get variadic(): MapNodeSpec['variadic'] {
     return this.grows ? { port: { type: ANY, default: B.default, span: SPAN, hint: HINT }, label: letter, addLabel: 'Input' } : undefined
   }
 

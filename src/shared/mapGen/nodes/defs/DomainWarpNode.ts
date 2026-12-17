@@ -1,5 +1,5 @@
 import { octavesNoise } from 'agent_map_gen/Noise.js'
-import { compOver, numberValue, rederiveTiles, resampleMap, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec, type PortType } from '@shared/graphTypes'
+import { compOver, numberValue, rederiveTiles, resampleMap, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { RANGE_HINT, eachField, intPickIn, pickIn, vec2In } from '../io'
 import { POLY, POLY_IN, sameAsIn } from '../polyIn'
@@ -12,14 +12,14 @@ export class DomainWarpNode extends MapNodeDef {
   readonly seeded = true
   readonly description =
     'Pushes every cell sideways, by noise or by your own Warp, for organic shapes. A Map moves whole: channels, tiles, biomes and shapes go together.'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     POLY_IN,
     { id: 'warp', label: 'Warp', hint: 'Offset per cell, in tiles', type: { type: 'vec2', rank: 'any' }, optional: true },
     vec2In('strength', 'Warp Strength', [3, 8], { min: 0.5, max: 24, step: 0.5 }, RANGE_HINT),
     vec2In('scale', 'Noise Scale', [0.05, 0.1], { min: 0.01, max: 0.3, step: 0.005 }, RANGE_HINT),
     { id: 'octaves', label: 'Octaves', type: { type: 'int', rank: 'value' }, default: numberValue('int', [3]), span: { min: 1, max: 5, step: 1 } }
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Warped', hint: 'The same type as wired in, swirled.', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Warped', hint: 'The same type as wired in, swirled.', type: POLY }]
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
     return sameAsIn(inputs, 'out')

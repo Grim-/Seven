@@ -1,6 +1,9 @@
+import { registerNodeCard } from '../../cardRegistry'
 import { registerNodeInspector } from '../../registry'
 import { Field } from '../../shared'
 import { StoryLinkInput } from '../../StoryLinkInput'
+
+registerNodeCard('title_card', { bodyHeight: 112 })
 
 registerNodeInspector('title_card', function TitleCardEditor({ node, onPatchData }) {
   const d = node.data

@@ -1,4 +1,4 @@
-import { compOver, isGrid, numberValue, type Comp, type GraphInputSpec, type GraphNodeIO, type GraphNodeResult, type GraphOutputSpec, type PortType } from '@shared/graphTypes'
+import { compOver, isGrid, numberValue, type Comp, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 
 /**
@@ -12,8 +12,8 @@ export abstract class ReduceNodeDef extends MapNodeDef {
   /** The one number from every cell's value. */
   abstract reduce(values: Float32Array): number
 
-  readonly inputs: readonly GraphInputSpec[] = [{ id: 'in', label: 'In', hint: 'Any number type that differs per cell.', type: { type: 'poly', rank: 'any' } }]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Value', hint: 'One number per lane, the same everywhere.', type: { type: 'poly', rank: 'value' } }]
+  readonly inputs: readonly MapInputSpec[] = [{ id: 'in', label: 'In', hint: 'Any number type that differs per cell.', type: { type: 'poly', rank: 'any' } }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Value', hint: 'One number per lane, the same everywhere.', type: { type: 'poly', rank: 'value' } }]
 
   get description(): string {
     return `${this.does} One number per lane from a value that differs per cell.`

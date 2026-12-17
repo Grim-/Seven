@@ -1,5 +1,5 @@
 import { binaryOf, setLand } from 'agent_map_gen'
-import { cloneMap, compAt, rederiveTiles, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { cloneMap, compAt, rederiveTiles, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { MAP_TYPE, boolIn, numIn, vec2In } from '../io'
 
@@ -9,7 +9,7 @@ export class PlaceMapNode extends MapNodeDef {
   readonly group = 'Combiners'
   readonly order = 225
   readonly description = 'Puts one map onto another at a position and scale: its channels and Biomes replace the base’s wherever it has a Biome or Tile (or where Mask is on).'
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     { id: 'base', label: 'Base', hint: 'Map to place onto', type: MAP_TYPE },
     { id: 'piece', label: 'Piece', hint: 'Map to place', type: MAP_TYPE },
     { id: 'mask', label: 'Mask', hint: 'Piece cells to place', type: { type: 'float', rank: 'field' }, optional: true },
@@ -17,7 +17,7 @@ export class PlaceMapNode extends MapNodeDef {
     { id: 'scale', label: 'Scale', hint: 'Piece size ×', type: { type: 'float', rank: 'value' }, default: { kind: 'number', type: 'float', lanes: [1] }, span: { min: 0.25, max: 4, step: 0.05 } },
     boolIn('center', 'Center', true)
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Map', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Map', type: MAP_TYPE }]
   readonly look: GraphNodeLook = { picture: 'out' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

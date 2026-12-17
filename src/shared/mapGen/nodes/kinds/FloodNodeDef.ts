@@ -1,5 +1,5 @@
 import { fillBasins } from 'agent_map_gen'
-import type { GraphInputSpec, GraphNodeIO, GraphNodeResult, GraphOutputSpec } from '@shared/graphTypes'
+import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { MAP_INPUT, fieldIn, fieldValue, floatIn, gridIn, intIn, numIn, sizeIn } from '../io'
 import { FIELD, channelOr } from '../passKit'
@@ -17,7 +17,7 @@ export abstract class FloodNodeDef extends MapNodeDef {
   /** Takes a flood Level. */
   readonly hasLevel: boolean = false
 
-  readonly outputs: readonly GraphOutputSpec[] = [
+  readonly outputs: readonly MapOutputSpec[] = [
     { id: 'basin', label: 'Basin', hint: 'The flooded shape: 1 inside, soft at the rim.', type: FIELD },
     { id: 'depth', label: 'Depth', hint: 'How deep the flood is at each cell.', type: FIELD }
   ]
@@ -26,7 +26,7 @@ export abstract class FloodNodeDef extends MapNodeDef {
     return `${this.floods}, and gives the shape: Basin (soft at its rim) and Depth. Wire Keep Near to keep only basins touching it.`
   }
 
-  get inputs(): readonly GraphInputSpec[] {
+  get inputs(): readonly MapInputSpec[] {
     return [
       { ...MAP_INPUT, hint: 'Map to flood' },
       fieldIn('field', 'Ground', 'Flooded from its low points'),

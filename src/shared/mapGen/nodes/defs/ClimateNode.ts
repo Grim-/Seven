@@ -1,5 +1,5 @@
 import { CLIMATE_DEFAULTS, CLIMATE_FIELDS, computeClimate } from 'agent_map_gen'
-import { cloneMap, rederiveTiles, type GraphInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type GraphOutputSpec } from '@shared/graphTypes'
+import { cloneMap, rederiveTiles, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { archetypeNodeConfig, archetypeNodeFields, type NodeFieldSet } from '@shared/extensions/mapGen/archetypeFields'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
@@ -16,9 +16,9 @@ export class ClimateNode extends MapNodeDef {
   readonly seeded = true
   readonly description =
     'Gives a map its temperature and moisture: colder toward the cold side and on high ground, wetter near water and drier in the rain shadow of high ground. Reads the map’s land, height and water, so wire it after those.'
-  readonly inputs: readonly GraphInputSpec[] = [{ id: 'in', label: 'Map', hint: 'The map to give a climate.', type: MAP_TYPE }, ...fields.inputs]
+  readonly inputs: readonly MapInputSpec[] = [{ id: 'in', label: 'Map', hint: 'The map to give a climate.', type: MAP_TYPE }, ...fields.inputs]
   readonly params: readonly ExtensionParamField[] = fields.params
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Map', hint: 'The map with temperature and moisture.', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Map', hint: 'The map with temperature and moisture.', type: MAP_TYPE }]
   readonly look: GraphNodeLook = { picture: 'out' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

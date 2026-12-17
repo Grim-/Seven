@@ -9,7 +9,7 @@ import {
   Trash2,
   Unlink
 } from 'lucide-react'
-import { graphNodeRegistry } from '@shared/extensions/nodes/registry'
+import { boardNodeRegistry } from '@shared/extensions/nodes/registry'
 import {
   exposableFieldsForNode,
   isStageNode,
@@ -24,7 +24,7 @@ import { openArtMenu } from '../../play/stageVisuals'
 import { Button, DraftInput, NamedIcon } from '../../ui'
 import { StoryNodeInspectorFields } from '../StoryNodeInspectorFields'
 import { isVisualDisplayNode, StoryNodeVisualPreview } from '../StoryNodeVisualPreview'
-import { NODE_ICONS } from './icons'
+import { nodeIcon } from './icons'
 
 export function NodeSettingsTab({
   worldId,
@@ -78,8 +78,8 @@ export function NodeSettingsTab({
         <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/40 pb-2">
           <div className="flex min-w-0 items-center gap-2">
             <span className="shrink-0 text-accent" title={selectedMeta.label}>
-              {NODE_ICONS[selectedNode.kind] ?? (
-                <NamedIcon name={graphNodeRegistry.get(selectedNode.kind)?.icon ?? 'Box'} className="h-3.5 w-3.5" />
+              {nodeIcon(selectedNode.kind) ?? (
+                <NamedIcon name={boardNodeRegistry.get(selectedNode.kind)?.icon ?? 'Box'} className="h-3.5 w-3.5" />
               )}
             </span>
             <DraftInput
@@ -186,9 +186,9 @@ export function NodeSettingsTab({
 
         {/* Full Typed Live-Picker Node Controls (Stage nodes get full-height split studio; custom registered nodes auto-render via ExtensionSchemaInspector) */}
         <div className={isStageNode(selectedNode.kind) ? 'flex min-h-0 flex-1 flex-col overflow-hidden' : 'flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto pr-1'}>
-          {!STORY_NODE_BY_KIND[selectedNode.kind] && graphNodeRegistry.get(selectedNode.kind)?.params?.length ? (
+          {!STORY_NODE_BY_KIND[selectedNode.kind] && boardNodeRegistry.get(selectedNode.kind)?.params?.length ? (
             <ExtensionSchemaInspector
-              fields={graphNodeRegistry.get(selectedNode.kind)!.params!}
+              fields={boardNodeRegistry.get(selectedNode.kind)!.params!}
               values={selectedNode.data as Record<string, unknown>}
               onChange={(patch) => updateSelectedNode({}, patch as Partial<StoryNode['data']>)}
             />

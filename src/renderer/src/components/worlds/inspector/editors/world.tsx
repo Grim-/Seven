@@ -33,6 +33,7 @@ import {
   VisualEntityPicker,
   VisualMultiItemPicker
 } from '../pickers'
+import { registerNodeCard, type NodeCardBodyProps } from '../cardRegistry'
 import { registerNodeInspector } from '../registry'
 import { Field, STANCE_FILTER_OPTIONS, TXT } from '../shared'
 
@@ -43,6 +44,23 @@ const CLOCK_PRESETS: readonly { label: string; mins: number }[] = [
   { label: '+8h', mins: 480 }
 ]
 import { StoryLinkInput, StoryMarkdownInput } from '../StoryLinkInput'
+
+function TriggerLootCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return <div className="font-data text-[10.5px] text-ok">Roll loot: {d.lootTableId || '(unset)'}</div>
+}
+
+function TriggerCombatCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return <div className="font-data text-[10.5px] text-alert">Start combat{d.monsterId ? `: ${d.monsterId}` : ''}</div>
+}
+
+function WorldMutationCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  const count = d.mutations?.length ?? 0
+  return <div className="line-clamp-2 text-[10.5px] text-ok">{count ? `${count} world mutation(s)` : 'Add mutations in Inspector'}</div>
+}
+
+registerNodeCard('trigger_loot', { Body: TriggerLootCardBody })
+registerNodeCard('trigger_combat', { Body: TriggerCombatCardBody })
+registerNodeCard('world_mutation', { Body: WorldMutationCardBody })
 
 registerNodeInspector('trigger_loot', function TriggerLootEditor({ node, opts, onPatchData }) {
   const d = node.data

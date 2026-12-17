@@ -5,6 +5,7 @@ import { cn } from '../../../../lib/cn'
 import { ConditionsListEditor, ConditionsSummary } from '../../../game/params/ConditionsParam'
 import { Segmented, SliderNumber } from '../../../ui'
 import { VarKeyPicker, VisualActorPicker, VisualChipPicker, VisualEntityPicker, VisualItemPicker } from '../pickers'
+import { registerNodeCard, type NodeCardBodyProps } from '../cardRegistry'
 import { registerNodeInspector } from '../registry'
 import {
   CompareOpBar,
@@ -38,6 +39,27 @@ for (const meta of conditionLeafMetas()) {
     <SharedConditionEditor meta={meta} {...props} />
   ))
 }
+
+/** `If <flag> <op> <expected>`: the card of every node that checks one flag (Flag / Var Check, Gate). */
+export function FlagCheckCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return (
+    <div className="text-[10.5px] text-ink">
+      If <span className="font-data text-accent">{d.flag || '(unset)'}</span>{' '}
+      {d.op && d.op !== 'is_set' ? `${d.op} ${d.expected ?? ''}` : ''}
+    </div>
+  )
+}
+
+function SkillCheckCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  return (
+    <div className="font-data text-[11px] text-alert">
+      Roll {d.checkId || 'd20'} vs DC {d.dc ?? 12}
+    </div>
+  )
+}
+
+registerNodeCard('branch', { Body: FlagCheckCardBody })
+registerNodeCard('skill_check', { Body: SkillCheckCardBody })
 
 registerNodeInspector('branch', function BranchEditor({ node, opts, onPatchData }) {
   const d = node.data

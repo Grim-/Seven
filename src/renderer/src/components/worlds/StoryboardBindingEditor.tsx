@@ -8,7 +8,7 @@ import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { StoryboardSelect, useStoryboardOptions } from '../game/StoryboardSelect'
 import { Button, Field, Input, Popover, Segmented } from '../ui'
-import { NODE_ICONS } from './storyboardEditor/icons'
+import { nodeIcon } from './storyboardEditor/icons'
 import { StoryboardFloatingWindow } from './StoryboardFloatingWindow'
 
 type BindingMode = 'linked' | 'inline'
@@ -245,7 +245,7 @@ export function StoryboardBindingEditor({
                         title={`Edit "${node.title || meta?.label || node.kind}" in floating Storyboard window`}
                         className="inline-flex max-w-full items-center gap-1 border border-line/55 tone-well-60 px-1.5 py-0.5 font-ui text-[10.5px] text-ink/90 hover:border-accent/65 hover:text-accent cursor-pointer"
                       >
-                        <span className="shrink-0 text-accent">{NODE_ICONS[node.kind]}</span>
+                        <span className="shrink-0 text-accent">{nodeIcon(node.kind)}</span>
                         <span className="truncate">{node.title || meta?.label || node.kind}</span>
                       </button>
                     )

@@ -1,9 +1,9 @@
-import type { GraphOutputSpec } from '@shared/graphTypes'
+import type { MapOutputSpec } from '@shared/graphTypes'
 import { fieldValue } from './io'
 
 /** What the gradient nodes share: their 0–1 span, their one output, and how they fill the map. */
 export const UNIT = { min: 0, max: 1, step: 0.01 }
-export const GRADIENT_OUT: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Gradient', hint: '0–1 per cell', type: { type: 'float', rank: 'field' } }]
+export const GRADIENT_OUT: readonly MapOutputSpec[] = [{ id: 'out', label: 'Gradient', hint: '0–1 per cell', type: { type: 'float', rank: 'field' } }]
 
 /**
  * A field over the map from `at(x, y, cell)`, with x and y as shares of its width and height (0–1, cell

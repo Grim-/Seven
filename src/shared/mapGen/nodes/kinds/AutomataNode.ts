@@ -1,5 +1,5 @@
 import { binaryOf, fieldFromBinary } from 'agent_map_gen'
-import type { GraphInputSpec, GraphNodeIO, GraphNodeResult, GraphOutputSpec, PortType } from '@shared/graphTypes'
+import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec, PortType } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { eachField, intPickIn, pickIn, rangeIn } from '../io'
 import { POLY, sameAsIn } from '../polyIn'
@@ -48,12 +48,12 @@ export class AutomataNode extends MapNodeDef {
   readonly order: number
   readonly group = 'Modifiers'
   readonly seeded = true
-  readonly inputs: readonly GraphInputSpec[] = [
+  readonly inputs: readonly MapInputSpec[] = [
     { id: 'in', label: 'Shape', hint: '0.5 or more is solid.', type: POLY },
     rangeIn('iterations', 'Iterations', [1, 3], { min: 1, max: 8, step: 1 }, 'Automata'),
     rangeIn('chance', 'Apply Chance', [0.55, 0.85], { min: 0, max: 1, step: 0.05 }, 'Automata')
   ]
-  readonly outputs: readonly GraphOutputSpec[] = [{ id: 'out', label: 'Shape', hint: 'The reworked shape: 1 solid, 0 open.', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Shape', hint: 'The reworked shape: 1 solid, 0 open.', type: POLY }]
 
   constructor(
     private readonly rule: string,

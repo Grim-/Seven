@@ -5,8 +5,8 @@ import {
   inlineKey,
   nodeInputs,
   nodeOutputs,
-  type GraphInputSpec,
-  type GraphOutputSpec,
+  type MapInputSpec,
+  type MapOutputSpec,
   type GraphValue
 } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
@@ -36,13 +36,13 @@ export function labelled<T extends { label: string }>(ports: { node: MapGraphNod
 }
 
 /** The value an inner input holds when nothing is wired into it: its inline value, else its default. */
-function ownValue(node: MapGraphNode, spec: GraphInputSpec): GraphValue | undefined {
-  const raw = node.params[inlineKey(spec.id)] ?? spec.stored
+function ownValue(node: MapGraphNode, spec: MapInputSpec): GraphValue | undefined {
+  const raw = spec.wireOnly ? undefined : (node.params[inlineKey(spec.id)] ?? spec.stored)
   return (raw === undefined ? null : graphTypeRegistry.get(spec.type.type)?.inline?.(raw)) ?? spec.default
 }
 
 /** The inputs a graph exposes: each exposed, unwired input of its nodes, with that input's own value as the default. */
-export function exposedInputs(graph: MapGraph): { node: MapGraphNode; spec: GraphInputSpec }[] {
+export function exposedInputs(graph: MapGraph): { node: MapGraphNode; spec: MapInputSpec }[] {
   return graph.nodes.flatMap((node) => {
     const def = mapNodeRegistry.get(node.kind)
     const exposed = exposedPorts(node.params)
@@ -54,7 +54,7 @@ export function exposedInputs(graph: MapGraph): { node: MapGraphNode; spec: Grap
 }
 
 /** The outputs a graph gives: its Map Output's results, then each exposed output of its nodes. */
-export function exposedOutputs(graph: MapGraph): { node: MapGraphNode; port: string; spec: GraphOutputSpec }[] {
+export function exposedOutputs(graph: MapGraph): { node: MapGraphNode; port: string; spec: MapOutputSpec }[] {
   const end = outputNodeOf(graph)
   return graph.nodes.flatMap((node) => {
     const def = mapNodeRegistry.get(node.kind)

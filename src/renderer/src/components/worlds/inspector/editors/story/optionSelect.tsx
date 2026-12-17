@@ -4,10 +4,26 @@ import { cn } from '../../../../../lib/cn'
 import { AssetMedia } from '../../../../pictures/AssetMedia'
 import { openArtMenu } from '../../../../play/stageVisuals'
 import { PickedVarField } from '../../OutputDataFields'
+import { registerNodeCard, type NodeCardBodyProps } from '../../cardRegistry'
 import { registerNodeInspector } from '../../registry'
 import { Field } from '../../shared'
 import { StoryLinkInput } from '../../StoryLinkInput'
 import { PickKindSource } from './PickKindSource'
+
+function OptionSelectCardBody({ node: { data: d } }: NodeCardBodyProps) {
+  const opts = d.selectOptions ?? []
+  return (
+    <div className="flex flex-col gap-0.5 text-[10.5px] leading-snug">
+      <span className="font-semibold text-accent">
+        {opts.length} option{opts.length === 1 ? '' : 's'}
+        {d.pickKind && ` + every ${d.pickKind}${d.pickTags?.length ? ` #${d.pickTags.join(' #')}` : ''}`}
+      </span>
+      {d.choiceVar && <span className="font-data text-dim">→ {`{{${d.choiceVar}}}`}</span>}
+    </div>
+  )
+}
+
+registerNodeCard('option_select', { Body: OptionSelectCardBody })
 
 registerNodeInspector('option_select', function OptionSelectEditor({ node, opts, onPatchData }) {
   const d = node.data

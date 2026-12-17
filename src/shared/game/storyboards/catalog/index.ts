@@ -1,59 +1,38 @@
-import { graphNodeRegistry, type GraphNodeDef } from '../../../extensions/nodes/registry'
+import { BUILTIN_BOARD_NODE_OWNER, boardNodeRegistry, type BoardNodeSpec } from '../../../extensions/nodes/registry'
 import type { ExportFields } from '../exports'
 import type { Storyboard, StoryNodeCatalogEntry, StoryNodeCategory, StoryNodeKind } from '../types'
-import { COMPOSITE_NODES } from './composites'
-import { CONDITION_NODES } from './conditions'
-import { DECORATOR_NODES } from './decorators'
-import { STORY_LEAF_NODES } from './story'
-import { TRIGGER_LEAF_NODES } from './triggers'
-import { WORLD_LEAF_NODES } from './world'
-import './multiplierNodes'
-import './mapNodes'
 
-export const STORY_NODE_CATALOG: readonly StoryNodeCatalogEntry[] = [
-  ...COMPOSITE_NODES,
-  ...DECORATOR_NODES,
-  ...CONDITION_NODES,
-  ...STORY_LEAF_NODES,
-  ...WORLD_LEAF_NODES,
-  ...TRIGGER_LEAF_NODES
-]
+// Built-in board nodes, one class per file, each registered with owner `BUILTIN_BOARD_NODE_OWNER`.
+import.meta.glob('../nodes/defs/*.ts', { eager: true })
+
+/** A built-in board node (registered by Seven, not an extension). */
+export function builtinBoardNode(kind: string): BoardNodeSpec | undefined {
+  if (boardNodeRegistry.ownerOf(kind) !== BUILTIN_BOARD_NODE_OWNER) return undefined
+  return boardNodeRegistry.get(kind)
+}
+
+/** Every built-in node, in menu order (the registry lists by `order`). */
+export const STORY_NODE_CATALOG: readonly StoryNodeCatalogEntry[] = boardNodeRegistry
+  .list()
+  .filter((def) => def.graphScope === 'storyboard' && builtinBoardNode(def.id))
+  .map(toCatalogEntry)
 
 export const STORY_NODE_BY_KIND: Record<StoryNodeKind, StoryNodeCatalogEntry> = Object.fromEntries(
   STORY_NODE_CATALOG.map((entry) => [entry.kind, entry])
 ) as Record<StoryNodeKind, StoryNodeCatalogEntry>
 
-for (const entry of STORY_NODE_CATALOG) {
-  graphNodeRegistry.register(
-    {
-      id: entry.kind,
-      graphScope: 'storyboard',
-      label: entry.label,
-      group: entry.menuGroup,
-      subgroup: entry.menuSubgroup,
-      description: entry.description,
-      tone: entry.tone,
-      stage: entry.stage,
-      outputs: [{ id: 'next', label: 'Next', tone: 'default' }],
-      defaultData: entry.defaultData() as Record<string, unknown>,
-      exports: entry.exports
-    },
-    'builtin'
-  )
-}
-
-function toCatalogEntry(def: GraphNodeDef): StoryNodeCatalogEntry {
+function toCatalogEntry(def: BoardNodeSpec): StoryNodeCatalogEntry {
   const validCats = new Set<StoryNodeCategory>(['composite', 'decorator', 'condition', 'leaf'])
-  const category: StoryNodeCategory = validCats.has(def.group as StoryNodeCategory)
+  const category: StoryNodeCategory = def.category ?? (validCats.has(def.group as StoryNodeCategory)
     ? (def.group as StoryNodeCategory)
-    : 'leaf'
+    : 'leaf')
   return {
     kind: def.id as StoryNodeKind,
     category,
     menuGroup: def.group || 'Extensions',
     menuSubgroup: def.subgroup || 'Custom Nodes',
     label: def.label,
-    badge: def.id.replace(/[_-]/g, ' ').slice(0, 12).toUpperCase(),
+    badge: def.badge ?? def.id.replace(/[_-]/g, ' ').slice(0, 12).toUpperCase(),
     description: def.description ?? '',
     tone: def.tone ?? 'default',
     stage: def.stage,
@@ -66,7 +45,7 @@ function toCatalogEntry(def: GraphNodeDef): StoryNodeCatalogEntry {
 export function resolveStoryNodeMeta(kind: string): StoryNodeCatalogEntry | null {
   const builtin = STORY_NODE_BY_KIND[kind as StoryNodeKind]
   if (builtin) return builtin
-  const ext = graphNodeRegistry.get(kind)
+  const ext = boardNodeRegistry.get(kind)
   return ext && ext.graphScope === 'storyboard' ? toCatalogEntry(ext) : null
 }
 
@@ -74,7 +53,7 @@ export function resolveStoryNodeMeta(kind: string): StoryNodeCatalogEntry | null
 export function listStoryNodeCatalog(): StoryNodeCatalogEntry[] {
   const out: StoryNodeCatalogEntry[] = [...STORY_NODE_CATALOG]
   const seen = new Set<string>(STORY_NODE_CATALOG.map((e) => e.kind))
-  for (const def of graphNodeRegistry.list()) {
+  for (const def of boardNodeRegistry.list()) {
     if (def.graphScope !== 'storyboard') continue
     if (seen.has(def.id)) continue
     seen.add(def.id)
@@ -99,10 +78,7 @@ export function isStageNode(kind: StoryNodeKind | string): boolean {
 /** A board that stops for a screen is a story board; one that never does is a logic board. */
 export function isLogicBoard(board: Pick<Storyboard, 'nodes'>): boolean {
   return !board.nodes.some((n) => {
-    if (isStageNode(n.kind) || WAITS_FOR_SCREEN.has(n.kind)) return true
-    return graphNodeRegistry.get(n.kind)?.waitsForScreen === true
+    if (isStageNode(n.kind)) return true
+    return boardNodeRegistry.get(n.kind)?.waitsForScreen === true
   })
 }
-
-/** Nodes that are not stages but still hand over to a screen. */
-const WAITS_FOR_SCREEN = new Set<StoryNodeKind>(['dialogue', 'meta_event', 'open_shop', 'open_stage'])

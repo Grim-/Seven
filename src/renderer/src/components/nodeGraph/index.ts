@@ -1,5 +1,5 @@
 export { NodeGraphEditor, type NodeGraphEditorProps } from './NodeGraphEditor'
-export { GraphCanvasSlate, GraphSlateStackProvider } from './GraphCanvasSlate'
+export { GraphCanvasSlate, GraphSlateStackProvider, type GraphSlateCorner } from './GraphCanvasSlate'
 export * from './types'
 export * from './layout'
 export { useGraphClipboardProps, type GraphClipboardProps } from './useGraphClipboardProps'

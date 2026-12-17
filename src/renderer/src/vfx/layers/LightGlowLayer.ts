@@ -4,7 +4,7 @@ import { resolveVfxColorInt } from '../themePalette'
 import { VfxTextureCache } from '../VfxTextureCache'
 import {
   registerLayerFactory,
-  type LayerFactory,
+  type VfxLayerSpec,
   type LayerRuntime,
   type LayerRuntimeContext,
   type LayerUpdateContext
@@ -79,7 +79,7 @@ class LightGlowRuntime implements LayerRuntime {
   }
 }
 
-export class LightGlowLayerFactory implements LayerFactory {
+export class LightGlowLayerFactory implements VfxLayerSpec {
   readonly id = 'light_glow'
   readonly kind = 'light_glow'
   readonly label = 'Light Glow'

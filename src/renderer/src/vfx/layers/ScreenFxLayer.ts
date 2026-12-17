@@ -2,7 +2,7 @@ import { createDefaultScreenFxLayer, type VfxLayerDef } from '@shared/vfx'
 import { triggerStageEffect } from '../../components/backdrop/VisualEffectsLayer'
 import {
   registerLayerFactory,
-  type LayerFactory,
+  type VfxLayerSpec,
   type LayerRuntime,
   type LayerUpdateContext
 } from './registry'
@@ -34,7 +34,7 @@ class ScreenFxRuntime implements LayerRuntime {
   }
 }
 
-export class ScreenFxLayerFactory implements LayerFactory {
+export class ScreenFxLayerFactory implements VfxLayerSpec {
   readonly id = 'screen_fx'
   readonly kind = 'screen_fx'
   readonly label = 'Screen Impact'
