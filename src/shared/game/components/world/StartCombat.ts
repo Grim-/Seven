@@ -1,4 +1,4 @@
-import { entryLink, registerComponent } from '../../core'
+import { entryLink, registerComponent, type Verb } from '../../core'
 import type { ActionEvent } from '../Action'
 import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
@@ -13,6 +13,10 @@ export class StartCombat extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Start a fight between the {who} and {creature}'
   static readonly ICON: string = 'Swords'
+
+  affordances(): Verb[] {
+    return [{ id: 'world.combat', label: 'Engage {name}', rank: 25 }]
+  }
 
   handle(event: ActionEvent): void {
     const p = this.params

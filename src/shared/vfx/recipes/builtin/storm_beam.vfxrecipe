@@ -1,0 +1,21 @@
+# Seven VFX Recipe v1
+[meta]
+id = storm_beam
+name = Storm Beam (Repeated)
+category = combat
+space = projectile
+order = 9
+description = Repeating 3-strike lightning volley using Repeat + Beam Bolt + delayed impact shockwave.
+
+[nodes]
+root: vfx_root
+rep: vfx_repeat count=3 intervalMs=220 immediate=true
+bolt: beam_bolt name="Volley Bolt" playMode=one_shot blendMode=add endOffset=260,0 width=11 segments=14 jitter=26 flickerHz=28 color=cyan durationMs=190
+wave: shockwave_ring name="Finisher Shockwave" playMode=one_shot startRadius=10 endRadius=160 thickness=7 rings=2 staggerMs=80 ringDurationMs=460 color=cyan durationMs=540
+sparks: particle_emitter name="Arc Sparks" playMode=one_shot blendMode=add sprite=hard_spark bursts=0:22 maxParticles=90 life=200..440 size=4..10 speed=90..260 angle=0..360 gravity=0,180 color=cyan colorStops=0:ink@1,0.5:cyan@0.9,1:purple@0
+
+[wires]
+root.start -> rep.start
+rep.tick -> bolt.start
+rep.tick -> sparks.start
+rep.done -> wave.start

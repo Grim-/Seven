@@ -1,0 +1,28 @@
+[meta]
+id = builtin:proof:temperature-gradient
+name = Temperature Ã— Gradient
+category = Proof
+order = 103
+size = 80
+seed = temperature-gradient-7
+description = The mapâ€™s own Temperature, multiplied by a top-to-bottom gradient and lowered a little, is written back. The cold north freezes: snow on the ground, ice on rivers and shallows. The south keeps its grass.
+
+[nodes]
+n_root = root(size=[80, 80]) at=60,180
+n_land = shaper_stamped(biome=temperate) at=340,180
+n_climate = climate at=640,180
+n_grad = gradient_linear(angle=90) at=640,520
+n_mul = math_multiply at=940,400
+n_cool = value_float(value=0.35) at=940,640
+n_sub = math_subtract at=1240,400
+n_out = map_output(layerName="Temperature Ã— Gradient") at=1540,180
+
+[wires]
+n_root.out -> n_land.in
+n_land.terrain -> n_climate.in
+n_climate.out.temperature -> n_mul.a
+n_grad.out -> n_mul.b
+n_mul.out -> n_sub.a
+n_cool.value -> n_sub.b
+n_climate.out -> n_out.map
+n_sub.out -> n_out.map.temperature

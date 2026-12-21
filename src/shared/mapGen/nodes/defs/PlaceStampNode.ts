@@ -1,28 +1,29 @@
-import { bindBiome, blankMap, compAt, gridOf, numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
+import { bindBiome, blankMap, compAt, gridOf, numberValue, portType, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { MAP_INPUT, MAP_TYPE, boolIn, identityIn, identityOf, numIn, vec2In } from '../io'
+import { identityOf, numIn } from '../io'
+import { BiomePort, BoolPort, MapPort, PolyPort, Vec2Port } from '../ports'
 
 export class PlaceStampNode extends MapNodeDef {
   readonly id = 'stamp_apply'
   readonly label = 'Place Stamp'
-  readonly group = 'Combiners'
+  readonly group = 'Stamps'
   readonly order = 220
   readonly description =
     'Puts a stamp (any number type at its own size) onto the map at a position: the Map with Fill where the stamp is 0.5 or more, and the placed stamp on its own (its values where it lands, 0 elsewhere).'
   readonly inputs: readonly MapInputSpec[] = [
-    { ...MAP_INPUT, id: 'base', hint: 'Map to stamp onto' },
-    { id: 'mask', label: 'Stamp', hint: 'What to place, at its own size.', type: { type: 'poly', rank: 'any' } },
-    identityIn('fill', 'Fill', 'Biome or Tile under the stamp', 'fresh_water'),
-    vec2In('offset', 'Position', [0, 0], { min: -256, max: 256, step: 1 }, 'X and Y in tiles.'),
-    boolIn('center', 'Center Stamp on Map', true)
+    new MapPort('base', 'Map', { hint: 'Map to stamp onto', optional: true }),
+    new PolyPort('mask', 'Stamp', { hint: 'What to place, at its own size.' }),
+    new BiomePort('fill', 'Fill', { hint: 'Biome or Tile under the stamp', stored: 'fresh_water' }),
+    new Vec2Port('offset', 'Position', { default: [0, 0], span: { min: -256, max: 256, step: 1 }, hint: 'X and Y in tiles.' }),
+    new BoolPort('center', 'Center Stamp on Map', { default: true })
   ]
   readonly outputs: readonly MapOutputSpec[] = [
-    { id: 'map', label: 'Map', hint: 'The map with Fill under the stamp.', type: MAP_TYPE },
-    { id: 'out', label: 'Placed', hint: 'The stamp on the map, the same type as wired in.', type: { type: 'poly', rank: 'any' } }
+    new MapPort('map', 'Map', { hint: 'The map with Fill under the stamp.' }),
+    new PolyPort('out', 'Placed', { hint: 'The stamp on the map, the same type as wired in.' })
   ]
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
-    return inputs.mask ? { out: { type: inputs.mask.type, rank: 'field' } } : {}
+    return inputs.mask ? { out: portType(inputs.mask.type) } : {}
   }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

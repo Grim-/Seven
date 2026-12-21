@@ -1,5 +1,6 @@
 import { useMemo } from 'react'
 import { BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES } from '@shared/game/defs'
+import { triggerFlagsIn } from '@shared/game/triggers'
 import { engine } from '../../lib/ipc'
 import { noteFailure } from '../../store/problems'
 import { useLive } from '../../lib/useLive'
@@ -56,9 +57,7 @@ export function useKnownWorldFlags(): { id: string; world: string }[] {
         for (const k of Object.keys(flags)) out.set(k, w.name)
         for (const u of maps) {
           for (const t of u.triggers ?? []) {
-            if (t.needsFlag) out.set(t.needsFlag, w.name)
-            if (t.hiddenIfFlag) out.set(t.hiddenIfFlag, w.name)
-            if (t.setsFlag) out.set(t.setsFlag, w.name)
+            for (const f of triggerFlagsIn(t)) out.set(f, w.name)
           }
           for (const g of Object.values(u.layerGating ?? {})) {
             if (g.needsFlag) out.set(g.needsFlag, w.name)

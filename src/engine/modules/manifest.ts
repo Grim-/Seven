@@ -216,7 +216,9 @@ const EXT_KINDS: readonly EditorExtensionContributionKind[] = [
   'tilesets',
   'vfx',
   'nodes',
-  'mapGenerators'
+  'mapGenerators',
+  'storyRecipes',
+  'logicRecipes'
 ]
 
 function editorExtensionsOf(value: unknown): Partial<Record<EditorExtensionContributionKind, string[]>> {

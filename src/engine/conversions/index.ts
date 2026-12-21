@@ -10,6 +10,7 @@ import './defs/worldMapOwnership'
 import './defs/unifyCharacterAvatars'
 import './defs/beingTemplatesToMapObjects'
 import './defs/savedMapRecipes'
+import './defs/vfxPrefabsToGraphs'
 
 export { registerConversion, registeredConversions, type ConversionInspection, type ConversionSpec } from './registry'
 export { backupConversions, pendingConversions, runConversions } from './runner'

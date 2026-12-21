@@ -71,7 +71,7 @@ import { triggerBadgeLabel } from '@shared/game/triggers'
 import { generateSubdivision } from '@shared/game/subdivision'
 import { resolveRegionAt } from '@shared/game/zones'
 import { WireCard, wireLabel, outputs } from '../worlds/mapLayers/WireCard'
-import { MapTrigger } from '@shared/game/components'
+import { triggerFlagsIn, triggerSignalDef } from '@shared/game/triggers'
 import {
   Button,
   EmptyState,
@@ -862,8 +862,7 @@ function PlacesOnMap({
     }
     for (const f of layerFlags(draft)) set.add(f)
     for (const t of draft.triggers ?? []) {
-      if (t.needsFlag) set.add(t.needsFlag)
-      if (t.hiddenIfFlag) set.add(t.hiddenIfFlag)
+      for (const f of triggerFlagsIn(t)) set.add(f)
     }
     return [...set]
   }, [draft.layerGating, draft.propGating, draft.triggers, draft.layers])
@@ -1033,7 +1032,7 @@ function PlacesOnMap({
     () =>
       new Map<string, ComponentDef[]>([
         ...mapObjects(mapDraft.layers).map((o): [string, ComponentDef[]] => [mapThingKey(PROP_THING, o.id), o.comps ?? []]),
-        ...(draft.triggers ?? []).map((t): [string, ComponentDef[]] => [mapThingKey(TRIGGER_THING, t.id), [MapTrigger.definition(t), ...t.comps]])
+        ...(draft.triggers ?? []).map((t): [string, ComponentDef[]] => [mapThingKey(TRIGGER_THING, t.id), [triggerSignalDef(t)]])
       ]),
     [mapDraft.layers, draft.triggers]
   )
@@ -1401,7 +1400,11 @@ function PlacesOnMap({
           !qLower ||
           t.name.toLowerCase().includes(qLower) ||
           triggerBadgeLabel(t).toLowerCase().includes(qLower) ||
-          (t.storyboardId ?? '').toLowerCase().includes(qLower)
+          t.targets.some((tgt) =>
+            (tgt.kind === 'board' ? tgt.boardId : tgt.kind === 'signal' ? tgt.signal : tgt.targetKey)
+              .toLowerCase()
+              .includes(qLower)
+          )
       ),
     [draft.triggers, qLower]
   )
@@ -2318,6 +2321,7 @@ function PlacesOnMap({
                       key={selectedTrigger.id}
                       trigger={selectedTrigger}
                       world={world}
+                      mapObjects={mapObjects(mapDraft.layers)}
                       onChange={(next) =>
                         change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === next.id ? next : t)) }))
                       }
@@ -2330,9 +2334,7 @@ function PlacesOnMap({
                         void flushDraft()
                         setSelectedTriggerId(null)
                       }}
-                      extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), selectedTrigger.comps, (comps) =>
-                        change((u) => ({ ...u, triggers: (u.triggers ?? []).map((t) => (t.id === selectedTrigger.id ? { ...t, comps } : t)) }))
-                      )}
+                      extraTabs={wiring(mapThingKey(TRIGGER_THING, selectedTrigger.id), [], () => {})}
                     />
                   )}
 

@@ -1,15 +1,12 @@
-import { useRef, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react'
+import { useRef, type KeyboardEvent, type MouseEvent } from 'react'
 import type { GradientStop } from '@shared/gradient'
 import { cn } from '../../lib/cn'
 import { stopsFill } from '../../lib/gradients'
+import { pointIn, useStopDrag } from './useStopDrag'
 
 export const CHECKER = 'bg-[repeating-conic-gradient(var(--color-well)_0_25%,var(--color-panel)_0_50%)] bg-[length:10px_10px]'
 
-function percent(e: { clientX: number }, bar: HTMLElement | null): number {
-  if (!bar) return 0
-  const rect = bar.getBoundingClientRect()
-  return Math.round(Math.min(100, Math.max(0, ((e.clientX - rect.left) / rect.width) * 100)))
-}
+const percent = (e: { clientX: number; clientY: number }, bar: HTMLElement | null): number => Math.round(pointIn(e, bar).x * 100)
 
 export function GradientBar({
   stops,
@@ -31,20 +28,7 @@ export function GradientBar({
   onBarMenu: (e: MouseEvent, at: number) => void
 }) {
   const bar = useRef<HTMLDivElement>(null)
-  const dragging = useRef<number | null>(null)
-
-  const down = (i: number) => (e: PointerEvent<HTMLButtonElement>) => {
-    if (e.button !== 0) return
-    onSelect(i)
-    dragging.current = i
-    e.currentTarget.setPointerCapture(e.pointerId)
-  }
-  const move = (e: PointerEvent<HTMLButtonElement>) => {
-    if (dragging.current !== null) onMove(dragging.current, percent(e, bar.current))
-  }
-  const up = () => {
-    dragging.current = null
-  }
+  const { down, move, up } = useStopDrag(bar, onSelect, (i, at) => onMove(i, Math.round(at.x * 100)))
   const key = (i: number) => (e: KeyboardEvent<HTMLButtonElement>) => {
     const step = e.shiftKey ? 10 : 1
     const moves: Record<string, () => void> = {

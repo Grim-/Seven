@@ -242,6 +242,8 @@ export const boardKind: Kind = {
   presents: { chat: true },
   group: 'Yours',
   kind: 'board',
+  inKindList: false,
+  actionsStayWhenHidden: true,
   pack(id) {
     const b = data.dashboards.get(id)
     return { name: b.name, icon: b.icon, onToolbar: b.onToolbar, widgets: b.widgets }
@@ -646,7 +648,7 @@ export const chatStoryboardKind: Kind = {
   kind: 'storyboard',
   image: pageImage,
   label: 'Storyboard',
-  plural: 'Storyboards',
+  plural: 'Storyboard Studio',
   exportable: true,
   icon: 'film',
   description: 'interactive node-graph scenes, preludes, branching decisions, skill checks, triggers, and card draws — run by users or triggered by agents via run_storyboard',

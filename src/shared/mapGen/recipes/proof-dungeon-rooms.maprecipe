@@ -1,0 +1,30 @@
+[meta]
+id = builtin:proof:dungeon-rooms
+name = Dungeon Rooms by Biome
+category = Proof
+order = 108
+size = 64
+seed = dungeon-rooms-7
+description = Each room of a dungeon is given Ice Cave or Lava Cave at random. A top-to-bottom gradient times noise, plus a base warmth, is written as temperature, so the south runs hot: lava pools in Lava Cave rooms there, snow in the warmer Ice Cave rooms.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
+n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) at=640,420
+n_grad = gradient_linear(angle=90) at=640,700
+n_noise = noise_mask at=640,940
+n_heat = math_multiply at=940,760
+n_warmth = value_float(value=0.45) at=940,1000
+n_warm = math_add at=1240,760
+n_out = map_output(layerName="Dungeon Rooms") at=1240,180
+
+[wires]
+n_root.out -> n_dungeon.in
+n_dungeon.dungeon.rooms -> n_rooms.shapes
+n_dungeon.dungeon -> n_out.map
+n_rooms.out -> n_out.map.biome
+n_grad.out -> n_heat.a
+n_noise.noise -> n_heat.b
+n_heat.out -> n_warm.a
+n_warmth.value -> n_warm.b
+n_warm.out -> n_out.map.temperature

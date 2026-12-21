@@ -1,4 +1,4 @@
-import { evaluateGraph, seedNumber, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
+import { evaluateGraph, MAP_GRAPH_KIND, seedNumber, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { MAP_REF_CONTROL } from '../../controls'
@@ -7,6 +7,7 @@ import { cleanMapGraph, type MapGraph } from '@shared/mapGraphs'
 import { PRIOR_PARAM } from '../../freeze'
 import { readMapRef, writeMapRef, type MapRef } from '../../mapRef'
 import { mapGraphResult } from '../result'
+import { MapPort } from '../ports'
 
 /** Runs the graph a map was made from, as it stood when it was read. */
 async function runFrom(io: GraphNodeIO, graph: MapGraph, name: string, key: string): Promise<GraphNodeResult> {
@@ -15,7 +16,7 @@ async function runFrom(io: GraphNodeIO, graph: MapGraph, name: string, key: stri
     io.issue('A map cannot be made from itself')
     return {}
   }
-  const run = await evaluateGraph(graph, mapNodeRegistry, { width: graph.width, height: graph.height, seed: seedNumber(graph.seed), context: io.env.context, stack: [...stack, key] })
+  const run = await evaluateGraph(graph, mapNodeRegistry, MAP_GRAPH_KIND, { width: graph.width, height: graph.height, seed: seedNumber(graph.seed), context: io.env.context, stack: [...stack, key] })
   const out = mapGraphResult(graph, run)
   if (!out) {
     io.issue(`${name}’s graph gives no Map`)
@@ -48,11 +49,11 @@ async function remake(io: GraphNodeIO, ref: MapRef): Promise<GraphNodeResult> {
 export class GetMapNode extends MapNodeDef {
   readonly id = 'get_map'
   readonly label = 'Get Map'
-  readonly group = 'Sources'
+  readonly group = 'Inputs & Values'
   readonly order = 5
   readonly description = 'Any map: a Blueprint, a map in a World, or the map a World is being played on. Made again from the graph it was generated with.'
   readonly inputs: readonly MapInputSpec[] = []
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Map', type: { type: 'map', rank: 'value' } }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('out', 'Map')]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'text', id: 'map', label: 'Map', control: { id: MAP_REF_CONTROL }, default: '', group: 'Source' }]
   readonly look: GraphNodeLook = { picture: 'out' }
 

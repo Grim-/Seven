@@ -1,0 +1,22 @@
+[meta]
+id = prelude
+name = "Scene / Chat Prelude"
+presentation = stage
+trigger = manual
+description = "Curtain, character setup, branching choice, and handoff into a live Chat session."
+order = 10
+
+[nodes]
+curtain_start: curtain "Opening Curtain" curtainMode=fade_black durationMs=800 caption="Rain taps against the glass as the scene begins…"
+char_setup: character_setup "Who Are You?" allowPresets=false allowAgentSynthesis=true promptPlaceholder="Describe your character, mood, or the role you want to play in this chat…"
+opening_scroll: story_scroll "Set the Scene" subtitle="Opening Choice" text="Before the conversation begins, choose the tone and opening beat that drops you straight into the moment." allowDmImprov=false
+  choice c_direct "Walk straight in and speak first" outcome="You step across the threshold with purpose, wasting no words."
+  choice c_observe "Observe quietly from the edge" check=perception dc=11 outcome="You catch a subtle detail before anyone notices you."
+handoff: chat_handoff "Launch Chat" openingPrompt="Begin the scene immediately based on the Opening Chronicle. Match the tone, honor every choice and roll outcome, and respond in-character." includeChronicle=true newSession=true promptMode=append openingMessage="Begin."
+
+[edges]
+curtain_start -> char_setup
+char_setup -> opening_scroll
+opening_scroll.choice:c_direct -> handoff
+opening_scroll.choice:c_observe:pass -> handoff
+opening_scroll.choice:c_observe:fail -> handoff

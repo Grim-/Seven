@@ -1,10 +1,10 @@
-import type { GraphDoc, GraphRun, MapValue, ShapeCollection } from '@shared/graphTypes'
+import { isGrid, type GraphDoc, type GraphRun, type Grid, type MapValue } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 
 /** What a map graph gives the Map Editor's Generate step. */
 export interface MapGraphResult {
   map: MapValue
-  anchors: ShapeCollection | null
+  anchors: Grid | null
   /** Material id → Wang terrain picked on Map Output. */
   terrains: Record<string, string>
   name: string
@@ -19,9 +19,10 @@ export function mapGraphResult(doc: GraphDoc, run: GraphRun): MapGraphResult | n
   const outputs = node ? run.nodes.get(node.id)?.outputs : undefined
   if (!node || outputs?.map?.kind !== 'map') return null
   const terrains = node.params.terrains
+  const anchorComp = outputs.anchors?.kind === 'number' ? outputs.anchors.lanes[0] : undefined
   return {
     map: outputs.map.map,
-    anchors: outputs.anchors?.kind === 'shapes' ? outputs.anchors.shapes : null,
+    anchors: anchorComp && isGrid(anchorComp) ? anchorComp : null,
     terrains: terrains && typeof terrains === 'object' ? { ...(terrains as Record<string, string>) } : {},
     name: String(node.params.layerName || 'Generated')
   }

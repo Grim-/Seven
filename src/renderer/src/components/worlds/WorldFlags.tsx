@@ -1,6 +1,7 @@
 import { useState, useMemo } from 'react'
 import { Bookmark, Flag, Plus, Trash2, ToggleLeft, ToggleRight, Layers, Zap } from 'lucide-react'
 import type { WorldMeta } from '@shared/world'
+import { triggerFlagsIn } from '@shared/game/triggers'
 import { Button, EmptyState, Input, SearchBox, Select, confirmDelete } from '../ui'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
@@ -33,9 +34,9 @@ export function WorldFlags({ world }: Props) {
 
     for (const u of uses) {
       for (const t of u.triggers ?? []) {
-        if (t.needsFlag) ensure(t.needsFlag).triggers.push({ map: u.map, name: t.name, role: 'needs' })
-        if (t.hiddenIfFlag) ensure(t.hiddenIfFlag).triggers.push({ map: u.map, name: t.name, role: 'hides' })
-        if (t.setsFlag) ensure(t.setsFlag).triggers.push({ map: u.map, name: t.name, role: 'sets' })
+        for (const f of triggerFlagsIn(t)) {
+          ensure(f).triggers.push({ map: u.map, name: t.name, role: 'needs' })
+        }
       }
       for (const [layerId, gating] of Object.entries(u.layerGating ?? {})) {
         if (gating.needsFlag) ensure(gating.needsFlag).layers.push({ map: u.map, id: layerId, role: 'needs' })

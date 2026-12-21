@@ -59,6 +59,7 @@ import { characterMindFor } from '../library/sheets'
 import { campaignOf } from '../library/holds'
 import { characterRecallBlock, mindAuto, recallBlock } from '../mind/auto'
 import { CHECK_IN, checkInText } from './checkin'
+import { CHECK_IN_TOOL_SCHEMA, createServerRamTracker, prefixCacheKey, shouldAttachCheckIn } from './cacheHelpers'
 import { probeBrief, probeInstructions, probePageTitle, probeState, probeTools } from '../probe/probe'
 import { DEFAULT_REMIND_EVERY } from '../agents/registry'
 import { renderTodos } from '../sessions/access'
@@ -404,6 +405,7 @@ export class ChatRunner extends EventEmitter {
     this.closeActive()
     this.grants.clear()
     this.cache.clearLive()
+    this.ramTracker.clearAll()
     if (this.host.loadedId) void this.host.clearContext().catch((err: unknown) => noteFailure(err, 'chat', "Could not clear the model's context"))
     this.cache.changed(null)
   }
@@ -412,6 +414,12 @@ export class ChatRunner extends EventEmitter {
     if (this.active?.sessionId === sessionId) this.closeActive()
     if (this.cache.liveSessionId === sessionId) {
       this.cache.clearLive()
+    }
+    this.ramTracker.forget(sessionId)
+    this.cacheReasons.delete(sessionId)
+    this.sharedCacheSource.delete(sessionId)
+    for (const [childId, parentId] of this.sharedCacheSource) {
+      if (parentId === sessionId) this.sharedCacheSource.delete(childId)
     }
     if (deleteSavedCache && this.cache.store.remove(sessionId)) {
       this.cache.changed(sessionId)
@@ -442,19 +450,41 @@ export class ChatRunner extends EventEmitter {
    */
   private saveTargets = new Map<string, { modelId: string; history: ChatHistoryItem[]; tokens: number | null }>()
 
-  /**
-   * The RAM tier. Nothing can be asked about llama-server's own prompt cache, so a chat whose state is on
-   * disk is first given one turn to come back from RAM instead. `ramSkipped` is that turn; if its reuse was
-   * poor the chat goes in `ramMissed` and the file is restored next time.
-   */
-  private ramSkipped = new Set<string>()
-  private ramMissed = new Set<string>()
+  /** Boot-scoped RAM cache tracker + uncheckpointed abort tracker. */
+  private ramTracker = createServerRamTracker()
 
   /** Where this chat's next turn is expected to reuse from, for that turn's stats. */
   private reuseFrom = new Map<string, 'live' | 'ram' | 'disk'>()
 
+  /** Quiet, RP-friendly explanation attached to the next turn's reading phase and hover stats. */
+  private cacheReasons = new Map<string, string>()
+
+  /** Optional parent session ID when a forked chat chose to reuse its parent's saved `.bin` cache. */
+  private sharedCacheSource = new Map<string, string>()
+
   private stateKey(modelId: string): string {
     return `${modelId}\u0000${this.host.stateKey() ?? ''}`
+  }
+
+  /** Builds the exact tool schema map sent to llama-server so `warmCache()`, `generate()`, and prefix hashing match byte-for-byte. */
+  private toolSchemasFor(agent: AgentProfile, tools: ToolDef[], local: boolean): Record<string, { description: string; params: unknown }> {
+    const out: Record<string, { description: string; params: unknown }> = {}
+    for (const t of tools) out[t.name] = { description: toolIntent(t), params: t.params }
+    if (shouldAttachCheckIn(local, tools.length > 0, agent.remindEvery, DEFAULT_REMIND_EVERY)) {
+      out[CHECK_IN] = CHECK_IN_TOOL_SCHEMA
+    }
+    return out
+  }
+
+  private prefixKeyFor(sessionId: string, modelId: string, systemPrompt: string, tools?: ToolDef[], agent?: AgentProfile): string | undefined {
+    try {
+      const resolvedAgent = agent ?? this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+      const resolvedTools = tools ?? this.instructionsFor(sessionId, resolvedAgent).tools
+      const local = !this.models.isRemote(modelId)
+      return prefixCacheKey(this.stateKey(modelId), systemPrompt, this.toolSchemasFor(resolvedAgent, resolvedTools, local))
+    } catch {
+      return undefined
+    }
   }
 
   /** Records what was written, so a saved cache can be matched against the chat again later. */
@@ -462,6 +492,9 @@ export class ChatRunner extends EventEmitter {
     const modelName = this.models.has(target.modelId) ? this.models.get(target.modelId).name : target.modelId
     const sessionTitle = this.sessions.list().find((s) => s.id === sessionId)?.title ?? 'Chat'
     const recorded = tokens ?? target.tokens ?? null
+    const sysItem = target.history[0]?.type === 'system' ? String(target.history[0].text ?? '') : ''
+    const isPurePrefix = target.history.length === 1 && target.history[0]?.type === 'system'
+    const prefixKey = sysItem ? this.prefixKeyFor(sessionId, target.modelId, sysItem) : undefined
     this.cache.store.writeMeta(file, {
       version: 2,
       sessionId,
@@ -474,7 +507,9 @@ export class ChatRunner extends EventEmitter {
       boundaries: boundariesOf(target.history, recorded, (text) => this.count(text)),
       tokens: recorded,
       savedAt: Date.now(),
-      encrypted: secure.enabled
+      encrypted: secure.enabled,
+      ...(prefixKey ? { prefixKey } : {}),
+      ...(isPurePrefix ? { isPurePrefix: true } : {})
     })
     if (this.cache.isLive(sessionId)) this.cache.setTokens(recorded)
     // Pruning runs after the write, never before it, so a save is never making room by deleting itself.
@@ -599,7 +634,12 @@ export class ChatRunner extends EventEmitter {
       const config = this.configFor(modelId, agent, sessionId)
       const sampling = promptOptions(config, agent.sampling)
       const functions = tools.length
-        ? Object.fromEntries(tools.map((t) => [t.name, { description: toolIntent(t), params: t.params, handler: () => '' }]))
+        ? Object.fromEntries(
+            Object.entries(this.toolSchemasFor(agent, tools, true)).map(([name, schema]) => [
+              name,
+              { description: schema.description, params: schema.params, handler: () => '' }
+            ])
+          )
         : undefined
       const result = await chat.warm({
         ...(functions ? { functions } : {}),
@@ -608,6 +648,8 @@ export class ChatRunner extends EventEmitter {
       cachedTokens = result.cachedTokens
       evaluatedTokens = result.evaluatedTokens
       const total = cachedTokens + evaluatedTokens
+      this.ramTracker.syncBoot(this.stateKey(modelId))
+      this.ramTracker.markSeen(sessionId)
       this.cache.setLive(sessionId, total > 0 ? total : null)
       this.cache.setPhase(sessionId, 'idle')
       if (save && !this.sessions.isIncognito(sessionId) && this.active?.sessionId === sessionId) {
@@ -666,46 +708,93 @@ export class ChatRunner extends EventEmitter {
     history: ChatHistoryItem[] | null,
     force = false
   ): Promise<{ restored: boolean; match: string; tokens: number | null }> {
-    if (!force && this.cache.liveSessionId === sessionId) {
+    const sk = this.stateKey(modelId)
+    this.ramTracker.syncBoot(sk)
+    const needsCheckpoints = this.host.facts()?.needsCheckpoints ?? false
+    const abortedRollback = !force && this.cache.liveSessionId === sessionId && this.ramTracker.isAbortedSlot(sessionId) && needsCheckpoints
+
+    if (!force && this.cache.liveSessionId === sessionId && !abortedRollback) {
       this.reuseFrom.set(sessionId, 'live')
       return { restored: false, match: 'live', tokens: this.cache.liveTokens }
     }
     if (this.sessions.isIncognito(sessionId)) return { restored: false, match: 'none', tokens: null }
-    const rec = this.cache.store.find(sessionId)
-    if (!rec || !rec.meta) return { restored: false, match: 'none', tokens: null }
-    const detail = matchDetail(rec.meta, this.stateKey(modelId), history)
-    const match = detail.kind
-    if (match !== 'exact' && match !== 'prefix') return { restored: false, match, tokens: null }
-    if (!force) {
-      // A model that cannot drop the tail of its cache can only carry on from a context checkpoint, and
-      // llama-server does not say where in a saved state its checkpoints sit, so a cut counts for nothing
-      // rather than being guessed at.
-      const reusable = detail.cut && (this.host.facts()?.needsCheckpoints ?? false) ? 0 : detail.reusable
-      if (reusable < contextPrefs.get().restoreMinTokens) return { restored: false, match: 'too-little', tokens: null }
-      // llama-server's own prompt cache may still hold this chat, and no endpoint lists what is in it. The
-      // only way to find out is to send: if that turn re-read the prompt, the file is restored next time.
-      if (this.host.cacheSettings().cacheRamMb > 0 && !this.ramMissed.has(sessionId)) {
-        this.ramSkipped.add(sessionId)
+
+    const restoreFromRecord = async (rec: { binPath: string; meta: { tokens: number | null } | null }, match: string, reason: string) => {
+      this.cache.setPhase(sessionId, 'restoring')
+      try {
+        const res = await this.host.loadState(rec.binPath, (done, total) =>
+          this.emitEvent('cache.state', { sessionId, phase: 'restoring', save: null, restored: done, restoreTotal: total })
+        )
+        const tokens = res?.tokens ?? rec.meta?.tokens ?? null
+        this.reuseFrom.set(sessionId, 'disk')
+        this.cacheReasons.set(sessionId, reason)
+        this.ramTracker.markSeen(sessionId)
+        this.cache.setLive(sessionId, tokens)
+        this.cache.changed(sessionId)
+        return { restored: true, match, tokens }
+      } catch (err) {
+        noteFailure(err, 'chat', 'Could not restore the saved KV cache; clearing slot to recover')
+        this.cache.clearLive()
+        this.ramTracker.clearAll()
+        await this.host.clearContext().catch((clearErr: unknown) => noteFailure(clearErr, 'chat', "Could not clear the model's context"))
+        return { restored: false, match: 'error', tokens: null }
+      } finally {
+        this.cache.setPhase(sessionId, 'idle')
+      }
+    }
+
+    // 1. Direct session cache (or shared parent cache for a fork that chose Reuse)
+    const sharedParentId = this.sharedCacheSource.get(sessionId) ?? null
+    const rec = this.cache.store.find(sessionId) ?? (sharedParentId ? this.cache.store.find(sharedParentId) : null)
+    if (rec && rec.meta) {
+      const detail = matchDetail(rec.meta, sk, history)
+      const match = detail.kind
+      if (match === 'exact' || match === 'prefix') {
+        if (!force) {
+          const reusable = detail.cut && needsCheckpoints ? 0 : detail.reusable
+          if (reusable >= contextPrefs.get().restoreMinTokens) {
+            if (!abortedRollback && this.ramTracker.shouldTryRam(sessionId, this.host.cacheSettings().cacheRamMb)) {
+              this.ramTracker.noteRamSkipped(sessionId)
+              this.reuseFrom.set(sessionId, 'ram')
+              return { restored: false, match: 'ram', tokens: null }
+            }
+            const reason = abortedRollback
+              ? 'Rolling back to last checkpoint after stop (hybrid model)'
+              : sharedParentId && rec.sessionId === sharedParentId
+                ? 'Reusing parent chat cache'
+                : 'Restoring saved cache'
+            return restoreFromRecord(rec, match, reason)
+          }
+        } else {
+          return restoreFromRecord(rec, match, 'Restoring saved cache')
+        }
+      }
+    }
+
+    // 2. Shared frozen foundation-prefix cache (e.g. brand-new Play/DM NPC chats sharing the same DM foundation)
+    if (!force && history?.length && history[0]?.type === 'system' && history[0].text) {
+      if (this.ramTracker.shouldTryRam(sessionId, this.host.cacheSettings().cacheRamMb)) {
+        this.ramTracker.noteRamSkipped(sessionId)
         this.reuseFrom.set(sessionId, 'ram')
         return { restored: false, match: 'ram', tokens: null }
       }
+      const pKey = this.prefixKeyFor(sessionId, modelId, String(history[0].text))
+      if (pKey) {
+        const prefixRec = this.cache.store.findByPrefix(pKey, sk, {
+          pureOnly: needsCheckpoints,
+          minTokens: contextPrefs.get().restoreMinTokens,
+          excludeSessionId: sessionId
+        })
+        if (prefixRec) {
+          return restoreFromRecord(prefixRec, 'prefix', 'Reusing shared foundation prefix')
+        }
+      }
     }
-    this.cache.setPhase(sessionId, 'restoring')
-    try {
-      const res = await this.host.loadState(rec.binPath, (done, total) => this.emitEvent('cache.state', { sessionId, phase: 'restoring', save: null, restored: done, restoreTotal: total }))
-      const tokens = res?.tokens ?? rec.meta.tokens ?? null
-      this.reuseFrom.set(sessionId, 'disk')
-      this.cache.setLive(sessionId, tokens)
-      this.cache.changed(sessionId)
-      return { restored: true, match, tokens }
-    } catch (err) {
-      noteFailure(err, 'chat', 'Could not restore the saved KV cache; clearing slot to recover')
-      this.cache.clearLive()
-      await this.host.clearContext().catch((clearErr: unknown) => noteFailure(clearErr, 'chat', "Could not clear the model's context"))
-      return { restored: false, match: 'error', tokens: null }
-    } finally {
-      this.cache.setPhase(sessionId, 'idle')
+
+    if (abortedRollback) {
+      this.cacheReasons.set(sessionId, 'Stopped mid-reply — rebuilding checkpoint (hybrid model)')
     }
+    return { restored: false, match: 'none', tokens: null }
   }
 
   /** What this chat's prompt filled in: each entry sent in full, each one briefed inside another, and each left as a link. */
@@ -880,6 +969,7 @@ export class ChatRunner extends EventEmitter {
     if (!this.host.loadedId) return false
     await this.host.clearContext()
     this.cache.clearLive()
+    this.ramTracker.clearAll()
     this.cache.changed(null)
     return true
   }
@@ -1182,6 +1272,7 @@ export class ChatRunner extends EventEmitter {
     if (this.turn?.sessionId === sessionId) throw new ChatBusy('A reply is still being written in this chat. Wait for it to finish or stop it, then try again.')
     const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
     this.freeze(sessionId, agent, this.allowedFor(sessionId, agent))
+    this.cacheReasons.set(sessionId, 'Instructions refreshed — re-reading prompt')
     if (this.active?.sessionId === sessionId) this.closeActive()
     return true
   }
@@ -1530,11 +1621,10 @@ export class ChatRunner extends EventEmitter {
     const sampling = promptOptions(config, turn.agent.sampling)
     const functions = tools.length ? buildFunctions(this.callable(sessionId, turn.agent, tools), this.hooks(turn)) : undefined
     const local = chat.local
-    const every = turn.agent.remindEvery ?? DEFAULT_REMIND_EVERY
-    if (local && functions && every > 0)
+    if (local && functions && shouldAttachCheckIn(local, tools.length > 0, turn.agent.remindEvery, DEFAULT_REMIND_EVERY))
       functions[CHECK_IN] = {
-        description: 'Seven checks in every few turns.',
-        params: { type: 'object', properties: {} },
+        description: CHECK_IN_TOOL_SCHEMA.description,
+        params: CHECK_IN_TOOL_SCHEMA.params,
         handler: () => {
           const messages = this.sessions.messages(sessionId)
           return checkInText(messages, tools, 1, activeSummary(this.sessions.loadContext(sessionId).summaries, messages)) ?? ''
@@ -1550,7 +1640,7 @@ export class ChatRunner extends EventEmitter {
     const definitions = functions ? Object.fromEntries(Object.entries(functions).map(([name, f]) => [name, { description: f.description, params: f.params }])) : {}
     const fixed = estimateTokens((turn.systemPrompt ?? '') + JSON.stringify(definitions))
     turn.usageBase = { fixed, before: chat.used || fixed + estimateTokens(JSON.stringify(chat.getChatHistory().filter((h) => h.type !== 'system'))), size: chat.contextSize }
-    this.phase(turn, 'reading')
+    this.phase(turn, 'reading', null, this.cacheReasons.get(sessionId) ?? null)
     if (local) this.cache.setPhase(sessionId, 'building')
     let chosenToolChoice: ToolChoiceMode | null = null
     let sessionScene: SessionMeta['scene'] = null
@@ -1621,6 +1711,12 @@ export class ChatRunner extends EventEmitter {
     }
     const history = this.active?.chat === chat && !chat.disposed ? chat.getChatHistory() : null
     if (local && !chat.disposed) {
+      this.ramTracker.syncBoot(this.stateKey(modelId))
+      if (message.status === 'aborted') {
+        this.ramTracker.markAborted(sessionId)
+      } else {
+        this.ramTracker.markSeen(sessionId)
+      }
       this.cache.setLive(sessionId, chat.used > 0 ? chat.used : null)
     }
     if (!chat.disposed) {
@@ -1637,12 +1733,10 @@ export class ChatRunner extends EventEmitter {
           const from = this.reuseFrom.get(sessionId)
           this.reuseFrom.delete(sessionId)
           if (from) st.reuseFrom = from
-          // The turn that was given to the RAM cache instead of a disk restore: if it read most of the
-          // prompt again, the cache did not have it, so next time the file is restored.
-          if (this.ramSkipped.delete(sessionId)) {
-            if (st.promptTokens > 0 && st.reusedTokens < st.promptTokens / 2) this.ramMissed.add(sessionId)
-            else this.ramMissed.delete(sessionId)
-          }
+          const reason = this.cacheReasons.get(sessionId)
+          this.cacheReasons.delete(sessionId)
+          if (reason) st.cacheReason = reason
+          this.ramTracker.recordTurnReuse(sessionId, st.promptTokens, st.reusedTokens)
         }
         if (local)
           try {
@@ -1716,6 +1810,7 @@ export class ChatRunner extends EventEmitter {
           for (const m of applyTrim(plan, this.sessions.outputsDir(sessionId))) this.sessions.appendMessage(sessionId, m)
           const history = this.rebuildFor(sessionId, systemPrompt)
           this.applyHistory(sessionId, history)
+          this.cacheReasons.set(sessionId, 'Trimmed old tool outputs — re-reading from trim point')
           usage = this.measure(systemPrompt, tools, history, agent) ?? usage
           this.emitEvent('context.compacted', { sessionId, trimmed: plan.parts.length, summarised: 0 })
         }
@@ -1822,6 +1917,7 @@ export class ChatRunner extends EventEmitter {
       const history = this.rebuildFor(sessionId, systemPrompt)
       done = true
       this.applyHistory(sessionId, history)
+      this.cacheReasons.set(sessionId, 'Summarised older turns — re-reading from summary')
       const usage = this.measure(systemPrompt, tools, history, agent)
       if (usage) {
         this.sessions.saveContext(sessionId, { usage })
@@ -1964,18 +2060,19 @@ export class ChatRunner extends EventEmitter {
     const { systemPrompt } = this.instructionsFor(sessionId, agent)
     const activeForSession = this.active?.sessionId === sessionId && !this.active.chat.disposed ? this.active : null
     if (kept.size) {
-      // Cut the live history at the turn being rewound to. Rebuilding would re-render every earlier turn, and
-      // anything that differs by a byte makes the model read the chat again from there.
+      // Cut the exact history at the turn being rewound to (from live chat OR persisted history.json)
+      // so earlier turns never differ by a byte and keep their KV cache prefix intact.
       let nextHistory: ChatHistoryItem[] | null = null
-      if (activeForSession && typeof plan.target.historyIndex === 'number') {
-        const live = activeForSession.chat.getChatHistory()
+      const sourceHistory = activeForSession ? activeForSession.chat.getChatHistory() : this.sessions.loadHistory(sessionId)
+      if (sourceHistory && typeof plan.target.historyIndex === 'number') {
         const idx = plan.target.historyIndex
-        if (idx > 0 && idx <= live.length && (idx === live.length || live[idx]?.type === 'user')) {
-          nextHistory = live.slice(0, idx)
+        if (idx > 0 && idx <= sourceHistory.length && (idx === sourceHistory.length || sourceHistory[idx]?.type === 'user')) {
+          nextHistory = sourceHistory.slice(0, idx)
         }
       }
       const history = nextHistory ?? this.rebuildFor(sessionId, systemPrompt)
       this.applyHistory(sessionId, history)
+      this.cacheReasons.set(sessionId, 'Rewound chat')
       // Trimming belongs to the next send, when the turn has to fit; it is not done to a chat just rewound.
       this.refreshUsage(sessionId)
     } else {
@@ -2099,6 +2196,7 @@ export class ChatRunner extends EventEmitter {
     const history = this.historyBefore(sessionId, plan, systemPrompt)
     this.applyHistory(sessionId, history)
     this.cache.cut(sessionId)
+    this.cacheReasons.set(sessionId, 'Regenerating reply from previous turn')
 
     const now = Date.now()
     versions.push({ parts: [], createdAt: now, status: 'running' })
@@ -2182,9 +2280,10 @@ export class ChatRunner extends EventEmitter {
     this.refreshUsage(sessionId)
     this.emitEvent('session.rewritten', { sessionId })
     this.cache.cut(sessionId)
+    this.cacheReasons.set(sessionId, 'Switched reply version')
   }
 
-  fork(sessionId: string, messageId: string): { session: SessionMeta; text: string } {
+  fork(sessionId: string, messageId: string, cacheMode?: 'reuse' | 'copy'): { session: SessionMeta; text: string; cacheHandled: 'copied' | 'reused' | 'none' } {
     if (this.turn?.sessionId === sessionId) throw new ChatBusy('A reply is still being written in this chat. Stop it first, then fork.')
     if (this.compacting?.sessionId === sessionId) throw new ChatBusy('This chat is being summarised. Wait for the summary to finish, then try again.')
     const messages = this.sessions.messages(sessionId)
@@ -2206,10 +2305,37 @@ export class ChatRunner extends EventEmitter {
       summaries: pending > -1 ? summaries.slice(0, pending + 1) : summaries
     })
     if (keptMessages.length) {
+      // Preserve exact parent history slice up to the fork boundary so the KV cache prefix matches byte-for-byte.
+      const activeForParent = this.active?.sessionId === sessionId && !this.active.chat.disposed ? this.active : null
+      const parentHistory = activeForParent ? activeForParent.chat.getChatHistory() : this.sessions.loadHistory(sessionId)
+      const nextMsg = messages[keptMessages.length]
+      let exactSlice: ChatHistoryItem[] | null = null
+      if (parentHistory) {
+        if (whole) {
+          exactSlice = parentHistory
+        } else if (nextMsg && typeof nextMsg.historyIndex === 'number' && nextMsg.historyIndex > 0 && nextMsg.historyIndex <= parentHistory.length) {
+          exactSlice = parentHistory.slice(0, nextMsg.historyIndex)
+        }
+      }
       const agent = this.agents.getOrDefault(session.agentId)
-      this.sessions.saveHistory(session.id, this.rebuildFor(session.id, this.instructionsFor(session.id, agent).systemPrompt))
+      this.sessions.saveHistory(session.id, exactSlice ?? this.rebuildFor(session.id, this.instructionsFor(session.id, agent).systemPrompt))
     }
-    return { session, text: fromUser ? target.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : '' }
+
+    let cacheHandled: 'copied' | 'reused' | 'none' = 'none'
+    const hasParentDiskCache = Boolean(this.cache.store.find(sessionId))
+    if (hasParentDiskCache && !this.sessions.isIncognito(session.id)) {
+      const effectiveMode = cacheMode ?? (contextPrefs.get().forkCacheMode === 'copy' ? 'copy' : 'reuse')
+      if (effectiveMode === 'copy' && this.cache.store.copyCache(sessionId, session.id, session.title)) {
+        cacheHandled = 'copied'
+        this.cacheReasons.set(session.id, 'Copied cache from forked chat')
+        this.cache.changed(session.id)
+      } else {
+        this.sharedCacheSource.set(session.id, sessionId)
+        cacheHandled = 'reused'
+        this.cacheReasons.set(session.id, 'Reusing parent chat cache')
+      }
+    }
+    return { session, text: fromUser ? target.parts.map((p) => (p.type === 'text' ? p.text : '')).join('') : '', cacheHandled }
   }
 
   abort(sessionId: string): boolean {

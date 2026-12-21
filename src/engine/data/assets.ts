@@ -2,6 +2,7 @@ import { notFound } from '@shared/errors'
 import { compactId, fileName, isAssetId, stripRef } from '@shared/ids'
 import fs from 'node:fs'
 import path from 'node:path'
+import { sanitizeSpriteAtlas, type SpriteAtlasMeta } from '@shared/spriteAtlas'
 import type { AssetKind, AssetMeta, PictureArea } from '@shared/types'
 import crypto from 'node:crypto'
 import { newId, readJson, removePath, writeJson } from '../util/fs'
@@ -210,6 +211,44 @@ export class AssetStore {
       .map((a) => ({ ...a, w: Math.min(a.w, 1 - a.x), h: Math.min(a.h, 1 - a.y) }))
     const text = description.trim()
     const next: AssetMeta = { ...meta, description: text || undefined, areas: clean.length ? clean : undefined }
+    writeJson(this.metaFile(id), next)
+    this.changed(id, next)
+    return next
+  }
+
+  setAtlas(id: string, atlas: SpriteAtlasMeta | null): AssetMeta {
+    const meta = this.get(id)
+    if (atlas && meta.kind !== 'image') throw new DataError(`${meta.name} is not a picture, so it can't have sprite slices.`)
+    const clean = atlas ? sanitizeSpriteAtlas(atlas) : undefined
+    const next: AssetMeta = { ...meta, atlas: clean && clean.sprites.length > 0 ? clean : undefined }
+    writeJson(this.metaFile(id), next)
+    this.changed(id, next)
+    return next
+  }
+
+  /** Replaces an asset's master file bytes in place (zero re-compression) while preserving id, atlas slices, pivots, description, and areas. */
+  replaceFile(id: string, source: string): AssetMeta {
+    const meta = this.get(id)
+    const stat = fs.statSync(source, { throwIfNoEntry: false })
+    if (!stat || !stat.isFile()) throw new DataError(`${source} is not a file.`)
+    if (stat.size > MAX_ASSET) throw new DataError(`${source} is over 500 MB, the most Seven keeps.`)
+    const file = safeName(source)
+    const { mime, kind } = classify(file)
+    if (meta.atlas && kind !== 'image') throw new DataError(`Cannot replace an image atlas with a non-image file (${file}).`)
+    const oldTarget = this.filePath(meta)
+    const fingerprint = `${path.resolve(source)}|${stat.size}|${Math.round(stat.mtimeMs)}`
+    const next: AssetMeta = {
+      ...meta,
+      file,
+      mime,
+      kind,
+      size: stat.size,
+      fingerprint,
+      source: { ...meta.source, original: source }
+    }
+    const newTarget = this.filePath(next)
+    secure.copyIn(source, newTarget)
+    if (oldTarget !== newTarget && fs.existsSync(oldTarget)) removePath(oldTarget)
     writeJson(this.metaFile(id), next)
     this.changed(id, next)
     return next

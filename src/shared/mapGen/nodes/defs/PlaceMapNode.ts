@@ -1,23 +1,24 @@
 import { binaryOf, setLand } from 'agent_map_gen'
 import { cloneMap, compAt, rederiveTiles, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { MAP_TYPE, boolIn, numIn, vec2In } from '../io'
+import { numIn } from '../io'
+import { BoolPort, FloatPort, MapPort, Vec2Port } from '../ports'
 
 export class PlaceMapNode extends MapNodeDef {
   readonly id = 'place_map'
   readonly label = 'Place Map'
-  readonly group = 'Combiners'
+  readonly group = 'Paint & Layer'
   readonly order = 225
   readonly description = 'Puts one map onto another at a position and scale: its channels and Biomes replace the base’s wherever it has a Biome or Tile (or where Mask is on).'
   readonly inputs: readonly MapInputSpec[] = [
-    { id: 'base', label: 'Base', hint: 'Map to place onto', type: MAP_TYPE },
-    { id: 'piece', label: 'Piece', hint: 'Map to place', type: MAP_TYPE },
-    { id: 'mask', label: 'Mask', hint: 'Piece cells to place', type: { type: 'float', rank: 'field' }, optional: true },
-    vec2In('offset', 'Position', [0, 0], { min: -256, max: 256, step: 1 }, 'X, Y in tiles'),
-    { id: 'scale', label: 'Scale', hint: 'Piece size ×', type: { type: 'float', rank: 'value' }, default: { kind: 'number', type: 'float', lanes: [1] }, span: { min: 0.25, max: 4, step: 0.05 } },
-    boolIn('center', 'Center', true)
+    new MapPort('base', 'Base', { hint: 'Map to place onto' }),
+    new MapPort('piece', 'Piece', { hint: 'Map to place' }),
+    new FloatPort('mask', 'Mask', { hint: 'Piece cells to place', optional: true }),
+    new Vec2Port('offset', 'Position', { default: [0, 0], span: { min: -256, max: 256, step: 1 }, hint: 'X, Y in tiles' }),
+    new FloatPort('scale', 'Scale', { hint: 'Piece size ×', default: 1, span: { min: 0.25, max: 4, step: 0.05 } }),
+    new BoolPort('center', 'Center', { default: true })
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Map', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('out', 'Map')]
   readonly look: GraphNodeLook = { picture: 'out' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

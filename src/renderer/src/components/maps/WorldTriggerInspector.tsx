@@ -1,5 +1,6 @@
 import { Trash2, Zap } from 'lucide-react'
 import { triggerBadgeLabel, type TriggerDef } from '@shared/game/triggers'
+import type { ObjectLayerData } from '@shared/maps'
 import { confirmDelete, type MenuItem } from '../ui'
 import { InspectorShell, type InspectorTab } from './InspectorShell'
 import { triggerTabs } from './triggerTabs'
@@ -7,6 +8,7 @@ import { triggerTabs } from './triggerTabs'
 interface Props {
   trigger: TriggerDef
   world?: string
+  mapObjects?: ObjectLayerData[]
   isExpanded?: boolean
   onToggleExpand?: () => void
   onChange: (next: TriggerDef) => void
@@ -19,6 +21,7 @@ interface Props {
 export function WorldTriggerInspector({
   trigger,
   world = '',
+  mapObjects = [],
   isExpanded,
   onToggleExpand,
   onChange,
@@ -48,7 +51,7 @@ export function WorldTriggerInspector({
         </span>
       }
       place="worldTrigger"
-      tabs={[...triggerTabs(trigger, world, onChange, onFlush), ...extraTabs]}
+      tabs={[...triggerTabs(trigger, world, onChange, onFlush, mapObjects), ...extraTabs]}
       actions={actions}
       isExpanded={isExpanded}
       onToggleExpand={onToggleExpand}

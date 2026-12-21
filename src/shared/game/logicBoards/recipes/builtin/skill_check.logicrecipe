@@ -1,0 +1,22 @@
+[meta]
+id = action
+name = "Skill Check (Triggering Entity)"
+category = mechanics
+description = "Rolls a Perception check for whoever triggered the board: Pass heals and logs success; Fail deals trap damage to that same Triggerer."
+order = 25
+
+[nodes]
+root: logic_root "On Trigger"
+check: logic_skill_check "Perception Check" in:checkId=perception in:dc=12
+pass_heal: logic_heal "Reward Vitality" in:amount=10
+pass_log: logic_log_almanac "Log Breakthrough" in:text="Sharp senses spotted the hidden mechanism in time."
+fail_dmg: logic_deal_damage "Complication Damage"
+
+[edges]
+root.exec -> check.exec
+root.triggerer -> check.target
+check.pass -> pass_heal.exec
+root.triggerer -> pass_heal.target
+pass_heal.next -> pass_log.exec
+check.fail -> fail_dmg.exec
+root.triggerer -> fail_dmg.target

@@ -1,13 +1,18 @@
 import { useState } from 'react'
-import { ArrowUpRight, ChevronDown, GitBranch, Layers, Trash2 } from 'lucide-react'
-import { STORY_NODE_BY_KIND, type Storyboard, type StoryboardBinding } from '@shared/game/storyboards'
-import { TRIGGER_STARTERS, type TriggerStarter } from '@shared/game/triggers'
+import { ArrowUpRight, GitBranch, Trash2 } from 'lucide-react'
+import {
+  STORY_NODE_BY_KIND,
+  type Storyboard,
+  type StoryboardBinding
+} from '@shared/game/storyboards'
+import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
+import '@shared/game/storyboards/recipes'
 import { toId } from '@shared/ids'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { StoryboardSelect, useStoryboardOptions } from '../game/StoryboardSelect'
-import { Button, Field, Input, Popover, Segmented } from '../ui'
+import { Button, Field, Input, Segmented } from '../ui'
 import { nodeIcon } from './storyboardEditor/icons'
 import { StoryboardFloatingWindow } from './StoryboardFloatingWindow'
 
@@ -30,8 +35,6 @@ interface Props {
   worldId: string
   /** Display name used as default title when seeding/promoting an inline Storyboard. */
   title: string
-  /** Optional atomic callback when a starter template is picked (receives the new binding so callers commit both in one update). */
-  onStarterPicked?: (starter: TriggerStarter, binding: StoryboardBinding) => void
   /** Optional flush callback invoked when closing the floating inline editor so debounced parent drafts commit immediately. */
   onFlush?: () => void
 }
@@ -41,7 +44,6 @@ export function StoryboardBindingEditor({
   onChange,
   worldId,
   title,
-  onStarterPicked,
   onFlush
 }: Props) {
   const initialMode: BindingMode = value.storyboardId ? 'linked' : value.graph ? 'inline' : 'linked'
@@ -69,7 +71,7 @@ export function StoryboardBindingEditor({
       return
     }
     if (!value.graph) {
-      const seed = TRIGGER_STARTERS[TRIGGER_STARTERS.length - 1].build(worldId, title || 'Storyboard')
+      const seed = storyRecipeRegistry.get('blank')!.build(worldId, `inline_${Date.now().toString(36)}`, title || 'Storyboard')
       onChange({ storyboardId: undefined, subInputs: undefined, graph: seed })
       openWindow(seed.entryNodeId)
       return
@@ -79,13 +81,11 @@ export function StoryboardBindingEditor({
     }
   }
 
-  const applyStarter = (starter: TriggerStarter, openWindowFlag = true) => {
-    const graph = starter.build(worldId, title || starter.label)
-    const nextBinding: StoryboardBinding = { storyboardId: undefined, subInputs: undefined, graph }
+  const createBlankInline = () => {
+    const graph = storyRecipeRegistry.get('blank')!.build(worldId, `inline_${Date.now().toString(36)}`, title || 'Storyboard')
     setMode('inline')
-    if (onStarterPicked) onStarterPicked(starter, nextBinding)
-    else onChange(nextBinding)
-    if (openWindowFlag) openWindow(graph.entryNodeId)
+    onChange({ storyboardId: undefined, subInputs: undefined, graph })
+    openWindow(graph.entryNodeId)
   }
 
   const clearInline = () => {
@@ -187,41 +187,6 @@ export function StoryboardBindingEditor({
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-1">
-                  <Popover
-                    align="end"
-                    side="bottom"
-                    className="w-56 p-1"
-                    triggerClassName="flex h-6 items-center gap-1 border border-line/60 px-1.5 font-ui text-[10.5px] text-dim hover:border-accent/60 hover:text-ink cursor-pointer"
-                    trigger={
-                      <>
-                        <Layers className="h-3 w-3" />
-                        <span>Template</span>
-                        <ChevronDown className="h-3 w-3" />
-                      </>
-                    }
-                  >
-                    {(close) => (
-                      <div className="flex flex-col gap-0.5">
-                        <div className="border-b border-line/40 px-2 py-1 font-label text-[9.5px] caps-12 text-faint">
-                          Replace with starter
-                        </div>
-                        {TRIGGER_STARTERS.map((s) => (
-                          <button
-                            key={s.id}
-                            type="button"
-                            onClick={() => {
-                              applyStarter(s, true)
-                              close()
-                            }}
-                            className="flex flex-col gap-0.5 px-2 py-1.5 text-left hover:bg-accent/15 cursor-pointer"
-                          >
-                            <span className="text-[11.5px] font-semibold text-ink">{s.label}</span>
-                            <span className="text-[10px] text-dim">{s.description}</span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </Popover>
                   <Button
                     size="sm"
                     variant="ghost"
@@ -285,20 +250,10 @@ export function StoryboardBindingEditor({
             </div>
           ) : (
             <div className="flex flex-col gap-1.5 border border-line/50 tone-panel-40 p-2.5">
-              <span className="font-label text-[10px] caps-8 text-dim">Start from a template</span>
-              <div className="grid grid-cols-2 gap-1.5">
-                {TRIGGER_STARTERS.map((s) => (
-                  <Button
-                    key={s.id}
-                    size="sm"
-                    variant="secondary"
-                    onClick={() => applyStarter(s, true)}
-                    className="justify-start"
-                  >
-                    {s.label}
-                  </Button>
-                ))}
-              </div>
+              <span className="font-label text-[10px] caps-8 text-dim">No inline storyboard yet</span>
+              <Button size="sm" variant="secondary" icon={<GitBranch className="h-3.5 w-3.5" />} onClick={createBlankInline}>
+                Create inline storyboard
+              </Button>
             </div>
           )}
         </div>

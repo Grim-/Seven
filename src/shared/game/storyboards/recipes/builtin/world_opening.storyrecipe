@@ -1,0 +1,22 @@
+[meta]
+id = world_opening
+name = "World Opening: Awakening"
+presentation = stage
+trigger = new_save
+once = true
+description = "Fade from black, wake into the world, choose or synthesize your character, and begin the opening scene."
+order = 15
+
+[nodes]
+curtain_start: curtain "Fade From Black" curtainMode=fade_black durationMs=900 caption="Sunlight breaks across your closed eyelids…"
+narration_wake: scene_line "First Light" text="You wake slowly, eyes blurring against morning light. Distant voices murmur beyond the doorway, and the scent of woodsmoke lingers in the air." moodPreset=hearth
+  line "You wake slowly, eyes blurring against morning light. Distant voices murmur beyond the doorway, and the scent of woodsmoke lingers in the air." id=l_1
+char_setup: character_setup "Who Are You?" allowPresets=true allowAgentSynthesis=true promptPlaceholder="Describe who you are, what you carry, or how you ended up here…"
+opening_scroll: story_scroll "First Steps" subtitle="Prologue" text="Before you step outside, a worn pack rests beside the cot and voices rise from the yard below." allowDmImprov=true
+  choice c_listen "Listen at the door" check=perception dc=12 outcome="You catch hurried whispers about a dispute at the square."
+  choice c_step_out "Step straight outside" outcome="You shoulder your pack and push open the door."
+
+[edges]
+curtain_start -> narration_wake
+narration_wake -> char_setup
+char_setup -> opening_scroll

@@ -1,7 +1,8 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronDown, Clapperboard, Cog, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Plus, Search, X } from 'lucide-react'
 import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
 import { cn } from '../../../lib/cn'
+import { BoardBadge, BoardIcon, boardToneStyle } from '../../boards/BoardBadge'
 import { Popover } from '../../ui'
 import { PRESENTATION_LABEL } from './starterMeta'
 
@@ -9,15 +10,9 @@ type ShowFilter = 'all' | 'story' | 'logic'
 
 const FILTERS: readonly { id: ShowFilter; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'story', label: 'Story' },
-  { id: 'logic', label: 'Logic' }
+  { id: 'story', label: 'Storyboards' },
+  { id: 'logic', label: 'Logic Boards' }
 ]
-
-function boardBadge(board: Storyboard): { label: string; icon: typeof Cog; toneClass: string } {
-  return isLogicBoard(board)
-    ? { label: 'Logic board', icon: Cog, toneClass: 'text-tint-cyan' }
-    : { label: 'Story board', icon: Clapperboard, toneClass: 'text-accent' }
-}
 
 /**
  * Rich visual card-based Storyboard Switcher Popover (replaces bare text dropdowns).
@@ -40,8 +35,8 @@ export function StoryboardSwitcher({
   const [query, setQuery] = useState('')
   const [showFilter, setShowFilter] = useState<ShowFilter>('all')
 
-  const activeBadge = boardBadge(activeBoard)
-  const ActiveIcon = activeBadge.icon
+  const activeKind = isLogicBoard(activeBoard) ? 'logic' : 'storyboard'
+  const activeStyle = boardToneStyle(activeKind)
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -73,13 +68,17 @@ export function StoryboardSwitcher({
       trigger={
         <button
           type="button"
-          title="Switch storyboard"
-          className="flex h-8 min-w-[240px] max-w-[340px] items-center gap-2 border border-line/60 tone-well-80 px-2.5 text-left transition-colors hover:border-accent cursor-pointer"
+          title="Switch board"
+          className={cn(
+            'flex h-8 min-w-[240px] max-w-[340px] items-center gap-2 border border-l-2 border-line/60 tone-well-80 px-2.5 text-left transition-colors hover:border-accent cursor-pointer',
+            activeStyle.rail
+          )}
         >
-          <ActiveIcon className={cn('h-4 w-4 shrink-0', activeBadge.toneClass)} />
+          <BoardIcon kind={activeKind} className="h-4 w-4" />
           <span className="min-w-0 flex-1 truncate font-display text-[12.5px] font-bold text-ink">
             {activeBoard.title || activeBoard.id}
           </span>
+          <BoardBadge kind={activeKind} short />
           <span className="shrink-0 font-data text-[10px] text-dim">{activeBoard.nodes.length}n</span>
           <ChevronDown className="h-3.5 w-3.5 shrink-0 text-dim" />
         </button>
@@ -152,8 +151,8 @@ export function StoryboardSwitcher({
               <div className="py-6 text-center text-[11.5px] text-dim">No matching storyboards.</div>
             ) : (
               filtered.map((board) => {
-                const badge = boardBadge(board)
-                const BadgeIcon = badge.icon
+                const kind = isLogicBoard(board) ? 'logic' : 'storyboard'
+                const tone = boardToneStyle(kind)
                 const selected = board.id === activeBoard.id
                 const isGlobal = !board.worldId
                 return (
@@ -165,27 +164,26 @@ export function StoryboardSwitcher({
                       close()
                     }}
                     className={cn(
-                      'flex flex-col gap-1 border p-2 text-left transition-colors cursor-pointer',
+                      'flex flex-col gap-1 border border-l-2 p-2 text-left transition-colors cursor-pointer',
+                      tone.rail,
                       selected
-                        ? 'border-accent/60 bg-accent/12'
-                        : 'border-line/40 tone-well-60 hover:border-accent/60 hover:tone-panel-85'
+                        ? tone.activeCard
+                        : 'border-line/40 tone-well-60 hover:border-line hover:tone-panel-85'
                     )}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <div className="flex min-w-0 items-center gap-1.5">
-                        <BadgeIcon className={cn('h-4 w-4 shrink-0', badge.toneClass)} />
+                        <BoardIcon kind={kind} className="h-3.5 w-3.5" />
                         <span className="truncate font-display text-[12.5px] font-bold text-ink">
                           {board.title || board.id}
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <span className={cn('font-label text-[8.5px] font-bold caps-8', badge.toneClass)}>
-                          {badge.label}
-                        </span>
+                        <BoardBadge kind={kind} short />
                         <span className="font-data text-[10px] text-dim">
-                          {board.nodes.length} nodes · {PRESENTATION_LABEL[board.presentation ?? 'stage']}
+                          {board.nodes.length}n{kind === 'storyboard' ? ` · ${PRESENTATION_LABEL[board.presentation ?? 'stage']}` : ''}
                         </span>
-                        {selected && <Check className="h-3.5 w-3.5 text-accent" />}
+                        {selected && <Check className={cn('h-3.5 w-3.5', tone.text)} />}
                       </div>
                     </div>
                     <div className="flex items-center justify-between gap-2">

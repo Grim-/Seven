@@ -7,22 +7,15 @@ import { CREATURE_TEMPLATES } from '@shared/game/defs'
 import { contest, rollCheck, type CheckRoll } from '@shared/game/rules'
 import {
   cleanStoryboard,
-  starterActionStoryboard,
-  starterAgentCharForgeStoryboard,
-  starterBlankStoryboard,
-  starterChatStoryboard,
-  starterDecisionStoryboard,
-  starterOpeningStoryboard,
-  starterOutcomeStoryboard,
-  starterPortalStoryboard,
-  starterShopStoryboard,
-  starterTrapStoryboard,
   type Storyboard,
   type StoryboardPresentation,
-  type StoryboardStarterKind,
   type StoryboardViewport,
   type TargetWorldMode
 } from '@shared/game/storyboards'
+import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
+import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
+import '@shared/game/storyboards/recipes'
+import '@shared/game/logicBoards/recipes'
 import { gameCatalog } from '../../modules/game/characters'
 import { findSheet, getSheet } from '../library/sheets'
 import { ToolError } from '../tools/types'
@@ -113,8 +106,9 @@ class StoryboardStore extends EventEmitter {
   createStarter(
     worldId: string,
     title?: string,
-    starterKind?: StoryboardStarterKind,
+    starterKind?: string,
     opts?: {
+      boardKind?: 'storyboard' | 'logic'
       targetWorldMode?: TargetWorldMode
       targetWorldId?: string
       presentation?: StoryboardPresentation
@@ -124,32 +118,30 @@ class StoryboardStore extends EventEmitter {
     const standalone = this.isStandalone(worldId)
     const normalizedWorld = standalone ? '' : worldId
     if (!standalone && !worlds.exists(worldId)) throw new WorldError(`There is no world "${worldId}".`)
-    const PREFIXES: Record<StoryboardStarterKind, string> = {
-      prelude: standalone ? 'chat_prelude' : 'opening_awakening',
-      agent_char_forge: 'agent_char_forge',
-      decision: 'decision',
-      action: 'action_check',
-      portal: 'portal',
-      trap: 'trap',
-      shop: 'shop',
-      outcome: 'event_outcome',
-      blank: 'storyboard'
+
+    const requestedId = starterKind?.trim() || (opts?.boardKind === 'logic' ? 'action' : 'prelude')
+    const effectiveBoardKind: 'storyboard' | 'logic' =
+      opts?.boardKind ?? (logicRecipeRegistry.get(requestedId) && !storyRecipeRegistry.get(requestedId) ? 'logic' : 'storyboard')
+
+    const resolvedRecipeId =
+      effectiveBoardKind === 'logic'
+        ? (requestedId === 'blank' ? 'blank_logic' : requestedId)
+        : (requestedId === 'prelude' && !standalone && storyRecipeRegistry.get('world_opening') ? 'world_opening' : requestedId)
+
+    const recipe =
+      effectiveBoardKind === 'logic'
+        ? (logicRecipeRegistry.get(resolvedRecipeId) ?? logicRecipeRegistry.get('blank_logic') ?? logicRecipeRegistry.list()[0])
+        : (storyRecipeRegistry.get(resolvedRecipeId) ?? storyRecipeRegistry.get('blank') ?? storyRecipeRegistry.list()[0])
+
+    if (!recipe) {
+      throw new ToolError(`No ${effectiveBoardKind === 'logic' ? 'logic' : 'storyboard'} recipe registered for "${requestedId}".`)
     }
-    const kind: StoryboardStarterKind = starterKind ?? 'prelude'
-    const id = this.freeId(normalizedWorld, PREFIXES[kind])
+
+    const prefix = effectiveBoardKind === 'logic' ? `logic_${recipe.id}` : recipe.id
+    const id = this.freeId(normalizedWorld, prefix)
     const label = title?.trim()
-    const BUILDERS: Record<StoryboardStarterKind, () => Storyboard> = {
-      prelude: () => (standalone ? starterChatStoryboard(id) : starterOpeningStoryboard(normalizedWorld, id)),
-      agent_char_forge: () => starterAgentCharForgeStoryboard(normalizedWorld, id, label || 'Agent Character Forge'),
-      decision: () => ({ ...starterDecisionStoryboard(id, label || 'Quick Decision'), worldId: normalizedWorld }),
-      action: () => ({ ...starterActionStoryboard(id, label || 'Skill Check'), worldId: normalizedWorld }),
-      portal: () => starterPortalStoryboard(normalizedWorld, id, label || 'Portal / Doorway'),
-      trap: () => starterTrapStoryboard(normalizedWorld, id, label || 'Trap / Hazard'),
-      shop: () => starterShopStoryboard(normalizedWorld, id, label || 'Merchant Shop'),
-      outcome: () => starterOutcomeStoryboard(normalizedWorld, id, label || 'Event Fallout'),
-      blank: () => starterBlankStoryboard(normalizedWorld, id, label || 'New Storyboard')
-    }
-    const starter = BUILDERS[kind]()
+    const starter = recipe.build(normalizedWorld, id, label)
+    starter.boardKind = effectiveBoardKind
     if (label) starter.title = label
     if (opts?.description?.trim()) starter.description = opts.description.trim()
     if (opts?.targetWorldMode) starter.targetWorldMode = opts.targetWorldMode

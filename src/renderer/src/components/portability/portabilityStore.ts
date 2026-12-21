@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { PortabilityFormat, PortablePeekResult } from '@shared/portability'
+import type { PortabilityFormat, PortableImportEntryResult, PortablePeekResult } from '@shared/portability'
 import { engine, main } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
@@ -21,10 +21,11 @@ export interface PortableExportState {
 
 export interface PortableArrival {
   id: number
-  peek: PortablePeekResult
+  peek: PortablePeekResult | null
   targetKind: string | null
   dropped: DroppedFile | null
   ask: boolean
+  onImported?: (imported: PortableImportEntryResult[]) => void
 }
 
 let basketSeq = 0
@@ -101,6 +102,21 @@ export function updatePortableArrival(id: number, patch: Partial<PortableArrival
 
 export function nextPortableArrival(): void {
   usePortability.setState((s) => ({ arrived: s.arrived.slice(1) }))
+}
+
+export function openPortableImport(opts: {
+  targetKind?: string | null
+  onImported?: (imported: PortableImportEntryResult[]) => void
+} = {}): void {
+  const next: PortableArrival = {
+    id: ++arrivalSeq,
+    peek: null,
+    targetKind: opts.targetKind ?? null,
+    dropped: null,
+    ask: false,
+    onImported: opts.onImported
+  }
+  usePortability.setState((s) => ({ arrived: [...s.arrived, next] }))
 }
 
 export async function openPortableImportFromFiles(targetKind: string | null = null): Promise<void> {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
-import { RotateCcw } from 'lucide-react'
+import { ChevronLeft, ChevronRight, RotateCcw } from 'lucide-react'
 import { evalMathExpr } from '@shared/mathExpr'
 import { cn } from '../../lib/cn'
 
@@ -13,6 +13,8 @@ export interface ScrubNumberProps {
   unit?: string
   defaultValue?: number
   title?: string
+  /** Only fire `onChange` when the drag finishes (pointer up) instead of mid-drag. */
+  commitOnRelease?: boolean
   className?: string
 }
 
@@ -34,6 +36,7 @@ export function ScrubNumber({
   unit,
   defaultValue,
   title,
+  commitOnRelease = false,
   className
 }: ScrubNumberProps) {
   const [editing, setEditing] = useState(false)
@@ -45,7 +48,7 @@ export function ScrubNumber({
   latestOnChange.current = onChange
   const pendingRef = useRef<number | null>(null)
   const timerRef = useRef<number | null>(null)
-  const drag = useRef<{ x: number; start: number; moved: boolean } | null>(null)
+  const drag = useRef<{ lastX: number; raw: number; moved: boolean; startX: number } | null>(null)
   const decimals = decimalsOf(step)
 
   useEffect(() => {
@@ -66,8 +69,6 @@ export function ScrubNumber({
 
   useEffect(() => flush, [])
 
-  /** Scrubbing moves in whole steps; min / max only set how far a drag travels, never a limit. */
-  const snap = (n: number): number => Number((Math.round((n - min) / step) * step + min).toFixed(decimals))
   /** Typed, stepped and reset values are kept exactly (only float noise like 0.30000000000000004 is tidied). */
   const tidy = (n: number): number => Number(n.toPrecision(12))
   const commit = (n: number) => {
@@ -81,12 +82,15 @@ export function ScrubNumber({
     setLive(next)
     if (next !== value) latestOnChange.current(next)
   }
-  const schedule = (n: number) => {
+  const schedule = (n: number, fineStep = false) => {
     if (!Number.isFinite(n)) return
-    const next = snap(n)
+    const activeStep = fineStep ? step * 0.1 : step
+    const activeDecimals = decimalsOf(activeStep)
+    const next = Number((Math.round((n - min) / activeStep) * activeStep + min).toFixed(activeDecimals))
     if (next === liveRef.current) return
     setLive(next)
     pendingRef.current = next
+    if (commitOnRelease) return
     if (timerRef.current !== null) window.clearTimeout(timerRef.current)
     timerRef.current = window.setTimeout(() => {
       timerRef.current = null
@@ -113,16 +117,19 @@ export function ScrubNumber({
     e.stopPropagation()
     if (editing || e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
-    drag.current = { x: e.clientX, start: liveRef.current, moved: false }
+    drag.current = { lastX: e.clientX, startX: e.clientX, raw: liveRef.current, moved: false }
   }
   const onPointerMove = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
     if (!d) return
-    const dx = e.clientX - d.x
-    if (!d.moved && Math.abs(dx) < 3) return
+    if (!d.moved && Math.abs(e.clientX - d.startX) < 3) return
+    const deltaPx = e.clientX - d.lastX
+    d.lastX = e.clientX
     d.moved = true
-    const rate = ((max - min) / SCRUB_PX_FOR_FULL_RANGE) * (e.shiftKey ? 0.1 : 1)
-    schedule(d.start + dx * rate)
+    const mult = e.shiftKey ? 0.1 : e.altKey ? 4 : 1
+    const rate = ((max - min) / SCRUB_PX_FOR_FULL_RANGE) * mult
+    d.raw += deltaPx * rate
+    schedule(d.raw, e.shiftKey)
   }
   const onPointerUp = (e: PointerEvent<HTMLDivElement>) => {
     const d = drag.current
@@ -178,8 +185,23 @@ export function ScrubNumber({
         className="pointer-events-none absolute inset-y-0 left-0 border-r-2 border-accent/80 bg-accent/15"
         style={{ width: `${pct}%` }}
       />
+      {!editing && (
+        <button
+          type="button"
+          tabIndex={-1}
+          title={`Decrease by ${step} (Shift = fine)`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            commit(liveRef.current - step * (e.shiftKey ? 0.1 : 1))
+          }}
+          className="relative z-[1] hidden h-full w-4 shrink-0 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent group-hover:flex cursor-pointer"
+        >
+          <ChevronLeft className="h-3 w-3" />
+        </button>
+      )}
       {label && (
-        <span className="relative z-[1] shrink-0 truncate pl-2 pr-1 font-label text-[9px] caps-8 text-dim">{label}</span>
+        <span className="relative z-[1] shrink-0 truncate pl-1.5 pr-1 font-label text-[9px] caps-8 text-dim">{label}</span>
       )}
       {editing ? (
         <input
@@ -196,7 +218,7 @@ export function ScrubNumber({
           className="relative z-[1] h-full min-w-0 flex-1 bg-transparent px-2 text-right font-data text-[11.5px] text-ink outline-none"
         />
       ) : (
-        <span className="relative z-[1] ml-auto flex items-baseline gap-0.5 pr-2 font-data text-[11.5px] text-ink">
+        <span className="relative z-[1] ml-auto flex items-baseline gap-0.5 pr-1.5 font-data text-[11.5px] text-ink">
           {shown(live)}
           {unit && <span className="text-[9.5px] text-faint">{unit}</span>}
         </span>
@@ -204,12 +226,31 @@ export function ScrubNumber({
       {canReset && !editing && (
         <button
           type="button"
+          tabIndex={-1}
           title={`Reset to ${defaultValue}`}
           onPointerDown={(e) => e.stopPropagation()}
-          onClick={() => commit(defaultValue as number)}
-          className="relative z-[1] mr-1 hidden h-5 w-5 shrink-0 items-center justify-center text-dim hover:text-accent group-hover:flex cursor-pointer"
+          onClick={(e) => {
+            e.stopPropagation()
+            commit(defaultValue as number)
+          }}
+          className="relative z-[1] hidden h-full w-4 shrink-0 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent group-hover:flex cursor-pointer"
         >
           <RotateCcw className="h-3 w-3" />
+        </button>
+      )}
+      {!editing && (
+        <button
+          type="button"
+          tabIndex={-1}
+          title={`Increase by ${step} (Shift = fine)`}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={(e) => {
+            e.stopPropagation()
+            commit(liveRef.current + step * (e.shiftKey ? 0.1 : 1))
+          }}
+          className="relative z-[1] hidden h-full w-4 shrink-0 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent group-hover:flex cursor-pointer"
+        >
+          <ChevronRight className="h-3 w-3" />
         </button>
       )}
     </div>

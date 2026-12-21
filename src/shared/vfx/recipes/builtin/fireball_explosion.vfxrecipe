@@ -1,0 +1,29 @@
+# Seven VFX Recipe v1
+[meta]
+id = fireball_explosion
+name = Fireball Explosion
+category = spell
+space = world
+order = 2
+description = Multi-stage fiery blast with shockwave, flying cinders, lingering smoke, scorch decal, and screen shake.
+
+[nodes]
+root: vfx_root
+flash: sprite_flash name="Core Flash" playMode=one_shot blendMode=add sprite=starburst size=150,150 color=amber durationMs=240
+wave: shockwave_ring name="Blast Ring" playMode=one_shot startRadius=12 endRadius=170 thickness=8 rings=2 staggerMs=90 ringDurationMs=480 color=amber durationMs=560
+burst: particle_emitter name="Fire Burst" playMode=one_shot blendMode=add sprite=flame_wisp bursts=0:36 maxParticles=80 life=280..620 size=18..42 speed=70..220 angle=0..360 gravity=0,-60 drag=0.08 color=amber colorStops=0:ink@1,0.35:amber@0.95,0.75:alert@0.6,1:alert@0 shapeKind=circle_ring radius=16
+cinders: particle_emitter name="Flying Cinders" playMode=one_shot blendMode=add sprite=hard_spark bursts=0:45 maxParticles=90 life=400..900 size=4..9 speed=110..290 angle=0..360 gravity=0,240 drag=0.05 color=amber colorStops=0:ink@1,0.5:amber@0.9,1:alert@0
+smoke_delay: vfx_delay durationMs=120
+smoke: particle_emitter name="Lingering Smoke" playMode=one_shot blendMode=normal sprite=smoke_puff bursts=0:22 maxParticles=50 life=650..1200 size=28..64 velocity=0,-35 velocityRandom=35,20 gravity=0,-30 drag=0.06 color=dim colorStops=0:dim@0.55,1:bg@0 shapeKind=circle_ring radius=24
+scorch: decal_mark name="Scorch Mark" playMode=one_shot blendMode=multiply sprite=soft_orb size=140,140 opacity=0.55 fadeInMs=80 holdMs=1400 fadeOutMs=800 color=bg
+shake: screen_fx name="Impact Shake" playMode=one_shot screenImpactId=shake_heavy screenIntensity=0.75 durationMs=340
+
+[wires]
+root.start -> flash.start
+root.start -> wave.start
+root.start -> burst.start
+root.start -> cinders.start
+root.start -> smoke_delay.in
+root.start -> scorch.start
+root.start -> shake.start
+smoke_delay.out -> smoke.start

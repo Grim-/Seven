@@ -235,6 +235,12 @@ export interface Tileset {
   count: number
   margin: number
   spacing: number
+  /** Optional explicit resolver id (e.g. 'wang-4corner' | 'plain-grid'). */
+  resolver?: string
+  /** Optional Wang `.tsx` mapping asset ID. */
+  wangAssetId?: string
+  /** Optional UV bleed inset in pixels (inherited from AssetMeta.atlas when attached). */
+  bleedInset?: number
 }
 
 export type CreatureDisposition = 'hostile' | 'neutral' | 'friendly'

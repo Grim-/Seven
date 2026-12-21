@@ -1,4 +1,4 @@
-import { MapTrigger } from '@shared/game/components'
+import { TRIGGER_INTERACT_VERB } from '@shared/game/triggers'
 import { createComponents, verbLabel } from '@shared/game/core'
 import { mapObjects } from '@shared/maps'
 import type { ReadyTargetAction } from '../hud/targetActions/registry'
@@ -30,8 +30,7 @@ export function liveActions(world: string, thing: string, actor?: string | null,
   const trigger = host.triggers.find(t => t.id === thing)
   if (trigger) {
     if (trigger.once && host.save?.used.includes(trigger.id)) return []
-    if (trigger.hiddenIfFlag && host.save?.flags[trigger.hiddenIfFlag]) return []
-    const verb = MapTrigger.interaction
+    const verb = TRIGGER_INTERACT_VERB
     return [{
       id: verb.id,
       label: verbLabel(verb, trigger.name),

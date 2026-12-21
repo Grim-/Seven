@@ -1,33 +1,51 @@
 import { create } from 'zustand'
-import { BUILTIN_VFX_PREFABS, builtinVfxPrefab, type VfxPrefab } from '@shared/vfx'
+import type { VfxPrefab } from '@shared/vfx'
+import { vfxRecipeRegistry } from '@shared/extensions/vfx/recipes'
+import { runVfxGraph } from '@shared/vfx/graph/prefab'
+import type { VfxGraph } from '@shared/vfxGraphs'
 import { engine, on } from '../lib/ipc'
+import { noteFailure } from './problems'
 
 interface VfxPrefabStoreState {
+  /** Every VFX graph: saved ones, then built-in and Module recipes not saved over. */
+  graphs: VfxGraph[]
+  /** What each graph plays, in the same order: what `VfxEngine` and the pickers use. */
   prefabs: VfxPrefab[]
   loaded: boolean
   refresh: () => Promise<void>
-  save: (prefab: VfxPrefab, previousId?: string | null) => Promise<VfxPrefab>
+  save: (graph: VfxGraph, previousId?: string | null) => Promise<VfxGraph>
   remove: (id: string) => Promise<boolean>
   resolve: (id: string | null | undefined) => VfxPrefab | null
 }
 
 let initialized = false
+/** The engine's list at the last refresh; Module recipes are merged in whenever they change. */
+let saved: VfxGraph[] = []
 
-export const useVfxPrefabStore = create<VfxPrefabStoreState>((set, get) => ({
-  prefabs: [...BUILTIN_VFX_PREFABS],
+/** The engine's graphs plus the recipes only this window has (registered by Modules). */
+async function publish(): Promise<void> {
+  const ids = new Set(saved.map((g) => g.id))
+  const graphs = [...saved, ...vfxRecipeRegistry.list().flatMap((r) => (ids.has(r.id) ? [] : [r.build()]))]
+  const prefabs = await Promise.all(graphs.map(async (g) => (await runVfxGraph(g)).prefab))
+  useVfxPrefabStore.setState({ graphs, prefabs, loaded: true })
+}
+
+export const useVfxPrefabStore = create<VfxPrefabStoreState>((_set, get) => ({
+  graphs: [],
+  prefabs: [],
   loaded: false,
   refresh: async () => {
     try {
-      const list = await engine('vfx.list', {})
-      set({ prefabs: list, loaded: true })
-    } catch {
-      set({ loaded: true })
+      saved = await engine('vfx.list', {})
+    } catch (err) {
+      noteFailure('vfx', 'Could not list VFX prefabs')(err)
     }
+    await publish()
   },
-  save: async (prefab, previousId = null) => {
-    const saved = await engine('vfx.save', { prefab, previousId })
+  save: async (graph, previousId = null) => {
+    const result = await engine('vfx.save', { graph, previousId })
     await get().refresh()
-    return saved
+    return result
   },
   remove: async (id) => {
     const ok = await engine('vfx.delete', { id })
@@ -37,7 +55,7 @@ export const useVfxPrefabStore = create<VfxPrefabStoreState>((set, get) => ({
   resolve: (id) => {
     const key = String(id || '').trim().toLowerCase()
     if (!key) return null
-    return get().prefabs.find((p) => p.id.toLowerCase() === key) ?? builtinVfxPrefab(key)
+    return get().prefabs.find((p) => p.id.toLowerCase() === key) ?? null
   }
 }))
 
@@ -47,5 +65,8 @@ export function ensureVfxPrefabStoreLoaded(): void {
   void useVfxPrefabStore.getState().refresh()
   on('vfx.changed', () => {
     void useVfxPrefabStore.getState().refresh()
+  })
+  vfxRecipeRegistry.subscribe(() => {
+    void publish()
   })
 }

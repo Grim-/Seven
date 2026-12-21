@@ -1,3 +1,4 @@
+import { parseSpriteRef } from '@shared/spriteAtlas'
 import { noteFailure } from '../store/problems'
 import { engine, main } from './ipc'
 import { assetUrl, useData } from '../store/data'
@@ -5,7 +6,9 @@ import { assetUrl, useData } from '../store/data'
 export function assetUrlOf(id: string): Promise<string | null> {
   if (!id) return Promise.resolve(null)
   if (id.startsWith('data:')) return Promise.resolve(id)
-  return engine('data.assets.find', { id }).then(
+  const { assetId } = parseSpriteRef(id)
+  if (!assetId) return Promise.resolve(null)
+  return engine('data.assets.find', { id: assetId }).then(
     (a) => {
       if (!a) return null
       useData.getState().onAsset(a.id, a)
@@ -72,7 +75,9 @@ export async function readImage(id: string): Promise<ImageBitmap | null> {
       return null
     }
   }
-  const found = await main('assets.readImage', { id })
+  const { assetId } = parseSpriteRef(id)
+  if (!assetId) return null
+  const found = await main('assets.readImage', { id: assetId })
   if (!found) return null
   try {
     return await bitmapOf(found.bytes, found.mime)

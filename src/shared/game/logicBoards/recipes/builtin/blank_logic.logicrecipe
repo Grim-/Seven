@@ -1,0 +1,9 @@
+[meta]
+id = blank_logic
+name = "Blank Logic Board"
+category = automation
+description = "Clean Logic Board starting with the permanent On Trigger root node."
+order = 90
+
+[nodes]
+root: logic_root "On Trigger"

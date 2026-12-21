@@ -1,0 +1,28 @@
+[meta]
+id = cold_front
+name = "Cold Front (Map & Weather Mutation)"
+category = events
+dmCallable = true
+signals = winter_curse_triggered
+description = "Mutates the Active Map (or any wired World Map) to freezing blizzard weather and runs the Frozen Heart Map Generator graph with a Tundra biome override and random seed."
+order = 15
+
+[nodes]
+root: logic_root "On Trigger"
+cold_weather: logic_weather_ref "Blizzard" in:value=blizzard
+cold_biome: logic_biome_ref "Tundra Biome" in:value=tundra
+rng_seed: logic_random_int "Random Seed" in:min=1 in:max=99999
+set_wx: logic_set_map_weather "Freeze Active Map" in:mood=blizzard in:intensity=1.5
+run_gen: logic_run_map_graph "Mutate Map Terrain" in:graph=overworld-frozen-heart
+log: logic_log_almanac "Record Cold Front" in:text="A bitter cold front swept across the region, blanketing the terrain in frost."
+
+[edges]
+root.exec -> set_wx.exec
+root.activeMap -> set_wx.targetMap
+cold_weather.value -> set_wx.weather
+set_wx.next -> run_gen.exec
+root.activeMap -> run_gen.targetMap
+cold_biome.value -> run_gen.biomeOverride
+cold_weather.value -> run_gen.weatherOverride
+rng_seed.value -> run_gen.seed
+run_gen.done -> log.exec

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react'
 import { boardNodeRegistry } from '@shared/extensions/nodes/registry'
 import {
+  isLogicBoard,
   isStageNode,
   listStoryNodeCatalog,
   resolveStoryNodeMeta,
@@ -46,6 +47,7 @@ import {
   type GraphNodeTemplate
 } from '../nodeGraph'
 import { openPortableExport, openPortableImportFromFiles } from '../portability/portabilityStore'
+import { LogicBoardEditor } from '../boards/LogicBoardEditor'
 import { useReportActiveEntry } from '../../store/activeKindEntry'
 import { Button, EmptyState, NamedIcon, type MenuItem, confirmDelete } from '../ui'
 import { isVisualDisplayNode } from './StoryNodeVisualPreview'
@@ -91,7 +93,8 @@ export function StoryboardGraphEditor({
   initialNodeId = null,
   embeddedBoard = null,
   onChangeEmbeddedBoard,
-  hideBoardBar = false
+  hideBoardBar = false,
+  onBack
 }: {
   worldId: string
   initialBoardId?: string | null
@@ -100,6 +103,7 @@ export function StoryboardGraphEditor({
   embeddedBoard?: Storyboard | null
   onChangeEmbeddedBoard?: (next: Storyboard) => void
   hideBoardBar?: boolean
+  onBack?: () => void
 }) {
   const isEmbedded = Boolean(embeddedBoard && onChangeEmbeddedBoard)
   const isStandalone = !worldId.trim()
@@ -707,6 +711,51 @@ export function StoryboardGraphEditor({
         history={cmdHistory.canvasHistory}
         onPatchNode={(patch, dataPatch, meta) => updateNodeById(directorNode.id, patch, dataPatch, undefined, meta)}
         onBack={() => setDirectorNodeId(null)}
+      />
+    )
+  }
+
+  if (isLogicBoard(activeBoard)) {
+    return (
+      <LogicBoardEditor
+        board={activeBoard}
+        worldId={worldId}
+        allBoards={[...boardById.values()]}
+        hideBoardBar={hideBoardBar || isEmbedded}
+        onBack={onBack}
+        onSave={(next) => void persistBoard(next)}
+        onSelectBoard={(val) => {
+          setBreadcrumbs([])
+          setSelectedBoardId(val)
+          setSelectedNodeId(null)
+          setSelectedNodeIds([])
+          setNodeSlateOpen(false)
+        }}
+        onCreateNew={promptCreateNewBoard}
+        onDelete={
+          isEmbedded
+            ? undefined
+            : () =>
+                confirmDelete(
+                  `Delete "${activeBoard.title}"?`,
+                  'This logic board will be permanently removed.',
+                  async () => {
+                    const goneId = activeBoard.id
+                    await engine('storyboards.delete', { world: resolveBoardWorld(activeBoard), id: goneId })
+                    setOptimistic((prev) => {
+                      if (!(goneId in prev)) return prev
+                      const copy = { ...prev }
+                      delete copy[goneId]
+                      return copy
+                    })
+                    setBreadcrumbs([])
+                    setSelectedBoardId(null)
+                    setSelectedNodeId(null)
+                    setSelectedNodeIds([])
+                    setNodeSlateOpen(false)
+                  }
+                )
+        }
       />
     )
   }

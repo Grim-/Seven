@@ -1,0 +1,24 @@
+[meta]
+id = builtin:stamp:single-island
+name = Singular Procedural Stamp
+category = Stamp
+order = 95
+size = 32
+seed = stamp-7
+description = Author a standalone procedural island, clearing, or keep stamp and arm it directly as a Map Editor brush.
+
+[nodes]
+n_root = root(size=[32, 32]) at=160,40
+n_stamp = stamp_blob(size=[24, 24], roughness=[0.2, 0.45], scale=[0.1, 0.2]) at=160,260
+n_ca = automata_smooth_corners at=480,260
+n_place = stamp_apply(fill=temperate) at=800,260
+n_coast = coast_pass(roughness=[0, 0], minIsland=[0, 0]) at=1100,120
+n_out = map_output(layerName="Procedural Stamp") at=1400,120
+
+[wires]
+n_stamp.mask -> n_ca.in
+n_ca.out -> n_place.mask
+n_root.out -> n_place.base
+n_place.map -> n_coast.terrain
+n_place.out -> n_coast.terrain.land
+n_coast.terrain -> n_out.map

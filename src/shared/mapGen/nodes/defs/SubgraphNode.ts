@@ -1,4 +1,4 @@
-import { evaluateGraph, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type GraphValue } from '@shared/graphTypes'
+import { evaluateGraph, MAP_GRAPH_KIND, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type GraphValue } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { SUBGRAPH_KIND, SUBGRAPH_PARAM } from '@shared/mapGraphs'
@@ -11,7 +11,7 @@ const entryOf = (params: Record<string, unknown>) => mapGraphLibrary.get(String(
 export class SubgraphNode extends MapNodeDef {
   readonly id = SUBGRAPH_KIND
   readonly label = 'Subgraph'
-  readonly group = 'Subgraph'
+  readonly group = 'Inputs & Values'
   readonly order = 902
   readonly seeded = true
   readonly description =
@@ -56,7 +56,7 @@ export class SubgraphNode extends MapNodeDef {
       const v = io.input(spec.id)
       if (v) inputs[spec.id] = v
     }
-    const run = await evaluateGraph(entry.graph, mapNodeRegistry, { width: io.width, height: io.height, seed: io.seed, inputs, context: io.env.context, stack: [...stack, id] })
+    const run = await evaluateGraph(entry.graph, mapNodeRegistry, MAP_GRAPH_KIND, { width: io.width, height: io.height, seed: io.seed, inputs, context: io.env.context, stack: [...stack, id] })
     const inner = [...run.nodes.values()].flatMap((r) => r.issues)
     if (inner.length) io.issue(`${entry.label}: ${inner[0]}${inner.length > 1 ? ` (+${inner.length - 1})` : ''}`)
     const outputs: Partial<Record<string, GraphValue>> = {}

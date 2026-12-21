@@ -1,0 +1,37 @@
+[meta]
+id = builtin:overworld:frozen-heart
+name = Frozen Heart Island
+category = Overworld
+order = 30
+size = 96
+seed = frozen-heart-7
+description = The further inland, the colder: Distance Inward measures how deep into the island each cell is, and Lerp uses it to pick Temperate at the coast and Tundra in the frozen heart. Previews show each step.
+
+[nodes]
+n_root = root(size=[96, 96]) at=60,180
+n_shaper = shaper_stamped(biome=temperate) at=400,160
+n_coast = coast_pass at=820,80
+n_inland = distance_inward(maxDist=[18, 18]) at=820,420
+n_seeInland = preview at=1240,420
+n_warm = value_biome(value=temperate) at=1240,700
+n_cold = value_biome(value=tundra) at=1240,820
+n_mix = math_lerp at=1660,560
+n_paint = fill_map at=2080,160
+n_elev = elevation_pass at=2500,160
+n_see = preview at=2920,160
+n_out = map_output(layerName="Frozen Heart") at=3340,160
+
+[wires]
+n_root.out -> n_shaper.in
+n_shaper.terrain -> n_coast.terrain
+n_shaper.terrain.land -> n_inland.in
+n_inland.out -> n_seeInland.in
+n_warm.value -> n_mix.a
+n_cold.value -> n_mix.b
+n_seeInland.out -> n_mix.t
+n_coast.terrain -> n_paint.in
+n_shaper.terrain.land -> n_paint.mask
+n_mix.out -> n_paint.fill
+n_paint.out -> n_elev.terrain
+n_elev.terrain -> n_see.in
+n_see.out -> n_out.map

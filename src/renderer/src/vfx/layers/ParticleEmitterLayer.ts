@@ -1,9 +1,10 @@
 import { ParticleContainer, type Texture } from 'pixi.js'
-import { createDefaultEmitterLayer, type VfxColorStop, type VfxLayerDef } from '@shared/vfx'
+import type { VfxColorStop, VfxLayerDef } from '@shared/vfx'
 import { sampleCurve } from '@shared/curves'
-import { resolveParticleBehavior, type BehaviorStepContext, type SubParticleSpawn } from '../behaviors/registry'
+import { resolveParticleBehavior, type BehaviorStepContext, type SubParticleSpawn } from '@shared/vfx/behaviors/registry'
+import { computeSpawnVelocity, stepParticlePhysics } from '@shared/vfx/runtime/particleStep'
 import type { SimParticle } from '../ParticlePool'
-import { resolveSpawnShape } from '../shapes'
+import { resolveSpawnShape } from '@shared/vfx/shapes'
 import { lerpTint, resolveVfxColorInt, type ResolvedVfxPalette } from '../themePalette'
 import { VfxTextureCache } from '../VfxTextureCache'
 import {
@@ -113,15 +114,12 @@ class ParticleEmitterRuntime implements LayerRuntime {
         })
       : { x: u.origin.x, y: u.origin.y }
 
-    const angleMin = this.def.angleMinDeg ?? 0
-    const angleMax = this.def.angleMaxDeg ?? 360
-    const angleRad = (randRange(angleMin, angleMax) * Math.PI) / 180
-    const speed = randRange(this.def.speedMin ?? 40, this.def.speedMax ?? 140) * u.scale
+    const { vx, vy } = computeSpawnVelocity(this.def, u.scale)
 
     p.x = pos.x
     p.y = pos.y
-    p.vx = Math.cos(angleRad) * speed
-    p.vy = Math.sin(angleRad) * speed
+    p.vx = vx
+    p.vy = vy
     p.baseSize = randRange(this.def.sizeMin ?? 8, this.def.sizeMax ?? 18) * u.scale
     p.size = p.baseSize
     p.maxLifeMs = randRange(this.def.lifeMinMs ?? 450, this.def.lifeMaxMs ?? 950)
@@ -234,11 +232,7 @@ class ParticleEmitterRuntime implements LayerRuntime {
       }
 
       const normT = p.ageMs / Math.max(1, p.maxLifeMs)
-      p.x += p.vx * u.dt
-      p.y += p.vy * u.dt
-      for (const bDef of behaviors) {
-        resolveParticleBehavior(bDef.kind)?.apply(p, u.dt, bDef.params, stepCtx)
-      }
+      stepParticlePhysics(p, u.dt, this.def, behaviors, stepCtx)
 
       const sizeMult = sampleCurve(this.def.sizeCurve, normT, 1)
       const alphaMult = sampleCurve(this.def.alphaCurve, normT, 1)
@@ -277,25 +271,6 @@ class ParticleEmitterRuntime implements LayerRuntime {
 export class ParticleEmitterLayerFactory implements VfxLayerSpec {
   readonly id = 'particle_emitter'
   readonly kind = 'particle_emitter'
-  readonly label = 'Particle Emitter'
-  readonly group = 'VFX Layers'
-  readonly icon = 'Sparkles'
-  readonly tone = 'accent' as const
-  readonly description = 'GPU-pooled particle burst or continuous stream with shapes & behaviors'
-  readonly order = 10
-  readonly outputs = [
-    { id: 'onParticleDeath', label: 'On Particle Death', tone: 'cyan' as const },
-    { id: 'onEnd', label: 'On End', tone: 'default' as const }
-  ]
-  readonly nodeBodyHeight = 44
-  readonly emitsParticles = true
-  newLayer(name?: string): VfxLayerDef {
-    return createDefaultEmitterLayer(name)
-  }
-  summarize(layer: VfxLayerDef): string {
-    const look = layer.customTileCrop ? 'Tilesheet' : layer.customAssetId ? 'Custom' : (layer.sprite ?? 'soft_orb')
-    return `${look} · ${layer.ratePerSec ?? 0}/s`
-  }
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime {
     return new ParticleEmitterRuntime(def, ctx)
   }

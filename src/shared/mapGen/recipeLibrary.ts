@@ -16,7 +16,7 @@ function sync(): void {
     const had = live.get(def.id)
     if (had?.def === def) continue
     had?.off()
-    live.set(def.id, { def, off: registerMapGraph({ id: def.id, label: def.name, description: def.description, group: def.category, order: def.order, graph: def.build() }) })
+    live.set(def.id, { def, off: registerMapGraph({ id: def.id, label: def.name, description: def.description, group: def.category, order: def.order, graph: def.graph }) })
   }
 }
 

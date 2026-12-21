@@ -736,9 +736,6 @@ export function worldPacking(): Packing {
         for (const sId of Object.keys(u.stand ?? {})) {
           if (!splitNpcRef(sId)) pushRef(out, seen, 'sheet', sId)
         }
-        for (const trig of u.triggers ?? []) {
-          collectComponentListRefs(trig.comps, out, seen)
-        }
       }
       return out
     },
@@ -861,11 +858,7 @@ export function worldPacking(): Packing {
           ...u,
           map: how.entry(u.map, 'map'),
           ...(u.instance?.generator ? { instance: { ...u.instance, generator: swapSubgraphs(u.instance.generator, (sub) => how.entry(sub, 'mapgraph')) } } : {}),
-          stand: Object.fromEntries(Object.entries(u.stand ?? {}).map(([sId, st]) => [remapActorId(sId), st])),
-          triggers: (u.triggers ?? []).map((t) => ({
-            ...t,
-            comps: swapComponentListRefs(t.comps, how.entry) as typeof t.comps
-          }))
+          stand: Object.fromEntries(Object.entries(u.stand ?? {}).map(([sId, st]) => [remapActorId(sId), st]))
         }))
         worlds.saveMapUses(target.id, remappedUses)
       }

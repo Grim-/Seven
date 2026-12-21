@@ -1,19 +1,28 @@
 import { Pencil, Trash2, Zap } from 'lucide-react'
-import { MapTrigger } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { makeConditionContext } from '@shared/game/rules/conditions'
-import { hasStoryboardBinding } from '@shared/game/storyboards'
-import { playViewEvents } from '../viewActs'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import type { GameSave } from '@shared/game/save'
 import {
+  firstBlockingCondition,
   newTrigger,
-  TRIGGER_STARTERS,
-  type TriggerDef,
-  type TriggerStarter
+  triggerConditionsOf,
+  triggerSignalDef,
+  type TriggerDef
 } from '@shared/game/triggers'
-import { placeSpot, forgetMapThing, mapThingKey, TRIGGER_THING, type MapData, type Standing, type WorldMapUse } from '@shared/maps'
+import {
+  forgetMapThing,
+  mapThingKey,
+  mapThingOf,
+  placeSpot,
+  TRIGGER_THING,
+  type MapData,
+  type Standing,
+  type WorldMapUse
+} from '@shared/maps'
 import { formHas, type Point } from '@shared/shapes'
+import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
+import { writeMapRef } from '@shared/mapGen/mapRef'
 import { useLatest } from '../../../game/react/useLatest'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
@@ -22,6 +31,8 @@ import type { MapToken } from '../../maps/TokenLayer'
 import { confirmDelete, type MenuItem } from '../../ui'
 import { showPlay } from '../playStore'
 import { runPlayStoryboard } from '../storyboard/runPlayStoryboard'
+import { liveActions } from '../verbs/live'
+import { playViewEvents } from '../viewActs'
 import { TriggerEditor } from './TriggerEditor'
 
 interface Options {
@@ -79,38 +90,106 @@ export function useTriggerPlay(options: Options) {
   const activate = async (trigger: TriggerDef, sheet: string, linkPath: string[] = []) => {
     const { world, map, save, catalog, tokens } = latest.current
     if (trigger.once && save?.used.includes(trigger.id)) return
-    const visitor = tokens.find(t => t.visitor.sheet === sheet)?.visitor
-    const piece = MapTrigger.definition(trigger)
-    if (piece.when.length) {
+
+    const visitor = tokens.find((t) => t.visitor.sheet === sheet)?.visitor
+    const conditions = triggerConditionsOf(trigger)
+    if (conditions.length) {
       if (!catalog) return toast.info(trigger.name, 'Waiting for game data.')
-      const actor = visitor?.game ? GameEntity.fromRecord(visitor.game, catalog) : new GameEntity(sheet, { kind: 'character_template', id: '' }, sheet, catalog)
+      const actor = visitor?.game
+        ? GameEntity.fromRecord(visitor.game, catalog)
+        : new GameEntity(sheet, { kind: 'character_template', id: '' }, sheet, catalog)
       const context = makeConditionContext(actor, { flags: save?.flags })
-      const blocked = new MapTrigger(piece).blockedBy(context)
+      const blocked = firstBlockingCondition(conditions, context)
       if (blocked) {
         if (blocked.of) return
         const item = blocked.id ? catalog.template(ITEM_TEMPLATES, String(blocked.id)) : null
         return toast.info(trigger.name, blocked.id ? 'You need ' + String(item?.label ?? blocked.id) + '.' : 'Not yet.')
       }
     }
-    if (save && (trigger.once || trigger.setsFlag)) {
-      await engine('saves.markUsed', { id: save.id, trigger: trigger.id, flag: trigger.setsFlag })
+
+    if (save && trigger.once) {
+      await engine('saves.markUsed', { id: save.id, trigger: trigger.id, flag: '' })
     }
 
+    // Fire any outgoing map wires attached to this TriggerZone
     const caster = { placed: { map: map.id, id: trigger.id } }
-    const outcome = await engine('effects.run', { world, user: caster, target: caster, defs: [piece, ...trigger.comps], linkPath, actorSheet: sheet })
-    await playViewEvents(outcome.view, trigger.name, world)
-    if (!hasStoryboardBinding(trigger)) return
-    await runPlayStoryboard({
+    const outcome = await engine('effects.run', {
       world,
-      title: trigger.name,
-      binding: trigger,
+      user: caster,
+      target: caster,
+      defs: [triggerSignalDef(trigger)],
       linkPath,
-      actorSheet: sheet || null,
-      caster,
-      onSaveInline: (next) => {
-        void saveTrigger({ ...trigger, graph: next }).catch(failed('Could not save trigger Storyboard'))
-      }
+      actorSheet: sheet
     })
+    await playViewEvents(outcome.view, trigger.name, world)
+
+    // Execute ordered TriggerZone targets (linked map objects + Storyboards / Logic Boards)
+    const nextPath = [...linkPath, mapThingKey(TRIGGER_THING, trigger.id)]
+    for (const target of trigger.targets) {
+      if (target.kind === 'object') {
+        const ref = mapThingOf(target.targetKey)
+        const actions = liveActions(world, ref.id, sheet || null, nextPath)
+        const chosen = target.verb ? actions.find((a) => a.id === target.verb) : actions[0]
+        if (chosen) {
+          await chosen.run(nextPath)
+        }
+      } else if (target.kind === 'board') {
+        const boardDoc =
+          (await engine('storyboards.get', { world, id: target.boardId }).catch(() => null)) ??
+          (await engine('storyboards.get', { world: '', id: target.boardId }).catch(() => null))
+        if (boardDoc && isTypedLogicGraph(boardDoc)) {
+          const shapeCenter = 'x' in trigger.shape && 'w' in trigger.shape ? centre(trigger.shape) : { x: 0, y: 0 }
+          await engine('logicBoards.runLive', {
+            worldId: world,
+            boardId: target.boardId,
+            triggererId: sheet,
+            sourceId: trigger.id,
+            position: [shapeCenter.x, shapeCenter.y],
+            activeMapRef: writeMapRef({ kind: 'world', world, map: map.id })
+          }).catch(failed(`Could not run Logic Board "${boardDoc.title}"`))
+          continue
+        }
+        await runPlayStoryboard({
+          world,
+          title: trigger.name,
+          binding: {
+            storyboardId: target.boardId,
+            ...(target.subInputs ? { subInputs: target.subInputs } : {})
+          },
+          linkPath: nextPath,
+          actorSheet: sheet || null,
+          caster
+        })
+      } else if (target.kind === 'signal') {
+        const sigKey = `signal:${target.signal}`
+        if (nextPath.includes(sigKey) || nextPath.length >= 12) continue
+        const worldBoards = await engine('storyboards.list', { world })
+        const listeners = worldBoards.filter((b) => b.trigger.signals?.includes(target.signal))
+        for (const listener of listeners) {
+          if (isTypedLogicGraph(listener)) {
+            const shapeCenter = 'x' in trigger.shape && 'w' in trigger.shape ? centre(trigger.shape) : { x: 0, y: 0 }
+            await engine('logicBoards.runLive', {
+              worldId: world,
+              boardId: listener.id,
+              triggererId: sheet,
+              sourceId: trigger.id,
+              position: [shapeCenter.x, shapeCenter.y],
+              activeMapRef: writeMapRef({ kind: 'world', world, map: map.id }),
+              signal: target.signal
+            }).catch(failed(`Could not run signal listener "${listener.title}"`))
+            continue
+          }
+          await runPlayStoryboard({
+            world,
+            title: listener.title || target.signal,
+            binding: { storyboardId: listener.id },
+            linkPath: [...nextPath, sigKey],
+            actorSheet: sheet || null,
+            caster
+          })
+        }
+      }
+    }
   }
 
   const fire = (trigger: TriggerDef, sheet: string) => {
@@ -124,17 +203,13 @@ export function useTriggerPlay(options: Options) {
       { wide: true }
     )
 
-  const add = (starter: TriggerStarter, point: Point) => {
-    const { use, map, world } = latest.current
+  const add = (point: Point) => {
+    const { use, map } = latest.current
     const w = map.tile.w * 2
     const h = map.tile.h * 2
     const made = newTrigger(
       { kind: 'box', x: Math.round(point.x - w / 2), y: Math.round(point.y - h / 2), w, h },
-      {
-        name: starter.label,
-        fires: starter.fires,
-        graph: starter.build(world, starter.label)
-      }
+      { name: 'Trigger Zone', fires: 'enter' }
     )
     void saveUse({ ...use, triggers: [...(use.triggers ?? []), made] })
       .then(() => edit(made))
@@ -160,9 +235,9 @@ export function useTriggerPlay(options: Options) {
         }
       ]),
       {
-        label: 'Add a trigger here',
+        label: 'Add trigger zone here',
         icon: <Zap />,
-        children: TRIGGER_STARTERS.map((s) => ({ label: s.label, onSelect: () => add(s, point) }))
+        onSelect: () => add(point)
       }
     ]
   }

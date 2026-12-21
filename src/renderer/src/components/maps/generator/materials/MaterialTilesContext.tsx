@@ -43,17 +43,36 @@ export function solidGidForTerrain(terrainName: string, tileset: Tileset | null,
 }
 
 /** A terrain's real tile from the active tileset. */
-export function TerrainTile({ terrain, size }: { terrain: string | null; size: number }) {
+export function TerrainTile({ terrain, size, fallbackColor }: { terrain: string | null; size: number; fallbackColor?: string }) {
   const { tileset, customWang } = useMaterialTiles()
-  if (!terrain) return <div className="h-full w-full border border-dashed border-warn/60 tone-well-60" />
+  if (!terrain) {
+    return (
+      <div
+        className="h-full w-full border border-dashed border-warn/60 tone-well-60"
+        style={fallbackColor ? { backgroundColor: fallbackColor } : undefined}
+      />
+    )
+  }
   return (
-    <TilesetTileThumb tileset={tileset} gid={solidGidForTerrain(terrain, tileset, customWang)} fallbackClass="tone-well-60" size={size} />
+    <TilesetTileThumb
+      tileset={tileset}
+      gid={solidGidForTerrain(terrain, tileset, customWang)}
+      fallbackClass="tone-well-60"
+      fallbackColor={fallbackColor}
+      size={size}
+    />
   )
 }
 
-/** A material drawn as its mapped terrain's tile (dashed warning outline when unmatched). */
+/** A material drawn as its mapped terrain's tile (falls back to its material colour while loading; Empty shows a subtle void swatch). */
 export function MaterialTile({ materialId, size }: { materialId: string; size: number }) {
   const { terrainOf } = useMaterialTiles()
-  const code = mapGenMaterialRegistry.get(materialId)?.code
-  return <TerrainTile terrain={code === undefined ? null : (terrainOf[code] ?? null)} size={size} />
+  const mat = mapGenMaterialRegistry.get(materialId)
+  if (mat && mat.code === 0) {
+    return <div className="h-full w-full border border-dashed border-line/50 tone-well-40" />
+  }
+  const fallbackColor = mat
+    ? `rgb(${Math.round(mat.color[0] * 255)} ${Math.round(mat.color[1] * 255)} ${Math.round(mat.color[2] * 255)} / ${mat.color[3]})`
+    : undefined
+  return <TerrainTile terrain={mat ? (terrainOf[mat.code] ?? null) : null} fallbackColor={fallbackColor} size={size} />
 }

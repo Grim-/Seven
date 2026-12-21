@@ -1,10 +1,6 @@
-import type { GraphEdgeDoc, GraphNodeDoc } from './graphTypes'
+import { cleanEdges, cleanPlacedNodes, type GraphEdgeDoc, type PlacedNodeDoc } from './graphTypes'
 
-export interface MapGraphNode extends GraphNodeDoc {
-  x: number
-  y: number
-  label?: string
-}
+export type MapGraphNode = PlacedNodeDoc
 
 /** A map generator graph: its nodes, wires, and the size and seed it runs at. Saved ones are library entries (`mapgraph`). */
 export interface MapGraph {
@@ -30,21 +26,6 @@ const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite
 /** A stored or imported map graph made safe to use, or null when it is not one. */
 export function cleanMapGraph(raw: unknown, fallbackId?: string): MapGraph | null {
   if (!isObj(raw) || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return null
-  const nodes: MapGraphNode[] = raw.nodes.filter(isObj).map((n) => ({
-    id: str(n.id),
-    kind: str(n.kind),
-    x: num(n.x, 0),
-    y: num(n.y, 0),
-    params: isObj(n.params) ? { ...n.params } : {},
-    ...(typeof n.label === 'string' ? { label: n.label } : {})
-  }))
-  const edges: GraphEdgeDoc[] = raw.edges.filter(isObj).map((e) => ({
-    id: str(e.id),
-    fromNodeId: str(e.fromNodeId),
-    fromPort: str(e.fromPort),
-    toNodeId: str(e.toNodeId),
-    ...(typeof e.toPort === 'string' ? { toPort: e.toPort } : {})
-  }))
   return {
     id: str(raw.id, fallbackId ?? ''),
     name: str(raw.name, 'Map Graph'),
@@ -52,8 +33,8 @@ export function cleanMapGraph(raw: unknown, fallbackId?: string): MapGraph | nul
     width: num(raw.width, 64),
     height: num(raw.height, 64),
     seed: str(raw.seed, String(raw.seed ?? '')),
-    nodes: nodes.filter((n) => n.id && n.kind),
-    edges: edges.filter((e) => e.id && e.fromNodeId && e.toNodeId),
+    nodes: cleanPlacedNodes(raw.nodes),
+    edges: cleanEdges(raw.edges),
     updatedAt: num(raw.updatedAt, 0)
   }
 }

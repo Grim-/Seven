@@ -6,9 +6,25 @@ import { ReduceNodeDef } from '@shared/mapGen/nodes/kinds/ReduceNodeDef'
 import { ShapeOpNodeDef } from '@shared/mapGen/nodes/kinds/ShapeOpNodeDef'
 import { StampNodeDef } from '@shared/mapGen/nodes/kinds/StampNodeDef'
 import { ValueNodeDef } from '@shared/mapGen/nodes/kinds/ValueNodeDef'
+import {
+  AnyPort,
+  BiomePort,
+  BoolPort,
+  ColorPort,
+  FloatPort,
+  IntPort,
+  MapPort,
+  NodePort,
+  OperandPort,
+  PolyPort,
+  RangePort,
+  RegisteredPort,
+  TilePort,
+  Vec2Port
+} from '@shared/mapGen/nodes/ports'
 import { mapGenBiomeRegistry, mapGenMaterialRegistry, registerMapGenBiome, registerMapGenMaterial, type MapGenBiomeDef, type MapGenMaterialDef } from './materials'
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from './nodes'
-import { MapRecipeDef, mapRecipeRegistry, registerMapRecipe } from './recipes'
+import { mapRecipeRegistry, registerMapRecipe, type MapRecipeDef } from './recipes'
 import { mapGeneratorRegistry, registerMapGenerator, type MapGeneratorArchetype } from './registry'
 
 /**
@@ -26,10 +42,23 @@ export function mapGenSdk(ownerId: string) {
     ShapeOpNodeDef,
     StampNodeDef,
     FloodNodeDef,
-    MapRecipeDef,
+    NodePort,
+    FloatPort,
+    IntPort,
+    BoolPort,
+    Vec2Port,
+    RangePort,
+    ColorPort,
+    TilePort,
+    BiomePort,
+    MapPort,
+    PolyPort,
+    OperandPort,
+    AnyPort,
+    RegisteredPort,
     registerMapGenerator: (archetype: MapGeneratorArchetype) => registerMapGenerator(archetype, ownerId),
     registerMapGenNode: (def: MapNodeSpec) => registerMapNode(def, ownerId),
-    registerMapRecipe: (def: MapRecipeDef) => registerMapRecipe(def, ownerId),
+    registerMapRecipe: (def: MapRecipeDef | string) => registerMapRecipe(def, ownerId),
     registerMapGenMaterial: (def: MapGenMaterialDef) => registerMapGenMaterial(def, ownerId),
     registerMapGenBiome: (def: MapGenBiomeDef) => registerMapGenBiome(def, ownerId)
   }

@@ -1,6 +1,7 @@
 import type { NodeDef, PortSpec } from '../extensions/nodes/nodeDef'
 import type { ExtensionParamField } from '../extensions/paramSchema'
 import type { GraphEnv } from './evaluate'
+import type { MapGraphEnv } from './mapGraphKind'
 import type { PortType } from './types'
 import type { GraphValue } from './values'
 
@@ -13,6 +14,12 @@ export interface MapInputSpec extends PortSpec {
   /** Nothing wired and nothing set is fine (the node does without). */
   optional?: boolean
   default?: GraphValue
+  /**
+   * Shown in its control while nothing is wired or set, when the node's consumer then uses a value of
+   * its own (a VFX layer leaves the setting out and the runtime's own value plays). The input itself
+   * stays empty: unlike `default`, the node never receives it.
+   */
+  placeholder?: GraphValue
   /**
    * The default as its control stores it (a Tile or Biome id), read through the type's `inline` when
    * the node runs: for defaults that only exist once their registry is filled.
@@ -40,28 +47,35 @@ export interface MapOutputSpec extends PortSpec {
   type: PortType
 }
 
-/** What a node is given while it runs. */
-export interface GraphNodeIO {
+/** What a node of any graph kind is given while it runs. */
+export interface GraphNodeIOBase<E extends GraphEnv = GraphEnv> {
   /** An input's value, converted to the port's type; null when it has none. */
   input(id: string): GraphValue | null
   /** A setting (with its default when unset). */
   param(key: string): unknown
   nodeId: string
-  width: number
-  height: number
   /** The graph's seed, mixed with the node's own when it has one. */
   seed: number
   /** The run's environment (a calling graph's inputs, the graphs it runs inside). */
-  env: GraphEnv
+  env: E
   /** Says what went wrong or was left out, shown on the node. */
   issue(message: string): void
+}
+
+/** What a map node is given while it runs: the grid its per-cell values are laid over, too. */
+export interface GraphNodeIO extends GraphNodeIOBase<MapGraphEnv> {
+  width: number
+  height: number
 }
 
 /** A node's outputs; a node may work asynchronously (generators). */
 export type GraphNodeResult = Partial<Record<string, GraphValue>>
 
-/** A kind of map node: typed inputs and outputs, settings, and how outputs follow from inputs. */
-export interface MapNodeSpec extends NodeDef<MapInputSpec, MapOutputSpec> {
+/** A map node: run with a map node's `GraphNodeIO`. */
+export type MapNodeSpec = GraphNodeSpec<GraphNodeIO>
+
+/** A kind of graph node: typed inputs and outputs, settings, and how outputs follow from inputs given `IO`. */
+export interface GraphNodeSpec<IO extends GraphNodeIOBase<GraphEnv> = GraphNodeIOBase> extends NodeDef<MapInputSpec, MapOutputSpec> {
   readonly inputs: readonly MapInputSpec[]
   readonly outputs: readonly MapOutputSpec[]
   /** Extra settings that depend on the current ones. */
@@ -75,8 +89,11 @@ export interface MapNodeSpec extends NodeDef<MapInputSpec, MapOutputSpec> {
    */
   readonly outputTypes?: (inputs: Readonly<Record<string, PortType | null>>, params: Record<string, unknown>) => Partial<Record<string, PortType>>
 
-  /** Takes any number of extra inputs, added and removed on the node; each is `port`, labelled `label(index)`. */
-  readonly variadic?: { port: Omit<MapInputSpec, 'id' | 'label'>; label: (index: number) => string; addLabel: string }
+  /**
+   * Takes any number of extra inputs, added and removed on the node; each is `port`, labelled
+   * `label(index, added)`: `index` among all the node's inputs, `added` among the added ones (both from 0).
+   */
+  readonly variadic?: { port: Omit<MapInputSpec, 'id' | 'label'>; label: (index: number, added: number) => string; addLabel: string }
   /** Draws on randomness: gets its own Seed setting, mixed with the graph's seed. */
   readonly seeded?: boolean
   /** The node a graph starts from / gives its result through. */
@@ -88,7 +105,7 @@ export interface MapNodeSpec extends NodeDef<MapInputSpec, MapOutputSpec> {
   readonly dependsOn?: (params: Record<string, unknown>) => string
   /** How the node shows what it does on its own body (each part optional). */
   readonly look?: GraphNodeLook
-  evaluate(io: GraphNodeIO): GraphNodeResult | Promise<GraphNodeResult>
+  evaluate(io: IO): GraphNodeResult | Promise<GraphNodeResult>
   /** A short line under the node's title. */
   summarize?: (params: Record<string, unknown>, outputs: GraphNodeResult | null) => string
 }
@@ -150,15 +167,15 @@ export const exposedPortId = (nodeId: string, portId: string) => `${nodeId}/${po
 const stringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
 
 /** A node instance's inputs for its settings: fixed, configured, then added ones. */
-export function nodeInputs(def: MapNodeSpec, params: Record<string, unknown>): MapInputSpec[] {
+export function nodeInputs(def: GraphNodeSpec, params: Record<string, unknown>): MapInputSpec[] {
   const fixed = [...def.inputs, ...(def.inputsFor?.(params) ?? [])]
   if (!def.variadic) return fixed
   const { port, label } = def.variadic
-  return [...fixed, ...stringList(params[ADDED_INPUTS_KEY]).map((id, i) => ({ ...port, id, label: label(fixed.length + i) }))]
+  return [...fixed, ...stringList(params[ADDED_INPUTS_KEY]).map((id, i) => ({ ...port, id, label: label(fixed.length + i, i) }))]
 }
 
 /** A node instance's outputs for its settings. */
-export const nodeOutputs = (def: MapNodeSpec, params: Record<string, unknown>): MapOutputSpec[] => [
+export const nodeOutputs = (def: GraphNodeSpec, params: Record<string, unknown>): MapOutputSpec[] => [
   ...def.outputs,
   ...(def.outputsFor?.(params) ?? [])
 ]
@@ -176,6 +193,6 @@ const SEED_FIELD: ExtensionParamField = {
 }
 
 /** All settings of a node for its current params, its own Seed included. */
-export function nodeParamFields(def: MapNodeSpec, params: Record<string, unknown>): ExtensionParamField[] {
+export function nodeParamFields(def: GraphNodeSpec, params: Record<string, unknown>): ExtensionParamField[] {
   return [...(def.params ?? []), ...(def.paramsFor?.(params) ?? []), ...(def.seeded ? [SEED_FIELD] : [])]
 }

@@ -1,11 +1,13 @@
 import type { Point2D, Rect2D } from '../canvasEditor'
 import { layoutDataFlow } from './dataLayout'
+import { graphLayoutRegistry, registerGraphLayout } from './layoutRegistry'
+import { layoutVfxFlow } from './vfxLayout'
 import type { GraphEdgeItem, GraphNodeItem, GraphPort } from './types'
 
 export const DEFAULT_NODE_WIDTH = 256
 export const NODE_HEADER_HEIGHT = 36
 export const NODE_BODY_BASE_HEIGHT = 54
-export const NODE_PORT_ROW_HEIGHT = 26
+export const NODE_PORT_ROW_HEIGHT = 28
 
 export function measureBodyHeight(node: GraphNodeItem): number {
   return node.bodyHeight !== undefined ? Math.max(0, node.bodyHeight) : NODE_BODY_BASE_HEIGHT
@@ -184,19 +186,14 @@ export function graphContentBounds(nodes: readonly GraphNodeItem[]): Rect2D {
  * nodes sit beside what runs before them. `data`: values flow into results (map graphs): see
  * `layoutDataFlow`.
  */
-export type GraphLayoutFlow = 'control' | 'data'
+/** Open layout strategy ID resolved through `graphLayoutRegistry` (built-ins: `'control'`, `'data'`, `'vfx'`). */
+export type GraphLayoutFlow = 'control' | 'data' | 'vfx' | (string & {})
 
-/**
- * Clean left-to-right topological auto-layout for any directed node graph (see `GraphLayoutFlow`).
- */
-export function autoLayoutGraph<T>(
+function layoutControlFlow<T>(
   nodes: readonly GraphNodeItem<T>[],
   edges: readonly GraphEdgeItem[],
-  entryNodeId?: string,
-  flow: GraphLayoutFlow = 'control'
+  entryNodeId?: string
 ): Record<string, Point2D> {
-  if (!nodes.length) return {}
-  if (flow === 'data') return layoutDataFlow(nodes, edges)
   const incoming = new Map<string, number>()
   const outgoing = new Map<string, string[]>()
   for (const n of nodes) {
@@ -289,4 +286,46 @@ export function autoLayoutGraph<T>(
     }
   })
   return positions
+}
+
+registerGraphLayout(
+  {
+    id: 'control',
+    label: 'Control Flow',
+    description: 'Left-to-right topological layout for sequential control graphs (Storyboards)',
+    layout: layoutControlFlow
+  },
+  'builtin'
+)
+
+registerGraphLayout(
+  {
+    id: 'data',
+    label: 'Data Flow',
+    description: 'Left-to-right data-flow layout for procedural graphs (Map Generator)',
+    layout: (nodes, edges) => layoutDataFlow(nodes, edges)
+  },
+  'builtin'
+)
+
+registerGraphLayout(
+  {
+    id: 'vfx',
+    label: 'VFX Tracks',
+    description: 'Horizontal row of parallel VFX tracks with upstream feeders placed directly before the first node they feed',
+    layout: layoutVfxFlow
+  },
+  'builtin'
+)
+
+/** Dispatches auto-layout through `graphLayoutRegistry` with zero kind branching. */
+export function autoLayoutGraph<T>(
+  nodes: readonly GraphNodeItem<T>[],
+  edges: readonly GraphEdgeItem[],
+  entryNodeId?: string,
+  flow: GraphLayoutFlow = 'control'
+): Record<string, Point2D> {
+  if (!nodes.length) return {}
+  const strategy = graphLayoutRegistry.get(flow) ?? graphLayoutRegistry.get('control')
+  return strategy ? strategy.layout(nodes, edges, entryNodeId) : {}
 }

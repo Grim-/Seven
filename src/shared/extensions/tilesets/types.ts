@@ -11,9 +11,9 @@ export abstract class TilesetResolverDef implements RegisteredExtension {
   readonly order: number = 100
   readonly supportsAutoTile: boolean = false
 
-  abstract canHandle(tileset: Pick<Tileset, 'count' | 'name'>): boolean
+  abstract canHandle(tileset: Pick<Tileset, 'count' | 'name' | 'resolver' | 'wangAssetId'>): boolean
 
-  defaultGid(tileset: Pick<Tileset, 'first' | 'count' | 'name'>): number {
+  defaultGid(tileset: Pick<Tileset, 'first' | 'count' | 'name' | 'resolver' | 'wangAssetId'>): number {
     return tileset.first
   }
 }

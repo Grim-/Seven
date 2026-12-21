@@ -1,5 +1,4 @@
 import { Graphics } from 'pixi.js'
-import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import type { VfxLayerDef } from '@shared/vfx'
 import { resolveVfxColorInt } from '../themePalette'
 import {
@@ -85,21 +84,6 @@ class ShockwaveRingRuntime implements LayerRuntime {
 export class ShockwaveRingLayerFactory implements VfxLayerSpec {
   readonly id = 'shockwave_ring'
   readonly kind = 'shockwave_ring'
-  readonly label = 'Shockwave Ring'
-  readonly group = 'VFX Layers'
-  readonly icon = 'CircleDot'
-  readonly tone = 'cyan' as const
-  readonly description = 'Animated expanding procedural shockwave / ripple rings with zero particle overhead.'
-  readonly order = 35
-  readonly outputs = [{ id: 'onEnd', label: 'On End', tone: 'default' as const }]
-  readonly params: readonly ExtensionParamField[] = [
-    { kind: 'number', id: 'startRadius', label: 'Start Radius', min: 2, max: 120, step: 2, unit: 'px', default: 8, group: 'Ring' },
-    { kind: 'number', id: 'endRadius', label: 'End Radius', min: 24, max: 520, step: 8, unit: 'px', default: 140, group: 'Ring' },
-    { kind: 'number', id: 'thickness', label: 'Line Thickness', min: 1, max: 32, step: 1, unit: 'px', default: 6, group: 'Ring' },
-    { kind: 'number', id: 'rings', label: 'Wave Count', min: 1, max: 4, step: 1, default: 2, group: 'Timing' },
-    { kind: 'number', id: 'staggerMs', label: 'Wave Stagger', min: 0, max: 400, step: 20, unit: 'ms', default: 120, group: 'Timing' },
-    { kind: 'number', id: 'ringDurationMs', label: 'Wave Duration', min: 120, max: 2000, step: 40, unit: 'ms', default: 650, group: 'Timing' }
-  ]
 
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime {
     return new ShockwaveRingRuntime(def, ctx)

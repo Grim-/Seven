@@ -1,0 +1,23 @@
+# Seven VFX Recipe v1
+[meta]
+id = frost_shard
+name = Frost Shard
+category = spell
+space = projectile
+order = 5
+description = Fast linear frost projectile with icy ribbon trail and crystal mist that shatters on impact.
+
+[nodes]
+root: vfx_root
+lin: motion:linear speed=820
+trail: ribbon_trail name="Ice Ribbon" playMode=looping blendMode=add ribbonWidth=14 ribbonLength=16 ribbonColor=cyan
+mist: particle_emitter name="Crystal Mist" playMode=looping blendMode=add sprite=snowflake ratePerSec=75 maxParticles=90 life=240..500 size=6..14 speed=15..60 angle=0..360 drag=0.08 color=cyan colorStops=0:ink@1,0.45:cyan@0.85,1:cyan@0 shapeKind=circle_ring radius=8
+glow: light_glow name="Frost Glow" playMode=looping blendMode=add lightRadius=90 lightIntensity=0.65 lightColor=cyan
+shatter: vfx_sub_emitter prefabId=frost_shatter scale=1
+
+[wires]
+lin.motion -> trail.motion
+root.start -> trail.start
+root.start -> mist.start
+root.start -> glow.start
+root.impact -> shatter.start

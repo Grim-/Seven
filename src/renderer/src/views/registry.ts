@@ -106,8 +106,8 @@ export const MAIN_VIEWS: MainView[] = [
     menu: [
       { label: 'Character Studio', icon: icon(UserRound), onSelect: () => openCharacterStudio() },
       { label: 'VFX Studio', icon: icon(Sparkles), onSelect: () => openDataStudio('vfx'), module: 'vfx' },
-      { label: 'Sprite Library', icon: icon(Images), onSelect: () => openDataStudio('sprites'), module: 'vfx' },
-      { label: 'Storyboards', icon: icon(Clapperboard), onSelect: () => openStoryboardEditor() },
+      { label: 'Sprite Studio', icon: icon(Images), onSelect: () => openDataStudio('sprites'), module: 'vfx' },
+      { label: 'Storyboard Studio', icon: icon(Clapperboard), onSelect: () => openStoryboardEditor() },
       { label: 'Import SillyTavern presets', icon: icon(FileJson), view: 'st_import' }
     ]
   },
@@ -151,7 +151,7 @@ export const MAIN_VIEWS: MainView[] = [
   // an older link or a remembered window that names one lands on it there.
   { id: 'character_studio', label: 'Character Studio', icon: icon(UserRound), Component: CharacterStudioRedirect, nav: null },
   { id: 'vfx', label: 'VFX Studio', icon: icon(Sparkles), Component: dataStudioRedirect('vfx'), nav: null, module: 'vfx' },
-  { id: 'sprites', label: 'Sprite Library', icon: icon(Images), Component: dataStudioRedirect('sprites'), nav: null, module: 'vfx' },
+  { id: 'sprites', label: 'Sprite Studio', icon: icon(Images), Component: dataStudioRedirect('sprites'), nav: null, module: 'vfx' },
   { id: 'guides', label: 'Guides', icon: icon(BookOpen), Component: GuidesView, nav: 'settings' },
   { id: 'settings', label: 'Settings', icon: icon(Settings), Component: SettingsView, nav: 'settings' }
 ]

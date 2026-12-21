@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { SearchBar, type SearchBarScope } from './SearchBar'
 
 export interface FilterOption {
   id: string
@@ -41,6 +42,9 @@ export function TokenFilterInput({
   tagOptions = [],
   placeholder = 'Filter…',
   compact = false,
+  scope,
+  count,
+  total,
   className
 }: {
   value: string
@@ -53,6 +57,9 @@ export function TokenFilterInput({
   tagOptions?: FilterOption[]
   placeholder?: string
   compact?: boolean
+  scope?: SearchBarScope
+  count?: number
+  total?: number
   className?: string
 }) {
   const [focused, setFocused] = useState(false)
@@ -87,67 +94,71 @@ export function TokenFilterInput({
 
   const showSuggestions = (focused || /(?:^|\s)(?:type:|#|tag:)/i.test(value)) && (typeSuggestions.length > 0 || tagSuggestions.length > 0)
 
+  const clearAll = () => {
+    onChange('')
+    onTypesChange([])
+    onTagsChange([])
+  }
+
   return (
     <div className={cn('relative', className)}>
-      <div
-        className={cn(
-          'flex flex-wrap items-center gap-1 border border-line/40 bg-transparent px-1.5 focus-within:border-accent/50',
-          compact ? 'min-h-6 py-0.5' : 'py-1'
-        )}
-      >
-        {activeTypes.map((t) => (
-          <button
-            key={`type:${t}`}
-            type="button"
-            onClick={() => removeType(t)}
-            title={`Remove type:${t} filter`}
-            className="inline-flex items-center gap-1 border border-secondary-ink/60 bg-secondary-ink/15 px-1.5 py-0.5 font-ui text-[10px] leading-none text-secondary-ink hover:border-alert hover:bg-alert/15 hover:text-alert cursor-pointer"
-          >
-            <span>type:{t}</span>
-            <X className="h-2.5 w-2.5" />
-          </button>
-        ))}
-        {activeTags.map((t) => (
-          <button
-            key={`tag:${t}`}
-            type="button"
-            onClick={() => removeTag(t)}
-            title={`Remove #${t} filter`}
-            className="inline-flex items-center gap-1 border border-accent/60 bg-accent/15 px-1.5 py-0.5 font-ui text-[10px] leading-none text-accent hover:border-alert hover:bg-alert/15 hover:text-alert cursor-pointer"
-          >
-            <span>#{t}</span>
-            <X className="h-2.5 w-2.5" />
-          </button>
-        ))}
-        <input
-          data-roomy="off"
-          value={value}
-          onFocus={() => setFocused(true)}
-          onBlur={() => setTimeout(() => setFocused(false), 150)}
-          onChange={(e) => onChange(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === 'Escape') {
-              onChange('')
-              onTypesChange([])
-              onTagsChange([])
-            } else if (e.key === 'Backspace' && !value) {
-              if (tags.length > 0) onTagsChange(tags.slice(0, -1))
-              else if (types.length > 0) onTypesChange(types.slice(0, -1))
-            } else if (e.key === 'Enter' && (parsed.types.length > 0 || parsed.tags.length > 0)) {
-              e.preventDefault()
-              if (parsed.types.length) onTypesChange([...new Set([...types, ...parsed.types])])
-              if (parsed.tags.length) onTagsChange([...new Set([...tags, ...parsed.tags])])
-              onChange(parsed.text)
-            }
-          }}
-          placeholder={hasAny ? 'Filter…' : placeholder}
-          spellCheck={false}
-          className={cn(
-            'min-w-[4.5rem] flex-1 bg-transparent px-1 text-ink outline-none placeholder:text-faint',
-            compact ? 'h-4.5 text-[12px]' : 'h-5 text-[12.5px]'
-          )}
-        />
-      </div>
+      <SearchBar
+        value={value}
+        onChange={onChange}
+        onClear={clearAll}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setTimeout(() => setFocused(false), 150)}
+        onKeyDown={(e) => {
+          if (e.key === 'Backspace' && !value) {
+            if (tags.length > 0) onTagsChange(tags.slice(0, -1))
+            else if (types.length > 0) onTypesChange(types.slice(0, -1))
+          } else if (e.key === 'Enter' && (parsed.types.length > 0 || parsed.tags.length > 0)) {
+            e.preventDefault()
+            if (parsed.types.length) onTypesChange([...new Set([...types, ...parsed.types])])
+            if (parsed.tags.length) onTagsChange([...new Set([...tags, ...parsed.tags])])
+            onChange(parsed.text)
+          }
+        }}
+        scope={scope}
+        count={count}
+        total={total}
+        hasActiveFilters={hasAny}
+        placeholder={hasAny ? 'Filter…' : placeholder}
+        chips={
+          <>
+            {activeTypes.map((t) => (
+              <button
+                key={`type:${t}`}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  removeType(t)
+                }}
+                title={`Remove type:${t} filter`}
+                className="inline-flex items-center gap-1 border border-secondary-ink/60 bg-secondary-ink/15 px-1.5 py-0.5 font-ui text-[10px] leading-none text-secondary-ink hover:border-alert hover:bg-alert/15 hover:text-alert cursor-pointer"
+              >
+                <span>type:{t}</span>
+                <X className="h-2.5 w-2.5" />
+              </button>
+            ))}
+            {activeTags.map((t) => (
+              <button
+                key={`tag:${t}`}
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation()
+                  removeTag(t)
+                }}
+                title={`Remove #${t} filter`}
+                className="inline-flex items-center gap-1 border border-accent/60 bg-accent/15 px-1.5 py-0.5 font-ui text-[10px] leading-none text-accent hover:border-alert hover:bg-alert/15 hover:text-alert cursor-pointer"
+              >
+                <span>#{t}</span>
+                <X className="h-2.5 w-2.5" />
+              </button>
+            ))}
+          </>
+        }
+      />
       {showSuggestions && (
         <div
           className={cn(

@@ -1,10 +1,11 @@
-import { registerComponent } from '../../core'
+import { registerComponent, type Verb } from '../../core'
 import type { ActionEvent } from '../Action'
 import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
 export class OpenShop extends WorldPiece {
   static readonly type: string = 'world.openShop'
+  static readonly LABEL: string = 'Shop'
   static readonly DESCRIPTION: string = 'Opens a shop to buy from and sell to.'
   static readonly PARAMS = {
     ...WorldPiece.PARAMS_BASE,
@@ -15,6 +16,10 @@ export class OpenShop extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Open the shop {title}[ stocked from {table}] for the {who}'
   static readonly ICON: string = 'Store'
+
+  affordances(): Verb[] {
+    return [{ id: 'world.openShop', label: 'Shop at {name}', rank: 15 }]
+  }
 
   handle(event: ActionEvent): void {
     const p = this.params

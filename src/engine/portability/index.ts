@@ -1,4 +1,6 @@
 import { kindCardFace } from './cardFaces'
+import { parseStoryRecipe } from '@shared/graphTypes/storyRecipeDsl'
+import { parseLogicRecipe } from '@shared/graphTypes/logicRecipeDsl'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { CarryAbout } from '@shared/carry'
@@ -47,6 +49,10 @@ import { readPortabilityPrefs } from './prefs'
 import { ImportPlace, folderName, usersOf } from './placement'
 import { looseFiles } from './loose'
 import { tags as tagStore } from '../library/tags'
+import { cleanMapGraph } from '@shared/mapGraphs'
+import { looksLikeVfxRecipe, parseMapRecipeDsl, parseVfxRecipe } from '@shared/graphTypes'
+import { vfxNodeRegistry } from '@shared/extensions/vfx/nodes'
+import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { fileKind, folderKind } from '../library/defs/content'
 
 export interface PortableKindSummary {
@@ -370,13 +376,193 @@ function rawJsonTitle(raw: Record<string, unknown>, fallback: string): string {
   return fallback
 }
 
+/** Decodes an inline `data:image/...` URI into bytes + mime + extension, or null if not one. */
+function decodeInlineImageUri(uri: string): { buf: Buffer; mime: string; ext: string } | null {
+  const m = /^data:(image\/[a-zA-Z0-9.+-]+)(?:;(charset=[^;,]+))?(?:;(base64|utf8))?,(.*)$/s.exec(uri.trim())
+  if (!m) return null
+  const mime = m[1].toLowerCase()
+  const encoding = (m[3] || '').toLowerCase()
+  const payload = m[4]
+  const buf = encoding === 'base64' ? Buffer.from(payload, 'base64') : Buffer.from(decodeURIComponent(payload), 'utf8')
+  const ext = mime === 'image/svg+xml' ? 'svg' : mime.split('/')[1]?.replace(/[^a-z0-9]/g, '') || 'png'
+  return { buf, mime, ext }
+}
+
+function guessImageMime(fileName: string): string {
+  const ext = path.extname(fileName).toLowerCase()
+  if (ext === '.svg') return 'image/svg+xml'
+  if (ext === '.webp') return 'image/webp'
+  if (ext === '.jpg' || ext === '.jpeg') return 'image/jpeg'
+  if (ext === '.gif') return 'image/gif'
+  return 'image/png'
+}
+
+/** Deeply rewrites string asset alias references (`asset:alias`, `asset:alias#slice`, or exact `alias` / `alias#slice`) to placeholder vault IDs. */
+function rewriteRecipeAssetRefs<T>(value: T, aliasToId: Map<string, string>): T {
+  if (typeof value === 'string') {
+    const stripped = value.startsWith('asset:') ? value.slice('asset:'.length) : value
+    const hash = stripped.indexOf('#')
+    const base = hash >= 0 ? stripped.slice(0, hash) : stripped
+    const suffix = hash >= 0 ? stripped.slice(hash) : ''
+    const mapped = aliasToId.get(base)
+    return (mapped ? `${mapped}${suffix}` : value) as unknown as T
+  }
+  if (Array.isArray(value)) return value.map((v) => rewriteRecipeAssetRefs(v, aliasToId)) as unknown as T
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, rewriteRecipeAssetRefs(v, aliasToId)])) as T
+  }
+  return value
+}
+
+/**
+ * Resolves `[assets]` declared in a `.vfxrecipe` or `.maprecipe` (sidecar files beside the recipe on disk,
+ * or inline `data:image/...` URIs) into portable file records + bytes and rewrites node references to placeholder IDs.
+ */
+function attachRecipeAssets(
+  entries: PortableEntryRecord[],
+  assets: Record<string, string> | undefined,
+  source: PortableSource,
+  sourceLabel: string,
+  usedBytes: number,
+  maxBytes: number
+): { entries: PortableEntryRecord[]; files: { id: string; name: string; mime: string; size: number }[]; fileData: Map<string, Buffer> } {
+  if (!assets || !Object.keys(assets).length) {
+    return { entries, files: [], fileData: new Map() }
+  }
+  const loose = looseFor(source, usedBytes, maxBytes)
+  const aliasToId = new Map<string, string>()
+  const files: { id: string; name: string; mime: string; size: number }[] = []
+  const fileData = new Map<string, Buffer>()
+  let budgetLeft = Math.max(0, maxBytes - usedBytes)
+
+  let idx = 0
+  for (const [alias, ref] of Object.entries(assets)) {
+    const placeholderId = `a_rcp${idx.toString(36)}`
+    idx += 1
+    let buf: Buffer
+    let name: string
+    let mime: string
+
+    if (ref.trim().startsWith('data:image/')) {
+      const decoded = decodeInlineImageUri(ref)
+      if (!decoded) throw new Error(`Invalid inline image data URI for asset "${alias}" in "${sourceLabel}".`)
+      if (decoded.buf.length > budgetLeft) throw new Error(`Inline image "${alias}" exceeds the import unpack size limit.`)
+      budgetLeft -= decoded.buf.length
+      buf = decoded.buf
+      name = `${sanitizeFileName(alias) || alias}.${decoded.ext}`
+      mime = decoded.mime
+    } else {
+      const read = loose?.({ id: placeholderId, name: path.basename(ref), path: ref, size: 0 })
+      if (!read) {
+        throw new Error(
+          `Sidecar image "${ref}" (for asset "${alias}") was not found beside "${sourceLabel}". Place "${ref}" in the same folder as the recipe file, or use an inline data:image/... URI in [assets].`
+        )
+      }
+      buf = Buffer.from(read)
+      name = path.basename(ref)
+      mime = guessImageMime(name)
+    }
+
+    aliasToId.set(alias, placeholderId)
+    files.push({ id: placeholderId, name, mime, size: buf.length })
+    fileData.set(placeholderId, buf)
+  }
+
+  const rewritten = entries.map((e) => ({ ...e, value: rewriteRecipeAssetRefs(e.value, aliasToId) }))
+  return { entries: rewritten, files, fileData }
+}
+
+/** True when raw text looks like a `.logicrecipe` file or pasted Logic Board recipe. */
+function isLogicRecipeText(rawText: string, ext: string, targetKind?: string | null): boolean {
+  if (ext === '.logicrecipe') return true
+  if (targetKind === 'storyboard' && /^\s*\[nodes\]\s*$/im.test(rawText) && /^\s*(?:category|dmCallable|signals)\s*=/im.test(rawText)) {
+    return true
+  }
+  return false
+}
+
+function logicRecipeEntries(rawText: string, sourceName: string): { entries: PortableEntryRecord[] } {
+  const parsed = parseLogicRecipe(rawText, sourceName)
+  if (!parsed.recipe) {
+    const first = parsed.errors[0]
+    throw new Error(`Could not parse Logic Board Recipe${first ? ` (line ${first.line}: ${first.message})` : ''}.`)
+  }
+  const board = parsed.recipe.board
+  const title = board.title || sourceName
+  return {
+    entries: [{ kind: 'storyboard', id: board.id || title, title, value: { ...board, title }, isDependency: false }]
+  }
+}
+
+/** True when raw text looks like a `.storyrecipe` file or pasted Storyboard recipe. */
+function isStoryRecipeText(rawText: string, ext: string, targetKind?: string | null): boolean {
+  if (ext === '.storyrecipe') return true
+  if (targetKind === 'storyboard' && /^\s*\[nodes\]\s*$/im.test(rawText)) return true
+  return false
+}
+
+function storyRecipeEntries(rawText: string, sourceName: string): { entries: PortableEntryRecord[] } {
+  const parsed = parseStoryRecipe(rawText, sourceName)
+  if (!parsed.recipe) {
+    const first = parsed.errors[0]
+    throw new Error(`Could not parse Storyboard Recipe${first ? ` (line ${first.line}: ${first.message})` : ''}.`)
+  }
+  const board = parsed.recipe.board
+  const title = board.title || sourceName
+  return {
+    entries: [{ kind: 'storyboard', id: board.id || title, title, value: { ...board, title }, isDependency: false }]
+  }
+}
+
+/** True when raw text looks like a sectioned `.vfxrecipe` file or has `.vfxrecipe` extension. */
+function isVfxRecipeText(rawText: string, ext: string): boolean {
+  return ext === '.vfxrecipe' || looksLikeVfxRecipe(rawText)
+}
+
+function vfxRecipeEntries(rawText: string, sourceName: string): { entries: PortableEntryRecord[]; assets?: Record<string, string> } {
+  const parsed = parseVfxRecipe(rawText, vfxNodeRegistry)
+  if (!parsed.recipe) {
+    const first = parsed.errors[0]
+    throw new Error(`Could not parse VFX Recipe${first ? ` (line ${first.line}: ${first.message})` : ''}.`)
+  }
+  const { graph, assets } = parsed.recipe
+  const title = graph.name || sourceName
+  return {
+    entries: [{ kind: 'vfx', id: graph.id || title, title, value: { ...graph, name: title }, isDependency: false }],
+    assets
+  }
+}
+
+/** True when raw text looks like a sectioned `.maprecipe` file (`[nodes]` section present) or has `.maprecipe` extension. */
+function looksLikeMapRecipe(rawText: string, ext: string): boolean {
+  return ext === '.maprecipe' || /^\s*\[nodes\]\s*$/im.test(rawText)
+}
+
+function mapRecipeEntries(rawText: string, sourceName: string): { entries: PortableEntryRecord[]; assets?: Record<string, string> } {
+  const parsed = parseMapRecipeDsl(rawText, mapNodeRegistry)
+  if (!parsed.recipe) {
+    const first = parsed.errors[0]
+    throw new Error(`Could not parse Map Recipe${first ? ` (line ${first.line}: ${first.message})` : ''}.`)
+  }
+  const { graph, assets } = parsed.recipe
+  const title = graph.name || sourceName
+  return {
+    entries: [{ kind: 'mapgraph', id: graph.id || title, title, value: { ...graph, name: title }, isDependency: false }],
+    assets
+  }
+}
+
 function rawJsonEntries(parsed: unknown, targetKind: string | null | undefined, sourceName: string): PortableEntryRecord[] {
   const list = Array.isArray(parsed) ? parsed : [parsed]
   const out: PortableEntryRecord[] = []
   list.forEach((item, idx) => {
     if (!item || typeof item !== 'object' || Array.isArray(item)) return
     const rec = item as Record<string, unknown>
-    const kind = typeof rec.kind === 'string' && kindNamed(rec.kind) ? rec.kind : targetKind
+    let kind = typeof rec.kind === 'string' && kindNamed(rec.kind) ? rec.kind : targetKind
+    if (!kind) {
+      const asMapGraph = cleanMapGraph(rec)
+      if (asMapGraph && asMapGraph.nodes.length > 0) kind = 'mapgraph'
+    }
     if (!kind) return
     const title = rawJsonTitle(rec, list.length > 1 ? `${sourceName} ${idx + 1}` : sourceName)
     const id = typeof rec.id === 'string' && rec.id ? rec.id : title
@@ -513,10 +699,96 @@ async function peekOneSource(
     }
 
     const rawText = text ?? bytes.toString('utf8')
+    const sourceLabel = 'path' in source ? path.basename(source.path, ext) : 'name' in source && source.name ? path.basename(source.name, ext) : 'Imported entry'
     let parsed: unknown
-    try {
-      parsed = JSON.parse(rawText)
-    } catch {
+    let jsonOk = false
+    if (ext !== '.maprecipe' && ext !== '.vfxrecipe' && ext !== '.storyrecipe' && ext !== '.logicrecipe') {
+      try {
+        parsed = JSON.parse(rawText)
+        jsonOk = true
+      } catch {
+        jsonOk = false
+      }
+    }
+    if (!jsonOk) {
+      if (isLogicRecipeText(rawText, ext, targetKind)) {
+        const parsedRecipe = logicRecipeEntries(rawText, sourceLabel)
+        return {
+          source,
+          container: 'raw-json',
+          version: 3,
+          protection: 'none',
+          locked: false,
+          vaultConfigured,
+          vaultUnlocked,
+          wrongVaultKey: false,
+          savedAt: Date.now(),
+          about: buildCarryAbout(parsedRecipe.entries, null, parsedRecipe.entries.length),
+          hasPicture: false,
+          items: buildPeekItems(parsedRecipe.entries),
+          text: null,
+          fileCount: 0
+        }
+      }
+      if (isStoryRecipeText(rawText, ext, targetKind)) {
+        const parsedRecipe = storyRecipeEntries(rawText, sourceLabel)
+        return {
+          source,
+          container: 'raw-json',
+          version: 3,
+          protection: 'none',
+          locked: false,
+          vaultConfigured,
+          vaultUnlocked,
+          wrongVaultKey: false,
+          savedAt: Date.now(),
+          about: buildCarryAbout(parsedRecipe.entries, null, parsedRecipe.entries.length),
+          hasPicture: false,
+          items: buildPeekItems(parsedRecipe.entries),
+          text: null,
+          fileCount: 0
+        }
+      }
+      if (isVfxRecipeText(rawText, ext)) {
+        const parsedRecipe = vfxRecipeEntries(rawText, sourceLabel)
+        const attached = attachRecipeAssets(parsedRecipe.entries, parsedRecipe.assets, source, sourceLabel, bytes.length, maxBytes)
+        return {
+          source,
+          container: 'raw-json',
+          version: 3,
+          protection: 'none',
+          locked: false,
+          vaultConfigured,
+          vaultUnlocked,
+          wrongVaultKey: false,
+          savedAt: Date.now(),
+          about: buildCarryAbout(attached.entries, null, attached.entries.length),
+          hasPicture: false,
+          items: buildPeekItems(attached.entries),
+          text: null,
+          fileCount: attached.files.length
+        }
+      }
+      if (looksLikeMapRecipe(rawText, ext)) {
+        const parsedRecipe = mapRecipeEntries(rawText, sourceLabel)
+        const attached = attachRecipeAssets(parsedRecipe.entries, parsedRecipe.assets, source, sourceLabel, bytes.length, maxBytes)
+        return {
+          source,
+          container: 'raw-json',
+          version: 3,
+          protection: 'none',
+          locked: false,
+          vaultConfigured,
+          vaultUnlocked,
+          wrongVaultKey: false,
+          savedAt: Date.now(),
+          about: buildCarryAbout(attached.entries, null, attached.entries.length),
+          hasPicture: false,
+          items: buildPeekItems(attached.entries),
+          text: null,
+          fileCount: attached.files.length
+        }
+      }
       return {
         source,
         container: 'text',
@@ -572,7 +844,6 @@ async function peekOneSource(
       }
     }
 
-    const sourceLabel = 'path' in source ? path.basename(source.path, ext) : 'name' in source && source.name ? path.basename(source.name, ext) : 'Imported entry'
     const entries = rawJsonEntries(parsed, targetKind, sourceLabel)
     if (!entries.length) {
       throw new Error(
@@ -662,21 +933,65 @@ export async function portabilityImport(req: PortableImportRequest): Promise<Por
     decoded = await decodeBundleArchive(bytes, maxBytes, req.password, decodeKindBundle)
   } else {
     const rawText = text ?? bytes.toString('utf8')
-    const parsed = JSON.parse(rawText) as unknown
-    if (isPortableJsonEnvelope(parsed)) {
-      decoded = decodeJsonEnvelope(parsed, req.password, looseFor(req.source, bytes.length, maxBytes))
-      if (decoded.missing?.length) throw new Error(`These files aren't in the export or beside it: ${decoded.missing.join(', ')}`)
-    } else {
-      const sourceLabel = 'path' in req.source ? path.basename(req.source.path, ext) : 'name' in req.source && req.source.name ? path.basename(req.source.name, ext) : 'Imported entry'
-      const entries = rawJsonEntries(parsed, req.targetKind, sourceLabel)
-      if (!entries.length) throw new Error('Could not recognize any importable items in this JSON file.')
+    const sourceLabel = 'path' in req.source ? path.basename(req.source.path, ext) : 'name' in req.source && req.source.name ? path.basename(req.source.name, ext) : 'Imported entry'
+    if (isLogicRecipeText(rawText, ext, req.targetKind)) {
+      const parsedRecipe = logicRecipeEntries(rawText, sourceLabel)
       decoded = {
         version: 3,
         protection: 'none',
         savedAt: Date.now(),
-        about: buildCarryAbout(entries, null, entries.length),
-        body: { entries, text: null, files: [] },
+        about: buildCarryAbout(parsedRecipe.entries, null, parsedRecipe.entries.length),
+        body: { entries: parsedRecipe.entries, text: null, files: [] },
         fileData: new Map()
+      }
+    } else if (isStoryRecipeText(rawText, ext, req.targetKind)) {
+      const parsedRecipe = storyRecipeEntries(rawText, sourceLabel)
+      decoded = {
+        version: 3,
+        protection: 'none',
+        savedAt: Date.now(),
+        about: buildCarryAbout(parsedRecipe.entries, null, parsedRecipe.entries.length),
+        body: { entries: parsedRecipe.entries, text: null, files: [] },
+        fileData: new Map()
+      }
+    } else if (isVfxRecipeText(rawText, ext)) {
+      const parsedRecipe = vfxRecipeEntries(rawText, sourceLabel)
+      const attached = attachRecipeAssets(parsedRecipe.entries, parsedRecipe.assets, req.source, sourceLabel, bytes.length, maxBytes)
+      decoded = {
+        version: 3,
+        protection: 'none',
+        savedAt: Date.now(),
+        about: buildCarryAbout(attached.entries, null, attached.entries.length),
+        body: { entries: attached.entries, text: null, files: attached.files },
+        fileData: attached.fileData
+      }
+    } else if (looksLikeMapRecipe(rawText, ext)) {
+      const parsedRecipe = mapRecipeEntries(rawText, sourceLabel)
+      const attached = attachRecipeAssets(parsedRecipe.entries, parsedRecipe.assets, req.source, sourceLabel, bytes.length, maxBytes)
+      decoded = {
+        version: 3,
+        protection: 'none',
+        savedAt: Date.now(),
+        about: buildCarryAbout(attached.entries, null, attached.entries.length),
+        body: { entries: attached.entries, text: null, files: attached.files },
+        fileData: attached.fileData
+      }
+    } else {
+      const parsed = JSON.parse(rawText) as unknown
+      if (isPortableJsonEnvelope(parsed)) {
+        decoded = decodeJsonEnvelope(parsed, req.password, looseFor(req.source, bytes.length, maxBytes))
+        if (decoded.missing?.length) throw new Error(`These files aren't in the export or beside it: ${decoded.missing.join(', ')}`)
+      } else {
+        const entries = rawJsonEntries(parsed, req.targetKind, sourceLabel)
+        if (!entries.length) throw new Error('Could not recognize any importable items in this JSON file.')
+        decoded = {
+          version: 3,
+          protection: 'none',
+          savedAt: Date.now(),
+          about: buildCarryAbout(entries, null, entries.length),
+          body: { entries, text: null, files: [] },
+          fileData: new Map()
+        }
       }
     }
   }
@@ -696,6 +1011,17 @@ export async function portabilityImport(req: PortableImportRequest): Promise<Por
     const added = data.assets.registerBytes(f.name, buf, { tool: 'portability', sessionId: null, original: f.name })
     assetIds.set(f.id, added.id)
     if (fresh(added)) arrived.push({ from: f.id, id: added.id, parent: added.parent ?? null })
+  }
+  for (const f of decoded.body.files) {
+    if (!f.atlas) continue
+    const newId = assetIds.get(f.id)
+    if (!newId) continue
+    const existing = data.assets.get(newId)
+    if (existing.kind !== 'image') continue
+    const swappedAtlas = f.atlas.wangAssetId
+      ? { ...f.atlas, wangAssetId: assetIds.get(f.atlas.wangAssetId) ?? f.atlas.wangAssetId }
+      : f.atlas
+    data.assets.setAtlas(newId, swappedAtlas)
   }
 
   const resolutionMap = new Map((req.resolutions ?? []).map((r) => [r.index, r.mode]))

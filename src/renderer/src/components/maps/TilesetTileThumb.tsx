@@ -1,5 +1,7 @@
 import { memo, useEffect, useRef } from 'react'
+import { resolveTilesetHandler } from '@shared/extensions/tilesets'
 import type { Tileset } from '@shared/maps'
+import { acquireAtlasImage } from '../../lib/atlasTexturePool'
 import { assetUrl, useAsset } from '../../store/data'
 import { cn } from '../../lib/cn'
 
@@ -82,8 +84,8 @@ export function buildTerrainCatalog(
   const set = (activeTilesetId ? tilesets.find((t) => t.id === activeTilesetId) : null) ?? tilesets[0] ?? null
   if (!set) return { tileset: null, items: SIMPLE_TERRAIN_CATALOG }
 
-  // Bundled Wang terrain tileset has thousands of tiles (>= 15000)
-  if (set.count >= 15000 || set.name.toLowerCase().includes('terrain')) {
+  // Data-driven resolver check (Wang 4-corner auto-tile sets vs plain grid sheets)
+  if (resolveTilesetHandler(set)?.supportsAutoTile) {
     return {
       tileset: set,
       items: WANG_TERRAIN_CATALOG.map((item) => ({
@@ -109,23 +111,9 @@ export function buildTerrainCatalog(
   return { tileset: set, items }
 }
 
-const imageCache = new Map<string, HTMLImageElement>()
-
-export function loadImageCached(url: string, onLoad: (img: HTMLImageElement) => void): void {
-  const existing = imageCache.get(url)
-  if (existing && existing.complete && existing.naturalWidth > 0) {
-    onLoad(existing)
-    return
-  }
-  const img = existing ?? new Image()
-  if (!existing) {
-    imageCache.set(url, img)
-    img.src = url
-  }
-  const handle = () => {
-    if (img.naturalWidth > 0) onLoad(img)
-  }
-  img.addEventListener('load', handle, { once: true })
+/** Acquires a pooled texture image and returns a release function (delegates to the bounded LRU `atlasTexturePool`). */
+export function loadImageCached(url: string, onLoad: (img: HTMLImageElement) => void): () => void {
+  return acquireAtlasImage(url, onLoad)
 }
 
 /**
@@ -135,12 +123,14 @@ export const TilesetTileThumb = memo(function TilesetTileThumb({
   tileset,
   gid,
   fallbackClass,
+  fallbackColor,
   size = 48,
   className
 }: {
   tileset: Tileset | null
   gid: number
   fallbackClass: string
+  fallbackColor?: string
   size?: number
   className?: string
 }) {
@@ -155,23 +145,30 @@ export const TilesetTileThumb = memo(function TilesetTileThumb({
     if (!ctx) return
 
     let alive = true
-    loadImageCached(url, (img) => {
+    const release = loadImageCached(url, (img) => {
       if (!alive) return
       const local = Math.max(0, gid - tileset.first)
       const cols = Math.max(1, tileset.columns)
       const sx = tileset.margin + (local % cols) * (tileset.tile.w + tileset.spacing)
       const sy = tileset.margin + Math.floor(local / cols) * (tileset.tile.h + tileset.spacing)
+      const inset = Math.max(0, Math.min(2, tileset.bleedInset ?? 0))
       ctx.clearRect(0, 0, size, size)
       ctx.imageSmoothingEnabled = false
-      ctx.drawImage(img, sx, sy, tileset.tile.w, tileset.tile.h, 0, 0, size, size)
+      ctx.drawImage(img, sx + inset, sy + inset, tileset.tile.w - inset * 2, tileset.tile.h - inset * 2, 0, 0, size, size)
     })
     return () => {
       alive = false
+      release()
     }
   }, [tileset, gid, url, size])
 
   if (!tileset || !url) {
-    return <div className={cn('h-full w-full border border-line/40', fallbackClass, className)} />
+    return (
+      <div
+        className={cn('h-full w-full border border-line/40', fallbackClass, className)}
+        style={fallbackColor ? { backgroundColor: fallbackColor } : undefined}
+      />
+    )
   }
 
   return (
@@ -179,6 +176,7 @@ export const TilesetTileThumb = memo(function TilesetTileThumb({
       ref={canvasRef}
       width={size}
       height={size}
+      style={fallbackColor ? { backgroundColor: fallbackColor } : undefined}
       className={cn('h-full w-full object-contain [image-rendering:pixelated]', className)}
     />
   )

@@ -1,0 +1,25 @@
+# Seven VFX Recipe v1
+[meta]
+id = fireball
+name = Fireball
+category = spell
+space = projectile
+order = 1
+description = Arcing fireball projectile with flame ribbon, glowing core, rising embers, and explosive impact.
+
+[nodes]
+root: vfx_root
+arc: motion:arc speed=680 arcHeight=54
+trail: ribbon_trail name="Flame Trail Ribbon" playMode=looping blendMode=add ribbonWidth=22 ribbonLength=16 ribbonColor=amber
+core: particle_emitter name="Core Flame" playMode=looping simulationSpace=local blendMode=add sprite=soft_orb ratePerSec=90 maxParticles=60 life=120..240 size=14..28 speed=10..45 angle=0..360 color=amber colorStops=0:ink@1,0.4:amber@0.9,1:alert@0 shapeKind=circle_ring radius=6 bursts=0:10
+embers: particle_emitter name="Trailing Embers" playMode=looping simulationSpace=world blendMode=add sprite=hard_spark ratePerSec=110 maxParticles=120 life=260..520 size=4..10 speed=20..90 angle=0..360 gravity=0,-70 drag=0.08 color=accent colorStops=0:amber@1,0.6:alert@0.8,1:alert@0 shapeKind=circle_ring radius=10
+glow: light_glow name="Fireball Glow" playMode=looping blendMode=add lightRadius=120 lightIntensity=0.85 lightFlicker=0.18 lightColor=amber
+impact_blast: vfx_sub_emitter prefabId=fireball_explosion scale=1
+
+[wires]
+arc.motion -> trail.motion
+root.start -> trail.start
+root.start -> core.start
+root.start -> embers.start
+root.start -> glow.start
+root.impact -> impact_blast.start

@@ -1,0 +1,39 @@
+[meta]
+id = poc_locked_vault
+name = "Locked Vault & Secret Door"
+category = mechanics
+dmCallable = true
+signals = vault_lever_pulled
+description = "One-shot guard → ECS Key check on Triggerer → Lockpick fallback → reveals secret door layer on Active Map, rolls loot for Triggerer, or shocks them on fail."
+order = 30
+
+[nodes]
+root: logic_root "On Trigger"
+once_open: logic_once "Opened Once?" in:key=vault_opened
+has_key: logic_has_component "Has Key Component?" in:component=Key
+branch_key: logic_branch "Key Held?"
+pick_lock: logic_skill_check "Lockpick Fallback" in:checkId=sleight_of_hand in:dc=14
+reveal: logic_toggle_map_layer "Reveal Secret Door" in:layerId=secret_door in:visible=true
+loot: logic_roll_loot "Award Vault Loot"
+log_open: logic_log_almanac "Record Vault Opened" in:text="The hidden vault door unlocked and swung open."
+shock_type: logic_damage_type "Lightning" in:value=lightning
+mk_shock: logic_make_damage "Shock Packet" in:amount=14
+shock: logic_deal_damage "Shock Trap"
+
+[edges]
+root.exec -> once_open.exec
+once_open.first -> branch_key.exec
+root.triggerer -> has_key.target
+has_key.has -> branch_key.condition
+branch_key.true -> reveal.exec
+branch_key.false -> pick_lock.exec
+root.triggerer -> pick_lock.target
+pick_lock.pass -> reveal.exec
+root.activeMap -> reveal.targetMap
+reveal.next -> loot.exec
+root.triggerer -> loot.target
+loot.next -> log_open.exec
+pick_lock.fail -> shock.exec
+root.triggerer -> shock.target
+shock_type.value -> mk_shock.type
+mk_shock.damage -> shock.damage

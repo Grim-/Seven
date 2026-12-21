@@ -3,13 +3,14 @@ import { LAND, VOID, regionsOf } from 'agent_map_gen/LandShape.js'
 import { binaryOf, setLand } from 'agent_map_gen'
 import { cloneMap, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { MAP_TYPE, fieldIn, intIn, intPickIn, numIn, pickIn, rangeIn } from '../io'
-import { channelOr, mapOut, requiredMap } from '../passKit'
+import { fieldIn, intIn, intPickIn, numIn, pickIn, rangeIn } from '../io'
+import { mapOut, requiredMap, shapeOr } from '../passKit'
+import { MapPort } from '../ports'
 
 export class CoastPassNode extends MapNodeDef {
   readonly id = 'coast_pass'
   readonly label = 'Coast & Edge Pass'
-  readonly group = 'Modifiers'
+  readonly group = 'Terrain & Hydrology'
   readonly order = 110
   readonly seeded = true
   readonly description = 'Roughens coastlines with noise, prunes tiny speckles, and rebuilds the beach / shallows rings.'
@@ -22,13 +23,13 @@ export class CoastPassNode extends MapNodeDef {
     rangeIn('minIsland', 'Min Island Cells', [8, 24], { min: 0, max: 200, step: 4 }, 'Cleanup'),
     intIn('rings', 'Beach / Shallows Rings', 2, { min: 0, max: 2, step: 1 }, undefined, 'Cleanup')
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'terrain', label: 'Map + Coast', hint: 'Map with coast rings', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('terrain', 'Map + Coast', { hint: 'Map with coast rings' })]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const src = io.input('terrain')
     if (src?.kind !== 'map') return {}
     const { width: w, height: h } = src.map
-    const land = channelOr(io, 'land', src.map, 'land', w, h)
+    const land = shapeOr(io, 'land', src.map, w, h)
     if (!land) {
       io.issue('The map has no land channel; wire Land')
       return {}

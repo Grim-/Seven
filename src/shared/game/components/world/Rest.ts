@@ -1,4 +1,4 @@
-import { registerComponent } from '../../core'
+import { registerComponent, type Verb } from '../../core'
 import { BUFF_TEMPLATES } from '../../templateKinds'
 import type { ActionEvent } from '../Action'
 import { WorldPiece } from './WorldPiece'
@@ -14,6 +14,10 @@ export class ShortRest extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Take a short rest'
   static readonly ICON: string = 'Flame'
+
+  affordances(): Verb[] {
+    return [{ id: 'world.rest', label: 'Short rest at {name}', rank: 20 }]
+  }
 
   handle(event: ActionEvent): void {
     const p = this.params
@@ -40,6 +44,10 @@ export class LongRest extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Take a long rest'
   static readonly ICON: string = 'Moon'
+
+  affordances(): Verb[] {
+    return [{ id: 'world.rest', label: 'Long rest at {name}', rank: 20 }]
+  }
 
   handle(event: ActionEvent): void {
     const p = this.params
@@ -71,6 +79,10 @@ export class RestPoint extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Rest at {label}'
   static readonly ICON: string = 'BedDouble'
+
+  affordances(): Verb[] {
+    return [{ id: 'world.rest', label: 'Rest at {name}', rank: 20 }]
+  }
 
   handle(event: ActionEvent): void {
     const p = this.params

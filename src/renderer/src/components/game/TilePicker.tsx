@@ -80,9 +80,15 @@ export function TilePicker({
       return
     }
     let active = true
+    let loaded: ImageBitmap | null = null
     void readImage(assetId)
       .then((bmp) => {
-        if (active) setImageBitmap(bmp)
+        if (active) {
+          loaded = bmp
+          setImageBitmap(bmp)
+        } else {
+          bmp?.close()
+        }
       })
       .catch(
         noteFailure('maps', 'Could not load the tileset picture', () => {
@@ -91,6 +97,7 @@ export function TilePicker({
       )
     return () => {
       active = false
+      if (loaded) loaded.close()
     }
   }, [assetId])
 

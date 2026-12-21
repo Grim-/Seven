@@ -22,6 +22,12 @@ export interface CacheMeta {
   tokens: number | null
   savedAt: number
   encrypted: boolean
+  /** Stable fingerprint of (stateKey + frozen systemPrompt + tools) for cross-chat foundation prefix reuse. */
+  prefixKey?: string
+  /** True when this cache holds only the 0-turn frozen system prompt + tools (restorable even on non-trimmable models). */
+  isPurePrefix?: boolean
+  /** Optional parent session ID when a forked chat reuses another chat's saved `.bin` cache. */
+  sharedFromSessionId?: string
 }
 
 export interface CacheFileRecord {
@@ -158,7 +164,10 @@ export class ContextCacheStore {
         boundaries: Array.isArray(raw.boundaries) ? raw.boundaries.filter((n): n is number => typeof n === 'number' && Number.isFinite(n)) : [],
         tokens: typeof raw.tokens === 'number' && Number.isFinite(raw.tokens) ? raw.tokens : null,
         savedAt: typeof raw.savedAt === 'number' && Number.isFinite(raw.savedAt) ? raw.savedAt : Date.now(),
-        encrypted: typeof raw.encrypted === 'boolean' ? raw.encrypted : secure.enabled
+        encrypted: typeof raw.encrypted === 'boolean' ? raw.encrypted : secure.enabled,
+        ...(typeof raw.prefixKey === 'string' && raw.prefixKey ? { prefixKey: raw.prefixKey } : {}),
+        ...(raw.isPurePrefix === true ? { isPurePrefix: true } : {}),
+        ...(typeof raw.sharedFromSessionId === 'string' && raw.sharedFromSessionId ? { sharedFromSessionId: raw.sharedFromSessionId } : {})
       }
     } catch (err) {
       noteFailure(err, 'cache', 'Could not read saved cache metadata')
@@ -182,6 +191,51 @@ export class ContextCacheStore {
 
   find(sessionId: string): CacheFileRecord | null {
     return this.inspectFile(sessionId, this.binPathFor(sessionId))
+  }
+
+  /**
+   * Finds a saved non-incognito `.bin` whose frozen `(stateKey, systemPrompt, tools)` prefix matches `prefixKey`.
+   * Prefers pure 0-turn foundation caches (`isPurePrefix: true`, safe even on hybrid/SWA/recurrent models);
+   * when `!pureOnly`, falls back to the smallest matching chat cache so restore is fast.
+   */
+  findByPrefix(
+    prefixKey: string,
+    stateKey: string,
+    opts: { pureOnly: boolean; minTokens: number; excludeSessionId?: string }
+  ): CacheFileRecord | null {
+    if (!prefixKey || !stateKey) return null
+    const candidates = this.listRecords().filter((rec) => {
+      const m = rec.meta
+      if (!m || m.key !== stateKey || m.prefixKey !== prefixKey) return false
+      if (opts.excludeSessionId && rec.sessionId === opts.excludeSessionId) return false
+      if (opts.pureOnly && !m.isPurePrefix) return false
+      const reusable = m.isPurePrefix ? (m.tokens ?? 0) : (m.boundaries[0] ?? m.tokens ?? 0)
+      return reusable >= opts.minTokens
+    })
+    if (!candidates.length) return null
+    candidates.sort((a, b) => {
+      const aPure = a.meta?.isPurePrefix ? 0 : 1
+      const bPure = b.meta?.isPurePrefix ? 0 : 1
+      if (aPure !== bPure) return aPure - bPure
+      return a.sizeBytes - b.sizeBytes
+    })
+    return candidates[0]
+  }
+
+  /** Duplicates a saved `.bin` cache + metadata under a forked session ID so the fork stays independent if the parent is deleted. */
+  copyCache(fromSessionId: string, toSessionId: string, toTitle: string): boolean {
+    const src = this.find(fromSessionId)
+    if (!src || !src.meta) return false
+    const dstBin = this.binPathFor(toSessionId)
+    fs.mkdirSync(path.dirname(dstBin), { recursive: true })
+    fs.copyFileSync(src.binPath, dstBin)
+    this.writeMeta(dstBin, {
+      ...src.meta,
+      sessionId: toSessionId,
+      sessionTitle: toTitle,
+      savedAt: Date.now()
+    })
+    return true
   }
 
   writeMeta(binPath: string, meta: CacheMeta): void {

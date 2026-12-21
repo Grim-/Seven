@@ -1,0 +1,22 @@
+[meta]
+id = portal
+name = "Waypoint / Warp Triggerer"
+category = travel
+dmCallable = true
+description = "Plays a warp VFX at the trigger position and moves whoever triggered the waypoint to a target Map and Vector2 coordinate."
+order = 45
+
+[nodes]
+root: logic_root "On Trigger"
+dest_pos: logic_vec2 "Destination XY" in:value="[10,10]"
+vfx: logic_play_vfx "Warp Flash" in:prefab=portal_flash in:intensity=1.2
+warp: logic_move_entity "Warp Triggerer"
+
+[edges]
+root.exec -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position
+vfx.next -> warp.exec
+root.triggerer -> warp.target
+root.activeMap -> warp.map
+dest_pos.value -> warp.position

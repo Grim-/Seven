@@ -1,4 +1,4 @@
-import { entryLink, registerComponent } from '../../core'
+import { entryLink, registerComponent, type Verb } from '../../core'
 import type { ActionEvent } from '../Action'
 import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
@@ -13,6 +13,12 @@ export class ChangeWorld extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Send the {who} to the world {world}[, arriving on {map}]'
   static readonly ICON: string = 'Globe'
+
+  affordances(): Verb[] {
+    return String(this.params.world ?? '').trim()
+      ? [{ id: 'world.travel', label: 'Travel via {name}', rank: 15 }]
+      : []
+  }
 
   handle(event: ActionEvent): void {
     const p = this.params

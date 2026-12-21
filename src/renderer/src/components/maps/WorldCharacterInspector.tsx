@@ -257,7 +257,11 @@ export function WorldCharacterInspector({
             body: (
               <div className="flex flex-col gap-3">
                 {onInteractionPoints && (
-                  <InteractionPoints value={interactionPoints} onChange={onInteractionPoints} />
+                  <InteractionPoints
+                    value={interactionPoints}
+                    origin={standing?.at}
+                    onChange={onInteractionPoints}
+                  />
                 )}
                 <NpcRolesEditor
                   world={world}
@@ -327,7 +331,11 @@ export function WorldCharacterInspector({
             />
           </div>
           {isPlayer && onInteractionPoints && (
-            <InteractionPoints value={interactionPoints} onChange={onInteractionPoints} />
+            <InteractionPoints
+              value={interactionPoints}
+              origin={standing?.at}
+              onChange={onInteractionPoints}
+            />
           )}
         </div>
       )

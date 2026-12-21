@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Archive, Copy, Eye, EyeOff, FileCode2, Image as ImageIcon, KeyRound, Loader2, Lock, PackageOpen, ShieldAlert, Unlock } from 'lucide-react'
+import { AlertTriangle, Archive, Copy, Eye, EyeOff, FileCode2, FileUp, Image as ImageIcon, KeyRound, Loader2, Lock, PackageOpen, ShieldAlert, Unlock, Upload } from 'lucide-react'
 import { showName } from '@shared/ids'
-import type { PortableConflictResolution, PortableImportResolution, PortablePeekItem } from '@shared/portability'
+import type { PortableConflictResolution, PortableImportResolution, PortablePeekItem, PortablePeekResult } from '@shared/portability'
 import { AlertBox, BrowsePick, Button, Input, ListRow, Modal, Segmented, StatusBadge, Textarea, Toggle } from '../ui'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { engine, main } from '../../lib/ipc'
@@ -19,7 +19,9 @@ import { SaveLocationFields, type SaveLocation } from '../files/SaveLocationFiel
 import { rememberPlace } from '../../lib/savePlace'
 import { useWorlds } from '../worlds/useWorlds'
 
-function sourceFileName(arrival: PortableArrival): string {
+type ReadyArrival = PortableArrival & { peek: PortablePeekResult }
+
+function sourceFileName(arrival: ReadyArrival): string {
   const src = arrival.peek.source
   if ('path' in src) {
     const parts = src.path.split(/[\\/]/)
@@ -29,7 +31,7 @@ function sourceFileName(arrival: PortableArrival): string {
   return 'Seven export'
 }
 
-function containerBadge(container: PortableArrival['peek']['container']): string {
+function containerBadge(container: PortablePeekResult['container']): string {
   if (container === 'card') return 'Card PNG'
   if (container === 'bundle') return 'Bundle (.sevenpack)'
   if (container === 'raw-json') return 'Raw JSON'
@@ -66,7 +68,128 @@ function buildInitialResolutions(items: PortablePeekItem[]): Record<number, Port
   return map
 }
 
+function ImportSourceStep({ arrival }: { arrival: PortableArrival }) {
+  const { targetKind } = arrival
+  const [text, setText] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const handleChooseFile = async () => {
+    setBusy(true)
+    setError(null)
+    try {
+      const paths = await main('dialog.openFiles')
+      if (!paths.length) return
+      const peeks = await engine('portability.peek', {
+        sources: paths.map((path) => ({ path })),
+        targetKind
+      })
+      if (!peeks.length) {
+        setError('No portable Seven export was found in the selected file.')
+        return
+      }
+      updatePortableArrival(arrival.id, { peek: peeks[0] })
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const handleInspectText = async () => {
+    const trimmed = text.trim()
+    if (!trimmed) return
+    setBusy(true)
+    setError(null)
+    try {
+      const isMapRecipe = targetKind === 'mapgraph' && !trimmed.startsWith('{')
+      const isVfxRecipe = targetKind === 'vfx' && !trimmed.startsWith('{')
+      const peeks = await engine('portability.peek', {
+        sources: [{ text, name: isVfxRecipe ? 'pasted.vfxrecipe' : isMapRecipe ? 'pasted.maprecipe' : 'pasted.json' }],
+        targetKind
+      })
+      const first = peeks[0]
+      if (!first) {
+        setError('Nothing importable was found in the pasted text.')
+        return
+      }
+      if (first.error) {
+        setError(first.error)
+        return
+      }
+      updatePortableArrival(arrival.id, { peek: first })
+    } catch (err) {
+      setError(errorText(err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={nextPortableArrival}
+      title={targetKind === 'vfx' ? 'Import VFX Recipe' : targetKind === 'mapgraph' ? 'Import Map Recipe' : 'Import'}
+      wide
+      footer={
+        <div className="flex w-full items-center justify-between gap-2">
+          <Button variant="ghost" size="sm" icon={<FileUp className="h-3.5 w-3.5" />} disabled={busy} onClick={() => void handleChooseFile()}>
+            Choose File…
+          </Button>
+          <div className="flex items-center gap-2">
+            <Button variant="ghost" size="sm" onClick={nextPortableArrival}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
+              disabled={!text.trim() || busy}
+              onClick={() => void handleInspectText()}
+            >
+              {busy ? 'Checking…' : 'Continue'}
+            </Button>
+          </div>
+        </div>
+      }
+    >
+      <div className="flex flex-col gap-3">
+        <p className="text-[11.5px] text-dim">
+          {targetKind === 'vfx'
+            ? 'Paste a .vfxrecipe block or raw JSON below, or choose a .vfxrecipe, .json, PNG card, or .sevenpack bundle.'
+            : targetKind === 'mapgraph'
+              ? 'Paste a .maprecipe block or raw JSON below, or choose a .maprecipe, .json, PNG card, or .sevenpack bundle.'
+              : 'Paste exported JSON, .maprecipe, or .vfxrecipe text below, or choose a file (.png card, .json, .sevenpack, .maprecipe, .vfxrecipe).'}
+        </p>
+        <Textarea
+          value={text}
+          onChange={(e) => {
+            setText(e.target.value)
+            if (error) setError(null)
+          }}
+          rows={12}
+          spellCheck={false}
+          placeholder={
+            targetKind === 'vfx'
+              ? '[meta]\nname = My Effect\ncategory = spell\nspace = world\n\n[nodes]\nroot: vfx_root\nsparks: particle_emitter playMode=one_shot bursts=0:32 gravity=0,180\n\n[wires]\nroot.start -> sparks.start'
+              : targetKind === 'mapgraph'
+                ? '[meta]\nname = My Map\nsize = 64\n\n[nodes]\nstart = root(size=[64, 64])\nout = map_output(layerName="My Map")\n\n[wires]\nstart.out -> out.map'
+                : 'Paste exported JSON, .maprecipe, or .vfxrecipe text…'
+          }
+          className="font-mono text-[11px] leading-relaxed"
+        />
+        {error && <AlertBox>{error}</AlertBox>}
+      </div>
+    </Modal>
+  )
+}
+
 export function ImportModal({ arrival }: { arrival: PortableArrival }) {
+  if (!arrival.peek) return <ImportSourceStep arrival={arrival} />
+  return <ImportPeekModal arrival={arrival as ReadyArrival} />
+}
+
+function ImportPeekModal({ arrival }: { arrival: ReadyArrival }) {
   const { peek, dropped, ask, targetKind } = arrival
   const vault = useVault((s) => s.status)
   const unlockVault = useVault((s) => s.unlock)
@@ -280,6 +403,7 @@ export function ImportModal({ arrival }: { arrival: PortableArrival }) {
       } else {
         toast.info('Nothing imported', result.skipped.length ? `${result.skipped.length} items skipped.` : undefined)
       }
+      if (result.imported.length) arrival.onImported?.(result.imported)
       nextPortableArrival()
     } catch (err) {
       failed('Could not import')(err)

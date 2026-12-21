@@ -1,5 +1,6 @@
-import { compOver, isGrid, numberValue, type Comp, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
+import { compOver, isGrid, numberValue, portType, type Comp, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
+import { PolyPort } from '../ports'
 
 /**
  * A node that turns a value differing per cell into one number per lane (Average, Lowest…). A subclass
@@ -12,15 +13,15 @@ export abstract class ReduceNodeDef extends MapNodeDef {
   /** The one number from every cell's value. */
   abstract reduce(values: Float32Array): number
 
-  readonly inputs: readonly MapInputSpec[] = [{ id: 'in', label: 'In', hint: 'Any number type that differs per cell.', type: { type: 'poly', rank: 'any' } }]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Value', hint: 'One number per lane, the same everywhere.', type: { type: 'poly', rank: 'value' } }]
+  readonly inputs: readonly MapInputSpec[] = [new PolyPort('in', 'In', { hint: 'Any number type that differs per cell.' })]
+  readonly outputs: readonly MapOutputSpec[] = [new PolyPort('out', 'Value', { hint: 'One number per lane, the same everywhere.' })]
 
   get description(): string {
     return `${this.does} One number per lane from a value that differs per cell.`
   }
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
-    return inputs.in ? { out: { type: inputs.in.type, rank: 'value' } } : {}
+    return inputs.in ? { out: portType(inputs.in.type) } : {}
   }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

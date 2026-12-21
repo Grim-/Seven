@@ -1,5 +1,5 @@
 import { Sprite } from 'pixi.js'
-import { createDefaultLightLayer, type VfxLayerDef } from '@shared/vfx'
+import type { VfxLayerDef } from '@shared/vfx'
 import { resolveVfxColorInt } from '../themePalette'
 import { VfxTextureCache } from '../VfxTextureCache'
 import {
@@ -13,6 +13,7 @@ import {
 class LightGlowRuntime implements LayerRuntime {
   private readonly sprite: Sprite
   private seed = Math.random() * 100
+  private fade = 1
   private disposed = false
   private alive = true
 
@@ -35,7 +36,6 @@ class LightGlowRuntime implements LayerRuntime {
       return
     }
     const dur = this.def.durationMs ?? 0
-    let fade = 1
     if (dur > 0) {
       if (localMs >= dur) {
         this.sprite.alpha = 0
@@ -43,10 +43,10 @@ class LightGlowRuntime implements LayerRuntime {
         return
       }
       const norm = localMs / dur
-      fade = norm < 0.15 ? norm / 0.15 : 1 - (norm - 0.15) / 0.85
+      this.fade = norm < 0.15 ? norm / 0.15 : 1 - (norm - 0.15) / 0.85
     } else if (!u.emitting) {
-      fade = Math.max(0, this.sprite.alpha - u.dt * 4)
-      if (fade <= 0.01) {
+      this.fade = Math.max(0, this.fade - u.dt * 4)
+      if (this.fade <= 0.01) {
         this.sprite.alpha = 0
         this.alive = false
         return
@@ -56,7 +56,7 @@ class LightGlowRuntime implements LayerRuntime {
     const flicker = this.def.lightFlicker ?? 0
     const wave = flicker > 0 ? 1 + Math.sin(u.elapsedMs * 0.022 + this.seed) * flicker : 1
     const radius = (this.def.lightRadius ?? 110) * u.scale * wave
-    const intensity = (this.def.lightIntensity ?? 0.65) * u.intensity * fade
+    const intensity = (this.def.lightIntensity ?? 0.65) * u.intensity * this.fade
 
     this.sprite.x = u.origin.x
     this.sprite.y = u.origin.y
@@ -82,19 +82,6 @@ class LightGlowRuntime implements LayerRuntime {
 export class LightGlowLayerFactory implements VfxLayerSpec {
   readonly id = 'light_glow'
   readonly kind = 'light_glow'
-  readonly label = 'Light Glow'
-  readonly group = 'VFX Layers'
-  readonly icon = 'Sun'
-  readonly tone = 'ok' as const
-  readonly description = 'Additive flickering radial halo around the emitter origin'
-  readonly order = 30
-  readonly outputs = [{ id: 'onEnd', label: 'On End', tone: 'default' as const }]
-  newLayer(name?: string): VfxLayerDef {
-    return createDefaultLightLayer(name)
-  }
-  summarize(layer: VfxLayerDef): string {
-    return `Radius ${layer.lightRadius ?? 110}px · ${(layer.lightIntensity ?? 0.65).toFixed(2)}`
-  }
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime {
     return new LightGlowRuntime(def, ctx)
   }

@@ -1,0 +1,12 @@
+[meta]
+id = decision
+name = "Branching Choice"
+presentation = inline
+trigger = manual
+description = "Compact inline branching decision with optional skill checks and tailored outcomes."
+order = 20
+
+[nodes]
+decision_scroll: story_scroll "Quick Decision" subtitle="Decision" text="What do you do next?" allowDmImprov=false
+  choice c1 "Take the direct approach" outcome="You step forward decisively."
+  choice c2 "Try a subtle gambit" check=persuasion dc=12 outcome="Your careful words land."

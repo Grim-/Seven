@@ -1,5 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useState } from 'react'
-import { motion } from 'motion/react'
+import { createContext, memo, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { OutputTray } from '../side/SidePanel'
 import { TodoBar } from './TodoBar'
 import {
@@ -13,7 +12,7 @@ import {
   useAui,
   useAuiState
 } from '@assistant-ui/react'
-import { ArrowDown, ChevronLeft, ChevronRight, Copy, CornerDownLeft, Dices, FileIcon, GitFork, Paperclip, Pencil, RefreshCw, RotateCcw, Shuffle, Square, Volume2, X } from 'lucide-react'
+import { ArrowDown, BookmarkCheck, ChevronLeft, ChevronRight, Copy, CornerDownLeft, Dices, Eye, FileIcon, GitFork, Paperclip, Pencil, RefreshCw, RotateCcw, Shuffle, Square, Volume2, X } from 'lucide-react'
 import { sessionAgentSheets, sessionPlayerSheet, type AgentProfile, type AssetMeta, type ChatMessage, type PictureArea, type RewindPreview } from '@shared/types'
 import { AgentAvatar } from '../agents/look'
 import { cn } from '../../lib/cn'
@@ -39,7 +38,7 @@ import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
 import { ComposerReferences, UserTextPart, withReferences } from './References'
 import { referencesIn } from '@shared/text'
 import { Pressable } from '../ui/Pressable'
-import { AlertBox, Button, EmptyState, Modal, openMenu, DropOverlay } from '../ui'
+import { AlertBox, Button, EmptyState, ErrorBoundary, Modal, OptionTile, openMenu, DropOverlay } from '../ui'
 import { engine, main } from '../../lib/ipc'
 import { IN_APP } from '../../lib/mode'
 import { useData } from '../../store/data'
@@ -59,6 +58,7 @@ import { Picture } from '../pictures/Picture'
 import { useApp } from '../../store/app'
 import { useActiveTheme } from '../../store/themes'
 import { failed } from '../../lib/notify'
+import { noteFailure } from '../../store/problems'
 import { copyText } from '../../lib/notify'
 import { useFileDrop } from '../../lib/useFileDrop'
 import { queueComposer, takeQueuedComposer, useQueuedComposer } from '../../lib/composer'
@@ -77,7 +77,7 @@ import { ChatComposer, ChatPad } from '../composer/ChatComposer'
 import { AreaAction } from '../pictures/areaAction'
 import { errorText, formatClock } from '../../lib/format'
 import { skinSurface } from '../skins/skinSurface'
-import {useShallow} from "zustand/react/shallow";
+import { useLastAssistantId, useMessageById, useSessionScene } from './selectors'
 
 const BIG_AVATAR: Record<string, number> = { small: 0, medium: 56, large: 96, xl: 144 }
 
@@ -99,15 +99,21 @@ export function fillComposer(text: string): void {
   })
 }
 
-function forkAt(conv: Conversation, messageId: string): void {
+function runFork(conv: Conversation, messageId: string, cacheMode?: 'reuse' | 'copy'): Promise<void> {
   const sessionId = conv.sessionId
-  if (!sessionId) return
-  void engine('sessions.fork', { id: sessionId, messageId })
-    .then(async ({ session, text }) => {
+  if (!sessionId) return Promise.resolve()
+  return engine('sessions.fork', { id: sessionId, messageId, ...(cacheMode ? { cacheMode } : {}) })
+    .then(({ session, text, cacheHandled }) => {
       useSessions.setState((s) => ({ list: [session, ...s.list.filter((x) => x.id !== session.id)] }))
       conv.go(session.id)
       if (text) queueComposer(conv.key, text, true)
-      toast.success('Forked', session.title)
+      const note =
+        cacheHandled === 'copied'
+          ? `${session.title} · cache copied`
+          : cacheHandled === 'reused'
+            ? `${session.title} · reusing cache`
+            : session.title
+      toast.success('Forked', note)
     })
     .catch(failed('Could not fork'))
 }
@@ -157,6 +163,15 @@ function ThoughtPart({ text, status }: ReasoningMessagePartProps) {
 function EmptyPart(_props: EmptyMessagePartProps) {
   return null
 }
+
+function HiddenTextPart(_props: TextMessagePartProps) {
+  return null
+}
+
+// Hoisted module-level component maps keep `@assistant-ui` memo boundaries intact across streaming deltas.
+const USER_PART_COMPONENTS = { Text: UserTextPart }
+const ASSISTANT_PART_COMPONENTS = { Text: AssistantTextPart, Reasoning: ThoughtPart, Empty: EmptyPart, tools: { Fallback: ToolCard } }
+const ASSISTANT_PART_COMPONENTS_HIDDEN_TEXT = { Text: HiddenTextPart, Reasoning: ThoughtPart, Empty: EmptyPart, tools: { Fallback: ToolCard } }
 
 function messageText(sessionId: string | null, messageId: string): string {
   const s = useSessions.getState()
@@ -260,20 +275,6 @@ function attachPaths(key: string, paths: string[]): void {
     .catch(failed('Could not attach'))
 }
 
-const ThreadSince = createContext<{ at: number; seen: Set<string> }>({ at: 0, seen: new Set() })
-
-function useEntrance(messageId: string | undefined): { opacity: number; y: number } | false {
-  const since = useContext(ThreadSince)
-  const [fresh] = useState(() => {
-    const isNew = performance.now() - since.at > 600 && !(messageId && since.seen.has(messageId))
-    if (messageId) since.seen.add(messageId)
-    return isNew
-  })
-  return fresh ? { opacity: 0, y: 10 } : false
-}
-
-const ENTER = { type: 'spring', stiffness: 420, damping: 34 } as const
-
 function MessageTime() {
   const look = useThreadLook()
   const at = useAuiState((s) => s.message.createdAt)
@@ -281,43 +282,53 @@ function MessageTime() {
   return <span className="font-normal text-faint">{formatClock(at)}</span>
 }
 
-function MessageRow() {
+const MessageRow = memo(function MessageRow() {
   const role = useAuiState((s) => s.message.role)
   const id = useAuiState((s) => s.message.id)
   const statusType = useAuiState((s) => s.message.status?.type)
   const reason = useAuiState((s) => (s.message.status && 'reason' in s.message.status ? s.message.status.reason : undefined))
   const error = useAuiState((s) => (s.message.metadata?.custom?.error as string | null | undefined) ?? null)
   const notice = useAuiState((s) => (s.message.metadata?.custom?.notice as string | null | undefined) ?? null)
-  if (role === 'user') return <UserMessage messageId={id} />
-  return <AssistantMessage messageId={id} statusType={statusType} reason={reason} error={error} notice={notice} />
-}
+  return (
+    <ErrorBoundary scope="chat" label="message" resetKey={id}>
+      {role === 'user' ? (
+        <UserMessage messageId={id} />
+      ) : (
+        <AssistantMessage messageId={id} statusType={statusType} reason={reason} error={error} notice={notice} />
+      )}
+    </ErrorBoundary>
+  )
+})
 
-function ThreadMessages() {
+const MessageSlot = memo(function MessageSlot() {
   const look = useThreadLook()
   return (
-    <div className="[&>*:last-child]:pb-0">
-      <ThreadPrimitive.Messages>
-        {() => (
-          <div className={look.gap}>
-            <MessageRow />
-          </div>
-        )}
-      </ThreadPrimitive.Messages>
+    <div className={look.gap}>
+      <MessageRow />
     </div>
   )
-}
+})
 
-function UserMessage({ messageId }: { messageId: string }) {
+const THREAD_MESSAGE_COMPONENTS = { Message: MessageSlot }
+
+const ThreadMessages = memo(function ThreadMessages() {
+  return (
+    <div className="[&>*:last-child]:pb-0">
+      <ThreadPrimitive.Messages components={THREAD_MESSAGE_COMPONENTS} />
+    </div>
+  )
+})
+
+const UserMessage = memo(function UserMessage({ messageId }: { messageId: string }) {
   const conv = useConversation()
   const agent = useContext(AgentRef)
   const look = useThreadLook()
   const rewind = useContext(RewindRequest)
   const fork = useContext(ForkRequest)
   const canRewind = rewind && !messageId.startsWith('__')
-  const entrance = useEntrance(messageId)
   const cover = useTextCover(messageId)
   const text = useAuiState((s) => s.message.content.map((p) => (p.type === 'text' ? p.text : '')).join(''))
-  const sessionScene = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene ?? null) : null))
+  const sessionScene = useSessionScene(conv.sessionId)
   const sessionWorldId = sessionScene?.worldId ?? null
   const worldPlayer = useWorldPlayer(sessionWorldId)
   const userPlayer = useUserPlayer()
@@ -342,7 +353,7 @@ function UserMessage({ messageId }: { messageId: string }) {
         ])
       }}
     >
-      <motion.div className="group flex justify-end" initial={entrance} animate={{ opacity: 1, y: 0 }} transition={ENTER}>
+      <div className="group flex justify-end">
       <div className={look.user.width}>
         <div className={cn('mb-1 flex items-center justify-end gap-2', look.user.label)}>
           {canRewind && (
@@ -372,13 +383,13 @@ function UserMessage({ messageId }: { messageId: string }) {
         {cover === 'hide' ? null : cover === 'fold' ? (
           <Fold label="Sent">
             <div className={look.user.box}>
-              <MessagePrimitive.Parts components={{ Text: UserTextPart }} />
+              <MessagePrimitive.Parts components={USER_PART_COMPONENTS} />
             </div>
           </Fold>
         ) : (
           <>
             <div className={look.user.box}>
-              <MessagePrimitive.Parts components={{ Text: UserTextPart }} />
+              <MessagePrimitive.Parts components={USER_PART_COMPONENTS} />
             </div>
             <LinkFaces text={text} />
           </>
@@ -389,22 +400,17 @@ function UserMessage({ messageId }: { messageId: string }) {
           <CharacterAvatar sheetId={player} size={big} openOnClick />
         </div>
       )}
-      </motion.div>
+      </div>
     </MessagePrimitive.Root>
     </>
   )
-}
+})
 
 function useReplyVersions(sessionId: string | null, messageId?: string) {
-  return useSessions(
-    useShallow((s) => {
-      if (!sessionId || !messageId) return null
-      const message = s.messages[sessionId]?.find((m) => m.id === messageId)
-      if (!message) return null
-      const count = message.versions?.length ?? 1
-      return { count, shown: message.shown ?? count - 1 }
-    })
-  )
+  const message = useMessageById(sessionId, messageId)
+  if (!message) return null
+  const count = message.versions?.length ?? 1
+  return { count, shown: message.shown ?? count - 1 }
 }
 
 /**
@@ -413,12 +419,7 @@ function useReplyVersions(sessionId: string | null, messageId?: string) {
  */
 function TurnStatsChip({ messageId }: { messageId: string }) {
   const conv = useConversation()
-  const stats = useSessions(
-    useShallow((s) => {
-      if (!conv.sessionId) return null
-      return s.messages[conv.sessionId]?.find((m) => m.id === messageId)?.stats ?? null
-    })
-  )
+  const stats = useMessageById(conv.sessionId, messageId)?.stats ?? null
   if (!stats || stats.promptTokens <= 0) return null
   const saved = stats.promptPerSecond ? Math.round((stats.reusedTokens / stats.promptPerSecond) * 10) / 10 : null
   const from = stats.reuseFrom === 'ram' ? 'from RAM' : stats.reuseFrom === 'disk' ? 'restored' : null
@@ -426,7 +427,7 @@ function TurnStatsChip({ messageId }: { messageId: string }) {
   return (
     <span
       className="font-label text-[10.5px] text-faint tabular-nums"
-      title={`${stats.reusedTokens.toLocaleString()} of ${stats.promptTokens.toLocaleString()} prompt tokens were already cached (${reusedPct}%) and ${stats.evaluatedTokens.toLocaleString()} were read${saved !== null ? `, which the cache saved about ${saved}s of at this turn's measured reading speed` : ''}${from ? `. The reused part came ${from === 'from RAM' ? "from llama-server's own RAM cache" : 'from this chat\'s restored cache file'}` : ''}.`}
+      title={`${stats.reusedTokens.toLocaleString()} of ${stats.promptTokens.toLocaleString()} prompt tokens were already cached (${reusedPct}%) and ${stats.evaluatedTokens.toLocaleString()} were read${saved !== null ? `, which the cache saved about ${saved}s of at this turn's measured reading speed` : ''}${from ? `. The reused part came ${from === 'from RAM' ? "from llama-server's own RAM cache" : "from this chat's restored cache file"}` : ''}${stats.cacheReason ? `. ${stats.cacheReason}` : ''}.`}
     >
       reused {formatTokens(stats.reusedTokens)} · read {formatTokens(stats.evaluatedTokens)}
       {saved !== null ? ` · ${saved}s` : ''}
@@ -439,11 +440,8 @@ function TurnStatsChip({ messageId }: { messageId: string }) {
 function ReplyVersions({ messageId, running }: { messageId: string; running: boolean }) {
   const conv = useConversation()
   const versions = useReplyVersions(conv.sessionId, messageId)
-  const isLast = useSessions((s) => {
-    if (!conv.sessionId) return false
-    const replies = (s.messages[conv.sessionId] ?? []).filter((m) => m.role === 'assistant')
-    return replies[replies.length - 1]?.id === messageId
-  })
+  const lastAssistantId = useLastAssistantId(conv.sessionId)
+  const isLast = lastAssistantId === messageId
   const anyRunning = useSessions((s) => (conv.sessionId ? Boolean(s.running[conv.sessionId]) : false))
   const busy = running || anyRunning || messageId.startsWith('__')
   const count = versions?.count ?? 1
@@ -493,7 +491,7 @@ function ReplyVersions({ messageId, running }: { messageId: string; running: boo
   )
 }
 
-function AssistantMessage({
+const AssistantMessage = memo(function AssistantMessage({
   messageId,
   statusType,
   reason,
@@ -514,13 +512,9 @@ function AssistantMessage({
   const look = useThreadLook()
   const big = look.agent.bigAvatars ? (BIG_AVATAR[avatarSize] ?? 0) : 0
   const conv = useConversation()
-  const liveSession = useSessions((s) => {
-    if (!conv.sessionId || !messageId) return null
-    const last = (s.messages[conv.sessionId] ?? []).filter((m) => m.role === 'assistant').at(-1)
-    return last?.id === messageId ? conv.sessionId : null
-  })
-  const entrance = useEntrance(messageId)
-  const sessionScene = useSessions((s) => (conv.sessionId ? (s.list.find((x) => x.id === conv.sessionId)?.scene ?? null) : null))
+  const lastAssistantId = useLastAssistantId(conv.sessionId)
+  const liveSession = conv.sessionId && messageId && lastAssistantId === messageId ? conv.sessionId : null
+  const sessionScene = useSessionScene(conv.sessionId)
   const sheets = sessionAgentSheets(agent, sessionScene)
   const rawText = conv.sessionId && messageId ? messageText(conv.sessionId, messageId) : ''
 
@@ -575,7 +569,7 @@ function AssistantMessage({
  ])
  }}
  >
- <motion.div className="group flex" initial={entrance} animate={{ opacity: 1, y: 0 }} transition={ENTER}>
+ <div className="group flex">
  {!isRoleplayScene && speakerSheet && big > 0 ? (
  <div className="mr-3 shrink-0 pt-0.5">
  <CharacterAvatar sheetId={speakerSheet} size={big} sessionId={liveSession} openOnClick />
@@ -605,9 +599,7 @@ function AssistantMessage({
  </div>
  )}
  <div className={isRoleplayScene ? 'w-full' : look.agent.body}>
- {cover !== 'hide' && (
- <MessagePrimitive.Parts components={{ Text: AssistantTextPart, Reasoning: ThoughtPart, Empty: EmptyPart, tools: { Fallback: ToolCard } }} />
- )}
+ <MessagePrimitive.Parts components={cover === 'hide' ? ASSISTANT_PART_COMPONENTS_HIDDEN_TEXT : ASSISTANT_PART_COMPONENTS} />
  {messageId && <MessageElements messageId={messageId} />}
  {messageId && <DraftPart messageId={messageId} />}
  {messageId && statusType === 'running' && <StatusLine messageId={messageId} />}
@@ -626,10 +618,10 @@ function AssistantMessage({
  )}
  </div>
  </div>
- </motion.div>
+ </div>
  </MessagePrimitive.Root>
  )
-}
+})
 
 function Composer({ running, placeholder }: { running: boolean; placeholder: string }) {
  const [tool, setTool] = useState<'draw' | 'play' | null>(null)
@@ -983,9 +975,63 @@ function RewindModal({ messageId, onClose, onDone }: { messageId: string; onClos
  )
 }
 
+function ForkCacheModal({ conv, messageId, onClose }: { conv: Conversation; messageId: string; onClose: () => void }) {
+  const [remember, setRemember] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  const choose = async (mode: 'reuse' | 'copy') => {
+    setBusy(true)
+    try {
+      if (remember) {
+        await engine('contextPrefs.set', { forkCacheMode: mode })
+      }
+      await runFork(conv, messageId, mode)
+      onClose()
+    } catch (err) {
+      failed('Could not fork')(err)
+      setBusy(false)
+    }
+  }
+
+  return (
+    <Modal
+      open
+      title="Fork with saved cache"
+      onClose={onClose}
+      footer={
+        <>
+          <Button variant="ghost" disabled={busy} onClick={onClose}>
+            Cancel
+          </Button>
+          <Button variant="secondary" disabled={busy} onClick={() => void choose('copy')}>
+            Copy cache for this fork
+          </Button>
+          <Button variant="primary" disabled={busy} onClick={() => void choose('reuse')}>
+            Reuse same cache
+          </Button>
+        </>
+      }
+    >
+      <div className="flex flex-col gap-3 font-ui text-[12.5px] text-dim">
+        <p className="leading-relaxed">
+          This chat has a saved prompt cache on disk. Reusing it is instant and uses no extra disk space (if the original chat&apos;s cache is deleted later, this fork rebuilds once). Copying gives this fork its own independent cache file.
+        </p>
+        <OptionTile
+          icon={<BookmarkCheck />}
+          title="Remember my choice"
+          hint="Use this option automatically next time you fork a cached chat (changeable in Context & cache)."
+          checked={remember}
+          onChange={setRemember}
+          disabled={busy}
+        />
+      </div>
+    </Modal>
+  )
+}
+
 export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody, placeholder, look: lookId = 'panel' }: ThreadProps) {
  const look = THREAD_LOOKS[lookId]
- const [tabletopMode] = useTabletopMode()
+ const [tabletopMode, setTabletopMode] = useTabletopMode()
  const isTabletop = lookId === 'tabletop'
  const [chatHovered, setChatHovered] = useState(false)
  const [chatFocused, setChatFocused] = useState(false)
@@ -998,10 +1044,30 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
  const runtime = useSevenRuntime()
  const [rewindTarget, setRewindTarget] = useState<string | null>(null)
  const [editTarget, setEditTarget] = useState<string | null>(null)
+ const [forkTarget, setForkTarget] = useState<string | null>(null)
  const conv = useConversation()
  const fileDrop = useFileDrop((paths) => attachPaths(conv.key, paths))
  const activeId = conv.sessionId
- const since = useMemo(() => ({ at: performance.now(), seen: new Set<string>() }), [activeId])
+ useEffect(() => {
+ setRewindTarget(null)
+ setEditTarget(null)
+ setForkTarget(null)
+ }, [activeId])
+ const requestFork = (messageId: string) => {
+   const sessionId = conv.sessionId
+   if (!sessionId) return
+   void Promise.all([engine('contextPrefs.get'), engine('sessions.cacheStatus', { id: sessionId })])
+     .then(([prefs, status]) => {
+       const hasLocalDiskCache = !status.isRemote && Boolean(status.saved)
+       const mode = prefs.forkCacheMode ?? 'ask'
+       if (hasLocalDiskCache && mode === 'ask') {
+         setForkTarget(messageId)
+       } else {
+         void runFork(conv, messageId, mode === 'copy' ? 'copy' : 'reuse')
+       }
+     })
+     .catch(noteFailure('cache', 'Could not check saved cache before forking', () => void runFork(conv, messageId)))
+ }
  const pictureHeight = useApp((s) => s.settings?.chatPictureHeight ?? 480)
  const pictures = useMemo(() => ({ height: pictureHeight }), [pictureHeight])
  const viewport = useRef<HTMLDivElement>(null)
@@ -1057,11 +1123,11 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
   return (
     <AssistantRuntimeProvider runtime={runtime}>
       <ChatPictures.Provider value={pictures}>
-      <ThreadSince.Provider value={since}>
       <RewindRequest.Provider value={running ? null : setRewindTarget}>
       <EditRequest.Provider value={running ? null : setEditTarget}>
-      <ForkRequest.Provider value={running ? null : (messageId: string) => forkAt(conv, messageId)}>
+      <ForkRequest.Provider value={running ? null : requestFork}>
       {editTarget && <EditReplyModal messageId={editTarget} onClose={() => setEditTarget(null)} />}
+      {forkTarget && <ForkCacheModal conv={conv} messageId={forkTarget} onClose={() => setForkTarget(null)} />}
       {rewindTarget && (
         <RewindModal messageId={rewindTarget} onClose={() => setRewindTarget(null)} onDone={(text) => runtime.thread.composer.setText(text)} />
       )}
@@ -1076,6 +1142,19 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
           {!IN_APP && <StageOverlay />}
           <DropOverlay show={fileDrop.over} label="Drop files to attach" />
           <PlayVeil />
+          {isTabletop && tabletopMode.peekTable && (
+            <div className="pointer-events-auto absolute left-1/2 top-3 z-50 -translate-x-1/2">
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Eye />}
+                onClick={() => setTabletopMode({ peekTable: false })}
+                title="Restore the chat overlay"
+              >
+                Chat hidden — Show chat
+              </Button>
+            </div>
+          )}
           <ThreadPrimitive.Viewport
             {...skinSurface('chat-messages')}
             ref={viewport}
@@ -1144,7 +1223,6 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
       </ForkRequest.Provider>
       </EditRequest.Provider>
       </RewindRequest.Provider>
-      </ThreadSince.Provider>
       </ChatPictures.Provider>
     </AssistantRuntimeProvider>
   )

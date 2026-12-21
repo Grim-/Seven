@@ -2,8 +2,28 @@ import { ExtensionRegistry, type RegisteredExtension } from '../extensions/regis
 import type { RampSpec } from './ramp'
 import type { GraphValue, MapValue } from './values'
 
-/** What a type is made of: numbers in lanes, a choice, a tile, a biome, shapes, a whole map, or "any number". */
-export type GraphTypeDomain = 'number' | 'enum' | 'tile' | 'biome' | 'shapes' | 'map' | 'poly'
+/** What a type is made of: numbers in lanes, a choice, a tile, a biome, a whole map, or "any number". */
+export type GraphTypeDomain =
+  | 'number'
+  | 'enum'
+  | 'tile'
+  | 'biome'
+  | 'map'
+  | 'poly'
+  | 'curve'
+  | 'gradient'
+  | 'sprite'
+  | 'trigger'
+  | 'behavior'
+  | 'vfxColor'
+  | 'bursts'
+  | 'vfxShape'
+  | 'vfxMotion'
+  | 'string'
+  | 'entity'
+  | 'entityList'
+  | 'damage'
+  | 'ref'
 
 /**
  * One wireable type, shared by every graph kind. Numbers are lanes of Floats (Vector2 = 2 lanes);
@@ -33,12 +53,13 @@ export interface GraphTypeDef extends RegisteredExtension {
   readonly widget: string | null
   /** The colour its ports and wires are drawn in (a port tone name). */
   readonly tone?: string
+  /** Semantic flow role for layout & routing (`'event'` for control/trigger ports, `'data'` default). */
+  readonly flow?: 'event' | 'data'
   /** The value an unwired port holds from what its control stored (numbers, a code, a choice); null if unreadable. */
   inline?(raw: unknown): GraphValue | null
+  /** What its control would store for a value: the reverse of `inline` (a config written from a graph reads it). */
+  stored?(value: GraphValue): unknown
 }
-
-/** `value`: one for the whole port. `field`: one per cell. `any` (inputs only): either, as wired. */
-export type GraphRank = 'value' | 'field' | 'any'
 
 /**
  * How a number reaches a Tile or Biome port. `code`: the exact fixed code (0 = Empty / None).
@@ -46,10 +67,9 @@ export type GraphRank = 'value' | 'field' | 'any'
  */
 export type GraphPortMode = 'code' | 'ramp'
 
-/** A port's type: which type, whether it is one value or one per cell, and (Tile / Biome ports) the mode set on it. */
+/** A port's type: which registered type id it carries, and (Tile / Biome ports) the mode set on it. */
 export interface PortType {
   type: string
-  rank: GraphRank
   mode?: GraphPortMode
 }
 
@@ -77,8 +97,6 @@ export type ConversionOutcome =
       result: PortType
       /** What the conversion does, in plain words; empty when the value passes unchanged. */
       step?: string
-      /** The rule settled the rank itself (shapes to a field, a map's channel…). */
-      spatial?: boolean
     }
   | { reject: string }
 
@@ -102,12 +120,11 @@ export function registerGraphConversion(def: GraphConversion, ownerId?: string |
   return graphConversionRegistry.register(def, ownerId ?? null)
 }
 
-export const portType = (type: string, rank: GraphRank = 'value'): PortType => ({ type, rank })
+export const portType = (type: string, mode?: GraphPortMode): PortType => (mode ? { type, mode } : { type })
 
 export const domainOf = (type: string): GraphTypeDomain | undefined => graphTypeRegistry.get(type)?.domain
 
-/** `Float`, or `Float per cell`. */
+/** Display label for a port type. */
 export function portTypeLabel(port: PortType): string {
-  const label = graphTypeRegistry.get(port.type)?.label ?? port.type
-  return port.rank === 'field' ? `${label} per cell` : label
+  return graphTypeRegistry.get(port.type)?.label ?? port.type
 }

@@ -111,7 +111,7 @@ export function mathOver(operands: readonly GraphValue[], apply: MathApply, issu
     [...operands, ...controls].map((v) => (v.kind === 'map' ? v.map : v.kind === 'number' ? v.lanes.find(isGrid) : undefined)).find((g) => g) ?? null
   const ctx = { width: size?.width ?? 1, height: size?.height ?? 1, map: null, ramp: null, issues }
   const reach = (values: readonly GraphValue[], type: string) => {
-    const lifts = values.map((v) => convertWire(v, { type, rank: 'any' }, ctx))
+    const lifts = values.map((v) => convertWire(v, { type }, ctx))
     for (const l of lifts) if ('reason' in l) issues.push(l.reason)
     return lifts.every((l) => 'value' in l) ? lifts.map((l) => (l as { value: GraphValue }).value) : null
   }
@@ -120,7 +120,7 @@ export function mathOver(operands: readonly GraphValue[], apply: MathApply, issu
   const ctrlComps = ctrl.map((v) => (v.kind === 'number' ? (v.lanes[0] ?? 0) : 0))
   if (operands.some((v) => v.kind === 'map')) return { kind: 'map', map: mapMath(operands, ctrlComps, apply) }
 
-  const lifted = polyLift(operands.map(typeOfValue), ctrl.map(typeOfValue))
+  const lifted = polyLift(operands.map(typeOfValue))
   const lifts = reach(operands, lifted.type)
   if (!lifts) return null
   const { width, height } = ctx

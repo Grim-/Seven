@@ -1,0 +1,29 @@
+[meta]
+id = random_spawner
+name = "Random-Count Ambush Spawner"
+category = automation
+dmCallable = true
+signals = ambush_alarm
+description = "Rolls a random count (2–5), spawns creatures at the trigger position on the Active Map, and loops For Each spawned entity to apply a rally buff."
+order = 20
+
+[nodes]
+root: logic_root "On Trigger"
+count_rng: logic_random_int "Spawn Count (2–5)" in:min=2 in:max=5
+spawn: logic_spawn_entity "Spawn Ambushers"
+each: logic_for_each_entity "For Each Spawned"
+buff: logic_modify_buff "Alert Buff" in:action=apply in:stacks=1 in:rounds=3
+vfx: logic_play_vfx "Smoke Burst" in:prefab=smoke in:intensity=1.2
+
+[edges]
+root.exec -> spawn.exec
+root.activeMap -> spawn.targetMap
+root.position -> spawn.position
+count_rng.value -> spawn.count
+spawn.next -> each.exec
+spawn.spawned -> each.list
+each.loop -> buff.exec
+each.item -> buff.target
+each.done -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position

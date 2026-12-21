@@ -1,3 +1,4 @@
+import type { EditableBoardKind } from '../../boards/boardIdentity'
 import type { ConditionDef } from '../core/conditions'
 import type { ConditionLeafKind } from '../rules/conditions'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
@@ -15,6 +16,8 @@ export type StoryboardTriggerMode = 'manual' | 'new_save' | 'enter_place' | 'ent
 export interface StoryboardTrigger {
   on: StoryboardTriggerMode
   refId?: string
+  /** Named World Signals this Logic Board listens to (e.g. `lever_pulled`, `alarm_raised`). */
+  signals?: string[]
   once?: boolean
 }
 
@@ -803,12 +806,18 @@ export interface StoryEdge {
   fromNodeId: string
   fromPort: string
   toNodeId: string
+  /** Optional target input port ID (used by Logic Boards for multi-input data/exec wiring). */
+  toPort?: string
   label?: string
 }
 
 export interface Storyboard {
   id: string
   worldId: string
+  /** Explicit board identity: `'storyboard'` (amber, storytelling — unchanged) or `'logic'` (blue, mechanics/outcomes/events). */
+  boardKind?: EditableBoardKind
+  /** When true on a Logic Board, the Play DM agent may safely invoke it with validated inputs. */
+  dmCallable?: boolean
   title: string
   description: string
   tags?: string[]

@@ -1,0 +1,36 @@
+[meta]
+id = builtin:proof:volcano
+name = Volcano
+category = Proof
+order = 109
+size = 64
+seed = volcano-7
+description = A Volcanic island whose height is a radial cone, sunk into a caldera near the middle and filled with Lava. The craterÃ¢â‚¬â„¢s Radius and the Fill are exposed inputs and the Caldera an exposed output, so a Subgraph node running Volcano shows them beside its Map.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_land = shaper_stamped(biome=volcanic) at=340,180
+n_cone = gradient_radial(radius=0.45, power=1.5) at=640,420
+n_peak = value_float(value=22) at=640,660
+n_coneH = math_multiply at=940,480
+n_crater = gradient_radial(radius=0.12) label="Crater" expose=[radius] at=940,840
+n_rim = math_step(edge=0.05) label="Caldera" expose=[out] at=1240,840
+n_depth = value_float(value=30) at=1240,1060
+n_dip = math_multiply at=1540,900
+n_caldera = math_subtract at=1840,600
+n_lava = fill_map(fill=lava) expose=[fill] at=2140,180
+n_out = map_output(layerName=Volcano) at=2740,320
+
+[wires]
+n_root.out -> n_land.in
+n_cone.out -> n_coneH.a
+n_peak.value -> n_coneH.b
+n_crater.out -> n_rim.in
+n_rim.out -> n_dip.a
+n_depth.value -> n_dip.b
+n_coneH.out -> n_caldera.a
+n_dip.out -> n_caldera.b
+n_land.terrain -> n_lava.in
+n_caldera.out -> n_lava.in.height
+n_rim.out -> n_lava.mask
+n_lava.out -> n_out.map

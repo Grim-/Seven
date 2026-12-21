@@ -1,4 +1,6 @@
-import { domainOf, graphTypeRegistry, type GraphRank, type PortType } from './types'
+import type { BehaviorRef, BurstRef, TriggerRef, VfxMotionRef, VfxShapeRef } from './effects'
+import type { ColorStop, CurveStop, SpriteSelection } from './overTime'
+import { domainOf, graphTypeRegistry, type PortType } from './types'
 
 /** One number per cell, row by row over `width × height`. */
 export interface Grid {
@@ -68,8 +70,30 @@ export type GraphValue =
   | { kind: 'tile'; code: Comp }
   | { kind: 'biome'; id: Comp; main: Comp }
   | { kind: 'enum'; value: string }
-  | { kind: 'shapes'; shapes: ShapeCollection }
   | { kind: 'map'; map: MapValue }
+  | { kind: 'curve'; stops: CurveStop[] }
+  | { kind: 'gradient'; stops: ColorStop[] }
+  | { kind: 'sprite'; sprite: SpriteSelection }
+  | { kind: 'trigger'; trigger: TriggerRef }
+  | { kind: 'behavior'; behavior: BehaviorRef }
+  | { kind: 'vfxShape'; shape: VfxShapeRef }
+  | { kind: 'vfxMotion'; motion: VfxMotionRef }
+  /** Particles let out at once at set times after a layer starts. */
+  | { kind: 'bursts'; bursts: BurstRef[] }
+  /** A colour as `#rrggbb` or a theme colour's id, followed as the theme changes. */
+  | { kind: 'vfxColor'; color: string }
+  /** What a node gives its graph's result besides its ports (a VFX layer's settings): read by the result, never wired. */
+  | { kind: 'config'; config: Readonly<Record<string, unknown>> }
+  /** Plain text value carried over a wire (names, dice formulas, log entries, signals). */
+  | { kind: 'string'; value: string }
+  /** Runtime reference to a single game entity (player, NPC, creature, prop, or TriggerZone). */
+  | { kind: 'entity'; id: string; position?: [number, number]; hp?: number; maxHp?: number; name?: string }
+  /** Ordered list of entity references (party, radius query, spawned group). */
+  | { kind: 'entityList'; ids: string[] }
+  /** Structured damage packet (unfolds to `amount: float` and `type: damageType`). */
+  | { kind: 'damage'; amount: number; damageType: string }
+  /** Typed reference to a Seven domain Kind (`damageType`, `item`, `buff`, `faction`, `mapRef`, `weather`, etc.). */
+  | { kind: 'ref'; refType: string; id: string }
 
 export const isGrid = (comp: Comp): comp is Grid => typeof comp !== 'number'
 
@@ -111,20 +135,11 @@ export const compCodes = (comp: Comp, width: number, height: number): Int32Array
 
 export const numberValue = (type: string, lanes: Comp[]): GraphValue => ({ kind: 'number', type, lanes })
 
-const anyGrid = (comps: readonly Comp[]) => comps.some(isGrid)
-
-/** Whether a value is one for everything or one per cell. Shapes and Maps count as one value. */
-export function rankOfValue(value: GraphValue): Exclude<GraphRank, 'any'> {
-  if (value.kind === 'number') return anyGrid(value.lanes) ? 'field' : 'value'
-  if (value.kind === 'tile') return isGrid(value.code) ? 'field' : 'value'
-  if (value.kind === 'biome') return anyGrid([value.id, value.main]) ? 'field' : 'value'
-  return 'value'
-}
-
 /** The port type a value has. */
 export function typeOfValue(value: GraphValue): PortType {
-  const type = value.kind === 'number' ? value.type : value.kind
-  return { type, rank: rankOfValue(value) }
+  if (value.kind === 'number') return { type: value.type }
+  if (value.kind === 'ref') return { type: value.refType }
+  return { type: value.kind }
 }
 
 /** The size of the first grid in a value, else null. */
@@ -133,7 +148,6 @@ export function valueSize(value: GraphValue): { width: number; height: number } 
   const grid = comps.find(isGrid)
   if (grid) return { width: grid.width, height: grid.height }
   if (value.kind === 'map') return { width: value.map.width, height: value.map.height }
-  if (value.kind === 'shapes') return { width: value.shapes.width, height: value.shapes.height }
   return null
 }
 

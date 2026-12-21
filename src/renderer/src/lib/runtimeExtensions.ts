@@ -25,11 +25,20 @@ import {
   registerBoardNode,
   type BoardNodeSpec
 } from '@shared/extensions/nodes/registry'
+import { registerVfxRecipe, VfxRecipeDef, vfxRecipeRegistry } from '@shared/extensions/vfx/recipes'
 import {
-  registerVfxPrefab,
-  vfxPrefabRegistry
-} from '@shared/extensions/vfx/prefabRegistry'
-import type { VfxPrefab } from '@shared/vfx'
+  StoryRecipeDef,
+  TextStoryRecipeDef,
+  registerStoryRecipe,
+  storyRecipeRegistry
+} from '@shared/extensions/storyboards/recipes'
+import {
+  LogicRecipeDef,
+  TextLogicRecipeDef,
+  registerLogicRecipe,
+  logicRecipeRegistry
+} from '@shared/extensions/logicBoards/recipes'
+import { LogicNodeDef, logicNodeRegistry, registerLogicNode } from '@shared/extensions/logicBoards/nodes'
 import {
   CanvasTool,
   canvasToolRegistry,
@@ -41,19 +50,21 @@ import {
   registerParticleBehavior,
   vfxBehaviorRegistry,
   type ParticleBehavior
-} from '../vfx/behaviors/registry'
+} from '@shared/vfx/behaviors/registry'
 import {
   VfxSpawnShapeDef,
   registerSpawnShape,
   vfxSpawnShapeRegistry,
   type SpawnShape
-} from '../vfx/shapes/registry'
+} from '@shared/vfx/shapes/registry'
 import {
   VfxMotionDriverDef,
   registerMotionDriver,
   vfxMotionRegistry,
   type MotionDriver
-} from '../vfx/motion/registry'
+} from '@shared/vfx/motion/registry'
+import { registerVfxNode, vfxNodeRegistry, type VfxNodeSpec } from '@shared/extensions/vfx/nodes'
+import { VfxLayerNode } from '@shared/vfx/nodes'
 import {
   VfxLayerNodeDef,
   registerLayerFactory,
@@ -100,12 +111,28 @@ export interface SevenEditorExtensionSdk extends MapGenSdk {
   VfxLayerDefExt: typeof VfxLayerNodeDef
   VfxLayerNodeDef: typeof VfxLayerNodeDef
   registerVfxLayer: (def: VfxLayerSpec) => () => void
+  /** Graph node of a layer kind (its ports and the layer config it writes); `registerVfxLayer` gives its runtime. */
+  VfxLayerNode: typeof VfxLayerNode
+  registerVfxNode: (def: VfxNodeSpec) => () => void
   registerVfxBehavior: (def: ParticleBehavior) => () => void
   registerVfxSpawnShape: (def: SpawnShape) => () => void
   registerVfxMotionDriver: (def: MotionDriver) => () => void
   registerVfxSprite: (def: VfxSpriteGeneratorDef) => () => void
   registerVfxScreenImpact: (def: VfxScreenImpactDef) => () => void
-  registerVfxPrefab: (prefab: VfxPrefab) => () => void
+  /** A ready-made VFX prefab, written as its graph; listed in the VFX Studio's Recipes and played by its id. */
+  VfxRecipeDef: typeof VfxRecipeDef
+  registerVfxRecipe: (def: VfxRecipeDef) => () => void
+  /** Storyboard recipes (`.storyrecipe` DSL or programmatic `StoryRecipeDef`). */
+  StoryRecipeDef: typeof StoryRecipeDef
+  TextStoryRecipeDef: typeof TextStoryRecipeDef
+  registerStoryRecipe: (def: StoryRecipeDef) => () => void
+  /** Logic Board recipes (`.logicrecipe` DSL or programmatic `LogicRecipeDef`). */
+  LogicRecipeDef: typeof LogicRecipeDef
+  TextLogicRecipeDef: typeof TextLogicRecipeDef
+  registerLogicRecipe: (def: LogicRecipeDef) => () => void
+  /** Typed Logic Board nodes (`logicNodeRegistry`). */
+  LogicNodeDef: typeof LogicNodeDef
+  registerLogicNode: (def: LogicNodeDef) => () => void
 }
 
 function makeSdk(ownerId: string): SevenEditorExtensionSdk {
@@ -130,6 +157,8 @@ function makeSdk(ownerId: string): SevenEditorExtensionSdk {
     VfxLayerDefExt: VfxLayerNodeDef,
     VfxLayerNodeDef,
     registerVfxLayer: (def) => registerLayerFactory(def, ownerId),
+    VfxLayerNode,
+    registerVfxNode: (def) => registerVfxNode(def, ownerId),
     registerVfxBehavior: (def) => registerParticleBehavior(def, ownerId),
     registerVfxSpawnShape: (def) => registerSpawnShape(def, ownerId),
     registerVfxMotionDriver: (def) => registerMotionDriver(def, ownerId),
@@ -142,7 +171,16 @@ function makeSdk(ownerId: string): SevenEditorExtensionSdk {
       }
     },
     registerVfxScreenImpact: (def) => registerVfxScreenImpact(def, ownerId),
-    registerVfxPrefab: (prefab) => registerVfxPrefab(prefab, ownerId)
+    VfxRecipeDef,
+    registerVfxRecipe: (def) => registerVfxRecipe(def, ownerId),
+    StoryRecipeDef,
+    TextStoryRecipeDef,
+    registerStoryRecipe: (def) => registerStoryRecipe(def, ownerId),
+    LogicRecipeDef,
+    TextLogicRecipeDef,
+    registerLogicRecipe: (def) => registerLogicRecipe(def, ownerId),
+    LogicNodeDef,
+    registerLogicNode: (def) => registerLogicNode(def, ownerId)
   }
 }
 
@@ -160,7 +198,11 @@ function clearOwner(ownerId: string): void {
   vfxMotionRegistry.unregisterByOwner(ownerId)
   vfxSpriteRegistry.unregisterByOwner(ownerId)
   vfxScreenImpactRegistry.unregisterByOwner(ownerId)
-  vfxPrefabRegistry.unregisterByOwner(ownerId)
+  vfxRecipeRegistry.unregisterByOwner(ownerId)
+  vfxNodeRegistry.unregisterByOwner(ownerId)
+  storyRecipeRegistry.unregisterByOwner(ownerId)
+  logicRecipeRegistry.unregisterByOwner(ownerId)
+  logicNodeRegistry.unregisterByOwner(ownerId)
 }
 
 const builtinModuleActivators = new Map<string, Array<(sdk: SevenEditorExtensionSdk) => void>>()
@@ -219,6 +261,26 @@ export async function loadRuntimeExtensions(): Promise<number> {
     let activatedAny = false
 
     for (const mod of ext.modules) {
+      if (mod.kind === 'storyRecipes') {
+        try {
+          const fallbackId = mod.file.split('/').pop()?.replace(/\.storyrecipe$/i, '') || 'story_recipe'
+          registerStoryRecipe(new TextStoryRecipeDef(mod.code, fallbackId), ownerId)
+          activatedAny = true
+        } catch (err) {
+          noteFailure('extensions', `Failed to load story recipe "${ext.manifest.name}" (${mod.file})`)(err)
+        }
+        continue
+      }
+      if (mod.kind === 'logicRecipes') {
+        try {
+          const fallbackId = mod.file.split('/').pop()?.replace(/\.logicrecipe$/i, '') || 'logic_recipe'
+          registerLogicRecipe(new TextLogicRecipeDef(mod.code, fallbackId), ownerId)
+          activatedAny = true
+        } catch (err) {
+          noteFailure('extensions', `Failed to load logic recipe "${ext.manifest.name}" (${mod.file})`)(err)
+        }
+        continue
+      }
       const blob = new Blob([mod.code], { type: 'text/javascript' })
       const url = URL.createObjectURL(blob)
       try {
@@ -234,10 +296,9 @@ export async function loadRuntimeExtensions(): Promise<number> {
       }
     }
 
-    if (activatedAny) {
-      loadedOwners.add(ownerId)
-      loadedCount++
-    }
+    // Tracked even when a file failed half-way, so what it did register is cleared on the next load.
+    loadedOwners.add(ownerId)
+    if (activatedAny) loadedCount++
   }
   return loadedCount
 }

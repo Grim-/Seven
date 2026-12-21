@@ -1,0 +1,26 @@
+[meta]
+id = agent_char_forge
+name = "Agent Character Forge"
+presentation = stage
+trigger = manual
+description = "Spools up the model, asks the player for a character concept, has the agent create a real character sheet via sheet_write, displays it on stage, and branches to Chat or Play."
+order = 30
+
+[nodes]
+model_gate: ensure_model "Spool Up Model" autoLoadModel=true skipIfReady=true autoContinue=true caption="Warming up the agent model so it can forge your character live…"
+pitch_input: player_input "Pitch Your Character" varName=char_concept text="Describe the character you want the agent to forge for you — name (or let the agent name them), vibe, backstory, flaws, or role." promptPlaceholder="e.g. A sarcastic clockwork apothecary hiding a forbidden relic…"
+agent_forge: agent_turn "Agent Forges Character Sheet" prompt="The player pitched this character concept: \"{{char_concept}}\".\n\n1. Immediately call your `sheet_write` tool to create a brand-new character sheet with a memorable Name and rich fields (Appearance, Personality, Backstory, Skills/Abilities, Goals).\n2. After creating the sheet, introduce this character in 2–3 vivid sentences and include the `@sheet:<id>` link." outputVar=agent_reply outputSheetVar=created_sheet autoLoadModel=true autoContinue=false allowFollowUp=true recordToChronicle=true caption="The agent is forging your character sheet live using sheet_write…"
+show_sheet: character_card "Meet Your Character" speakerSheet="{{created_sheet}}" splashStyle=hades epithet="Forged Live by Agent" caption="{{agent_reply}}" traitChips="[\"Live Sheet\",\"Ready to Play\"]"
+next_step: story_scroll "Where To Next?" subtitle="Character Ready" text="Your character sheet has been created in Seven and displayed directly inside the board. Choose how you want to continue:" allowDmImprov=false
+  choice c_chat "Continue in Chat with this Agent" outcome="Carrying straight into the live chat session."
+  choice c_play "Start New Play View Adventure with this Character" outcome="Handing off to Play View New Adventure setup."
+handoff_chat: chat_handoff "Continue in Chat" targetView=chat_default handoffSendMode=open_only newSession=false includeChronicle=true openingPrompt=""
+handoff_play: chat_handoff "Launch Play Setup" targetView=play_view playHandoffMode=new_adventure playerSheetRef="{{created_sheet}}" handoffSendMode=open_only includeChronicle=true openingPrompt="{{agent_reply}}"
+
+[edges]
+model_gate -> pitch_input
+pitch_input -> agent_forge
+agent_forge -> show_sheet
+show_sheet -> next_step
+next_step.choice:c_chat -> handoff_chat
+next_step.choice:c_play -> handoff_play

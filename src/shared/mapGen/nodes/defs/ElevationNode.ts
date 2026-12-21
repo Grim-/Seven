@@ -1,13 +1,14 @@
 import { octavesNoise } from 'agent_map_gen/Noise.js'
 import { cloneMap, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { MAP_TYPE, fieldIn, gridIn, intIn, numIn, pickIn, rangeIn } from '../io'
-import { channelOr, mapOut, requiredMap } from '../passKit'
+import { fieldIn, gridIn, intIn, numIn, pickIn, rangeIn } from '../io'
+import { mapOut, requiredMap, shapeOr } from '../passKit'
+import { MapPort } from '../ports'
 
 export class ElevationNode extends MapNodeDef {
   readonly id = 'elevation_pass'
   readonly label = 'Elevation & Hills'
-  readonly group = 'Modifiers'
+  readonly group = 'Terrain & Hydrology'
   readonly order = 120
   readonly seeded = true
   readonly description = 'Raises layered elevation (foothills, highlands, peaks) across land.'
@@ -20,13 +21,13 @@ export class ElevationNode extends MapNodeDef {
     rangeIn('peakHeight', 'Peak Height', [18, 28], { min: 6, max: 32, step: 1 }, 'Relief'),
     rangeIn('ridgeBlend', 'Ridge Sharpness', [0.2, 0.55], { min: 0, max: 1, step: 0.05 }, 'Relief')
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'terrain', label: 'Map + Height', hint: 'The map with its height channel set.', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('terrain', 'Map + Height', { hint: 'The map with its height channel set.' })]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const src = io.input('terrain')
     if (src?.kind !== 'map') return {}
     const { width: w, height: h } = src.map
-    const land = channelOr(io, 'land', src.map, 'land', w, h)
+    const land = shapeOr(io, 'land', src.map, w, h)
     if (!land) {
       io.issue('The map has no land channel; wire Land')
       return {}

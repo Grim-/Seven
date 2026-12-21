@@ -21,7 +21,7 @@ import { failed } from '../../lib/notify'
 import { focusedConversation, openChat } from '../../lib/conversation'
 import { useHasForm } from '../../lib/form'
 import { useSheet } from '../../lib/sheet'
-import { Sheet } from '../ui'
+import { Sheet, SearchBar } from '../ui'
 import { NavButton } from './NavButton'
 import { noteFailure } from '../../store/problems'
 import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
@@ -303,100 +303,60 @@ function DesktopSearch() {
   return (
     <Command ref={box} shouldFilter={false} loop vimBindings={false} label="Search and commands" className="relative flex shrink-0 items-center px-1.5">
       <div className={open ? 'contents' : undefined}>
-        <div
+        <SearchBar
+          inputRef={input}
+          value={displayQuery}
+          onChange={handleChange}
+          onClear={clearActive}
+          onEscapeEmpty={() => setOpen(false)}
+          onFocus={() => setOpen(true)}
+          active={open}
           title={
             inContext && viewTarget
               ? `Filtering ${viewTarget.label} (${searchShortcut}) · Press Tab for Global search`
               : `Search everything or run an action (${searchShortcut})${viewTarget ? ` · Press Tab to filter ${viewTarget.label}` : ''}`
           }
-          onClick={() => input.current?.focus()}
-          className={cn(
-            'flex h-7 max-w-full cursor-text items-center gap-1.5 border px-2 transition-[border-color,background-color] duration-150',
-            viewTarget ? 'w-44' : 'w-32',
-            open ? 'border-accent/50 bg-accent/[0.04]' : 'border-line/40 hover:border-line'
+          scope={
+            viewTarget
+              ? {
+                  label: inContext ? viewTarget.label : 'Global',
+                  active: inContext,
+                  title: inContext
+                    ? `Filtering ${viewTarget.label} — click or press Tab for Global search`
+                    : `Global search — click or press Tab to filter ${viewTarget.label}`,
+                  onToggle: () => {
+                    toggleScope()
+                    setOpen(true)
+                  }
+                }
+              : undefined
+          }
+          count={inContext && viewTarget ? viewTarget.count : undefined}
+          total={inContext && viewTarget ? viewTarget.total : undefined}
+          placeholder={
+            inContext && viewTarget
+              ? active
+                ? (viewTarget.placeholder ?? `Filter ${viewTarget.label.toLowerCase()}…`)
+                : 'Filter'
+              : active
+                ? 'Search or /command'
+                : 'Search'
+          }
+          className={cn('h-7 flex-nowrap py-0', viewTarget ? 'w-44' : 'w-32')}
+          renderInput={(props) => (
+            <Command.Input
+              ref={props.ref}
+              value={props.value}
+              onValueChange={props.onChange}
+              onFocus={props.onFocus}
+              onBlur={props.onBlur}
+              onKeyDown={props.onKeyDown}
+              placeholder={props.placeholder}
+              spellCheck={false}
+              className="min-w-0 flex-1 bg-transparent font-body text-[12.5px] text-ink outline-none placeholder:text-faint"
+            />
           )}
-        >
-          {inContext ? (
-            <Filter className={cn('h-3.5 w-3.5 shrink-0', open || displayQuery ? 'text-accent' : 'text-dim')} />
-          ) : (
-            <SearchIcon className={cn('h-3.5 w-3.5 shrink-0', open ? 'text-accent' : 'text-dim')} />
-          )}
-          {viewTarget && (
-            <button
-              type="button"
-              tabIndex={-1}
-              title={inContext ? `Filtering ${viewTarget.label} — click or press Tab for Global search` : `Global search — click or press Tab to filter ${viewTarget.label}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation()
-                toggleScope()
-                input.current?.focus()
-                setOpen(true)
-              }}
-              className={cn(
-                'inline-flex shrink-0 items-center gap-1 border px-1.5 py-0.5 font-label text-[9px] font-bold caps-6 transition-colors cursor-pointer',
-                inContext
-                  ? 'border-accent/45 bg-accent/12 text-accent hover:border-accent'
-                  : 'border-line/55 tone-well-40 text-dim hover:border-line hover:text-ink'
-              )}
-            >
-              {inContext ? viewTarget.label : 'Global'}
-            </button>
-          )}
-          <Command.Input
-            ref={input}
-            value={displayQuery}
-            onValueChange={handleChange}
-            onFocus={() => setOpen(true)}
-            onKeyDown={(e) => {
-              if (e.key === 'Tab' && viewTarget) {
-                e.preventDefault()
-                e.stopPropagation()
-                toggleScope()
-                setOpen(true)
-                return
-              }
-              if (e.key !== 'Escape') return
-              e.preventDefault()
-              if (displayQuery) clearActive()
-              else {
-                setOpen(false)
-                input.current?.blur()
-              }
-            }}
-            placeholder={
-              inContext && viewTarget
-                ? active
-                  ? (viewTarget.placeholder ?? `Filter ${viewTarget.label.toLowerCase()}…`)
-                  : 'Filter'
-                : active
-                  ? 'Search or /command'
-                  : 'Search'
-            }
-            spellCheck={false}
-            className="min-w-0 flex-1 bg-transparent font-body text-[12.5px] text-ink outline-none placeholder:text-faint"
-          />
-          {inContext && viewTarget && displayQuery && viewTarget.count !== undefined && (
-            <span className="shrink-0 font-data text-[10px] text-faint">
-              {viewTarget.total !== undefined ? `${viewTarget.count}/${viewTarget.total}` : viewTarget.count}
-            </span>
-          )}
-          {displayQuery && (
-            <button
-              type="button"
-              tabIndex={-1}
-              title="Clear"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation()
-                clearActive()
-              }}
-              className="shrink-0 text-faint hover:text-ink cursor-pointer"
-            >
-              <X className="h-3 w-3" />
-            </button>
-          )}
-        </div>
+        />
         {open && inContext && viewTarget && (
           <div className="absolute bottom-full left-2 z-50 mb-2 flex w-[24rem] items-center justify-between gap-2 border border-line tone-bg-95 px-2.5 py-1.5 shadow-[0_0_24px_color-mix(in_srgb,var(--color-shade)_60%,transparent)] backdrop-blur-[var(--panel-blur)]">
             <span className="flex items-center gap-1.5 text-[11.5px] text-dim">

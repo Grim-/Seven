@@ -2,6 +2,7 @@ import { runPlayerCommand } from './player'
 import { engine, main, on } from '../lib/ipc'
 import { errorText } from '../lib/format'
 import { useApp } from './app'
+import { setAtlasTextureBudgetMb } from '../lib/atlasTexturePool'
 import { useModels } from './models'
 import { useImageHost } from './image'
 import { useAgents } from './agents'
@@ -184,13 +185,13 @@ export async function bootstrap(windowMode: WindowMode = 'app'): Promise<void> {
   on('context.compacting', ({ sessionId, active }) => useSessions.getState().onCompacting(sessionId, active))
   on('context.compacted', ({ sessionId, trimmed, summarised }) => {
     const sessions = useSessions.getState()
-    if (openConversations().some((c) => c.sessionId === sessionId)) void sessions.load(sessionId).catch(failed('Could not reload the chat'))
+    if (openConversations().some((c) => c.sessionId === sessionId)) void sessions.load(sessionId, { force: true }).catch(failed('Could not reload the chat'))
     if (summarised > 0) toast.info('Chat summarised', `The oldest ${summarised} turn${summarised > 1 ? 's were' : ' was'} replaced by a summary for the model. The chat itself is unchanged.`)
     else if (trimmed > 0 && mode === 'app') toast.info('Old tool output trimmed', `${trimmed} old tool result${trimmed > 1 ? 's were' : ' was'} removed from the model's context to save space.`)
   })
   on('sessions.changed', (list) => useSessions.getState().setList(list))
   on('session.rewritten', ({ sessionId }) => {
-    if (openConversations().some((c) => c.sessionId === sessionId)) void useSessions.getState().load(sessionId).catch(failed('Could not reload the chat'))
+    if (openConversations().some((c) => c.sessionId === sessionId)) void useSessions.getState().load(sessionId, { force: true }).catch(failed('Could not reload the chat'))
   })
   on('turn.start', ({ sessionId, userMessage, assistantMessage }) =>
     useSessions.getState().onTurnStart(sessionId, userMessage, assistantMessage)
@@ -256,6 +257,7 @@ export async function bootstrap(windowMode: WindowMode = 'app'): Promise<void> {
   startProblems(mode)
 
   const [settings, info, status, vault] = await Promise.all([main('settings.get'), main('app.info'), main('engine.status'), main('vault.status')])
+  if (typeof settings.atlasTextureBudgetMb === 'number') setAtlasTextureBudgetMb(settings.atlasTextureBudgetMb)
   useVault.setState({ status: vault })
   useApp.setState((s) => ({
     settings,

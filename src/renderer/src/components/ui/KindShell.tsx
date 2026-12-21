@@ -13,6 +13,7 @@ import { ShellTiles } from './ShellTiles'
 import { ShellGallery } from './ShellGallery'
 import { ShellDeck } from './ShellDeck'
 import { SliderNumber } from './SliderNumber'
+import { Popover } from './Popover'
 import { TokenFilterInput, parseTokenFilter, type FilterOption } from './TokenFilterInput'
 import type { ShellAdd, ShellColumnKey, ShellColumnSort, ShellGroup, ShellHandlers, ShellItem, ShellLayout, ShellSort, ShellViewProps } from './shellTypes'
 import { useEnterOnce } from './ShellParts'
@@ -154,6 +155,7 @@ export function KindShell({
   id,
   inherit,
   items,
+  searchItems,
   adds = [],
   header,
   selectionBar,
@@ -168,11 +170,16 @@ export function KindShell({
   sorts = DEFAULT_SORTS,
   filter = true,
   groups,
-  asideLabel = 'Changed'
+  asideLabel = 'Changed',
+  frameless = false
 }: {
+  /** No border or panel of its own: it sits flush in a surface that already frames it (a dialog). */
+  frameless?: boolean
   id: string
   inherit?: string
   items: ShellItem[]
+  /** Optional global pool searched when a query/tag/type filter is active and scope is 'all' (defaults to 'all'). */
+  searchItems?: ShellItem[]
   adds?: ShellAdd[]
   header?: ReactNode
   selectionBar?: (picked: string[], actions: { selectAll: () => void; clear: () => void }) => ReactNode
@@ -192,6 +199,7 @@ export function KindShell({
   const ids = inherit ? [id, inherit] : [id]
   const [saved, setSaved] = useState<Saved>(() => load(ids, layouts, sorts))
   const [query, setQuery] = useState('')
+  const [searchScope, setSearchScope] = useState<'all' | 'local'>('all')
   const [typeFilters, setTypeFilters] = useState<string[]>([])
   const [tagFilters, setTagFilters] = useState<string[]>([])
   const [dragging, setDragging] = useState<string[]>([])
@@ -207,10 +215,12 @@ export function KindShell({
   const activeTypes = useMemo(() => [...new Set([...typeFilters, ...parsedFilter.types])], [typeFilters, parsedFilter.types])
   const activeTags = useMemo(() => [...new Set([...tagFilters, ...parsedFilter.tags])], [tagFilters, parsedFilter.tags])
 
+  const filterSource = searchItems && searchScope === 'all' ? searchItems : items
+
   const { typeOptions, tagOptions } = useMemo(() => {
     const typeCounts = new Map<string, number>()
     const tagCounts = new Map<string, number>()
-    for (const item of items) {
+    for (const item of filterSource) {
       const k = (item.kind ?? item.tag ?? '').trim().toLowerCase()
       if (k) typeCounts.set(k, (typeCounts.get(k) ?? 0) + 1)
       for (const t of item.tags ?? []) {
@@ -226,7 +236,7 @@ export function KindShell({
       .map(([id, count]) => ({ id, count }))
       .sort((a, b) => b.count - a.count || a.id.localeCompare(b.id))
     return { typeOptions: typeOpts, tagOptions: tagOpts }
-  }, [items])
+  }, [filterSource])
 
   const activeColumnSort: ShellColumnSort | null = useMemo(() => {
     if (saved.colSort) return saved.colSort
@@ -243,7 +253,7 @@ export function KindShell({
     const q = parsedFilter.text
     const list =
       q || activeTypes.length > 0 || activeTags.length > 0
-        ? items.filter((i) => {
+        ? filterSource.filter((i) => {
             if (activeTypes.length > 0) {
               const k = (i.kind ?? i.tag ?? '').trim().toLowerCase()
               if (!activeTypes.includes(k)) return false
@@ -267,7 +277,7 @@ export function KindShell({
     const sort = sorts.find((s) => s.id === saved.sort) ?? sorts[0]
     const mul = saved.sortDir === 'desc' ? -1 : 1
     return list.sort((a, b) => (a.group ?? 0) - (b.group ?? 0) || mul * sort.compare(a, b))
-  }, [items, parsedFilter.text, activeTypes, activeTags, saved.sort, saved.sortDir, saved.colSort, sorts])
+  }, [items, filterSource, parsedFilter.text, activeTypes, activeTags, saved.sort, saved.sortDir, saved.colSort, sorts])
 
   const handleToolbarSort = (sortId: string) => {
     if (!saved.colSort && saved.sort === sortId) {
@@ -432,7 +442,7 @@ export function KindShell({
     <div
       ref={shellRef}
       tabIndex={pickable ? -1 : undefined}
-      className="flex min-h-0 flex-1 flex-col border border-line/60 tone-panel-70 outline-none"
+      className={cn('flex min-h-0 flex-1 flex-col outline-none', !frameless && 'border border-line/60 tone-panel-70')}
     >
       <div className="flex shrink-0 items-center gap-2 border-b border-line/40 px-2.5 py-1.5">
         <div className="flex min-w-0 flex-1 items-center gap-2">
@@ -465,8 +475,31 @@ export function KindShell({
             onTagsChange={setTagFilters}
             typeOptions={typeOptions}
             tagOptions={tagOptions}
-            placeholder={typeOptions.length || tagOptions.length ? 'Filter, type: or #tag' : 'Filter'}
-            className="min-w-[10rem] max-w-[20rem]"
+            scope={
+              searchItems
+                ? {
+                    label: searchScope === 'all' ? 'All' : 'Folder',
+                    active: searchScope === 'local',
+                    title:
+                      searchScope === 'all'
+                        ? 'Searching all folders — click or press Tab for current folder only'
+                        : 'Filtering current folder — click or press Tab to search all folders',
+                    onToggle: () => setSearchScope((s) => (s === 'all' ? 'local' : 'all'))
+                  }
+                : undefined
+            }
+            count={shown.length}
+            total={filterSource.length}
+            placeholder={
+              searchItems && searchScope === 'all'
+                ? typeOptions.length || tagOptions.length
+                  ? 'Search all, type: or #tag'
+                  : 'Search all…'
+                : typeOptions.length || tagOptions.length
+                  ? 'Filter, type: or #tag'
+                  : 'Filter…'
+            }
+            className="min-w-[12rem] max-w-[22rem]"
           />
         )}
         {sorts.map((s) => (
@@ -474,21 +507,36 @@ export function KindShell({
             {s.icon}
           </ToolButton>
         ))}
-        <span className="h-4 w-px bg-line/40" />
-        <span className="text-[11.5px] text-faint">Size</span>
-        <SliderNumber value={saved.size} min={25} max={400} step={5} onChange={(size) => size > 0 && update({ size })} className="w-44" />
-        {layouts.length > 1 && <span className="h-4 w-px bg-line/40" />}
-        {layouts.length > 1 &&
-          layouts.map((l) => (
-            <ToolButton
-              key={l}
-              title={LAYOUTS[l].title}
-              active={layout === l}
-              onClick={() => update({ layout: l })}
-            >
-              {LAYOUTS[l].icon}
-            </ToolButton>
-          ))}
+        <Popover
+          trigger={LAYOUTS[layout].icon}
+          title={`View: ${LAYOUTS[layout].title}, size ${saved.size}%`}
+          align="end"
+          triggerClassName="flex h-6 w-6 items-center justify-center text-dim hover:text-ink"
+          className="flex w-64 flex-col gap-2 p-2.5"
+        >
+          {layouts.length > 1 && (
+            <div className="flex flex-col">
+              {layouts.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  onClick={() => update({ layout: l })}
+                  className={cn(
+                    'flex items-center gap-2 px-1.5 py-1 text-left font-ui text-[12px] cursor-pointer',
+                    layout === l ? 'bg-accent/12 text-accent' : 'text-dim hover:text-ink'
+                  )}
+                >
+                  {LAYOUTS[l].icon}
+                  {LAYOUTS[l].title}
+                </button>
+              ))}
+            </div>
+          )}
+          <div className="flex items-center gap-2 border-t border-line/40 pt-2">
+            <span className="text-[11.5px] text-faint">Size</span>
+            <SliderNumber value={saved.size} min={25} max={400} step={5} onChange={(size) => size > 0 && update({ size })} className="min-w-0 flex-1" />
+          </div>
+        </Popover>
       </div>
       <div ref={scrollerRef} className="min-h-0 flex-1 overflow-y-auto p-2.5" onContextMenu={(e) => addMenu(e, [...adds, ...(groups ?? []).flatMap((g) => g.adds ?? [])])}>
         {groups && groupedItems ? (

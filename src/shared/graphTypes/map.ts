@@ -35,7 +35,7 @@ const cloneShapes = (c: ShapeCollection): ShapeCollection => ({
 export function resampleMap(map: MapValue, from: Int32Array): MapValue {
   const pick = <T extends Float32Array | Int32Array | Uint8Array>(src: T): T => {
     const out = src.slice() as T
-    for (let i = 0; i < out.length; i++) out[i] = src[from[i]]
+    for (let i = 0; i < out.length; i++) out[i] = from[i] >= 0 ? src[from[i]] : 0
     return out
   }
   return {

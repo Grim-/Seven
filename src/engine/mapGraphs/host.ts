@@ -6,6 +6,7 @@ import { maps } from '../maps/store'
 import { saves } from '../worlds/saves'
 import { worlds } from '../worlds/store'
 import { mapGraphStore } from './store'
+import {vaultStatus} from "../vault";
 
 let version = 0
 const bump = () => {
@@ -31,6 +32,9 @@ setMapGenHost({
 let dropSaved: (() => void)[] = []
 /** Saved graphs join the graph library, so Subgraph nodes can run them here too. */
 function showSaved() {
+  if (!vaultStatus().unlocked)
+    return;
+
   dropSaved.forEach((drop) => drop())
   dropSaved = mapGraphStore.list().map((g) => registerMapGraph({ id: g.id, label: g.name, description: g.description, group: 'Saved', graph: g }))
 }

@@ -11,7 +11,7 @@ function worldPlaced(world: string): PlayTargetCandidate[] {
   for (const use of worlds.mapUses(world)) {
     for (const trig of use.triggers ?? []) {
       const ref = { placed: { map: use.map, id: trig.id } }
-      out.push({ id: placedKey(ref.placed), name: trig.name, link: trig.name, ref, sheetId: null, hittable: trig.comps.length > 0 })
+      out.push({ id: placedKey(ref.placed), name: trig.name, link: trig.name, ref, sheetId: null, hittable: false })
     }
     const map = maps.get(use.map)
     if (!map) continue

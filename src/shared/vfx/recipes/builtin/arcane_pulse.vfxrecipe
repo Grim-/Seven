@@ -1,0 +1,19 @@
+# Seven VFX Recipe v1
+[meta]
+id = arcane_pulse
+name = Arcane Pulse
+category = spell
+space = world
+order = 3
+description = Expanding arcane shockwave with swirling astral motes and radial glow.
+
+[nodes]
+root: vfx_root
+wave: shockwave_ring name="Arcane Ring" playMode=one_shot startRadius=10 endRadius=160 thickness=6 rings=2 staggerMs=110 ringDurationMs=580 color=purple durationMs=720
+motes: particle_emitter name="Astral Motes" playMode=one_shot blendMode=add sprite=star bursts=0:34 maxParticles=70 life=450..900 size=8..18 speed=50..140 angle=0..360 drag=0.05 vortex=-80,180 vortexRadius=200 color=purple colorStops=0:ink@1,0.35:purple@0.9,0.75:cyan@0.7,1:purple@0 shapeKind=circle_ring radius=18
+glow: light_glow name="Arcane Glow" playMode=one_shot blendMode=add lightRadius=150 lightIntensity=0.8 lightColor=purple durationMs=650
+
+[wires]
+root.start -> wave.start
+root.start -> motes.start
+root.start -> glow.start

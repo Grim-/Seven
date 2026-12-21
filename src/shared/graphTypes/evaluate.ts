@@ -9,7 +9,9 @@ import {
   EDITOR_KEY_PREFIX,
   exposedPortId,
   type GraphDoc,
-  type MapNodeSpec,
+  type GraphNodeIOBase,
+  type GraphNodeSpec,
+  type MapInputSpec,
   type GraphNodeDoc,
   type GraphNodeResult
 } from './graph'
@@ -17,13 +19,12 @@ import { valuePart } from './parts'
 import type { RampSpec } from './ramp'
 import { convertWire } from './resolve'
 import { hashText, mixSeed, stableText } from './seed'
-import { graphTypeRegistry, type GraphPortMode, type PortType } from './types'
+import { graphTypeRegistry, type ConvertContext, type GraphPortMode, type PortType } from './types'
 import { inputPartType, writeInputPart } from './partWriters'
-import type { GraphValue, MapValue } from './values'
+import type { GraphValue } from './values'
 
+/** What a graph runs with, whatever its kind; a kind adds its own (a map graph: the grid size). */
 export interface GraphEnv {
-  width: number
-  height: number
   seed: number
   /** Values a calling Subgraph node gives this graph's exposed inputs, by `exposedPortId(node, port)`; they stand in for the inline values. */
   inputs?: Readonly<Record<string, GraphValue>>
@@ -31,6 +32,24 @@ export interface GraphEnv {
   stack?: readonly string[]
   /** What the host running the graph gives its nodes (the map open in an editor…), by key; passed on to Subgraphs. */
   context?: Readonly<Record<string, unknown>>
+}
+
+/**
+ * What one kind of graph (map, VFX…) adds to running a graph: everything else (run order, inline
+ * values, wires and their conversions, parts, exposed inputs, the cache, issues) is the same for all.
+ */
+export interface GraphKind<E extends GraphEnv, IO extends GraphNodeIOBase<E>> {
+  readonly id: string
+  /** What of the env a node's result depends on besides the context, as text (for the run cache). */
+  envKey(env: E): string
+  /** The env after the entry node ran, from its outputs. */
+  adoptEntry?(env: E, outputs: GraphNodeResult): E
+  /** Whether an input is read before the others, so they can be converted against it. */
+  readFirst?(spec: MapInputSpec): boolean
+  /** What wire conversions into a node's inputs work with besides the value and ramp; `read` are its inputs read so far, in order. */
+  convertBase(env: E, read: readonly (GraphValue | null)[]): Omit<ConvertContext, 'ramp' | 'issues'>
+  /** What a node of this kind is given while it runs. */
+  nodeIO(io: GraphNodeIOBase<E>, env: E): IO
 }
 
 /** One node's last run: kept between runs so a node whose settings and inputs did not change is not run again. */
@@ -58,7 +77,7 @@ export function splitPort(port: string): [string, string | null] {
 const isMode = (v: unknown): v is GraphPortMode => v === 'code' || v === 'ramp'
 
 /** A node's settings with every default filled in. */
-export function nodeParams(def: MapNodeSpec, params: Record<string, unknown>): Record<string, unknown> {
+export function nodeParams(def: GraphNodeSpec, params: Record<string, unknown>): Record<string, unknown> {
   return { ...buildDefaultParams(nodeParamFields(def, params)), ...params }
 }
 
@@ -88,12 +107,6 @@ function runOrder(doc: GraphDoc, isEntry: (node: GraphNodeDoc) => boolean): { or
   return { order, looped }
 }
 
-/** The size and seed of the Map an entry node gives, else `env` unchanged. */
-function adoptEntry(env: GraphEnv, outputs: GraphNodeResult): GraphEnv {
-  const map = Object.values(outputs).find((v) => v?.kind === 'map')
-  return map?.kind === 'map' ? { ...env, width: map.map.width, height: map.map.height, seed: map.map.seed } : env
-}
-
 const now = () => (typeof performance === 'undefined' ? Date.now() : performance.now())
 
 /**
@@ -102,10 +115,11 @@ const now = () => (typeof performance === 'undefined' ? Date.now() : performance
  * fails are each said on that node, never passed over. With a `cache`, a node whose settings and
  * inputs are unchanged since its last run keeps that run.
  */
-export async function evaluateGraph(
+export async function evaluateGraph<E extends GraphEnv, IO extends GraphNodeIOBase<E>>(
   doc: GraphDoc,
-  nodes: { get(id: string): MapNodeSpec | undefined },
-  startEnv: GraphEnv,
+  nodes: { get(id: string): GraphNodeSpec<IO> | undefined },
+  kind: GraphKind<E, IO>,
+  startEnv: E,
   cache?: GraphRunCache
 ): Promise<GraphRun> {
   const start = now()
@@ -124,14 +138,14 @@ export async function evaluateGraph(
     const specs = nodeInputs(def, params)
     const wires = doc.edges.filter((e) => e.toNodeId === node.id)
     const hash = hashText(
-      `${node.kind}|${env.width}x${env.height}|${env.seed}|${stableText(env.context ?? {})}|${def.dependsOn?.(params) ?? ''}|${stableText(Object.fromEntries(Object.entries(params).filter(([k]) => !k.startsWith(EDITOR_KEY_PREFIX))))}|${wires
+      `${node.kind}|${kind.envKey(env)}|${stableText(env.context ?? {})}|${def.dependsOn?.(params) ?? ''}|${stableText(Object.fromEntries(Object.entries(params).filter(([k]) => !k.startsWith(EDITOR_KEY_PREFIX))))}|${wires
         .map((e) => `${e.toPort ?? ''}<${e.fromPort}<${runs.get(e.fromNodeId)?.hash ?? '?'}`)
         .join('|')}`
     )
     const cached = cache?.get(node.id)
     if (cached && cached.hash === hash) {
       runs.set(node.id, cached)
-      if (def.isEntry) env = adoptEntry(env, cached.outputs)
+      if (def.isEntry && kind.adoptEntry) env = kind.adoptEntry(env, cached.outputs)
       continue
     }
 
@@ -146,14 +160,14 @@ export async function evaluateGraph(
     }
 
     const values = new Map<string, GraphValue | null>()
-    let map: MapValue | null = null
-    const ordered = [...specs].sort((a, b) => Number(b.type.type === 'map') - Number(a.type.type === 'map'))
+    const first = (spec: MapInputSpec) => Number(kind.readFirst?.(spec) ?? false)
+    const ordered = [...specs].sort((a, b) => first(b) - first(a))
+    const base = () => kind.convertBase(env, [...values.values()])
     for (const spec of ordered) {
       const source = sourceOf(spec.id)
       const given = source === undefined ? env.inputs?.[exposedPortId(node.id, spec.id)] : undefined
       if (given) {
         values.set(spec.id, given)
-        if (!map && given.kind === 'map') map = given.map
         continue
       }
       if (source === undefined) {
@@ -174,7 +188,7 @@ export async function evaluateGraph(
       const to: PortType = { ...spec.type, ...(isMode(mode) ? { mode } : {}) }
       const portIssues: string[] = []
       const ramp = (params[rampKey(spec.id)] as RampSpec | undefined) ?? null
-      const out = convertWire(source, to, { width: env.width, height: env.height, map, ramp, issues: portIssues })
+      const out = convertWire(source, to, { ...base(), ramp, issues: portIssues })
       for (const msg of portIssues) issues.push(`${spec.label}: ${msg}`)
       if ('reason' in out) {
         issues.push(`${spec.label}: ${out.reason}`)
@@ -182,8 +196,8 @@ export async function evaluateGraph(
         continue
       }
       values.set(spec.id, out.value)
-      if (!map && out.value.kind === 'map') map = out.value.map
     }
+    const partBase = base()
 
     // A wire into one part of an input (`range.x`, `map.temperature`) replaces that part of whatever the
     // input holds, through its type's part writer.
@@ -203,13 +217,13 @@ export async function evaluateGraph(
           continue
         }
         const portIssues: string[] = []
-        const out = convertWire(source, to, { width: env.width, height: env.height, map, ramp: null, issues: portIssues })
+        const out = convertWire(source, to, { ...partBase, ramp: null, issues: portIssues })
         for (const msg of portIssues) issues.push(`${name}: ${msg}`)
         if ('reason' in out) {
           issues.push(`${name}: ${out.reason}`)
           continue
         }
-        const written = writeInputPart(spec, values.get(spec.id) ?? null, part, out.value, { width: env.width, height: env.height })
+        const written = writeInputPart(spec, values.get(spec.id) ?? null, part, out.value, { width: partBase.width, height: partBase.height })
         if ('reason' in written) {
           issues.push(`${name}: ${written.reason}`)
           continue
@@ -221,20 +235,19 @@ export async function evaluateGraph(
     const nodeStart = now()
     let outputs: GraphNodeResult = {}
     try {
-      outputs = await def.evaluate({
+      const io: GraphNodeIOBase<E> = {
         input: (id) => values.get(id) ?? null,
         param: (key) => params[key],
         nodeId: node.id,
-        width: env.width,
-        height: env.height,
         seed: def.seeded ? mixSeed(env.seed, Number(params[NODE_SEED_KEY])) : env.seed,
         env,
         issue: (message) => issues.push(message)
-      })
+      }
+      outputs = await def.evaluate(kind.nodeIO(io, env))
     } catch (err) {
       issues.push(`Failed: ${err instanceof Error ? err.message : String(err)}`)
     }
-    if (def.isEntry) env = adoptEntry(env, outputs)
+    if (def.isEntry && kind.adoptEntry) env = kind.adoptEntry(env, outputs)
     const run = { hash, outputs, issues, ms: now() - nodeStart }
     runs.set(node.id, run)
     if (!issues.length) cache?.set(node.id, run)

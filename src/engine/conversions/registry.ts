@@ -19,7 +19,7 @@ export interface ConversionSpec {
   /** Returns decrypted raw files to include in the user's pre-conversion .zip backup. */
   collectBackup: () => ArchiveFileInput[]
   /** Writes and verifies new files first, removes superseded legacy files last, and emits store change events. */
-  apply: (choices: Record<string, string[]>) => { summary?: string } | void
+  apply: (choices: Record<string, string[]>) => { summary?: string } | void | Promise<{ summary?: string } | void>
 }
 
 const byDomain = new Map<string, ConversionSpec>()

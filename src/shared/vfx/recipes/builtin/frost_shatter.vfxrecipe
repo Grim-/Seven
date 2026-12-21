@@ -1,0 +1,19 @@
+# Seven VFX Recipe v1
+[meta]
+id = frost_shatter
+name = Frost Shatter
+category = spell
+space = world
+order = 6
+description = Crystalline ice burst with spinning shards, gravity bounce, and frost ring.
+
+[nodes]
+root: vfx_root
+shards: particle_emitter name="Ice Shards" playMode=one_shot blendMode=add sprite=shard bursts=0:32 maxParticles=60 life=380..850 size=8..18 speed=90..260 angle=0..360 gravity=0,280 drag=0.04 spinDeg=240 bounceY=64 bounceRestitution=0.45 color=cyan colorStops=0:ink@1,0.45:cyan@0.9,1:cyan@0 shapeKind=circle_ring radius=10
+wave: shockwave_ring name="Frost Ring" playMode=one_shot startRadius=8 endRadius=125 thickness=5 rings=1 ringDurationMs=420 color=cyan durationMs=440
+frost: decal_mark name="Frost Patch" playMode=one_shot blendMode=add sprite=snowflake size=130,130 opacity=0.6 fadeInMs=80 holdMs=1100 fadeOutMs=700 color=cyan
+
+[wires]
+root.start -> shards.start
+root.start -> wave.start
+root.start -> frost.start

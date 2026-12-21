@@ -2,6 +2,8 @@ import { useEffect, useRef, type PointerEvent } from 'react'
 import type { MapData, TileLayerData, Tileset } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import { brushShapeOf } from '@shared/extensions/brushes'
+import { resolveTilesetHandler } from '@shared/extensions/tilesets'
+import { acquireAtlasImage } from '../../lib/atlasTexturePool'
 import { assetUrl, useAsset } from '../../store/data'
 import { rgba } from '../../lib/cssColors'
 import { useRoleColours } from '../../lib/skins/useRoleColours'
@@ -12,7 +14,6 @@ import {
   computeLineBrushIndices,
   computeRectIndices,
   computeStampIndices,
-  isWangTileset,
   type BrushShape
 } from './wangAutoTile'
 
@@ -45,6 +46,7 @@ interface MapInteractionOverlayProps {
   tool: MapTool
   paintMode: TilePaintMode
   useWang: boolean
+  activeTilesetId?: string | null
   activeTileLayer: TileLayerData | null
   selectedGid: number
   brushSize: number
@@ -88,6 +90,7 @@ export function MapInteractionOverlay({
   tool,
   paintMode,
   useWang,
+  activeTilesetId,
   activeTileLayer,
   selectedGid,
   brushSize,
@@ -112,32 +115,31 @@ export function MapInteractionOverlay({
 
   const tileW = map.tile.w || 32
   const tileH = map.tile.h || 32
-  const primarySet: Tileset | null = map.tilesets[0] ?? null
+  const primarySet: Tileset | null =
+    (activeTilesetId ? map.tilesets.find((t) => t.id === activeTilesetId) : null) ?? map.tilesets[0] ?? null
   const firstGid = primarySet?.first ?? 1
-  const wangAvailable = Boolean(primarySet && isWangTileset(primarySet.count, primarySet.name))
+  const wangAvailable = Boolean(primarySet && resolveTilesetHandler(primarySet)?.supportsAutoTile)
 
   const previewW = Math.min(MAX_PREVIEW_PX, Math.max(tileW, map.size.w))
   const previewH = Math.min(MAX_PREVIEW_PX, Math.max(tileH, map.size.h))
   const previewOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 })
 
-  // Load tileset image once so the drag preview paints ACTUAL pixel art tiles
+  // Acquire tileset image through the ref-counted LRU pool so the drag preview paints ACTUAL pixel art tiles
   const tilesetAsset = useAsset(primarySet?.image ?? '')
   const tilesetUrl = tilesetAsset ? assetUrl(tilesetAsset) : ''
   const tilesetImgRef = useRef<HTMLImageElement | null>(null)
 
   useEffect(() => {
-    if (!tilesetUrl) {
+    tilesetImgRef.current = null
+    if (!tilesetUrl) return
+    let alive = true
+    const release = acquireAtlasImage(tilesetUrl, (img) => {
+      if (alive) tilesetImgRef.current = img
+    })
+    return () => {
+      alive = false
       tilesetImgRef.current = null
-      return
-    }
-    const img = new Image()
-    img.src = tilesetUrl
-    if (img.complete && img.naturalWidth > 0) {
-      tilesetImgRef.current = img
-    } else {
-      img.onload = () => {
-        tilesetImgRef.current = img
-      }
+      release()
     }
   }, [tilesetUrl])
 

@@ -6,11 +6,13 @@ import { ReasoningStylePicker } from './ReasoningStylePicker'
 import { ThinkingPicker } from './ThinkingPicker'
 import { ToolChoicePicker } from './ToolChoicePicker'
 import { PermissionModePicker } from './PermissionModePicker'
-import { IncognitoPicker } from './IncognitoPicker'
 import { ToolsetPicker } from './ToolsetPicker'
 import { CharacterPicker } from './CharacterPicker'
+import { DraftAgentSelect } from './DraftAgentSelect'
 import { AgentAvatar } from '../agents/look'
+import { useConversation } from '../../lib/conversation'
 import { useApp } from '../../store/app'
+import { useSessions } from '../../store/sessions'
 import type { NearAlign, NearSide } from '../../lib/fitNear'
 
 const PORTRAIT_SIZE_OPTIONS: { value: AvatarSize; label: string }[] = [
@@ -33,8 +35,10 @@ export function ChatSettings({
   side?: NearSide
   align?: NearAlign
 }) {
+  const conv = useConversation()
   const avatarSize = useApp((s) => s.settings?.avatarSize ?? 'medium')
   const updateSettings = useApp((s) => s.updateSettings)
+  const isEmptyChat = useSessions((st) => !conv.sessionId || (st.messages[conv.sessionId]?.length ?? 0) === 0)
   if (!agent) return null
   const scene = session?.scene ?? null
   const sheets = sessionAgentSheets(agent, scene)
@@ -43,7 +47,7 @@ export function ChatSettings({
 
   return (
     <Popover
-      title="Agent chat settings (thinking, reasoning style, permissions, incognito, toolset, character, portrait size)"
+      title="Agent & chat settings (switch agent, thinking, reasoning, permissions, toolset, character, portrait size)"
       className="w-80 gap-3 p-3 font-ui"
       side={side}
       align={align}
@@ -75,6 +79,11 @@ export function ChatSettings({
           </div>
         </div>
       </div>
+      {isEmptyChat && (
+        <Field label="Agent">
+          <DraftAgentSelect conv={conv} agentId={agent.id} className="w-full" />
+        </Field>
+      )}
       <Field label="Portrait size">
         <Segmented value={avatarSize} options={PORTRAIT_SIZE_OPTIONS} onChange={(v) => void updateSettings({ avatarSize: v })} />
       </Field>
@@ -82,7 +91,6 @@ export function ChatSettings({
       <ReasoningStylePicker />
       <ToolChoicePicker />
       <PermissionModePicker labelled />
-      <IncognitoPicker labelled />
       <ToolsetPicker agent={agent} />
       <CharacterPicker agent={agent} />
     </Popover>

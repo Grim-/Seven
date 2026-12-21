@@ -5,6 +5,7 @@ import {
   inlineKey,
   nodeInputs,
   nodeOutputs,
+  portType,
   type MapInputSpec,
   type MapOutputSpec,
   type GraphValue
@@ -14,7 +15,7 @@ import type { MapGraphNode } from '@shared/mapGraphs'
 import { outputType, type MapGraph } from './graph'
 import { outputNodeOf } from './result'
 
-const ANY = { type: 'any', rank: 'any' } as const
+const ANY = portType('any')
 
 /** A node's name in its graph, for telling apart two exposed ports of the same name. */
 const titleOf = (node: MapGraphNode) => node.label?.trim() || mapNodeRegistry.get(node.kind)?.label || node.kind

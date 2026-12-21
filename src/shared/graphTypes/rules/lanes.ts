@@ -18,8 +18,8 @@ function laneStep(from: GraphTypeDef, to: GraphTypeDef): string | undefined {
 }
 
 /** A continuous number made whole or a flag. */
-function discreteStep(to: GraphTypeDef, from: PortType): string {
-  if (to.id === 'bool') return from.rank === 'field' ? '1 where above 0' : 'on when not 0'
+function discreteStep(to: GraphTypeDef): string {
+  if (to.id === 'bool') return 'on when not 0'
   return 'rounded to a whole number'
 }
 
@@ -34,7 +34,7 @@ registerGraphConversion({
     const steps: string[] = []
     if (t.discrete && !f.discrete) {
       if ((f.lanes ?? 1) > 1) steps.push(`first lane (${f.parts?.[0] ?? 'x'})`)
-      steps.push(discreteStep(t, from))
+      steps.push(discreteStep(t))
     } else if (f.discrete && !t.discrete) {
       steps.push('as a number')
       if ((t.lanes ?? 1) > 1) steps.push('copied to every lane')
@@ -44,7 +44,7 @@ registerGraphConversion({
       const step = laneStep(f, t)
       if (step) steps.push(step)
     }
-    return { result: { type: to.type, rank: from.rank }, step: steps.join(', ') || undefined }
+    return { result: { type: to.type }, step: steps.join(', ') || undefined }
   },
   convert(value, from, to) {
     if (value.kind !== 'number') return value
@@ -53,7 +53,7 @@ registerGraphConversion({
     const n = t?.lanes ?? 1
     const first = value.lanes[0] ?? 0
     if (t?.discrete) {
-      const asBool = (v: number) => (from.rank === 'field' && !f?.discrete ? (v > 0 ? 1 : 0) : v !== 0 ? 1 : 0)
+      const asBool = (v: number) => (!f?.discrete && typeof first !== 'number' ? (v > 0 ? 1 : 0) : v !== 0 ? 1 : 0)
       return numberValue(to.type, [mapComp(first, to.type === 'bool' ? asBool : Math.round)])
     }
     const lanes = value.lanes

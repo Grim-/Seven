@@ -16,7 +16,7 @@ targetSources.add({
     const lists = await Promise.all(
       uses.map(async (use) => {
         const map = await engine('maps.get', { id: use.map })
-        const things = [...(use.triggers ?? []), ...(map ? mapObjects(map.layers) : [])].filter((t) => (t.comps ?? []).length > 0)
+        const things = (map ? mapObjects(map.layers) : []).filter((t) => (t.comps ?? []).length > 0)
         return things.map((t) => placedTarget(use.map, t.id, t.name, map?.name ?? use.map))
       })
     )

@@ -1,6 +1,6 @@
 import { useEffect, useMemo } from 'react'
 import { useWindows, windowsOf } from '../store/windows'
-import { useSessions, draftOf } from '../store/sessions'
+import { useSessions, draftOf, isNewlyCreatedSession } from '../store/sessions'
 import { useApp } from '../store/app'
 import { useOptionalWindowId, useWindowId } from './window'
 import { failed } from './notify'
@@ -84,7 +84,9 @@ export function useLoadConversation(): void {
     else void useSessions.getState().recheckContext(conv)
   }, [conv.sessionId])
   useEffect(() => {
-    if (conv.sessionId && list.length && !list.some((s) => s.id === conv.sessionId)) conv.go(null)
+    if (conv.sessionId && list.length && !isNewlyCreatedSession(conv.sessionId) && !list.some((s) => s.id === conv.sessionId)) {
+      conv.go(null)
+    }
   }, [list, conv.sessionId])
 }
 

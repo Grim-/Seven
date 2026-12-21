@@ -186,6 +186,7 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
   const [actionBusy, setActionBusy] = useState<'warm' | 'save' | 'restore' | 'delete' | 'clearLive' | null>(null)
   const [facts, setFacts] = useState<ModelFacts | null | undefined>(undefined)
   const [status, setStatus] = useState<SessionCacheStatus | null>(null)
+  const [forkCacheMode, setForkCacheMode] = useState<'ask' | 'reuse' | 'copy'>('ask')
 
   const refreshStatus = useCallback(() => {
     if (!sessionId) {
@@ -201,6 +202,9 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
     engine('models.facts')
       .then(setFacts)
       .catch(noteFailure('model', 'Could not read the model facts', () => setFacts(null)))
+    engine('contextPrefs.get')
+      .then((p) => setForkCacheMode(p.forkCacheMode ?? 'ask'))
+      .catch(noteFailure('cache', 'Could not read context preferences'))
   }, [])
 
   useEffect(() => {
@@ -402,7 +406,7 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
                 </span>
                 {status.live.cacheRamMb > 0 && (
                   <span>
-                    <strong className="text-ink">RAM tier:</strong> llama-server keeps up to {status.live.cacheRamMb.toLocaleString()} MB of prompt cache in RAM. Nothing can list what is in it, so coming back to a chat sends one turn to find out before its file is read back.
+                    <strong className="text-ink">RAM tier:</strong> llama-server keeps up to {status.live.cacheRamMb.toLocaleString()} MB of prompt cache in RAM during this session. On a fresh start or model reload, saved cache files restore immediately; when returning to a chat already seen this run, RAM is checked first.
                   </span>
                 )}
                 <div className="flex items-center justify-between gap-2">
@@ -415,6 +419,22 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
                       { value: 'reply', label: 'Each reply' }
                     ]}
                     onChange={(v) => void engine('contextPrefs.set', { saveMode: v as CacheSaveMode }).then(refreshStatus).catch(failed('Could not change the save mode'))}
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-ink">When forking a cached chat</span>
+                  <Segmented
+                    value={forkCacheMode}
+                    options={[
+                      { value: 'ask', label: 'Ask' },
+                      { value: 'reuse', label: 'Reuse' },
+                      { value: 'copy', label: 'Copy' }
+                    ]}
+                    onChange={(v) => {
+                      const next = v as 'ask' | 'reuse' | 'copy'
+                      setForkCacheMode(next)
+                      void engine('contextPrefs.set', { forkCacheMode: next }).catch(failed('Could not change the fork cache preference'))
+                    }}
                   />
                 </div>
               </div>
@@ -641,7 +661,7 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
                     <tr key={m.id} className="border-t border-line/20 text-ink/90">
                       <td className="py-1 pr-2 text-faint">{i + 1}</td>
                       <td className="pr-2">{k(st.promptTokens)}</td>
-                      <td className={cn('pr-2', reusedPct >= 75 ? 'text-ok' : reusedPct >= 30 ? 'text-accent' : 'text-alert')} title={`${st.reusedTokens.toLocaleString()} tokens reused${st.reuseFrom ? ` ${REUSE_FROM.get(st.reuseFrom) ?? ''}` : ' from cache'}`}>
+                      <td className={cn('pr-2', reusedPct >= 75 ? 'text-ok' : reusedPct >= 30 ? 'text-accent' : 'text-alert')} title={`${st.reusedTokens.toLocaleString()} tokens reused${st.reuseFrom ? ` ${REUSE_FROM.get(st.reuseFrom) ?? ''}` : ' from cache'}${st.cacheReason ? ` · ${st.cacheReason}` : ''}`}>
                         {reusedPct}% ({k(st.reusedTokens)})
                         {st.reuseFrom && st.reuseFrom !== 'live' ? <span className="text-faint"> {st.reuseFrom === 'ram' ? '· RAM' : '· restored'}</span> : null}
                       </td>

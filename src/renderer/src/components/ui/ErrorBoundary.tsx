@@ -13,6 +13,8 @@ export interface ErrorBoundaryProps {
   /** Optional removal action (e.g. remove broken/missing slate from board). */
   onRemove?: () => void
   removeLabel?: string
+  /** A small inline mark instead of the panel (a control inside a node row or a form); click it to retry. */
+  compact?: boolean
   children: ReactNode
 }
 
@@ -49,6 +51,19 @@ export class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBoundarySt
   render(): ReactNode {
     if (!this.state.error) return this.props.children
     const msg = errorText(this.state.error)
+    if (this.props.compact) {
+      return (
+        <button
+          type="button"
+          title={`${this.props.label ? `${this.props.label}: ` : ''}${msg} (click to retry)`}
+          onClick={() => this.setState({ error: null })}
+          className="inline-flex h-5 items-center gap-1 border border-alert/55 bg-alert/12 px-1.5 font-ui text-[10px] font-semibold text-alert cursor-pointer"
+        >
+          <AlertTriangle className="h-3 w-3" />
+          Error
+        </button>
+      )
+    }
     return (
       <div className="flex h-full min-h-[96px] w-full flex-col items-center justify-center gap-2 border border-alert/40 tone-well-80 p-4 text-center">
         <AlertTriangle className="h-5 w-5 text-alert" />

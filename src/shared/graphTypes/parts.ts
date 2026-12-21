@@ -1,7 +1,7 @@
-import { biomeOfCode, materialOfCode, type MapGenMaterialDef } from '../extensions/mapGen/materials'
+import { biomeOfCode, mapGenBiomeRegistry, materialOfCode, type MapGenMaterialDef } from '../extensions/mapGen/materials'
 import { tileCodeOf } from './biomes'
 import { graphTypeRegistry, type PortType } from './types'
-import { codesComp, gridOf, isGrid, mapComp, numberValue, rankOfValue, type Comp, type GraphValue, type MapValue } from './values'
+import { codesComp, gridOf, isGrid, mapComp, numberValue, type Comp, type GraphValue, type MapValue } from './values'
 
 /** A part of a value, and the type it comes out as. */
 export interface ValuePart {
@@ -9,18 +9,29 @@ export interface ValuePart {
   type: PortType
 }
 
-/** Collections and categories are named apart from channels: `shapes:rooms`, `class:coast`. */
-export const SHAPES_PART = 'shapes:'
+/** Categories are named apart from channels: `class:coast`. */
 export const CLASS_PART = 'class:'
 
 const TILE_PROPS: Record<string, (m: MapGenMaterialDef | undefined) => number> = {
   id: (m) => m?.code ?? 0,
   walkable: (m) => (m?.tags.includes('walkable') ? 1 : 0),
+  liquid: (m) => (m?.tags.includes('liquid') ? 1 : 0),
+  solid: (m) => (m?.tags.includes('solid') ? 1 : 0),
+  empty: (m) => ((m?.code ?? 0) === 0 ? 1 : 0),
   moveCost: (m) => m?.moveCost ?? 1,
   heat: (m) => m?.heat ?? 0
 }
 
 const ruleIdsOf = (code: number) => biomeOfCode(code)?.rules.map((r) => r.id) ?? []
+
+/**
+ * A Map's channels as its sockets offer them, the same in and out: `land`, the channels it holds, and every
+ * channel a registered Biome reads (temperature, moisture, height, water…), whether it holds them yet or not.
+ */
+export function mapChannelIds(map: MapValue | null): string[] {
+  const biomeChannels = mapGenBiomeRegistry.list().flatMap((b) => b.rules.flatMap((r) => r.when.flatMap((c) => ('field' in c ? [c.field] : []))))
+  return [...new Set(['land', ...(map ? Object.keys(map.channels) : []), ...biomeChannels])]
+}
 
 /** The Biome codes a lane holds. */
 function codesIn(comp: Comp): number[] {
@@ -28,10 +39,9 @@ function codesIn(comp: Comp): number[] {
   return [...new Set(Array.from(comp.values, Math.round))]
 }
 
-/** The parts a value unfolds into: lanes and reductions, a Tile's properties, a Biome's rules, a Map's channels and shapes. */
+/** The parts a value unfolds into: lanes and reductions, a Tile's properties, a Biome's rules, a Map's channels and region ID grids. */
 export function valueParts(value: GraphValue): ValuePart[] {
-  const rank = rankOfValue(value)
-  const at = (type: string, r = rank): PortType => ({ type, rank: r })
+  const at = (type: string): PortType => ({ type })
   if (value.kind === 'number') {
     const def = graphTypeRegistry.get(value.type)
     return [...(def?.parts ?? []), ...(def?.reductions ?? [])].map((id) => ({ id, type: at('float') }))
@@ -45,13 +55,19 @@ export function valueParts(value: GraphValue): ValuePart[] {
   }
   if (value.kind === 'map') {
     const { map } = value
+    const channelIds = mapChannelIds(map)
+    const collectionIds = Object.keys(map.collections).filter((id) => !channelIds.includes(id))
     return [
-      ...Object.keys(map.channels).map((id) => ({ id, type: at('float', 'field') })),
-      { id: 'tiles', type: at('tile', 'field') },
-      { id: 'biome', type: at('biome', 'field') },
-      ...Object.keys(map.collections).map((id) => ({ id: `${SHAPES_PART}${id}`, type: at('shapes', 'value') })),
-      ...Object.keys(map.categories).map((id) => ({ id: `${CLASS_PART}${id}`, type: at('int', 'field') }))
+      ...channelIds.map((id) => ({ id, type: at('float') })),
+      ...collectionIds.map((id) => ({ id, type: at('float') })),
+      { id: 'tiles', type: at('tile') },
+      { id: 'biome', type: at('biome') },
+      ...Object.keys(map.categories).map((id) => ({ id: `${CLASS_PART}${id}`, type: at('int') }))
     ]
+  }
+  if (value.kind === 'damage' || value.kind === 'entity') {
+    const unfolds = graphTypeRegistry.get(value.kind)?.unfolds ?? []
+    return unfolds.map((u) => ({ id: u.id, type: at(u.type) }))
   }
   return []
 }
@@ -99,23 +115,33 @@ function mapPart(map: MapValue, part: string): GraphValue | null {
   const { width, height } = map
   if (part === 'tiles') return { kind: 'tile', code: codesComp(width, height, map.tiles) }
   if (part === 'biome') return { kind: 'biome', id: codesComp(width, height, map.biome.id), main: codesComp(width, height, map.biome.main) }
-  if (part.startsWith(SHAPES_PART)) {
-    const shapes = map.collections[part.slice(SHAPES_PART.length)]
-    return shapes ? { kind: 'shapes', shapes } : null
-  }
   if (part.startsWith(CLASS_PART)) {
     const codes = map.categories[part.slice(CLASS_PART.length)]
     return codes ? numberValue('int', [codesComp(width, height, codes)]) : null
   }
   const channel = map.channels[part]
-  return channel ? numberValue('float', [gridOf(width, height, channel)]) : null
+  if (channel) return numberValue('float', [gridOf(width, height, channel)])
+  const col = map.collections[part]
+  return col ? numberValue('float', [gridOf(col.width, col.height, Float32Array.from(col.index))]) : null
 }
 
-/** One part of a value (`x`, `length`, `walkable`, `rule:sea`, `temperature`, `shapes:rooms`…), else null. */
+/** One part of a value (`x`, `length`, `walkable`, `rule:sea`, `temperature`, `rooms`…), else null. */
 export function valuePart(value: GraphValue, part: string): GraphValue | null {
   if (value.kind === 'number') return lanePart(value, part)
   if (value.kind === 'tile') return tilePart(value.code, part)
   if (value.kind === 'biome') return biomePart(value, part)
   if (value.kind === 'map') return mapPart(value.map, part)
+  if (value.kind === 'damage') {
+    if (part === 'amount') return numberValue('float', [value.amount])
+    if (part === 'type') return { kind: 'ref', refType: 'damageType', id: value.damageType }
+    return null
+  }
+  if (value.kind === 'entity') {
+    if (part === 'id') return { kind: 'string', value: value.id }
+    if (part === 'position') return numberValue('vec2', [value.position?.[0] ?? 0, value.position?.[1] ?? 0])
+    if (part === 'hp') return numberValue('float', [value.hp ?? 0])
+    if (part === 'maxHp') return numberValue('float', [value.maxHp ?? 0])
+    return null
+  }
   return null
 }

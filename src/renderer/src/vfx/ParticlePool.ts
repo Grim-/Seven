@@ -1,19 +1,8 @@
 import { Particle, type Texture } from 'pixi.js'
+import type { ParticleState } from '@shared/vfx/particle'
 
-export interface SimParticle {
-  x: number
-  y: number
-  vx: number
-  vy: number
-  baseSize: number
-  size: number
-  rotation: number
-  spinRad: number
-  ageMs: number
-  maxLifeMs: number
-  alpha: number
-  tint: number
-  seed: number
+/** A live particle with the sprite it is drawn with. */
+export interface SimParticle extends ParticleState {
   sprite: Particle
 }
 

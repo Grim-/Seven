@@ -1,18 +1,19 @@
 import { biomeTileAt, compAt, gridOf, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import { BiomePort, MapPort, TilePort } from '../ports'
 
 export class SampleBiomeNode extends MapNodeDef {
   readonly id = 'sample_biome'
   readonly label = 'Sample Biome'
-  readonly group = 'Select'
+  readonly group = 'Paint & Layer'
   readonly order = 330
   readonly description =
     "The Tile a Biome gives at each cell of a Map, by the Biome's rules reading the Map's channels and coast. The Map is not changed: stamp or bind the result yourself."
   readonly inputs: readonly MapInputSpec[] = [
-    { id: 'map', label: 'Map', hint: 'The channels and coast the rules read.', type: { type: 'map', rank: 'value' } },
-    { id: 'biome', label: 'Biome', hint: 'One Biome, or one per cell.', type: { type: 'biome', rank: 'any' } }
+    new MapPort('map', 'Map', { hint: 'The channels and coast the rules read.' }),
+    new BiomePort('biome', 'Biome', { hint: 'One Biome, or one per cell.' })
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'tiles', label: 'Tiles', hint: 'The Tile at each cell.', type: { type: 'tile', rank: 'field' } }]
+  readonly outputs: readonly MapOutputSpec[] = [new TilePort('tiles', 'Tiles', { hint: 'The Tile at each cell.' })]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const m = io.input('map')

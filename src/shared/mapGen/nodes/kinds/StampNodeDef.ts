@@ -2,13 +2,14 @@ import { generateTerrainStamp } from 'agent_map_gen'
 import type { MapInputSpec, GraphNodeIO, GraphNodeLook, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { fieldValue, numIn, pickIn, rangeIn, vec2In } from '../io'
+import { FloatPort } from '../ports'
 
 /**
  * A stamp shape at its own size (put on a map with Place Stamp). A subclass names the generator's
  * shape (`shape`) and says what it is for (`does`).
  */
 export abstract class StampNodeDef extends MapNodeDef {
-  readonly group = 'Generators'
+  readonly group = 'Stamps'
   readonly seeded = true
   /** The terrain stamp shape `generateTerrainStamp` draws. */
   abstract readonly shape: string
@@ -20,7 +21,7 @@ export abstract class StampNodeDef extends MapNodeDef {
     rangeIn('roughness', 'Edge Roughness', [0.2, 0.45], { min: 0, max: 1, step: 0.05 }, 'Noise'),
     rangeIn('scale', 'Noise Freq', [0.1, 0.2], { min: 0.02, max: 0.5, step: 0.01 }, 'Noise')
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'mask', label: 'Stamp', hint: 'The shape at its own size, 1 inside.', type: { type: 'float', rank: 'field' } }]
+  readonly outputs: readonly MapOutputSpec[] = [new FloatPort('mask', 'Stamp', { hint: 'The shape at its own size, 1 inside.' })]
   readonly look: GraphNodeLook = { picture: 'mask' }
 
   get description(): string {

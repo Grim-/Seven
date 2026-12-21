@@ -4,15 +4,15 @@ import type { PaintContext } from './paint'
 
 export function paintPicture(layer: LayerBase & PictureLayer, ctx: PaintContext): Container {
   const root = new Container()
-  const texture = ctx.textures.get(layer.image)
-  if (!texture) return root
+  const resolved = ctx.picture(layer.image)
+  if (!resolved) return root
   const w = layer.size.w * layer.scale
   const h = layer.size.h * layer.scale
-  const sprite = new Sprite(texture)
-  sprite.anchor.set(0.5)
+  const sprite = new Sprite(resolved.texture)
+  sprite.anchor.set(resolved.pivot.x, resolved.pivot.y)
   sprite.width = w
   sprite.height = h
-  sprite.position.set(w / 2, h / 2)
+  sprite.position.set(w * resolved.pivot.x, h * resolved.pivot.y)
   sprite.angle = layer.rotation
   sprite.cullable = true
   root.addChild(sprite)

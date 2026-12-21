@@ -248,13 +248,16 @@ export function HexColor({
   onChange,
   alpha = false,
   disabled = false,
-  placeholder
+  placeholder,
+  inline = false
 }: {
   value: string | null
   onChange: (v: string) => void
   alpha?: boolean
   disabled?: boolean
   placeholder?: string
+  /** The picker itself shown open, with the hex below it, instead of behind a swatch (inside a popover that is already the picker). */
+  inline?: boolean
 }) {
   const shownProp = value ?? placeholder ?? '#000000'
   const [liveHsva, setLiveHsva] = useState<Hsva>(() => hexToHsva(shownProp))
@@ -314,8 +317,10 @@ export function HexColor({
   }
 
   return (
-    <span className="flex min-w-0 items-center gap-1.5">
-      {disabled ? (
+    <span className={cn('flex min-w-0 gap-1.5', inline ? 'flex-col' : 'items-center')}>
+      {inline ? (
+        <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />
+      ) : disabled ? (
         <span className="relative h-7 w-7 shrink-0 overflow-hidden border border-line opacity-50" style={CHECKER_BG}>
           <span className="absolute inset-0" style={{ background: shown }} />
         </span>
@@ -335,6 +340,7 @@ export function HexColor({
           {() => <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />}
         </Popover>
       )}
+      <span className="flex min-w-0 items-center gap-1.5">
       <Input
         value={text}
         placeholder={placeholder}
@@ -366,6 +372,7 @@ export function HexColor({
           className="w-20 shrink-0"
         />
       )}
+      </span>
     </span>
   )
 }

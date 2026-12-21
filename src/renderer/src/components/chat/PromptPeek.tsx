@@ -208,7 +208,10 @@ export function PromptPeek() {
             setPinned(true)
           }
         }}
-        className={cn('flex h-7 w-7 shrink-0 items-center justify-center border', pinned ? 'border-accent/70 text-accent' : 'border-line/60 text-dim hover:text-ink')}
+        className={cn(
+          'flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center transition-colors',
+          pinned ? 'text-accent' : 'text-dim hover:text-ink'
+        )}
       >
         <ScrollText className="h-4 w-4" />
       </button>

@@ -1,6 +1,6 @@
 import { registerLaneWriter } from '../partWriters'
 import { registerGraphType, type GraphTypeDef } from '../types'
-import { numberValue } from '../values'
+import { numberValue, type GraphValue } from '../values'
 
 const LANE_REDUCTIONS = ['length', 'avg'] as const
 
@@ -27,8 +27,16 @@ const register = (def: Omit<GraphTypeDef, 'inline'>) => {
       if (!list.length || !list.every((v) => typeof v === 'number' && Number.isFinite(v))) return null
       const nums = list as number[]
       return numberValue(def.domain === 'poly' ? 'float' : def.id, nums.length === 1 ? new Array<number>(lanes).fill(nums[0]) : nums.slice(0, lanes))
-    }
+    },
+    stored: def.stored ?? lanesStored
   })
+}
+
+/** One value's lanes as its control stores them: a number for one lane, else a list; null when it differs per cell. */
+function lanesStored(value: GraphValue): unknown {
+  if (value.kind !== 'number' || value.lanes.some((c) => typeof c !== 'number')) return null
+  const nums = value.lanes as number[]
+  return nums.length === 1 ? nums[0] : [...nums]
 }
 
 register({ id: 'float', label: 'Float', domain: 'number', lanes: 1, fieldable: true, widget: 'scrub', tone: 'ok', order: 10 })
@@ -49,7 +57,18 @@ register({
   order: 14
 })
 register({ id: 'int', label: 'Int', domain: 'number', lanes: 1, discrete: true, fieldable: true, widget: 'scrub', tone: 'teal', order: 15 })
-register({ id: 'bool', label: 'Bool', domain: 'number', lanes: 1, discrete: true, fieldable: true, widget: 'toggle', tone: 'pink', order: 16 })
+register({
+  id: 'bool',
+  label: 'Bool',
+  domain: 'number',
+  lanes: 1,
+  discrete: true,
+  fieldable: true,
+  widget: 'toggle',
+  tone: 'pink',
+  order: 16,
+  stored: (value) => (value.kind === 'number' && typeof value.lanes[0] === 'number' ? value.lanes[0] > 0 : null)
+})
 register({ id: 'poly', label: 'Any Number or Map', domain: 'poly', fieldable: true, widget: 'scrub', tone: 'default', order: 17 })
 /** Takes anything as it is: for nodes that only look at or pass on a value (Preview). */
 register({ id: 'any', label: 'Anything', domain: 'poly', fieldable: true, widget: null, tone: 'default', order: 19 })

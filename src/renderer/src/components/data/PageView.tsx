@@ -81,10 +81,12 @@ export function newPageItems(types: PageTypeChoice[], onCreated: (id: string) =>
   ]
 }
 
-export function folderNewItems(types: PageTypeChoice[], onCreated: (id: string) => void, parent: string | null = null): MenuItem[] {
+export function folderNewItems(types: PageTypeChoice[], onCreated: (id: string) => void, parent: string | null = null, withPages = true): MenuItem[] {
   const pages = newPageItems(types, onCreated, parent)
   return [
-    pages.length > 1 ? { label: 'New page', icon: <FilePlus />, children: pages } : { label: 'New page', icon: <FilePlus />, onSelect: () => askNewPage(onCreated, null, parent) },
+    ...(!withPages
+      ? []
+      : [pages.length > 1 ? { label: 'New page', icon: <FilePlus />, children: pages } : { label: 'New page', icon: <FilePlus />, onSelect: () => askNewPage(onCreated, null, parent) }]),
     { label: 'New folder', icon: <FolderPlus />, onSelect: () => askNewFolder(onCreated, parent) },
     { label: 'Add files', icon: <Upload />, onSelect: () => void chooseFiles(parent) },
     {

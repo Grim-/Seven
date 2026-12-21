@@ -1,0 +1,19 @@
+[meta]
+id = outcome
+name = "World Event / Fallout"
+category = events
+dmCallable = true
+signals = world_event_resolved
+description = "Shifts faction power, advances the world clock, and logs a lasting Almanac entry."
+order = 40
+
+[nodes]
+root: logic_root "On Trigger"
+shift: logic_faction_shift "Shift Faction Power" in:powerDelta=5 in:notice="The balance of power shifts across the region."
+clock: logic_advance_clock "Advance Clock" in:minutes=60
+log: logic_log_almanac "Log World Fallout" in:text="The world shifts as the event takes effect."
+
+[edges]
+root.exec -> shift.exec
+shift.next -> clock.exec
+clock.next -> log.exec

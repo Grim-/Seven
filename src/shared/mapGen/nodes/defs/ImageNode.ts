@@ -4,21 +4,22 @@ import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { PICTURE_CONTROL } from '../../controls'
 import { mapGenHost } from '../../host'
 import { fieldValue, numIn } from '../io'
+import { ColorPort, FloatPort, IntPort, Vec2Port } from '../ports'
 
 export class ImageNode extends MapNodeDef {
   readonly id = 'image_field'
   readonly label = 'Image'
-  readonly group = 'Inputs'
+  readonly group = 'Inputs & Values'
   readonly order = 12
   readonly description =
     'A picture as values, one pixel per cell from the map’s top-left, at the picture’s own size unless Size is set: custom noise, painted shapes, height maps. Cells past its edge are 0 (Alpha 0).'
   readonly inputs: readonly MapInputSpec[] = [
-    { id: 'size', label: 'Size', hint: 'Cells wide × high; 0 = the picture’s own pixels', type: { type: 'vec2', rank: 'value' }, default: numberValue('vec2', [0, 0]), span: { min: 0, max: 4096, step: 1 } },
-    { id: 'repeat', label: 'Tile', hint: 'How many times the picture repeats within Size', type: { type: 'int', rank: 'value' }, default: numberValue('int', [1]), span: { min: 1, max: 16, step: 1 } }
+    new Vec2Port('size', 'Size', { hint: 'Cells wide × high; 0 = the picture’s own pixels', default: [0, 0], span: { min: 0, max: 4096, step: 1 } }),
+    new IntPort('repeat', 'Tile', { hint: 'How many times the picture repeats within Size', default: 1, span: { min: 1, max: 16, step: 1 } })
   ]
   readonly outputs: readonly MapOutputSpec[] = [
-    { id: 'color', label: 'Color', hint: 'The picture: R, G, B, A per cell, each 0–1.', type: { type: 'color', rank: 'field' } },
-    { id: 'brightness', label: 'Brightness', hint: '0 black – 1 white', type: { type: 'float', rank: 'field' } }
+    new ColorPort('color', 'Color', { hint: 'The picture: R, G, B, A per cell, each 0–1.' }),
+    new FloatPort('brightness', 'Brightness', { hint: '0 black – 1 white' })
   ]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'text', id: 'image', label: 'Picture', control: { id: PICTURE_CONTROL }, default: '', group: 'Image' }]
   readonly look: GraphNodeLook = { picture: 'color' }

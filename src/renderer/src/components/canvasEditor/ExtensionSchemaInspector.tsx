@@ -4,6 +4,7 @@ import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import type { VfxColorStop, VfxColorValue, VfxCurveStop } from '@shared/vfx'
 import {
   BrowsePick,
+  ErrorBoundary,
   Input,
   RangeSlider,
   ScrubNumber,
@@ -13,7 +14,7 @@ import {
   VectorField,
   WeightRibbon
 } from '../ui'
-import { VfxColorField, VfxColorStopsEditor } from '../vfx/VfxColorField'
+import { VfxColorField, VfxColorStopsField } from '../vfx/VfxColorField'
 import { VfxPicker } from '../vfx/VfxPicker'
 import { StoryboardSelect } from '../game/StoryboardSelect'
 import { AudioAssetTilePicker, useAudioPreview } from '../shell/AudioCuePanel'
@@ -207,13 +208,15 @@ function renderFieldControl(
       return (
         <div key={field.id} className="flex flex-col gap-1" title={field.hint}>
           <span className="font-label text-[9px] font-bold caps-8 text-dim">{field.label}</span>
-          <Control
-            value={val}
-            label={field.label}
-            args={field.control?.args}
-            options={field.options}
-            onChange={(next) => onChange({ [field.id]: next })}
-          />
+          <ErrorBoundary compact scope="extensions" label={field.label} resetKey={control.id}>
+            <Control
+              value={val}
+              label={field.label}
+              args={field.control?.args}
+              options={field.options}
+              onChange={(next) => onChange({ [field.id]: next })}
+            />
+          </ErrorBoundary>
         </div>
       )
     }
@@ -281,7 +284,7 @@ function renderFieldControl(
   if (field.kind === 'colorStops') {
     const stops = (Array.isArray(raw) ? raw : field.default) as VfxColorStop[]
     return (
-      <VfxColorStopsEditor
+      <VfxColorStopsField
         key={field.id}
         fallbackColor="accent"
         stops={stops}
@@ -312,7 +315,9 @@ function renderFieldControl(
       return (
         <div key={field.id} className="flex flex-col gap-1" title={field.hint}>
           <span className="font-label text-[9px] font-bold caps-8 text-dim">{field.label}</span>
-          <Control value={val} label={field.label} args={field.control?.args} onChange={(next) => onChange({ [field.id]: next })} />
+          <ErrorBoundary compact scope="extensions" label={field.label} resetKey={control.id}>
+            <Control value={val} label={field.label} args={field.control?.args} onChange={(next) => onChange({ [field.id]: next })} />
+          </ErrorBoundary>
         </div>
       )
     }

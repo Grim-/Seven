@@ -1,6 +1,10 @@
 import { useMemo, useState } from 'react'
-import { Check, Clapperboard, Cog, Pencil, Plus } from 'lucide-react'
-import { isLogicBoard, starterTriggerGraph, type Storyboard } from '@shared/game/storyboards'
+import { Check, Pencil, Plus } from 'lucide-react'
+import { BOARD_KINDS } from '@shared/boards/boardIdentity'
+import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
+import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
+import '@shared/game/logicBoards/recipes'
+import { BoardIcon } from '../boards/BoardBadge'
 import { toId } from '@shared/ids'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
@@ -54,16 +58,13 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
       if (seen.has(b.id)) continue
       seen.add(b.id)
       boards.push(b)
+      const kind = isLogicBoard(b) ? 'logic' : 'storyboard'
       options.push({
         value: b.id,
         label: b.title || b.id,
-        group: b.tags?.[0] ?? 'World storyboards',
-        note: `${isLogicBoard(b) ? 'Logic board' : 'Story board'} · ${b.nodes.length} nodes · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}${b.description ? ` — ${b.description}` : ''}`,
-        leading: (
-          <span className={isLogicBoard(b) ? 'text-tint-cyan' : 'text-accent'}>
-            {isLogicBoard(b) ? <Cog className="h-3.5 w-3.5" /> : <Clapperboard className="h-3.5 w-3.5" />}
-          </span>
-        )
+        group: b.tags?.[0] ?? (kind === 'logic' ? 'World logic boards' : 'World storyboards'),
+        note: `${BOARD_KINDS[kind].label} · ${b.nodes.length} nodes${kind === 'storyboard' ? ` · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}` : ''}${b.description ? ` — ${b.description}` : ''}`,
+        leading: <BoardIcon kind={kind} className="h-3.5 w-3.5" />
       })
     }
 
@@ -71,16 +72,13 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
       if (seen.has(b.id)) continue
       seen.add(b.id)
       boards.push(b)
+      const kind = isLogicBoard(b) ? 'logic' : 'storyboard'
       options.push({
         value: b.id,
         label: b.title || b.id,
-        group: b.tags?.[0] ?? 'Global storyboards',
-        note: `${isLogicBoard(b) ? 'Logic board' : 'Story board'} · ${b.nodes.length} nodes · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}${b.description ? ` — ${b.description}` : ''}`,
-        leading: (
-          <span className={isLogicBoard(b) ? 'text-tint-cyan' : 'text-accent'}>
-            {isLogicBoard(b) ? <Cog className="h-3.5 w-3.5" /> : <Clapperboard className="h-3.5 w-3.5" />}
-          </span>
-        )
+        group: b.tags?.[0] ?? (kind === 'logic' ? 'Global logic boards' : 'Global storyboards'),
+        note: `${BOARD_KINDS[kind].label} · ${b.nodes.length} nodes${kind === 'storyboard' ? ` · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}` : ''}${b.description ? ` — ${b.description}` : ''}`,
+        leading: <BoardIcon kind={kind} className="h-3.5 w-3.5" />
       })
     }
 
@@ -104,8 +102,7 @@ export function StoryboardSelect({
   const [isNew, setIsNew] = useState(true)
 
   const handleOpenCreate = () => {
-    const base = starterTriggerGraph('', 'New Storyboard')
-    base.worldId = worldId
+    const base = logicRecipeRegistry.get('blank_logic')!.build(worldId, '', 'New Logic Board')
     setEditingBoard(base)
     setEditingWorld(worldId)
     setIsNew(true)

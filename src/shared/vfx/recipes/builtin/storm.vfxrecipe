@@ -1,0 +1,25 @@
+# Seven VFX Recipe v1
+[meta]
+id = storm
+name = Storm
+category = weather
+space = screen
+warmupMs = 2000
+atmosphere = true
+order = 21
+description = Driving gale rain, fast mist, and occasional distant lightning flashes.
+
+[nodes]
+root: vfx_root
+rain: particle_emitter name="Driving Gale Rain" playMode=looping blendMode=screen sprite=rain_streak ratePerSec=210 maxParticles=420 life=650..1100 size=12..22 velocity=-240,760 velocityRandom=40,90 alignToVelocity=true color=cyan colorStops=0:ink@0.55,0.65:cyan@0.48,1:cyan@0 shapeKind=screen_edge edge=top
+mist: particle_emitter name="Gale Mist" playMode=looping blendMode=normal sprite=wispy_cloud ratePerSec=10 maxParticles=40 life=2200..3600 size=140..240 velocity=-110,15 velocityRandom=35,12 color=dim colorStops=0:dim@0,0.4:dim@0.18,1:dim@0 shapeKind=viewport_fill
+rep: vfx_repeat count=0 intervalMs=4200 immediate=false
+chance: vfx_chance chance=0.45
+flash: screen_fx name="Distant Lightning" playMode=one_shot screenImpactId=lightning screenIntensity=0.45 durationMs=240
+
+[wires]
+root.start -> rain.start
+root.start -> mist.start
+root.start -> rep.start
+rep.tick -> chance.in
+chance.pass -> flash.start

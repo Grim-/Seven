@@ -1,6 +1,6 @@
 import { isDungeonMap, landRatio, renderMapToCanvas } from 'agent_map_gen'
 import { materialOfCode } from '@shared/extensions/mapGen/materials'
-import { compOver, isGrid, shapeNumbers, type Comp, type GraphValue, type MapValue, type ShapeCollection } from '@shared/graphTypes'
+import { compOver, graphTypeRegistry, isGrid, typeOfValue, type Comp, type GraphValue, type MapValue } from '@shared/graphTypes'
 import { withColorReader } from '../../../lib/cssColors'
 
 const formatNum = (n: number) => (Math.abs(n) >= 10 ? n.toFixed(0) : n.toFixed(2))
@@ -70,9 +70,9 @@ export function renderFieldToCanvas(canvas: HTMLCanvasElement, values: Float32Ar
 }
 
 /** Tile codes drawn in their materials' colours; gives how many kinds were drawn. */
-function renderCodesToCanvas(canvas: HTMLCanvasElement, codes: ArrayLike<number>, width: number, height: number): number {
+function renderCodesToCanvas(canvas: HTMLCanvasElement, codes: ArrayLike<number>, width: number, height: number, maxSide = 384): number {
   const colours = new Map<number, number[]>()
-  paintCells(canvas, width, height, 384, (i) => {
+  paintCells(canvas, width, height, maxSide, (i) => {
     const code = Math.round(codes[i])
     let c = colours.get(code)
     if (!c) {
@@ -84,28 +84,23 @@ function renderCodesToCanvas(canvas: HTMLCanvasElement, codes: ArrayLike<number>
   return colours.size
 }
 
-function renderMap(canvas: HTMLCanvasElement, map: MapValue, view: string | null): string {
+function renderMap(canvas: HTMLCanvasElement, map: MapValue, view: string | null, maxSide = 384): string {
   const { width, height } = map
   const channel = view ? map.channels[view] : undefined
   if (channel) {
-    const range = renderFieldToCanvas(canvas, channel, width, height)
+    const range = renderFieldToCanvas(canvas, channel, width, height, maxSide)
     return `${view} · ${formatNum(range.min)}…${formatNum(range.max)} · ${width}×${height}`
   }
-  if (map.tiles.some((c) => c !== 0)) return `${renderCodesToCanvas(canvas, map.tiles, width, height)} tiles · ${width}×${height}`
+  if (map.tiles.some((c) => c !== 0)) return `${renderCodesToCanvas(canvas, map.tiles, width, height, maxSide)} tiles · ${width}×${height}`
   const dungeon = isDungeonMap(map)
   if (dungeon || map.channels.land) {
-    const tileSize = Math.max(2, Math.min(8, Math.floor(384 / Math.max(width, height))))
+    const tileSize = Math.max(1, Math.min(8, Math.floor(maxSide / Math.max(width, height))))
     renderMapToCanvas(canvas, map, dungeon ? { tileSize, showRooms: true, showCorridors: true, showLabels: false } : { tileSize })
     const rooms = map.collections.rooms?.items.length ?? 0
     return `${dungeon ? `${rooms} rooms` : `${Math.round(landRatio(map) * 100)}% land`} · ${width}×${height}`
   }
   const first = Object.keys(map.channels)[0]
-  return first ? renderMap(canvas, map, first) : `Blank map · ${width}×${height}`
-}
-
-function renderShapes(canvas: HTMLCanvasElement, shapes: ShapeCollection): string {
-  renderFieldToCanvas(canvas, shapeNumbers(shapes).values, shapes.width, shapes.height)
-  return `${shapes.items.length} shapes · ${shapes.width}×${shapes.height}`
+  return first ? renderMap(canvas, map, first, maxSide) : `Blank map · ${width}×${height}`
 }
 
 const gridOfLanes = (lanes: readonly Comp[]) => lanes.find(isGrid)
@@ -113,24 +108,22 @@ const gridOfLanes = (lanes: readonly Comp[]) => lanes.find(isGrid)
 /**
  * Renders any graph value onto a canvas so selecting a node previews what it gives: a Map as its
  * tiles (or one channel, `view`), a number that differs per cell as a ramp (a Color as its picture),
- * Tiles in their colours, Shapes by their numbers. Returns a summary line.
+ * Tiles in their colours. Returns a summary line.
  */
-export function renderValueToCanvas(canvas: HTMLCanvasElement, value: GraphValue | null, view?: string | null): string {
+export function renderValueToCanvas(canvas: HTMLCanvasElement, value: GraphValue | null, view?: string | null, maxSide = 384): string {
   const ctx = canvas.getContext('2d')
   if (!ctx) return ''
   if (!value) {
-    canvas.width = 256
-    canvas.height = 256
-    ctx.clearRect(0, 0, 256, 256)
+    canvas.width = 0
+    canvas.height = 0
     return 'No output'
   }
-  if (value.kind === 'map') return renderMap(canvas, value.map, view ?? null)
-  if (value.kind === 'shapes') return renderShapes(canvas, value.shapes)
+  if (value.kind === 'map') return renderMap(canvas, value.map, view ?? null, maxSide)
   if (value.kind === 'tile' || value.kind === 'biome') {
     const comp = value.kind === 'tile' ? value.code : value.main
     const w = isGrid(comp) ? comp.width : 1
     const h = isGrid(comp) ? comp.height : 1
-    return `${renderCodesToCanvas(canvas, compOver(comp, w, h), w, h)} tiles · ${w}×${h}`
+    return `${renderCodesToCanvas(canvas, compOver(comp, w, h), w, h, maxSide)} tiles · ${w}×${h}`
   }
   if (value.kind === 'number') {
     const grid = gridOfLanes(value.lanes)
@@ -138,11 +131,11 @@ export function renderValueToCanvas(canvas: HTMLCanvasElement, value: GraphValue
     const h = grid?.height ?? 1
     if (value.type === 'color') {
       const parts = [0, 1, 2, 3].map((k) => compOver(value.lanes[k] ?? 1, w, h))
-      paintCells(canvas, w, h, grid ? 384 : 64, (i) => parts.map((p) => p[i] * 255))
+      paintCells(canvas, w, h, grid ? maxSide : 64, (i) => parts.map((p) => p[i] * 255))
       return grid ? `Color · ${w}×${h}` : `Color ${parts.map((p) => formatNum(p[0])).join(', ')}`
     }
     if (grid) {
-      const range = renderFieldToCanvas(canvas, grid.values, w, h)
+      const range = renderFieldToCanvas(canvas, grid.values, w, h, maxSide)
       return `${value.type} · ${formatNum(range.min)}…${formatNum(range.max)} · ${w}×${h}`
     }
     canvas.width = 256
@@ -153,5 +146,5 @@ export function renderValueToCanvas(canvas: HTMLCanvasElement, value: GraphValue
   canvas.width = 256
   canvas.height = 128
   ctx.clearRect(0, 0, 256, 128)
-  return value.value
+  return value.kind === 'enum' ? value.value : (graphTypeRegistry.get(typeOfValue(value).type)?.label ?? '')
 }

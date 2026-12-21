@@ -1,7 +1,7 @@
 import { failed } from '../lib/notify'
 import { noteFailure } from './problems'
 import { create } from 'zustand'
-import type { AssetMeta, ChatMessage, ChatPart, ContextSummary, ContextUsage, PermissionMode, SessionMeta, ThinkingLevel, ToolChoiceMode, TodoItem, TodoList, ToolPart } from '@shared/types'
+import type { AssetMeta, ChatMessage, ContextSummary, ContextUsage, PermissionMode, SessionMeta, ThinkingLevel, ToolChoiceMode, TodoItem, TodoList, ToolPart } from '@shared/types'
 import { engine } from '../lib/ipc'
 import { DEFAULT_AGENT_ID } from './agents'
 import { importPaths } from '../lib/importFiles'
@@ -9,11 +9,17 @@ import type { Conversation } from '../lib/conversation'
 import { dropSendOffer } from '../lib/composer'
 import type { ChatElement } from '@shared/chatElements'
 import { usePanel } from './panel'
+import { appendText, createSessionGuard, pendingFrom, upsertPart } from './sessionStateHelpers'
 
 const PENDING_ID = '__pending__'
-const fresh = new Set<string>()
+const guard = createSessionGuard()
 const NO_FILES: AssetMeta[] = []
 const NO_ELEMENTS: ChatElement[] = []
+
+/** True while a locally-created session has not yet appeared in an engine `sessions.changed` broadcast. */
+export function isNewlyCreatedSession(id: string | null): boolean {
+  return guard.isNewlyCreated(id)
+}
 
 export interface ChatDraft {
   agentId: string
@@ -55,7 +61,7 @@ interface SessionsState {
   refreshInstructions: (sessionId: string) => Promise<void>
   setList: (list: SessionMeta[]) => void
   refresh: (open?: string[]) => Promise<void>
-  load: (id: string) => Promise<void>
+  load: (id: string, opts?: { force?: boolean }) => Promise<void>
   startNew: (conv: Conversation, agentId?: string) => Promise<string | null>
   setDraftAgent: (key: string, agentId: string) => void
   setSessionAgent: (id: string, agentId: string) => Promise<void>
@@ -64,6 +70,7 @@ interface SessionsState {
   abort: (sessionId: string) => Promise<void>
   rename: (id: string, title: string) => Promise<void>
   remove: (id: string) => Promise<void>
+  removeMany: (ids: string[]) => Promise<number>
   onTurnStart: (sessionId: string, user: ChatMessage, assistant: ChatMessage) => void
   onDelta: (sessionId: string, messageId: string, type: 'text' | 'thought', text: string) => void
   onPart: (sessionId: string, messageId: string, part: ToolPart) => void
@@ -72,26 +79,6 @@ interface SessionsState {
   setMode: (id: string, mode: PermissionMode | null) => Promise<void>
   setIncognito: (id: string, incognito: boolean) => Promise<void>
   onTurnFinish: (sessionId: string, message: ChatMessage) => void
-}
-
-function appendText(parts: ChatPart[], type: 'text' | 'thought', text: string): ChatPart[] {
-  const last = parts[parts.length - 1]
-  if (last && last.type === type) return [...parts.slice(0, -1), { type, text: last.text + text }]
-  return [...parts, { type, text }]
-}
-
-function upsertPart(parts: ChatPart[], part: ToolPart): ChatPart[] {
-  const index = parts.findIndex((p) => p.type === 'tool' && p.id === part.id)
-  if (index === -1) return [...parts, part]
-  return parts.map((p, i) => (i === index ? part : p))
-}
-
-function pendingFrom(sessionId: string, messages: ChatMessage[], current: Record<string, string>): Record<string, string> {
-  const next: Record<string, string> = {}
-  for (const [id, sid] of Object.entries(current)) if (sid !== sessionId) next[id] = sid
-  for (const m of messages)
-    for (const p of m.parts) if (p.type === 'tool' && p.ui?.status === 'pending') next[p.ui.id] = sessionId
-  return next
 }
 
 export function draftOf(s: Pick<SessionsState, 'drafts' | 'defaultAgentId'>, key: string): ChatDraft {
@@ -159,17 +146,23 @@ export const useSessions = create<SessionsState>((set, get) => {
     await get().checkContext(sessionId)
   },
 
-  setList: (list) => set({ list }),
+  setList: (list) => {
+    guard.ackList(list.map((item) => item.id))
+    set({ list })
+  },
 
   refresh: async (open = []) => {
     const list = await engine('sessions.list')
+    guard.ackList(list.map((item) => item.id))
     set({ list })
     await Promise.all(open.filter((id) => list.some((s) => s.id === id)).map((id) => get().load(id)))
   },
 
-  load: async (id) => {
-    if (fresh.delete(id)) return
+  load: async (id, opts) => {
+    const reqRev = guard.beginLoad(id, Boolean(opts?.force))
+    if (reqRev === null) return
     const snapshot = await engine('sessions.open', { id })
+    if (!guard.isCurrent(id, reqRev)) return
     set((s) => ({
       messages: { ...s.messages, [id]: snapshot.messages },
       running: { ...s.running, [id]: snapshot.running },
@@ -188,6 +181,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (agentId) set({ defaultAgentId: agentId })
     try {
       const meta = await engine('sessions.create', { agentId: targetAgentId })
+      guard.markCreated(meta.id, false)
       set((s) => ({
         list: [meta, ...s.list.filter((x) => x.id !== meta.id)],
         messages: { ...s.messages, [meta.id]: [] }
@@ -224,7 +218,7 @@ export const useSessions = create<SessionsState>((set, get) => {
     if (draft.thinking) await engine('sessions.setThinking', { id: meta.id, thinking: draft.thinking }).catch(failed('Could not set thinking'))
     if (draft.toolChoice) await engine('sessions.setToolChoice', { id: meta.id, toolChoice: draft.toolChoice }).catch(failed('Could not set the tool choice'))
     patchDraft(conv.key, { style: null, thinking: null, toolChoice: null })
-    fresh.add(meta.id)
+    guard.markCreated(meta.id, true)
     set((s) => ({ list: [meta, ...s.list.filter((x) => x.id !== meta.id)], messages: { ...s.messages, [meta.id]: [] } }))
     conv.go(meta.id)
     void usePanel.getState().promoteDraft(conv.key, meta.id)
@@ -247,6 +241,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       ...(elements.length ? { elements } : {})
     }
     patchDraft(conv.key, { files: [], elements: [] })
+    guard.bump(sessionId)
     set((s) => ({
       messages: { ...s.messages, [sessionId]: [...(s.messages[sessionId] ?? []), pending] },
       running: { ...s.running, [sessionId]: true }
@@ -255,6 +250,7 @@ export const useSessions = create<SessionsState>((set, get) => {
       await engine('sessions.send', { id: sessionId, text, attachments, elements })
     } catch (err) {
       patchDraft(conv.key, { files, elements: drafted })
+      guard.bump(sessionId)
       set((s) => ({
         messages: { ...s.messages, [sessionId]: (s.messages[sessionId] ?? []).filter((m) => m.id !== PENDING_ID) },
         running: { ...s.running, [sessionId]: false }
@@ -275,6 +271,7 @@ export const useSessions = create<SessionsState>((set, get) => {
 
   remove: async (id) => {
     await engine('sessions.delete', { id })
+    guard.clear(id)
     set((s) => {
       const messages = { ...s.messages }
       delete messages[id]
@@ -282,7 +279,50 @@ export const useSessions = create<SessionsState>((set, get) => {
     })
   },
 
-  onTurnStart: (sessionId, user, assistant) =>
+  removeMany: async (ids) => {
+    if (!ids.length) return 0
+    const removed: string[] = []
+    for (const id of ids) {
+      await engine('sessions.delete', { id })
+      guard.clear(id)
+      removed.push(id)
+    }
+    const removedSet = new Set(removed)
+    set((s) => {
+      const messages = { ...s.messages }
+      const running = { ...s.running }
+      const stopping = { ...s.stopping }
+      const usage = { ...s.usage }
+      const summaries = { ...s.summaries }
+      const todos = { ...s.todos }
+      const pendingUi = { ...s.pendingUi }
+      for (const id of removed) {
+        delete messages[id]
+        delete running[id]
+        delete stopping[id]
+        delete usage[id]
+        delete summaries[id]
+        delete todos[id]
+      }
+      for (const [uiId, sid] of Object.entries(pendingUi)) {
+        if (removedSet.has(sid)) delete pendingUi[uiId]
+      }
+      return {
+        list: s.list.filter((item) => !removedSet.has(item.id)),
+        messages,
+        running,
+        stopping,
+        usage,
+        summaries,
+        todos,
+        pendingUi
+      }
+    })
+    return removed.length
+  },
+
+  onTurnStart: (sessionId, user, assistant) => {
+    guard.bump(sessionId)
     set((s) => ({
       messages: {
         ...s.messages,
@@ -291,9 +331,11 @@ export const useSessions = create<SessionsState>((set, get) => {
       },
       running: { ...s.running, [sessionId]: true },
       stopping: { ...s.stopping, [sessionId]: false }
-    })),
+    }))
+  },
 
-  onDelta: (sessionId, messageId, type, text) =>
+  onDelta: (sessionId, messageId, type, text) => {
+    guard.bump(sessionId)
     set((s) => {
       const list = s.messages[sessionId]
       if (!list) return s
@@ -303,7 +345,8 @@ export const useSessions = create<SessionsState>((set, get) => {
           [sessionId]: list.map((m) => (m.id === messageId ? { ...m, parts: appendText(m.parts, type, text) } : m))
         }
       }
-    }),
+    })
+  },
 
   onOutput: (partId, chunk) =>
     set((s) => {
@@ -321,7 +364,8 @@ export const useSessions = create<SessionsState>((set, get) => {
     set((s) => ({ list: s.list.map((x) => (x.id === meta.id ? meta : x)) }))
   },
 
-  onPart: (sessionId, messageId, part) =>
+  onPart: (sessionId, messageId, part) => {
+    guard.bump(sessionId)
     set((s) => {
       const pendingUi = { ...s.pendingUi }
       const outputs = part.status === 'running' ? s.outputs : { ...s.outputs }
@@ -338,9 +382,11 @@ export const useSessions = create<SessionsState>((set, get) => {
           [sessionId]: list.map((m) => (m.id === messageId ? { ...m, parts: upsertPart(m.parts, part) } : m))
         }
       }
-    }),
+    })
+  },
 
-  onElement: (sessionId, messageId, element) =>
+  onElement: (sessionId, messageId, element) => {
+    guard.bump(sessionId)
     set((s) => {
       const list = s.messages[sessionId]
       if (!list) return s
@@ -350,9 +396,11 @@ export const useSessions = create<SessionsState>((set, get) => {
           [sessionId]: list.map((m) => (m.id === messageId ? { ...m, elements: [...(m.elements ?? []), element] } : m))
         }
       }
-    }),
+    })
+  },
 
-  onTurnFinish: (sessionId, message) =>
+  onTurnFinish: (sessionId, message) => {
+    guard.bump(sessionId)
     set((s) => {
       const list = s.messages[sessionId] ?? []
       const exists = list.some((m) => m.id === message.id)
@@ -364,5 +412,6 @@ export const useSessions = create<SessionsState>((set, get) => {
         running: { ...s.running, [sessionId]: false }
       }
     })
+  }
   }
 })

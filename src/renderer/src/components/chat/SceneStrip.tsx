@@ -21,7 +21,7 @@ import { EventsBadge } from '../worldEvents/EventsBadge'
 import { useChatWorld } from './useChatWorld'
 import { showName } from '@shared/ids'
 
-const useSceneUi = create<{
+export const useSceneUi = create<{
   openFor: Record<string, boolean>
   setOpen: (sessionId: string, open: boolean) => void
   toggle: (sessionId: string) => void
@@ -132,7 +132,8 @@ export function SceneStrip({ session }: { session: SessionMeta | null }) {
   if (!session) return null
   const scene = session.scene ?? null
   if (scene?.mode === 'meta') return null
-  if (!scene && !isOpen) return null
+  // Never auto-render a bar across the top of the scene illustration; only open when explicitly toggled.
+  if (!isOpen) return null
 
   const worldAlmanacs = almanacs.filter((a) => (a.worldId ?? null) === placed.world)
   const splitWorlds = [...new Set(placed.sheets.flatMap((x) => (x.world ? [x.world] : [])))]

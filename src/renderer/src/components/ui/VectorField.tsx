@@ -29,6 +29,8 @@ export interface VectorFieldProps<T extends number[]> {
   initialLink?: VectorLinkMode
   /** Small enough for a node's port row. */
   dense?: boolean
+  /** Only fire `onChange` on drag release instead of mid-drag. */
+  commitOnRelease?: boolean
   className?: string
 }
 
@@ -66,9 +68,10 @@ export function VectorField<T extends number[]>({
   proportional = false,
   initialLink,
   dense = false,
+  commitOnRelease = false,
   className
 }: VectorFieldProps<T>) {
-  const scrubClass = dense ? 'h-5' : undefined
+  const scrubClass = dense ? 'h-6' : undefined
   const [mode, setMode] = useState<VectorLinkMode>(() => initialLink ?? inferLinkMode(value, linkable, pairs))
   const effectiveMode: VectorLinkMode = linkable ? mode : 'free'
 
@@ -119,7 +122,7 @@ export function VectorField<T extends number[]>({
   const resolvedLabels = labels ?? (compactBox ? BOX_LABELS : (DEFAULT_LABELS[value.length] ?? []))
 
   return (
-    <div className={cn('flex min-w-0 items-center gap-1', className)}>
+    <div className={cn('flex min-w-0 items-center', dense ? 'gap-1.5' : 'gap-1', className)}>
       {linkable && (
         <button
           type="button"
@@ -127,13 +130,13 @@ export function VectorField<T extends number[]>({
           title={MODE_META[effectiveMode].title}
           className={cn(
             'flex shrink-0 items-center justify-center border transition-colors cursor-pointer',
-            dense ? 'h-5 w-5' : 'h-7 w-7',
+            dense ? 'h-6 w-6' : 'h-7 w-7',
             effectiveMode === 'free'
               ? 'border-line/45 tone-well-50 text-dim hover:border-line hover:text-ink'
               : 'border-accent/60 bg-accent/12 text-accent hover:border-accent'
           )}
         >
-          <ModeIcon className={dense ? 'h-3 w-3' : 'h-3.5 w-3.5'} />
+          <ModeIcon className="h-3.5 w-3.5" />
         </button>
       )}
 
@@ -146,6 +149,7 @@ export function VectorField<T extends number[]>({
           step={step}
           unit={unit}
           defaultValue={defaultValue?.[0]}
+          commitOnRelease={commitOnRelease}
           onChange={(n) => updateChannel(0, n)}
           className="w-28"
         />
@@ -159,6 +163,7 @@ export function VectorField<T extends number[]>({
             step={step}
             unit={unit}
             defaultValue={defaultValue?.[0]}
+            commitOnRelease={commitOnRelease}
             title="Top & Bottom · drag to scrub or click to type"
             onChange={(n) => updateChannel(0, n)}
           />
@@ -170,6 +175,7 @@ export function VectorField<T extends number[]>({
             step={step}
             unit={unit}
             defaultValue={defaultValue?.[1]}
+            commitOnRelease={commitOnRelease}
             title="Left & Right · drag to scrub or click to type"
             onChange={(n) => updateChannel(1, n)}
           />
@@ -177,7 +183,7 @@ export function VectorField<T extends number[]>({
       ) : (
         <div
           className="grid min-w-0 flex-1 gap-1"
-          style={{ gridTemplateColumns: `repeat(${value.length}, minmax(${dense ? '3.25rem' : '4.25rem'}, 1fr))` }}
+          style={{ gridTemplateColumns: `repeat(${value.length}, minmax(${dense ? '4.75rem' : '4.25rem'}, 1fr))` }}
         >
           {value.map((v, i) => (
             <ScrubNumber
@@ -190,6 +196,7 @@ export function VectorField<T extends number[]>({
               step={step}
               unit={unit}
               defaultValue={defaultValue?.[i]}
+              commitOnRelease={commitOnRelease}
               onChange={(n) => updateChannel(i, n)}
             />
           ))}

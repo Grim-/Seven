@@ -1,4 +1,5 @@
-import { numberValue, type MapInputSpec } from '../../graphTypes'
+import type { MapInputSpec } from '../../graphTypes'
+import { BoolPort, FloatPort, IntPort, Vec2Port } from '../../mapGen/nodes/ports'
 import type { ExtensionParamField } from '../paramSchema'
 import type { MapGeneratorArchetype, MapGeneratorFieldSpec } from './registry'
 
@@ -66,15 +67,14 @@ export function archetypeNodeFields(archetype: NodeFieldSet): { inputs: MapInput
     if (entry.kind === 'range') {
       const { minField, maxField } = entry
       const lo = numberDefault(defaults, minField)
-      inputs.push({
-        id: minField.id,
-        label: entry.label,
-        hint: `${minField.description || maxField.description || ''} X = low, Y = high.`.trim(),
-        section: minField.group,
-        type: { type: 'vec2', rank: 'value' },
-        default: numberValue('vec2', [lo, Math.max(lo, numberDefault(defaults, maxField))]),
-        span: { min: minField.min ?? 0, max: maxField.max ?? 100, step: minField.step ?? 1 }
-      })
+      inputs.push(
+        new Vec2Port(minField.id, entry.label, {
+          hint: `${minField.description || maxField.description || ''} X = low, Y = high.`.trim(),
+          section: minField.group,
+          default: [lo, Math.max(lo, numberDefault(defaults, maxField))],
+          span: { min: minField.min ?? 0, max: maxField.max ?? 100, step: minField.step ?? 1 }
+        })
+      )
       continue
     }
     const f = entry.field
@@ -94,17 +94,14 @@ export function archetypeNodeFields(archetype: NodeFieldSet): { inputs: MapInput
     }
     const toggle = f.kind === 'toggle'
     const whole = Number.isInteger(f.step ?? 1)
-    const type = toggle ? 'bool' : whole ? 'int' : 'float'
-    const value = toggle ? (defaults[f.id] === false ? 0 : 1) : numberDefault(defaults, f)
-    inputs.push({
-      id: f.id,
-      label: f.label,
-      hint: f.description,
-      section: f.group,
-      type: { type, rank: 'value' },
-      default: numberValue(type, [value]),
-      span: toggle ? undefined : { min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? 1 }
-    })
+    const span = { min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? 1 }
+    if (toggle) {
+      inputs.push(new BoolPort(f.id, f.label, { hint: f.description, section: f.group, default: defaults[f.id] !== false }))
+    } else if (whole) {
+      inputs.push(new IntPort(f.id, f.label, { hint: f.description, section: f.group, default: numberDefault(defaults, f), span }))
+    } else {
+      inputs.push(new FloatPort(f.id, f.label, { hint: f.description, section: f.group, default: numberDefault(defaults, f), span }))
+    }
   }
   return { inputs, params }
 }

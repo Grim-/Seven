@@ -53,8 +53,8 @@ export function registerLaneWriter(typeId: string): () => void {
   const lanesOf = () => graphTypeRegistry.get(typeId)?.parts ?? []
   return registerPartWriter({
     id: typeId,
-    parts: (spec) => lanesOf().map((part, i) => ({ part, label: spec.partLabels?.[i] ?? part.toUpperCase(), type: { type: 'float', rank: spec.type.rank } })),
-    partType: (spec, part) => (lanesOf().includes(part) ? { type: 'float', rank: spec.type.rank } : null),
+    parts: (spec) => lanesOf().map((part, i) => ({ part, label: spec.partLabels?.[i] ?? part.toUpperCase(), type: { type: 'float' } })),
+    partType: (_spec, part) => (lanesOf().includes(part) ? { type: 'float' } : null),
     write(whole, part, value) {
       const parts = lanesOf()
       const index = parts.indexOf(part)

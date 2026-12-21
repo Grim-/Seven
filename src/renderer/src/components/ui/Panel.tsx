@@ -36,7 +36,7 @@ export function Panel({ lead, tail, title, meta, actions, collapsible, defaultOp
       {loading && <span className="seven-pulse" />}
       {hasHeader && (
         <header
-          className={cn('relative flex shrink-0 items-stretch border-b border-line/60', collapsible && 'cursor-pointer select-none')}
+          className={cn('relative z-20 flex shrink-0 items-stretch border-b border-line/60', collapsible && 'cursor-pointer select-none')}
           onClick={collapsible ? () => setOpen(!open) : undefined}
         >
           {lead}

@@ -15,34 +15,19 @@ const reject = (reason: string): WireResolution => ({ fit: 'rejected', reason })
 const finish = (result: PortType, steps: string[], rule: string): WireResolution =>
   steps.length ? { fit: 'converted', result, steps, rule } : { fit: 'same', result, steps: [], rule }
 
-/** A result carried one value or one per cell, as the target port takes it. */
-function withRank(result: PortType, to: PortType, steps: string[], rule: string): WireResolution {
-  if (to.rank === 'any' || to.rank === result.rank) return finish(result, steps, rule)
-  if (result.rank === 'value') {
-    if (!graphTypeRegistry.get(result.type)?.fieldable) return reject(`${portTypeLabel(result)} can't be spread over cells`)
-    return finish({ ...result, rank: 'field' }, [...steps, 'the same in every cell'], rule)
-  }
-  const domain = domainOf(result.type)
-  if (domain === 'tile' || domain === 'biome') {
-    return reject(`One ${portTypeLabel({ ...result, rank: 'value' })} is needed here, not one per cell: pick a cell with Sample At`)
-  }
-  return reject('One value is needed here, not one per cell: reduce it with Min, Max, Avg or Sample At')
-}
-
 /**
  * How a wire from a `from` output reaches a `to` input: the one place wires are decided. The first
- * registered conversion that covers the pair says what the port receives; then a single value is
- * spread over every cell where the port takes one per cell, and a per-cell value is refused where it
- * takes one value. A pair no conversion covers is refused, with the reason.
+ * registered conversion that covers the pair says what the port receives. A pair no conversion covers
+ * is refused, with the reason.
  */
 export function resolveWire(from: PortType, to: PortType): WireResolution {
   if (!graphTypeRegistry.has(from.type) || !graphTypeRegistry.has(to.type)) return reject('Unknown type')
   const rule = graphConversionRegistry.list().find((r) => r.applies(from, to))
-  if (!rule) return reject(`${portTypeLabel(from)} can't go into ${portTypeLabel({ ...to, rank: 'value' })}`)
+  if (!rule) return reject(`${portTypeLabel(from)} can't go into ${portTypeLabel(to)}`)
   const out = rule.resolve(from, to)
   if ('reject' in out) return reject(out.reject)
   const steps = out.step ? [out.step] : []
-  return out.spatial ? finish(out.result, steps, rule.id) : withRank(out.result, to, steps, rule.id)
+  return finish(out.result, steps, rule.id)
 }
 
 /**
@@ -69,16 +54,15 @@ export const CODE_DOMAINS: readonly string[] = ['tile', 'biome']
  * wired in (a continuous one over a whole number of the same width). Controls (T, Edge, Exponent…)
  * never set the type: they only make the result per cell when they are.
  */
-export function polyLift(inputs: readonly PortType[], controls: readonly PortType[] = []): PortType {
-  const rank = [...inputs, ...controls].some((i) => i.rank === 'field') ? 'field' : 'value'
+export function polyLift(inputs: readonly PortType[]): PortType {
   if (inputs.some((i) => i.type === 'map')) return portType('map')
   const codes = inputs.map((i) => domainOf(i.type) ?? '').filter((d) => CODE_DOMAINS.includes(d))
-  if (codes.length) return portType(codes.includes('biome') ? 'biome' : 'tile', rank)
+  if (codes.length) return portType(codes.includes('biome') ? 'biome' : 'tile')
   const numbers = inputs.filter((i) => domainOf(i.type) === 'number')
   const widest = numbers.reduce<PortType | null>((best, i) => {
     if (!best || lanesOf(i) > lanesOf(best)) return i
     const tie = lanesOf(i) === lanesOf(best)
     return tie && graphTypeRegistry.get(best.type)?.discrete && !graphTypeRegistry.get(i.type)?.discrete ? i : best
   }, null)
-  return portType(widest?.type ?? 'float', rank)
+  return portType(widest?.type ?? 'float')
 }

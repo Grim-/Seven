@@ -14,7 +14,8 @@ const DEFAULTS: ContextPrefs = {
   restoreMinTokens: 1024,
   cacheDir: '',
   maxSavedCaches: 10,
-  maxCacheSizeMb: 0
+  maxCacheSizeMb: 0,
+  forkCacheMode: 'ask'
 }
 
 function clean(input: unknown): ContextPrefs {
@@ -26,6 +27,7 @@ function clean(input: unknown): ContextPrefs {
   const depth = typeof value.hydrateDepth === 'number' && Number.isFinite(value.hydrateDepth) && value.hydrateDepth >= 0 ? value.hydrateDepth : DEFAULTS.hydrateDepth
   const dir = typeof value.cacheDir === 'string' ? value.cacheDir.trim() : DEFAULTS.cacheDir
   const minRestore = typeof value.restoreMinTokens === 'number' && Number.isFinite(value.restoreMinTokens) && value.restoreMinTokens >= 0 ? value.restoreMinTokens : DEFAULTS.restoreMinTokens
+  const forkMode = value.forkCacheMode === 'reuse' || value.forkCacheMode === 'copy' || value.forkCacheMode === 'ask' ? value.forkCacheMode : DEFAULTS.forkCacheMode
   return {
     memoryCap: Math.round(Math.min(16000, Math.max(200, cap))),
     linksPerMessage: links,
@@ -34,7 +36,8 @@ function clean(input: unknown): ContextPrefs {
     restoreMinTokens: Math.round(minRestore),
     cacheDir: dir,
     maxSavedCaches: Math.round(Math.min(100, Math.max(1, maxSaved))),
-    maxCacheSizeMb: Math.round(Math.min(1024 * 1024, Math.max(0, maxMb)))
+    maxCacheSizeMb: Math.round(Math.min(1024 * 1024, Math.max(0, maxMb))),
+    forkCacheMode: forkMode
   }
 }
 

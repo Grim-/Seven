@@ -1,10 +1,10 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { Brain, ChevronRight, Copy, CircleAlert, CircleCheck, CircleSlash, LoaderCircle, MessageCircleQuestion, Pencil, ShieldX } from 'lucide-react'
 import type { ToolCallMessagePartProps } from '@assistant-ui/react'
 import type { ToolPart } from '@shared/types'
 import { cn } from '../../lib/cn'
 import { LinkTextarea } from '../data/LinkTextarea'
-import { Button, openMenu } from '../ui'
+import { Button, ErrorBoundary, openMenu } from '../ui'
 import { engine } from '../../lib/ipc'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
@@ -16,6 +16,7 @@ import { useRoleplay } from './agentContext'
 import { copyText } from '../../lib/notify'
 import { useConversation } from '../../lib/conversation'
 import { useThreadLook } from './threadLook'
+import { useToolRepeatCount } from './selectors'
 import { Trace, partTone } from './Trace'
 import { skinSurface } from '../skins/skinSurface'
 
@@ -168,41 +169,59 @@ function ReasonCard({ part }: { part: ToolPart }) {
   )
 }
 
-export function ToolCard(props: ToolCallMessagePartProps) {
+export const ToolCard = memo(function ToolCard(props: ToolCallMessagePartProps) {
   const part = props.artifact as ToolPart | undefined
   const [open, setOpen] = useState<boolean | null>(null)
   const roleplay = useRoleplay()
   const look = useThreadLook()
   const live = useSessions((s) => (part ? s.outputs[part.id] : undefined))
   const { sessionId } = useConversation()
-  const repeat = useSessions((s) => {
-    if (!part || !sessionId) return 0
-    const message = s.messages[sessionId]?.find((m) => m.parts.some((p) => p.type === 'tool' && p.id === part.id))
-    if (!message) return 0
-    const key = JSON.stringify(part.args)
-    let count = 0
-    for (const p of message.parts) {
-      if (p.type !== 'tool' || p.name !== part.name || JSON.stringify(p.args) !== key) continue
-      count += 1
-      if (p.id === part.id) break
-    }
-    return count
-  })
-  if (!part) return null
-  if (part.name === 'reason' && part.status === 'done' && part.view?.kind === 'thought') return <ReasonCard part={part} />
-  if ((isPresentation(part.name) || part.view?.kind === 'present') && !part.ui) return <PresentationPart part={part} />
+  const repeat = useToolRepeatCount(sessionId, part?.id, part?.name, part?.args)
+
+  // Never silently drop a tool call if `artifact` is absent; render a clean fallback from assistant-ui props.
+  if (!part) {
+    const resultText = typeof props.result === 'string' ? props.result : props.result !== undefined ? JSON.stringify(props.result, null, 2) : ''
+    return (
+      <div className="my-2 border border-line/50 tone-panel-50 px-2.5 py-1.5 font-ui text-[12px]">
+        <div className="flex items-center gap-2">
+          <CircleCheck className="h-4 w-4 shrink-0 text-dim" />
+          <span className="font-mono text-[12px] font-semibold text-accent">{props.toolName}</span>
+          {props.argsText && props.argsText !== '{}' && <span className="min-w-0 flex-1 truncate text-dim">{props.argsText}</span>}
+        </div>
+        {resultText && <pre className="mt-1.5 max-h-60 overflow-auto whitespace-pre-wrap font-mono text-[11.5px] text-ink/85">{resultText}</pre>}
+      </div>
+    )
+  }
+
+  if (part.name === 'reason' && part.status === 'done' && part.view?.kind === 'thought') {
+    return (
+      <ErrorBoundary scope="chat" label="reasoning" resetKey={part.id}>
+        <ReasonCard part={part} />
+      </ErrorBoundary>
+    )
+  }
+  if ((isPresentation(part.name) || part.view?.kind === 'present') && !part.ui) {
+    return (
+      <ErrorBoundary scope="chat" label={part.name} resetKey={part.id}>
+        <PresentationPart part={part} />
+      </ErrorBoundary>
+    )
+  }
 
   const streaming = part.status === 'running' && live !== undefined
-  if (part.ui && (part.ui.kind !== 'approval' || part.ui.status === 'pending')) {
+  // Keep UI request cards (including answered/cancelled approvals) visibly rendered so decisions never vanish.
+  if (part.ui) {
     return (
-      <div {...skinSurface('approval')} className="notch-sm my-3 border border-line border-l-2 border-l-accent tone-panel-60 p-3.5">
-        <UiRequestCard ui={part.ui} />
+      <div {...skinSurface('approval')} className="my-3 border border-line border-l-2 border-l-accent tone-panel-60 p-3.5">
+        <ErrorBoundary scope="chat" label={part.name} resetKey={part.ui.id}>
+          <UiRequestCard ui={part.ui} />
+        </ErrorBoundary>
       </div>
     )
   }
 
   const sent = roleplay ? [] : sentEntries(part.args)
-  const expandable = Boolean(part.view || part.result || part.error || part.ui || sent.length)
+  const expandable = Boolean(part.view || part.result || part.error || sent.length)
   const showView = part.status === 'done' && part.view !== undefined && LIVE_VIEWS.has(part.view.kind)
   const expanded = roleplay || look.foldTools ? open === true : (open ?? (expandable || showView)) || part.status === 'error' || part.status === 'blocked' || streaming
   if (look.foldTools && !expanded) return <Trace tone={partTone(part)} label={part.name} text={summary(part)} aside={seconds(part)} open={false} onToggle={expandable ? () => setOpen(true) : undefined} />
@@ -237,17 +256,18 @@ export function ToolCard(props: ToolCallMessagePartProps) {
       </button>
       {expanded && (
         <div className="flex flex-col gap-2 border-t border-line/40 px-2.5 py-2">
-          {part.ui && !streaming && <UiRequestCard ui={part.ui} />}
           {sent.length > 0 && !streaming && <Sent entries={sent} />}
-          {streaming ? (
-            <TerminalOutput command={String(part.args.command ?? '')} output={live} />
-          ) : part.error ? (
-            <div className="font-ui text-[12px] text-alert">{part.error}</div>
-          ) : part.view ? (
-            <ViewRenderer view={part.view} />
-          ) : part.result ? (
-            <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-[12px] text-ink/90">{part.result}</pre>
-          ) : null}
+          <ErrorBoundary scope="chat" label={part.name} resetKey={`${part.id}:${part.status}`}>
+            {streaming ? (
+              <TerminalOutput command={String(part.args.command ?? '')} output={live} />
+            ) : part.error ? (
+              <div className="font-ui text-[12px] text-alert">{part.error}</div>
+            ) : part.view ? (
+              <ViewRenderer view={part.view} />
+            ) : part.result ? (
+              <pre className="max-h-80 overflow-auto whitespace-pre-wrap font-mono text-[12px] text-ink/90">{part.result}</pre>
+            ) : null}
+          </ErrorBoundary>
           {part.cut && (
             <div className="font-ui text-[10.5px] text-faint">The model saw a shortened copy of this output; it can read the rest with read_kind.</div>
           )}
@@ -255,4 +275,4 @@ export function ToolCard(props: ToolCallMessagePartProps) {
       )}
     </div>
   )
-}
+})

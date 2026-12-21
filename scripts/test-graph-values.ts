@@ -12,6 +12,7 @@ import {
   convertWire,
   evaluateGraph,
   gridOf,
+  MAP_GRAPH_KIND,
   inlineKey,
   isGrid,
   mathOver,
@@ -80,41 +81,41 @@ const frostyMap = rederiveTiles(frosty)
 // Float → Tile, Ramp: a gradient spreads over the stops, never just 0 / 1.
 {
   const c = ctx({ ramp: { stops: [{ at: 0, code: 1 }, { at: 0.5, code: 7 }, { at: 0.75, code: 13 }] } })
-  const got = codes(conv(numberValue('float', [row(0, 0.4, 0.6, 0.9)]), { type: 'tile', rank: 'field' }, c))
+  const got = codes(conv(numberValue('float', [row(0, 0.4, 0.6, 0.9)]), { type: 'tile' }, c))
   check('ramp: gradient → sea, sea, lava, grass', same(got, [1, 1, 7, 13]), got)
 }
 {
   const c = ctx()
-  conv(numberValue('float', [0.5]), { type: 'tile', rank: 'value' }, c)
+  conv(numberValue('float', [0.5]), { type: 'tile' }, c)
   check('ramp with no stops is said', c.issues.length === 1, c.issues)
 }
 // Int → Tile, Code.
 {
   const c = ctx()
-  const got = codes(conv(numberValue('int', [row(7, 0, 99, 13)]), { type: 'tile', rank: 'field' }, c))
+  const got = codes(conv(numberValue('int', [row(7, 0, 99, 13)]), { type: 'tile' }, c))
   check('code: 7 0 99 13 → lava, empty, empty, grass', same(got, [7, 0, 0, 13]), got)
   check('unknown code is said', c.issues.some((m) => m.startsWith('1 cell')), c.issues)
 }
 // Float into a Code port is rounded.
 {
-  const got = codes(conv(numberValue('float', [6.6]), { type: 'tile', rank: 'value', mode: 'code' }))
+  const got = codes(conv(numberValue('float', [6.6]), { type: 'tile', mode: 'code' }))
   check('float 6.6 in Code mode → lava', same(got, [7, 7, 7, 7]), got)
 }
 // Float → Biome directly, by its code.
 {
-  const v = conv(numberValue('int', [3]), { type: 'biome', rank: 'value' })
+  const v = conv(numberValue('int', [3]), { type: 'biome' })
   check('int 3 → Frost biome, main Tile grass', v.kind === 'biome' && v.id === 3 && v.main === 13, v)
 }
 // Biome Ramp: the Float is read as the Biome's temperature.
 {
   const c = ctx({ map: frostyMap, ramp: { biome: 3, channel: 'temperature' } })
-  const got = codes(conv(numberValue('float', [row(0.1, 0.1, 0.25, 0.9)]), { type: 'tile', rank: 'field' }, c))
+  const got = codes(conv(numberValue('float', [row(0.1, 0.1, 0.25, 0.9)]), { type: 'tile' }, c))
   check('biome ramp on temperature → ice, ice, snow, grass', same(got, [25, 25, 23, 13]), got)
 }
 // Tile → numbers and parts.
 {
   const lava: GraphValue = { kind: 'tile', code: 7 }
-  const f = conv(lava, { type: 'float', rank: 'value' })
+  const f = conv(lava, { type: 'float' })
   check('Tile → Float is its code', f.kind === 'number' && f.lanes[0] === 7, f)
   const heat = valuePart(lava, 'heat')
   check('Tile heat part', heat?.kind === 'number' && heat.lanes[0] === 1, heat)
@@ -125,37 +126,36 @@ const frostyMap = rederiveTiles(frosty)
 }
 // Tile → Biome promotion, then per cell it is that Tile.
 {
-  const b = conv({ kind: 'tile', code: 7 }, { type: 'biome', rank: 'value' })
+  const b = conv({ kind: 'tile', code: 7 }, { type: 'biome' })
   check('Tile → Biome: id 0, main lava', b.kind === 'biome' && b.id === 0 && b.main === 7, b)
-  const t = conv(b, { type: 'tile', rank: 'field' }, ctx({ map: frostyMap }))
+  const t = conv(b, { type: 'tile' }, ctx({ map: frostyMap }))
   check('…and per cell it stays lava', same(codes(t), [7, 7, 7, 7]), codes(t))
 }
 // Biome → Tile per cell reads the map's channels.
 {
-  const t = conv({ kind: 'biome', id: 3, main: 13 }, { type: 'tile', rank: 'any' }, ctx({ map: frostyMap }))
+  const t = conv({ kind: 'biome', id: 3, main: 13 }, { type: 'tile' }, ctx({ map: frostyMap }))
   check('Frost per cell → ice, sea, snow, grass', same(codes(t), [25, 1, 23, 13]), codes(t))
-  const main = conv({ kind: 'biome', id: 3, main: 13 }, { type: 'tile', rank: 'value' })
-  check('Frost into a single Tile port → its main Tile', main.kind === 'tile' && main.code === 13, main)
+  const main = conv({ kind: 'biome', id: 3, main: 13 }, { type: 'tile' })
+  check('Frost without a map → its main Tile', main.kind === 'tile' && main.code === 13, main)
   const parts = valueParts({ kind: 'biome', id: 3, main: 13 }).map((p) => p.id)
   check('Biome unfolds into id, main and its rules', same(parts, ['id', 'main', 'rule:frozen', 'rule:water', 'rule:cold', 'rule:ground']), parts)
 }
-// Shapes.
+// Map collections unfold directly as Float ID grids.
 {
-  const two = numberValue('float', [row(1, 0, 1, 1)])
-  const s = conv(two, { type: 'shapes', rank: 'value' })
-  check('two areas → two shapes', s.kind === 'shapes' && s.shapes.items.length === 2, s.kind === 'shapes' ? s.shapes.items : s)
-  const n = conv(s, { type: 'int', rank: 'field' })
-  check('shape numbers per cell', n.kind === 'number' && same(cells(n.lanes[0]), [1, 0, 2, 2]), n)
+  const withRooms = cloneMap(frostyMap)
+  withRooms.collections.rooms = { width: W, height: H, items: [], index: Int32Array.from([1, 0, 2, 2]) }
+  const rooms = valuePart({ kind: 'map', map: withRooms }, 'rooms')
+  check('Map rooms unfolds as a Float ID grid', rooms?.kind === 'number' && rooms.type === 'float' && same(cells(rooms.lanes[0]), [1, 0, 2, 2]), rooms)
 }
 // Map parts and whole-map wiring.
 {
   const m: GraphValue = { kind: 'map', map: frostyMap }
-  const f = conv(m, { type: 'float', rank: 'field' })
-  check('Map → Float per cell is its main channel', f.kind === 'number' && same(cells(f.lanes[0]).map((v) => +v.toFixed(2)), [0.1, 0.5, 0.25, 0.9]), f)
-  const t = conv(m, { type: 'tile', rank: 'any' })
+  const f = conv(m, { type: 'float' })
+  check('Map → Float is its main channel', f.kind === 'number' && same(cells(f.lanes[0]).map((v) => +v.toFixed(2)), [0.1, 0.5, 0.25, 0.9]), f)
+  const t = conv(m, { type: 'tile' })
   check("Map → Tile is the Map's tiles", same(codes(t), [25, 1, 23, 13]), codes(t))
   const ids = valueParts(m).map((p) => p.id)
-  check('Map unfolds into channels, tiles, biome', same(ids, ['water', 'temperature', 'tiles', 'biome']), ids)
+  check('Map unfolds into land, its channels, the Biomes’ channels, tiles, biome', same(ids, ['land', 'water', 'temperature', 'tiles', 'biome']), ids)
 }
 // Re-deriving: colder channels refreeze biome cells; a Tile promoted to a constant Biome keeps its tile.
 {
@@ -173,17 +173,17 @@ nodes.register({
   id: 'source',
   label: 'Source',
   inputs: [],
-  outputs: [{ id: 'map', label: 'Map', type: { type: 'map', rank: 'value' } }],
+  outputs: [{ id: 'map', label: 'Map', type: { type: 'map' } }],
   evaluate: () => ({ map: { kind: 'map', map: frostyMap } })
 })
 nodes.register({
   id: 'subtract',
   label: 'Subtract',
   inputs: [
-    { id: 'a', label: 'A', type: { type: 'poly', rank: 'any' } },
-    { id: 'b', label: 'B', type: { type: 'poly', rank: 'any' }, default: numberValue('float', [0]) }
+    { id: 'a', label: 'A', type: { type: 'poly' } },
+    { id: 'b', label: 'B', type: { type: 'poly' }, default: numberValue('float', [0]) }
   ],
-  outputs: [{ id: 'out', label: 'Out', type: { type: 'poly', rank: 'any' } }],
+  outputs: [{ id: 'out', label: 'Out', type: { type: 'poly' } }],
   evaluate(io): Record<string, GraphValue> {
     const a = io.input('a')
     const b = io.input('b')
@@ -205,11 +205,11 @@ nodes.register({
   id: 'stamp',
   label: 'Stamp Tile',
   inputs: [
-    { id: 'map', label: 'Map', type: { type: 'map', rank: 'value' } },
-    { id: 'mask', label: 'Where', type: { type: 'bool', rank: 'field' } },
-    { id: 'tile', label: 'Tile', type: { type: 'tile', rank: 'any' } }
+    { id: 'map', label: 'Map', type: { type: 'map' } },
+    { id: 'mask', label: 'Where', type: { type: 'bool' } },
+    { id: 'tile', label: 'Tile', type: { type: 'tile' } }
   ],
-  outputs: [{ id: 'map', label: 'Map', type: { type: 'map', rank: 'value' } }],
+  outputs: [{ id: 'map', label: 'Map', type: { type: 'map' } }],
   evaluate(io): Record<string, GraphValue> {
     const m = io.input('map')
     const mask = io.input('mask')
@@ -241,10 +241,11 @@ nodes.register({
         { id: 'e6', fromNodeId: 'src', fromPort: 'map.water', toNodeId: 'ramped', toPort: 'mask' },
         { id: 'e7', fromNodeId: 'src', fromPort: 'map.temperature', toNodeId: 'ramped', toPort: 'tile' },
         { id: 'e8', fromNodeId: 'src', fromPort: 'map.biome', toNodeId: 'bad', toPort: 'a' },
-        { id: 'e9', fromNodeId: 'src', fromPort: 'map.shapes:rooms', toNodeId: 'bad', toPort: 'b' }
+        { id: 'e9', fromNodeId: 'src', fromPort: 'map.rooms', toNodeId: 'bad', toPort: 'b' }
       ]
     },
     nodes,
+    MAP_GRAPH_KIND,
     { width: W, height: H, seed: 1 }
   )
   const outputsOf = (id: string) => run.nodes.get(id)?.outputs

@@ -1,5 +1,4 @@
 export { InteractionPoint, interactionDefs, interactionPoint } from './InteractionPoint'
-export { MapTrigger } from './world/MapTrigger'
 export { Stats } from './Stats'
 export { Resource } from './Resource'
 export { Health, type Hit } from './Health'

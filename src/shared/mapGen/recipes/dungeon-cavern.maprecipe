@@ -1,0 +1,29 @@
+[meta]
+id = builtin:dungeon:cavern
+name = Natural Cavern & Grotto
+category = Dungeon
+order = 71
+size = 64
+seed = cavern-7
+description = Organic, rough-hewn cave system with winding, irregular passages, blob-shaped chambers, natural wall erosion, and alcoves.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_gen = dungeon_cavern(biome=stone_dungeon) at=340,180
+n_rooms = randomize_biome(chance=0.35, a=tundra, b=desert) at=630,420
+n_corr = corridor_pass at=920,180
+n_ca = automata_smooth_corners at=1210,360
+n_anchors = semantic_anchors(maxAnchors=10) at=1790,420
+n_out = map_output(layerName="Natural Cavern & Grotto") at=2080,260
+
+[wires]
+n_root.out -> n_gen.in
+n_gen.dungeon.rooms -> n_rooms.shapes
+n_gen.dungeon -> n_corr.dungeon
+n_rooms.out -> n_corr.dungeon.biome
+n_corr.dungeon.floor -> n_ca.in
+n_corr.dungeon -> n_out.map
+n_ca.out -> n_out.map.floor
+n_corr.dungeon -> n_anchors.in
+n_ca.out -> n_anchors.in.floor
+n_anchors.anchors -> n_out.anchors

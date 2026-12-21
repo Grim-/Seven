@@ -72,6 +72,7 @@ export interface PortableFileMeta {
   name: string
   size: number
   path?: string
+  atlas?: import('./spriteAtlas').SpriteAtlasMeta
 }
 
 export interface PortableJsonFileRecord extends PortableFileMeta {

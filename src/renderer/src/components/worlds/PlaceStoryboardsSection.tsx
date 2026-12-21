@@ -1,6 +1,8 @@
 import { useMemo, useState } from 'react'
 import { Film, GitBranch, Play, Plus, Unlink, X } from 'lucide-react'
-import { starterBlankStoryboard, type Storyboard } from '@shared/game/storyboards'
+import type { Storyboard } from '@shared/game/storyboards'
+import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
+import '@shared/game/storyboards/recipes'
 import { toId } from '@shared/ids'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
@@ -53,7 +55,7 @@ export function PlaceStoryboardsSection({
   const createForPlace = async () => {
     const title = `${placeName || placeKey} Scene`
     const id = `${toId(placeKey) || 'place'}_${Date.now().toString(36)}`
-    const seed = starterBlankStoryboard(world, id, title)
+    const seed = storyRecipeRegistry.get('blank')!.build(world, id, title)
     seed.trigger = { on: 'manual', once: false, refId: placeKey }
     const saved = await engine('storyboards.save', { world, storyboard: seed }).catch(
       failed('Could not create Storyboard')

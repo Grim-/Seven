@@ -5,10 +5,10 @@ import {
   Copy,
   Filter,
   Folder,
-  Grid,
   ImagePlus,
   Images,
   RotateCcw,
+  Scissors,
   Sparkles,
   Trash2
 } from 'lucide-react'
@@ -21,10 +21,11 @@ import { choosePictures } from '../lib/importFiles'
 import { engine } from '../lib/ipc'
 import { copyText, failed } from '../lib/notify'
 import { useViewPlace } from '../lib/viewPlace'
-import { openDataStudio } from '../lib/openDataStudio'
-import { assetUrl, useData } from '../store/data'
+import { openDataStudio, useDataStudio } from '../lib/openDataStudio'
+import { SpriteAtlasEditor } from '../components/sprites/SpriteAtlasEditor'
+import { AssetMedia } from '../components/pictures/AssetMedia'
+import { useCachedThumbUrl, useData } from '../store/data'
 import { toast } from '../store/toasts'
-import { TilePicker, type TilePickResult } from '../components/game/TilePicker'
 import { generateImage } from '../components/pictures/GenerateImageModal'
 import {
   BrowsePick,
@@ -42,7 +43,7 @@ import {
 import { LockedState, useLocked } from '../components/vault/Vault'
 import { BUILTIN_VFX_SPRITES, VfxSpriteThumb } from '../components/vfx/VfxSpritePicker'
 
-type SourceFilter = 'all' | 'builtin' | 'vault' | 'slices'
+type SourceFilter = 'all' | 'builtin' | 'vault' | 'atlases'
 type FormatFilter = 'all' | 'png' | 'webp' | 'jpg' | 'gif' | 'svg'
 type OriginFilter = 'all' | 'user' | 'agent'
 type SortMode = 'newest' | 'name' | 'smallest' | 'largest'
@@ -55,12 +56,11 @@ const THUMB_PX: Record<ThumbSize, { cell: number; img: number }> = {
 }
 
 interface SelectedSprite {
-  kind: 'builtin' | 'vault' | 'tile'
+  kind: 'builtin' | 'vault'
   id: string
   label: string
   meta?: string
   asset?: AssetMeta
-  tile?: TilePickResult
 }
 
 function assetFormat(a: AssetMeta): FormatFilter {
@@ -132,7 +132,7 @@ const VaultSpriteTile = memo(function VaultSpriteTile({
 }) {
   const fmt = assetFormat(asset)
   const isSvg = fmt === 'svg'
-  const url = assetUrl(asset)
+  const thumbSrc = useCachedThumbUrl(isSvg && !renderSvgPreview ? null : asset, 320)
 
   return (
     <button
@@ -154,18 +154,24 @@ const VaultSpriteTile = memo(function VaultSpriteTile({
       >
         {isSvg && !renderSvgPreview ? (
           <span className="font-data text-[10px] font-bold uppercase text-dim">SVG</span>
-        ) : (
+        ) : thumbSrc ? (
           <img
-            src={url}
+            src={thumbSrc}
             alt={asset.name}
-            loading="lazy"
             decoding="async"
             draggable={false}
             className="h-full w-full object-contain"
           />
+        ) : (
+          <div className="h-full w-full tone-panel-60" />
         )}
       </div>
       <span className="w-full truncate text-center font-ui text-[9.5px] text-ink">{asset.name}</span>
+      {asset.atlas && asset.atlas.sprites.length > 0 && (
+        <span className="pointer-events-none absolute left-1 top-1 border border-accent/60 tone-panel-90 px-1 font-data text-[7.5px] font-bold text-accent">
+          {asset.atlas.sprites.length}
+        </span>
+      )}
       {isSvg && (
         <span className="pointer-events-none absolute right-1 top-1 border border-line/60 tone-panel-90 px-1 font-data text-[7.5px] font-bold uppercase text-tint-cyan">
           SVG
@@ -182,6 +188,26 @@ export function SpriteLibraryPage() {
   const refreshData = useData((s) => s.refresh)
   const [sideOpen, setSideOpen] = useViewPlace('spriteLibrary.sideOpen', true)
   const [sideWidth, setSideWidth] = useViewPlace('spriteLibrary.sideWidth', 276)
+  const requestedAssetId = useDataStudio((s) => s.spriteAssetId)
+  const [studioTab, setStudioTab] = useState<'library' | 'editor'>(() => (requestedAssetId ? 'editor' : 'library'))
+  const [editorAssetId, setEditorAssetId] = useState<string | null>(() => requestedAssetId)
+
+  useEffect(() => {
+    if (!requestedAssetId) return
+    setEditorAssetId(requestedAssetId)
+    setStudioTab('editor')
+    useDataStudio.setState({ spriteAssetId: null })
+  }, [requestedAssetId])
+
+  const editorAsset = useMemo(
+    () => (editorAssetId ? assets.find((a) => a.id === editorAssetId) ?? null : null),
+    [assets, editorAssetId]
+  )
+
+  const openInEditor = useCallback((assetId: string) => {
+    setEditorAssetId(assetId)
+    setStudioTab('editor')
+  }, [])
 
   const [source, setSource] = useState<SourceFilter>('all')
   const [format, setFormat] = useState<FormatFilter>('all')
@@ -194,8 +220,6 @@ export function SpriteLibraryPage() {
   const [search, setSearch] = useState('')
   const gridScrollRef = useRef<HTMLDivElement>(null)
 
-  const [tileOpen, setTileOpen] = useState(false)
-  const [slicedTiles, setSlicedTiles] = useState<TilePickResult[]>([])
   const [selected, setSelected] = useState<SelectedSprite | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
 
@@ -255,8 +279,14 @@ export function SpriteLibraryPage() {
     [q]
   )
 
+  const slicedAtlasesCount = useMemo(
+    () => allImages.filter((a) => Boolean(a.atlas && a.atlas.sprites.length > 0)).length,
+    [allImages]
+  )
+
   const filteredVaultImages = useMemo(() => {
     const out = allImages.filter((a) => {
+      if (source === 'atlases' && !(a.atlas && a.atlas.sprites.length > 0)) return false
       const fmt = assetFormat(a)
       if (hideSvgs && fmt === 'svg') return false
       if (format !== 'all' && fmt !== format) return false
@@ -277,7 +307,7 @@ export function SpriteLibraryPage() {
     else out.sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0))
 
     return out
-  }, [allImages, hideSvgs, format, origin, folderId, q, sort])
+  }, [allImages, source, hideSvgs, format, origin, folderId, q, sort])
 
   const builtinByCategory = useMemo(() => {
     const map = new Map<string, typeof filteredBuiltin>()
@@ -340,28 +370,16 @@ export function SpriteLibraryPage() {
     }
   }
 
-  const handleTilePicked = (res: TilePickResult) => {
-    setSlicedTiles((prev) => [res, ...prev.filter((t) => !(t.assetId === res.assetId && t.col === res.col && t.row === res.row))])
-    setSelected({
-      kind: 'tile',
-      id: `${res.assetId}:${res.col},${res.row}`,
-      label: `Tile (${res.col}, ${res.row})`,
-      meta: `${res.tileW}×${res.tileH}px · ${res.assetId}`,
-      tile: res
-    })
-  }
-
   if (locked) {
     return (
       <div className="h-full p-3">
-        <LockedState what="Sprite Library" />
+        <LockedState what="Sprite Studio" />
       </div>
     )
   }
 
   const showBuiltin = source === 'all' || source === 'builtin'
-  const showVault = source === 'all' || source === 'vault'
-  const showSlices = (source === 'all' || source === 'slices') && slicedTiles.length > 0
+  const showVault = source === 'all' || source === 'vault' || source === 'atlases'
   const { cell: cellPx, img: imgPx } = THUMB_PX[thumbSize]
 
   return (
@@ -369,35 +387,65 @@ export function SpriteLibraryPage() {
       {/* Top Action Header */}
       <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/60 tone-panel-90 px-3 py-2">
         <div className="flex items-center gap-2">
-          <ListToggle
-            open={sideOpen}
-            onToggle={() => setSideOpen(!sideOpen)}
-            what="sprite filters"
-          />
+          {studioTab === 'library' && (
+            <ListToggle
+              open={sideOpen}
+              onToggle={() => setSideOpen(!sideOpen)}
+              what="sprite filters"
+            />
+          )}
           <Images className="h-4 w-4 text-accent" />
-          <span className="font-display text-[13px] font-bold text-ink">Sprite Library</span>
-          <span className="font-data text-[10px] text-dim">
-            {filteredVaultImages.length} / {allImages.length} vault · {filteredBuiltin.length} GPU
-          </span>
+          <span className="font-display text-[13px] font-bold text-ink">Sprite Studio</span>
+          <Segmented
+            value={studioTab}
+            options={[
+              { value: 'library', label: 'Library' },
+              { value: 'editor', label: 'Editor' }
+            ]}
+            onChange={(v) => setStudioTab(v as 'library' | 'editor')}
+          />
+          {studioTab === 'library' && (
+            <span className="font-data text-[10px] text-dim">
+              {filteredVaultImages.length} / {allImages.length} vault · {filteredBuiltin.length} GPU
+            </span>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-1.5">
-          <Button size="sm" variant="secondary" icon={<Grid className="text-accent" />} onClick={() => setTileOpen(true)}>
-            Slice Tilesheet
-          </Button>
-          <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => void handleImportDisk()}>
-            Import
-          </Button>
-          <Button size="sm" variant="secondary" icon={<Aperture />} onClick={() => void handleGenerate()}>
-            AI Generate
-          </Button>
+          {studioTab === 'library' && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Scissors className="text-accent" />}
+                onClick={() => {
+                  if (selected?.kind === 'vault') openInEditor(selected.id)
+                  else setStudioTab('editor')
+                }}
+              >
+                Editor
+              </Button>
+              <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => void handleImportDisk()}>
+                Import
+              </Button>
+              <Button size="sm" variant="secondary" icon={<Aperture />} onClick={() => void handleGenerate()}>
+                AI Generate
+              </Button>
+            </>
+          )}
           <Button size="sm" variant="primary" icon={<Sparkles />} onClick={() => openDataStudio('vfx')}>
             VFX Studio
           </Button>
         </div>
       </header>
 
-      {/* Split Workspace: Collapsible Filter Sidepanel + Windowed Sprite Grid */}
-      <Split className="min-h-0 flex-1">
+      {studioTab === 'editor' ? (
+        <SpriteAtlasEditor
+          asset={editorAsset}
+          onSelectAsset={(id) => setEditorAssetId(id)}
+          onSaved={(updated) => useData.getState().onAsset(updated.id, updated)}
+        />
+      ) : (
+        <Split className="min-h-0 flex-1">
         <ListPane
           id="sprite-library-filters"
           open={sideOpen}
@@ -436,8 +484,8 @@ export function SpriteLibraryPage() {
                     [
                       { id: 'all', label: 'All', count: filteredBuiltin.length + filteredVaultImages.length },
                       { id: 'builtin', label: 'GPU Built-in', count: filteredBuiltin.length },
-                      { id: 'vault', label: 'Vault Assets', count: filteredVaultImages.length },
-                      { id: 'slices', label: 'Tile Slices', count: slicedTiles.length }
+                      { id: 'vault', label: 'Vault Assets', count: allImages.length },
+                      { id: 'atlases', label: 'Sliced Atlases', count: slicedAtlasesCount }
                     ] as const
                   ).map((item) => (
                     <button
@@ -571,10 +619,8 @@ export function SpriteLibraryPage() {
                   <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden border border-line/60 bg-bg p-1">
                     {selected.kind === 'builtin' ? (
                       <VfxSpriteThumb sprite={selected.id as (typeof BUILTIN_VFX_SPRITES)[number]['key']} size={48} className="border-none" />
-                    ) : selected.kind === 'tile' && selected.tile ? (
-                      <img src={selected.tile.croppedDataUrl} alt={selected.label} className="h-full w-full object-contain [image-rendering:pixelated]" />
                     ) : selected.asset ? (
-                      <img src={assetUrl(selected.asset)} alt={selected.label} className="h-full w-full object-contain" />
+                      <AssetMedia id={selected.asset.id} thumb={320} className="h-full w-full object-contain" />
                     ) : null}
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -588,12 +634,23 @@ export function SpriteLibraryPage() {
                   </div>
                 </div>
                 <div className="flex items-center gap-1.5">
+                  {selected.kind === 'vault' && (
+                    <Button
+                      size="sm"
+                      variant="primary"
+                      icon={<Scissors />}
+                      onClick={() => openInEditor(selected.id)}
+                      className="flex-1"
+                    >
+                      Edit Atlas
+                    </Button>
+                  )}
                   <Button
                     size="sm"
                     variant="secondary"
                     icon={copiedId === selected.id ? <Check className="text-ok" /> : <Copy />}
                     onClick={() => void copyId(selected.id)}
-                    className="flex-1"
+                    className={selected.kind === 'vault' ? '' : 'flex-1'}
                   >
                     Copy ID
                   </Button>
@@ -622,70 +679,6 @@ export function SpriteLibraryPage() {
 
         <MainPane id="sprite-library-grid">
           <div ref={gridScrollRef} className="flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto p-4">
-            {showSlices && (
-              <section className="flex flex-col gap-2">
-                <div className="flex items-center justify-between">
-                  <span className="font-label text-[10px] font-bold caps-12 text-accent">
-                    Recent Tilesheet Slices ({slicedTiles.length})
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setSlicedTiles([])}
-                    className="font-ui text-[10.5px] text-dim hover:text-ink cursor-pointer"
-                  >
-                    Clear tray
-                  </button>
-                </div>
-                <VirtualGrid
-                  count={slicedTiles.length}
-                  scroller={gridScrollRef}
-                  cell={cellPx}
-                  gap={8}
-                  estimateRow={cellPx + 14}
-                  measure={false}
-                  keyOf={(i) => `${slicedTiles[i].assetId}:${slicedTiles[i].col},${slicedTiles[i].row}`}
-                >
-                  {(i) => {
-                    const t = slicedTiles[i]
-                    const key = `${t.assetId}:${t.col},${t.row}`
-                    const active = selected?.id === key
-                    return (
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setSelected({
-                            kind: 'tile',
-                            id: key,
-                            label: `Tile (${t.col}, ${t.row})`,
-                            meta: `${t.tileW}×${t.tileH}px`,
-                            tile: t
-                          })
-                        }
-                        style={{ width: cellPx, height: cellPx + 14 }}
-                        className={cn(
-                          'flex flex-col items-center justify-between border p-1.5 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-accent',
-                          active
-                            ? 'border-accent bg-accent/15 ring-1 ring-accent/40'
-                            : 'border-line/50 tone-well-60 hover:border-accent/60'
-                        )}
-                      >
-                        <div style={{ width: imgPx, height: imgPx }} className="flex items-center justify-center overflow-hidden bg-bg">
-                          <img
-                            src={t.croppedDataUrl}
-                            alt={`Tile ${t.col},${t.row}`}
-                            className="h-full w-full object-contain [image-rendering:pixelated]"
-                          />
-                        </div>
-                        <span className="w-full truncate text-center font-data text-[9px] text-dim">
-                          {t.col},{t.row} ({t.tileW}×{t.tileH})
-                        </span>
-                      </button>
-                    )
-                  }}
-                </VirtualGrid>
-              </section>
-            )}
-
             {showBuiltin && (
               <section className="flex flex-col gap-3">
                 <span className="font-label text-[10px] font-bold caps-12 text-accent">
@@ -790,8 +783,7 @@ export function SpriteLibraryPage() {
           </div>
         </MainPane>
       </Split>
-
-      <TilePicker open={tileOpen} onClose={() => setTileOpen(false)} onPick={handleTilePicked} />
+      )}
     </div>
   )
 }

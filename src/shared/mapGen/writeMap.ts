@@ -4,6 +4,7 @@ import { blockingTileCodes, mapGenMaterialRegistry, materialTerrains } from '../
 import { ANY_ZOOM, type CreatureSpawner, type MapData, type TileLayerData, type Tileset } from '../maps'
 import type { MapGraph } from '../mapGraphs'
 import type { MapGraphResult } from './nodes/result'
+import { regionCentroids } from './nodes/io'
 
 const CELL = 32
 
@@ -16,13 +17,16 @@ export interface BundledTileset {
   count: number
   margin: number
   spacing: number
+  bleedInset?: number
+  wangAssetId?: string
+  resolver?: string
 }
 
 /** The map's own copy of the bundled tileset, made when it has none. */
 export function terrainTilesetFor(map: MapData, bundled: BundledTileset | null): Tileset | undefined {
   if (!bundled) return undefined
   return (
-    map.tilesets.find((t) => t.name === bundled.name) ?? {
+    map.tilesets.find((t) => t.image === bundled.asset.id || t.name === bundled.name) ?? {
       id: crypto.randomUUID(),
       name: bundled.name,
       image: bundled.asset.id,
@@ -31,7 +35,10 @@ export function terrainTilesetFor(map: MapData, bundled: BundledTileset | null):
       columns: bundled.columns,
       count: bundled.count,
       margin: bundled.margin,
-      spacing: bundled.spacing
+      spacing: bundled.spacing,
+      ...(bundled.bleedInset ? { bleedInset: bundled.bleedInset } : {}),
+      ...(bundled.wangAssetId ? { wangAssetId: bundled.wangAssetId } : {}),
+      ...(bundled.resolver ? { resolver: bundled.resolver } : {})
     }
   )
 }
@@ -46,15 +53,16 @@ export function graphResultTiles(out: MapGraphResult) {
   })
 }
 
-/** Spawner markers at a graph's landmarks. */
+/** Spawner markers at a graph's landmarks (each distinct non-zero region ID in `anchors`). */
 export function anchorSpawners(out: MapGraphResult): CreatureSpawner[] {
-  return (out.anchors?.items ?? []).map((p) => ({
+  if (!out.anchors) return []
+  return regionCentroids(out.anchors).map((p) => ({
     id: crypto.randomUUID(),
-    name: p.label || p.id,
+    name: `Landmark ${p.id}`,
     monsterId: '',
     at: {
-      x: Math.round((p.center?.x ?? p.bounds.x + p.bounds.width / 2) * CELL + CELL / 2),
-      y: Math.round((p.center?.y ?? p.bounds.y + p.bounds.height / 2) * CELL + CELL / 2)
+      x: Math.round(p.x * CELL + CELL / 2),
+      y: Math.round(p.y * CELL + CELL / 2)
     },
     count: 1,
     radius: 96,

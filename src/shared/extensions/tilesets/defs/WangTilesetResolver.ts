@@ -8,7 +8,9 @@ export class WangTilesetResolver extends TilesetResolverDef {
   readonly order = 10
   readonly supportsAutoTile = true
 
-  canHandle(tileset: Pick<Tileset, 'count' | 'name'>): boolean {
+  canHandle(tileset: Pick<Tileset, 'count' | 'name' | 'resolver' | 'wangAssetId'>): boolean {
+    if (tileset.resolver) return tileset.resolver === this.id
+    if (tileset.wangAssetId) return true
     return tileset.count >= 15000 || tileset.name.toLowerCase().includes('terrain')
   }
 

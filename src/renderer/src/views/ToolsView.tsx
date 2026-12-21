@@ -16,6 +16,18 @@ import { ModuleCustomEditor, ModuleGuideView } from '../components/tools/ModuleG
 import { useViewPlace } from '../lib/viewPlace'
 import { installZip } from '../components/tools/installZip'
 import { pickFolder } from '../components/ui/FileField'
+import { loadRuntimeExtensions } from '../lib/runtimeExtensions'
+
+/** Copies an extension folder (with its `extension.json`) into Seven's extensions folder and loads it now. */
+async function addExtension(folder: string): Promise<void> {
+  try {
+    const added = await engine('extensions.install', { folder })
+    const loaded = await loadRuntimeExtensions()
+    toast.success(`Added ${added.name}`, `${loaded} extension${loaded === 1 ? '' : 's'} loaded. Anything that failed is listed in Problems.`)
+  } catch (err) {
+    toast.error('Could not add the extension', errorText(err))
+  }
+}
 
 const STATE: Record<ModuleState, { label: string; tone: Tone }> = {
   on: { label: 'On', tone: 'ok' },
@@ -411,6 +423,9 @@ export function ToolsView() {
             )}
             <Button variant="secondary" icon={<FileArchive />} onClick={() => void installZip(setSelected)}>
               Install from zip
+            </Button>
+            <Button variant="secondary" icon={<Puzzle />} onClick={() => pickFolder((folder) => void addExtension(folder))}>
+              Add extension
             </Button>
             <Button variant="secondary" icon={<Import />} onClick={() => setDialog('import')}>
               Import mcp.json

@@ -6,11 +6,10 @@ import '@shared/mapGen'
 import './mapGenHost'
 import '../components/maps/generator/GraphParamControl'
 import '../components/maps/generator/MapRefParamControl'
-import '../vfx/behaviors'
-import '../vfx/shapes'
-import '../vfx/motion'
+import '@shared/vfx/load'
 import '../vfx/layers'
 import '../vfx/impacts/registry'
+import '../vfx/impacts/ScreenImpactParamControl'
 import '../vfx/VfxTextureCache'
 
 void brushDefs

@@ -1,0 +1,39 @@
+[meta]
+id = builtin:proof:thawing-lava-river
+name = Lava River Thawing Winter
+category = Proof
+order = 113
+size = 64
+seed = thawing-lava-river-7
+description = Temperature is dropped to freeze the island, then Carve Path cuts a Lava river through it. The riverâ€™s Path is grown and added back to Temperature, thawing a corridor of grass through the snow.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_land = shaper_stamped(biome=temperate) at=340,180
+n_elev = elevation_pass at=640,180
+n_climate = climate at=940,180
+n_cold = value_float(value=0.85) at=940,460
+n_freeze = math_subtract at=1240,360
+n_from = gradient_radial(center=[0.5, 0.2], radius=0.06) at=1240,620
+n_zero = value_float(value=0) at=1240,840
+n_carve = carve_path(fill=lava, count=[1, 1], uphill=0, costWeight=8, wander=0.1) at=1840,180
+n_glow = shape_grow(radius=[4, 4]) at=1840,520
+n_thaw = math_add at=2140,420
+n_out = map_output(layerName="Thawing Lava River") at=2440,180
+
+[wires]
+n_root.out -> n_land.in
+n_land.terrain -> n_elev.terrain
+n_elev.terrain -> n_climate.in
+n_climate.out.temperature -> n_freeze.a
+n_cold.value -> n_freeze.b
+n_climate.out -> n_carve.in
+n_freeze.out -> n_carve.in.temperature
+n_from.out -> n_carve.sources
+n_zero.value -> n_carve.cost
+n_zero.value -> n_carve.sinks
+n_carve.path -> n_glow.in
+n_freeze.out -> n_thaw.a
+n_glow.out -> n_thaw.b
+n_carve.map -> n_out.map
+n_thaw.out -> n_out.map.temperature

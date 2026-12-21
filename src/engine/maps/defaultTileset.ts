@@ -69,7 +69,39 @@ function findBundledTileset(): { dir: string; meta: TilesetMetaFile; imagePath: 
   return null
 }
 
-export function ensureDefaultMapTileset(): BundledTileset | null {
+export function ensureDefaultMapTileset(overrideAssetId?: string | null): BundledTileset | null {
+  if (overrideAssetId) {
+    const custom = data.assets.list().find((a) => a.id === overrideAssetId)
+    if (custom && custom.kind === 'image') {
+      const atlas = custom.atlas
+      const tw = Math.max(8, Math.round(atlas?.tileSize?.w || 32))
+      const th = Math.max(8, Math.round(atlas?.tileSize?.h || 32))
+      const margin = Math.max(0, Math.round(atlas?.margin ?? 0))
+      const spacing = Math.max(0, Math.round(atlas?.spacing ?? 0))
+      const dims = pngDimensions(data.assets.filePath(custom))
+      let columns = dims ? Math.max(1, Math.floor((dims.w - margin * 2 + spacing) / (tw + spacing))) : 1
+      let rows = dims ? Math.max(1, Math.floor((dims.h - margin * 2 + spacing) / (th + spacing))) : 1
+      if (!dims && atlas?.sprites.length) {
+        const maxX = Math.max(...atlas.sprites.map((s) => s.x + s.w))
+        const maxY = Math.max(...atlas.sprites.map((s) => s.y + s.h))
+        columns = Math.max(1, Math.floor((maxX - margin * 2 + spacing) / (tw + spacing)))
+        rows = Math.max(1, Math.floor((maxY - margin * 2 + spacing) / (th + spacing)))
+      }
+      const count = Math.max(1, columns * rows)
+      return {
+        asset: custom,
+        name: custom.name.replace(/\.[^.]+$/, '') || 'Default Tileset',
+        tile: { w: tw, h: th },
+        columns,
+        count,
+        margin,
+        spacing,
+        ...(atlas?.bleedInset ? { bleedInset: atlas.bleedInset } : {}),
+        ...(atlas?.wangAssetId ? { wangAssetId: atlas.wangAssetId, resolver: 'wang-4corner' } : {})
+      }
+    }
+  }
+
   const found = findBundledTileset()
   if (!found) throw new Error(`Bundled map tileset "${DEFAULT_TILESET_META}" could not be found.`)
   const { meta, imagePath } = found
@@ -97,6 +129,7 @@ export function ensureDefaultMapTileset(): BundledTileset | null {
     columns,
     count,
     margin,
-    spacing
+    spacing,
+    resolver: 'wang-4corner'
   }
 }

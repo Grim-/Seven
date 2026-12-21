@@ -8,7 +8,9 @@ export function registerTilesetResolver(resolver: TilesetResolverDef, ownerId?: 
   return tilesetResolverRegistry.register(resolver, ownerId ?? null)
 }
 
-export function resolveTilesetHandler(tileset: Pick<Tileset, 'count' | 'name'> | null | undefined): TilesetResolverDef | undefined {
+export function resolveTilesetHandler(
+  tileset: Pick<Tileset, 'count' | 'name' | 'resolver' | 'wangAssetId'> | null | undefined
+): TilesetResolverDef | undefined {
   if (!tileset) return undefined
   return tilesetResolverRegistry.list().find((r) => r.canHandle(tileset))
 }

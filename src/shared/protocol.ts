@@ -397,12 +397,15 @@ export interface EngineRequests {
   'maps.get': Req<{ id: string }, MapData | null>
   'maps.withPlace': Req<{ world: string; place: string }, { map: MapData; use: WorldMapUse } | null>
   'places.here': Req<{ world: string }, Record<string, PlaceVisitor[]>>
-  'maps.create': Req<{ name: string }, MapData>
+  'maps.create': Req<{ name: string; init?: Partial<Omit<MapData, 'id' | 'name' | 'updatedAt'>> }, MapData>
+  'maps.remove': Req<{ id: string }, boolean>
   'maps.previewCells': Req<{ map: MapData; spacing?: number; file?: string }, CellPreview>
   'maps.save': Req<{ map: MapData }, MapData>
   'maps.import': Req<{ path: string; map: string | null; spacing?: number }, MapData>
-  'maps.ensureDefaultTileset': Req<void, BundledTileset | null>
+  'maps.ensureDefaultTileset': Req<{ overrideAssetId?: string | null } | void, BundledTileset | null>
+  'maps.swapTileset': Req<{ oldImageId: string; replacement: Omit<import('./maps').Tileset, 'id' | 'first'> }, { updatedMaps: number }>
   'extensions.list': Req<void, DiscoveredEditorExtension[]>
+  'extensions.install': Req<{ folder: string }, { id: string; name: string }>
   'worlds.atlasMaps': Req<{ id: string }, import('./maps').WorldMapRead>
   'worlds.maps': Req<{ id: string }, WorldMapUse[]>
   'worlds.useMap': Req<{ id: string; map: string }, WorldMapUse[]>
@@ -563,7 +566,7 @@ export interface EngineRequests {
   'sessions.rewind': Req<{ id: string; messageId: string }, { text: string; restored: string[] }>
   'sessions.regenerate': Req<{ id: string; messageId: string }, { assistantMessageId: string }>
   'sessions.pickVersion': Req<{ id: string; messageId: string; version: number }, void>
-  'sessions.fork': Req<{ id: string; messageId: string }, { session: SessionMeta; text: string }>
+  'sessions.fork': Req<{ id: string; messageId: string; cacheMode?: 'reuse' | 'copy' }, { session: SessionMeta; text: string; cacheHandled: 'copied' | 'reused' | 'none' }>
   'sessions.setStyle': Req<{ id: string; style: string | null }, SessionMeta>
   'sessions.setThinking': Req<{ id: string; thinking: ThinkingLevel | null }, SessionMeta>
   'sessions.setToolChoice': Req<{ id: string; toolChoice: ToolChoiceMode | null }, SessionMeta>
@@ -700,7 +703,8 @@ export interface EngineRequests {
     {
       world: string
       title?: string
-      starter?: import('./game/storyboards').StoryboardStarterKind
+      boardKind?: import('./boards/boardIdentity').EditableBoardKind
+      starter?: string
       targetWorldMode?: import('./game/storyboards').TargetWorldMode
       targetWorldId?: string
       presentation?: import('./game/storyboards').StoryboardPresentation
@@ -710,6 +714,27 @@ export interface EngineRequests {
   >
   'storyboards.delete': Req<{ world: string; id: string }, boolean>
   'storyboards.markCompleted': Req<{ world: string; id: string }, boolean>
+  'logicBoards.runLive': Req<
+    {
+      worldId: string
+      boardId: string
+      board?: Storyboard | null
+      triggererId?: string
+      sourceId?: string
+      position?: [number, number]
+      activeMapRef?: string
+      signal?: string
+      seed?: number
+    },
+    {
+      steps: { nodeId: string; kind: string; title: string; status: 'pass' | 'fail' | 'info'; summary: string; outPort?: string }[]
+      visitedNodes: string[]
+      visitedEdges: string[]
+      issues: { nodeId: string; message: string }[]
+      stoppedReason: 'completed' | 'step-limit' | 'empty'
+      appliedLog: string[]
+    }
+  >
   'artPresets.list': Req<Record<string, never>, import('./game/storyboards').ArtLayerPreset[]>
   'artPresets.save': Req<{ preset: import('./game/storyboards').ArtLayerPreset; previousId?: string | null }, import('./game/storyboards').ArtLayerPreset>
   'artPresets.delete': Req<{ id: string }, boolean>
@@ -719,9 +744,9 @@ export interface EngineRequests {
   'lightRigs.list': Req<Record<string, never>, import('./visualEffects').LightRig[]>
   'lightRigs.save': Req<{ rig: import('./visualEffects').LightRig; previousId?: string | null }, import('./visualEffects').LightRig>
   'lightRigs.delete': Req<{ id: string }, boolean>
-  'vfx.list': Req<Record<string, never>, import('./vfx').VfxPrefab[]>
-  'vfx.get': Req<{ id: string }, import('./vfx').VfxPrefab | null>
-  'vfx.save': Req<{ prefab: import('./vfx').VfxPrefab; previousId?: string | null }, import('./vfx').VfxPrefab>
+  'vfx.list': Req<Record<string, never>, import('./vfxGraphs').VfxGraph[]>
+  'vfx.get': Req<{ id: string }, import('./vfxGraphs').VfxGraph | null>
+  'vfx.save': Req<{ graph: import('./vfxGraphs').VfxGraph; previousId?: string | null }, import('./vfxGraphs').VfxGraph>
   'vfx.delete': Req<{ id: string }, boolean>
   'mapGraphs.list': Req<Record<string, never>, import('./mapGraphs').MapGraph[]>
   'mapGraphs.save': Req<{ graph: import('./mapGraphs').MapGraph }, import('./mapGraphs').MapGraph>
@@ -1095,6 +1120,8 @@ export interface EngineRequests {
   'data.assets.setNetwork': Req<{ id: string; on: boolean }, AssetMeta>
   'data.import': Req<{ paths: string[]; parent: string | null }, LibraryImport>
   'data.assets.describe': Req<{ id: string; description: string; areas: PictureArea[] }, AssetMeta>
+  'data.assets.setAtlas': Req<{ id: string; atlas: import('./spriteAtlas').SpriteAtlasMeta | null }, AssetMeta>
+  'data.assets.replaceFile': Req<{ id: string; sourcePath: string }, AssetMeta>
   'widgets.layout': Req<{ dashboardId: string; layouts: (WidgetLayout & { id: string })[] }, Dashboard>
   'dev.simulateTools': Req<{ sessionId: string; prompt: string; calls: { name: string; args: Record<string, unknown> }[] }, boolean>
 }

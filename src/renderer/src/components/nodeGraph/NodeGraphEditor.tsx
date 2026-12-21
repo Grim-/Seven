@@ -37,7 +37,7 @@ import {
 } from './layout'
 import { NodeSpawnMenu, type QuickSpawnMenuState } from './NodeSpawnMenu'
 import { PortLabel } from './PortLabel'
-import type { GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPortTone } from './types'
+import type { GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone } from './types'
 import type { GraphClipboardProps } from './useGraphClipboardProps'
 
 import { TONE_BORDER, TONE_COLOR as TONE_STROKE, TONE_SOCKET_EMPTY, TONE_SOCKET_FILLED } from './portTones'
@@ -102,6 +102,8 @@ export interface NodeGraphEditorProps<TData = unknown> {
   onNodeDoubleClick?: (node: GraphNodeItem<TData>) => void
   onEditNode?: (node: GraphNodeItem<TData>) => void
   extraNodeMenuItems?: (node: GraphNodeItem<TData>, selection: readonly string[]) => MenuItem[]
+  /** Extra right-click menu items for a port row (e.g. Copy / Paste property value). */
+  extraPortMenuItems?: (node: GraphNodeItem<TData>, port: GraphPort, side: 'in' | 'out', selection: readonly string[]) => MenuItem[]
   renderNodeHeaderExtra?: (node: GraphNodeItem<TData>, isSelected: boolean) => ReactNode
   renderNodeAttachedOverlay?: (node: GraphNodeItem<TData>) => ReactNode
   renderNodeBody?: (node: GraphNodeItem<TData>) => ReactNode
@@ -173,6 +175,7 @@ function NodeGraphEditorInner<TData>({
   onNodeDoubleClick,
   onEditNode,
   extraNodeMenuItems,
+  extraPortMenuItems,
   renderNodeHeaderExtra,
   renderNodeAttachedOverlay,
   renderNodeBody,
@@ -581,9 +584,9 @@ function NodeGraphEditorInner<TData>({
     const nextPositions = autoLayoutGraph(nodes, edges, entryNodeId, layoutFlow)
     if (Object.keys(nextPositions).length) onMoveNodes(nextPositions)
   }
-  const laidOutKey = useRef(layoutKey)
+  const laidOutKey = useRef<string | number | undefined>(0)
   useEffect(() => {
-    if (layoutKey === undefined || layoutKey === laidOutKey.current || !nodes.length) return
+    if (layoutKey === undefined || layoutKey === 0 || layoutKey === laidOutKey.current || !nodes.length) return
     laidOutKey.current = layoutKey
     runAutoLayout()
   })
@@ -952,6 +955,7 @@ function NodeGraphEditorInner<TData>({
             onTogglePortExpand={onTogglePortExpand}
             onNodeDoubleClick={onNodeDoubleClick}
             onEditNode={onEditNode}
+            extraPortMenuItems={extraPortMenuItems}
             renderNodeHeaderExtra={renderNodeHeaderExtra}
             renderNodeAttachedOverlay={renderNodeAttachedOverlay}
             renderNodeBody={renderNodeBody}
@@ -1028,6 +1032,7 @@ function NodeGraphCanvasLayers<TData>({
   onTogglePortExpand,
   onNodeDoubleClick,
   onEditNode,
+  extraPortMenuItems,
   renderNodeHeaderExtra,
   renderNodeAttachedOverlay,
   renderNodeBody,
@@ -1057,6 +1062,7 @@ function NodeGraphCanvasLayers<TData>({
   onTogglePortExpand?: (nodeId: string, portId: string, side: 'in' | 'out') => void
   onNodeDoubleClick?: (node: GraphNodeItem<TData>) => void
   onEditNode?: (node: GraphNodeItem<TData>) => void
+  extraPortMenuItems?: (node: GraphNodeItem<TData>, port: GraphPort, side: 'in' | 'out', selection: readonly string[]) => MenuItem[]
   renderNodeHeaderExtra?: (node: GraphNodeItem<TData>, isSelected: boolean) => ReactNode
   renderNodeAttachedOverlay?: (node: GraphNodeItem<TData>) => ReactNode
   renderNodeBody?: (node: GraphNodeItem<TData>) => ReactNode
@@ -1145,14 +1151,7 @@ function NodeGraphCanvasLayers<TData>({
                 onContextMenu={(e) => {
                   e.preventDefault()
                   e.stopPropagation()
-                  openMenu(e, 'Wire', [
-                    {
-                      label: `Disconnect (${fromNode.title} → ${toNode.title})`,
-                      icon: <Unlink className="h-3.5 w-3.5 text-alert" />,
-                      danger: true,
-                      onSelect: () => onDisconnectEdge(edge.id)
-                    }
-                  ])
+                  onDisconnectEdge(edge.id)
                 }}
               />
               <path
@@ -1326,7 +1325,31 @@ function NodeGraphCanvasLayers<TData>({
                     >
                       {/* Left channel: Named Input label (or connected target preview when no named inputs) */}
                       {inPort ? (
-                        <div className="flex min-w-0 items-center gap-1">
+                        <div
+                          className="flex min-w-0 items-center gap-1"
+                          onContextMenu={(e) => {
+                            const activeSelection = selectedSet.has(node.id) ? [...selectedSet] : [node.id]
+                            const portItems = extraPortMenuItems ? extraPortMenuItems(node, inPort, 'in', activeSelection) : []
+                            const disconnectItems: MenuItem[] = inEdges.map((ed) => {
+                              const src = nodeMap.get(ed.fromNodeId)
+                              return {
+                                label: `Disconnect from "${src?.title || ed.fromNodeId}"`,
+                                icon: <Unlink className="h-3.5 w-3.5 text-alert" />,
+                                danger: true,
+                                onSelect: () => onDisconnectEdge(ed.id)
+                              }
+                            })
+                            const items: MenuItem[] = [
+                              ...portItems,
+                              ...(portItems.length && disconnectItems.length ? [{ label: '', separator: true }] : []),
+                              ...disconnectItems
+                            ]
+                            if (!items.length) return
+                            e.preventDefault()
+                            e.stopPropagation()
+                            openMenu(e, inPort.label, items)
+                          }}
+                        >
                           <PortLabel
                             port={inPort}
                             side="in"

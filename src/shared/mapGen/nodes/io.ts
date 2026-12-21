@@ -9,22 +9,19 @@ import {
   cloneMap,
   seededUnit,
   type Comp,
+  type Grid,
   type MapInputSpec,
   type GraphNodeIO,
   type GraphValue
 } from '@shared/graphTypes'
+import { BiomePort, BoolPort, FloatPort, IntPort, MapPort, RANGE_HINT, RangePort, Vec2Port } from './ports'
 
 /**
  * The Biome / Tile input of a node that makes or carves a shape: what that shape is. Takes a Biome, or
  * a Tile (promoted to a constant Biome); unwired it is `stored`, a Biome or Tile id.
  */
-export const identityIn = (id: string, label: string, hint: string, stored: string): MapInputSpec => ({
-  id,
-  label,
-  hint,
-  type: { type: 'biome', rank: 'any' },
-  stored
-})
+export const identityIn = (id: string, label: string, hint: string, stored: string): MapInputSpec =>
+  new BiomePort(id, label, { hint, stored })
 
 /** The Biome on an identity input (wired, set, or its default). */
 export function identityOf(io: GraphNodeIO, id: string) {
@@ -60,35 +57,21 @@ export function intPickIn(io: GraphNodeIO, id: string, fallback = 0): number {
   return hi <= lo ? lo : lo + Math.floor(seededUnit(io.seed, `${io.nodeId}:${id}`) * (hi - lo + 1))
 }
 
-export const RANGE_HINT = 'Low and high: the node picks a number between them by its seed. Set both the same for exactly that number.'
+export { RANGE_HINT }
 
 type Span = MapInputSpec['span']
-const valueIn = (type: string, lanes: number[]) => (id: string, label: string, def: number | [number, number], span?: Span, hint?: string, section?: string): MapInputSpec => ({
-  id,
-  label,
-  hint,
-  section,
-  type: { type, rank: 'value' },
-  default: numberValue(type, Array.isArray(def) ? def : lanes.map(() => def)),
-  span
-})
-/** Input builders: a value the node reads as one number (or a low–high pair), with its control span. */
-export const floatIn = valueIn('float', [0])
-export const intIn = valueIn('int', [0])
-export const vec2In = valueIn('vec2', [0, 0])
-export const boolIn = (id: string, label: string, on: boolean, hint?: string, section?: string): MapInputSpec => ({
-  id,
-  label,
-  hint,
-  section,
-  type: { type: 'bool', rank: 'value' },
-  default: numberValue('bool', [on ? 1 : 0])
-})
-/** A low–high pair the node picks a number from by its seed (`pickIn`). */
+export const floatIn = (id: string, label: string, def: number, span?: Span, hint?: string, section?: string): MapInputSpec =>
+  new FloatPort(id, label, { default: def, span, hint, section })
+export const intIn = (id: string, label: string, def: number, span?: Span, hint?: string, section?: string): MapInputSpec =>
+  new IntPort(id, label, { default: def, span, hint, section })
+export const vec2In = (id: string, label: string, def: [number, number], span?: Span, hint?: string, section?: string): MapInputSpec =>
+  new Vec2Port(id, label, { default: def, span, hint, section })
+export const boolIn = (id: string, label: string, on: boolean, hint?: string, section?: string): MapInputSpec =>
+  new BoolPort(id, label, { default: on, hint, section })
 export const rangeIn = (id: string, label: string, def: [number, number], span: Span, section?: string): MapInputSpec =>
-  vec2In(id, label, def, span, RANGE_HINT, section)
-/** The input taking one value or one per cell (`laneAt` reads it per cell). */
-export const perCell = (spec: MapInputSpec): MapInputSpec => ({ ...spec, type: { ...spec.type, rank: 'any' } })
+  new RangePort(id, label, { default: def, span, section })
+export const fieldIn = (id: string, label: string, hint: string): MapInputSpec =>
+  new FloatPort(id, label, { hint, optional: true, wireOnly: true })
 
 /** One lane of an input as a per-cell reader: the cell's value when it is per cell, else the one value (or `fallback`). */
 export function laneAt(io: GraphNodeIO, id: string, fallback: number, lane = 0): (cell: number, width: number) => number {
@@ -96,8 +79,6 @@ export function laneAt(io: GraphNodeIO, id: string, fallback: number, lane = 0):
   const comp = v?.kind === 'number' ? v.lanes[lane] : undefined
   return comp === undefined ? () => fallback : (cell, width) => compAt(comp, cell, width)
 }
-/** An optional Float that differs per cell; only a wire sets it. */
-export const fieldIn = (id: string, label: string, hint: string): MapInputSpec => ({ id, label, hint, type: { type: 'float', rank: 'field' }, optional: true, wireOnly: true })
 
 /** A Float input as a `width × height` grid; null when it has nothing. */
 export function gridIn(io: GraphNodeIO, id: string, width: number, height: number): Float32Array | null {
@@ -109,28 +90,36 @@ export function gridIn(io: GraphNodeIO, id: string, width: number, height: numbe
 export const fieldValue = (width: number, height: number, values: Float32Array): GraphValue =>
   numberValue('float', [gridOf(width, height, values)])
 
-/** The optional Size input of a generator. */
-export const SIZE_INPUT: MapInputSpec = {
-  id: 'size',
-  label: 'Size',
-  hint: 'Width × height in tiles',
-  type: { type: 'vec2', rank: 'value' },
-  optional: true
-}
-
-/** The Map type, one per graph (not per cell). */
-export const MAP_TYPE = { type: 'map', rank: 'value' } as const
+/** The optional Size input of a generator (folded under Settings; defaults to Map Root's size). */
+export const SIZE_INPUT: MapInputSpec = new Vec2Port('size', 'Size', { hint: 'Width × height in tiles (defaults to Map Root size)', optional: true, section: 'Size' })
 
 /** The required Map input of a node that changes a map. */
-export const MAP_TO_CHANGE: MapInputSpec = { id: 'in', label: 'Map', hint: 'The map to change.', type: MAP_TYPE }
+export const MAP_TO_CHANGE: MapInputSpec = new MapPort('in', 'Map', { hint: 'The map to change.' })
 
 /** A generator's optional Map input: the map it builds on. */
-export const MAP_INPUT: MapInputSpec = {
-  id: 'in',
-  label: 'Map',
-  hint: 'Map to build on',
-  type: { type: 'map', rank: 'value' },
-  optional: true
+export const MAP_INPUT: MapInputSpec = new MapPort('in', 'Map', { hint: 'Map to build on', optional: true })
+
+/** Centroid `{ id, x, y }` of each distinct non-zero integer region ID in a `Float32Array` ID grid. */
+export function regionCentroids(grid: Grid): { id: number; x: number; y: number }[] {
+  const acc = new Map<number, { sx: number; sy: number; n: number }>()
+  const { width, values } = grid
+  for (let i = 0; i < values.length; i++) {
+    const id = Math.round(values[i])
+    if (id <= 0) continue
+    const x = i % width
+    const y = Math.floor(i / width)
+    const cur = acc.get(id)
+    if (cur) {
+      cur.sx += x
+      cur.sy += y
+      cur.n++
+    } else {
+      acc.set(id, { sx: x, sy: y, n: 1 })
+    }
+  }
+  return [...acc.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([id, s]) => ({ id, x: s.sx / s.n, y: s.sy / s.n }))
 }
 
 /** The size wired into Size, else the wired Map's, else the graph's (at least one tile each way). */

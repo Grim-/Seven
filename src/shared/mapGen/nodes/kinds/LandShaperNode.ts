@@ -3,7 +3,8 @@ import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { archetypeNodeConfig, archetypeNodeFields } from '@shared/extensions/mapGen/archetypeFields'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
-import { MAP_INPUT, MAP_TYPE, SIZE_INPUT, identityIn, identityOf, numIn, sizeIn } from '../io'
+import { MAP_INPUT, SIZE_INPUT, identityIn, identityOf, numIn, sizeIn } from '../io'
+import { MapPort } from '../ports'
 
 /** The node of one overworld land shaper archetype: its fields as inputs, the land it shapes as a Map. */
 export class LandShaperNode extends MapNodeDef {
@@ -11,11 +12,11 @@ export class LandShaperNode extends MapNodeDef {
   readonly label: string
   readonly description: string
   readonly order: number
-  readonly group = 'Generators'
+  readonly group = 'Map Generators'
   readonly seeded = true
   readonly inputs: readonly MapInputSpec[]
   readonly params: readonly ExtensionParamField[]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'terrain', label: 'Map', hint: 'A world map.', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('terrain', 'Map', { hint: 'A world map.' })]
   readonly look: GraphNodeLook = { picture: 'terrain' }
   private readonly fields: ReturnType<typeof archetypeNodeFields>
 

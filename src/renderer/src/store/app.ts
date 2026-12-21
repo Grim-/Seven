@@ -2,6 +2,7 @@ import { noteFailure } from './problems'
 import { create } from 'zustand'
 import type { AppInfo, EngineStatus, Settings, ViewId } from '@shared/types'
 import { main } from '../lib/ipc'
+import { setAtlasTextureBudgetMb } from '../lib/atlasTexturePool'
 import { allowedRequest } from '../lib/transport'
 
 export interface StartupProgress {
@@ -39,6 +40,9 @@ export const useApp = create<AppState>((set, get) => ({
       return local
     }
     const settings = await main('settings.set', patch)
+    if (typeof settings.atlasTextureBudgetMb === 'number') {
+      setAtlasTextureBudgetMb(settings.atlasTextureBudgetMb)
+    }
     set({ settings })
     return settings
   }

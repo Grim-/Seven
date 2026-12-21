@@ -1,0 +1,38 @@
+[meta]
+id = builtin:proof:molten-core-dungeon
+name = Frozen Dungeon, Molten Core
+category = Proof
+order = 114
+size = 64
+seed = molten-core-dungeon-7
+description = Rooms are split between Ice Cave and Lava Cave while a centered radial gradient sets Temperature: outer rooms freeze, the core runs hot, and a circular Lava stamp cracks the stone around it.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
+n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) at=640,420
+n_radial = gradient_radial(center=[0.5, 0.5], radius=0.45) at=640,700
+n_chill = value_float(value=0.45) at=640,940
+n_heatField = math_subtract at=940,760
+n_circle = stamp_circular(size=[14, 14]) at=1240,520
+n_pit = stamp_apply(fill=lava) at=1540,180
+n_grow = shape_grow(radius=[2, 2]) at=1540,520
+n_ring = math_subtract at=1840,520
+n_crack = fill_map(fill=cracked_earth) at=2140,180
+n_out = map_output(layerName="Molten Core") at=2440,180
+
+[wires]
+n_root.out -> n_dungeon.in
+n_dungeon.dungeon.rooms -> n_rooms.shapes
+n_dungeon.dungeon -> n_pit.base
+n_rooms.out -> n_pit.base.biome
+n_radial.out -> n_heatField.a
+n_chill.value -> n_heatField.b
+n_heatField.out -> n_pit.base.temperature
+n_circle.mask -> n_pit.mask
+n_pit.out -> n_grow.in
+n_grow.out -> n_ring.a
+n_pit.out -> n_ring.b
+n_pit.map -> n_crack.in
+n_ring.out -> n_crack.mask
+n_crack.out -> n_out.map

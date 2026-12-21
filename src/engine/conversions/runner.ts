@@ -142,7 +142,7 @@ export function backupConversions(ids: string[], targetPath: string): { files: n
   return { files: byName.size, bytes: archive.byteLength }
 }
 
-export function runConversions(ids: string[], choices: ConversionChoices = {}): ConversionRunResult {
+export async function runConversions(ids: string[], choices: ConversionChoices = {}): Promise<ConversionRunResult> {
   if (vaultLockedNow()) throw new ToolError('Unlock the vault before converting data.')
   const specs = resolveSpecs(ids)
   const ledger = readLedger()
@@ -160,7 +160,7 @@ export function runConversions(ids: string[], choices: ConversionChoices = {}): 
       throw new ToolError(`Choose a destination for every required item in "${spec.title}".`)
     }
     try {
-      const res = spec.apply(specChoices)
+      const res = await spec.apply(specChoices)
       ledger[spec.domain] = { id: spec.id, completedAt: Date.now() }
       completed.push(spec.id)
       summary.push(res?.summary ?? spec.title)

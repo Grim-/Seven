@@ -7,22 +7,29 @@ import { renderValueToCanvas } from './renderSignalToCanvas'
 /** Height of a node body that shows a picture. */
 export const NODE_PICTURE_HEIGHT = 150
 
-/** Whether a value is worth a picture: it differs per cell (a Map, Shapes, a field, a per-cell Tile / Biome). */
+/** Whether a value is worth a picture: it differs per cell (a Map, a field, a per-cell Tile / Biome). */
 export function isSpatial(value: GraphValue | null | undefined): boolean {
   if (!value) return false
-  if (value.kind === 'map' || value.kind === 'shapes') return true
+  if (value.kind === 'map') return true
   if (value.kind === 'number') return value.lanes.some(isGrid)
   if (value.kind === 'tile') return isGrid(value.code)
   if (value.kind === 'biome') return isGrid(value.id)
   return false
 }
 
-/** A value drawn as a picture filling the node body, with its one-line summary over it. */
+/** A value drawn as a picture filling the node body (capped to 128px to keep GPU/RAM low), with its one-line summary over it. */
 export function NodePicture({ value }: { value: GraphValue }) {
   const ref = useRef<HTMLCanvasElement>(null)
   const [summary, setSummary] = useState('')
   useEffect(() => {
-    if (ref.current) setSummary(renderValueToCanvas(ref.current, value))
+    const canvas = ref.current
+    if (canvas) setSummary(renderValueToCanvas(canvas, value, null, 128))
+    return () => {
+      if (canvas) {
+        canvas.width = 0
+        canvas.height = 0
+      }
+    }
   }, [value])
   return (
     <div className="relative h-full w-full overflow-hidden tone-well-70">

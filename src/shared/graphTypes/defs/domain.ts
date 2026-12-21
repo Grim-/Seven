@@ -24,6 +24,9 @@ registerGraphType({
   unfolds: [
     { id: 'id', type: 'int' },
     { id: 'walkable', type: 'bool' },
+    { id: 'liquid', type: 'bool' },
+    { id: 'solid', type: 'bool' },
+    { id: 'empty', type: 'bool' },
     { id: 'moveCost', type: 'float' },
     { id: 'heat', type: 'float' },
     { id: 'color', type: 'color' }
@@ -60,5 +63,4 @@ registerGraphType({
     return tile === undefined ? null : { kind: 'biome', id: 0, main: tile }
   }
 })
-registerGraphType({ id: 'shapes', label: 'Shapes', domain: 'shapes', fieldable: false, widget: null, tone: 'alert', order: 40 })
 registerGraphType({ id: 'map', label: 'Map', domain: 'map', fieldable: false, widget: null, tone: 'orange', order: 50 })

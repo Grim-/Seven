@@ -12,6 +12,8 @@ export type EditorExtensionContributionKind =
   | 'vfx'
   | 'nodes'
   | 'mapGenerators'
+  | 'storyRecipes'
+  | 'logicRecipes'
 
 export interface EditorExtensionManifest {
   id: string

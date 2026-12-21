@@ -75,8 +75,13 @@ export function isStageNode(kind: StoryNodeKind | string): boolean {
   return resolveStoryNodeMeta(kind)?.stage === true
 }
 
-/** A board that stops for a screen is a story board; one that never does is a logic board. */
-export function isLogicBoard(board: Pick<Storyboard, 'nodes'>): boolean {
+/**
+ * True when a board is a Logic Board. Respects explicit `boardKind` first;
+ * falls back to node inspection only for legacy boards saved before `boardKind` existed.
+ */
+export function isLogicBoard(board: Pick<Storyboard, 'nodes' | 'boardKind'>): boolean {
+  if (board.boardKind === 'logic') return true
+  if (board.boardKind === 'storyboard') return false
   return !board.nodes.some((n) => {
     if (isStageNode(n.kind)) return true
     return boardNodeRegistry.get(n.kind)?.waitsForScreen === true

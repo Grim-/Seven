@@ -102,10 +102,11 @@ import { boardView } from './present/places'
 import { backdrops } from './backdrops'
 import { clearStats, summarize } from './turnstats'
 import { worlds } from './worlds/store'
+import { runLogicBoardLive } from './logicBoards/runner'
 import { copyWorldItems, listWorldTransferables } from './worlds/transfer'
 import { importMap, previewImport } from './maps/importMap'
 import { ensureDefaultMapTileset } from './maps/defaultTileset'
-import { discoverEditorExtensions } from './extensions/discover'
+import { discoverEditorExtensions, installEditorExtension } from './extensions/discover'
 import { maps } from './maps/store'
 import { mapSpawns, mapWithPlace } from './maps/usage'
 import { rollDecision, rollFor } from './actions'
@@ -942,12 +943,15 @@ const handlers: Handlers = {
     if (errors.length) noteFailure(new Error(errors.join('\n')), 'maps', 'Incomplete map presence for ' + world)
     return whoIsHere(world, uses)
   },
-  'maps.create': ({ name }) => maps.create(name),
+  'maps.create': ({ name, init }) => maps.create(name, init),
+  'maps.remove': ({ id }) => maps.remove(id),
   'maps.previewCells': ({ map, spacing, file }) => worlds.previewCells(file ? previewImport(file, map) : map, spacing),
   'maps.save': ({ map }) => maps.save(map),
   'maps.import': ({ path: file, map, spacing }) => importMap(file, map, spacing),
-  'maps.ensureDefaultTileset': () => ensureDefaultMapTileset(),
+  'maps.ensureDefaultTileset': (req) => ensureDefaultMapTileset(req?.overrideAssetId ?? null),
+  'maps.swapTileset': ({ oldImageId, replacement }) => maps.swapTileset(oldImageId, replacement),
   'extensions.list': () => discoverEditorExtensions(),
+  'extensions.install': ({ folder }) => installEditorExtension(folder),
   'worlds.atlasMaps': ({ id }) => worlds.atlasMaps(id),
   'worlds.maps': ({ id }) => worlds.mapUses(id),
   'worlds.useMap': ({ id, map }) => worlds.useMap(id, map),
@@ -967,6 +971,7 @@ const handlers: Handlers = {
   'storyboards.createStarter': (req) => storyboards.createStarter(req.world, req.title, req.starter, req),
   'storyboards.delete': ({ world, id }) => storyboards.remove(world, id),
   'storyboards.markCompleted': ({ world, id }) => storyboards.markCompleted(world, id),
+  'logicBoards.runLive': (req) => runLogicBoardLive(req),
   'storyboards.rollCheck': (req) => rollStoryScrollCheck(req),
   'storyboards.runs.start': (req) => storyboardRunApi.start(req),
   'storyboards.runs.get': (req) => storyboardRunApi.get(req),
@@ -992,7 +997,7 @@ const handlers: Handlers = {
   'lightRigs.delete': ({ id }) => lightRigs.remove(id),
   'vfx.list': () => vfxStore.list(),
   'vfx.get': ({ id }) => vfxStore.get(id),
-  'vfx.save': ({ prefab, previousId }) => vfxStore.save(prefab, previousId ?? null),
+  'vfx.save': ({ graph, previousId }) => vfxStore.save(graph, previousId ?? null),
   'vfx.delete': ({ id }) => vfxStore.remove(id),
   'mapGraphs.list': () => mapGraphStore.list(),
   'mapGraphs.save': ({ graph }) => mapGraphStore.save(graph),
@@ -1431,7 +1436,7 @@ const handlers: Handlers = {
   'sessions.rewind': ({ id, messageId }) => runner.rewind(id, messageId),
   'sessions.regenerate': ({ id, messageId }) => runner.regenerate(id, messageId),
   'sessions.pickVersion': ({ id, messageId, version }) => runner.pickVersion(id, messageId, version),
-  'sessions.fork': ({ id, messageId }) => runner.fork(id, messageId),
+  'sessions.fork': ({ id, messageId, cacheMode }) => runner.fork(id, messageId, cacheMode),
   'permissions.get': () => permissions.get(),
   'permissions.set': (rules) => permissions.set(rules),
   'permissions.defaults': () => DEFAULT_RULES,
@@ -1715,6 +1720,8 @@ const handlers: Handlers = {
   'data.assets.importBytes': ({ name, base64 }) => data.assets.registerBytes(path.basename(name).replace(/[^\w.\- ]/g, '_') || 'pasted.png', Buffer.from(base64, 'base64'), { tool: null, sessionId: null, original: null }),
   'data.assets.setNetwork': ({ id, on }) => data.assets.setNetwork(id, on),
   'data.assets.describe': ({ id, description, areas }) => data.assets.describe(id, description, areas),
+  'data.assets.setAtlas': ({ id, atlas }) => data.assets.setAtlas(id, atlas),
+  'data.assets.replaceFile': ({ id, sourcePath }) => data.assets.replaceFile(id, sourcePath),
   'widgets.layout': ({ dashboardId, layouts }) => data.dashboards.setLayouts(dashboardId, layouts),
   'vault.status': () => vaultStatus(),
   'vault.setKey': ({ key }) => {

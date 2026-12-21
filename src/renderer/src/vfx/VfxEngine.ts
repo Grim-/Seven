@@ -1,11 +1,35 @@
 import { Container } from 'pixi.js'
-import type { VfxLayerDef, VfxPrefab, VfxSubEmitterRef } from '@shared/vfx'
-import './behaviors'
-import './shapes'
+import { isVfxPrefabLooping, type VfxEventGraph, type VfxLayerDef, type VfxPrefab, type VfxSubEmitterRef } from '@shared/vfx'
+import '@shared/vfx/behaviors'
+import '@shared/vfx/shapes'
+import { VfxEventRouter } from '@shared/vfx/runtime/eventRouter'
 import { resolveLayerFactory, type LayerRuntime } from './layers'
-import { resolveMotionDriver, type Point2D } from './motion'
+import { resolveMotionDriver, type Point2D } from '@shared/vfx/motion'
 import { ParticlePool } from './ParticlePool'
 import { readVfxThemePalette, type ResolvedVfxPalette } from './themePalette'
+import { noteFailure } from '../store/problems'
+import type { MotionDriver, MotionStepInput } from '@shared/vfx/motion/registry'
+
+/**
+ * Layer runtimes, behaviours, spawn shapes and motion can come from extensions and run every frame: one that
+ * fails is reported once (per kind) and left out, and every other layer and effect keeps playing.
+ */
+const reportedFailures = new Set<string>()
+function reportOnce(key: string, what: string, err: unknown): void {
+  if (reportedFailures.has(key)) return
+  reportedFailures.add(key)
+  noteFailure('vfx', what)(err)
+}
+
+/** Where a motion path puts the effect, or null (and reported once) when its code fails. */
+function motionAt(driver: MotionDriver, input: MotionStepInput): Point2D | null {
+  try {
+    return driver.evaluate(input)
+  } catch (err) {
+    reportOnce(`motion:${driver.kind}`, `The "${driver.label}" motion failed; the effect stays where it is`, err)
+    return null
+  }
+}
 
 export interface VfxPlayContext {
   origin: Point2D
@@ -38,20 +62,21 @@ export interface VfxEngineStats {
 interface ActiveLayerSlot {
   def: VfxLayerDef
   runtime: LayerRuntime
-  activated: boolean
   activatedAtMs: number
   emitting: boolean
   finished: boolean
+  /** Pinned trigger origin when started by a point-in-time event (e.g. Impact or Delay). */
   anchorPos: Point2D | null
-  /** True for one-shot layers dynamically spawned by `dispatchEvent`, auto-disposed on finish. */
-  ephemeral?: boolean
 }
 
 interface ActiveVfxInstance {
   id: number
   prefab: VfxPrefab
   container: Container
-  layers: ActiveLayerSlot[]
+  router: VfxEventRouter
+  layersById: Map<string, VfxLayerDef>
+  subsById: Map<string, VfxSubEmitterRef>
+  activeSlots: ActiveLayerSlot[]
   origin: Point2D
   currentPos: Point2D
   target: Point2D | null
@@ -65,10 +90,9 @@ interface ActiveVfxInstance {
   depth: number
   elapsedMs: number
   travelDurationMs: number
-  emitting: boolean
+  stopped: boolean
   impactFired: boolean
-  endFired: boolean
-  travelTimers: number[]
+  travelTickMs: number
   failsafeMs: number
   onImpact: (() => void) | null
   onComplete: (() => void) | null
@@ -78,12 +102,48 @@ const DEFAULT_MAX_PARTICLES = 2500
 const DEFAULT_MAX_INSTANCES = 64
 const DEFAULT_MAX_SUB_DEPTH = 3
 const MAX_SUB_EMITTERS_PER_FRAME = 16
+const MAX_SLOTS_PER_LAYER = 16
 const MAX_DT_SEC = 0.05
+const TRAVEL_TICK_INTERVAL_MS = 120
+
+const LEGACY_EVENT_ALIASES: Record<string, string> = {
+  onSpawn: 'start',
+  onImpact: 'impact',
+  onTravel: 'travel',
+  onEnd: 'stop'
+}
+
+/** Synthesizes an event graph for any programmatic VfxPrefab that did not come from `runVfxGraph`. */
+function eventGraphOf(prefab: VfxPrefab): VfxEventGraph {
+  if (prefab.eventGraph) return prefab.eventGraph
+  const edges: VfxEventGraph['edges'] = []
+  const rootId = 'root'
+  for (const layer of prefab.layers) {
+    if (layer.enabled === false || layer.detached) continue
+    if (layer.afterLayerId) {
+      edges.push({ fromNodeId: layer.afterLayerId, fromPort: 'onEnd', toNodeId: layer.id, toPort: 'start' })
+    } else {
+      const trig = LEGACY_EVENT_ALIASES[layer.triggerEvent ?? 'onSpawn'] ?? (layer.triggerEvent || 'start')
+      edges.push({ fromNodeId: rootId, fromPort: trig, toNodeId: layer.id, toPort: 'start' })
+    }
+  }
+  for (const sub of prefab.subEmitters ?? []) {
+    if (sub.detached) continue
+    if (sub.sourceLayerId) {
+      edges.push({ fromNodeId: sub.sourceLayerId, fromPort: sub.event, toNodeId: sub.id, toPort: 'start' })
+    } else {
+      const trig = LEGACY_EVENT_ALIASES[sub.event] ?? sub.event
+      edges.push({ fromNodeId: rootId, fromPort: trig, toNodeId: sub.id, toPort: 'start' })
+    }
+  }
+  return { rootId, events: [...(prefab.events ?? [])], flowNodes: [], edges }
+}
 
 /**
  * Memory-safe PixiJS v8 VFX runtime orchestrator.
  * Guarantees:
  * - Zero-allocation pooled particles (`ParticlePool`) capped at `maxParticles`
+ * - Compiled event-graph execution (`VfxEventRouter`) with per-layer One-Shot / Looping lifecycles
  * - Hard caps on active instances (`maxInstances`), recursion depth (`maxSubDepth`), and per-frame fan-out
  * - DT clamp (`<= 50ms`) so tab resumes never spike
  * - Strict TTL + failsafe auto-disposal, nulling external callbacks on completion
@@ -141,8 +201,7 @@ export class VfxEngine {
     if (this.disposed) return null
     if (depth >= this.maxSubDepth) return null
     if (this.instances.length >= this.maxInstances) {
-      // Recycle oldest non-looping instance first if saturated
-      const victim = this.instances.find((inst) => !inst.prefab.looping)
+      const victim = this.instances.find((inst) => !isVfxPrefabLooping(inst.prefab))
       if (!victim) return null
       this.destroyInstance(victim)
     }
@@ -154,7 +213,11 @@ export class VfxEngine {
     const scale = ctx.scale ?? 1
     const intensity = ctx.intensity ?? 1
     const origin = { x: ctx.origin.x, y: ctx.origin.y }
-    const target = ctx.target ? { x: ctx.target.x, y: ctx.target.y } : null
+    const target = ctx.target
+      ? { x: ctx.target.x, y: ctx.target.y }
+      : prefab.space === 'projectile'
+        ? { x: origin.x + 260 * scale, y: origin.y - 30 * scale }
+        : null
 
     let travelDurationMs = prefab.durationMs > 0 ? prefab.durationMs : 500
     if (target && prefab.motion?.speed && prefab.motion.speed > 0 && prefab.durationMs <= 0) {
@@ -162,10 +225,14 @@ export class VfxEngine {
       travelDurationMs = Math.max(120, (dist / prefab.motion.speed) * 1000)
     }
 
-    const maxParticleLife = prefab.layers.reduce((acc, l) => Math.max(acc, l.lifeMaxMs ?? 1200), 1200)
-    const failsafeMs = prefab.looping
+    const looping = isVfxPrefabLooping(prefab)
+    const maxLayerLife = prefab.layers.reduce(
+      (acc, l) => Math.max(acc, (l.durationMs ?? 0) + (l.lifeMaxMs ?? 1200)),
+      1200
+    )
+    const failsafeMs = looping
       ? Number.POSITIVE_INFINITY
-      : Math.max(travelDurationMs, prefab.durationMs) + maxParticleLife + 2500
+      : Math.max(travelDurationMs, prefab.durationMs, maxLayerLife) + 12000
 
     const screenFactor =
       prefab.space === 'screen'
@@ -174,11 +241,25 @@ export class VfxEngine {
     const effScale = scale * screenFactor
     const effIntensity = intensity * Math.max(0.75, Math.min(2.0, screenFactor))
 
+    const layersById = new Map<string, VfxLayerDef>()
+    for (const l of prefab.layers) {
+      if (l.enabled !== false && !l.detached) layersById.set(l.id, l)
+    }
+    const subsById = new Map<string, VfxSubEmitterRef>()
+    for (const s of prefab.subEmitters ?? []) {
+      if (!s.detached) subsById.set(s.id, s)
+    }
+
+    const compiledGraph = eventGraphOf(prefab)
+
     const instance: ActiveVfxInstance = {
       id,
       prefab,
       container,
-      layers: [],
+      router: null as unknown as VfxEventRouter,
+      layersById,
+      subsById,
+      activeSlots: [],
       origin,
       currentPos: { x: origin.x, y: origin.y },
       target,
@@ -192,28 +273,27 @@ export class VfxEngine {
       depth,
       elapsedMs: 0,
       travelDurationMs,
-      emitting: true,
+      stopped: false,
       impactFired: false,
-      endFired: false,
-      travelTimers: (prefab.subEmitters ?? []).map(() => 0),
+      travelTickMs: 0,
       failsafeMs,
       onImpact: ctx.onImpact ?? null,
       onComplete: ctx.onComplete ?? null
     }
 
-    for (const layerDef of prefab.layers) {
-      if (layerDef.enabled === false || layerDef.detached) continue
-      const trig = layerDef.triggerEvent
-      // Custom gameplay events (anything outside built-in lifecycle) are spawned on demand via `dispatchEvent`
-      const isCustomEvent = Boolean(trig && trig !== 'onSpawn' && trig !== 'onTravel' && trig !== 'onImpact' && trig !== 'onEnd')
-      if (isCustomEvent) continue
-      const immediate = !layerDef.afterLayerId && (!trig || trig === 'onSpawn' || trig === 'onTravel')
-      const slot = this.createLayerSlot(instance, layerDef, immediate, null, false)
-      if (slot) instance.layers.push(slot)
-    }
+    instance.router = new VfxEventRouter(compiledGraph, {
+      onTargetEvent: (nodeId, port, pos) => this.handleTargetEvent(instance, nodeId, port, pos),
+      onHopLimitExceeded: () =>
+        reportOnce(
+          `vfx:hops:${prefab.id}`,
+          `VFX "${prefab.name}" exceeded the per-frame event limit (check for an infinite event cycle)`,
+          new Error('Per-frame event hop limit exceeded')
+        )
+    })
 
     this.instances.push(instance)
-    this.fireSubEmitters(instance, 'onSpawn', instance.currentPos)
+    instance.router.beginFrame()
+    instance.router.emitRoot('start', instance.currentPos)
 
     // Optional warmup pre-simulation (e.g. steady rain or torches immediately full on frame 1)
     if (prefab.warmupMs && prefab.warmupMs > 0) {
@@ -234,8 +314,14 @@ export class VfxEngine {
       this.destroyInstance(inst)
       return
     }
-    inst.emitting = false
-    inst.failsafeMs = inst.elapsedMs + 5000
+    inst.stopped = true
+    inst.router.beginFrame()
+    inst.router.emitRoot('stop', inst.currentPos)
+    inst.router.cancelAll()
+    for (const slot of inst.activeSlots) {
+      slot.emitting = false
+    }
+    inst.failsafeMs = Math.min(inst.failsafeMs, inst.elapsedMs + 5000)
   }
 
   setInstanceIntensity(handleId: number, intensity: number): void {
@@ -244,12 +330,12 @@ export class VfxEngine {
   }
 
   /**
-   * Dispatches a named gameplay/ECS event (e.g. `'onHit'`, `'onBlock'`, `'onCrit'`) to matching
-   * live VFX instances. Re-triggers any subscribed layers as fresh ephemeral one-shot bursts
-   * and fires subscribed sub-emitters without interrupting a looping aura.
+   * Dispatches a named event (`'start'`, `'stop'`, `'impact'`, `'onHit'`, etc.) to matching
+   * live VFX instances through their compiled event router.
    */
   dispatchEvent(eventName: string, opts?: VfxDispatchOptions): number {
     if (this.disposed || !eventName) return 0
+    const normalized = LEGACY_EVENT_ALIASES[eventName] ?? eventName
     let triggered = 0
     for (const inst of this.instances) {
       if (opts?.handleId !== undefined && inst.id !== opts.handleId) continue
@@ -257,64 +343,84 @@ export class VfxEngine {
       if (opts?.tag !== undefined && !inst.tags.includes(opts.tag)) continue
 
       const pos = opts?.pos ? { x: opts.pos.x, y: opts.pos.y } : { x: inst.currentPos.x, y: inst.currentPos.y }
-      let hitInst = false
-
-      for (const layerDef of inst.prefab.layers) {
-        if (layerDef.enabled === false || layerDef.detached) continue
-        if (layerDef.triggerEvent !== eventName) continue
-        const slot = this.createLayerSlot(inst, layerDef, true, pos, true)
-        if (slot) {
-          inst.layers.push(slot)
-          hitInst = true
-        }
+      if (normalized === 'stop') {
+        this.stop(inst.id, false)
+        triggered += 1
+        continue
       }
-
-      if (inst.prefab.subEmitters?.some((s) => !s.detached && s.event === eventName)) {
-        this.fireSubEmitters(inst, eventName, pos)
-        hitInst = true
-      }
-
-      if (hitInst) triggered += 1
+      inst.router.beginFrame()
+      inst.router.emitRoot(normalized, pos)
+      triggered += 1
     }
     return triggered
   }
 
-  private createLayerSlot(
-    inst: ActiveVfxInstance,
-    layerDef: VfxLayerDef,
-    activated: boolean,
-    anchorPos: Point2D | null,
-    ephemeral: boolean
-  ): ActiveLayerSlot | null {
+  private handleTargetEvent(inst: ActiveVfxInstance, nodeId: string, port: string, pos: Point2D): void {
+    const layerDef = inst.layersById.get(nodeId)
+    if (layerDef) {
+      if (port === 'start') {
+        this.startLayer(inst, layerDef, pos)
+      } else if (port === 'stop') {
+        this.stopLayer(inst, nodeId)
+      }
+      return
+    }
+    const sub = inst.subsById.get(nodeId)
+    if (sub && port === 'start') {
+      this.spawnSubEmitter(inst, sub, pos)
+    }
+  }
+
+  private startLayer(inst: ActiveVfxInstance, layerDef: VfxLayerDef, pos: Point2D): void {
+    const existingForLayer = inst.activeSlots.filter((s) => s.def.id === layerDef.id)
+    // If looping and already running, keep it running cleanly rather than stacking duplicates
+    if (layerDef.playMode === 'looping' && existingForLayer.some((s) => s.emitting)) return
+    if (existingForLayer.length >= MAX_SLOTS_PER_LAYER) {
+      const oldest = existingForLayer[0]
+      this.disposeLayer(oldest)
+      const idx = inst.activeSlots.indexOf(oldest)
+      if (idx >= 0) inst.activeSlots.splice(idx, 1)
+    }
+    const followsInstance = !inst.impactFired && pos.x === inst.currentPos.x && pos.y === inst.currentPos.y
+    const slot = this.createLayerSlot(inst, layerDef, followsInstance ? null : { x: pos.x, y: pos.y })
+    if (!slot) return
+    inst.activeSlots.push(slot)
+    inst.router.emit(layerDef.id, 'onStart', pos)
+  }
+
+  private stopLayer(inst: ActiveVfxInstance, layerId: string): void {
+    for (const slot of inst.activeSlots) {
+      if (slot.def.id === layerId) slot.emitting = false
+    }
+  }
+
+  private createLayerSlot(inst: ActiveVfxInstance, layerDef: VfxLayerDef, anchorPos: Point2D | null): ActiveLayerSlot | null {
     const factory = resolveLayerFactory(layerDef.kind)
     if (!factory) return null
     const layerId = layerDef.id
-    const hasDeathHook = Boolean(
-      inst.prefab.subEmitters?.some(
-        (s) => !s.detached && s.event === 'onParticleDeath' && (!s.sourceLayerId || s.sourceLayerId === layerId)
-      )
-    )
-    const runtime = factory.create(layerDef, {
-      parent: inst.container,
-      pool: this.pool,
-      palette: this.palette,
-      viewportWidth: this.viewportWidth,
-      viewportHeight: this.viewportHeight,
-      scale: inst.effScale,
-      intensity: inst.effIntensity,
-      onParticleDeath: hasDeathHook
-        ? (pos) => this.fireSubEmitters(inst, 'onParticleDeath', pos, layerId)
-        : undefined
-    })
+    let runtime: LayerRuntime
+    try {
+      runtime = factory.create(layerDef, {
+        parent: inst.container,
+        pool: this.pool,
+        palette: this.palette,
+        viewportWidth: this.viewportWidth,
+        viewportHeight: this.viewportHeight,
+        scale: inst.effScale,
+        intensity: inst.effIntensity,
+        onParticleDeath: (deathPos) => inst.router.emit(layerId, 'onParticleDeath', deathPos)
+      })
+    } catch (err) {
+      reportOnce(`layer:${layerDef.kind}`, `A "${layerDef.kind}" layer could not start; it is left out`, err)
+      return null
+    }
     return {
       def: layerDef,
       runtime,
-      activated,
-      activatedAtMs: activated ? inst.elapsedMs : 0,
-      emitting: activated,
+      activatedAtMs: inst.elapsedMs,
+      emitting: true,
       finished: false,
-      anchorPos,
-      ephemeral
+      anchorPos
     }
   }
 
@@ -340,7 +446,9 @@ export class VfxEngine {
   }
 
   private stepInstance(inst: ActiveVfxInstance, dt: number): boolean {
-    inst.elapsedMs += dt * 1000
+    const dtMs = dt * 1000
+    inst.elapsedMs += dtMs
+    inst.router.beginFrame()
 
     // 1. Update root position (anchor or projectile MotionDriver)
     if (inst.anchor) {
@@ -354,168 +462,127 @@ export class VfxEngine {
     } else if (inst.target && inst.prefab.motion) {
       const driver = resolveMotionDriver(inst.prefab.motion.kind)
       const progress = Math.min(1, inst.elapsedMs / Math.max(1, inst.travelDurationMs))
-      if (driver) {
-        const next = driver.evaluate({
-          origin: inst.origin,
-          target: inst.target,
-          progress,
-          elapsedSec: inst.elapsedMs * 0.001,
-          config: inst.prefab.motion
-        })
+      const next = driver
+        ? motionAt(driver, {
+            origin: inst.origin,
+            target: inst.target,
+            progress,
+            elapsedSec: inst.elapsedMs * 0.001,
+            config: inst.prefab.motion
+          })
+        : null
+      if (next) {
         inst.currentPos.x = next.x
         inst.currentPos.y = next.y
+      }
+      if (!inst.impactFired && !inst.stopped) {
+        inst.travelTickMs += dtMs
+        if (inst.travelTickMs >= TRAVEL_TICK_INTERVAL_MS) {
+          inst.travelTickMs -= TRAVEL_TICK_INTERVAL_MS
+          inst.router.emitRoot('travel', inst.currentPos)
+        }
       }
       if (progress >= 1 && !inst.impactFired) {
         inst.impactFired = true
-        inst.emitting = false
+        for (const slot of inst.activeSlots) slot.emitting = false
+        inst.failsafeMs = Math.min(inst.failsafeMs, inst.elapsedMs + 3500)
         inst.onImpact?.()
         inst.onImpact = null
-        this.activateLayersForEvent(inst, 'onImpact', inst.target)
-        this.fireSubEmitters(inst, 'onImpact', inst.target)
+        inst.router.emitRoot('impact', inst.target)
       }
-    } else if (inst.prefab.motion?.kind === 'orbit') {
-      const driver = resolveMotionDriver('orbit')
-      if (driver) {
-        const next = driver.evaluate({
-          origin: inst.origin,
-          target: inst.origin,
-          progress: 0,
-          elapsedSec: inst.elapsedMs * 0.001,
-          config: inst.prefab.motion
-        })
+    } else if (inst.prefab.motion) {
+      const driver = resolveMotionDriver(inst.prefab.motion.kind)
+      const next = driver?.inPlace
+        ? motionAt(driver, {
+            origin: inst.origin,
+            target: inst.origin,
+            progress: 0,
+            elapsedSec: inst.elapsedMs * 0.001,
+            config: inst.prefab.motion
+          })
+        : null
+      if (next) {
         inst.currentPos.x = next.x
         inst.currentPos.y = next.y
       }
+    } else if (inst.target && !inst.impactFired && inst.elapsedMs >= inst.travelDurationMs) {
+      inst.impactFired = true
+      for (const slot of inst.activeSlots) slot.emitting = false
+      inst.failsafeMs = Math.min(inst.failsafeMs, inst.elapsedMs + 3500)
+      inst.onImpact?.()
+      inst.onImpact = null
+      inst.router.emitRoot('impact', inst.target)
     }
 
-    // 2. Periodic onTravel sub-emitters
-    if (inst.emitting && inst.prefab.subEmitters?.length) {
-      for (let si = 0; si < inst.prefab.subEmitters.length; si += 1) {
-        const sub = inst.prefab.subEmitters[si]
-        if (sub.detached || sub.event !== 'onTravel') continue
-        const interval = sub.intervalMs ?? 120
-        inst.travelTimers[si] = (inst.travelTimers[si] ?? 0) + dt * 1000
-        if (inst.travelTimers[si] >= interval) {
-          inst.travelTimers[si] -= interval
-          this.spawnSubEmitter(inst, sub, inst.currentPos)
+    // 2. Advance pending flow-node timers (Delay, Repeat, Sequence)
+    inst.router.step(dtMs)
+
+    // 3. Step all active layer slots & fire On End when one-shot/stopped slots finish draining
+    let anyAlive = false
+    for (let li = inst.activeSlots.length - 1; li >= 0; li -= 1) {
+      const slot = inst.activeSlots[li]
+      const localElapsed = Math.max(0, inst.elapsedMs - slot.activatedAtMs)
+      const isLooping = slot.def.playMode === 'looping'
+      const startDelay = slot.def.startDelayMs ?? 0
+      const layerDur = slot.def.durationMs ?? 0
+
+      // Determine whether this slot should still emit on this frame
+      if (slot.emitting && !isLooping) {
+        if (layerDur > 0 && localElapsed >= startDelay + layerDur) {
+          slot.emitting = false
+        } else if (layerDur <= 0 && slot.def.kind === 'particle_emitter') {
+          const rate = slot.def.ratePerSec ?? 0
+          const lastBurstMs = (slot.def.bursts ?? []).reduce((m, b) => Math.max(m, b.timeMs), 0)
+          // Burst-only one-shot stops emitting right after its final burst; rate-only one-shot uses a 1s default window
+          const stopAt = rate <= 0 ? startDelay + lastBurstMs + 16 : startDelay + 1000
+          if (localElapsed >= stopAt) slot.emitting = false
+        } else if (layerDur <= 0 && (slot.def.kind === 'light_glow' || slot.def.kind === 'ribbon_trail')) {
+          if (localElapsed >= startDelay + 600) slot.emitting = false
         }
       }
-    }
 
-    // 3. Transition non-looping prefabs to draining once duration elapses
-    if (!inst.prefab.looping && inst.prefab.durationMs > 0 && inst.elapsedMs >= inst.prefab.durationMs) {
-      inst.emitting = false
-      if (!inst.impactFired && inst.target) {
-        inst.impactFired = true
-        inst.onImpact?.()
-        inst.onImpact = null
-        this.activateLayersForEvent(inst, 'onImpact', inst.target)
-        this.fireSubEmitters(inst, 'onImpact', inst.target)
+      const basePos = slot.anchorPos ?? inst.currentPos
+      const off = slot.def.offset
+      const pos = off ? { x: basePos.x + off[0] * inst.scale, y: basePos.y + off[1] * inst.scale } : basePos
+
+      let alive: boolean
+      try {
+        slot.runtime.update({
+          dt,
+          elapsedMs: localElapsed,
+          emitting: slot.emitting,
+          origin: pos,
+          target: inst.target ?? undefined,
+          viewportWidth: this.viewportWidth,
+          viewportHeight: this.viewportHeight,
+          scale: inst.scale,
+          intensity: inst.intensity,
+          palette: this.palette
+        })
+        alive = slot.runtime.hasAliveWork()
+      } catch (err) {
+        reportOnce(`layer:${slot.def.kind}`, `A "${slot.def.kind}" layer failed while playing and was stopped`, err)
+        this.disposeLayer(slot)
+        inst.activeSlots.splice(li, 1)
+        continue
       }
-    }
 
-    // 4. Step all activated layers & propagate layer-to-layer onEnd chains
-    let anyAlive = false
-    for (let li = inst.layers.length - 1; li >= 0; li -= 1) {
-      const slot = inst.layers[li]
-      if (!slot.activated) continue
-      const localElapsed = Math.max(0, inst.elapsedMs - slot.activatedAtMs)
-      const layerDur = slot.def.durationMs ?? 0
-      const trig = slot.def.triggerEvent
-      const isTriggerLayer = Boolean(
-        slot.ephemeral || slot.def.afterLayerId || (trig && trig !== 'onSpawn' && trig !== 'onTravel')
-      )
-      const slotEmitting = isTriggerLayer
-        ? slot.emitting && (layerDur > 0 ? localElapsed < layerDur : localElapsed < 450)
-        : inst.emitting && slot.emitting
-      const pos = slot.anchorPos ?? inst.currentPos
-      slot.runtime.update({
-        dt,
-        elapsedMs: localElapsed,
-        emitting: slotEmitting,
-        origin: pos,
-        viewportWidth: this.viewportWidth,
-        viewportHeight: this.viewportHeight,
-        scale: inst.scale,
-        intensity: inst.intensity,
-        palette: this.palette
-      })
-      const alive = slot.runtime.hasAliveWork()
-      if (alive || slotEmitting) {
+      if (alive || slot.emitting) {
         anyAlive = true
       } else if (!slot.finished) {
         slot.finished = true
-        slot.emitting = false
-        this.activateChainedLayers(inst, slot.def.id, pos)
-        this.fireSubEmitters(inst, 'onEnd', pos, slot.def.id)
-        if (slot.ephemeral) {
-          slot.runtime.dispose()
-          inst.layers.splice(li, 1)
-        }
+        this.disposeLayer(slot)
+        inst.activeSlots.splice(li, 1)
+        inst.router.emit(slot.def.id, 'onEnd', pos)
       }
     }
 
-    // 5. Check completion or failsafe ceiling
-    if ((!inst.emitting && !anyAlive) || inst.elapsedMs >= inst.failsafeMs) {
-      if (!inst.endFired) {
-        inst.endFired = true
-        const activatedEnd = this.activateLayersForEvent(inst, 'onEnd', inst.currentPos)
-        this.fireSubEmitters(inst, 'onEnd', inst.currentPos)
-        if (activatedEnd && inst.elapsedMs < inst.failsafeMs) {
-          inst.failsafeMs = Math.max(inst.failsafeMs, inst.elapsedMs + 3000)
-          return false
-        }
-      }
+    // 4. Instance completes when no layers are alive/emitting AND no flow timers are pending (or failsafe hit)
+    const pendingFlow = inst.router.hasPendingWork()
+    if ((!anyAlive && !pendingFlow && inst.activeSlots.length === 0) || inst.elapsedMs >= inst.failsafeMs) {
       return true
     }
     return false
-  }
-
-  private activateLayersForEvent(
-    inst: ActiveVfxInstance,
-    event: 'onImpact' | 'onEnd',
-    pos: Point2D
-  ): boolean {
-    let any = false
-    for (const slot of inst.layers) {
-      if (slot.activated || slot.def.triggerEvent !== event) continue
-      slot.activated = true
-      slot.activatedAtMs = inst.elapsedMs
-      slot.emitting = true
-      slot.anchorPos = { x: pos.x, y: pos.y }
-      any = true
-    }
-    return any
-  }
-
-  private activateChainedLayers(inst: ActiveVfxInstance, finishedLayerId: string, pos: Point2D): void {
-    for (const slot of inst.layers) {
-      if (slot.activated || slot.def.afterLayerId !== finishedLayerId) continue
-      slot.activated = true
-      slot.activatedAtMs = inst.elapsedMs
-      slot.emitting = true
-      slot.anchorPos = { x: pos.x, y: pos.y }
-    }
-  }
-
-  private fireSubEmitters(
-    parent: ActiveVfxInstance,
-    event: VfxSubEmitterRef['event'],
-    pos: Point2D,
-    sourceLayerId?: string
-  ): void {
-    const subs = parent.prefab.subEmitters
-    if (!subs?.length) return
-    for (const sub of subs) {
-      if (sub.detached || sub.event !== event) continue
-      if (sourceLayerId) {
-        if (sub.sourceLayerId && sub.sourceLayerId !== sourceLayerId) continue
-        if (event === 'onEnd' && !sub.sourceLayerId) continue
-      } else if (sub.sourceLayerId) {
-        continue
-      }
-      this.spawnSubEmitter(parent, sub, pos)
-    }
   }
 
   private spawnSubEmitter(parent: ActiveVfxInstance, sub: VfxSubEmitterRef, pos: Point2D): void {
@@ -530,17 +597,33 @@ export class VfxEngine {
       {
         origin: { x: pos.x, y: pos.y },
         scale: parent.scale * (sub.scale ?? 1),
-        intensity: parent.intensity
+        intensity: parent.intensity,
+        onComplete: () => {
+          if (!this.disposed && this.instances.includes(parent)) {
+            parent.router.beginFrame()
+            parent.router.emit(sub.id, 'onEnd', pos)
+          }
+        }
       },
       parent.depth + 1
     )
   }
 
+  /** Lets go of a layer; a dispose that fails is reported, and its display objects still go with the instance. */
+  private disposeLayer(slot: ActiveLayerSlot): void {
+    try {
+      slot.runtime.dispose()
+    } catch (err) {
+      reportOnce(`dispose:${slot.def.kind}`, `A "${slot.def.kind}" layer could not be cleaned up`, err)
+    }
+  }
+
   private destroyInstance(inst: ActiveVfxInstance): void {
     const idx = this.instances.indexOf(inst)
     if (idx >= 0) this.instances.splice(idx, 1)
-    for (const slot of inst.layers) slot.runtime.dispose()
-    inst.layers.length = 0
+    inst.router.cancelAll()
+    for (const slot of inst.activeSlots) this.disposeLayer(slot)
+    inst.activeSlots.length = 0
     inst.container.removeFromParent()
     inst.container.destroy({ children: true, texture: false, textureSource: false })
     const onDone = inst.onComplete

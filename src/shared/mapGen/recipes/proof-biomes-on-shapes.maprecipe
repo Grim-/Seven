@@ -1,0 +1,25 @@
+[meta]
+id = builtin:proof:biomes-on-shapes
+name = Biomes Bound to Shapes
+category = Proof
+order = 101
+size = 80
+seed = biomes-on-shapes-7
+description = Two stamps each carry their own Biome onto one Temperate island: a Desert blob and a Tundra cross. Each keeps its Biome’s own rules (dunes, frozen rivers) inside its shape.
+
+[nodes]
+n_root = root(size=[80, 80]) at=60,180
+n_land = shaper_stamped(biome=temperate) at=340,180
+n_blob = stamp_blob(size=[30, 30]) at=340,520
+n_desert = stamp_apply(fill=desert, offset=[-16, -12]) at=640,180
+n_cross = stamp_cross(size=[26, 26]) at=640,520
+n_tundra = stamp_apply(fill=tundra, offset=[16, 14]) at=940,180
+n_out = map_output(layerName="Biomes on Shapes") at=1240,180
+
+[wires]
+n_root.out -> n_land.in
+n_land.terrain -> n_desert.base
+n_blob.mask -> n_desert.mask
+n_desert.map -> n_tundra.base
+n_cross.mask -> n_tundra.mask
+n_tundra.map -> n_out.map

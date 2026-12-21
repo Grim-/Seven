@@ -10,7 +10,10 @@ function describe(phase: TurnPhase | undefined): { icon: React.ReactNode; text: 
   if (!phase) return { icon: <Hourglass className="h-3.5 w-3.5" />, text: 'Starting' }
   switch (phase.kind) {
     case 'reading':
-      return { icon: <BookOpen className="h-3.5 w-3.5" />, text: phase.tool ? `Reading the result of ${pretty(phase.tool)}` : 'Reading your message' }
+      return {
+        icon: <BookOpen className="h-3.5 w-3.5" />,
+        text: phase.tool ? `Reading the result of ${pretty(phase.tool)}` : (phase.detail ?? 'Reading your message')
+      }
     case 'thinking':
       return { icon: <Brain className="h-3.5 w-3.5" />, text: 'Thinking' }
     case 'tool':

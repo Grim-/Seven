@@ -79,6 +79,8 @@ import {
   type CanvasLayerState
 } from '../canvasEditor'
 import { brushShapeRegistry } from '@shared/extensions/brushes'
+import { resolveTilesetHandler } from '@shared/extensions/tilesets'
+import { useApp } from '../../store/app'
 import { useExtensions } from '../../lib/useExtensions'
 import '../../extensions/registerBuiltins'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
@@ -105,6 +107,7 @@ import { discoverAnchors, generateDungeon, generateMap, resolveDungeonTiles, res
 import { anchorSpawners, graphResultTiles, terrainTilesetFor, writeGeneratedMap } from '@shared/mapGen/writeMap'
 import './generator/materials'
 import { MapGeneratorSlateBody, type ExtendedGenerateConfig } from './MapGeneratorSlateBody'
+import { consumeOpenGeneratorForMap } from './MapHome'
 import { MapCanvasSetupPanel } from './MapCanvasSetupPanel'
 import { type MapTool } from './OverlayToolbar'
 import { LayerDeck } from './LayerDeck'
@@ -127,7 +130,7 @@ import {
   type PaletteDockHeight
 } from './BuildPaletteDock'
 import { buildTerrainCatalog, TilesetTileThumb } from './TilesetTileThumb'
-import { applyWangPaint, isWangTileset, type BrushShape } from './wangAutoTile'
+import { applyWangPaint, type BrushShape } from './wangAutoTile'
 
 type MapRailTabId = 'layers' | 'props' | 'markers'
 type BlueprintPaletteCat = 'terrain' | 'props' | 'spawners' | 'generate'
@@ -236,17 +239,15 @@ function MapEditor({ source }: { source: MapData }) {
   const [useWang, setUseWang] = useState(true)
   const [islandCollar, setIslandCollar] = useState(true)
   const [activeTilesetId, setActiveTilesetId] = useState<string | null>(source.tilesets[0]?.id ?? null)
-  const [openSlates, setOpenSlates] = useState<MapSlateId[]>([])
+  const [openSlates, setOpenSlates] = useState<MapSlateId[]>(() => (consumeOpenGeneratorForMap(source.id) ? ['generator'] : []))
   const toggleSlate = (slate: MapSlateId) =>
     setOpenSlates((prev) => (prev.includes(slate) ? prev.filter((s) => s !== slate) : [...prev, slate]))
   const ensureSlateOpen = (slate: MapSlateId) =>
     setOpenSlates((prev) => (prev.includes(slate) ? prev : [...prev, slate]))
   const [selectedGid, setSelectedGid] = useState<number>(() => {
     const firstSet = source.tilesets[0]
-    if (firstSet && isWangTileset(firstSet.count, firstSet.name)) {
-      return 15657 + firstSet.first // Grassland solid Wang tile
-    }
-    return firstSet ? firstSet.first : 4
+    if (firstSet) return resolveTilesetHandler(firstSet)?.defaultGid(firstSet) ?? firstSet.first
+    return 4
   })
   const [brushSize, setBrushSize] = useState(1)
   const [brushShape, setBrushShape] = useState<BrushShape>('circle')
@@ -644,7 +645,7 @@ function MapEditor({ source }: { source: MapData }) {
     const lowerName = target.name.toLowerCase()
     const isCollisionTarget = lowerName.includes('collision')
     const isBridgeTarget = lowerName.includes('bridge')
-    const wangReady = Boolean(!isCollisionTarget && useWang && activeSet && isWangTileset(activeSet.count, activeSet.name))
+    const wangReady = Boolean(!isCollisionTarget && useWang && activeSet && resolveTilesetHandler(activeSet)?.supportsAutoTile)
 
     // If painting on a ground tile layer, also auto-sync any matching-size Collision layer
     const collisionLayer = !isCollisionTarget
@@ -747,13 +748,16 @@ function MapEditor({ source }: { source: MapData }) {
         : config.type === 'dungeon'
           ? resolveDungeonTiles(result, { firstGid: 1, terrainMapping: (config.dungeonMapping ?? null) as any })
           : resolveOverworldTiles(result, { firstGid: 1, terrainMapping: (config.overworldMapping ?? null) as any })
-      const bundled = await engine('maps.ensureDefaultTileset')
+      const outNode = config.graph?.nodes.find((n) => n.kind === 'map_output')
+      const recipeTilesetId = (outNode?.params.tilesetAssetId as string | undefined) || null
+      const overrideAssetId = recipeTilesetId ?? useApp.getState().settings?.defaultTilesetAssetId ?? null
+      const bundled = await engine('maps.ensureDefaultTileset', { overrideAssetId })
       if (bundled) {
         useData.getState().onAsset(bundled.asset.id, bundled.asset)
       }
 
       // Optional Semantic Anchor extraction (`discoverAnchors` -> blueprint Spawner markers)
-      let nextSpawners: CreatureSpawner[] = prebuilt?.anchors?.items.length ? anchorSpawners(prebuilt) : []
+      let nextSpawners: CreatureSpawner[] = prebuilt?.anchors ? anchorSpawners(prebuilt) : []
       if (!nextSpawners.length && config.extractAnchors) {
         const graph = discoverAnchors(result)
         const anchorPlaces = Object.values(graph.places).slice(0, 12)
@@ -949,7 +953,7 @@ function MapEditor({ source }: { source: MapData }) {
         badge: 'SEA',
         description: 'Generate a fresh 64×64 island chain surrounded by ocean.',
         art: <Waves className="h-7 w-7 text-tint-cyan" />,
-        onPick: () => void handleGenerate({ type: 'overworld', kind: 'archipelago', width: 64, height: 64, seed: String(Math.floor(Math.random() * 999999)), config: {} })
+        onPick: () => void handleGenerate({ type: 'overworld', kind: 'archipelago', width: 200, height: 200, seed: String(Math.floor(Math.random() * 999999)), config: {} })
       },
       {
         id: 'gen-stamped',
@@ -957,7 +961,7 @@ function MapEditor({ source }: { source: MapData }) {
         badge: 'LAND',
         description: 'Generate a fresh 64×64 landmass continent.',
         art: <Mountain className="h-7 w-7 text-ok" />,
-        onPick: () => void handleGenerate({ type: 'overworld', kind: 'stamped', width: 64, height: 64, seed: String(Math.floor(Math.random() * 999999)), config: {} })
+        onPick: () => void handleGenerate({ type: 'overworld', kind: 'stamped', width: 200, height: 200, seed: String(Math.floor(Math.random() * 999999)), config: {} })
       },
       {
         id: 'gen-dungeon',
@@ -965,7 +969,7 @@ function MapEditor({ source }: { source: MapData }) {
         badge: 'BSP',
         description: 'Generate a procedural dungeon rooms & corridors blueprint.',
         art: <Compass className="h-7 w-7 text-warn" />,
-        onPick: () => void handleGenerate({ type: 'dungeon', kind: 'bsp', width: 64, height: 64, seed: String(Math.floor(Math.random() * 999999)), config: {} })
+        onPick: () => void handleGenerate({ type: 'dungeon', kind: 'bsp', width: 200, height: 200, seed: String(Math.floor(Math.random() * 999999)), config: {} })
       },
       {
         id: 'gen-tile-layer',
@@ -1508,10 +1512,22 @@ function MapEditor({ source }: { source: MapData }) {
             setRedoStack([])
           }}>Discard pending edits</Button>
         )}
-        <Button size="sm" variant={pending || !draft.subdivision ? 'primary' : 'secondary'} disabled={saved.status === 'saving'}
-          title={draft.subdivision ? undefined : 'This map has no Voronoi cells yet. Generate them before using it.'}
-          onClick={() => setReview({})}>
-          {pending ? 'Review unsaved terrain' : draft.subdivision ? 'Voronoi cells' : 'Generate Voronoi cells (required)'}
+        <Button
+          size="sm"
+          variant={pending || !draft.subdivision ? 'primary' : 'secondary'}
+          disabled={saved.status === 'saving'}
+          title={
+            draft.subdivision
+              ? `${draft.subdivision.cells.length} canonical Voronoi cells ready for World region painting — click to review or regenerate`
+              : 'Required: generate canonical Voronoi cells so this map blueprint can be painted into World regions.'
+          }
+          onClick={() => setReview({})}
+        >
+          {pending
+            ? 'Review terrain & Voronoi'
+            : draft.subdivision
+              ? `Voronoi · ${draft.subdivision.cells.length} cells`
+              : 'Generate Voronoi (required)'}
         </Button>
         {!pending && <SaveState status={saved.status} error={saved.error} />}
       </EntryHeader>
@@ -1588,6 +1604,7 @@ function MapEditor({ source }: { source: MapData }) {
                       tool={tool}
                       paintMode={paintMode}
                       useWang={useWang}
+                      activeTilesetId={activeTilesetId}
                       activeTileLayer={activeTileLayer}
                       selectedGid={selectedGid}
                       brushSize={brushSize}
@@ -1890,7 +1907,7 @@ function MapEditor({ source }: { source: MapData }) {
                                   if (!id) return
                                   setActiveTilesetId(id)
                                   const ts = draft.tilesets.find((t) => t.id === id)
-                                  if (ts) setSelectedGid(isWangTileset(ts.count, ts.name) ? 15657 + ts.first : ts.first)
+                                  if (ts) setSelectedGid(resolveTilesetHandler(ts)?.defaultGid(ts) ?? ts.first)
                                 }}
                               />
                             </div>
@@ -2178,12 +2195,13 @@ function MapEditor({ source }: { source: MapData }) {
               >
                 <TilesetManagerPanel
                   tilesets={draft.tilesets}
+                  layers={draft.layers}
                   defaultTileSize={draft.tile}
                   activeTilesetId={activeTilesetId}
                   onSelectActive={(id) => {
                     setActiveTilesetId(id)
                     const ts = draft.tilesets.find((t) => t.id === id)
-                    if (ts) setSelectedGid(isWangTileset(ts.count, ts.name) ? 15657 + ts.first : ts.first)
+                    if (ts) setSelectedGid(resolveTilesetHandler(ts)?.defaultGid(ts) ?? ts.first)
                   }}
                   onChange={(tilesets) => commitChange({ ...draft, tilesets })}
                 />
@@ -2353,12 +2371,13 @@ function MapEditor({ source }: { source: MapData }) {
               >
                 <TilesetManagerPanel
                   tilesets={draft.tilesets}
+                  layers={draft.layers}
                   defaultTileSize={draft.tile}
                   activeTilesetId={activeTilesetId}
                   onSelectActive={(id) => {
                     setActiveTilesetId(id)
                     const ts = draft.tilesets.find((t) => t.id === id)
-                    if (ts) setSelectedGid(isWangTileset(ts.count, ts.name) ? 15657 + ts.first : ts.first)
+                    if (ts) setSelectedGid(resolveTilesetHandler(ts)?.defaultGid(ts) ?? ts.first)
                   }}
                   onChange={(tilesets) => commitChange({ ...draft, tilesets })}
                 />

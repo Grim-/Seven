@@ -1,4 +1,6 @@
+import { findSpriteSlice, parseSpriteRef } from '@shared/spriteAtlas'
 import { MissingFile } from '../../pictures/MissingFile'
+import { SpriteSliceCanvas } from '../../pictures/AssetMedia'
 import { useRef, type MouseEvent } from 'react'
 import type { LayerBase, PictureLayer } from '@shared/maps'
 import { assetUrl, useAsset } from '../../../store/data'
@@ -42,7 +44,9 @@ interface Props {
 
 export function PictureBox({ layer, editing, selected, hit, onChange, onPress, onClick, onMenu }: Props) {
   const isDataUri = layer.image.startsWith('data:')
+  const { spriteId } = isDataUri ? { spriteId: null } : parseSpriteRef(layer.image)
   const asset = useAsset(isDataUri ? '' : layer.image, `The map layer ${layer.name}`)
+  const slice = !isDataUri && spriteId && asset?.kind === 'image' ? findSpriteSlice(asset.atlas, spriteId) : null
   const zoom = useViewZoom()
   const box = useRef<HTMLDivElement>(null)
   const drag = useSpaceDrag<Mode>(
@@ -53,6 +57,7 @@ export function PictureBox({ layer, editing, selected, hit, onChange, onPress, o
   if (!isDataUri && asset === undefined) return null
   const shown = { ...layer, ...(drag.live ? patchOf(layer, drag.live, zoom) : {}) }
   const offset = { x: shown.offset.x - layer.offset.x, y: shown.offset.y - layer.offset.y }
+  const origin = slice ? `${slice.pivot.x * 100}% ${slice.pivot.y * 100}%` : 'center'
   return (
     <div
       ref={box}
@@ -63,10 +68,24 @@ export function PictureBox({ layer, editing, selected, hit, onChange, onPress, o
       onPointerUp={drag.end}
       onClick={onClick}
       onContextMenu={onMenu}
-      style={{ width: shown.size.w * shown.scale, height: shown.size.h * shown.scale, transform: `translate(${offset.x}px, ${offset.y}px) rotate(${shown.rotation}deg)`, transformOrigin: 'center' }}
+      style={{ width: shown.size.w * shown.scale, height: shown.size.h * shown.scale, transform: `translate(${offset.x}px, ${offset.y}px) rotate(${shown.rotation}deg)`, transformOrigin: origin }}
       className={cn('relative', hit ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none', editing && 'cursor-move', selected && 'outline-dashed outline-1 outline-secondary-ink')}
     >
-      {isDataUri || asset ? <img src={isDataUri ? layer.image : assetUrl(asset!)} alt={layer.name} draggable={false} className="block h-full w-full max-w-none select-none" /> : <MissingFile className="h-full w-full" />}
+      {isDataUri ? (
+        <img src={layer.image} alt={layer.name} draggable={false} className="block h-full w-full max-w-none select-none" />
+      ) : asset ? (
+        spriteId ? (
+          slice ? (
+            <SpriteSliceCanvas asset={asset} slice={slice} bleedInset={asset.atlas?.bleedInset ?? 0} className="block h-full w-full max-w-none select-none" />
+          ) : (
+            <MissingFile label="Missing sprite" className="h-full w-full" />
+          )
+        ) : (
+          <img src={assetUrl(asset)} alt={layer.name} draggable={false} className="block h-full w-full max-w-none select-none" />
+        )
+      ) : (
+        <MissingFile className="h-full w-full" />
+      )}
       {selected && editing && (
         <>
           <span data-hit onPointerDown={drag.begin('turn', box)} title="Turn (Shift: any angle)" className="shape-handle shape-point pointer-events-auto -top-5 left-1/2 cursor-grab rounded-full" />

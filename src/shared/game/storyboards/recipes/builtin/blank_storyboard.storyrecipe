@@ -1,0 +1,11 @@
+[meta]
+id = blank
+name = "Blank Storyboard"
+presentation = stage
+trigger = manual
+description = "Empty narrative storyboard ready for scenes, curtains, choices, and dialogue."
+order = 90
+
+[nodes]
+beat_1: scene_line "Opening Scene" text=""
+  line "" id=l_1

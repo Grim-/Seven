@@ -720,7 +720,10 @@ export class ExploreScene implements Scene {
 
     this.follow(at)
     const now = this.zonesAt(at)
-    for (const t of this.live()) if (t.fires === 'enter' && now.has(t.id) && !this.inside.has(t.id)) this.events.emit('trigger', { id: t.id, sheet: going.view.key })
+    for (const t of this.live()) {
+      if (t.fires === 'enter' && now.has(t.id) && !this.inside.has(t.id)) this.events.emit('trigger', { id: t.id, sheet: going.view.key })
+      else if (t.fires === 'exit' && !now.has(t.id) && this.inside.has(t.id)) this.events.emit('trigger', { id: t.id, sheet: going.view.key })
+    }
     this.inside = now
     this.engine.invalidate()
     if (!going.walk.done) return

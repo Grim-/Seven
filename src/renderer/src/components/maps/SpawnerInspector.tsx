@@ -1,5 +1,5 @@
 import { useMemo } from 'react'
-import { Check, Compass, Gem, RefreshCw, Shield, Skull, Sliders, Trash2 } from 'lucide-react'
+import { Check, Compass, Crosshair, Gem, RefreshCw, Shield, Skull, Sliders, Trash2 } from 'lucide-react'
 import type {
   CreatureDisposition,
   CreatureSpawner,
@@ -9,11 +9,12 @@ import type {
 import type { StoredLootTable } from '@shared/game/lootTables'
 import { showName } from '@shared/ids'
 import type { WorldNpc } from '@shared/worldNpcs'
-import { BrowsePick, Field, NumberField, Segmented, SliderNumber, VectorField, confirmDelete, type BrowseOption, type MenuItem } from '../ui'
+import { BrowsePick, Button, Field, NumberField, Segmented, SliderNumber, confirmDelete, type BrowseOption, type MenuItem } from '../ui'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { FactionSelect } from '../factions/FactionSelect'
 import { FlagSelect } from '../game/FlagSelect'
 import { InteractionPoints } from '../game/InteractionPoints'
+import { useMapPointPick } from './mapPointPick'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { InspectorShell, type InspectorTab } from './InspectorShell'
@@ -114,18 +115,30 @@ export function SpawnerInspector({
 
           <InteractionPoints
             value={spawner.interactionPoints}
+            origin={spawner.at}
             onChange={(interactionPoints) => onChange({ ...spawner, interactionPoints })}
           />
 
           <div className="flex flex-col gap-2 border-t border-line/40 pt-2.5">
-            <Field label="Position">
-              <VectorField
-                value={[Math.round(spawner.at.x), Math.round(spawner.at.y)]}
-                labels={['X', 'Y']}
-                step={1}
-                onChange={([x, y]) => onChange({ ...spawner, at: { x, y } })}
-              />
-            </Field>
+            <div className="flex items-center justify-between gap-2 border border-line/45 tone-well-40 px-2.5 py-1.5">
+              <span className="font-data text-[11px] text-dim">
+                At {Math.round(spawner.at.x)}, {Math.round(spawner.at.y)}
+              </span>
+              <Button
+                size="sm"
+                variant="secondary"
+                icon={<Crosshair className="h-3 w-3 text-accent" />}
+                onClick={() =>
+                  useMapPointPick.getState().arm({
+                    label: `${spawner.name || 'Spawner'} position`,
+                    origin: spawner.at,
+                    onPick: (at) => onChange({ ...spawner, at })
+                  })
+                }
+              >
+                Move on map
+              </Button>
+            </div>
             <div className="grid grid-cols-[56px_minmax(0,1fr)] items-center gap-1.5">
               <span className="font-label text-[10.5px] caps-5 text-faint">Facing °</span>
               <SliderNumber

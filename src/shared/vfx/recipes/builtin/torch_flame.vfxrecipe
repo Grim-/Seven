@@ -1,0 +1,20 @@
+# Seven VFX Recipe v1
+[meta]
+id = torch_flame
+name = Torch Flame
+category = prop
+space = world
+warmupMs = 1200
+order = 12
+description = Looping torch fire with rising flame tongues, drifting cinders, and flickering warm light.
+
+[nodes]
+root: vfx_root
+flames: particle_emitter name="Flame Tongues" playMode=looping blendMode=add sprite=flame_wisp ratePerSec=34 maxParticles=70 life=360..720 size=14..32 velocity=0,-70 velocityRandom=18,22 gravity=0,-45 turbulence=35,20 color=amber colorStops=0:ink@0.95,0.35:amber@0.9,0.75:alert@0.65,1:alert@0 shapeKind=circle_ring radius=8
+cinders: particle_emitter name="Rising Cinders" playMode=looping blendMode=add sprite=hard_spark ratePerSec=12 maxParticles=40 life=700..1400 size=3..6 velocity=0,-95 velocityRandom=26,25 gravity=0,-20 turbulence=35,20 color=amber colorStops=0:ink@1,0.6:amber@0.85,1:alert@0 shapeKind=circle_ring radius=10
+glow: light_glow name="Torch Glow" playMode=looping blendMode=add lightRadius=135 lightIntensity=0.72 lightFlicker=0.22 lightColor=amber
+
+[wires]
+root.start -> flames.start
+root.start -> cinders.start
+root.start -> glow.start

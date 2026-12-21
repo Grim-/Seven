@@ -1,7 +1,7 @@
-import { useRef, type MouseEvent, type PointerEvent } from 'react'
-import { Zap, MousePointerClick } from 'lucide-react'
+import { useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { LogOut, MousePointerClick, Zap } from 'lucide-react'
 import { shapeBounds, type Point, type Size } from '@shared/shapes'
-import { triggerBadgeLabel, type TriggerDef } from '@shared/game/triggers'
+import { describeTriggerSummary, type TriggerDef } from '@shared/game/triggers'
 import { OutlinePath } from '../shapes/OutlinePath'
 import { useViewZoom } from '../space/viewZoom'
 import { useSpaceDrag } from '../space/useSpaceDrag'
@@ -10,6 +10,7 @@ import { cn } from '../../lib/cn'
 interface Props {
   size: Size
   triggers: TriggerDef[]
+  objectCenters?: Map<string, Point>
   selected?: string | null
   onPick?: (trigger: TriggerDef) => void
   onMove?: (id: string, delta: Point) => void
@@ -26,6 +27,7 @@ function TriggerZone({
   index,
   selected,
   routed,
+  onHover,
   onPick,
   onMove,
   onResize,
@@ -35,6 +37,7 @@ function TriggerZone({
   index: number
   selected: boolean
   routed: boolean
+  onHover: (id: string | null) => void
   onPick?: (trigger: TriggerDef) => void
   onMove?: (id: string, delta: Point) => void
   onResize?: (id: string, w: number, h: number) => void
@@ -70,7 +73,12 @@ function TriggerZone({
   const width = isResizing ? Math.max(16, baseBounds.w + dxLive) : baseBounds.w
   const height = isResizing ? Math.max(16, baseBounds.h + dyLive) : baseBounds.h
   const isEnter = t.fires === 'enter'
+  const isExit = t.fires === 'exit'
   const interactive = canDrag || !routed
+
+  const hasObjectTarget = t.targets.some((x) => x.kind === 'object')
+  const hasLogicTarget = t.targets.some((x) => x.kind === 'board' && x.boardKind === 'logic')
+  const hasStoryTarget = t.targets.some((x) => x.kind === 'board' && x.boardKind !== 'logic')
 
   return (
     <div
@@ -80,7 +88,9 @@ function TriggerZone({
       draggable={false}
       data-hit={interactive || undefined}
       data-keep={canDrag || undefined}
-      title={`${t.name} (${triggerBadgeLabel(t)}) · Fires on ${t.fires}${canDrag ? ' · Drag to move' : ''}`}
+      title={`${t.name} · ${describeTriggerSummary(t)}${canDrag ? ' · Drag to move' : ''}`}
+      onMouseEnter={() => onHover(t.id)}
+      onMouseLeave={() => onHover(null)}
       onPointerDown={
         canDrag
           ? (e: PointerEvent<HTMLDivElement>) => {
@@ -134,11 +144,26 @@ function TriggerZone({
           canDrag ? 'cursor-grab active:cursor-grabbing' : 'pointer-events-none',
           isEnter
             ? 'border-accent tone-panel-90 text-accent'
-            : 'border-secondary-ink tone-panel-90 text-secondary-ink'
+            : isExit
+              ? 'border-tint-cyan tone-panel-90 text-tint-cyan'
+              : 'border-secondary-ink tone-panel-90 text-secondary-ink'
         )}
       >
-        {isEnter ? <Zap className="h-2.5 w-2.5 text-accent shrink-0" /> : <MousePointerClick className="h-2.5 w-2.5 text-secondary-ink shrink-0" />}
+        {isEnter ? (
+          <Zap className="h-2.5 w-2.5 text-accent shrink-0" />
+        ) : isExit ? (
+          <LogOut className="h-2.5 w-2.5 text-tint-cyan shrink-0" />
+        ) : (
+          <MousePointerClick className="h-2.5 w-2.5 text-secondary-ink shrink-0" />
+        )}
         <span className="truncate max-w-[140px]">{t.name}</span>
+        {(hasObjectTarget || hasLogicTarget || hasStoryTarget) && (
+          <span className="ml-0.5 flex items-center gap-0.5">
+            {hasObjectTarget && <span className="h-1.5 w-1.5 bg-tint-cyan" title="Links to Map Object" />}
+            {hasLogicTarget && <span className="h-1.5 w-1.5 bg-tint-blue" title="Runs Logic Board" />}
+            {hasStoryTarget && <span className="h-1.5 w-1.5 bg-accent" title="Runs Storyboard" />}
+          </span>
+        )}
       </span>
       {selected && canResize && (
         <span
@@ -161,18 +186,70 @@ function TriggerZone({
   )
 }
 
-export function TriggerOverlay({ triggers, selected, onPick, onMove, onResize, onMenu, routed = false, className }: Props) {
-  if (!triggers.length) return null
+export function TriggerOverlay({
+  size,
+  triggers,
+  objectCenters,
+  selected,
+  onPick,
+  onMove,
+  onResize,
+  onMenu,
+  routed = false,
+  className
+}: Props) {
+  const [hoveredId, setHoveredId] = useState<string | null>(null)
+  const focusId = hoveredId ?? selected ?? null
+
+  // Directional SVG wires from the hovered/selected TriggerZone to its linked map objects
+  const wires: { key: string; from: Point; to: Point }[] = []
+  if (focusId && objectCenters && objectCenters.size > 0) {
+    const active = triggers.find((t) => t.id === focusId)
+    if (active) {
+      const b = shapeBounds(active.shape)
+      const from: Point = { x: b.x + b.w / 2, y: b.y + b.h / 2 }
+      for (const tgt of active.targets) {
+        if (tgt.kind !== 'object') continue
+        const to = objectCenters.get(tgt.targetKey)
+        if (to) wires.push({ key: tgt.id, from, to })
+      }
+    }
+  }
 
   return (
-    <div className={cn('pointer-events-none absolute inset-0 z-[15]', className)}>
-      {triggers.map((t, i) => (
+    <div style={{ width: size.w, height: size.h }} className={cn('pointer-events-none absolute inset-0 z-10', className)}>
+      {wires.length > 0 && (
+        <svg width={size.w} height={size.h} className="pointer-events-none absolute inset-0 z-[17] overflow-visible">
+          <defs>
+            <marker id="tz-wire-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+              <path d="M 0 1.5 L 10 5 L 0 8.5 z" className="fill-tint-cyan" />
+            </marker>
+          </defs>
+          {wires.map(({ key, from, to }) => {
+            const mx = (from.x + to.x) / 2
+            const my = Math.min(from.y, to.y) - Math.min(80, Math.hypot(to.x - from.x, to.y - from.y) * 0.22)
+            return (
+              <path
+                key={key}
+                d={`M ${from.x} ${from.y} Q ${mx} ${my} ${to.x} ${to.y}`}
+                fill="none"
+                strokeWidth={2}
+                strokeDasharray="6 4"
+                markerEnd="url(#tz-wire-arrow)"
+                className="stroke-tint-cyan/90"
+              />
+            )
+          })}
+        </svg>
+      )}
+      {triggers.map((t, index) => (
         <TriggerZone
           key={t.id}
           trigger={t}
-          index={i}
-          selected={t.id === selected}
+          index={index}
+          selected={selected === t.id}
           routed={routed}
+          onHover={setHoveredId}
           onPick={onPick}
           onMove={onMove}
           onResize={onResize}

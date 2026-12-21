@@ -6,21 +6,18 @@ import {
   type GraphNodeLook,
   type GraphNodeResult,
   type MapOutputSpec,
-  type GraphValue,
-  type PortType
+  type GraphValue
 } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
-
-const PART = { type: 'float', rank: 'any' } as const
+import { FloatPort, RegisteredPort } from '../ports'
 
 /**
  * A Value node: one value of a type, set on the node or wired in. A type with parts (Vector2 → X, Y;
  * Color → R, G, B, A) is built from them instead: one Number input per part, each set on the node or
- * wired from any number or per-cell field; any wired field makes the whole value per cell (the mirror
- * of an output unfolding into its parts). A subclass gives the type, its default and what it is for.
+ * wired from any number or per-cell field. A subclass gives the type, its default and what it is for.
  */
 export abstract class ValueNodeDef extends MapNodeDef {
-  readonly group = 'Inputs'
+  readonly group = 'Inputs & Values'
   /** The value's type id. */
   abstract readonly valueType: string
   /** What the value is for, in a sentence. */
@@ -41,25 +38,13 @@ export abstract class ValueNodeDef extends MapNodeDef {
   }
 
   get inputs(): readonly MapInputSpec[] {
-    const type = { type: this.valueType, rank: 'value' as const }
-    if (!this.parts.length) return [{ id: 'value', label: 'Value', type, default: this.value, span: this.span }]
+    if (!this.parts.length) return [new RegisteredPort(this.valueType, 'value', 'Value', { default: this.value, span: this.span })]
     const lanes = this.value.kind === 'number' ? this.value.lanes : []
-    return this.parts.map((part, i) => ({
-      id: part,
-      label: part.toUpperCase(),
-      type: PART,
-      default: numberValue('float', [typeof lanes[i] === 'number' ? lanes[i] : 0]),
-      span: this.span
-    }))
+    return this.parts.map((part, i) => new FloatPort(part, part.toUpperCase(), { default: typeof lanes[i] === 'number' ? lanes[i] : 0, span: this.span }))
   }
 
   get outputs(): readonly MapOutputSpec[] {
-    return [{ id: 'value', label: this.parts.length ? this.label : 'Value', type: { type: this.valueType, rank: 'value' } }]
-  }
-
-  outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
-    if (!this.parts.length) return {}
-    return { value: { type: this.valueType, rank: this.parts.some((p) => inputs[p]?.rank === 'field') ? 'field' : 'value' } }
+    return [new RegisteredPort(this.valueType, 'value', this.parts.length ? this.label : 'Value')]
   }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

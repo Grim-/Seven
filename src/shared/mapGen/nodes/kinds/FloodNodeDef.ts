@@ -2,14 +2,15 @@ import { fillBasins } from 'agent_map_gen'
 import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { MAP_INPUT, fieldIn, fieldValue, floatIn, gridIn, intIn, numIn, sizeIn } from '../io'
-import { FIELD, channelOr } from '../passKit'
+import { channelOr } from '../passKit'
+import { FloatPort } from '../ports'
 
 /**
  * A node flooding the low ground of a field: Basin and Depth. A subclass names `fillBasins`'s mode,
  * says what it floods (`floods`), and whether it takes a flood Level.
  */
 export abstract class FloodNodeDef extends MapNodeDef {
-  readonly group = 'Modifiers'
+  readonly group = 'Terrain & Hydrology'
   /** The `fillBasins` mode. */
   abstract readonly mode: 'depressions' | 'below'
   /** What it floods, as the start of a sentence. */
@@ -18,8 +19,8 @@ export abstract class FloodNodeDef extends MapNodeDef {
   readonly hasLevel: boolean = false
 
   readonly outputs: readonly MapOutputSpec[] = [
-    { id: 'basin', label: 'Basin', hint: 'The flooded shape: 1 inside, soft at the rim.', type: FIELD },
-    { id: 'depth', label: 'Depth', hint: 'How deep the flood is at each cell.', type: FIELD }
+    new FloatPort('basin', 'Basin', { hint: 'The flooded shape: 1 inside, soft at the rim.' }),
+    new FloatPort('depth', 'Depth', { hint: 'How deep the flood is at each cell.' })
   ]
 
   get description(): string {

@@ -50,6 +50,7 @@ const isPicture = (d: DroppedFile) => d.file.type.startsWith('image/')
 const isPng = (d: DroppedFile) => d.file.type === 'image/png' || hasExt(d, '.png')
 const isBundle = (d: DroppedFile) => hasExt(d, '.sevenpack') || hasExt(d, '.zip')
 const isJson = (d: DroppedFile) => d.file.type === 'application/json' || hasExt(d, '.json')
+const isMapRecipe = (d: DroppedFile) => hasExt(d, '.maprecipe')
 
 export async function dropFiles(dropped: DroppedFile[], ask: boolean, targetKind: string | null = null): Promise<void> {
   // SillyTavern character cards (PNG or JSON) and presets (JSON) are read before anything else looks
@@ -71,7 +72,7 @@ export async function dropFiles(dropped: DroppedFile[], ask: boolean, targetKind
   }
 
   const left = dropped.filter((d) => !stPaths.has(d.path))
-  const candidates = left.filter((d) => isPng(d) || isBundle(d) || isJson(d))
+  const candidates = left.filter((d) => isPng(d) || isBundle(d) || isJson(d) || isMapRecipe(d))
   const candidatePaths = new Set(candidates.map((d) => d.path))
   const nonPortablePictures = left.filter((d) => isPicture(d) && !candidatePaths.has(d.path))
   const rest = left.filter((d) => !isPicture(d) && !candidatePaths.has(d.path))

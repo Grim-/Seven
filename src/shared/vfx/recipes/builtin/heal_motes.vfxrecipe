@@ -1,0 +1,17 @@
+# Seven VFX Recipe v1
+[meta]
+id = heal_motes
+name = Heal Motes
+category = spell
+space = world
+order = 7
+description = Warm rising healing motes with gentle wind drift and soft radial aura.
+
+[nodes]
+root: vfx_root
+motes: particle_emitter name="Rising Light" playMode=one_shot blendMode=add sprite=star ratePerSec=45 durationMs=750 bursts=0:16 maxParticles=90 life=550..1100 size=8..18 velocity=0,-75 velocityRandom=28,20 gravity=0,-25 wind=16,0 color=ok colorStops=0:ink@0.95,0.4:ok@0.9,1:cyan@0 shapeKind=circle_ring radius=42
+glow: light_glow name="Heal Aura" playMode=one_shot blendMode=add lightRadius=130 lightIntensity=0.7 lightFlicker=0.08 lightColor=ok durationMs=1050
+
+[wires]
+root.start -> motes.start
+root.start -> glow.start

@@ -1,8 +1,8 @@
 import {
   ADDED_INPUTS_KEY,
   mathOver,
-  numberValue,
   polyLift,
+  portType,
   type MapInputSpec,
   type MapNodeSpec,
   type GraphNodeIO,
@@ -13,20 +13,16 @@ import {
   type PortType
 } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
+import { FloatPort, OperandPort } from '../ports'
 
-const ANY: PortType = { type: 'operand', rank: 'any' }
 const HINT = 'Number, Tile, Biome or Map'
 export const SPAN = { min: -1, max: 1, step: 0.01 }
 export const UNIT = { min: 0, max: 1, step: 0.01 }
 /** An operand: any Number, Tile, Biome or Map. */
-export const operand = (id: string, label: string, def: number, span = SPAN): MapInputSpec => ({ id, label, hint: HINT, type: ANY, default: numberValue('float', [def]), span })
+export const operand = (id: string, label: string, def: number, span = SPAN): MapInputSpec => new OperandPort(id, label, { hint: HINT, default: def, span })
 /** A control of the operation: a Float (a Color counts as its brightness) that never sets the result type. */
-export const control = (id: string, label: string, def: number, span = SPAN): MapInputSpec => ({
-  ...operand(id, label, def, span),
-  type: { type: 'float', rank: 'any' },
-  control: true,
-  hint: 'Control (doesn’t change the result type)'
-})
+export const control = (id: string, label: string, def: number, span = SPAN): MapInputSpec =>
+  new FloatPort(id, label, { default: def, span, control: true, hint: 'Control (doesn’t change the result type)' })
 export const A = operand('a', 'A', 0)
 export const B = operand('b', 'B', 1)
 export const IN = operand('in', 'In', 0)
@@ -47,22 +43,22 @@ export abstract class MathNodeDef extends MapNodeDef {
   /** The result for one cell from its inputs in order: operands first, then controls. */
   abstract apply(values: readonly number[]): number
 
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Result', hint: 'The widest type wired in.', type: ANY }]
+  readonly outputs: readonly MapOutputSpec[] = [new OperandPort('out', 'Result', { hint: 'The widest type wired in.' })]
   readonly look: GraphNodeLook = { types: true, picture: 'out', backdrop: 'out' }
 
   get description(): string {
-    return `${this.does} Its controls never set the result type. Gives the widest type wired in: a Map when any input is one (each cell's Biome picked from the maps), a Tile / Biome when any is one (its continuous channels worked; every cell’s Tile re-resolves from its Biome), else the widest number type, per cell when any input differs per cell.`
+    return `${this.does} Its controls never set the result type. Gives the widest type wired in: a Map when any input is one (each cell's Biome picked from the maps), a Tile / Biome when any is one (its continuous channels worked; every cell’s Tile re-resolves from its Biome), else the widest number type.`
   }
 
   get variadic(): MapNodeSpec['variadic'] {
-    return this.grows ? { port: { type: ANY, default: B.default, span: SPAN, hint: HINT }, label: letter, addLabel: 'Input' } : undefined
+    return this.grows ? { port: new OperandPort('extra', 'Operand', { default: 1, span: SPAN, hint: HINT }), label: letter, addLabel: 'Input' } : undefined
   }
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
-    const typeOf = (id: string) => inputs[id] ?? { type: 'float', rank: 'value' as const }
+    const typeOf = (id: string) => inputs[id] ?? portType('float')
     const controls = new Set(this.inputs.filter((p) => p.control).map((p) => p.id))
     const ids = Object.keys(inputs)
-    return { out: polyLift(ids.filter((id) => !controls.has(id)).map(typeOf), ids.filter((id) => controls.has(id)).map(typeOf)) }
+    return { out: polyLift(ids.filter((id) => !controls.has(id)).map(typeOf)) }
   }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

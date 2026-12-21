@@ -1,20 +1,20 @@
 import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { GRADIENT_OUT, UNIT, bend, gradientField } from '../gradientField'
-import { MAP_INPUT, SIZE_INPUT, floatIn, laneAt, perCell, sizeIn, vec2In } from '../io'
+import { SIZE_INPUT, laneAt, sizeIn } from '../io'
+import { FloatPort, Vec2Port } from '../ports'
 
 export class LinearGradientNode extends MapNodeDef {
   readonly id = 'gradient_linear'
   readonly label = 'Linear Gradient'
-  readonly group = 'Inputs'
+  readonly group = 'Fields & Noise'
   readonly order = 13
   readonly description = 'Runs from 0 to 1 across the map in a direction (0° = left to right, 90° = top to bottom). Every setting can differ per cell.'
   readonly inputs: readonly MapInputSpec[] = [
-    MAP_INPUT,
-    SIZE_INPUT,
-    perCell(floatIn('angle', 'Angle', 90, { min: 0, max: 360, step: 1 }, 'Degrees')),
-    { ...perCell(vec2In('range', 'Start – End', [0, 1], UNIT, 'Where it starts and ends, as shares of the way across')), partLabels: ['Start', 'End'] },
-    perCell(floatIn('power', 'Falloff', 1, { min: 0.1, max: 4, step: 0.05 }, 'Below 1 rises fast, above 1 slow'))
+    new FloatPort('angle', 'Angle', { default: 90, span: { min: 0, max: 360, step: 1 }, hint: 'Degrees' }),
+    new Vec2Port('range', 'Start – End', { default: [0, 1], span: UNIT, hint: 'Where it starts and ends, as shares of the way across', partLabels: ['Start', 'End'] }),
+    new FloatPort('power', 'Falloff', { default: 1, span: { min: 0.1, max: 4, step: 0.05 }, hint: 'Below 1 rises fast, above 1 slow' }),
+    SIZE_INPUT
   ]
   readonly outputs: readonly MapOutputSpec[] = GRADIENT_OUT
 

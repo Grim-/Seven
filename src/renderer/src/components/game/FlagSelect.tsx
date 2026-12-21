@@ -1,5 +1,6 @@
 import { useState, useMemo } from 'react'
 import { Plus, X } from 'lucide-react'
+import { triggerFlagsIn } from '@shared/game/triggers'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { Select, Button, Input } from '../ui'
@@ -31,9 +32,7 @@ export function FlagSelect({
     const set = new Set<string>(Object.keys(flags))
     for (const u of uses) {
       for (const t of u.triggers ?? []) {
-        if (t.needsFlag) set.add(t.needsFlag)
-        if (t.hiddenIfFlag) set.add(t.hiddenIfFlag)
-        if (t.setsFlag) set.add(t.setsFlag)
+        for (const f of triggerFlagsIn(t)) set.add(f)
       }
       for (const gating of Object.values(u.layerGating ?? {})) {
         if (gating.needsFlag) set.add(gating.needsFlag)

@@ -1,0 +1,25 @@
+[meta]
+id = trap
+name = "Reusable Spring Trap"
+category = hazards
+signals = tripwire_sprung
+description = "Damages whoever or whatever triggers it (NPC, monster, or player) with a 2d6 piercing roll and plays a VFX burst at the exact trigger position."
+order = 10
+
+[nodes]
+root: logic_root "On Trigger"
+roll: logic_dice_roll "Roll 2d6" in:formula="2d6"
+dtype: logic_damage_type "Piercing" in:value=piercing
+mk_dmg: logic_make_damage "Make Damage"
+dmg: logic_deal_damage "Spring Trap"
+vfx: logic_play_vfx "Spike Burst" in:prefab=spark_burst in:intensity=1.4
+
+[edges]
+root.exec -> dmg.exec
+root.triggerer -> dmg.target
+roll.total -> mk_dmg.amount
+dtype.value -> mk_dmg.type
+mk_dmg.damage -> dmg.damage
+dmg.next -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position

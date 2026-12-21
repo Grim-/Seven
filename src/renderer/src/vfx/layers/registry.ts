@@ -1,9 +1,7 @@
 import type { Container } from 'pixi.js'
 import { ExtensionRegistry } from '@shared/extensions/registry'
-import { buildDefaultParams, type ExtensionParamField } from '@shared/extensions/paramSchema'
-import type { NodeDef, PortSpec, PortTone } from '@shared/extensions/nodes/nodeDef'
-import type { VfxLayerDef, VfxLayerTriggerEvent } from '@shared/vfx'
-import type { Point2D } from '../motion/registry'
+import type { VfxLayerDef } from '@shared/vfx'
+import type { Point2D } from '@shared/vfx/motion/registry'
 import type { ParticlePool } from '../ParticlePool'
 import type { ResolvedVfxPalette } from '../themePalette'
 
@@ -23,6 +21,7 @@ export interface LayerUpdateContext {
   elapsedMs: number
   emitting: boolean
   origin: Point2D
+  target?: Point2D
   viewportWidth: number
   viewportHeight: number
   scale: number
@@ -36,37 +35,19 @@ export interface LayerRuntime {
   dispose(): void
 }
 
-/** A kind of VFX layer node: how the studio lists and draws it, and `create` to run it. */
-export interface VfxLayerSpec extends NodeDef {
+/**
+ * How a VFX layer kind plays: `create` makes its Pixi runtime. Its node (ports, label, the layer config
+ * it writes) is a `VfxLayerNode` in `shared/vfx/nodes/` with the same id.
+ */
+export interface VfxLayerSpec {
+  readonly id: string
   readonly kind: string
-  readonly defaultLayer?: Partial<VfxLayerDef>
-  /** A fresh layer of this kind (the studio's Add Node). Default: id + name + `defaultLayer` + param defaults. */
-  newLayer?(name?: string): VfxLayerDef
-  /** One-line summary shown under the layer's node title. Default: the kind's label. */
-  summarize?(layer: VfxLayerDef): string
-  /** Height of the layer node's body in the graph. Default 26. */
-  readonly nodeBodyHeight?: number
-  /** Prefab event the layer starts on when nothing else is set. Default `onSpawn`. */
-  readonly defaultTrigger?: VfxLayerTriggerEvent
-  /** The layer emits particles: sprite picks and On Particle Death sub-emitters attach to it. */
-  readonly emitsParticles?: boolean
   create(def: VfxLayerDef, ctx: LayerRuntimeContext): LayerRuntime
 }
 
-/**
- * Base class for drop-in VFX Layer Nodes (emitters, ribbons, lights, audio, screen fx, or custom GPU layers).
- */
+/** Base class for drop-in VFX layer runtimes (emitters, ribbons, lights, audio, screen fx, or custom GPU layers). */
 export abstract class VfxLayerNodeDef implements VfxLayerSpec {
   abstract readonly id: string
-  abstract readonly label: string
-  readonly group: string = 'VFX Layers'
-  readonly icon: string = 'Sparkles'
-  readonly tone: PortTone = 'accent'
-  readonly description?: string
-  readonly order?: number
-  readonly outputs: readonly PortSpec[] = [{ id: 'onEnd', label: 'On End', tone: 'default' }]
-  readonly params: readonly ExtensionParamField[] = []
-  readonly defaultLayer: Partial<VfxLayerDef> = {}
 
   get kind(): string {
     return this.id
@@ -78,32 +59,9 @@ export abstract class VfxLayerNodeDef implements VfxLayerSpec {
 export const vfxLayerRegistry = new ExtensionRegistry<VfxLayerSpec>('vfx.layers')
 
 export function registerLayerFactory(factory: VfxLayerSpec, ownerId?: string): () => void {
-  const normalized: VfxLayerSpec = factory.id
-    ? factory
-    : Object.assign(factory, { id: factory.kind, label: factory.label || factory.kind })
-  return vfxLayerRegistry.register(normalized, ownerId)
+  return vfxLayerRegistry.register(factory, ownerId)
 }
 
 export function resolveLayerFactory(kind: string): VfxLayerSpec | null {
   return vfxLayerRegistry.get(kind) ?? null
-}
-
-/** A fresh layer of `factory`'s kind (its own `newLayer`, else id + name + `defaultLayer` + param defaults). */
-export function newLayerOf(factory: VfxLayerSpec, name?: string): VfxLayerDef {
-  if (factory.newLayer) return factory.newLayer(name)
-  return {
-    id: `layer_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 5)}`,
-    name: name ?? factory.label,
-    kind: factory.kind,
-    enabled: true,
-    ...(factory.defaultLayer ?? {}),
-    ...(factory.params?.length ? { params: buildDefaultParams(factory.params) } : {})
-  }
-}
-
-/** Whether `layer` emits particles (its kind says so). */
-export const emitsParticles = (layer: VfxLayerDef): boolean => Boolean(resolveLayerFactory(layer.kind)?.emitsParticles)
-
-export function listLayerKinds(): string[] {
-  return vfxLayerRegistry.list().map((f) => f.kind)
 }

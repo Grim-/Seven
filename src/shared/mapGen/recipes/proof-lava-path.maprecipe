@@ -1,0 +1,61 @@
+[meta]
+id = builtin:proof:lava-path
+name = Guaranteed Lava Path
+category = Proof
+order = 106
+size = 64
+seed = lava-path-7
+description = Carve Path runs Lava from near the top middle down to the bottom edge, whatever the land: Ends is 0 so only the map edge ends it (not the sea), and its Difficulty is built from two stepped gradients: a wall along the top and down both sides, so the only way out is down the middle. Its Depth lowers the height along the flow, and its Path, grown and minus itself, scorches the banks.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_land = shaper_stamped(biome=temperate) at=340,180
+n_elev = elevation_pass at=640,180
+n_from = gradient_radial(center=[0.5, 0.16], radius=0.05) at=640,520
+n_down = gradient_linear(angle=90) at=340,760
+n_top = math_step(edge=0.1) at=640,760
+n_topBand = math_invert at=940,760
+n_across = gradient_linear(angle=0) at=340,1000
+n_middle = value_float(value=0.5) at=340,1240
+n_offMiddle = math_difference at=640,1000
+n_sideBand = math_step(edge=0.3) at=940,1000
+n_walls = math_max at=1240,880
+n_wallCost = value_float(value=50) at=1240,1120
+n_cost = math_multiply at=1540,880
+n_noEnds = value_float(value=0) at=940,1240
+n_carve = carve_path(fill=lava, count=[1, 1], uphill=0, costWeight=8, wander=0.05) at=1240,180
+n_deep = value_float(value=6) at=940,640
+n_dig = math_multiply at=1240,520
+n_lower = math_subtract at=1540,400
+n_banks = shape_grow(radius=[2, 2]) at=1540,700
+n_bankOnly = math_subtract at=1840,700
+n_scorch = fill_map(fill=cracked_earth) at=2140,180
+n_out = map_output(layerName="Lava Path") at=2440,180
+
+[wires]
+n_root.out -> n_land.in
+n_land.terrain -> n_elev.terrain
+n_down.out -> n_top.in
+n_top.out -> n_topBand.in
+n_across.out -> n_offMiddle.a
+n_middle.value -> n_offMiddle.b
+n_offMiddle.out -> n_sideBand.in
+n_topBand.out -> n_walls.a
+n_sideBand.out -> n_walls.b
+n_walls.out -> n_cost.a
+n_wallCost.value -> n_cost.b
+n_elev.terrain -> n_carve.in
+n_from.out -> n_carve.sources
+n_cost.out -> n_carve.cost
+n_noEnds.value -> n_carve.sinks
+n_carve.depth -> n_dig.a
+n_deep.value -> n_dig.b
+n_carve.map.height -> n_lower.a
+n_dig.out -> n_lower.b
+n_carve.path -> n_banks.in
+n_banks.out -> n_bankOnly.a
+n_carve.path -> n_bankOnly.b
+n_carve.map -> n_scorch.in
+n_lower.out -> n_scorch.in.height
+n_bankOnly.out -> n_scorch.mask
+n_scorch.out -> n_out.map

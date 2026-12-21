@@ -4,7 +4,8 @@ import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import type { VfxCurveStop } from '@shared/vfx'
 import { eachField, extentOf, numIn, vec2In } from '../io'
-import { POLY, POLY_IN, sameAsIn } from '../polyIn'
+import { POLY_IN, sameAsIn } from '../polyIn'
+import { PolyPort } from '../ports'
 
 const LINEAR: VfxCurveStop[] = [
   { t: 0, value: 0 },
@@ -23,7 +24,7 @@ export class RemapNode extends MapNodeDef {
     vec2In('input', 'Input Range', [0, 1], { min: 0, max: 1, step: 0.01 }),
     vec2In('output', 'Output Range', [0, 1], { min: -1, max: 1, step: 0.01 })
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Out', hint: 'The reshaped values, the same type as wired in.', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [new PolyPort('out', 'Out', { hint: 'The reshaped values, the same type as wired in.' })]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'curve', id: 'curve', label: 'Curve', min: 0, max: 1, default: LINEAR, group: 'Remap' }]
 
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {

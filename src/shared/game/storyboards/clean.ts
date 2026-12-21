@@ -8,6 +8,7 @@ import { cleanVisualEffects } from '../../visualEffects/types'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import { cleanWorldMutations } from '../mutations'
 import { STORY_NODE_BY_KIND, STORY_NODE_CATALOG } from './catalog'
+import { logicNodeRegistry } from '../logicBoards/nodes'
 import { STORYBOARD_HANDOFF_TARGETS, STORYBOARD_SEND_MODES } from './handoff'
 import { storyboardEntryNodeId } from './ports'
 import { STAGE_MOTION_SHEET } from './vars'
@@ -164,6 +165,25 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = raw as Record<string, unknown>
   const kindRaw = str(v.kind)
+  const logicDef = logicNodeRegistry.get(kindRaw)
+  if (logicDef) {
+    const id = str(v.id).trim() || `node_${idx + 1}`
+    const title = str(v.title).trim() || logicDef.label
+    const rawData = v.data && typeof v.data === 'object' && !Array.isArray(v.data) ? (v.data as Record<string, unknown>) : {}
+    const safeData: Record<string, unknown> = {}
+    for (const [k, val] of Object.entries(rawData)) {
+      if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue
+      if (val !== undefined) safeData[k] = val
+    }
+    return {
+      id,
+      kind: kindRaw as StoryNodeKind,
+      title,
+      x: num(v.x, 80 + idx * 240),
+      y: num(v.y, 140),
+      data: safeData as StoryNodeData
+    }
+  }
   const wasNarration = kindRaw === 'narration'
   const kind: StoryNodeKind = VALID_KINDS.has(kindRaw) ? (kindRaw as StoryNodeKind) : 'scene_line'
   const id = str(v.id).trim() || `node_${idx + 1}`
@@ -750,6 +770,7 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
           fromNodeId: str(e.fromNodeId).trim(),
           fromPort: str(e.fromPort).trim() || 'next',
           toNodeId: str(e.toNodeId).trim(),
+          ...(str(e.toPort).trim() ? { toPort: str(e.toPort).trim() } : {}),
           ...(str(e.label).trim() ? { label: str(e.label).trim() } : {})
         }))
         .filter((e) => nodeIds.has(e.fromNodeId) && nodeIds.has(e.toNodeId) && e.fromNodeId !== e.toNodeId)
@@ -757,16 +778,23 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
 
   const trigObj = (v.trigger && typeof v.trigger === 'object' ? v.trigger : {}) as Record<string, unknown>
   const trigOnRaw = str(trigObj.on) as StoryboardTriggerMode
+  const trigSignals = Array.isArray(trigObj.signals)
+    ? trigObj.signals.map((s) => String(s).trim()).filter(Boolean)
+    : []
   const trigger: StoryboardTrigger = {
     on: VALID_TRIGGERS.includes(trigOnRaw) ? trigOnRaw : 'manual',
     ...(str(trigObj.refId).trim() ? { refId: str(trigObj.refId).trim() } : {}),
+    ...(trigSignals.length ? { signals: [...new Set(trigSignals)] } : {}),
     once: trigObj.once !== false
   }
-  const entryNodeId = storyboardEntryNodeId({ nodes, edges })
+  const logicRoot = nodes.find((n) => String(n.kind) === 'logic_root')
+  const entryNodeId = logicRoot ? logicRoot.id : storyboardEntryNodeId({ nodes, edges })
 
   const tags = Array.isArray(v.tags)
     ? v.tags.map((t) => String(t).trim()).filter(Boolean)
     : undefined
+  const boardKind = v.boardKind === 'logic' ? 'logic' : v.boardKind === 'storyboard' ? 'storyboard' : undefined
+  const dmCallable = v.dmCallable === true ? true : undefined
   const presentation: StoryboardPresentation | undefined =
     v.presentation === 'inline' || v.presentation === 'stage' ? v.presentation : undefined
   const VALID_INPUT_KINDS = new Set<string>(['text', 'number', 'boolean', 'art', 'actor', 'item', 'place', 'region', 'faction'])
@@ -815,6 +843,8 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
   return {
     id,
     worldId: str(v.worldId).trim() || worldId,
+    ...(boardKind ? { boardKind } : {}),
+    ...(dmCallable ? { dmCallable } : {}),
     title,
     description: str(v.description),
     ...(tags?.length ? { tags } : {}),

@@ -6,6 +6,8 @@ export interface GraphPort {
   id: string
   label: string
   tone?: GraphPortTone
+  /** Semantic flow role from the registered graph type (`'event'` vs `'data'`). */
+  flow?: 'event' | 'data'
   /** When true, hovering this port shows a compact button to remove the dynamic pin (outputs and inputs). */
   removable?: boolean
   /** A sub-port of the port above it (e.g. the X of a vector output): drawn indented and smaller. */

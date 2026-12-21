@@ -113,7 +113,7 @@ function packBinaryStream(about: CarryAbout, entries: PortableEntryRecord[], tex
   const body: EncodedPayloadBody = {
     entries,
     text,
-    files: files.map((f) => ({ id: f.meta.id, name: f.meta.name, size: f.meta.size }))
+    files: files.map((f) => ({ id: f.meta.id, name: f.meta.name, size: f.meta.size, ...(f.meta.atlas ? { atlas: f.meta.atlas } : {}) }))
   }
   return zlib.deflateSync(Buffer.concat([sized(about), sized(body), ...files.map((f) => f.data)]))
 }
@@ -180,6 +180,7 @@ export function encodeJsonExport(args: {
       id: f.meta.id,
       name: f.meta.name,
       size: f.meta.size,
+      ...(f.meta.atlas ? { atlas: f.meta.atlas } : {}),
       data: f.data.toString('base64')
     }))
     const envelope: PortableJsonEnvelope = {
@@ -223,7 +224,8 @@ export function encodeBundleArchive(args: {
       id: f.meta.id,
       name: f.meta.name,
       size: f.meta.size,
-      path: bundleAssetPath(f.meta.id, f.meta.name)
+      path: bundleAssetPath(f.meta.id, f.meta.name),
+      ...(f.meta.atlas ? { atlas: f.meta.atlas } : {})
     }))
     const manifest: PortableJsonEnvelope = {
       seven: 'export',
@@ -339,7 +341,7 @@ function jsonFiles(env: PortableJsonEnvelope, loose: LooseFile | null): { fileDa
       continue
     }
     fileData.set(f.id, buf)
-    files.push({ id: f.id, name: f.name, size: buf.length })
+    files.push({ id: f.id, name: f.name, size: buf.length, ...(f.atlas ? { atlas: f.atlas } : {}) })
   }
   return { fileData, files, missing }
 }

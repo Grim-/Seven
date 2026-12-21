@@ -1,6 +1,6 @@
 import { forwardRef, useEffect, useRef, useState, type InputHTMLAttributes, type SelectHTMLAttributes, type TextareaHTMLAttributes } from 'react'
 import { useDraft } from './autosave'
-import { Search } from 'lucide-react'
+import { SearchBar } from './SearchBar'
 import { cn } from '../../lib/cn'
 import { Roomy, type RoomyMode } from './Roomy'
 
@@ -326,10 +326,9 @@ interface SearchBoxProps {
 
 export function SearchBox({ value, onChange, placeholder = 'Search...', shortcut, className }: SearchBoxProps) {
   return (
-    <div data-roomy="off" className={cn('relative', className)}>
-      <Search className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-dim" />
-      <Input value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} className="pl-8 pr-16" />
-      {shortcut && (
+    <div className={cn('relative', className)}>
+      <SearchBar value={value} onChange={onChange} placeholder={placeholder} className="w-full" />
+      {shortcut && !value && (
         <span className="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 border border-secondary-ink/20 bg-secondary-ink/5 px-1.5 py-0.5 font-mono text-[9.5px] tracking-widest text-accent">
           {shortcut}
         </span>

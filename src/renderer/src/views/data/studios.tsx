@@ -17,5 +17,5 @@ export interface DataStudio {
 
 export const DATA_STUDIOS: DataStudio[] = [
   { id: 'vfx', label: 'VFX Studio', icon: <Sparkles className="h-3.5 w-3.5" />, module: 'vfx', Component: VfxView, tooltip: 'Build and preview visual effects' },
-  { id: 'sprites', label: 'Sprite Library', icon: <Images className="h-3.5 w-3.5" />, module: 'vfx', Component: SpriteLibraryPage, tooltip: 'The pictures effects and maps draw with' }
+  { id: 'sprites', label: 'Sprite Studio', icon: <Images className="h-3.5 w-3.5" />, module: 'vfx', Component: SpriteLibraryPage, tooltip: 'Browse sprites and slice non-destructive sprite & tileset atlases' }
 ]

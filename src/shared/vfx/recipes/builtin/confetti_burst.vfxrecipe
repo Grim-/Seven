@@ -1,0 +1,17 @@
+# Seven VFX Recipe v1
+[meta]
+id = confetti_burst
+name = Confetti Burst
+category = prop
+space = world
+order = 11
+description = Celebratory fountain of spinning confetti with air drag and gentle wind flutter.
+
+[nodes]
+root: vfx_root
+accent_bits: particle_emitter name="Accent Confetti" playMode=one_shot blendMode=normal sprite=solid_square bursts=0:36 maxParticles=90 life=950..1650 size=6..12 velocity=0,-220 velocityRandom=150,90 gravity=0,280 drag=0.06 wind=24,0 spinDeg=300 color=accent colorStops=0:accent@1,0.65:amber@1,1:alert@0 shapeKind=circle_ring radius=14
+cyan_bits: particle_emitter name="Cyan & Ok Streamers" playMode=one_shot blendMode=normal sprite=solid_diamond bursts=0:28 maxParticles=80 life=950..1650 size=6..12 velocity=0,-200 velocityRandom=140,85 gravity=0,260 drag=0.06 wind=24,0 spinDeg=300 color=cyan colorStops=0:cyan@1,0.65:ok@1,1:purple@0 shapeKind=circle_ring radius=14
+
+[wires]
+root.start -> accent_bits.start
+root.start -> cyan_bits.start

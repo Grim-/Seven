@@ -1,0 +1,25 @@
+[meta]
+id = builtin:overworld:enclosed
+name = Enclosed Central Island
+category = Overworld
+order = 42
+size = 64
+seed = enclosed-7
+description = Generates a cohesive central island or landmass with radial distance falloff and customizable stretch angles, surrounded by open water and protective edge margins.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_shaper = shaper_enclosed(biome=temperate) at=340,180
+n_coast = coast_pass at=630,180
+n_elev = elevation_pass at=920,180
+n_rivers = carve_path(fill=fresh_water) at=1210,180
+n_climate = climate at=1500,180
+n_out = map_output(layerName="Enclosed Central Island") at=1790,240
+
+[wires]
+n_root.out -> n_shaper.in
+n_shaper.terrain -> n_coast.terrain
+n_coast.terrain -> n_elev.terrain
+n_elev.terrain -> n_rivers.in
+n_rivers.map -> n_climate.in
+n_climate.out -> n_out.map

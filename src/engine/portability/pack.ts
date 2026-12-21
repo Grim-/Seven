@@ -72,11 +72,17 @@ export function collectPortableBundle(specs: PortableExportItemSpec[], includeDe
     visit(k, spec.id, true, spec.options)
   }
 
-  const assetIds = assetsIn(entries.map((e) => e.value))
-  const files = assetIds.map((id) => {
+  const initialAssetIds = assetsIn(entries.map((e) => e.value))
+  const allAssetIds = new Set<string>(initialAssetIds)
+  for (const id of [...allAssetIds]) {
+    const meta = data.assets.get(id)
+    const wangId = meta.atlas?.wangAssetId
+    if (wangId && data.assets.exists(wangId)) allAssetIds.add(wangId)
+  }
+  const files = [...allAssetIds].map((id) => {
     const meta = data.assets.get(id)
     return {
-      meta: { id: meta.id, name: meta.name, size: meta.size },
+      meta: { id: meta.id, name: meta.name, size: meta.size, ...(meta.atlas ? { atlas: meta.atlas } : {}) },
       data: data.assets.readBytes(meta)
     }
   })

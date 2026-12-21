@@ -1,29 +1,66 @@
-import type { StoryboardPresentation, StoryboardStarterKind } from '@shared/game/storyboards'
+import { useMemo } from 'react'
+import type { EditableBoardKind } from '@shared/boards/boardIdentity'
+import type { StoryboardPresentation } from '@shared/game/storyboards'
+import { storyRecipeRegistry, type StoryRecipeDef } from '@shared/extensions/storyboards/recipes'
+import { logicRecipeRegistry, type LogicRecipeDef } from '@shared/extensions/logicBoards/recipes'
+import '@shared/game/storyboards/recipes'
+import '@shared/game/logicBoards/recipes'
+import { useExtensions } from '../../../lib/useExtensions'
 
-export interface StarterMeta {
-  kind: StoryboardStarterKind
+export interface BoardRecipeItem {
+  id: string
+  boardKind: EditableBoardKind
   label: string
   hint: string
   presentation: StoryboardPresentation
+  category?: string
+  order: number
 }
 
-/** Every starting layout a new storyboard can begin from, in one list. */
-export const STARTER_LIST: readonly StarterMeta[] = [
-  { kind: 'prelude', label: 'Scene / Prelude', hint: 'Curtain, visual scene, and handoff into Chat or Play', presentation: 'stage' },
-  {
-    kind: 'agent_char_forge',
-    label: 'Agent Character Forge',
-    hint: 'Spool model → agent writes a sheet → show the live sheet → Chat or Play',
-    presentation: 'stage'
-  },
-  { kind: 'decision', label: 'Branching Choice', hint: 'Illustrated choice scroll with branches and outcomes', presentation: 'inline' },
-  { kind: 'action', label: 'Action / Skill Check', hint: 'Quick roll against a DC with Pass/Fail branches', presentation: 'inline' },
-  { kind: 'trap', label: 'Trap / Hazard', hint: 'Save roll, damage, buff, and visual feedback', presentation: 'inline' },
-  { kind: 'portal', label: 'Portal / Travel', hint: 'Move the party to another map, place, or world', presentation: 'inline' },
-  { kind: 'shop', label: 'Merchant Shop', hint: 'Open a merchant storefront stocked from the catalog', presentation: 'stage' },
-  { kind: 'outcome', label: 'Event Fallout', hint: 'World mutations, faction shifts, and almanac updates', presentation: 'inline' },
-  { kind: 'blank', label: 'Blank Canvas', hint: 'Start with a single Visual Novel scene beat', presentation: 'stage' }
-]
+function toStoryItem(def: StoryRecipeDef): BoardRecipeItem {
+  return {
+    id: def.id,
+    boardKind: 'storyboard',
+    label: def.name,
+    hint: def.description ?? '',
+    presentation: def.presentation ?? 'stage',
+    order: def.order ?? 50
+  }
+}
+
+function toLogicItem(def: LogicRecipeDef): BoardRecipeItem {
+  return {
+    id: def.id,
+    boardKind: 'logic',
+    label: def.name,
+    hint: def.description ?? '',
+    presentation: 'inline',
+    category: def.category,
+    order: def.order ?? 50
+  }
+}
+
+const byOrder = (a: BoardRecipeItem, b: BoardRecipeItem) => a.order - b.order || a.label.localeCompare(b.label)
+
+/** Live list of registered `.storyrecipe` presets (built-ins + Modules + `<SEVEN_HOME>/extensions/`). */
+export function useStoryRecipes(opts?: { includeWorldOpening?: boolean }): BoardRecipeItem[] {
+  const defs = useExtensions(storyRecipeRegistry)
+  const includeWorldOpening = Boolean(opts?.includeWorldOpening)
+  return useMemo(
+    () =>
+      defs
+        .filter((d) => includeWorldOpening || d.id !== 'world_opening')
+        .map(toStoryItem)
+        .sort(byOrder),
+    [defs, includeWorldOpening]
+  )
+}
+
+/** Live list of registered `.logicrecipe` presets (built-ins + Modules + `<SEVEN_HOME>/extensions/`). */
+export function useLogicRecipes(): BoardRecipeItem[] {
+  const defs = useExtensions(logicRecipeRegistry)
+  return useMemo(() => defs.map(toLogicItem).sort(byOrder), [defs])
+}
 
 export const PRESENTATION_LABEL: Record<StoryboardPresentation, string> = {
   stage: 'Full Stage',

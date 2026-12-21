@@ -131,6 +131,10 @@ export function ChatView() {
             >
               <ChatList
                 selected={conv.sessionId}
+                onHome={() => {
+                  conv.go(null)
+                  if (compact) saveList({ open: false })
+                }}
                 onOpen={(id) => {
                   conv.go(id)
                   if (compact) saveList({ open: false })

@@ -3,17 +3,21 @@ import {
   AlertTriangle,
   ArrowLeft,
   BookMarked,
-  Plug,
-  Wrench,
+  Copy,
+  Download,
   Eye,
+  Map as MapIcon,
   Maximize2,
+  Pause,
   Pin,
-  RefreshCw,
+  Play,
   Save,
   Sliders,
   Sparkles,
+  Square,
   Stamp,
-  Trash2
+  Trash2,
+  Upload
 } from 'lucide-react'
 import type { Tileset } from '@shared/maps'
 import {
@@ -29,74 +33,55 @@ import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
 import { blockingTileCodes, mapGenMaterialRegistry, materialTerrains } from '@shared/extensions/mapGen/materials'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import {
-  ADDED_INPUTS_KEY,
-  COLLAPSED_KEY,
-  EXPOSED_PORTS_KEY,
-  exposedPorts,
-  EXPANDED_INPUTS_KEY,
-  EXPANDED_OUTPUTS_KEY,
-  inputParts,
-  SETTINGS_OPEN_KEY,
-  evaluateGraph,
-  graphTypeRegistry,
+  formatMapRecipeDsl,
   inlineKey,
   isGrid,
-  nodeInputs,
   nodeOutputs,
-  nodeParamFields,
   nodeParams,
-  seedNumber,
-  splitPort,
-  valuePart,
-  valueParts,
-  type MapInputSpec,
+  type GraphNodeRun,
+  type GraphNodeSpec,
   type MapNodeSpec,
   type GraphRun,
-  type GraphRunCache,
   type GraphValue,
   type MapValue,
-  type PortType,
   type ShapeItem
 } from '@shared/graphTypes'
+import { draftDimensions, estimateGraphBytes } from '@shared/mapGen/boundedCache'
+import { MapGenRunner } from './generator/mapGenWorkerClient'
+import { useMapGenPerfSettings } from './generator/mapGenPerfSettings'
+import { RecipeGallery } from './generator/RecipeGallery'
 import { cn } from '../../lib/cn'
 import { useUndoableState } from '../../lib/commandHistory'
 import { useExtensions } from '../../lib/useExtensions'
 import { useViewPlace } from '../../lib/viewPlace'
 import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
-import { BrowsePick, Button, Input, Segmented, VectorField, type MenuItem } from '../ui'
+import { failed } from '../../lib/notify'
+import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
+import { Button, Input, Segmented } from '../ui'
 import { ExtensionSchemaInspector } from '../canvasEditor'
-import {
-  GraphCanvasSlate,
-  GraphSlateStackProvider,
-  NodeGraphEditor,
-  useGraphClipboardProps,
-  type GraphEdgeItem,
-  type GraphNodeItem,
-  type GraphPort,
-  type GraphNodeTemplate,
-  type GraphPortTone
-} from '../nodeGraph'
+import { GraphCanvasSlate, GraphProblemsPanel, GraphSlateStackProvider, NodeGraphEditor, useGraphDocEditor } from '../nodeGraph'
 import type { GenerateConfig } from './GenerateMapModal'
 import type { ActiveTerrainStamp } from './MapInteractionOverlay'
 import { mapGenInspectorRegistry } from './generator/inspectors/registry'
-import { diagnoseMapGenGraph, mapGenGraphCheckRegistry, type MapGenGraphFix } from './generator/problems'
-import { GraphProblemsPanel } from './generator/problems/GraphProblemsPanel'
+import { mapGenGraphCheckRegistry } from './generator/problems'
 import { MaterialTilesContext } from './generator/materials/MaterialTilesContext'
 import { drawMaterialTiles } from './generator/materials/drawMaterialTiles'
 import { loadImageCached } from './TilesetTileThumb'
-import { assetUrl, useAsset } from '../../store/data'
+import { assetUrl, useAsset, useData } from '../../store/data'
+import { useApp } from '../../store/app'
+import { engine } from '../../lib/ipc'
 import { renderValueToCanvas } from './generator/renderSignalToCanvas'
 import { FieldViewPicker } from './generator/FieldViewPicker'
-import { InlinePortEditor, hasPortEditor } from './generator/mapNodes/portEditors'
 import { NODE_PICTURE_HEIGHT, NodeBackdrop, NodePicture, isSpatial } from './generator/NodeLook'
-import { outputType, wireFit, wireTarget, type MapGraph, type MapGraphNode } from '@shared/mapGen/nodes/graph'
+import type { MapGraph, MapGraphNode } from '@shared/mapGen/nodes/graph'
 import { ensureMapGraphStoreLoaded, useMapGraphStore } from '../../store/mapGraphs'
 import { mapGraphResult, outputNodeOf, type MapGraphResult } from '@shared/mapGen/nodes/result'
 import { recipeOf, type MapGenRecipe } from '@shared/mapGen/recipeParts'
 import { mapRecipeRegistry } from '@shared/extensions/mapGen/recipes'
 import '@shared/mapGen'
 import './generator/inspectors/builtins'
+import './generator/mapNodes/portEditors'
 import '../canvasEditor/PictureParamControl'
 
 export interface ExtendedGenerateConfig extends GenerateConfig {
@@ -116,16 +101,17 @@ function makeSeed(): string {
   return Math.random().toString(36).slice(2, 10)
 }
 
-/** The port colour of a type, from its registration. */
-const toneOf = (type: PortType | null | undefined): GraphPortTone => (graphTypeRegistry.get(type?.type ?? '')?.tone ?? 'default') as GraphPortTone
+/** A node that draws a picture of its output gets a taller body for it. */
+const mapNodeBody = (def: GraphNodeSpec, run: GraphNodeRun | undefined) =>
+  def.look?.picture && isSpatial(run?.outputs[def.look.picture]) ? { bodyHeight: NODE_PICTURE_HEIGHT, bodyFlush: true } : { bodyHeight: 28 }
 
-/** Width of a node whose inputs carry their own controls, so a control and an output share a row. */
-const EDITOR_NODE_WIDTH = 340
-
-/** An input the node shows only while its settings are unfolded or it is wired: one with a value of its own to fall back on. */
-const isSetting = (spec: MapInputSpec) => spec.default !== undefined && spec.section !== undefined
-
-const stringList = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((v): v is string => typeof v === 'string') : [])
+/** A map graph's entry Size is the graph's own size too. */
+function sizeFromEntry(graph: MapGraph, nodeId: string, portId: string, raw: unknown): MapGraph {
+  const node = graph.nodes.find((n) => n.id === nodeId)
+  if (!node || portId !== 'size' || !mapNodeRegistry.get(node.kind)?.isEntry || !Array.isArray(raw)) return graph
+  const [w, h] = raw.map((v) => Math.round(Number(v)))
+  return { ...graph, width: Number.isFinite(w) ? w : graph.width, height: Number.isFinite(h) ? h : graph.height }
+}
 
 /** The value a node shows in the preview: its first output that gave one. */
 function firstOutput(def: MapNodeSpec | undefined, params: Record<string, unknown>, outputs: Partial<Record<string, GraphValue>> | undefined) {
@@ -133,9 +119,6 @@ function firstOutput(def: MapNodeSpec | undefined, params: Record<string, unknow
   for (const o of nodeOutputs(def, params)) if (outputs[o.id]) return outputs[o.id] ?? null
   return null
 }
-
-const runGraph = (graph: MapGraph, cache: GraphRunCache) =>
-  evaluateGraph(graph, mapNodeRegistry, { width: graph.width, height: graph.height, seed: seedNumber(graph.seed) }, cache)
 
 function cloneGraph(g: MapGraph): MapGraph {
   return {
@@ -196,18 +179,32 @@ export function MapGeneratorSlateBody({
     const first = builtinRecipes[0]
     return first
       ? { ...cloneGraph(first.graph), seed: makeSeed() }
-      : { id: 'custom', name: 'Custom Graph', width: 64, height: 64, seed: makeSeed(), nodes: [], edges: [] }
+      : { id: 'custom', name: 'Custom Graph', width: 200, height: 200, seed: makeSeed(), nodes: [], edges: [] }
   })
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() => graph.nodes[1]?.id ?? graph.nodes[0]?.id ?? null)
   const [openSlates, setOpenSlates] = useState<StudioSlateId[]>(['preview', 'inspector'])
   const [previewMode, setPreviewMode] = useState<'selected' | 'output'>('output')
   const [previewField, setPreviewField] = useState<string | null>(null)
-  /** Goes up when a built-in preset loads, so the editor lays it out by the nodes' real sizes. */
-  const [layoutKey, setLayoutKey] = useState(0)
+  /** Starts at 1 so the initial graph lays out cleanly by real node sizes, and increments on recipe load. */
+  const [layoutKey, setLayoutKey] = useState(1)
   const layoutPendingRef = useRef(false)
-  const [seedHistory, setSeedHistory] = useState<string[]>([])
   const [recipeNameDraft, setRecipeNameDraft] = useState('')
   const [busy, setBusy] = useState(false)
+
+  // Derive canonical target dimensions from Map Root's `size` input (single source of truth)
+  const rootSize = useMemo(() => {
+    const root = graph.nodes.find((n) => n.kind === 'root')
+    const raw = root?.params[inlineKey('size')]
+    if (Array.isArray(raw) && raw.length >= 2 && typeof raw[0] === 'number' && typeof raw[1] === 'number') {
+      return { width: Math.max(16, Math.round(raw[0])), height: Math.max(16, Math.round(raw[1])) }
+    }
+    return { width: graph.width, height: graph.height }
+  }, [graph.nodes, graph.width, graph.height])
+
+  useEffect(() => {
+    if (rootSize.width === graph.width && rootSize.height === graph.height) return
+    setGraph((prev) => (prev.width === rootSize.width && prev.height === rootSize.height ? prev : { ...prev, width: rootSize.width, height: rootSize.height }))
+  }, [rootSize.width, rootSize.height])
 
   // Custom parsed .tsx Wangset for visual swatch preview in WangTerrainMapper
   const [customWang, setCustomWang] = useState<ParsedWangTileset | null>(null)
@@ -216,31 +213,101 @@ export function MapGeneratorSlateBody({
   const toggleSlate = (id: StudioSlateId) =>
     setOpenSlates((prev) => (prev.includes(id) ? prev.filter((s) => s !== id) : [...prev, id]))
 
-  // Memoized graph evaluation cache
-  const evalCacheRef = useRef<GraphRunCache>(new Map())
+  // Off-thread worker runner with bounded memory cache & zero-retention teardown on unmount
+  const perf = useMapGenPerfSettings()
+  const runnerRef = useRef<MapGenRunner>(new MapGenRunner())
   const [evalResult, setEvalResult] = useState<GraphRun | null>(null)
+  const [previewQuality, setPreviewQuality] = useState<'draft' | 'full'>('full')
+  const [liveEval, setLiveEval] = useState(true)
+  const [evaluating, setEvaluating] = useState(false)
+  const [stale, setStale] = useState(false)
+  const [cacheBytes, setCacheBytes] = useState(0)
+  const [runTrigger, setRunTrigger] = useState(0)
+  const lastManualTriggerRef = useRef(0)
+
+  const effectiveDraft = useMemo(
+    () => (previewQuality === 'draft' ? draftDimensions(graph.width, graph.height, perf.draftMaxSide) : { width: graph.width, height: graph.height, scaled: false }),
+    [previewQuality, graph.width, graph.height, perf.draftMaxSide]
+  )
 
   useEffect(() => {
+    const runner = runnerRef.current
+    return () => {
+      runner.dispose()
+      if (previewCanvasRef.current) {
+        previewCanvasRef.current.width = 0
+        previewCanvasRef.current.height = 0
+      }
+    }
+  }, [])
+
+  const triggerManualRun = useCallback(() => {
+    setRunTrigger((n) => n + 1)
+  }, [])
+
+  const handleStopRun = useCallback(() => {
+    runnerRef.current.cancel()
+    setEvaluating(false)
+    setStale(true)
+    setCacheBytes(0)
+    toast.info('Stopped map evaluation and freed worker memory')
+  }, [])
+
+  const handleClearCache = useCallback(() => {
+    runnerRef.current.clearCache()
+    setCacheBytes(0)
+    toast.info('Cleared map generator cache')
+  }, [])
+
+  useEffect(() => {
+    const onKeyDown = (e: globalThis.KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+        e.preventDefault()
+        triggerManualRun()
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [triggerManualRun])
+
+  useEffect(() => {
+    const isManual = runTrigger !== lastManualTriggerRef.current
+    if (!liveEval && !isManual) {
+      setStale(true)
+      return
+    }
+    lastManualTriggerRef.current = runTrigger
     let cancelled = false
+    const delay = isManual ? 0 : 110
     const timer = window.setTimeout(() => {
-      void runGraph(graph, evalCacheRef.current)
+      const outId = outputNodeOf(graph)?.id
+      const keepIds = [outId, selectedNodeId].filter((id): id is string => Boolean(id))
+      const maxSide = previewQuality === 'draft' ? perf.draftMaxSide : undefined
+      setEvaluating(true)
+      setStale(false)
+      void runnerRef.current
+        .run(graph, { maxSide, budgetMb: perf.cacheBudgetMb, keepIds })
         .then((res) => {
-          if (cancelled) return
-          setEvalResult(res)
+          if (cancelled || res.cancelled) return
+          setEvalResult(res.run)
+          setCacheBytes(res.cacheBytes)
+          setEvaluating(false)
           if (layoutPendingRef.current) {
             layoutPendingRef.current = false
             setLayoutKey((k) => k + 1)
           }
         })
         .catch((err) => {
-          if (!cancelled) noteFailure('Map generator graph evaluation failed', err)
+          if (cancelled) return
+          setEvaluating(false)
+          noteFailure('Map generator graph evaluation failed', err)
         })
-    }, 90)
+    }, delay)
     return () => {
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [graph])
+  }, [graph, previewQuality, liveEval, runTrigger, perf.draftMaxSide, perf.cacheBudgetMb])
 
   // Pan & zoom live preview canvas state
   const stageRef = useRef<HTMLDivElement>(null)
@@ -316,14 +383,47 @@ export function MapGeneratorSlateBody({
   const materials = useExtensions(mapGenMaterialRegistry)
   const outputNode = outputNodeId ? graph.nodes.find((n) => n.id === outputNodeId) : undefined
   const wangTerrains = outputNode?.params.terrains as Record<string, string> | undefined
+  const recipeTilesetId = (outputNode?.params.tilesetAssetId as string | undefined) || null
+  const globalDefaultTilesetId = useApp((s) => s.settings?.defaultTilesetAssetId ?? null)
+  const overrideTilesetId = recipeTilesetId ?? globalDefaultTilesetId
   const terrainNames = customWang ? customWang.colors : WANG_TERRAIN_COLORS
   const terrainOf = useMemo(() => materialTerrains(materials, terrainNames, wangTerrains), [materials, terrainNames, wangTerrains])
   const blockingMaterials = useMemo(() => blockingTileCodes(materials), [materials])
+  const [defaultTileset, setDefaultTileset] = useState<Tileset | null>(null)
+  useEffect(() => {
+    if (activeTileset && !recipeTilesetId) return
+    let alive = true
+    engine('maps.ensureDefaultTileset', { overrideAssetId: overrideTilesetId })
+      .then((bundled) => {
+        if (!alive || !bundled) return
+        useData.getState().onAsset(bundled.asset.id, bundled.asset)
+        setDefaultTileset({
+          id: '__bundled_terrain__',
+          name: bundled.name,
+          image: bundled.asset.id,
+          first: 1,
+          tile: bundled.tile,
+          columns: bundled.columns,
+          count: bundled.count,
+          margin: bundled.margin,
+          spacing: bundled.spacing,
+          ...(bundled.bleedInset ? { bleedInset: bundled.bleedInset } : {}),
+          ...(bundled.wangAssetId ? { wangAssetId: bundled.wangAssetId } : {}),
+          ...(bundled.resolver ? { resolver: bundled.resolver } : {})
+        })
+      })
+      .catch(noteFailure('maps', 'Could not load default terrain tileset'))
+    return () => {
+      alive = false
+    }
+  }, [activeTileset, recipeTilesetId, overrideTilesetId])
+
+  const effectiveTileset = (recipeTilesetId ? defaultTileset ?? activeTileset : activeTileset ?? defaultTileset) ?? null
   const materialTiles = useMemo(
-    () => ({ tileset: activeTileset ?? null, customWang, setCustomWang, terrainOf, terrains: terrainNames }),
-    [activeTileset, customWang, terrainOf, terrainNames]
+    () => ({ tileset: effectiveTileset, customWang, setCustomWang, terrainOf, terrains: terrainNames }),
+    [effectiveTileset, customWang, terrainOf, terrainNames]
   )
-  const tilesetAsset = useAsset(activeTileset?.image ?? '')
+  const tilesetAsset = useAsset(effectiveTileset?.image ?? '')
   const tilesetUrl = tilesetAsset ? assetUrl(tilesetAsset) : ''
 
   useEffect(() => {
@@ -336,17 +436,18 @@ export function MapGeneratorSlateBody({
       hasAutoFitRef.current = true
       requestAnimationFrame(() => fitPreview())
     }
-    const tileset = activeTileset
+    const tileset = effectiveTileset
     if (!previewMap || !previewMap.tiles.some((c) => c !== 0) || previewField || !tileset || !tilesetUrl) return
     let alive = true
-    loadImageCached(tilesetUrl, (img) => {
+    const release = loadImageCached(tilesetUrl, (img) => {
       if (!alive) return
       setPreviewSummary(drawMaterialTiles(canvas, previewMap, tileset, img, terrainOf, blockingMaterials))
     })
     return () => {
       alive = false
+      release()
     }
-  }, [previewValue, previewMap, previewField, fitPreview, activeTileset, tilesetUrl, terrainOf, blockingMaterials])
+  }, [previewValue, previewMap, previewField, fitPreview, effectiveTileset, tilesetUrl, terrainOf, blockingMaterials])
 
   const handlePreviewPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.button !== 1) return
@@ -393,7 +494,8 @@ export function MapGeneratorSlateBody({
     const rec = allRecipes.find((r) => r.id === recipeId)
     if (!rec) return
     setActiveRecipeId(rec.id)
-    evalCacheRef.current.clear()
+    runnerRef.current.clearCache()
+    setCacheBytes(0)
     hasAutoFitRef.current = false
     const cloned = cloneGraph(rec.graph)
     cloned.seed = graph.seed || makeSeed()
@@ -403,408 +505,26 @@ export function MapGeneratorSlateBody({
     setSelectedNodeId(pickId)
   }
 
-  const syncRootDimensions = (w: number, h: number) => {
-    setGraph((prev) => ({
-      ...prev,
-      width: w,
-      height: h,
-      nodes: prev.nodes.map((n) => (mapNodeRegistry.get(n.kind)?.isEntry ? { ...n, params: { ...n.params, [inlineKey('size')]: [w, h] } } : n))
-    }))
-  }
-
-  const rerollSeed = () => {
-    setSeedHistory((prev) => [...prev.slice(-11), graph.seed])
-    const nextSeed = makeSeed()
-    setGraph((prev) => ({ ...prev, seed: nextSeed }))
-  }
-
-  const prevSeed = () => {
-    if (!seedHistory.length) return
-    const last = seedHistory[seedHistory.length - 1]
-    setSeedHistory((prev) => prev.slice(0, -1))
-    setGraph((prev) => ({ ...prev, seed: last }))
-  }
-
-  // Convert MapGenGraph -> NodeGraphEditor props
-  const templates = useMemo<GraphNodeTemplate[]>(() => {
-    const list = [...registeredNodes].sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
-    return list.map((def) => ({
-      kind: def.id,
-      group: def.group ?? 'Nodes',
-      label: def.label,
-      description: def.description,
-      tone: toneOf(def.outputs[0]?.type)
-    }))
-  }, [registeredNodes])
-
-  /** Stores an input's inline value; the entry node's Size is the graph's own size too. */
-  const setInline = useCallback((nodeId: string, portId: string, raw: unknown) => {
-    setGraph((prev) => {
-      const node = prev.nodes.find((n) => n.id === nodeId)
-      const sizing = node && portId === 'size' && mapNodeRegistry.get(node.kind)?.isEntry && Array.isArray(raw)
-      const [w, h] = sizing ? raw.map((v) => Math.round(Number(v))) : []
-      return {
-        ...prev,
-        width: Number.isFinite(w) ? w : prev.width,
-        height: Number.isFinite(h) ? h : prev.height,
-        nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, params: { ...n.params, [inlineKey(portId)]: raw } } : n))
-      }
-    })
-  }, [])
-
-  const editorNodes = useMemo<GraphNodeItem<MapGraphNode>[]>(() => {
-    const added = (node: MapGraphNode) => new Set(stringList(node.params[ADDED_INPUTS_KEY]))
-    /** What the wire into an input gave on the last run (its parts follow from it: a Map's channels). */
-    const incoming = (node: MapGraphNode, portId: string): GraphValue | null => {
-      const edge = graph.edges.find((e) => e.toNodeId === node.id && wireTarget(graph, e) === portId)
-      if (!edge) return null
-      const [port, part] = splitPort(edge.fromPort)
-      const whole = evalResult?.nodes.get(edge.fromNodeId)?.outputs[port]
-      return whole ? (part ? valuePart(whole, part) : whole) : null
-    }
-    /** The inputs with a wire into them or into one of their parts. */
-    const wiredInto = (node: MapGraphNode) =>
-      new Set(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => splitPort(wireTarget(graph, e) ?? '')[0]))
-    const foldOpen = (node: MapGraphNode) => node.params[SETTINGS_OPEN_KEY] === true
-    /** The node's own inputs, then its setting inputs: all of them when unfolded, else only the wired ones. */
-    const inputPorts = (def: MapNodeSpec, node: MapGraphNode) => {
-      const open = foldOpen(node)
-      const wired = wiredInto(node)
-      return nodeInputs(def, node.params).filter((p) => !isSetting(p) || open || wired.has(p.id))
-    }
-    const settingsFold = (def: MapNodeSpec, node: MapGraphNode) => {
-      const settings = nodeInputs(def, node.params).filter(isSetting)
-      if (!settings.length) return {}
-      const shown = inputPorts(def, node)
-      const shownIds = new Set(shown.map((p) => p.id))
-      return {
-        foldLabel: `Settings (${settings.length})`,
-        foldAt: shown.filter((p) => !isSetting(p)).length,
-        foldOpen: foldOpen(node),
-        foldedInputs: settings.filter((p) => !shownIds.has(p.id)).map((p) => ({ id: p.id, label: p.label, hint: p.hint, tone: toneOf(p.type) }))
-      }
-    }
-    /** Output rows: each port, then its parts when unfolded. Wired parts always stay listed so their wires stay put. */
-    const outputRows = (def: MapNodeSpec, node: MapGraphNode, outputs: Partial<Record<string, GraphValue>> | undefined): GraphPort[] => {
-      const expanded = new Set(stringList(node.params[EXPANDED_OUTPUTS_KEY]))
-      return nodeOutputs(def, node.params).flatMap<GraphPort>((o) => {
-        const value = outputs?.[o.id]
-        const typeDef = graphTypeRegistry.get(o.type.type)
-        const partIds = value
-          ? valueParts(value).map((p) => p.id)
-          : [...(typeDef?.parts ?? []), ...(typeDef?.reductions ?? []), ...(typeDef?.unfolds?.map((u) => u.id) ?? [])]
-        const row: GraphPort = {
-          id: o.id,
-          label: o.label,
-          hint: o.hint,
-          tone: toneOf(outputType(graph, node.id, o.id, evalResult)),
-          expandable: partIds.length > 0,
-          expanded: expanded.has(o.id),
-          // The Map Output's results are always the graph's outputs, so only other nodes' outputs can be exposed.
-          exposed: def.isOutput ? undefined : exposedPorts(node.params).includes(o.id)
-        }
-        const wired = graph.edges
-          .filter((e) => e.fromNodeId === node.id && splitPort(e.fromPort)[0] === o.id && splitPort(e.fromPort)[1])
-          .map((e) => splitPort(e.fromPort)[1] as string)
-        const parts = expanded.has(o.id) ? partIds : []
-        if (!parts.length && !wired.length) return [row]
-        return [
-          row,
-          ...[...new Set([...parts, ...wired])].map((part) => ({
-            id: `${o.id}.${part}`,
-            label: part,
-            tone: toneOf(outputType(graph, node.id, `${o.id}.${part}`, evalResult)),
-            child: true
-          }))
-        ]
-      })
-    }
-    return graph.nodes.map((node) => {
-      const def = mapNodeRegistry.get(node.kind)
-      const run = evalResult?.nodes.get(node.id)
-      const issue = run?.issues[0]
-      const summary = def?.summarize?.(node.params, run?.outputs ?? null)
-      // A node whose type is gone keeps the ports its wires use, so the wires stay visible until fixed.
-      const wiredPorts = (ids: (string | undefined)[]) =>
-        [...new Set(ids.filter((id): id is string => !!id))].map((id) => ({ id, label: id, tone: 'alert' as const }))
-      return {
-        id: node.id,
-        title: node.label || def?.label || node.kind,
-        subtitle: issue ? `Error: ${issue}` : summary || def?.group,
-        badge: run ? `${Math.round(run.ms)}ms` : def?.group?.slice(0, 3).toUpperCase(),
-        accentTone: issue || !def ? 'alert' : toneOf(def.outputs[0]?.type),
-        x: node.x,
-        y: node.y,
-        isEntry: def?.isEntry,
-        collapsed: node.params[COLLAPSED_KEY] === true,
-        ...(def?.look?.picture && isSpatial(run?.outputs[def.look.picture])
-          ? { bodyHeight: NODE_PICTURE_HEIGHT, bodyFlush: true }
-          : { bodyHeight: 28 }),
-        width: def && nodeInputs(def, node.params).some(hasPortEditor) ? EDITOR_NODE_WIDTH : undefined,
-        inputs: def
-          ? inputPorts(def, node).flatMap<GraphPort>((i) => {
-              const parts = inputParts(i, incoming(node, i.id))
-              const unfolded = new Set(stringList(node.params[EXPANDED_INPUTS_KEY])).has(i.id)
-              const partWired = new Set(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => e.toPort))
-              // A wire into the whole input replaces its inline value, so its field goes (a part wire leaves the other parts).
-              const wired = graph.edges.some((e) => e.toNodeId === node.id && wireTarget(graph, e) === i.id)
-              const row: GraphPort = {
-                id: i.id,
-                label: i.label,
-                hint: i.hint,
-                section: i.section,
-                tone: toneOf(i.type),
-                removable: added(node).has(i.id),
-                preset: i.default !== undefined || i.stored !== undefined || !!i.optional,
-                exposed: exposedPorts(node.params).includes(i.id),
-                expandable: parts.length > 0,
-                expanded: unfolded,
-                editor: hasPortEditor(i) && !wired ? (
-                  <InlinePortEditor spec={i} value={node.params[inlineKey(i.id)]} onChange={(raw) => setInline(node.id, i.id, raw)} />
-                ) : undefined
-              }
-              // Each part is its own socket: listed when unfolded, and always while wired so its wire stays put.
-              const shown = parts.filter((p) => unfolded || partWired.has(p.id))
-              return [row, ...shown.map((p) => ({ id: p.id, label: p.label, section: i.section, tone: toneOf(p.type), child: true }))]
-            })
-          : wiredPorts(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => e.toPort)),
-        addInputLabel: def?.variadic?.addLabel,
-        ...(def ? settingsFold(def, node) : {}),
-        outputs: def
-          ? outputRows(def, node, run?.outputs)
-          : wiredPorts(graph.edges.filter((e) => e.fromNodeId === node.id).map((e) => e.fromPort)),
-        data: node
-      }
-    })
-  }, [graph, evalResult, setInline])
-
-  /** What a node took in and gives, by type: `A Biome · B Biome · T Color ▦ → Biome ▦` (▦ = per cell). */
-  const typesLine = (node: MapGraphNode) => {
-    const def = mapNodeRegistry.get(node.kind)
-    if (!def) return ''
-    const name = (t: PortType | null) => (t ? `${graphTypeRegistry.get(t.type)?.label ?? t.type}${t.rank === 'field' ? ' ▦' : ''}` : '?')
-    const ins = nodeInputs(def, node.params).flatMap((spec) => {
-      const wire = graph.edges.find((e) => e.toNodeId === node.id && wireTarget(graph, e) === spec.id)
-      return wire ? [`${spec.label} ${name(outputType(graph, wire.fromNodeId, wire.fromPort, evalResult))}`] : []
-    })
-    const out = def.outputs[0] ? name(outputType(graph, node.id, def.outputs[0].id, evalResult)) : ''
-    return `${ins.join(' · ') || 'Nothing wired'}${out ? ` → ${out}` : ''}`
-  }
-
   const graphChecks = useExtensions(mapGenGraphCheckRegistry)
-  const problems = useMemo(() => diagnoseMapGenGraph(graphChecks, graph, evalResult), [graphChecks, graph, evalResult])
-  const problemErrors = problems.filter((p) => p.severity === 'error').length
-  const applyFix = useCallback((fix: MapGenGraphFix) => setGraph((prev) => fix.apply(prev)), [])
-  const patchNode = useCallback((nodeId: string, update: (n: MapGraphNode) => MapGraphNode) => {
-    setGraph((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? update(n) : n)) }))
-  }, [])
-  const handleAddInput = useCallback(
-    (nodeId: string) =>
-      patchNode(nodeId, (n) => ({
-        ...n,
-        params: { ...n.params, [ADDED_INPUTS_KEY]: [...stringList(n.params[ADDED_INPUTS_KEY]), `in_${crypto.randomUUID().slice(0, 6)}`] }
-      })),
-    [patchNode]
-  )
-  const handleRemoveInput = useCallback((nodeId: string, portId: string) => {
-    setGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) => {
-        if (n.id !== nodeId) return n
-        const params = { ...n.params, [ADDED_INPUTS_KEY]: stringList(n.params[ADDED_INPUTS_KEY]).filter((id) => id !== portId) }
-        delete params[inlineKey(portId)]
-        return { ...n, params }
-      }),
-      edges: prev.edges.filter((e) => !(e.toNodeId === nodeId && splitPort(e.toPort ?? '')[0] === portId))
-    }))
-  }, [])
-  const handleTogglePortExpand = useCallback(
-    (nodeId: string, portId: string, side: 'in' | 'out') =>
-      patchNode(nodeId, (n) => {
-        const key = side === 'in' ? EXPANDED_INPUTS_KEY : EXPANDED_OUTPUTS_KEY
-        const current = stringList(n.params[key])
-        const next = current.includes(portId) ? current.filter((id) => id !== portId) : [...current, portId]
-        return { ...n, params: { ...n.params, [key]: next } }
-      }),
-    [patchNode]
-  )
-  /** A wire may go into an input only when what the output gives reaches that input as something it can use. */
-  const canConnect = useCallback(
-    (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) =>
-      wireFit(graph, fromNodeId, fromPort, toNodeId, toPort, evalResult) === null,
-    [graph, evalResult]
-  )
-  const handleTogglePortExposed = useCallback(
-    (nodeId: string, portId: string) =>
-      patchNode(nodeId, (n) => {
-        const current = exposedPorts(n.params)
-        const next = current.includes(portId) ? current.filter((id) => id !== portId) : [...current, portId]
-        return { ...n, params: { ...n.params, [EXPOSED_PORTS_KEY]: next } }
-      }),
-    [patchNode]
-  )
-  const handleSetCollapsed = useCallback((nodeIds: readonly string[], collapsed: boolean) => {
-    const ids = new Set(nodeIds)
-    setGraph((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (ids.has(n.id) ? { ...n, params: { ...n.params, [COLLAPSED_KEY]: collapsed } } : n)) }))
-  }, [])
-  const handleToggleSettings = useCallback(
-    (nodeId: string) => patchNode(nodeId, (n) => ({ ...n, params: { ...n.params, [SETTINGS_OPEN_KEY]: n.params[SETTINGS_OPEN_KEY] !== true } })),
-    [patchNode]
-  )
-  const nodeMenuItems = useCallback(
-    (item: GraphNodeItem<MapGraphNode>): MenuItem[] => {
-      const fixes: MenuItem[] = problems
-        .filter((p) => p.nodeId === item.id)
-        .flatMap((p) => p.fixes ?? [])
-        .map((fix) => ({ label: fix.label, icon: <Wrench className="h-3 w-3" />, onSelect: () => applyFix(fix) }))
-      if (!item.foldLabel) return fixes
-      return [
-        ...fixes,
-        {
-          label: item.foldOpen ? 'Hide unwired setting inputs' : 'Show settings as inputs',
-          icon: <Plug className="h-3 w-3" />,
-          onSelect: () => handleToggleSettings(item.id)
-        }
-      ]
-    },
-    [problems, applyFix, handleToggleSettings]
-  )
-
-  const editorEdges = useMemo<GraphEdgeItem[]>(() => {
-    return graph.edges.map((e) => ({
-      id: e.id,
-      fromNodeId: e.fromNodeId,
-      fromPort: e.fromPort,
-      toNodeId: e.toNodeId,
-      toPort: e.toPort
-    }))
-  }, [graph.edges])
-
-  const entryNodeId = useMemo(
-    () => graph.nodes.find((n) => mapNodeRegistry.get(n.kind)?.isEntry)?.id,
-    [graph.nodes]
-  )
-
-  const handleMoveNodes = useCallback((positions: Record<string, { x: number; y: number }>) => {
-    setGraph(
-      (prev) => ({
-        ...prev,
-        nodes: prev.nodes.map((n) => (positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n))
-      }),
-      'Move nodes',
-      `move:${Object.keys(positions).sort().join(',')}`
-    )
-  }, [setGraph])
-
-  const handleConnect = useCallback((fromNodeId: string, fromPort: string, toNodeId: string, toPort?: string) => {
-    if (fromNodeId === toNodeId) return
-    setGraph((prev) => {
-      const targetNode = prev.nodes.find((n) => n.id === toNodeId)
-      const targetDef = targetNode ? mapNodeRegistry.get(targetNode.kind) : undefined
-      const firstInput = targetDef && targetNode ? nodeInputs(targetDef, targetNode.params)[0]?.id : undefined
-      const resolvedToPort = toPort ?? firstInput
-      const exists = prev.edges.some(
-        (e) =>
-          e.fromNodeId === fromNodeId &&
-          e.fromPort === fromPort &&
-          e.toNodeId === toNodeId &&
-          e.toPort === resolvedToPort
-      )
-      if (exists) return prev
-      // Each named input channel takes one crisp incoming wire (replaces previous wire on that channel)
-      const filtered = resolvedToPort
-        ? prev.edges.filter((e) => !(e.toNodeId === toNodeId && (e.toPort ?? firstInput) === resolvedToPort))
-        : prev.edges
-      return {
-        ...prev,
-        edges: [
-          ...filtered,
-          { id: `e_${crypto.randomUUID().slice(0, 8)}`, fromNodeId, fromPort, toNodeId, toPort: resolvedToPort }
-        ]
-      }
-    })
-  }, [])
-
-  const handleDisconnect = useCallback((edgeId: string) => {
-    setGraph((prev) => ({ ...prev, edges: prev.edges.filter((e) => e.id !== edgeId) }))
-  }, [])
-
-  const handleAddNode = useCallback(
-    (kind: string, at: { x: number; y: number }, autoConnectFrom?: { fromNodeId: string; fromPort: string }) => {
-      const def = mapNodeRegistry.get(kind)
-      const id = `n_${crypto.randomUUID().slice(0, 8)}`
-      const saved = savedNodeDefaults[kind] ?? {}
-      const nextNode: MapGraphNode = { id, kind, x: Math.round(at.x), y: Math.round(at.y), params: def ? nodeParams(def, saved) : { ...saved } }
-      const firstInput = def ? nodeInputs(def, nextNode.params)[0] : undefined
-      setGraph((prev) => ({
-        ...prev,
-        nodes: [...prev.nodes, nextNode],
-        edges: autoConnectFrom && firstInput
-          ? [
-              ...prev.edges,
-              {
-                id: `e_${crypto.randomUUID().slice(0, 8)}`,
-                fromNodeId: autoConnectFrom.fromNodeId,
-                fromPort: autoConnectFrom.fromPort,
-                toNodeId: id,
-                toPort: firstInput.id
-              }
-            ]
-          : prev.edges
-      }))
-      setSelectedNodeId(id)
-      return id
-    },
-    [savedNodeDefaults]
-  )
-
-  const clipboard = useGraphClipboardProps({
-    scope: 'mapgen',
-    nodes: graph.nodes,
-    edges: graph.edges,
-    insert: ({ nodes, edges }) => {
-      setGraph((prev) => ({ ...prev, nodes: [...prev.nodes, ...nodes], edges: [...prev.edges, ...edges] }), nodes.length === 1 ? 'Paste node' : `Paste ${nodes.length} nodes`)
-      setSelectedNodeId(nodes[0]?.id ?? null)
-      return nodes.map((n) => n.id)
-    }
+  const { editorProps, problems, applyFix, typesLine, selected } = useGraphDocEditor<MapGraphNode, MapGraph>({
+    nodes: mapNodeRegistry,
+    defs: registeredNodes,
+    graph,
+    setGraph,
+    run: evalResult,
+    checks: graphChecks,
+    clipboardScope: 'mapgen',
+    selectedNodeId,
+    onSelectNode: setSelectedNodeId,
+    nodeDefaults: savedNodeDefaults,
+    afterInline: sizeFromEntry,
+    bodyOf: mapNodeBody
   })
+  const problemErrors = problems.filter((p) => p.severity === 'error').length
 
-  const handleDeleteNodes = useCallback((ids: readonly string[]) => {
-    const idSet = new Set(ids)
-    setGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.filter((n) => !idSet.has(n.id)),
-      edges: prev.edges.filter((e) => !idSet.has(e.fromNodeId) && !idSet.has(e.toNodeId))
-    }))
-    setSelectedNodeId((cur) => (cur && idSet.has(cur) ? null : cur))
-  }, [])
-
-  const selectedNode = useMemo(
-    () => graph.nodes.find((n) => n.id === selectedNodeId) ?? null,
-    [graph.nodes, selectedNodeId]
-  )
-  const selectedDef = selectedNode ? mapNodeRegistry.get(selectedNode.kind) ?? null : null
+  const selectedNode = selected?.node ?? null
+  const selectedDef = selected?.def ?? null
   const SelectedInspector = selectedDef?.inspector ? mapGenInspectorRegistry.get(selectedDef.inspector)?.component : undefined
-
-  /** The selected node's own settings (its inputs are edited in their port rows on the node). */
-  const selectedFields = useMemo(
-    () => (selectedNode && selectedDef ? nodeParamFields(selectedDef, selectedNode.params) : []),
-    [selectedNode, selectedDef]
-  )
-
-  const patchSelectedNodeParams = (patch: Record<string, unknown>) => {
-    if (!selectedNode) return
-    patchNode(selectedNode.id, (n) => ({ ...n, params: { ...n.params, ...patch } }))
-  }
-
-  const resetSelectedNodeParams = () => {
-    if (!selectedNode || !selectedDef) return
-    const defaults = nodeParams(selectedDef, {})
-    setGraph((prev) => ({
-      ...prev,
-      nodes: prev.nodes.map((n) => (n.id === selectedNode.id ? { ...n, params: defaults } : n))
-    }))
-  }
 
   const keepSelectedNodeDefaults = () => {
     if (!selectedNode || !selectedDef) return
@@ -828,6 +548,51 @@ export function MapGeneratorSlateBody({
     toast.info('Deleted saved recipe')
   }
 
+  const handleExportRecipe = async () => {
+    try {
+      const existing = savedGraphs.find((g) => g.id === activeRecipeId)
+      const target = existing ? await saveMapGraph({ ...cloneGraph(graph), id: existing.id }) : await saveMapGraph({ ...cloneGraph(graph), id: '', name: recipeNameDraft.trim() || graph.name })
+      setActiveRecipeId(target.id)
+      openPortableExport({ items: [{ kind: 'mapgraph', id: target.id, title: target.name }] })
+    } catch (err) {
+      failed('Could not export map recipe')(err)
+    }
+  }
+
+  const handleCopyDsl = async () => {
+    try {
+      const text = formatMapRecipeDsl(graph, mapNodeRegistry, { includePositions: false })
+      await navigator.clipboard.writeText(text)
+      toast.success('Copied .maprecipe to clipboard')
+    } catch (err) {
+      failed('Could not copy .maprecipe')(err)
+    }
+  }
+
+  const handleOpenImport = () => {
+    openPortableImport({
+      targetKind: 'mapgraph',
+      onImported: (imported) => {
+        const hit = imported.find((e) => e.kind === 'mapgraph')
+        if (!hit) return
+        void useMapGraphStore
+          .getState()
+          .refresh()
+          .then(() => {
+            const loaded = useMapGraphStore.getState().graphs.find((g) => g.id === hit.id)
+            if (!loaded) return
+            runnerRef.current.clearCache()
+            setCacheBytes(0)
+            hasAutoFitRef.current = false
+            setGraph(cloneGraph(loaded))
+            setActiveRecipeId(loaded.id)
+            setSelectedNodeId(loaded.nodes[0]?.id ?? null)
+          })
+          .catch(failed('Could not load imported map recipe'))
+      }
+    })
+  }
+
   // Arm the selected node's shape (a number that differs per cell) as a Map Editor paint stamp
   const selectedValue = nodeValue(selectedNodeId)
   const selectedComp = selectedValue?.kind === 'number' ? selectedValue.lanes[0] : undefined
@@ -845,13 +610,24 @@ export function MapGeneratorSlateBody({
     toast.success(`Armed ${width}×${height} stamp — click map to place`)
   }
 
-  // Apply final Map Output signal to MapScreen
+  // Apply final Map Output signal to MapScreen (always runs at true full target resolution, then releases cache)
   const handleApplyToMap = async () => {
+    const estMb = Math.round(estimateGraphBytes(graph.width, graph.height, graph.nodes.length) / (1024 * 1024))
+    if (estMb > perf.cacheBudgetMb) {
+      toast.info(`Baking full ${graph.width}×${graph.height} map (~${estMb} MB working set)…`)
+    }
     setBusy(true)
+    setEvaluating(true)
     try {
-      const latest = await runGraph(graph, evalCacheRef.current)
-      setEvalResult(latest)
-      const out = mapGraphResult(graph, latest)
+      const outId = outputNodeOf(graph)?.id
+      const res = await runnerRef.current.run(graph, {
+        budgetMb: perf.cacheBudgetMb,
+        keepIds: outId ? [outId] : []
+      })
+      if (res.cancelled) return
+      setEvalResult(res.run)
+      setCacheBytes(res.cacheBytes)
+      const out = mapGraphResult(graph, res.run)
       if (!out) {
         toast.info('Map Output needs a Map: wire one into it first')
         return
@@ -866,51 +642,122 @@ export function MapGeneratorSlateBody({
         prebuilt: out,
         graph: cloneGraph(graph)
       })
+      // Release intermediate buffers immediately after baking
+      runnerRef.current.clearCache()
+      setCacheBytes(0)
+    } catch (err) {
+      failed('Could not apply map')(err)
     } finally {
+      setEvaluating(false)
       setBusy(false)
     }
   }
 
-  const recipeOptions = useMemo(
-    () =>
-      allRecipes.map((r) => ({
-        value: r.id,
-        label: r.name,
-        group: r.category,
-        note: r.description
-      })),
-    [allRecipes]
-  )
+  const handleCopyRecipe = async (rec: MapGenRecipe) => {
+    try {
+      const text = formatMapRecipeDsl(rec.graph, mapNodeRegistry, {
+        includePositions: false,
+        meta: { id: rec.id, name: rec.name, category: rec.category, description: rec.description }
+      })
+      await navigator.clipboard.writeText(text)
+      toast.success(`Copied "${rec.name}" as .maprecipe`)
+    } catch (err) {
+      failed('Could not copy .maprecipe')(err)
+    }
+  }
 
   return (
     <MaterialTilesContext.Provider value={materialTiles}>
-    <div ref={stageRef} className="relative h-full w-full overflow-hidden bg-bg select-none">
+    <div ref={stageRef} className="flex h-full w-full flex-col overflow-hidden bg-bg select-none">
+      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/50 tone-panel-90 px-3 py-1.5">
+        <div className="flex items-center gap-2">
+          {onClose && (
+            <Button size="sm" variant="ghost" icon={<ArrowLeft className="h-3.5 w-3.5" />} onClick={onClose} title="Return to Map Editor">
+              Map
+            </Button>
+          )}
+          <MapIcon className="h-4 w-4 text-accent" />
+          <span className="font-display text-[13px] font-bold text-ink">Map Generator</span>
+          <span className="font-ui text-[11px] text-dim">— {graph.name}</span>
+          <span className="border border-line/45 tone-well-70 px-1.5 py-0.5 font-data text-[10px] text-dim" title="Target size set on Map Root">
+            {rootSize.width}×{rootSize.height}
+          </span>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-1.5">
+          <Button
+            size="sm"
+            variant={previewQuality === 'draft' ? 'secondary' : 'ghost'}
+            onClick={() => setPreviewQuality((q) => (q === 'draft' ? 'full' : 'draft'))}
+            title={
+              previewQuality === 'draft'
+                ? `Draft preview (${effectiveDraft.width}×${effectiveDraft.height} of ${rootSize.width}×${rootSize.height}) — click for Full resolution`
+                : `Full preview (${rootSize.width}×${rootSize.height}) — click for fast Draft (≤${perf.draftMaxSide}px)`
+            }
+          >
+            {previewQuality === 'draft' ? (effectiveDraft.scaled ? `Draft ${effectiveDraft.width}×${effectiveDraft.height}` : 'Draft') : 'Full'}
+          </Button>
+
+          <Button
+            size="sm"
+            variant={liveEval ? 'secondary' : 'ghost'}
+            icon={liveEval ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+            onClick={() => setLiveEval((v) => !v)}
+            title={liveEval ? 'Live auto-evaluation ON — click to pause (manual Run)' : 'Live auto-evaluation PAUSED — click to resume'}
+          >
+            {liveEval ? 'Live' : 'Paused'}
+          </Button>
+
+          {evaluating ? (
+            <Button size="sm" variant="danger" icon={<Square className="h-3 w-3" />} onClick={handleStopRun} title="Stop evaluation immediately and free worker memory">
+              Stop
+            </Button>
+          ) : (
+            (!liveEval || stale) && (
+              <Button size="sm" variant={stale ? 'primary' : 'secondary'} icon={<Play className="h-3 w-3" />} onClick={triggerManualRun} title="Run graph now (Ctrl+Enter)">
+                Run
+              </Button>
+            )
+          )}
+
+          {cacheBytes >= 16 * 1024 * 1024 && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<Trash2 className="h-3 w-3" />}
+              onClick={handleClearCache}
+              title={`Cached node buffers: ${(cacheBytes / (1024 * 1024)).toFixed(0)} MB — click to clear`}
+            >
+              {Math.round(cacheBytes / (1024 * 1024))}MB
+            </Button>
+          )}
+
+          <span className="h-4 w-px bg-line/40" />
+
+          <Button size="sm" variant="ghost" icon={<Upload className="h-3.5 w-3.5" />} onClick={handleOpenImport} title="Import Map Recipe (paste .maprecipe / JSON, or choose a file)">
+            Import
+          </Button>
+
+          <Button size="sm" variant="ghost" icon={<Download className="h-3.5 w-3.5" />} onClick={() => void handleExportRecipe()} title="Export Map Recipe (PNG card, JSON, or .sevenpack bundle)">
+            Export
+          </Button>
+
+          <Button size="sm" variant="ghost" icon={<Copy className="h-3.5 w-3.5" />} onClick={() => void handleCopyDsl()} title="Copy .maprecipe text for an agent" />
+
+          <Button size="sm" variant="primary" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={() => void handleApplyToMap()} disabled={busy}>
+            {busy ? 'Applying…' : 'Apply to Map'}
+          </Button>
+        </div>
+      </header>
+
+      <div className="relative min-h-0 flex-1">
       <GraphSlateStackProvider>
         <NodeGraphEditor
           editorId="map-generator-graph"
-          nodes={editorNodes}
-          edges={editorEdges}
-          entryNodeId={entryNodeId}
-          templates={templates}
-          selectedNodeId={selectedNodeId}
-          onSelectNode={setSelectedNodeId}
-          onMoveNodes={handleMoveNodes}
-          onConnect={handleConnect}
-          canConnect={canConnect}
-          onDisconnect={handleDisconnect}
-          onAddNode={handleAddNode}
-          onDeleteNodes={handleDeleteNodes}
-          extraNodeMenuItems={nodeMenuItems}
-          onAddInput={handleAddInput}
-          onToggleFold={handleToggleSettings}
-          onSetCollapsed={handleSetCollapsed}
-          onTogglePortExposed={handleTogglePortExposed}
+          {...editorProps}
           layoutKey={layoutKey}
           layoutFlow="data"
-          onRemoveInput={handleRemoveInput}
-          onTogglePortExpand={handleTogglePortExpand}
           history={graphHistory}
-          clipboard={clipboard}
           className="h-full w-full"
           renderNodeBody={(item) => {
             const def = mapNodeRegistry.get(item.data.kind)
@@ -940,71 +787,7 @@ export function MapGeneratorSlateBody({
             )
           }}
           toolbarExtra={
-            <div className="flex flex-wrap items-center gap-1.5">
-              {onClose && (
-                <button
-                  type="button"
-                  onClick={onClose}
-                  title="Return to Map Editor"
-                  className="inline-flex h-7 items-center gap-1 border border-line/55 tone-well-80 px-2 font-label text-[10px] font-semibold text-ink hover:border-accent hover:text-accent cursor-pointer"
-                >
-                  <ArrowLeft className="h-3 w-3" />
-                  <span>Map</span>
-                </button>
-              )}
-
-              <div className="w-[188px]">
-                <BrowsePick
-                  value={activeRecipeId}
-                  onChange={(v) => {
-                    if (v) loadRecipe(v)
-                  }}
-                  options={recipeOptions}
-                  placeholder="Choose starter recipe…"
-                  clearable={false}
-                />
-              </div>
-
-              <div className="w-[152px]">
-                <VectorField
-                  value={[graph.width, graph.height]}
-                  onChange={([w, h]) => syncRootDimensions(Math.round(w), Math.round(h))}
-                  min={16}
-                  max={512}
-                  step={8}
-                  labels={['W', 'H']}
-                  unit="t"
-                  proportional
-                />
-              </div>
-
-              <div className="inline-flex h-7 items-center border border-line/55 tone-well-70">
-                <button
-                  type="button"
-                  onClick={prevSeed}
-                  disabled={!seedHistory.length}
-                  title="Previous seed"
-                  className="px-1.5 text-[10px] text-dim hover:text-ink disabled:opacity-30 cursor-pointer"
-                >
-                  ←
-                </button>
-                <Input
-                  value={graph.seed}
-                  onChange={(e) => setGraph((prev) => ({ ...prev, seed: e.target.value }))}
-                  className="h-6 w-[74px] border-0 bg-transparent px-1 font-mono text-[10.5px]"
-                />
-                <button
-                  type="button"
-                  onClick={rerollSeed}
-                  title="Randomize seed"
-                  className="px-1.5 text-dim hover:text-accent cursor-pointer"
-                >
-                  <RefreshCw className="h-3 w-3" />
-                </button>
-              </div>
-
-              <span className="h-4 w-px bg-line/40" />
-
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
                 onClick={() => toggleSlate('preview')}
@@ -1070,11 +853,6 @@ export function MapGeneratorSlateBody({
                   <span>Arm Stamp</span>
                 </Button>
               )}
-
-              <Button variant="primary" size="sm" onClick={() => void handleApplyToMap()} disabled={busy}>
-                <Sparkles className="h-3.5 w-3.5" />
-                <span>{busy ? 'Applying…' : 'Apply to Map'}</span>
-              </Button>
             </div>
           }
           canvasOverlayExtra={
@@ -1181,20 +959,15 @@ export function MapGeneratorSlateBody({
                   ) : null
                 }
               >
-                  {selectedNode && selectedDef ? (
+                  {selected ? (
                     <div className="flex flex-col gap-3">
-                      <p className="text-[10.5px] leading-snug text-dim">{selectedDef.description}</p>
+                      <p className="text-[10.5px] leading-snug text-dim">{selected.def.description}</p>
 
-                      <ExtensionSchemaInspector
-                        fields={selectedFields}
-                        values={nodeParams(selectedDef, selectedNode.params)}
-                        onChange={patchSelectedNodeParams}
-                        onReset={resetSelectedNodeParams}
-                      />
+                      <ExtensionSchemaInspector fields={selected.fields} values={selected.values} onChange={selected.patch} onReset={selected.reset} />
 
                       {SelectedInspector && (
                         <div className="border-t border-line/40 pt-2">
-                          <SelectedInspector params={selectedNode.params} onPatch={patchSelectedNodeParams} />
+                          <SelectedInspector params={selected.node.params} onPatch={selected.patch} />
                         </div>
                       )}
 
@@ -1214,16 +987,16 @@ export function MapGeneratorSlateBody({
                   )}
                 </GraphCanvasSlate>
 
-              {/* 3. Recipes & Vault Persistence Slate */}
+              {/* 3. Visual Recipes Gallery Slate */}
               <GraphCanvasSlate
                 open={isSlateOpen('recipes')}
-                storageKey="mapGen.recipes.v2"
-                title="Generator Recipes"
+                storageKey="mapGen.recipes.v3"
+                title="Map Recipes"
                 tag={`${allRecipes.length}`}
                 padded
                 defaultCorner="top-left"
-                defaultWidth={290}
-                defaultHeight={460}
+                defaultWidth={320}
+                defaultHeight={520}
                 onClose={() => toggleSlate('recipes')}
               >
                   <div className="flex flex-col gap-3">
@@ -1239,48 +1012,13 @@ export function MapGeneratorSlateBody({
                       </Button>
                     </div>
 
-                    <div className="grid grid-cols-1 gap-1.5">
-                      {allRecipes.map((rec) => {
-                        const active = rec.id === activeRecipeId
-                        return (
-                          <div
-                            key={rec.id}
-                            className={cn(
-                              'flex items-start justify-between gap-2 border p-2 transition-colors',
-                              active
-                                ? 'border-accent bg-accent/12'
-                                : 'border-line/45 tone-well-60 hover:border-accent/60'
-                            )}
-                          >
-                            <button
-                              type="button"
-                              onClick={() => loadRecipe(rec.id)}
-                              className="min-w-0 flex-1 text-left cursor-pointer"
-                            >
-                              <div className="flex items-center gap-1.5">
-                                <span className="truncate font-ui text-[11px] font-semibold text-ink">
-                                  {rec.name}
-                                </span>
-                                <span className="shrink-0 rounded-sm border border-line/50 px-1 py-0.2 font-mono text-[8.5px] uppercase text-dim">
-                                  {rec.category}
-                                </span>
-                              </div>
-                              <p className="mt-0.5 line-clamp-2 text-[10px] text-dim">{rec.description}</p>
-                            </button>
-                            {!rec.builtin && (
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteRecipe(rec.id)}
-                                title="Delete saved recipe"
-                                className="shrink-0 p-1 text-faint hover:text-alert cursor-pointer"
-                              >
-                                <Trash2 className="h-3 w-3" />
-                              </button>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
+                    <RecipeGallery
+                      recipes={allRecipes}
+                      activeId={activeRecipeId}
+                      onPick={loadRecipe}
+                      onCopyDsl={(rec) => void handleCopyRecipe(rec)}
+                      onDelete={(id) => void handleDeleteRecipe(id)}
+                    />
                   </div>
                 </GraphCanvasSlate>
 
@@ -1302,6 +1040,7 @@ export function MapGeneratorSlateBody({
           }
         />
       </GraphSlateStackProvider>
+      </div>
     </div>
     </MaterialTilesContext.Provider>
   )

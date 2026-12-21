@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Pencil, Trash2, Zap } from 'lucide-react'
-import { triggerBadgeLabel, type TriggerDef } from '@shared/game/triggers'
+import { describeTriggerSummary, triggerBadgeLabel, type TriggerDef } from '@shared/game/triggers'
 import type { WorldMeta } from '@shared/world'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
@@ -13,21 +13,23 @@ interface Props {
   world: WorldMeta
 }
 
-type TriggerFilter = 'all' | 'linked' | 'inline' | 'enter' | 'interact'
+type TriggerFilter = 'all' | 'board' | 'object' | 'enter' | 'exit' | 'interact'
 
 const FILTER_OPTIONS: { value: TriggerFilter; label: string }[] = [
   { value: 'all', label: 'All Triggers' },
-  { value: 'linked', label: 'Linked Storyboard' },
-  { value: 'inline', label: 'Inline Storyboard' },
+  { value: 'board', label: 'Runs Board' },
+  { value: 'object', label: 'Links Object' },
   { value: 'enter', label: 'Step In' },
-  { value: 'interact', label: 'Click' }
+  { value: 'exit', label: 'Step Out' },
+  { value: 'interact', label: 'Interact' }
 ]
 
 const TRIGGER_FILTERS: Record<TriggerFilter, (t: TriggerDef) => boolean> = {
   all: () => true,
-  linked: (t) => Boolean(t.storyboardId),
-  inline: (t) => !t.storyboardId && Boolean(t.graph),
+  board: (t) => t.targets.some((x) => x.kind === 'board'),
+  object: (t) => t.targets.some((x) => x.kind === 'object'),
   enter: (t) => t.fires === 'enter',
+  exit: (t) => t.fires === 'exit',
   interact: (t) => t.fires === 'interact'
 }
 
@@ -107,7 +109,9 @@ export function WorldTriggers({ world }: Props) {
       ) : (
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
           {filtered.map(({ trigger: t, mapId }) => {
-            const linked = t.storyboardId ? boards.find((b) => b.id === t.storyboardId) ?? null : null
+            const summary = describeTriggerSummary(t, {
+              boardTitle: (id) => boards.find((b) => b.id === id)?.title ?? id
+            })
 
             return (
               <div
@@ -125,31 +129,15 @@ export function WorldTriggers({ world }: Props) {
                   <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[10px]">
                     <span className="border border-line/40 bg-line/10 px-1 text-dim">on {t.fires}</span>
                     {t.once && <span className="border border-alert/40 bg-alert/15 px-1 text-alert">once</span>}
+                    {t.conditions.length > 0 && (
+                      <span className="border border-accent/40 bg-accent/10 px-1 text-accent">
+                        {t.conditions.length} cond
+                      </span>
+                    )}
                     <span className="text-faint">Map: {mapId}</span>
                   </div>
 
-                  <div className="mt-2 flex flex-col gap-0.5 text-[10.5px] text-dim">
-                    {t.storyboardId && (
-                      <div className="truncate">
-                        Storyboard: <strong className="text-ink">{linked?.title ?? t.storyboardId}</strong>
-                      </div>
-                    )}
-                    {t.needsItem && (
-                      <div>
-                        Requires item: <strong className="text-ink">{t.needsItem}</strong>
-                      </div>
-                    )}
-                    {t.needsFlag && (
-                      <div>
-                        Requires flag: <strong className="text-ink">{t.needsFlag}</strong>
-                      </div>
-                    )}
-                    {t.setsFlag && (
-                      <div>
-                        Sets flag: <strong className="text-secondary-ink">{t.setsFlag}</strong>
-                      </div>
-                    )}
-                  </div>
+                  <div className="mt-2 text-[10.5px] leading-snug text-dim">{summary}</div>
                 </div>
 
                 <div className="mt-3 flex items-center justify-between border-t border-line/40 pt-2 text-[10.5px]">

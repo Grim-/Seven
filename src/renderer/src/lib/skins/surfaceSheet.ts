@@ -33,7 +33,8 @@ function withDecorStacking(inner: SurfaceStyle): SurfaceStyle {
       hasDecor = true
       const rawZ = typeof v['z-index'] === 'string' ? v['z-index'].trim() : ''
       const z = !rawZ || rawZ === '0' || rawZ === 'auto' ? '-1' : rawZ
-      next[k] = { ...v, 'z-index': z }
+      const pe = 'pointer-events' in v ? v['pointer-events'] : 'none'
+      next[k] = { ...v, 'z-index': z, 'pointer-events': pe }
     } else {
       next[k] = v
     }

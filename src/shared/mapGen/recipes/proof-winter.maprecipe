@@ -1,0 +1,26 @@
+[meta]
+id = builtin:proof:winter
+name = Winter: Snow and Walkable Ice
+category = Proof
+order = 104
+size = 64
+seed = winter-7
+description = Temperature is lowered below freezing. Nothing else changes, yet the Biome turns ground to snow and rivers, shallows and sea to walkable ice. Run Map Graph on a board can apply this to any map.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_land = shaper_stamped(biome=temperate) at=340,180
+n_elev = elevation_pass at=640,180
+n_climate = climate at=940,180
+n_cold = value_float(value=0.9) at=940,520
+n_sub = math_subtract at=1240,400
+n_out = map_output(layerName=Winter) at=1540,180
+
+[wires]
+n_root.out -> n_land.in
+n_land.terrain -> n_elev.terrain
+n_elev.terrain -> n_climate.in
+n_climate.out.temperature -> n_sub.a
+n_cold.value -> n_sub.b
+n_climate.out -> n_out.map
+n_sub.out -> n_out.map.temperature

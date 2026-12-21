@@ -6,7 +6,7 @@ import { notFound } from '@shared/errors'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import { childLayers, cleanMap, mapMeta, type MapLayer, type MapData, type MapMeta } from '@shared/maps'
+import { childLayers, cleanMap, mapMeta, type MapLayer, type MapData, type MapMeta, type Tileset } from '@shared/maps'
 import { dataRoot } from '../util/paths'
 import { readJson, removePath, writeJson } from '../util/fs'
 
@@ -111,6 +111,22 @@ class MapStore extends EventEmitter {
     removePath(file)
     this.emit('changed', id)
     return true
+  }
+
+  /** Swaps every attached tileset referencing `oldImageId` across all saved blueprint maps, preserving each map's GID `first` offset. */
+  swapTileset(oldImageId: string, replacement: Omit<Tileset, 'id' | 'first'>): { updatedMaps: number } {
+    if (!oldImageId) return { updatedMaps: 0 }
+    let updatedMaps = 0
+    for (const meta of this.list()) {
+      const existing = this.get(meta.id)
+      if (!existing || !existing.tilesets.some((t) => t.image === oldImageId)) continue
+      const nextTilesets = existing.tilesets.map((t) =>
+        t.image === oldImageId ? { ...replacement, id: t.id, first: t.first } : t
+      )
+      this.save({ ...existing, tilesets: nextTilesets })
+      updatedMaps++
+    }
+    return { updatedMaps }
   }
 }
 

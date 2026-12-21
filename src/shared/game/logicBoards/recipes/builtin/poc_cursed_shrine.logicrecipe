@@ -1,0 +1,30 @@
+[meta]
+id = poc_cursed_shrine
+name = "AoE Shrine Aura (Radius & Cooldown)"
+category = hazards
+dmCallable = true
+signals = shrine_touched
+description = "60-minute cooldown guard → queries all Entities within 4 tiles of the trigger position on the Active Map → heals every entity in range."
+order = 35
+
+[nodes]
+root: logic_root "On Trigger"
+cd: logic_cooldown "60m Cooldown" in:key=shrine_cd in:minutes=60
+nearby: logic_get_entities_radius "Entities Within 4 Tiles" in:radius=4
+each: logic_for_each_entity "For Each Nearby"
+heal_roll: logic_random_int "Heal Roll (10–25)" in:min=10 in:max=25
+heal: logic_heal "Shrine Blessing"
+vfx: logic_play_vfx "Radiant Pulse" in:prefab=radiant_ring in:intensity=1.3
+
+[edges]
+root.exec -> cd.exec
+cd.ready -> each.exec
+root.activeMap -> nearby.map
+root.position -> nearby.center
+nearby.entities -> each.list
+each.loop -> heal.exec
+each.item -> heal.target
+heal_roll.value -> heal.amount
+each.done -> vfx.exec
+root.activeMap -> vfx.targetMap
+root.position -> vfx.position

@@ -1,9 +1,12 @@
 import { useRef } from 'react'
-import { AlertTriangle, FileUp, RotateCcw } from 'lucide-react'
+import { AlertTriangle, FileUp, Grid, RotateCcw } from 'lucide-react'
 import { parseWangTileset } from 'agent_map_gen'
 import { mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
+import { parseSpriteRef } from '@shared/spriteAtlas'
 import { cn } from '../../../lib/cn'
 import { useExtensions } from '../../../lib/useExtensions'
+import { useAsset } from '../../../store/data'
+import { pickPicture } from '../../data/PicturePicker'
 import { Button, Popover } from '../../ui'
 import type { MapGenInspectorProps } from './inspectors/registry'
 import { TerrainTile, useMaterialTiles } from './materials/MaterialTilesContext'
@@ -65,6 +68,8 @@ export function WangTerrainMapper({ params, onPatch }: MapGenInspectorProps) {
   const materials = useExtensions(mapGenMaterialRegistry)
   const { customWang, setCustomWang, terrainOf } = useMaterialTiles()
   const chosen = (params.terrains as Record<string, string> | undefined) ?? {}
+  const tilesetAssetId = (params.tilesetAssetId as string | undefined) || ''
+  const targetTilesetAsset = useAsset(tilesetAssetId)
   const unmatched = materials.filter((m) => !terrainOf[m.code]).length
 
   const handleTsxFile = async (file: File | undefined) => {
@@ -73,8 +78,31 @@ export function WangTerrainMapper({ params, onPatch }: MapGenInspectorProps) {
     if (parsed) setCustomWang(parsed)
   }
 
+  const handlePickTargetTileset = async () => {
+    const picked = await pickPicture(tilesetAssetId || null, { what: 'target tileset for this map generator' })
+    if (!picked) return
+    const { assetId } = parseSpriteRef(picked.id)
+    onPatch({ tilesetAssetId: assetId || '' })
+  }
+
   return (
     <div className="flex flex-col gap-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 border border-line/45 tone-well-50 px-2 py-1.5">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <Grid className="h-3.5 w-3.5 shrink-0 text-accent" />
+          <span className="truncate font-ui text-[11px] font-semibold text-ink">
+            {targetTilesetAsset ? targetTilesetAsset.name : 'Default Tileset (Global)'}
+          </span>
+        </div>
+        <div className="flex items-center gap-1">
+          <Button size="sm" variant="secondary" onClick={() => void handlePickTargetTileset()}>
+            {targetTilesetAsset ? 'Change' : 'Tileset…'}
+          </Button>
+          {tilesetAssetId && (
+            <Button size="sm" variant="ghost" icon={<RotateCcw className="h-3 w-3" />} title="Use global default tileset" onClick={() => onPatch({ tilesetAssetId: '' })} />
+          )}
+        </div>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-2">
         <span className={cn('inline-flex items-center gap-1 text-[11px]', unmatched ? 'text-warn' : 'text-dim')}>
           {unmatched > 0 && <AlertTriangle className="h-3 w-3" />}

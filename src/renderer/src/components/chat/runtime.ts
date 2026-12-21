@@ -10,8 +10,11 @@ import { errorText } from '../../lib/format'
 import { useConversation } from '../../lib/conversation'
 
 const EMPTY: ChatMessage[] = []
+const convertedCache = new WeakMap<ChatMessage, ThreadMessageLike>()
 
 function convert(message: ChatMessage): ThreadMessageLike {
+  const cached = convertedCache.get(message)
+  if (cached) return cached
   const content = message.parts.map((part) => {
     if (part.type === 'thought') return { type: 'reasoning', text: part.text } as const
     if (part.type === 'tool')
@@ -37,7 +40,7 @@ function convert(message: ChatMessage): ThreadMessageLike {
           : message.status === 'error'
             ? { type: 'incomplete', reason: 'error', error: message.error ?? 'Unknown error' }
             : { type: 'complete', reason: 'stop' }
-  return {
+  const out: ThreadMessageLike = {
     id: message.id,
     role: message.role,
     content,
@@ -45,6 +48,8 @@ function convert(message: ChatMessage): ThreadMessageLike {
     status,
     metadata: { custom: { error: message.error ?? null, notice: message.notice ?? null } }
   }
+  convertedCache.set(message, out)
+  return out
 }
 
 function textOf(message: AppendMessage): string {

@@ -1,0 +1,25 @@
+[meta]
+id = builtin:basic:image-island
+name = Island from Image
+category = Basic
+order = 11
+size = 64
+seed = image-island-7
+description = An island in the exact shape of a picture: the whole map takes a Biome, then the pictureâ€™s Alpha becomes its land (opaque is land, clear is sea) and the coast follows it. Pick the picture on the Image node; its Size fits the whole picture to the map. For a picture without transparency, wire Brightness instead.
+
+[nodes]
+n_root = root(size=[64, 64]) at=60,180
+n_all = value_float(value=1) at=340,420
+n_biome = value_biome(value=temperate) at=340,600
+n_paint = fill_map at=640,180
+n_image = image_field(size=[64, 64]) at=640,520
+n_coast = coast_pass(roughness=[0, 0], minIsland=[0, 0]) at=940,180
+n_out = map_output(layerName=Island) at=1240,180
+
+[wires]
+n_root.out -> n_paint.in
+n_all.value -> n_paint.mask
+n_biome.value -> n_paint.fill
+n_paint.out -> n_coast.terrain
+n_image.color.a -> n_coast.terrain.land
+n_coast.terrain -> n_out.map

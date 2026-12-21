@@ -30,7 +30,7 @@ registerGraphConversion({
     } else {
       steps.push('a position along the ramp: below the first stop gives the first, above the last stop the last')
     }
-    return { result: { type: to.type, rank: from.rank, mode }, step: steps.join(', ') }
+    return { result: { type: to.type, mode }, step: steps.join(', ') }
   },
   convert(value, _from, to, ctx) {
     if (value.kind !== 'number') return value
@@ -83,7 +83,7 @@ registerGraphConversion({
     const label = graphTypeRegistry.get(from.type)?.label ?? from.type
     const steps = [to.type === 'bool' ? `on when not ${EMPTY_OF[from.type] ?? 'none'}` : `the ${label}'s code`]
     if ((graphTypeRegistry.get(to.type)?.lanes ?? 1) > 1) steps.push('copied to every lane')
-    return { result: { type: to.type, rank: from.rank }, step: steps.join(', ') }
+    return { result: { type: to.type }, step: steps.join(', ') }
   },
   convert(value, _from, to) {
     const code = value.kind === 'tile' ? value.code : value.kind === 'biome' ? value.id : null

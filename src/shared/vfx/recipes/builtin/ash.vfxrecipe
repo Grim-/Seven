@@ -1,0 +1,19 @@
+# Seven VFX Recipe v1
+[meta]
+id = ash
+name = Ash & Embers
+category = weather
+space = screen
+warmupMs = 2600
+atmosphere = true
+order = 24
+description = Rising glowing cinders paired with falling pale volcanic ash.
+
+[nodes]
+root: vfx_root
+cinders: particle_emitter name="Glowing Cinders" playMode=looping blendMode=add sprite=hard_spark ratePerSec=24 maxParticles=120 life=2400..4200 size=4..9 velocity=16,-78 velocityRandom=20,28 wind=14,0 color=amber colorStops=0:amber@0,0.25:amber@0.9,0.75:alert@0.6,1:alert@0 shapeKind=screen_edge edge=bottom
+ash: particle_emitter name="Pale Ash" playMode=looping blendMode=normal sprite=shard ratePerSec=28 maxParticles=140 life=3200..5200 size=4..10 velocity=12,48 velocityRandom=18,18 wind=14,0 spinDeg=55 color=dim colorStops=0:dim@0,0.3:dim@0.55,1:dim@0 shapeKind=screen_edge edge=top
+
+[wires]
+root.start -> cinders.start
+root.start -> ash.start

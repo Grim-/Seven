@@ -2,7 +2,8 @@ import { binaryOf, fieldFromBinary } from 'agent_map_gen'
 import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec, PortType } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import { eachField, intPickIn, pickIn, rangeIn } from '../io'
-import { POLY, sameAsIn } from '../polyIn'
+import { sameAsIn } from '../polyIn'
+import { PolyPort } from '../ports'
 
 function runAutomataPass(grid: Uint8Array, w: number, h: number, worker: string, chance: number, seed: number): Uint8Array {
   const next = new Uint8Array(grid)
@@ -46,14 +47,14 @@ export class AutomataNode extends MapNodeDef {
   readonly label: string
   readonly description: string
   readonly order: number
-  readonly group = 'Modifiers'
+  readonly group = 'Mask & Shape Ops'
   readonly seeded = true
   readonly inputs: readonly MapInputSpec[] = [
-    { id: 'in', label: 'Shape', hint: '0.5 or more is solid.', type: POLY },
+    new PolyPort('in', 'Shape', { hint: '0.5 or more is solid.' }),
     rangeIn('iterations', 'Iterations', [1, 3], { min: 1, max: 8, step: 1 }, 'Automata'),
     rangeIn('chance', 'Apply Chance', [0.55, 0.85], { min: 0, max: 1, step: 0.05 }, 'Automata')
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'out', label: 'Shape', hint: 'The reworked shape: 1 solid, 0 open.', type: POLY }]
+  readonly outputs: readonly MapOutputSpec[] = [new PolyPort('out', 'Shape', { hint: 'The reworked shape: 1 solid, 0 open.' })]
 
   constructor(
     private readonly rule: string,

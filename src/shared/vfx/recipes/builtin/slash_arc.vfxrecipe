@@ -1,0 +1,19 @@
+# Seven VFX Recipe v1
+[meta]
+id = slash_arc
+name = Slash Arc
+category = combat
+space = world
+order = 10
+description = Crisp crescent blade slash flash with directional impact sparks and subtle camera shake.
+
+[nodes]
+root: vfx_root
+slash: sprite_flash name="Blade Crescent" playMode=one_shot blendMode=add sprite=crescent size=145,145 rotationDeg=-35 spinDeg=260 color=ink durationMs=210
+sparks: particle_emitter name="Impact Sparks" playMode=one_shot blendMode=add sprite=hard_spark bursts=0:26 maxParticles=60 life=180..420 size=4..10 velocity=140,-40 velocityRandom=120,120 gravity=0,260 drag=0.06 alignToVelocity=true color=amber colorStops=0:ink@1,0.4:amber@0.9,1:alert@0 shapeKind=line width=88
+shake: screen_fx name="Hit Shake" playMode=one_shot screenImpactId=shake_light screenIntensity=0.45 durationMs=180
+
+[wires]
+root.start -> slash.start
+root.start -> sparks.start
+root.start -> shake.start

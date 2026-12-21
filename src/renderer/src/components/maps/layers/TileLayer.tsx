@@ -62,14 +62,17 @@ const ChunkCanvas = memo(
           if (!set || !img) continue
 
           const local = id - set.first
-          const sx = set.margin + (local % set.columns) * (set.tile.w + set.spacing)
-          const sy = set.margin + Math.floor(local / set.columns) * (set.tile.h + set.spacing)
+          const inset = Math.max(0, Math.min(Math.min(set.tile.w, set.tile.h) * 0.25, set.bleedInset ?? 0))
+          const sx = set.margin + (local % set.columns) * (set.tile.w + set.spacing) + inset
+          const sy = set.margin + Math.floor(local / set.columns) * (set.tile.h + set.spacing) + inset
+          const sw = Math.max(1e-3, set.tile.w - inset * 2)
+          const sh = Math.max(1e-3, set.tile.h - inset * 2)
           const localX = (c - startCol) * tileW
           const localY = (r - startRow) * tileH + tileH - set.tile.h
 
           const hasTransform = gid > ID_MASK
           if (!hasTransform) {
-            g.drawImage(img, sx, sy, set.tile.w, set.tile.h, localX, localY, set.tile.w, set.tile.h)
+            g.drawImage(img, sx, sy, sw, sh, localX, localY, set.tile.w, set.tile.h)
           } else {
             g.save()
             g.translate(localX + set.tile.w / 2, localY + set.tile.h / 2)
@@ -78,7 +81,7 @@ const ChunkCanvas = memo(
               g.rotate(Math.PI / 2)
               g.scale(1, -1)
             }
-            g.drawImage(img, sx, sy, set.tile.w, set.tile.h, -set.tile.w / 2, -set.tile.h / 2, set.tile.w, set.tile.h)
+            g.drawImage(img, sx, sy, sw, sh, -set.tile.w / 2, -set.tile.h / 2, set.tile.w, set.tile.h)
             g.restore()
           }
         }

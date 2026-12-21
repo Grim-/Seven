@@ -23,13 +23,37 @@ interface ClipboardPayload {
   origin: { x: number; y: number }
 }
 
+export interface PortValueClipboard {
+  /** Source port id (e.g. 'size', 'biome', 'roughness'). Used to match the same property across multi-selected nodes. */
+  portId: string
+  /** Human-readable label of the copied property (e.g. 'Size'). */
+  label: string
+  /** Registered graph type id of the source port (e.g. 'vec2', 'float', 'biome'). */
+  typeId: string
+  /** Cloned stored inline value ready for `setInline`. */
+  value: unknown
+}
+
 interface GraphClipboardState {
   payload: ClipboardPayload | null
   pasteCount: number
+  portValue: PortValueClipboard | null
 }
 
 /** The one node clipboard every node editor shares (copies stay apart per `scope`). */
-export const useGraphClipboard = create<GraphClipboardState>(() => ({ payload: null, pasteCount: 0 }))
+export const useGraphClipboard = create<GraphClipboardState>(() => ({ payload: null, pasteCount: 0, portValue: null }))
+
+/** Copies a single node input property's value so it can be pasted onto any compatible port or matching ports across selected nodes. */
+export function copyPortValue(entry: PortValueClipboard): void {
+  useGraphClipboard.setState({
+    portValue: {
+      portId: entry.portId,
+      label: entry.label,
+      typeId: entry.typeId,
+      value: structuredClone(entry.value)
+    }
+  })
+}
 
 /** Copies the picked nodes and the wires between them. */
 export function copyGraphNodes<N extends ClipboardNode, E extends ClipboardEdge>(

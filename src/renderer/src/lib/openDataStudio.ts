@@ -6,11 +6,20 @@ import { useApp } from '../store/app'
 export type DataStudioId = 'vfx' | 'sprites'
 
 /** Which studio the Data view is showing, or null when it shows the kinds. */
-export const useDataStudio = create<{ studio: DataStudioId | null }>(() => ({ studio: null }))
+export const useDataStudio = create<{ studio: DataStudioId | null; spriteAssetId: string | null }>(() => ({
+  studio: null,
+  spriteAssetId: null
+}))
 
 /** Opens a studio inside the Data view, with the list of kinds beside it. */
 export function openDataStudio(id: DataStudioId): void {
   useDataStudio.setState({ studio: id })
+  useApp.getState().setView('data')
+}
+
+/** Opens the Sprite Editor tab inside Sprite Library with `assetId` loaded. */
+export function openSpriteEditor(assetId: string): void {
+  useDataStudio.setState({ studio: 'sprites', spriteAssetId: assetId })
   useApp.getState().setView('data')
 }
 

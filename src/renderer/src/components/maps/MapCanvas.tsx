@@ -1,11 +1,12 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
-import { mapArea, mapObjects, objectCenter, type ConditionGating, type Wire, type PlaceVisitor, type MapData, type CreatureSpawner } from '@shared/maps'
+import { mapArea, mapObjects, mapThingKey, objectCenter, PROP_THING, type ConditionGating, type Wire, type PlaceVisitor, type MapData, type CreatureSpawner } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
 import type { Point, Shape, ShapeForm } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
 import { Viewport } from '../space/Viewport'
 import { ShapeOverlay } from '../shapes/ShapeOverlay'
 import { TriggerOverlay } from './TriggerOverlay'
+import { MapPointPickBanner, MapPointPickCanvasLayer } from './MapPointPickOverlay'
 import { SpawnerLayer } from './SpawnerLayer'
 import { LayerStack } from './LayerStack'
 import { placeShapes } from './placeShapes'
@@ -182,6 +183,7 @@ export function MapCanvas(props: MapCanvasProps) {
           <TriggerOverlay
             size={area}
             triggers={triggers}
+            objectCenters={new Map(mapObjects(map.layers).map((o) => [mapThingKey(PROP_THING, o.id), objectCenter(o, map.layers)]))}
             selected={selectedTrigger}
             onPick={onPickTrigger}
             onMove={suspendHits ? undefined : onMoveTrigger}
@@ -198,7 +200,9 @@ export function MapCanvas(props: MapCanvasProps) {
         {shownLinks.length > 0 && <LinkLines size={area} links={shownLinks} things={all} label={linkLabel} onMenu={onLinkMenu} />}
         {rings.length > 0 && <SelectionRings things={rings} />}
         {picking.chip && <PickChip chip={picking.chip} />}
+        <MapPointPickCanvasLayer size={area} />
       </div>
+      <MapPointPickBanner />
       {overlay}
     </Viewport>
   )

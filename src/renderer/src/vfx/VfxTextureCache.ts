@@ -1,6 +1,8 @@
 import { Texture } from 'pixi.js'
+import { parseSpriteRef } from '@shared/spriteAtlas'
 import { VFX_SPRITE_CATALOG, type BuiltinVfxSpriteKey, type VfxSpriteCrop, type VfxSpriteKey } from '@shared/vfx'
-import { assetUrl, useData } from '../store/data'
+import { readImage } from '../lib/assetSource'
+import { useData } from '../store/data'
 import { registerVfxSprite, resolveVfxSprite } from './sprites/registry'
 
 const SPRITE_SIZE = 128
@@ -664,20 +666,23 @@ class VfxTextureCacheImpl {
           resolve(null)
           return
         }
-        const img = new Image()
-        img.crossOrigin = 'anonymous'
-        img.onload = () => {
-          const canvas = document.createElement('canvas')
-          canvas.width = crop.tileW
-          canvas.height = crop.tileH
-          const ctx = canvas.getContext('2d')
-          if (ctx) {
-            ctx.drawImage(img, crop.col * crop.tileW, crop.row * crop.tileH, crop.tileW, crop.tileH, 0, 0, crop.tileW, crop.tileH)
-          }
-          resolve(Texture.from(canvas))
-        }
-        img.onerror = () => resolve(null)
-        img.src = assetUrl(asset)
+        void readImage(asset.id)
+          .then((bmp) => {
+            if (!bmp) {
+              resolve(null)
+              return
+            }
+            const canvas = document.createElement('canvas')
+            canvas.width = crop.tileW
+            canvas.height = crop.tileH
+            const ctx = canvas.getContext('2d')
+            if (ctx) {
+              ctx.drawImage(bmp, crop.col * crop.tileW, crop.row * crop.tileH, crop.tileW, crop.tileH, 0, 0, crop.tileW, crop.tileH)
+            }
+            bmp.close()
+            resolve(Texture.from(canvas))
+          })
+          .catch(() => resolve(null))
       })
     this.pending.set(key, load)
 
@@ -729,19 +734,49 @@ class VfxTextureCacheImpl {
     const load =
       this.pending.get(key) ??
       new Promise<Texture | null>((resolve) => {
-        const asset = useData.getState().assets.find((a) => a.id === key)
+        const ref = parseSpriteRef(key)
+        const baseId = ref?.assetId ?? key
+        const asset = useData.getState().assets.find((a) => a.id === baseId)
         if (!asset || asset.kind !== 'image') {
           resolve(null)
           return
         }
-        const img = new Image()
-        img.crossOrigin = 'anonymous'
-        img.onload = () => {
-          const tex = Texture.from(img)
-          resolve(tex)
-        }
-        img.onerror = () => resolve(null)
-        img.src = assetUrl(asset)
+        void readImage(baseId)
+          .then((bmp) => {
+            if (!bmp) {
+              resolve(null)
+              return
+            }
+            if (ref && asset.atlas) {
+              const slice = asset.atlas.sprites.find((s) => s.id === ref.spriteId)
+              if (slice) {
+                const inset = asset.atlas.bleedInset ?? 0
+                const sx = slice.x + inset
+                const sy = slice.y + inset
+                const sw = Math.max(1, slice.w - inset * 2)
+                const sh = Math.max(1, slice.h - inset * 2)
+                const c = document.createElement('canvas')
+                c.width = Math.max(1, Math.round(slice.w))
+                c.height = Math.max(1, Math.round(slice.h))
+                const cctx = c.getContext('2d')
+                if (cctx) {
+                  cctx.imageSmoothingEnabled = false
+                  cctx.drawImage(bmp, sx, sy, sw, sh, 0, 0, c.width, c.height)
+                  bmp.close()
+                  resolve(Texture.from(c))
+                  return
+                }
+              }
+            }
+            const c = document.createElement('canvas')
+            c.width = bmp.width
+            c.height = bmp.height
+            const cctx = c.getContext('2d')
+            if (cctx) cctx.drawImage(bmp, 0, 0)
+            bmp.close()
+            resolve(Texture.from(c))
+          })
+          .catch(() => resolve(null))
       })
     this.pending.set(key, load)
 

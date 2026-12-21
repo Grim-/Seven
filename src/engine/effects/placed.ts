@@ -1,4 +1,4 @@
-import { MapTrigger } from '@shared/game/components'
+import { triggerSignalDef } from '@shared/game/triggers'
 import { mapObjects } from '@shared/maps'
 import type { ComponentDef } from '@shared/game/core'
 import { maps } from '../maps/store'
@@ -11,7 +11,7 @@ export interface PlacedThing {
 
 export function placedThing(world: string, map: string, id: string): PlacedThing | null {
   const trigger = worlds.mapUses(world).find((u) => u.map === map)?.triggers?.find((t) => t.id === id)
-  if (trigger) return { name: trigger.name, comps: [MapTrigger.definition(trigger), ...trigger.comps] }
+  if (trigger) return { name: trigger.name, comps: [triggerSignalDef(trigger)] }
   const data = maps.get(map)
   const object = data ? mapObjects(data.layers).find((o) => o.id === id) : undefined
   return object ? { name: object.name, comps: object.comps ?? [] } : null

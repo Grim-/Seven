@@ -2,15 +2,16 @@ import { BUILTIN_CORRIDOR_STYLES, binaryOf, fieldFromBinary } from 'agent_map_ge
 import { cloneMap, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { MAP_TYPE, boolIn, fieldIn, intPickIn, numIn, rangeIn } from '../io'
-import { channelOr, mapOut, requiredMap } from '../passKit'
+import { boolIn, fieldIn, intPickIn, numIn, rangeIn } from '../io'
+import { mapOut, requiredMap, shapeOr } from '../passKit'
+import { MapPort } from '../ports'
 
 const corridorStyles = Object.entries(BUILTIN_CORRIDOR_STYLES).map(([id, s]) => ({ id, label: s.label || id }))
 
 export class CorridorCarverNode extends MapNodeDef {
   readonly id = 'corridor_pass'
   readonly label = 'Corridor Carver'
-  readonly group = 'Modifiers'
+  readonly group = 'Terrain & Hydrology'
   readonly order = 140
   readonly seeded = true
   readonly description = 'Widens and smooths dungeon corridors.'
@@ -31,13 +32,13 @@ export class CorridorCarverNode extends MapNodeDef {
       group: 'Corridors'
     }
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'dungeon', label: 'Map + Corridors', hint: 'The map with its floor widened and smoothed.', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('dungeon', 'Map + Corridors', { hint: 'The map with its floor widened and smoothed.' })]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const src = io.input('dungeon')
     if (src?.kind !== 'map') return {}
     const { width: w, height: h } = src.map
-    const floorIn = channelOr(io, 'floor', src.map, 'floor', w, h)
+    const floorIn = shapeOr(io, 'floor', src.map, w, h)
     if (!floorIn) {
       io.issue('The map has no floor channel; wire Floor')
       return {}

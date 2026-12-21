@@ -13,9 +13,12 @@ export function subdivisionSize(map: MapData): Size {
 
 export function cellSpacing(map: MapData): number {
   const size = subdivisionSize(map)
+  const auto = Math.max(1, Math.ceil(Math.max(size.w, size.h) / 16))
   const prior = map.subdivision?.parameters
-  if (prior && (prior.width > 1 || prior.height > 1)) return prior.spacing
-  return Math.ceil(Math.max(size.w, size.h) / 16)
+  if (prior && (prior.width > 1 || prior.height > 1) && prior.spacing >= Math.max(1, Math.floor(Math.max(size.w, size.h) / 64))) {
+    return prior.spacing
+  }
+  return auto
 }
 
 export function sameTerrain(a: MapData, b: MapData): boolean {

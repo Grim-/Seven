@@ -1,4 +1,4 @@
-import { evaluateGraph, seedNumber } from '@shared/graphTypes'
+import { evaluateGraph, MAP_GRAPH_KIND, seedNumber } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import type { MapGraph } from '@shared/mapGraphs'
 import { freezeReads } from '@shared/mapGen/freeze'
@@ -24,7 +24,7 @@ export interface MapGraphRun {
 export async function runMapGraph(id: string): Promise<MapGraphRun> {
   const graph = mapGraphLibrary.get(id)?.graph
   if (!graph) throw new Error(`There is no map graph "${id}".`)
-  const run = await evaluateGraph(graph, mapNodeRegistry, { width: graph.width, height: graph.height, seed: seedNumber(graph.seed) })
+  const run = await evaluateGraph(graph, mapNodeRegistry, MAP_GRAPH_KIND, { width: graph.width, height: graph.height, seed: seedNumber(graph.seed) })
   return { graph, out: mapGraphResult(graph, run), issues: [...run.nodes.values()].flatMap((r) => r.issues) }
 }
 

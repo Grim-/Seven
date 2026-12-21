@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { GitBranch } from 'lucide-react'
-import { starterOutcomeStoryboard, type Storyboard } from '@shared/game/storyboards'
+import type { Storyboard } from '@shared/game/storyboards'
+import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
+import '@shared/game/logicBoards/recipes'
 import { StoryboardSelect } from '../game/StoryboardSelect'
 import { Button } from '../ui'
 import { StoryboardFloatingWindow } from '../worlds/StoryboardFloatingWindow'
@@ -24,11 +26,9 @@ export function OutcomeActions({
 
   const openGraph = () => {
     if (!graph) {
-      const seed = starterOutcomeStoryboard(
-        worldId,
-        `outcome_${Date.now().toString(36)}`,
-        `${outcomeLabel || 'Outcome'} Fallout`
-      )
+      const seed = logicRecipeRegistry
+        .get('outcome')!
+        .build(worldId, `outcome_${Date.now().toString(36)}`, `${outcomeLabel || 'Outcome'} Fallout`)
       onGraph(seed)
     }
     setGraphOpen(true)

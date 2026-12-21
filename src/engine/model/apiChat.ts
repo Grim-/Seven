@@ -8,6 +8,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { data } from '../data/hub'
 import { classify } from '../data/assets'
+import { cleanupAbortedReply } from '../chat/cacheHelpers'
 import { imageItem, imagesIn } from '../chat/history'
 
 const DEFAULT_MAX_TOKENS = 4096
@@ -310,6 +311,7 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
       messages: openaiMessages(items, new Set(Object.keys(fns)), target.vision === true, target.keepThinking === true),
       stream: true,
       stream_options: { include_usage: true },
+      ...(target.local && !target.noCachePrompt ? { cache_prompt: true } : {}),
       ...(tools.length ? { tools } : {}),
       ...(tools.length && toolChoice ? { tool_choice: toolChoice } : {}),
       ...(o.temperature !== undefined ? { temperature: o.temperature } : {}),
@@ -953,7 +955,11 @@ export class ApiChat {
         reply.response.push(r.text)
         finalText += r.text
       }
-      if (!r.calls.length || o.signal?.aborted) break
+      if (o.signal?.aborted) {
+        cleanupAbortedReply(this.items, reply)
+        break
+      }
+      if (!r.calls.length) break
       r.calls.forEach((c, index) => o.onFunctionCallParamsChunk?.({ callIndex: index, functionName: c.name, paramsChunk: '', done: true }))
       let allBlocked = true
       for (const call of r.calls) {

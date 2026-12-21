@@ -18,6 +18,8 @@ import type { SessionSceneBinding } from './almanac'
 import type { WorldPulseConfig } from './game/worldPulse'
 import { cleanStageAudioPatch, type StageAudioPatch } from './audio'
 import type { SettingValues } from './settingSpec'
+import type { SpriteAtlasMeta } from './spriteAtlas'
+export type { SpriteAtlasMeta, SpritePivot, SpriteSlice, SpriteSliceMode } from './spriteAtlas'
 import type { Avatar } from './avatars/registry'
 import type { TreatmentEntry } from './avatars/treatments'
 import type { StageCamera } from './stageCamera'
@@ -1034,6 +1036,8 @@ export interface ContextPrefs {
   cacheDir: string
   maxSavedCaches: number
   maxCacheSizeMb: number
+  /** How forking a chat with a saved KV cache handles disk cache: ask, reuse parent cache, or copy independent cache. */
+  forkCacheMode?: 'ask' | 'reuse' | 'copy'
 }
 
 export type CachePhase = 'building' | 'saving' | 'restoring' | 'warming' | 'idle'
@@ -1167,6 +1171,8 @@ export interface TurnStats {
   cacheExact?: boolean
   /** Where the reused part came from: the slot it was already in, llama-server's own RAM cache, or a restored file. */
   reuseFrom?: 'live' | 'ram' | 'disk'
+  /** Concise, quiet explanation when a turn restored a shared prefix, rolled back after stop, or re-read due to a history edit. */
+  cacheReason?: string
   ttftMs: number | null
   inputTokens: number
   outputTokens: number
@@ -1453,6 +1459,7 @@ export interface AssetMeta {
   parent?: string | null
   description?: string
   areas?: PictureArea[]
+  atlas?: SpriteAtlasMeta
   createdAt: number
 }
 
@@ -2060,6 +2067,10 @@ export interface Settings {
   widgetLook: WidgetLook | null
   /** Safe visual snapshot of the active theme for rendering the lock screen while the vault is sealed. */
   lockTheme: Theme | null
+  /** Decoded RGBA memory ceiling (MB) for the sprite/tileset LRU texture pool (default 192). */
+  atlasTextureBudgetMb: number
+  /** Optional global default terrain/map tileset asset ID (null = bundled LPC terrain sheet). */
+  defaultTilesetAssetId: string | null
 }
 
 export interface AppInfo {
@@ -2595,4 +2606,7 @@ export interface BundledTileset {
   count: number
   margin: number
   spacing: number
+  bleedInset?: number
+  wangAssetId?: string
+  resolver?: string
 }

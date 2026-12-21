@@ -1,0 +1,23 @@
+# Seven VFX Recipe v1
+[meta]
+id = arcane_chain_nova
+name = Arcane Chain Nova
+category = spell
+space = world
+order = 4
+description = Event chaining: charge-up implosion [On End] triggers shockwave + delayed star burst + rune decal.
+
+[nodes]
+root: vfx_root
+charge: particle_emitter name="Charge Implosion" playMode=one_shot blendMode=add sprite=soft_orb ratePerSec=90 durationMs=480 maxParticles=90 life=260..480 size=6..14 speed=10..30 angle=0..360 vortex=380,240 vortexRadius=200 vortexKillRadius=12 color=cyan colorStops=0:cyan@0.2,0.5:purple@0.9,1:ink@1 shapeKind=circle_ring radius=120 innerRadius=90
+wave: shockwave_ring name="Nova Wave" playMode=one_shot startRadius=12 endRadius=210 thickness=8 rings=2 staggerMs=90 ringDurationMs=540 color=cyan durationMs=650
+wait: vfx_delay durationMs=140
+burst: particle_emitter name="Aftershock Stars" playMode=one_shot blendMode=add sprite=star_5 bursts=0:42 maxParticles=80 life=380..820 size=8..20 speed=120..280 angle=0..360 drag=0.06 color=purple colorStops=0:ink@1,0.4:cyan@0.95,1:purple@0
+rune: decal_mark name="Arcane Sigil" playMode=one_shot blendMode=add sprite=double_ring size=170,170 opacity=0.75 fadeInMs=100 holdMs=900 fadeOutMs=600 color=purple
+
+[wires]
+root.start -> charge.start
+charge.onEnd -> wave.start
+charge.onEnd -> rune.start
+charge.onEnd -> wait.in
+wait.out -> burst.start

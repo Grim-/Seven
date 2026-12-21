@@ -54,12 +54,13 @@ import { ReminderList } from '../reminders/Reminders'
 import { WebLog } from '../web/WebLog'
 import { WorldsPanel } from '../worlds/Worlds'
 import { StoryboardGraphEditor } from '../worlds/StoryboardGraphEditor'
-import { openCreateStoryboardModal } from '../worlds/storyboardEditor/CreateStoryboardModal'
+import { StoryboardHome } from '../worlds/StoryboardHome'
 import { StoryboardChatCard } from '../play/StoryboardChatCard'
 import { StoryboardUiRequestCard } from '../play/StoryboardUiRequestCard'
 import { AffordanceRequestCard } from '../play/AffordanceRequestCard'
 import { registerUiRequest } from '../../registries/ui-requests'
 import { MapScreen } from '../maps/MapScreen'
+import { MapHome } from '../maps/MapHome'
 import { MapImporter } from '../maps/MapImporter'
 import { MapChat, MapStage, MapThumb, MapWidget } from '../maps/MapSurfaces'
 import { SkillsPanel } from '../skills/Skills'
@@ -425,7 +426,7 @@ function ChatScreen({ id }: KindScreenProps) {
 
 registerKindUi('workout', { present: { Screen: WorkoutEntryScreen, Chat: WorkoutChat, Stage: WorkoutChat, Widget: entryWidget(WorkoutWidget) }, home: WorkoutHome, addLabel: 'New workout', add: () => () => newWorkoutEntry('workout', 'workout', { items: [] }), importer: ({ onClose }) => <JsonImporter initial="workouts" onClose={onClose} /> })
 registerKindUi('exercise', { present: { Screen: ExerciseScreen, Chat: ExerciseChat, Stage: ExerciseChat, Widget: entryWidget(ExerciseChat) }, addLabel: 'New exercise', add: () => () => newWorkoutEntry('exercise', 'exercise', {}), importer: ({ onClose }) => <JsonImporter initial="exercises" onClose={onClose} /> })
-registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, addLabel: 'New map', add: (_k, select) => () => askText('New map', 'Name', '', async (name) => { if (name.trim()) select({ kind: 'map', id: (await engine('maps.create', { name })).id }) }), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
+registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, home: MapHome, addLabel: 'New map', add: (_k, select) => () => select(null), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
 registerKindUi('world', {
   present: { Screen: panelScreen(WorldsPanel), Chat: WorldChat, Stage: WorldChat, Widget: entryWidget(WorldWidget) },
   whole: true,
@@ -499,13 +500,17 @@ registerKindUi('board', {
   },
   whole: true
 })
-function StoryboardScreen({ id }: KindScreenProps) {
+function StoryboardScreen({ id, select }: KindScreenProps) {
   const slash = id ? id.indexOf('/') : -1
   const worldId = slash > 0 && id ? id.slice(0, slash) : ''
   const boardId = slash > 0 && id ? id.slice(slash + 1) : id
   return (
     <div className="flex min-h-0 flex-1 overflow-hidden border border-line">
-      <StoryboardGraphEditor worldId={worldId} initialBoardId={boardId} />
+      <StoryboardGraphEditor
+        worldId={worldId}
+        initialBoardId={boardId}
+        onBack={!worldId ? () => select({ kind: 'storyboard', id: 'all' }) : undefined}
+      />
     </div>
   )
 }
@@ -517,13 +522,9 @@ registerKindUi('storyboard', {
     Stage: StoryboardChatCard,
     Widget: entryWidget(StoryboardChatCard)
   },
-  whole: true,
+  home: StoryboardHome,
   addLabel: 'New storyboard',
-  add: (_k, select) => () =>
-    openCreateStoryboardModal({
-      worldId: '',
-      onCreated: (created) => select({ kind: 'storyboard', id: created.id })
-    })
+  add: (_k, select) => () => select({ kind: 'storyboard', id: 'all' })
 })
 
 registerStoryteller()

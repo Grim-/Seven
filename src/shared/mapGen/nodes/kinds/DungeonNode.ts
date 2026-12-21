@@ -1,7 +1,8 @@
 import { bindBiome, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
 import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
-import { MAP_INPUT, MAP_TYPE, SIZE_INPUT, boolIn, identityIn, identityOf, intIn, numIn, pickIn, rangeIn, sizeIn } from '../io'
+import { MAP_INPUT, SIZE_INPUT, boolIn, identityIn, identityOf, intIn, numIn, pickIn, rangeIn, sizeIn } from '../io'
+import { MapPort } from '../ports'
 
 /** The node of one dungeon archetype: rooms and layout as inputs, the dungeon as a Map. */
 export class DungeonNode extends MapNodeDef {
@@ -9,7 +10,7 @@ export class DungeonNode extends MapNodeDef {
   readonly label: string
   readonly description: string
   readonly order: number
-  readonly group = 'Generators'
+  readonly group = 'Map Generators'
   readonly seeded = true
   readonly inputs: readonly MapInputSpec[] = [
     MAP_INPUT,
@@ -22,7 +23,7 @@ export class DungeonNode extends MapNodeDef {
     rangeIn('branchingchance', 'Branching', [0.3, 0.65], { min: 0, max: 1, step: 0.05 }, 'Layout'),
     boolIn('allowhiddensidepaths', 'Allow Hidden Rooms', true, undefined, 'Layout')
   ]
-  readonly outputs: readonly MapOutputSpec[] = [{ id: 'dungeon', label: 'Map', hint: 'Dungeon map', type: MAP_TYPE }]
+  readonly outputs: readonly MapOutputSpec[] = [new MapPort('dungeon', 'Map', { hint: 'Dungeon map' })]
   readonly look: GraphNodeLook = { picture: 'dungeon' }
 
   constructor(
@@ -33,7 +34,7 @@ export class DungeonNode extends MapNodeDef {
     this.id = `dungeon_${archetype.id.replace(/^dungeon:/, '')}`
     this.label = archetype.label
     this.order = 20 + index
-    this.description = `${archetype.description} Gives the Map (floor, rooms and corridors as shapes); unfold it for each.`
+    this.description = `${archetype.description} Gives the Map (floor, rooms and corridors as ID grids); unfold it for each.`
   }
 
   async evaluate(io: GraphNodeIO): Promise<GraphNodeResult> {

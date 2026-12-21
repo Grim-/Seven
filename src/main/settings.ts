@@ -40,7 +40,9 @@ const DEFAULTS: Settings = {
   portability: cleanPortabilityPrefs(null),
   startColors: null,
   widgetLook: null,
-  lockTheme: null
+  lockTheme: null,
+  atlasTextureBudgetMb: 192,
+  defaultTilesetAssetId: null
 }
 
 const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
@@ -70,7 +72,9 @@ const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
   portability: true,
   startColors: false,
   widgetLook: false,
-  lockTheme: false
+  lockTheme: false,
+  atlasTextureBudgetMb: false,
+  defaultTilesetAssetId: false
 }
 
 export function remoteSettingsOut(value: Settings): Settings {
@@ -188,7 +192,15 @@ function sanitize(input: Partial<Settings>): Settings {
     portability: cleanPortabilityPrefs(input.portability),
     startColors: cleanStartColors(input.startColors),
     widgetLook: cleanWidgetLook(input.widgetLook),
-    lockTheme: cleanLockTheme(input.lockTheme)
+    lockTheme: cleanLockTheme(input.lockTheme),
+    atlasTextureBudgetMb:
+      typeof input.atlasTextureBudgetMb === 'number' && Number.isFinite(input.atlasTextureBudgetMb)
+        ? Math.round(Math.max(32, Math.min(2048, input.atlasTextureBudgetMb)))
+        : DEFAULTS.atlasTextureBudgetMb,
+    defaultTilesetAssetId:
+      typeof input.defaultTilesetAssetId === 'string' && input.defaultTilesetAssetId.trim()
+        ? input.defaultTilesetAssetId.trim()
+        : null
   }
 }
 

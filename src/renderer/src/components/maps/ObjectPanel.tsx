@@ -23,7 +23,7 @@ import {
   Trash2,
   X
 } from 'lucide-react'
-import type { ObjectLayerData, ObjectStateRule, PropCollision } from '@shared/maps'
+import { objectCenter, type ObjectLayerData, type ObjectStateRule, type PropCollision } from '@shared/maps'
 import { ActionBar, Button, Eyebrow, Input, Segmented, Select, ShellTabs, SliderNumber, type MenuItem } from '../ui'
 import { PictureFields } from './PictureFields'
 import { CollisionFootprintEditor } from './CollisionFootprintEditor'
@@ -240,9 +240,13 @@ export function ObjectPanel({
               <PictureFields layer={object} onChange={onChange} />
             </div>
 
-            <InteractionPoints value={object.interactionPoints} sources={object.comps}
-            actions={['approach', 'interact', 'storyboard', 'inspect']}
-            onChange={interactionPoints => onChange({ ...object, interactionPoints })} />
+            <InteractionPoints
+              value={object.interactionPoints}
+              sources={object.comps}
+              actions={['approach', 'interact', 'storyboard', 'inspect']}
+              origin={objectCenter(object)}
+              onChange={(interactionPoints) => onChange({ ...object, interactionPoints })}
+            />
             <VesselCrewEditor comps={object.comps} crew={object.crew} onChange={(crew) => onChange({ ...object, crew })} />
             {/* QUICK TRANSFORMS & LAYERING */}
             <div className="flex flex-col gap-1.5 border-t border-line/40 pt-2.5">

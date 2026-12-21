@@ -1,27 +1,29 @@
-import type { ReactNode } from 'react'
-import { MoreHorizontal } from 'lucide-react'
-import { MainPane, Panel, Popover } from '../../components/ui'
+import { useState, type ReactNode } from 'react'
+import { MoreHorizontal, Plus } from 'lucide-react'
+import { Button, MainPane, Panel, Popover } from '../../components/ui'
 import { Thread } from '../../components/chat/Thread'
+import { ChatHome } from './ChatHome'
 import { AgentSide } from '../../components/chat/AgentSide'
 import { ContextMeter, InstructionsBanner } from '../../components/chat/ContextMeter'
-import { LinksInPromptButton } from '../../components/chat/LinksInPrompt'
+import { LinksInPromptButton, LinksInPromptSlate } from '../../components/chat/LinksInPrompt'
 import { PromptPeek } from '../../components/chat/PromptPeek'
 import { ThinkingChip } from '../../components/chat/ThinkingPicker'
-import { SceneBadgeButton, SceneStrip } from '../../components/chat/SceneStrip'
+import { SceneStrip } from '../../components/chat/SceneStrip'
+import { ChatStagePlaceButton } from '../../components/chat/ChatStagePlaceButton'
+import { WorldBeatsButton, WorldBeatsSlate } from '../../components/chat/WorldBeatsPeek'
+import { IncognitoToggleButton } from '../../components/chat/IncognitoPicker'
 import { MetaSceneStage } from '../../components/worldEvents/RoundTable'
 import { ChatSettings } from '../../components/chat/ChatSettings'
 import { ChatTabletop } from '../../components/chat/ChatTabletop'
 import { useBoardSurfaces, useChatDashboard, useTabletopMode } from '../../components/chat/tabletopStore'
+import { GraphSlateStackProvider } from '../../components/nodeGraph'
 import { AgentAvatar, LookBackground, lookVars } from '../../components/agents/look'
 import { VaultVeil } from '../../components/vault/Vault'
 import { SidePanel, SidePanelToggle } from '../../components/side/SidePanel'
-import { BackdropButton, ChatAtmosphereOverlay, ChatBackdrop, ChatsBackdrop, SurfaceBackdrop } from '../../components/backdrop/Backdrop'
-import { ChatPlaceButton } from '../../components/backdrop/ChatPlaceStage'
+import { BackdropPicker, ChatAtmosphereOverlay, ChatBackdrop, ChatsBackdrop, SurfaceBackdrop } from '../../components/backdrop/Backdrop'
 import { useApp } from '../../store/app'
 import { useSessions } from '../../store/sessions'
 import { threadProps, useOpenChat } from '../../components/chat/useOpenChat'
-import { DraftAgentSelect } from '../../components/chat/DraftAgentSelect'
-import { IncognitoMark } from '../../components/chat/IncognitoMark'
 import { sessionAgentSheets, type AvatarSize } from '@shared/types'
 
 const NEXT_SIZE: Record<AvatarSize, AvatarSize> = { small: 'medium', medium: 'large', large: 'xl', xl: 'small' }
@@ -37,32 +39,56 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
   const surfaceTarget = dashboard ? { dashboardId: dashboard.id, surfaceId: activeSlot.id, label: activeSlot.label } : null
   const updateSettings = useApp((st) => st.updateSettings)
   const avatarSize = useApp((st) => st.settings?.avatarSize ?? 'small')
-  const isEmptyChat = useSessions((st) => !activeId || (st.messages[activeId]?.length ?? 0) === 0)
+  const [beatsOpen, setBeatsOpen] = useState(false)
+  const [linksOpen, setLinksOpen] = useState(false)
+  const [backdropOpen, setBackdropOpen] = useState(false)
 
   const sheets = sessionAgentSheets(agent, active?.scene)
   const count = sheets.length
 
   const extras = (
     <>
-      {(active ? active.incognito : agent?.incognito) && <IncognitoMark />}
-      <SceneBadgeButton session={active ?? null} />
-      <PromptPeek />
-      <ThinkingChip />
-      <LinksInPromptButton />
-      {isEmptyChat && (
-        <div className="w-48">
-          <DraftAgentSelect conv={conv} agentId={agentId} />
-        </div>
-      )}
-      <ChatPlaceButton sessionId={activeId} conv={conv} />
-      <BackdropButton
-        sessionId={activeId}
-        surfaceTarget={tabletopMode.windowed ? surfaceTarget : null}
-        initialScope={tabletopMode.windowed && surfaceTarget ? 'surface' : undefined}
+      <ChatStagePlaceButton
+        session={active ?? null}
+        onOpenBeats={() => setBeatsOpen(true)}
+        onOpenBackdrop={() => setBackdropOpen(true)}
       />
+      <PromptPeek />
+      <LinksInPromptButton open={linksOpen} onToggle={() => setLinksOpen((v) => !v)} />
+      <WorldBeatsButton session={active ?? null} open={beatsOpen} onToggle={() => setBeatsOpen((v) => !v)} />
+      <ThinkingChip />
+      <IncognitoToggleButton />
       <ContextMeter />
     </>
   )
+
+  if (!activeId) {
+    return (
+      <>
+        <MainPane id="chat">
+          <Panel
+            surface="chat-log"
+            className="h-full min-w-0 flex-1"
+            lead={lead}
+            tail={<SidePanelToggle />}
+            title={<span className="font-semibold text-ink">Chats</span>}
+            actions={
+              <Button size="sm" variant="primary" icon={<Plus />} onClick={() => void useSessions.getState().startNew(conv)}>
+                New Chat
+              </Button>
+            }
+            bodyClassName="relative flex flex-col p-0"
+          >
+            <ChatsBackdrop skipAtmosphere />
+            <div className="relative z-10 flex min-h-0 flex-1 flex-col">
+              <ChatHome conv={conv} />
+            </div>
+          </Panel>
+        </MainPane>
+        <SidePanel />
+      </>
+    )
+  }
 
   return (
     <>
@@ -134,20 +160,32 @@ export function Conversation({ lead }: { lead?: ReactNode }) {
           )}
           <VaultVeil agentId={agentId ?? null} />
           <div className="relative z-10 flex min-h-0 flex-1 flex-col">
-            <ChatTabletop sessionId={activeId} agent={agent ?? null}>
-              {active?.scene?.mode === 'meta' && active.scene.eventId ? (
-                <MetaSceneStage session={active} />
-              ) : (
-                <SceneStrip session={active ?? null} />
-              )}
-              <InstructionsBanner />
-              <Thread
-                key={activeId ?? 'new'}
-                look={tabletopMode.windowed ? 'tabletop' : 'panel'}
-                {...threadProps(chat, 'No model is loaded. Load one in Models, or give this agent a model, then start typing.')}
-              />
-            </ChatTabletop>
+            <GraphSlateStackProvider>
+              <ChatTabletop sessionId={activeId} agent={agent ?? null}>
+                {active?.scene?.mode === 'meta' && active.scene.eventId ? (
+                  <MetaSceneStage session={active} />
+                ) : (
+                  <SceneStrip session={active ?? null} />
+                )}
+                <InstructionsBanner />
+                <Thread
+                  key={conv.key}
+                  look={tabletopMode.windowed ? 'tabletop' : 'panel'}
+                  {...threadProps(chat, 'No model is loaded. Load one in Models, or give this agent a model, then start typing.')}
+                />
+              </ChatTabletop>
+              <LinksInPromptSlate open={linksOpen} onClose={() => setLinksOpen(false)} />
+              <WorldBeatsSlate open={beatsOpen} session={active ?? null} onClose={() => setBeatsOpen(false)} />
+            </GraphSlateStackProvider>
           </div>
+          {backdropOpen && (
+            <BackdropPicker
+              sessionId={activeId}
+              surfaceTarget={tabletopMode.windowed ? surfaceTarget : null}
+              initialScope={tabletopMode.windowed && surfaceTarget ? 'surface' : undefined}
+              onClose={() => setBackdropOpen(false)}
+            />
+          )}
         </Panel>
       </MainPane>
       <SidePanel />

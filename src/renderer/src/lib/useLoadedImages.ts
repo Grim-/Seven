@@ -1,5 +1,10 @@
 import { useEffect, useState } from 'react'
+import { acquireAtlasImage } from './atlasTexturePool'
 
+/**
+ * Loads a set of image URLs through the ref-counted LRU `atlasTexturePool`,
+ * releasing leases cleanly when URLs change or the component unmounts.
+ */
 export function useImageLoad(urls: string[]): {
   images: Record<string, HTMLImageElement>
   failed: Record<string, true>
@@ -7,9 +12,11 @@ export function useImageLoad(urls: string[]): {
   const [images, setImages] = useState<Record<string, HTMLImageElement>>({})
   const [failed, setFailed] = useState<Record<string, true>>({})
   const key = urls.join('\n')
+
   useEffect(() => {
     let live = true
-    const keep = new Set(urls)
+    const unique = [...new Set(urls.filter(Boolean))]
+    const keep = new Set(unique)
     setImages((prev) => {
       const next: Record<string, HTMLImageElement> = {}
       let pruned = false
@@ -28,17 +35,29 @@ export function useImageLoad(urls: string[]): {
       }
       return pruned ? next : prev
     })
-    for (const url of urls) {
-      if (images[url] || failed[url]) continue
-      const img = new Image()
-      img.onload = () => live && setImages((s) => ({ ...s, [url]: img }))
-      img.onerror = () => live && setFailed((s) => ({ ...s, [url]: true }))
-      img.src = url
+
+    const releases: Array<() => void> = []
+    for (const url of unique) {
+      const release = acquireAtlasImage(
+        url,
+        (img) => {
+          if (!live) return
+          setImages((s) => (s[url] === img ? s : { ...s, [url]: img }))
+        },
+        () => {
+          if (!live) return
+          setFailed((s) => (s[url] ? s : { ...s, [url]: true }))
+        }
+      )
+      releases.push(release)
     }
+
     return () => {
       live = false
+      for (const release of releases) release()
     }
   }, [key])
+
   return { images, failed }
 }
 

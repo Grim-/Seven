@@ -446,29 +446,49 @@ export function buildInstructionSections(
 ): InstructionSection[] {
   const out: InstructionSection[] = []
   const charText = characterOf(agent, scene)
-  if (charText) {
+  const sceneOverridesChar = Boolean(scene?.agentSheetMode === 'set' || scene?.agentSheetMode === 'unset' || (scene?.characters?.length ?? 0) > 0)
+  const sceneOverridesUser = Boolean(scene?.playerSheetMode === 'set' || scene?.playerSheetMode === 'unset' || scene?.playerSheet)
+  const sceneBlock = almanacSceneSection(scene, chatWorld(scene, agent).world)
+
+  // Foundation-first ordering: keep all invariant agent/DM/tool/guide sections at the FRONT of the system
+  // prompt so every fresh chat (and every Play/DM NPC chat) shares the exact same multi-thousand-token KV prefix.
+  if (charText && !sceneOverridesChar) {
     const count = resolvedCharacterSheets(agent, scene).length
     pushSection(out, 'agent-character', 'agent', 'Character sheet', `${count} character sheet${count === 1 ? '' : 's'} worn by this agent`, charText, { live: true, authored: true, depth: 1 })
   }
   pushSection(out, 'agent-prompt', 'agent', 'Agent system prompt', `Custom system prompt configured on "${agent.name || 'Agent'}"`, agent.systemPrompt, { authored: true })
-  const sceneBlock = almanacSceneSection(scene, chatWorld(scene, agent).world)
-  if (sceneBlock) {
-    pushSection(out, 'almanac-scene', 'world', 'Almanac scene', sceneBlock.detail, sceneBlock.text, { live: true })
-  }
   if (dm) pushSection(out, 'dm-mode', 'world', 'DM Mode', 'Game Master rules added because this chat runs in DM Mode', dmModeSection(tools))
+
+  const pushSceneTail = () => {
+    if (sceneOverridesUser) {
+      pushSection(out, 'user-character', 'user', 'Playing as', 'The character you are playing in this chat', userCharacterSection(agent, scene), { live: true, hydrate: true })
+    }
+    if (charText && sceneOverridesChar) {
+      const count = resolvedCharacterSheets(agent, scene).length
+      pushSection(out, 'agent-character', 'agent', 'Character sheet', `${count} character sheet${count === 1 ? '' : 's'} worn by this agent in this scene`, charText, { live: true, authored: true, depth: 1 })
+    }
+    if (sceneBlock) {
+      pushSection(out, 'almanac-scene', 'world', 'Almanac scene', sceneBlock.detail, sceneBlock.text, { live: true })
+    }
+  }
 
   if (!tools.length) {
     pushSection(out, 'agent-rels', 'agent', 'Pinned relationships', 'Pinned character relationships on this agent', agentRelationshipsSection(agent), { live: true, authored: true })
     pushSection(out, 'user', 'user', 'About you', 'Your user profile name and bio from Settings', userSection(), { authored: true })
-    pushSection(out, 'user-character', 'user', 'Playing as', 'The character you are playing in this chat', userCharacterSection(agent, scene), { live: true, hydrate: true })
+    if (!sceneOverridesUser) {
+      pushSection(out, 'user-character', 'user', 'Playing as', 'The character you are playing in this chat', userCharacterSection(agent, scene), { live: true, hydrate: true })
+    }
     pushSection(out, 'agent-roleplay', 'agent', 'Reply format', 'Roleplay formatting rules (agent roleplay mode is on)', agent.roleplay ? ROLEPLAY : '')
     pushSection(out, 'mind-reasoning', 'mind', 'Reasoning & voice filter', 'Reasoning style and voice constraints on agent or character', reasoningDirective(agent, tools, scene), { authored: true })
     pushSection(out, 'mind-memory', 'mind', 'Pinned memories', 'Memories pinned into default context from Mind', memorySection(memoryText), { authored: true })
+    pushSceneTail()
     return out
   }
 
   pushSection(out, 'user', 'user', 'About you', 'Your user profile name and bio from Settings', userSection(), { authored: true })
-  pushSection(out, 'user-character', 'user', 'Playing as', 'The character you are playing in this chat', userCharacterSection(agent, scene), { live: true, hydrate: true })
+  if (!sceneOverridesUser) {
+    pushSection(out, 'user-character', 'user', 'Playing as', 'The character you are playing in this chat', userCharacterSection(agent, scene), { live: true, hydrate: true })
+  }
 
   const env = [`- Operating system: ${os.type()} (${process.platform})`]
   const folders = linkedFolders.forAgent(agent.id)
@@ -518,6 +538,7 @@ export function buildInstructionSections(
   pushSection(out, 'agent-rels', 'agent', 'Pinned relationships', 'Pinned character relationships on this agent', agentRelationshipsSection(agent), { live: true, authored: true })
   pushSection(out, 'tool-guides', 'tools', 'Tool guide links', 'Links to Seven:<Module> pages for enabled tool modules', guidesSection(tools))
   pushSection(out, 'mind-memory', 'mind', 'Pinned memories', 'Memories pinned into default context from Mind', memorySection(memoryText), { authored: true })
+  pushSceneTail()
   return out
 }
 

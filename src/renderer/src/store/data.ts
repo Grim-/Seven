@@ -2,6 +2,7 @@ import { noteFailure, reportProblem } from './problems'
 import { FOLDER_TYPE, idSegment, stripRef, toId } from '@shared/ids'
 import { useEffect, useState } from 'react'
 import { create } from 'zustand'
+import { parseSpriteRef } from '@shared/spriteAtlas'
 import type { AssetMeta, Page, PageMeta } from '@shared/types'
 import { linkFor } from '@shared/text'
 import { engine } from '../lib/ipc'
@@ -195,11 +196,12 @@ export function lookUpAsset(id: string, usedBy?: string): void {
 }
 
 export function useAsset(id: string, usedBy?: string): AssetMeta | null | undefined {
-  const meta = useData((s) => s.assetById.get(id))
-  const missing = useData((s) => s.missingAssets[id] === true)
+  const { assetId } = parseSpriteRef(id)
+  const meta = useData((s) => s.assetById.get(assetId))
+  const missing = useData((s) => s.missingAssets[assetId] === true)
   useEffect(() => {
-    if (!meta) lookUpAsset(id, usedBy)
-  }, [id, meta, usedBy])
+    if (!meta && assetId) lookUpAsset(assetId, usedBy)
+  }, [assetId, meta, usedBy])
   if (meta) return meta
   return missing ? null : undefined
 }

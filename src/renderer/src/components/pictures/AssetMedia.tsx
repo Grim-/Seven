@@ -1,7 +1,55 @@
-import { MissingFile } from './MissingFile'
-import type { ReactNode } from 'react'
-import { assetUrl, useAsset, useCachedThumbUrl } from '../../store/data'
+import { useEffect, useRef, type ReactNode } from 'react'
+import { findSpriteSlice, insetSliceRect, parseSpriteRef, type SpriteSlice } from '@shared/spriteAtlas'
+import type { AssetMeta } from '@shared/types'
+import { acquireAtlasImage } from '../../lib/atlasTexturePool'
 import { cn } from '../../lib/cn'
+import { assetUrl, useAsset, useCachedThumbUrl } from '../../store/data'
+import { MissingFile } from './MissingFile'
+
+/** Renders a single non-destructive sprite slice directly from its parent atlas's shared pooled texture. */
+export function SpriteSliceCanvas({
+  asset,
+  slice,
+  bleedInset = 0,
+  className
+}: {
+  asset: AssetMeta
+  slice: SpriteSlice
+  bleedInset?: number
+  className?: string
+}) {
+  const canvasRef = useRef<HTMLCanvasElement>(null)
+  const url = assetUrl(asset)
+
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas || !url) return
+    const ctx = canvas.getContext('2d')
+    if (!ctx) return
+    let alive = true
+    const release = acquireAtlasImage(url, (img) => {
+      if (!alive) return
+      const { sx, sy, sw, sh } = insetSliceRect(slice, bleedInset)
+      ctx.clearRect(0, 0, canvas.width, canvas.height)
+      ctx.imageSmoothingEnabled = false
+      ctx.drawImage(img, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height)
+    })
+    return () => {
+      alive = false
+      release()
+    }
+  }, [url, slice.x, slice.y, slice.w, slice.h, bleedInset])
+
+  return (
+    <canvas
+      ref={canvasRef}
+      width={Math.max(1, slice.w)}
+      height={Math.max(1, slice.h)}
+      aria-label={slice.name}
+      className={cn('object-contain [image-rendering:pixelated]', className)}
+    />
+  )
+}
 
 export function AssetMedia({
   id,
@@ -19,9 +67,16 @@ export function AssetMedia({
   /** Optional thumbnail width in px for grids/lists (resized & memory-cached so scrolling never reloads). */
   thumb?: number
 }) {
+  const { spriteId } = parseSpriteRef(id)
   const asset = useAsset(id, usedBy)
-  const imgSrc = useCachedThumbUrl(asset, thumb)
+  const imgSrc = useCachedThumbUrl(spriteId ? undefined : asset, thumb)
+
   if (asset?.kind === 'image') {
+    if (spriteId) {
+      const slice = findSpriteSlice(asset.atlas, spriteId)
+      if (!slice) return <MissingFile label="Missing sprite" className={className} />
+      return <SpriteSliceCanvas asset={asset} slice={slice} bleedInset={asset.atlas?.bleedInset ?? 0} className={className} />
+    }
     if (!imgSrc) return <div className={cn('tone-panel-60', className)} />
     return <img src={imgSrc} alt={asset.name} loading="lazy" decoding="async" draggable={false} className={cn('object-cover', className)} />
   }

@@ -23,6 +23,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { BUILTIN_GUIDES, groupGuidesBySection, resolveGuideMedia } from '../guides/catalog'
 import { extractGuideSection, searchGuides, slugifyHeading, type GuideDoc, type GuideKind } from '../guides/parser'
+import { fillGuideInserts } from '../guides/inserts'
 import { CodeBlock, Diagram } from '../components/chat/Code'
 import { Drawing } from '../components/chat/Drawing'
 import { Button, Eyebrow, KeybindBadge, Panel, ViewHeader } from '../components/ui'
@@ -282,7 +283,7 @@ function GuideArticle({
           },
           code: ({ className, children }) => {
             const promptLabel = promptLabelFromClass(className)
-            if (promptLabel) return <PromptCopyCard label={promptLabel} text={String(children)} />
+            if (promptLabel) return <PromptCopyCard label={promptLabel} text={fillGuideInserts(String(children))} />
             const raw = String(children).trim()
             if (!className && raw.startsWith('keybind:')) {
               const id = raw.slice('keybind:'.length).trim()

@@ -1,3 +1,5 @@
+import { formatMapRecipeDsl } from '@shared/graphTypes'
+import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { cleanMapGraph, subgraphIds, swapSubgraphs, type MapGraph } from '@shared/mapGraphs'
 import type { Kind } from '../library/kinds'
 import { registerKind } from '../library/kindRegistry'
@@ -7,24 +9,39 @@ import { mapGraphStore } from './store'
 const describe = (g: MapGraph) =>
   [`# ${g.name}`, g.description ?? '', `${g.width}×${g.height} · ${g.nodes.length} nodes`].filter(Boolean).join('\n\n')
 
-/** Saved map generator graphs: exported and imported as Seven cards, pulling the graphs they run as Subgraphs with them. */
+const fullDsl = (g: MapGraph) =>
+  [describe(g), '```maprecipe\n' + formatMapRecipeDsl(g, mapNodeRegistry).trimEnd() + '\n```'].join('\n\n')
+
+/** Saved map generator recipes: searchable by agents, exported/imported as Seven cards, bundles, JSON, or `.maprecipe` files. */
 export const mapGraphKind: Kind = {
   kind: 'mapgraph',
-  aliases: ['map_graph', 'map_recipe'],
+  aliases: ['map_graph', 'map_recipe', 'maprecipe'],
   group: 'Tools',
-  label: 'Map Graph',
-  plural: 'Map Graphs',
+  label: 'Map Recipe',
+  plural: 'Map Recipes',
   icon: 'workflow',
-  description: 'map generator graphs, usable as Subgraphs in other map graphs',
+  description: 'map generator recipes (node graphs), usable as Subgraphs or exported as .maprecipe / JSON / Seven bundles',
   parts: [],
   actions: [],
   inKindList: false,
-  resolveOnly: true,
+  resolveOnly: false,
   exportable: true,
   available: () => true,
-  search: () => [],
+  search: (query, limit) => {
+    const q = query.trim().toLowerCase()
+    return mapGraphStore
+      .list()
+      .filter((g) => !q || g.name.toLowerCase().includes(q) || (g.description ?? '').toLowerCase().includes(q))
+      .slice(0, limit)
+      .map((g) => ({ kind: 'mapgraph', id: g.id, title: g.name, at: g.updatedAt || undefined }))
+  },
   exportEntries: () => mapGraphStore.list().map((g) => ({ kind: 'mapgraph', id: g.id, title: g.name, at: g.updatedAt || undefined })),
-  resolve: (ref) => (mapGraphStore.has(ref) ? ref.trim() : null),
+  resolve: (ref) => {
+    const t = ref.trim()
+    if (mapGraphStore.has(t)) return t
+    const byName = mapGraphStore.list().find((g) => g.name.toLowerCase() === t.toLowerCase())
+    return byName ? byName.id : null
+  },
   title: (id) => mapGraphStore.get(id)?.name ?? id,
   line: (id) => {
     const g = mapGraphStore.get(id)
@@ -36,12 +53,12 @@ export const mapGraphKind: Kind = {
   },
   full: (id) => {
     const g = mapGraphStore.get(id)
-    return g ? describe(g) : id
+    return g ? fullDsl(g) : id
   },
   export: (id) => {
     const g = mapGraphStore.get(id)
-    if (!g) throw new Error(`Map Graph "${id}" not found.`)
-    return { title: g.name, markdown: describe(g), json: g }
+    if (!g) throw new Error(`Map Recipe "${id}" not found.`)
+    return { title: g.name, markdown: fullDsl(g), json: g }
   },
   pack: (id) => mapGraphStore.get(id) ?? undefined,
   uses: (id) => {
@@ -50,10 +67,10 @@ export const mapGraphKind: Kind = {
   },
   unpack: (value, how) => {
     const g = cleanMapGraph(value)
-    if (!g) throw new Error('The Map Graph in this file is damaged.')
+    if (!g) throw new Error('The Map Recipe in this file is damaged.')
     const { nodes } = swapSubgraphs(g, (sub) => how.entry(sub, 'mapgraph'))
     const taken = new Set(mapGraphStore.list().map((x) => x.name.toLowerCase()))
-    const name = how.replace ? g.name : freeName(g.name || 'Imported Map Graph', (n) => taken.has(n.toLowerCase()))
+    const name = how.replace ? g.name : freeName(g.name || 'Imported Map Recipe', (n) => taken.has(n.toLowerCase()))
     return mapGraphStore.save({ ...g, nodes, name, id: how.replace ?? '' }).id
   }
 }
