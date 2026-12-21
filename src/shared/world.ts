@@ -113,6 +113,7 @@ export interface WorldLaunch {
   premise: string
   incitingIncident: string
   tone: string
+  coverImage?: string
   openingStoryboardIds: string[]
 }
 
@@ -129,6 +130,7 @@ export function cleanWorldLaunch(raw: unknown): WorldLaunch {
     premise: str(v.premise),
     incitingIncident: str(v.incitingIncident),
     tone: str(v.tone),
+    ...(str(v.coverImage) ? { coverImage: str(v.coverImage) } : {}),
     openingStoryboardIds: Array.isArray(v.openingStoryboardIds)
       ? [...new Set(v.openingStoryboardIds.filter((x): x is string => typeof x === 'string' && Boolean(x.trim())).map((x) => x.trim()))]
       : []

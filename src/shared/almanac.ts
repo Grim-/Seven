@@ -85,6 +85,66 @@ export interface BroadsheetEdition {
   masthead?: string
 }
 
+export interface AlmanacSnapshotCast {
+  id: string
+  name: string
+  role?: string
+  lastWhere?: string
+  portrait?: string
+  summary?: string
+}
+
+export interface AlmanacSnapshotPlace {
+  key: string
+  name: string
+  region?: string
+  summary?: string
+}
+
+export interface AlmanacSnapshotFaction {
+  id: string
+  name: string
+  stance?: string
+  power?: number
+  summary?: string
+}
+
+export interface AlmanacSnapshotLore {
+  id: string
+  title: string
+  summary: string
+  tags?: string[]
+}
+
+export interface AlmanacSnapshotEvent {
+  id: string
+  title: string
+  status: string
+  where?: string
+  summary?: string
+}
+
+export interface AlmanacSnapshotParty {
+  id: string
+  name: string
+  role?: string
+  portrait?: string
+}
+
+export interface AlmanacWorldSnapshot {
+  worldName: string
+  worldTags?: string[]
+  premise?: string
+  coverImage?: string
+  capturedAt: number
+  cast: AlmanacSnapshotCast[]
+  places: AlmanacSnapshotPlace[]
+  factions: AlmanacSnapshotFaction[]
+  lore: AlmanacSnapshotLore[]
+  events: AlmanacSnapshotEvent[]
+  party: AlmanacSnapshotParty[]
+}
+
 export interface Almanac {
   id: string
   title: string
@@ -98,6 +158,7 @@ export interface Almanac {
   entries: AlmanacEntry[]
   editions?: BroadsheetEdition[]
   holds?: Record<string, CharacterHold>
+  snapshot?: AlmanacWorldSnapshot
   updatedAt: number
 }
 
@@ -359,6 +420,128 @@ function cleanHolds(raw: unknown): { holds?: Record<string, CharacterHold> } {
   return Object.keys(holds).length ? { holds } : {}
 }
 
+export function cleanAlmanacSnapshot(raw: unknown): AlmanacWorldSnapshot | undefined {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
+  const r = rec(raw)
+  const worldName = str(r.worldName)
+  if (!worldName) return undefined
+  const worldTags = strList(r.worldTags)
+  const cast: AlmanacSnapshotCast[] = Array.isArray(r.cast)
+    ? r.cast
+        .map((c) => {
+          const cr = rec(c)
+          const id = str(cr.id)
+          const name = str(cr.name)
+          if (!id && !name) return null
+          return {
+            id: id || toId(name),
+            name: name || id,
+            ...(str(cr.role) ? { role: str(cr.role) } : {}),
+            ...(str(cr.lastWhere) ? { lastWhere: str(cr.lastWhere) } : {}),
+            ...(str(cr.portrait) ? { portrait: str(cr.portrait) } : {}),
+            ...(str(cr.summary) ? { summary: str(cr.summary) } : {})
+          }
+        })
+        .filter((x): x is AlmanacSnapshotCast => x !== null)
+    : []
+  const places: AlmanacSnapshotPlace[] = Array.isArray(r.places)
+    ? r.places
+        .map((p) => {
+          const pr = rec(p)
+          const key = str(pr.key)
+          const name = str(pr.name)
+          if (!key && !name) return null
+          return {
+            key: key || toId(name),
+            name: name || key,
+            ...(str(pr.region) ? { region: str(pr.region) } : {}),
+            ...(str(pr.summary) ? { summary: str(pr.summary) } : {})
+          }
+        })
+        .filter((x): x is AlmanacSnapshotPlace => x !== null)
+    : []
+  const factions: AlmanacSnapshotFaction[] = Array.isArray(r.factions)
+    ? r.factions
+        .map((f) => {
+          const fr = rec(f)
+          const id = str(fr.id)
+          const name = str(fr.name)
+          if (!id && !name) return null
+          return {
+            id: id || toId(name),
+            name: name || id,
+            ...(str(fr.stance) ? { stance: str(fr.stance) } : {}),
+            ...(typeof fr.power === 'number' && Number.isFinite(fr.power) ? { power: fr.power } : {}),
+            ...(str(fr.summary) ? { summary: str(fr.summary) } : {})
+          }
+        })
+        .filter((x): x is AlmanacSnapshotFaction => x !== null)
+    : []
+  const lore: AlmanacSnapshotLore[] = Array.isArray(r.lore)
+    ? r.lore
+        .map((l) => {
+          const lr = rec(l)
+          const id = str(lr.id)
+          const title = str(lr.title)
+          if (!id && !title) return null
+          const tags = strList(lr.tags)
+          return {
+            id: id || toId(title),
+            title: title || id,
+            summary: str(lr.summary),
+            ...(tags.length ? { tags } : {})
+          }
+        })
+        .filter((x): x is AlmanacSnapshotLore => x !== null)
+    : []
+  const events: AlmanacSnapshotEvent[] = Array.isArray(r.events)
+    ? r.events
+        .map((e) => {
+          const er = rec(e)
+          const id = str(er.id)
+          const title = str(er.title)
+          if (!id && !title) return null
+          return {
+            id: id || toId(title),
+            title: title || id,
+            status: str(er.status) || 'upcoming',
+            ...(str(er.where) ? { where: str(er.where) } : {}),
+            ...(str(er.summary) ? { summary: str(er.summary) } : {})
+          }
+        })
+        .filter((x): x is AlmanacSnapshotEvent => x !== null)
+    : []
+  const party: AlmanacSnapshotParty[] = Array.isArray(r.party)
+    ? r.party
+        .map((p) => {
+          const pr = rec(p)
+          const id = str(pr.id)
+          const name = str(pr.name)
+          if (!id && !name) return null
+          return {
+            id: id || toId(name),
+            name: name || id,
+            ...(str(pr.role) ? { role: str(pr.role) } : {}),
+            ...(str(pr.portrait) ? { portrait: str(pr.portrait) } : {})
+          }
+        })
+        .filter((x): x is AlmanacSnapshotParty => x !== null)
+    : []
+  return {
+    worldName,
+    ...(worldTags.length ? { worldTags } : {}),
+    ...(str(r.premise) ? { premise: str(r.premise) } : {}),
+    ...(str(r.coverImage) ? { coverImage: str(r.coverImage) } : {}),
+    capturedAt: typeof r.capturedAt === 'number' && Number.isFinite(r.capturedAt) ? r.capturedAt : Date.now(),
+    cast,
+    places,
+    factions,
+    lore,
+    events,
+    party
+  }
+}
+
 export function cleanAlmanac(raw: unknown, fallbackId?: string): Almanac | null {
   const r = rec(raw)
   const title = str(r.title) || str(r.name)
@@ -404,6 +587,7 @@ export function cleanAlmanac(raw: unknown, fallbackId?: string): Almanac | null 
   const editions = Array.isArray(r.editions)
     ? r.editions.map(cleanBroadsheetEdition).filter((e): e is BroadsheetEdition => e !== null)
     : []
+  const snapshot = cleanAlmanacSnapshot(r.snapshot)
   return {
     id,
     title,
@@ -417,6 +601,7 @@ export function cleanAlmanac(raw: unknown, fallbackId?: string): Almanac | null 
     entries: sortAlmanacEntries(entries, 'newest'),
     ...(editions.length ? { editions } : {}),
     ...cleanHolds(r.holds),
+    ...(snapshot ? { snapshot } : {}),
     updatedAt: typeof r.updatedAt === 'number' && Number.isFinite(r.updatedAt) ? r.updatedAt : Date.now()
   }
 }

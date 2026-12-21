@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, ChevronRight, Play, Plus, Sparkles, UserPlus, X } from 'lucide-react'
+import { ArrowLeft, ChevronDown, ChevronRight, MapPin, Play, Plus, Sparkles, UserPlus, X } from 'lucide-react'
+import { MapThumb } from '../maps/MapSurfaces'
 import { placePath } from '@shared/maps'
 import { PLACE_TYPE_KEY, cleanWorldLaunch, type WorldMeta } from '@shared/world'
 import type { SaveCreateOptions, SaveLoadoutOverride, SaveMeta } from '@shared/game/save'
@@ -25,6 +26,7 @@ interface Props {
   saveCount: number
   initialPlayerId?: string | null
   initialPremise?: string | null
+  onBack?: () => void
   onContinueSave: (saveId: string) => void
   onStarted: (saveId: string) => void
 }
@@ -45,7 +47,7 @@ function listTemplates(catalog: ReturnType<typeof useGameCatalog>, kind: string)
     .sort((a, b) => a.label.localeCompare(b.label))
 }
 
-export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, initialPremise, onContinueSave, onStarted }: Props) {
+export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, initialPremise, onBack, onContinueSave, onStarted }: Props) {
   const launch = useMemo(() => cleanWorldLaunch(world.launch), [world.launch])
   const catalog = useGameCatalog()
   const sheets = useKindEntries('sheet') ?? []
@@ -80,7 +82,14 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
   const [companions, setCompanions] = useState<string[]>([])
   const [startingPlace, setStartingPlace] = useState<string | null>(launch.startingPlace)
   const [startingMap, setStartingMap] = useState<string | null>(launch.startingMap ?? mapUses[0]?.map ?? null)
+  const [startingAt, setStartingAt] = useState<{ x: number; y: number } | null>(null)
   const [startingTime, setStartingTime] = useState<number>(launch.startingTime)
+
+  const activeMapUse = useMemo(
+    () => mapUses.find((u) => u.map === startingMap) ?? mapUses[0] ?? null,
+    [mapUses, startingMap]
+  )
+  const mapSpawnPoints = activeMapUse?.instance?.spawnPoints ?? []
   const [premise, setPremise] = useState<string>(initialPremise || launch.incitingIncident || launch.premise)
   const [openingStoryboardIds, setOpeningStoryboardIds] = useState<string[]>(launch.openingStoryboardIds)
   const [loadout, setLoadout] = useState<Record<string, SaveLoadoutOverride>>({})
@@ -152,6 +161,7 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
         companions,
         startingMap,
         startingPlace,
+        ...(startingAt ? { startingAt } : {}),
         startingTime,
         premise,
         incitingIncident: premise,
@@ -548,9 +558,95 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
 
           {/* RIGHT: IN WORDS */}
           <aside className="flex flex-col gap-3.5 border border-line tone-surface-60 p-4 h-fit">
-            <div className="flex items-center gap-1.5 font-label text-[10.5px] font-bold caps-14 text-accent">
-              <Sparkles className="h-3.5 w-3.5" /> IN WORDS
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 font-label text-[10.5px] font-bold caps-14 text-accent">
+                <Sparkles className="h-3.5 w-3.5" /> IN WORDS
+              </div>
+              {onBack && (
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-dim hover:text-ink cursor-pointer"
+                >
+                  <ArrowLeft className="h-3 w-3" />
+                  Back to Saves
+                </button>
+              )}
             </div>
+
+            {/* Interactive Click-on-Map Starting Location & Spawn Points */}
+            {activeMapUse && (
+              <div className="flex flex-col gap-1.5 border border-line/60 tone-well-50 p-2.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1 font-label text-[9.5px] font-bold caps-10 text-ok">
+                    <MapPin className="h-3 w-3" />
+                    Click Map to Set Starting Spot
+                  </span>
+                  {startingAt && (
+                    <button
+                      type="button"
+                      onClick={() => setStartingAt(null)}
+                      className="text-[10px] text-dim hover:text-ink cursor-pointer"
+                    >
+                      Use Default
+                    </button>
+                  )}
+                </div>
+
+                {mapSpawnPoints.length > 0 && (
+                  <div className="flex flex-wrap gap-1">
+                    {mapSpawnPoints.map((sp) => {
+                      const active = startingAt && Math.round(startingAt.x) === Math.round(sp.at.x) && Math.round(startingAt.y) === Math.round(sp.at.y)
+                      return (
+                        <button
+                          key={sp.id}
+                          type="button"
+                          onClick={() => setStartingAt({ x: sp.at.x, y: sp.at.y })}
+                          className={cn(
+                            'border px-1.5 py-0.5 font-ui text-[10px] transition-colors cursor-pointer',
+                            active ? 'border-ok bg-ok/15 text-ok' : 'border-line/50 tone-panel-60 text-dim hover:text-ink'
+                          )}
+                        >
+                          {sp.label}
+                        </button>
+                      )
+                    })}
+                  </div>
+                )}
+
+                <div
+                  role="button"
+                  tabIndex={0}
+                  title="Click anywhere on this map to pick your exact starting coordinates"
+                  onClick={(e) => {
+                    const rect = e.currentTarget.getBoundingClientRect()
+                    if (!rect.width || !rect.height) return
+                    const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
+                    const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
+                    const mw = activeMapUse.instance.size.w || 800
+                    const mh = activeMapUse.instance.size.h || 600
+                    setStartingAt({ x: Math.round(nx * mw), y: Math.round(ny * mh) })
+                  }}
+                  className="relative h-36 w-full cursor-crosshair overflow-hidden border border-line/50 bg-bg"
+                >
+                  <MapThumb id={activeMapUse.map} />
+                  {startingAt && (
+                    <span
+                      className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center rounded-full border-2 border-ok bg-ok/30 shadow"
+                      style={{
+                        left: `${Math.max(2, Math.min(98, (startingAt.x / (activeMapUse.instance.size.w || 800)) * 100))}%`,
+                        top: `${Math.max(2, Math.min(98, (startingAt.y / (activeMapUse.instance.size.h || 600)) * 100))}%`
+                      }}
+                    >
+                      <span className="h-1.5 w-1.5 rounded-full bg-ok" />
+                    </span>
+                  )}
+                  <span className="pointer-events-none absolute bottom-1 right-1.5 border border-line/50 tone-panel-90 px-1.5 py-0.5 font-data text-[9px] text-dim">
+                    {startingAt ? `Start @ ${startingAt.x}, ${startingAt.y}` : 'World / Storyboard Default'}
+                  </span>
+                </div>
+              </div>
+            )}
 
             <div className="flex flex-col gap-2 text-[12.5px] leading-relaxed text-ink/80">
               <div>

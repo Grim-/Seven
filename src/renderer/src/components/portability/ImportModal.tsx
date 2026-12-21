@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
-import { AlertTriangle, Archive, Copy, Eye, EyeOff, FileCode2, FileUp, Image as ImageIcon, KeyRound, Loader2, Lock, PackageOpen, ShieldAlert, Unlock, Upload } from 'lucide-react'
+import { AlertTriangle, Archive, ChevronDown, ChevronRight, Copy, Eye, EyeOff, FileCode2, FileUp, Image as ImageIcon, KeyRound, Loader2, Lock, PackageOpen, ShieldAlert, Unlock, Upload } from 'lucide-react'
+import { isCoreBuiltinKind, kindToneStyle } from './portabilityKinds'
 import { showName } from '@shared/ids'
 import type { PortableConflictResolution, PortableImportResolution, PortablePeekItem, PortablePeekResult } from '@shared/portability'
 import { AlertBox, BrowsePick, Button, Input, ListRow, Modal, Segmented, StatusBadge, Textarea, Toggle } from '../ui'
@@ -412,10 +413,31 @@ function ImportPeekModal({ arrival }: { arrival: ReadyArrival }) {
     }
   }
 
+  const [coreOpen, setCoreOpen] = useState(false)
+
+  const mainItems = useMemo(
+    () => peek.items.filter((i) => !(i.isDependency && isCoreBuiltinKind(i.kind))),
+    [peek.items]
+  )
+  const coreItems = useMemo(
+    () => peek.items.filter((i) => i.isDependency && isCoreBuiltinKind(i.kind)),
+    [peek.items]
+  )
+
+  const skipAllExistingCore = () => {
+    setResolutions((prev) => {
+      const next = { ...prev }
+      for (const item of coreItems) {
+        if (item.exists) next[item.index] = 'skip'
+      }
+      return next
+    })
+  }
+
   return (
     <Modal
       open
-      width={680}
+      wide
       title={peek.hasPicture ? 'This picture carries something' : 'Import portable export'}
       onClose={nextPortableArrival}
       footer={
@@ -621,7 +643,7 @@ function ImportPeekModal({ arrival }: { arrival: ReadyArrival }) {
 
             <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="font-label text-[10.5px] font-bold caps-18 text-accent-soft">
-                Contents ({peek.items.length} {peek.items.length === 1 ? 'item' : 'items'})
+                Primary &amp; Linked Content ({mainItems.length} {mainItems.length === 1 ? 'item' : 'items'})
               </span>
               <span className="font-data text-[10.5px] text-dim">
                 {[
@@ -634,10 +656,11 @@ function ImportPeekModal({ arrival }: { arrival: ReadyArrival }) {
               </span>
             </div>
 
-            <div className="max-h-72 overflow-y-auto border border-line/60 tone-panel-30 divide-y divide-line/30">
-              {peek.items.map((item) => {
+            <div className="max-h-[42vh] overflow-y-auto border border-line/60 tone-panel-30 divide-y divide-line/30">
+              {mainItems.map((item) => {
                 const blocked = !item.importable || item.missingModule
                 const currentMode = resolutions[item.index] ?? item.resolution
+                const tone = kindToneStyle(item.kind)
                 const subtitleParts = [item.label]
                 if (item.isDependency) subtitleParts.push('linked dependency')
                 if (blocked) subtitleParts.push(item.missingModule ? 'module unavailable' : 'read-only kind')
@@ -650,6 +673,9 @@ function ImportPeekModal({ arrival }: { arrival: ReadyArrival }) {
                     onClick={() => {}}
                     title={
                       <span className="inline-flex flex-wrap items-center gap-1.5">
+                        <span className={`border px-1.5 py-0.5 font-label text-[9px] font-bold caps-10 ${tone.badge}`}>
+                          {item.label}
+                        </span>
                         <span>{showName(item.title)}</span>
                         {item.exists && !blocked && <StatusBadge tone="warn">Already exists</StatusBadge>}
                       </span>
@@ -674,6 +700,50 @@ function ImportPeekModal({ arrival }: { arrival: ReadyArrival }) {
                 )
               })}
             </div>
+
+            {coreItems.length > 0 && (
+              <div className="border border-line/50 tone-well-45">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <button
+                    type="button"
+                    onClick={() => setCoreOpen((v) => !v)}
+                    className="inline-flex items-center gap-1.5 text-left text-[12px] text-dim hover:text-ink cursor-pointer"
+                  >
+                    {coreOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                    <span>
+                      <strong className="text-ink">{coreItems.length}</strong> built-in core rule definitions (Stats, Slots, Damage Types, Checks)
+                    </span>
+                  </button>
+                  {coreItems.some((c) => c.exists) && (
+                    <Button size="sm" variant="ghost" onClick={skipAllExistingCore}>
+                      Skip existing core defs
+                    </Button>
+                  )}
+                </div>
+                {coreOpen && (
+                  <div className="max-h-56 overflow-y-auto border-t border-line/35 divide-y divide-line/25">
+                    {coreItems.map((item) => {
+                      const blocked = !item.importable || item.missingModule
+                      const currentMode = resolutions[item.index] ?? item.resolution
+                      return (
+                        <div key={`${item.index}:${item.kind}:${item.id}`} className="flex flex-wrap items-center justify-between gap-2 px-3 py-1.5 text-[11.5px]">
+                          <span className="truncate text-ink">
+                            <span className="text-dim">{item.label}:</span> {showName(item.title)}
+                          </span>
+                          {!blocked && (
+                            <Segmented
+                              value={currentMode}
+                              options={itemOptions(item)}
+                              onChange={(nextMode) => setResolutions((prev) => ({ ...prev, [item.index]: nextMode }))}
+                            />
+                          )}
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
           </div>
         )}
 

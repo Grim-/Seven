@@ -26,6 +26,20 @@ test('every built-in .logicrecipe starts with permanent logic_root and uses regi
     for (const node of board.nodes) {
       assert.ok(logicNodeRegistry.has(node.kind), `${file} uses unregistered logic node kind "${node.kind}"`)
     }
+    if (file !== 'blank_logic.logicrecipe') {
+      assert.ok(
+        board.edges.some((e) => e.fromNodeId === board.nodes[0].id && e.fromPort === 'exec'),
+        `${file} must wire logic_root.exec to an execution chain`
+      )
+      const connected = new Set<string>()
+      for (const e of board.edges) {
+        connected.add(e.fromNodeId)
+        connected.add(e.toNodeId)
+      }
+      for (const node of board.nodes) {
+        assert.ok(connected.has(node.id), `${file} has disconnected floating node "${node.id}"`)
+      }
+    }
   }
 })
 

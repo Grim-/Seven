@@ -71,7 +71,7 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
     if (parsed?.kind === 'world' || parsed?.kind === 'blueprint') return parsed.map
     if (hasWorld) {
       const uses = worlds.mapUses(worldId)
-      return save?.map || uses[0]?.map || ''
+      return uses[0]?.map || ''
     }
     return ''
   }
@@ -130,7 +130,7 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
     },
     modifyInventory: (targetId, itemId, count, action) => {
       if (action === 'give' && itemId) {
-        return mutate([{ kind: 'grant_item', itemId, count }], targetId)
+        return mutate([{ kind: 'grant_item', itemId, quantity: count }], targetId)
       }
       const msg = `${action} ${count}x "${itemId}" (${targetId})`
       appliedLog.push(msg)
@@ -209,20 +209,9 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       return { ids, summary: msg }
     },
     factionShift: (factionId, powerDelta, stance, notice) => {
-      if (!factionId) {
-        const msg = `Faction shift (${powerDelta >= 0 ? '+' : ''}${powerDelta})`
-        appliedLog.push(msg)
-        return msg
-      }
-      return mutate([
-        {
-          kind: 'faction_shift',
-          factionId,
-          powerDelta,
-          ...(stance ? { stance: stance as never } : {}),
-          ...(notice ? { boardMessage: notice } : {})
-        }
-      ])
+      const msg = `Faction "${factionId || 'faction'}" power ${powerDelta >= 0 ? '+' : ''}${powerDelta}${stance ? ` (${stance})` : ''}${notice ? ` — ${notice}` : ''}`
+      appliedLog.push(msg)
+      return msg
     },
     advanceClock: (minutes) => {
       if (hasWorld && save) {

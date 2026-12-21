@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Archive, Check, Copy, Eye, EyeOff, FileCode2, FileDown, FileText, Frame, ImageIcon, ImagePlus, Images, Layers, Loader2, Lock, LockOpen, Plus, Shield, Trash2 } from 'lucide-react'
+import { Archive, Check, ChevronDown, ChevronRight, Copy, Eye, EyeOff, FileCode2, FileDown, FileText, Frame, ImageIcon, ImagePlus, Images, Layers, Loader2, Lock, LockOpen, Plus, Shield, ShieldCheck, Trash2 } from 'lucide-react'
 import { avatarPreviewMedia, characterAvatarOf } from '@shared/avatars'
 import { DEFAULT_PORTABILITY_PREFS, sanitizeFileName, type PortabilityEstimate, type PortabilityFormat, type PortabilitySplit, type PortableExportItemSpec, type ProtectionMode } from '@shared/portability'
 import { showName, toId } from '@shared/ids'
 import type { LibraryHit } from '@shared/types'
-import { AlertBox, Button, Input, Modal, OptionTile, Segmented, Select, Textarea, Toggle } from '../ui'
+import { AlertBox, Button, Input, Modal, OptionTile, Segmented, Textarea, Toggle } from '../ui'
+import { groupExportDependencies, kindToneStyle } from './portabilityKinds'
 import { useViewPlace } from '../../lib/viewPlace'
 import { EntryPicker } from '../library/EntryPicker'
 import { usePicturePick } from '../pictures/usePicturePick'
@@ -171,7 +172,6 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
   const [confirmPassword, setConfirmPassword] = useState('')
   const [showPassword, setShowPassword] = useState(false)
 
-  const [addingKind, setAddingKind] = useState<string>('')
   const [pickerOpen, setPickerOpen] = useState(false)
   const [pickerKind, setPickerKind] = useState<string | null>(null)
 
@@ -426,7 +426,6 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
       const filtered = prev.filter((p) => p.kind !== kind)
       return [...filtered, { key: `${kind}:*all*:${Date.now()}`, kind, id: null }]
     })
-    setAddingKind('')
   }
 
   const pngOk = framed || mime === PNG
@@ -551,13 +550,43 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
     }
   }
 
+  const [coreDepsExpanded, setCoreDepsExpanded] = useState(false)
+  const [expandedUserGroup, setExpandedUserGroup] = useState<string | null>(null)
+  const [showKindGrid, setShowKindGrid] = useState(false)
+
+  const groupedDeps = useMemo(
+    () => groupExportDependencies(estimate?.dependencies ?? []),
+    [estimate?.dependencies]
+  )
+
+  const notIncludedBadges = useMemo(() => {
+    const out: string[] = []
+    const hasAgent =
+      basket.some((b) => b.kind === 'agent') ||
+      (includeDependencies && (estimate?.dependencies.some((d) => d.kind === 'agent') ?? false))
+    if (!hasAgent) out.push('Agents')
+    const includesSaves = Boolean(kindOptions.world?.includeSaves)
+    if (basket.some((b) => b.kind === 'world') && !includesSaves) out.push('Play Saves')
+    if (!includeDependencies && (estimate?.dependencyCount ?? 0) > 0) out.push('Linked Dependencies')
+    return out
+  }, [basket, includeDependencies, estimate?.dependencies, estimate?.dependencyCount, kindOptions.world?.includeSaves])
+
+  const toggleWholeKind = (kind: string) => {
+    const exists = basket.some((b) => b.kind === kind && b.id === null)
+    if (exists) {
+      setBasket((prev) => prev.filter((b) => !(b.kind === kind && b.id === null)))
+      return
+    }
+    addWholeKind(kind)
+  }
+
   return (
     <Modal
       open
-      width={1120}
+      wide
       title="Portable Export"
       onClose={closePortableExport}
-      bodyClassName="flex min-h-0 flex-1 p-0"
+      bodyClassName="flex min-h-[72vh] flex-1 p-0"
       footer={
         <>
           <span className="mr-auto self-center font-label text-[10.5px] caps-14 text-faint">
@@ -589,9 +618,9 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
       }
     >
       <div className="grid min-h-0 w-full flex-1 grid-cols-[minmax(0,1fr)_360px] tablet:grid-cols-1">
-        <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-4">
+        <div className="flex min-h-0 min-w-0 flex-col gap-4 overflow-y-auto p-5">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <Label>What to export</Label>
+            <Label>Export Manifest</Label>
             <Segmented value={mode} options={[{ value: 'items', label: 'Entries / Kinds' }, { value: 'text', label: 'Text or JSON' }]} onChange={setMode} />
           </div>
 
@@ -599,64 +628,110 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
             <Textarea
               value={text}
               onChange={(e) => setText(e.target.value)}
-              rows={8}
+              rows={10}
               placeholder="Paste any text or JSON to package and optionally encrypt…"
               className="font-ui text-[12.5px]"
             />
           ) : (
-            <div className="flex flex-col gap-2">
-              <div className="flex flex-col gap-1.5 border border-line/60 tone-panel-40 p-2.5">
+            <div className="flex flex-col gap-3.5">
+              {/* 1. Selected Items Basket */}
+              <div className="flex flex-col gap-2 border border-line/60 tone-panel-45 p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-label text-[10px] font-bold caps-12 text-dim">
+                    Selected to Export ({basket.length})
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      icon={<Plus />}
+                      onClick={() => {
+                        setPickerKind(null)
+                        setPickerOpen((v) => !v)
+                      }}
+                    >
+                      Pick entry…
+                    </Button>
+                    {exportableSections.length > 0 && (
+                      <Button
+                        size="sm"
+                        variant={showKindGrid ? 'primary' : 'ghost'}
+                        icon={<Layers className="h-3.5 w-3.5" />}
+                        onClick={() => setShowKindGrid((v) => !v)}
+                      >
+                        {showKindGrid ? 'Hide Kinds' : 'Add by Kind'}
+                      </Button>
+                    )}
+                  </div>
+                </div>
+
                 {basket.length === 0 ? (
-                  <div className="py-3 text-center text-[12.5px] text-dim">Nothing in the export basket yet. Add an entry or a whole kind below.</div>
+                  <div className="border border-dashed border-line/50 py-5 text-center text-[12.5px] text-dim">
+                    Nothing selected yet — click any Kind tile below or use <strong>Pick entry…</strong>.
+                  </div>
                 ) : (
-                  basket.map((item) => {
-                    const d = described[item.kind]
-                    const entryTitle = item.id === null ? `All ${d?.plural ?? item.kind} (${d?.entries.length ?? '…'})` : showName(d?.entries.find((e) => e.id === item.id)?.title ?? item.title ?? item.id)
-                    return (
-                      <div key={item.key} className="flex items-center gap-2 border border-line/40 tone-panel-50 px-2.5 py-1.5">
-                        <span className="shrink-0 bg-accent/90 px-1.5 py-0.5 font-label text-[10px] font-bold caps-14 text-on-accent">
-                          {d?.label ?? item.kind}
-                        </span>
-                        <span className="min-w-0 flex-1 truncate text-[13px] text-ink">{entryTitle}</span>
-                        <button
-                          type="button"
-                          title="Remove from basket"
-                          onClick={() => setBasket((prev) => prev.filter((p) => p.key !== item.key))}
-                          className="text-dim hover:text-alert"
+                  <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                    {basket.map((item) => {
+                      const d = described[item.kind]
+                      const tone = kindToneStyle(item.kind)
+                      const entryTitle =
+                        item.id === null
+                          ? `All ${d?.plural ?? item.kind} (${d?.entries.length ?? '…'})`
+                          : showName(d?.entries.find((e) => e.id === item.id)?.title ?? item.title ?? item.id)
+                      return (
+                        <div
+                          key={item.key}
+                          className={`flex items-center gap-2 border border-l-2 border-line/45 ${tone.rail} tone-well-60 px-2.5 py-2`}
                         >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    )
-                  })
+                          <span className={`shrink-0 border px-1.5 py-0.5 font-label text-[9.5px] font-bold caps-12 ${tone.badge}`}>
+                            {d?.label ?? item.kind}
+                          </span>
+                          <span className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-ink">{entryTitle}</span>
+                          <button
+                            type="button"
+                            title="Remove from export"
+                            onClick={() => setBasket((prev) => prev.filter((p) => p.key !== item.key))}
+                            className="text-dim hover:text-alert cursor-pointer"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      )
+                    })}
+                  </div>
                 )}
 
-                <div className="mt-1 flex flex-wrap items-center gap-2 pt-1">
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    icon={<Plus />}
-                    onClick={() => {
-                      setPickerKind(null)
-                      setPickerOpen((v) => !v)
-                    }}
-                  >
-                    Add entry…
-                  </Button>
-                  {exportableSections.length > 0 && (
-                    <div className="min-w-[180px] flex-1">
-                      <Select
-                        value={addingKind}
-                        onChange={addWholeKind}
-                        options={[
-                          { value: '', label: '+ Add entire kind…' },
-                          ...exportableSections.map((s) => ({ value: s.kind, label: `${s.plural} (${s.count})` }))
-                        ]}
-                        className="h-8 text-[12px]"
-                      />
+                {/* Visual, Color-Coded Kind Tile Grid (zero dropdowns!) */}
+                {(showKindGrid || basket.length === 0) && exportableSections.length > 0 && (
+                  <div className="mt-1 flex flex-col gap-1.5 border-t border-line/40 pt-2.5">
+                    <span className="font-label text-[9.5px] font-bold caps-10 text-dim">
+                      Click any Kind to toggle exporting all its entries
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 lg:grid-cols-4">
+                      {exportableSections.map((s) => {
+                        const active = basket.some((b) => b.kind === s.kind && b.id === null)
+                        const tone = kindToneStyle(s.kind)
+                        return (
+                          <button
+                            key={s.kind}
+                            type="button"
+                            onClick={() => toggleWholeKind(s.kind)}
+                            className={`flex items-center justify-between gap-2 border border-l-2 px-2.5 py-1.5 text-left transition-colors cursor-pointer ${tone.rail} ${
+                              active
+                                ? tone.activeTile
+                                : 'border-line/45 tone-well-50 text-dim hover:border-line hover:text-ink'
+                            }`}
+                          >
+                            <span className="truncate text-[11.5px] font-semibold text-ink">{s.plural}</span>
+                            <span className={`shrink-0 border px-1.5 py-0.5 font-data text-[9.5px] font-bold ${active ? tone.badge : 'border-line/45 text-faint'}`}>
+                              {s.count}
+                            </span>
+                          </button>
+                        )
+                      })}
                     </div>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {pickerOpen && (
                   <div className="mt-2">
@@ -666,7 +741,7 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
               </div>
 
               {allKindOptions.length > 0 && (
-                <div className="flex flex-col gap-1.5 border border-line/50 tone-panel-30 p-3">
+                <div className="flex flex-col gap-1.5 border border-line/50 tone-panel-35 p-3">
                   <Label>Kind options</Label>
                   {allKindOptions.map(({ kind, kindLabel, opt }) => {
                     const checked = kindOptions[kind]?.[opt.id] ?? opt.defaultValue
@@ -689,28 +764,103 @@ export function PortableExportModal({ state }: { state: PortableExportState }) {
                 </div>
               )}
 
-              <div className="flex flex-col gap-2 border border-line/50 tone-panel-30 p-3">
-                <div className="flex items-center justify-between gap-2">
+              {/* 2. Clear, Structured Packaging Manifest */}
+              <div className="flex flex-col gap-2.5 border border-line/55 tone-panel-35 p-3.5">
+                <div className="flex flex-wrap items-center justify-between gap-2">
                   <Toggle checked={includeDependencies} onChange={setIncludeDependencies} label="Include linked dependencies" />
                   {estimate && (
-                    <span className="font-ui text-[11px] text-secondary">
-                      {estimate.dependencyCount} linked · {estimate.assetCount} assets
+                    <span className="font-data text-[11px] text-secondary">
+                      {groupedDeps.userCount} user linked · {groupedDeps.coreCount} core defs · {estimate.assetCount} assets
                     </span>
                   )}
                 </div>
-                <div className="pl-11 text-[11.5px] text-dim">
-                  Bundles related characters, spells, maps, portraits, and files referenced by your selection so the import arrives complete.
-                </div>
-                {includeDependencies && estimate && estimate.dependencies.length > 0 && (
-                  <div className="mt-1 flex flex-wrap gap-1.5 pl-11">
-                    {estimate.dependencies.slice(0, 12).map((dep) => (
-                      <span key={`${dep.kind}/${dep.id}`} className="border border-line/50 tone-panel-50 px-1.5 py-0.5 font-ui text-[10.5px] text-dim">
-                        {dep.label}: {showName(dep.title)}
+
+                {/* User-Authored Linked Content (grouped cleanly by Kind) */}
+                {includeDependencies && groupedDeps.userGroups.length > 0 && (
+                  <div className="flex flex-col gap-1.5">
+                    <span className="font-label text-[9.5px] font-bold caps-10 text-dim">
+                      Linked User Content ({groupedDeps.userCount})
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                      {groupedDeps.userGroups.map((grp) => {
+                        const tone = kindToneStyle(grp.kind)
+                        const isOpen = expandedUserGroup === grp.kind
+                        return (
+                          <button
+                            key={grp.kind}
+                            type="button"
+                            onClick={() => setExpandedUserGroup(isOpen ? null : grp.kind)}
+                            className={`flex items-center justify-between gap-2 border border-l-2 px-2.5 py-1.5 text-left transition-colors cursor-pointer ${tone.rail} ${
+                              isOpen ? tone.activeTile : 'border-line/45 tone-well-50 hover:border-line'
+                            }`}
+                          >
+                            <span className="truncate text-[11.5px] font-semibold text-ink">{grp.label}</span>
+                            <span className={`shrink-0 border px-1.5 py-0.5 font-data text-[9.5px] font-bold ${tone.badge}`}>
+                              {grp.items.length}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                    {expandedUserGroup && (() => {
+                      const grp = groupedDeps.userGroups.find((g) => g.kind === expandedUserGroup)
+                      if (!grp) return null
+                      return (
+                        <div className="flex flex-wrap gap-1 border border-line/40 tone-well-50 p-2">
+                          {grp.items.map((dep) => (
+                            <span key={`${dep.kind}/${dep.id}`} className="border border-line/45 tone-panel-60 px-1.5 py-0.5 text-[10.5px] text-ink">
+                              {showName(dep.title)}
+                            </span>
+                          ))}
+                        </div>
+                      )
+                    })()}
+                  </div>
+                )}
+
+                {/* Built-In Seven Core Definitions (collapsed cleanly into 1 expandable row) */}
+                {includeDependencies && groupedDeps.coreCount > 0 && (
+                  <div className="border border-line/40 tone-well-45">
+                    <button
+                      type="button"
+                      onClick={() => setCoreDepsExpanded((v) => !v)}
+                      className="flex w-full items-center justify-between gap-2 px-2.5 py-1.5 text-left text-[11.5px] text-dim hover:text-ink cursor-pointer"
+                    >
+                      <span className="inline-flex items-center gap-1.5">
+                        {coreDepsExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+                        <span>
+                          <strong className="text-ink">{groupedDeps.coreCount}</strong> built-in core rule definitions (
+                          {groupedDeps.coreGroups.map((g) => `${g.label} ×${g.items.length}`).join(', ')})
+                        </span>
+                      </span>
+                      <span className="font-data text-[9.5px] uppercase text-faint">
+                        {coreDepsExpanded ? 'Hide' : 'Inspect'}
+                      </span>
+                    </button>
+                    {coreDepsExpanded && (
+                      <div className="flex flex-wrap gap-1 border-t border-line/35 p-2">
+                        {groupedDeps.coreGroups.flatMap((g) =>
+                          g.items.map((dep) => (
+                            <span key={`${dep.kind}/${dep.id}`} className="border border-line/40 tone-panel-50 px-1.5 py-0.5 text-[10px] text-dim">
+                              {dep.label}: {showName(dep.title)}
+                            </span>
+                          ))
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Explicit Transparency Strip: What is NOT packaged */}
+                {notIncludedBadges.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 border-t border-line/35 pt-2 text-[11px] text-dim">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-ok" />
+                    <span>Not included in this export:</span>
+                    {notIncludedBadges.map((label) => (
+                      <span key={label} className="border border-ok/35 bg-ok/8 px-1.5 py-0.5 font-label text-[9.5px] font-bold caps-8 text-ok">
+                        {label}
                       </span>
                     ))}
-                    {estimate.dependencies.length > 12 && (
-                      <span className="px-1.5 py-0.5 font-ui text-[10.5px] text-faint">+{estimate.dependencies.length - 12} more</span>
-                    )}
                   </div>
                 )}
               </div>

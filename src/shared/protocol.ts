@@ -401,6 +401,10 @@ export interface EngineRequests {
   'maps.remove': Req<{ id: string }, boolean>
   'maps.previewCells': Req<{ map: MapData; spacing?: number; file?: string }, CellPreview>
   'maps.save': Req<{ map: MapData }, MapData>
+  'mapGraphs.applyToMap': Req<
+    { graphId: string; target: import('./mapGen/mapRef').MapRef; width?: number; height?: number; seed?: string | number },
+    string
+  >
   'maps.import': Req<{ path: string; map: string | null; spacing?: number }, MapData>
   'maps.ensureDefaultTileset': Req<{ overrideAssetId?: string | null } | void, BundledTileset | null>
   'maps.swapTileset': Req<{ oldImageId: string; replacement: Omit<import('./maps').Tileset, 'id' | 'first'> }, { updatedMaps: number }>
@@ -446,6 +450,7 @@ export interface EngineRequests {
   'almanacs.delete': Req<{ id: string }, boolean>
   'almanacs.advanceClock': Req<{ id: string; deltaSeconds?: number; absoluteTime?: number }, Almanac>
   'almanacs.recordEntry': Req<{ id: string; entry: Partial<AlmanacEntry> }, { almanac: Almanac; entry: AlmanacEntry }>
+  'almanacs.snapshot': Req<{ id: string }, Almanac | null>
   'almanacs.archiveChat': Req<
     {
       almanacId: string

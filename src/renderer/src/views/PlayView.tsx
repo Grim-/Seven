@@ -1,19 +1,18 @@
 import { useState, useEffect, useMemo } from 'react'
-import { Compass, Copy, Play, Plus, Save, Sliders, User } from 'lucide-react'
+import { Compass, Copy, Save, Sliders, User } from 'lucide-react'
 import { WorldPlay } from '../components/worlds/WorldPlay'
 import { AdventureIntro } from '../components/play/AdventureIntro'
+import { PlayWorldLauncher } from '../components/play/PlayWorldLauncher'
 import { useLive } from '../lib/useLive'
 import { engine } from '../lib/ipc'
-import { askText, BrowsePick, Button, EmptyState, Modal, type BrowseOption } from '../components/ui'
+import { askText, BrowsePick, Button, Modal, type BrowseOption } from '../components/ui'
 import { useDialogue } from '../components/play/dialogue/dialogueStore'
 import { useWorldSaves } from '../components/play/useSaves'
 import { useWorldPlayer } from '../components/play/useWorldPlayer'
-import { SheetSelect } from '../components/data/sheet/SheetSelect'
 import { EntryPicker } from '../components/library/EntryPicker'
 import { bringHere } from '../components/play/bringHere'
 import { cn } from '../lib/cn'
 import { useKindEntries } from '../views/data/useKindEntries'
-import { cleanDnd } from '@shared/dnd'
 import { GameplayGmControl } from '../components/play/hud/GameplayGmControl'
 import { GameplaySettingsModal } from '../components/play/settings/GameplaySettingsModal'
 import { EventsBadge } from '../components/worldEvents/EventsBadge'
@@ -36,8 +35,8 @@ function formatTimeAgo(timestamp: number): string {
 export function PlayView() {
   const worlds = useLive(() => engine('worlds.list'), 'worlds.changed') ?? []
   const [selectedWorld, setSelectedWorld] = useState<string | null>(null)
-  const activeWorldId = selectedWorld ?? worlds[0]?.id ?? null
-  const activeWorld = worlds.find((w) => w.id === activeWorldId) ?? worlds[0] ?? null
+  const activeWorldId = selectedWorld
+  const activeWorld = worlds.find((w) => w.id === activeWorldId) ?? null
   const worldOptions = useMemo<BrowseOption[]>(
     () =>
       worlds.map((w) => ({
@@ -164,12 +163,6 @@ export function PlayView() {
     }
   }
 
-  const handleCreateNewSave = () => {
-    setShowSaveModal(false)
-    setConfirmedSaveId(null)
-    setShowNewAdventure(true)
-  }
-
   const handleQuickSave = () => {
     if (!currentSave) return
     toast.success('Game Saved', `Progress written to ${currentSave.name}.`)
@@ -186,13 +179,23 @@ export function PlayView() {
     })
   }
 
-  if (!worlds.length) {
+  if (!confirmedSaveId && !showNewAdventure) {
     return (
-      <div className="flex h-full flex-col items-center justify-center p-6 bg-bg font-ui">
-        <EmptyState title="No worlds created yet">
-          Create a world in the Data tab first to play.
-        </EmptyState>
-      </div>
+      <PlayWorldLauncher
+        worlds={worlds}
+        selectedWorld={activeWorld}
+        saves={sortedSaves}
+        onSelectWorld={(id) => {
+          setSelectedWorld(id)
+          setConfirmedSaveId(null)
+          setShowNewAdventure(false)
+        }}
+        onContinueSave={(id) => {
+          setShowNewAdventure(false)
+          void handleSelectSave(id)
+        }}
+        onStartNewAdventure={() => setShowNewAdventure(true)}
+      />
     )
   }
 
@@ -281,14 +284,15 @@ export function PlayView() {
         </div>
       </header>
 
-      {/* NEW ADVENTURE QUICK-START INTRO (FRESH WORLD OR NEW SAVE) */}
-      {!confirmedSaveId && (!latestSave || showNewAdventure) && activeWorldId && (
+      {/* NEW ADVENTURE QUICK-START INTRO (CHOOSE-YOUR-OWN-ADVENTURE SETUP) */}
+      {!confirmedSaveId && showNewAdventure && activeWorld && (
         <AdventureIntro
-          world={worlds.find((w) => w.id === activeWorldId) ?? worlds[0]}
+          world={activeWorld}
           latestSave={latestSave}
           saveCount={sortedSaves.length}
           initialPlayerId={chosenPlayerId}
           initialPremise={handoffPremise}
+          onBack={() => setShowNewAdventure(false)}
           onContinueSave={(id) => {
             setShowNewAdventure(false)
             void handleSelectSave(id)
@@ -299,200 +303,6 @@ export function PlayView() {
           }}
         />
       )}
-
-      {/* SAVE LAUNCHER MODAL (OFFERS LAST PLAYED SAVE BEFORE STARTING) */}
-      <Modal
-        open={!confirmedSaveId && Boolean(latestSave) && !showNewAdventure}
-        title="START ADVENTURE"
-        onClose={() => {}}
-        wide={false}
-      >
-        <div className="flex flex-col gap-3 font-ui">
-          <div className="text-[12px] text-dim">
-            World: <strong className="text-ink">{worlds.find((w) => w.id === activeWorldId)?.name ?? activeWorldId}</strong>
-          </div>
-
-          {/* START NEW ADVENTURE IF NO SAVES EXIST */}
-          {!latestSave && (
-            <div className="flex flex-col gap-3 border border-line/50 tone-card-60 p-4">
-              <span className="text-[10px] font-bold caps-5 text-accent">
-                Fresh World · Ready to Play
-              </span>
-              <p className="text-[12px] text-dim">
-                Pick which character you are starting as. Your character token and interactive entities will spawn into this adventure.
-              </p>
-
-              {/* CHOOSE STARTING CHARACTER */}
-              <div className="flex flex-col gap-1.5 border border-line/60 tone-panel-50 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-bold caps-5 text-accent">
-                    SELECT YOUR STARTING CHARACTER
-                  </span>
-                  <span className="text-[10px] text-dim">{sheets.length} sheets in library</span>
-                </div>
-                {sheets.length > 0 ? (
-                  <SheetSelect
-                    value={effectivePlayerId}
-                    onChange={(id, title) => {
-                      setChosenPlayerId(id)
-                      if (title) setChosenPlayerTitle(title)
-                    }}
-                    noneLabel="-- Choose a Character to Play --"
-                    className="w-full text-[12px]"
-                  />
-                ) : (
-                  <div className="flex items-center justify-between p-2 border border-alert/40 bg-alert/10 text-[11px] text-alert">
-                    <span>No character sheets found. Create one first to play.</span>
-                    <Button
-                      size="sm"
-                      variant="primary"
-                      icon={<Plus className="h-3 w-3" />}
-                      onClick={async () => {
-                        const s = await engine('sheets.save', {
-                          id: null,
-                          title: 'Adventurer',
-                          fields: [],
-                          values: {},
-                          dnd: cleanDnd({})
-                        })
-                        setChosenPlayerId(s.id)
-                        setChosenPlayerTitle(s.title)
-                        toast.success('Character Created', s.title)
-                      }}
-                    >
-                      Quick Create
-                    </Button>
-                  </div>
-                )}
-              </div>
-
-              <Button
-                size="md"
-                variant="primary"
-                disabled={!effectivePlayerId}
-                icon={<Play className="h-3.5 w-3.5 fill-current" />}
-                onClick={async () => {
-                  if (!activeWorldId) return
-                  const charToPlay = effectivePlayerId
-                  if (!charToPlay) {
-                    toast.info('Select a Character', 'Please choose a character to play as first.')
-                    return
-                  }
-                  try {
-                    await engine('worlds.setPlayer', { id: activeWorldId, sheet: charToPlay })
-                    const s = await engine('saves.create', { world: activeWorldId, name: 'Save 1', copy: false })
-                    toast.success('Adventure Started', `Playing as ${currentPlayerTitle || 'Character'}`)
-                    setConfirmedSaveId(s.id)
-                  } catch (err) {
-                    failed('Could not start adventure')(err)
-                  }
-                }}
-                className="mt-1 w-full justify-center"
-              >
-                START NEW ADVENTURE
-              </Button>
-            </div>
-          )}
-
-          {/* RECOMMENDED LAST PLAYED SAVE */}
-          {latestSave && (
-            <div className="flex flex-col gap-2">
-              <span className="text-[9.5px] font-bold caps-5 text-accent">
-                CONTINUE ADVENTURE (LAST PLAYED)
-              </span>
-              <div className="flex flex-col gap-2 border border-accent/60 bg-accent/10 p-3">
-                <div className="flex items-center justify-between">
-                  <span className="text-[14px] font-bold text-ink">{latestSave.name}</span>
-                  <span className="text-[10px] text-dim">
-                    Last played: {formatTimeAgo(latestSave.updatedAt)}
-                  </span>
-                </div>
-                <div className="text-[11px] text-dim">
-                  {latestSave.characters.length} character
-                  {latestSave.characters.length === 1 ? '' : 's'} registered in save
-                </div>
-
-                {/* CHARACTER SELECTION FOR EXISTING SAVE */}
-                <div className="flex flex-col gap-1 border border-line/40 tone-panel-40 p-2">
-                  <div className="flex items-center justify-between">
-                    <span className="text-[9.5px] font-bold caps-5 text-accent">
-                      ACTIVE PLAYER CHARACTER
-                    </span>
-                    <span className="text-[9.5px] text-dim">Change character if desired</span>
-                  </div>
-                  <SheetSelect
-                    value={effectivePlayerId}
-                    onChange={(id, title) => {
-                      setChosenPlayerId(id)
-                      if (title) setChosenPlayerTitle(title)
-                    }}
-                    noneLabel="-- Select a Character --"
-                    className="w-full text-[11px]"
-                  />
-                </div>
-
-                <Button
-                  size="md"
-                  variant="primary"
-                  icon={<Play className="h-3.5 w-3.5 fill-current" />}
-                  onClick={async () => {
-                    if (activeWorldId && effectivePlayerId) {
-                      await engine('worlds.setPlayer', { id: activeWorldId, sheet: effectivePlayerId })
-                      await bringHere(activeWorldId, effectivePlayerId)
-                    }
-                    void handleSelectSave(latestSave.id)
-                  }}
-                  className="mt-1 w-full"
-                >
-                  CONTINUE ADVENTURE (ENTER)
-                </Button>
-              </div>
-            </div>
-          )}
-
-          {/* OTHER SAVES LIST */}
-          {sortedSaves.length > 1 && (
-            <div className="mt-2 flex flex-col gap-1.5">
-              <span className="text-[9.5px] font-bold caps-5 text-faint">
-                OTHER SAVES
-              </span>
-              <div className="flex max-h-[140px] flex-col gap-1 overflow-y-auto pr-1">
-                {sortedSaves.slice(1).map((s) => (
-                  <div
-                    key={s.id}
-                    className="flex items-center justify-between border border-line/60 tone-well-60 px-2.5 py-1.5 hover:border-line"
-                  >
-                    <div className="flex flex-col">
-                      <span className="text-[11.5px] font-bold text-ink">{s.name}</span>
-                      <span className="text-[9.5px] text-dim">{formatTimeAgo(s.updatedAt)}</span>
-                    </div>
-                    <Button
-                      size="sm"
-                      variant="secondary"
-                      onClick={() => handleSelectSave(s.id)}
-                      className="h-6 px-2 text-[10px]"
-                    >
-                      LOAD
-                    </Button>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ACTIONS FOOTER */}
-          <div className="mt-3 flex items-center justify-between border-t border-line/60 pt-3">
-            <Button
-              size="sm"
-              variant="secondary"
-              icon={<Plus className="h-3.5 w-3.5" />}
-              onClick={handleCreateNewSave}
-            >
-              NEW SAVE
-            </Button>
-          </div>
-        </div>
-      </Modal>
 
       {/* INTENTIONAL SAVE MANAGEMENT MODAL */}
       <Modal

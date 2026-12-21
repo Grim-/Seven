@@ -204,7 +204,7 @@ export const worldKind: Kind = {
   ...worldPacking(),
   label: 'World',
   textParts: ['record'],
-  plural: 'Worlds',
+  plural: 'World Studio',
   exportable: true,
   export(id) {
     const p = worldPartOf(id)
@@ -406,8 +406,8 @@ export const mapKind: Kind = {
   group: 'Worlds',
   kind: 'map',
   ...mapPacking(),
-  label: 'Map Editor',
-  plural: 'Map Editor',
+  label: 'Map',
+  plural: 'Map Studio',
   icon: 'map',
   description: 'maps: layers of tiles, pictures and objects that pan and zoom as one; worlds own separate copies of these blueprints',
   parts: [],

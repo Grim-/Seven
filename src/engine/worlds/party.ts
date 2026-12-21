@@ -10,6 +10,7 @@ import { ABILITY_TEMPLATES, BUFF_TEMPLATES, ITEM_TEMPLATES, catalogFrom } from '
 import { renderSentenceTemplate } from '@shared/game/effectWords'
 import { findSheet, getSheet, setGame, setSheetSave, sheetIds, storedGame } from '../library/sheets'
 import { defaultCharacterGameRecord } from './defaultGame'
+import { snapshotAlmanacsForSave } from '../almanac/snapshot'
 import { almanacs } from '../almanac/store'
 import { gameDefs } from '../../modules/game/store'
 import { npcs } from './npcs'
@@ -90,6 +91,7 @@ export function bring(id: string, sheet: string, where = ''): GameSave {
 export function removeSave(id: string): boolean {
   const save = saves.read(id)
   if (!save) return false
+  snapshotAlmanacsForSave(id)
   for (const sheet of Object.keys(save.characters)) {
     try {
       takeOut(sheet)
@@ -97,15 +99,7 @@ export function removeSave(id: string): boolean {
       noteFailure(err, 'worlds', 'Could not take a character out of a save being removed')
     }
   }
-  const removed = saves.remove(id)
-  if (removed && save.almanacId) {
-    try {
-      almanacs.remove(save.almanacId)
-    } catch (err) {
-      noteFailure(err, 'almanac', 'Could not remove save almanac')
-    }
-  }
-  return removed
+  return saves.remove(id)
 }
 
 export function removeWorldSaves(world: string): number {
@@ -268,9 +262,14 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   for (const c of companions) standingSheets.add(c)
 
   const spawnPointFor = (mapId: string, placeKey: string | null, indexOffset: number): { x: number; y: number } => {
+    if (options?.startingAt && Number.isFinite(options.startingAt.x) && Number.isFinite(options.startingAt.y)) {
+      return { x: Math.round(options.startingAt.x) + indexOffset * 28, y: Math.round(options.startingAt.y) }
+    }
     const spot = placeSpot(uses.find((u) => u.map === mapId), placeKey ?? '')
     if (spot) return { x: spot.x + indexOffset * 28, y: spot.y }
     const m = uses.find(u => u.map === mapId)?.instance
+    const defaultSpawn = m?.spawnPoints?.find((sp) => sp.isDefault) ?? m?.spawnPoints?.[0]
+    if (defaultSpawn) return { x: Math.round(defaultSpawn.at.x) + indexOffset * 28, y: Math.round(defaultSpawn.at.y) }
     const area = m ? mapArea(m) : { w: 800, h: 600 }
     return { x: Math.round(area.w / 2) + indexOffset * 28, y: Math.round(area.h / 2) }
   }
@@ -279,7 +278,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   if (startingMap && partyList.length) {
     partyList.forEach((sheetId, idx) => {
       const alreadyPlaced = Object.values(stood).some((m) => Boolean(m[sheetId]))
-      if (!alreadyPlaced || startingPlace) {
+      if (!alreadyPlaced || startingPlace || options?.startingAt) {
         stood[startingMap] = {
           ...(stood[startingMap] ?? {}),
           [sheetId]: { at: spawnPointFor(startingMap, startingPlace, idx) }

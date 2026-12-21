@@ -6,6 +6,7 @@ import { activeUse, type MapRef } from '@shared/mapGen/mapRef'
 import { mapGraphLibrary } from '@shared/mapGen/nodes/library'
 import { mapGraphResult, type MapGraphResult } from '@shared/mapGen/nodes/result'
 import { graphResultTiles, terrainTilesetFor, writeGeneratedMap } from '@shared/mapGen/writeMap'
+import { generateSubdivision } from '@shared/game/subdivision'
 import { ensureDefaultMapTileset } from '../maps/defaultTileset'
 import { maps } from '../maps/store'
 import { worlds } from '../worlds/store'
@@ -21,9 +22,18 @@ export interface MapGraphRun {
 }
 
 /** Runs a graph from the graph library (built-in, saved, Module) with no window open. */
-export async function runMapGraph(id: string): Promise<MapGraphRun> {
-  const graph = mapGraphLibrary.get(id)?.graph
-  if (!graph) throw new Error(`There is no map graph "${id}".`)
+export async function runMapGraph(
+  id: string,
+  opts?: { width?: number; height?: number; seed?: string | number }
+): Promise<MapGraphRun> {
+  const base = mapGraphLibrary.get(id)?.graph
+  if (!base) throw new Error(`There is no map graph "${id}".`)
+  const graph: MapGraph = {
+    ...base,
+    ...(opts?.width ? { width: opts.width } : {}),
+    ...(opts?.height ? { height: opts.height } : {}),
+    ...(opts?.seed !== undefined ? { seed: String(opts.seed) } : {})
+  }
   const run = await evaluateGraph(graph, mapNodeRegistry, MAP_GRAPH_KIND, { width: graph.width, height: graph.height, seed: seedNumber(graph.seed) })
   return { graph, out: mapGraphResult(graph, run), issues: [...run.nodes.values()].flatMap((r) => r.issues) }
 }
@@ -40,8 +50,8 @@ export function applyMapGraph(target: MapRef, run: MapGraphRun): string {
   const out = run.out
   if (!out) throw new Error(`${run.graph.name} gives no Map.`)
   const bundled = ensureDefaultMapTileset()
-  const write = (draft: Parameters<typeof writeGeneratedMap>[0]) =>
-    writeGeneratedMap(draft, {
+  const write = (draft: Parameters<typeof writeGeneratedMap>[0]) => {
+    const written = writeGeneratedMap(draft, {
       label: LABEL,
       map: out.map,
       tiles: graphResultTiles(out),
@@ -49,6 +59,24 @@ export function applyMapGraph(target: MapRef, run: MapGraphRun): string {
       generator: freezeReads(run.graph, (ref) => sameMap(target, ref), draft.generator),
       replace: true
     }).map
+    const withSpawns = !written.spawnPoints?.length
+      ? {
+          ...written,
+          spawnPoints: [
+            {
+              id: 'spawn_default',
+              label: 'Default Spawn',
+              at: { x: Math.round(written.size.w / 2), y: Math.round(written.size.h / 2) },
+              isDefault: true
+            }
+          ]
+        }
+      : written
+    return {
+      ...withSpawns,
+      subdivision: generateSubdivision(withSpawns, withSpawns.subdivision?.parameters.spacing)
+    }
+  }
   if (target.kind === 'blueprint') {
     const draft = maps.get(target.map)
     if (!draft) throw new Error(`There is no map "${target.map}".`)

@@ -108,6 +108,7 @@ import { importMap, previewImport } from './maps/importMap'
 import { ensureDefaultMapTileset } from './maps/defaultTileset'
 import { discoverEditorExtensions, installEditorExtension } from './extensions/discover'
 import { maps } from './maps/store'
+import { applyMapGraph, runMapGraph } from './mapGraphs/run'
 import { mapSpawns, mapWithPlace } from './maps/usage'
 import { rollDecision, rollFor } from './actions'
 import { cleanAction } from '@shared/actions'
@@ -208,6 +209,7 @@ import { splitKnowledgeRef } from '@shared/worldKnowledge'
 import { mapObjectsStore } from './mapObjects/store'
 import { runEffects } from './effects/run'
 import { lootTablesStore } from './lootTables/store'
+import { snapshotAlmanac, snapshotAlmanacsForWorld } from './almanac/snapshot'
 import { almanacs } from './almanac/store'
 import { cleanSessionScene } from '@shared/almanac'
 import { widgetInfo } from './data/widgetSources'
@@ -918,6 +920,7 @@ const handlers: Handlers = {
   'places.visitors': ({ sheets }) => visitorsOf(sheets),
   'places.tokens': ({ world, tokens }) => resolveTokens(tokens, saveInPlay(world, false), world),
   'worlds.delete': ({ id }) => {
+    try { snapshotAlmanacsForWorld(id) } catch (err) { noteFailure(err, 'almanac', 'Could not snapshot almanacs for a world being deleted') }
     try {
       removeWorldSaves(id)
     } catch (err) {
@@ -947,6 +950,10 @@ const handlers: Handlers = {
   'maps.remove': ({ id }) => maps.remove(id),
   'maps.previewCells': ({ map, spacing, file }) => worlds.previewCells(file ? previewImport(file, map) : map, spacing),
   'maps.save': ({ map }) => maps.save(map),
+  'mapGraphs.applyToMap': async ({ graphId, target, width, height, seed }) => {
+    const run = await runMapGraph(graphId, { width, height, seed })
+    return applyMapGraph(target, run)
+  },
   'maps.import': ({ path: file, map, spacing }) => importMap(file, map, spacing),
   'maps.ensureDefaultTileset': (req) => ensureDefaultMapTileset(req?.overrideAssetId ?? null),
   'maps.swapTileset': ({ oldImageId, replacement }) => maps.swapTileset(oldImageId, replacement),
@@ -1086,6 +1093,7 @@ const handlers: Handlers = {
   'almanacs.advanceClock': ({ id, deltaSeconds, absoluteTime }) => almanacs.advanceClock(id, deltaSeconds ?? 0, absoluteTime),
   'almanacs.recordEntry': ({ id, entry }) => almanacs.recordEntry(id, entry),
   'almanacs.archiveChat': (opts) => almanacs.archiveChat(opts),
+  'almanacs.snapshot': ({ id }) => snapshotAlmanac(id),
   'sessions.setScene': ({ id, scene }) => {
     const cleaned = scene ? cleanSessionScene({ ...scene, worldId: sessions.get(id).scene?.worldId ?? null }) : null
     if (cleaned?.almanacId) {

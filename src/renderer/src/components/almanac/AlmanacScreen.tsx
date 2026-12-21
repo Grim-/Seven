@@ -78,7 +78,9 @@ import {
 } from '../ui'
 import { LinkInlineEdit } from '../data/LinkInlineEdit'
 import { BroadsheetView } from './BroadsheetView'
+import { AlmanacWorldCodex } from './AlmanacWorldCodex'
 
+type AlmanacHalf = 'chronicle' | 'codex'
 type AlmanacTab = 'overview' | 'chronicle' | 'threads' | 'broadsheet'
 
 export function askNewAlmanac(select: KindScreenProps['select']): void {
@@ -292,6 +294,8 @@ export function AlmanacScreen({ id }: KindScreenProps) {
   const [saves, setSaves] = useState<SaveMeta[]>([])
   const [activeSave, setActiveSave] = useState<GameSave | null>(null)
   const [worldPlaces, setWorldPlaces] = useState<Record<string, WorldEntity>>({})
+  const [half, setHalf] = useState<AlmanacHalf>('chronicle')
+  const [snapshotting, setSnapshotting] = useState(false)
   const [tab, setTab] = useState<AlmanacTab>('overview')
   const [groupMode, setGroupMode] = useState<'day' | 'where' | 'thread'>('day')
   const [sortOrder, setSortOrder] = useState<'newest' | 'oldest'>('newest')
@@ -835,46 +839,41 @@ export function AlmanacScreen({ id }: KindScreenProps) {
   const currentSave = worldSaves.find((s) => s.id === (almanac.saveId ?? activeSave?.id))
   const openThreadsCount = almanac.threads.filter((t) => !t.done).length
   const liveOriginChat = activeEntry?.chatId ? sessions.find((s) => s.id === activeEntry.chatId) : undefined
+  const isArchivedWorld = Boolean(almanac.worldId && !currentWorld)
+
+  const refreshSnapshot = () => {
+    if (!almanac.worldId || !currentWorld) return
+    setSnapshotting(true)
+    void engine('almanacs.snapshot', { id: almanac.id })
+      .then((updated) => {
+        if (updated) {
+          setAlmanacs((prev) => prev.map((a) => (a.id === updated.id ? updated : a)))
+        }
+      })
+      .catch(failed('Could not freeze world snapshot'))
+      .finally(() => setSnapshotting(false))
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-hidden">
-      {/* STORYLINE DASHBOARD HEADER + SHELL TABS */}
-      <div className="shrink-0 border-b border-line/50 tone-panel-40 px-4 pt-2.5">
-        <ShellTabs<AlmanacTab>
-          value={tab}
-          onChange={setTab}
-          options={[
-            {
-              value: 'overview',
-              label: isSessionOne ? 'Session 1 & Setup' : 'Storyline Overview',
-              icon: <Compass />,
-              count: liveSceneChats.length || undefined
-            },
-            {
-              value: 'chronicle',
-              label: 'Chronicle',
-              icon: <BookOpen />,
-              count: almanac.entries.length
-            },
-            {
-              value: 'threads',
-              label: 'Threads & Cast',
-              icon: <Users />,
-              count: openThreadsCount || undefined
-            },
-            {
-              value: 'broadsheet',
-              label: 'Broadsheet & Pack',
-              icon: <Sparkles />,
-              count: checkedIds.size || undefined
-            }
-          ]}
-        >
-          {/* Stage Pill */}
-          <StatusBadge tone={isSessionOne ? 'warn' : 'ok'}>
-            {isSessionOne ? 'Session 1 · Ready to Begin' : `${almanac.entries.length} Scenes`}
-          </StatusBadge>
-
+      {/* TOP TWO-HALF SWITCHER: CHRONICLE vs WORLD CODEX */}
+      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/50 tone-panel-50 px-4 py-2">
+        <div className="flex flex-wrap items-center gap-2.5">
+          <Segmented<AlmanacHalf>
+            value={half}
+            onChange={setHalf}
+            options={[
+              { value: 'chronicle', label: 'Chronicle' },
+              { value: 'codex', label: 'World Codex' }
+            ]}
+          />
+          {isArchivedWorld && (
+            <StatusBadge tone="warn">
+              Archived · {almanac.snapshot?.worldName ?? almanac.worldId}
+            </StatusBadge>
+          )}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
           {/* Compact World Clock */}
           <div className="flex items-center gap-1.5 border border-line/50 tone-panel-60 px-2.5 py-1 font-ui text-[11.5px] text-ink">
             <Clock className="h-3.5 w-3.5 text-accent" />
@@ -901,20 +900,75 @@ export function AlmanacScreen({ id }: KindScreenProps) {
             />
           </div>
 
-          {/* World & Save Binding Popover */}
-          <Popover
-            title="Bound Game World & Save"
-            side="bottom"
-            align="end"
-            triggerClassName="flex h-7 items-center gap-1.5 border border-line/50 tone-well-60 px-2.5 font-ui text-[11px] text-dim hover:border-accent/60 hover:text-ink"
-            trigger={
-              <>
-                <span>{currentWorld ? currentWorld.name : 'Bind World…'}</span>
-                {currentSave && <span className="text-accent">· {currentSave.name}</span>}
-              </>
-            }
-            className="w-64 p-2.5"
-          >
+          {almanac.worldId && currentWorld && playEnabled && (
+            <Button size="sm" variant="secondary" icon={<Play />} onClick={openWorldPlay}>
+              Play World
+            </Button>
+          )}
+        </div>
+      </div>
+
+      {half === 'codex' ? (
+        <AlmanacWorldCodex
+          almanac={almanac}
+          world={currentWorld ?? null}
+          onOpenWorldStudio={currentWorld ? () => openEntry('world', currentWorld.id) : undefined}
+          onRefreshSnapshot={currentWorld ? refreshSnapshot : undefined}
+          snapshotting={snapshotting}
+        />
+      ) : (
+        <>
+          {/* STORYLINE DASHBOARD HEADER + SHELL TABS */}
+          <div className="shrink-0 border-b border-line/50 tone-panel-40 px-4 pt-2">
+            <ShellTabs<AlmanacTab>
+              value={tab}
+              onChange={setTab}
+              options={[
+                {
+                  value: 'overview',
+                  label: isSessionOne ? 'Session 1 & Setup' : 'Storyline Overview',
+                  icon: <Compass />,
+                  count: liveSceneChats.length || undefined
+                },
+                {
+                  value: 'chronicle',
+                  label: 'Chronicle',
+                  icon: <BookOpen />,
+                  count: almanac.entries.length
+                },
+                {
+                  value: 'threads',
+                  label: 'Threads & Cast',
+                  icon: <Users />,
+                  count: openThreadsCount || undefined
+                },
+                {
+                  value: 'broadsheet',
+                  label: 'Broadsheet & Pack',
+                  icon: <Sparkles />,
+                  count: checkedIds.size || undefined
+                }
+              ]}
+            >
+              {/* Stage Pill */}
+              <StatusBadge tone={isSessionOne ? 'warn' : 'ok'}>
+                {isSessionOne ? 'Session 1 · Ready to Begin' : `${almanac.entries.length} Scenes`}
+              </StatusBadge>
+
+              {/* World & Save Binding Popover */}
+              <Popover
+                title="Bound Game World & Save"
+                side="bottom"
+                align="end"
+                triggerClassName="flex h-7 items-center gap-1.5 border border-line/50 tone-well-60 px-2.5 font-ui text-[11px] text-dim hover:border-accent/60 hover:text-ink"
+                trigger={
+                  <>
+                    <span>{currentWorld ? currentWorld.name : almanac.snapshot?.worldName ? `${almanac.snapshot.worldName} (Archived)` : 'Bind World…'}</span>
+                    {currentSave && <span className="text-accent">· {currentSave.name}</span>}
+                  </>
+                }
+                className="w-64 p-2.5"
+              >
             <div className="flex flex-col gap-2">
               <div className="font-label text-[10px] caps-5 text-dim">Game World</div>
               <div className="flex flex-col gap-0.5">
@@ -976,9 +1030,16 @@ export function AlmanacScreen({ id }: KindScreenProps) {
             </div>
           </Popover>
 
-          {almanac.worldId && playEnabled && (
-            <Button size="sm" variant="secondary" icon={<Play />} onClick={openWorldPlay}>
-              Play World
+          {currentWorld && (
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<RefreshCw className={cn(snapshotting && 'animate-spin')} />}
+              disabled={snapshotting}
+              title="Freeze a fresh World Codex snapshot into this Almanac"
+              onClick={refreshSnapshot}
+            >
+              Snapshot
             </Button>
           )}
 
@@ -1819,11 +1880,16 @@ export function AlmanacScreen({ id }: KindScreenProps) {
             catchUpPackText={catchUpPackText}
             catchUpTokens={catchUpTokens}
             checkedCount={checkedIds.size}
-            onSaveEditions={(editions) => saveAlmanacPatch({ editions })}
+            onSaveEditions={(editions) => {
+              saveAlmanacPatch({ editions })
+              if (currentWorld) refreshSnapshot()
+            }}
             onStartSceneChat={() => startSceneChat()}
           />
         </div>
       </div>
+        </>
+      )}
     </div>
   )
 }

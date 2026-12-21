@@ -49,6 +49,8 @@ export interface SaveCreateOptions {
   companions?: string[]
   startingMap?: string | null
   startingPlace?: string | null
+  /** Explicit pixel/world coordinate on `startingMap` (from a Spawn Point or click-on-map start). */
+  startingAt?: { x: number; y: number } | null
   startingTime?: number
   premise?: string
   incitingIncident?: string
