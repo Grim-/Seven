@@ -1,6 +1,8 @@
-import { evaluateGraph, MAP_GRAPH_KIND, seedNumber, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
+import { blankMap, evaluateGraph, MAP_GRAPH_KIND, seedNumber, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
+import { mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import type { MapData } from '@shared/maps'
 import { MAP_REF_CONTROL } from '../../controls'
 import { mapGenHost } from '../../host'
 import { cleanMapGraph, type MapGraph } from '@shared/mapGraphs'
@@ -8,6 +10,28 @@ import { PRIOR_PARAM } from '../../freeze'
 import { readMapRef, writeMapRef, type MapRef } from '../../mapRef'
 import { mapGraphResult } from '../result'
 import { MapPort } from '../ports'
+
+/** Reconstructs a `MapGrid` from a non-generator (painted/imported) `MapData`'s tile layers so in-place mutations work on any map. */
+function mapFromLayers(data: MapData, seed: number): GraphNodeResult | null {
+  const tileLayer = data.layers.find(
+    (l) => l.kind === 'tiles' && l.columns > 0 && l.rows > 0 && l.tiles.length > 0
+  )
+  if (!tileLayer || tileLayer.kind !== 'tiles') return null
+  const w = tileLayer.columns
+  const h = tileLayer.rows
+  const map = blankMap(w, h, seed)
+  const land = new Float32Array(w * h)
+  const seaCode = mapGenMaterialRegistry.get('sea_water')?.code ?? 1
+  const grassCode = mapGenMaterialRegistry.get('grass')?.code ?? 4
+  for (let i = 0; i < w * h; i++) {
+    const gid = tileLayer.tiles[i] ?? 0
+    const isLand = gid > 0
+    land[i] = isLand ? 1 : 0
+    map.tiles[i] = isLand ? grassCode : seaCode
+  }
+  map.channels.land = land
+  return { out: { kind: 'map', map } }
+}
 
 /** Runs the graph a map was made from, as it stood when it was read. */
 async function runFrom(io: GraphNodeIO, graph: MapGraph, name: string, key: string): Promise<GraphNodeResult> {
@@ -40,7 +64,9 @@ async function remake(io: GraphNodeIO, ref: MapRef): Promise<GraphNodeResult> {
     return {}
   }
   if (!data.generator) {
-    io.issue(`${data.name} was not generated from a graph`)
+    const reconstructed = mapFromLayers(data, io.seed)
+    if (reconstructed) return reconstructed
+    io.issue(`${data.name} has no generator graph or tile layer to read`)
     return {}
   }
   return runFrom(io, data.generator, data.name, key)
@@ -62,7 +88,12 @@ export class GetMapNode extends MapNodeDef {
   }
 
   evaluate(io: GraphNodeIO): GraphNodeResult | Promise<GraphNodeResult> {
-    const ref = readMapRef(String(io.param('map') ?? ''))
+    const raw = String(io.param('map') ?? '').trim()
+    if (raw === '@active') {
+      io.issue('Binds to the Active Map when run from a Logic Board or Play View')
+      return {}
+    }
+    const ref = readMapRef(raw)
     if (ref) return remake(io, ref)
     io.issue('Pick a map')
     return {}

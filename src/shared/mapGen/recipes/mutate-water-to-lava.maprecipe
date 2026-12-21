@@ -1,0 +1,20 @@
+[meta]
+id = builtin:mutate:water-to-lava
+name = Volcanic Flood (Water to Lava)
+category = Mutations
+order = 12
+size = 64
+seed = water-to-lava
+description = Reads the active map in place and turns all liquid/water tiles into lava without altering the landmasses or coastline.
+
+[nodes]
+n_map = get_map(map="@active") at=60,180
+n_liquid = select_tile(match=liquid) at=360,380
+n_lava = fill_map(fill=lava) at=680,180
+n_out = map_output(layerName="Volcanic Flood") at=1000,180
+
+[wires]
+n_map.out.tiles -> n_liquid.tiles
+n_map.out -> n_lava.in
+n_liquid.mask -> n_lava.mask
+n_lava.out -> n_out.map

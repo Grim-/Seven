@@ -2,6 +2,8 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Aperture,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Copy,
   Filter,
   Folder,
@@ -54,6 +56,8 @@ const THUMB_PX: Record<ThumbSize, { cell: number; img: number }> = {
   md: { cell: 96, img: 64 },
   lg: { cell: 128, img: 92 }
 }
+
+const VAULT_PAGE_SIZE = 48
 
 interface SelectedSprite {
   kind: 'builtin' | 'vault'
@@ -132,7 +136,8 @@ const VaultSpriteTile = memo(function VaultSpriteTile({
 }) {
   const fmt = assetFormat(asset)
   const isSvg = fmt === 'svg'
-  const thumbSrc = useCachedThumbUrl(isSvg && !renderSvgPreview ? null : asset, 320)
+  const thumbW = imgPx > 72 ? 192 : 128
+  const thumbSrc = useCachedThumbUrl(isSvg && !renderSvgPreview ? null : asset, thumbW)
 
   return (
     <button
@@ -158,6 +163,7 @@ const VaultSpriteTile = memo(function VaultSpriteTile({
           <img
             src={thumbSrc}
             alt={asset.name}
+            loading="lazy"
             decoding="async"
             draggable={false}
             className="h-full w-full object-contain"
@@ -218,7 +224,12 @@ export function SpriteLibraryPage() {
   const [sort, setSort] = useState<SortMode>('newest')
   const [thumbSize, setThumbSize] = useState<ThumbSize>('md')
   const [search, setSearch] = useState('')
+  const [vaultPage, setVaultPage] = useState(0)
   const gridScrollRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    setVaultPage(0)
+  }, [source, format, origin, folderId, hideSvgs, sort, search])
 
   const [selected, setSelected] = useState<SelectedSprite | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
@@ -723,63 +734,103 @@ export function SpriteLibraryPage() {
               </section>
             )}
 
-            {showVault && (
-              <section className="flex flex-col gap-2">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-label text-[10px] font-bold caps-12 text-dim">
-                    Vault Images &amp; Custom Sprites ({filteredVaultImages.length})
+            {showVault && (() => {
+              const totalVault = filteredVaultImages.length
+              const totalPages = Math.max(1, Math.ceil(totalVault / VAULT_PAGE_SIZE))
+              const safePage = Math.min(vaultPage, totalPages - 1)
+              const startIdx = safePage * VAULT_PAGE_SIZE
+              const endIdx = Math.min(totalVault, startIdx + VAULT_PAGE_SIZE)
+              const pageItems = filteredVaultImages.slice(startIdx, endIdx)
+              const goPage = (next: number) => {
+                setVaultPage(Math.max(0, Math.min(totalPages - 1, next)))
+                gridScrollRef.current?.scrollTo({ top: 0, behavior: 'auto' })
+              }
+              const pager = totalPages > 1 && (
+                <div className="flex items-center gap-1.5 font-ui text-[10.5px]">
+                  <span className="font-data text-[10px] text-dim">
+                    {startIdx + 1}–{endIdx} of {totalVault}
                   </span>
-                </div>
-                {filteredVaultImages.length === 0 ? (
-                  <div className="flex flex-col items-center justify-center gap-2 border border-dashed border-line/50 tone-well-40 px-4 py-8 text-center">
-                    <Images className="h-6 w-6 text-faint" />
-                    <p className="font-ui text-[11.5px] text-dim">
-                      {hasActiveFilters
-                        ? 'No sprites match the active filters.'
-                        : 'No images imported yet. Import PNG/WebP sprites, slice a tilesheet, or generate one with AI.'}
-                    </p>
-                    <div className="flex items-center gap-1.5">
-                      {hasActiveFilters && (
-                        <Button size="sm" variant="secondary" icon={<RotateCcw />} onClick={resetFilters}>
-                          Reset Filters
-                        </Button>
-                      )}
-                      <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => void handleImportDisk()}>
-                        Import Images
-                      </Button>
-                      <Button size="sm" variant="secondary" icon={<Aperture />} onClick={() => void handleGenerate()}>
-                        AI Generate
-                      </Button>
-                    </div>
-                  </div>
-                ) : (
-                  <VirtualGrid
-                    count={filteredVaultImages.length}
-                    scroller={gridScrollRef}
-                    cell={cellPx}
-                    gap={8}
-                    estimateRow={cellPx + 14}
-                    measure={false}
-                    keyOf={(i) => filteredVaultImages[i].id}
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={safePage === 0}
+                    icon={<ChevronLeft className="h-3.5 w-3.5" />}
+                    onClick={() => goPage(safePage - 1)}
+                    title="Previous page"
                   >
-                    {(i) => {
-                      const a = filteredVaultImages[i]
-                      return (
-                        <VaultSpriteTile
-                          asset={a}
-                          active={selected?.kind === 'vault' && selected.id === a.id}
-                          cellPx={cellPx}
-                          imgPx={imgPx}
-                          renderSvgPreview={renderSvgThumbs}
-                          onSelect={handleSelectVault}
-                          onCopy={handleCopyId}
-                        />
-                      )
-                    }}
-                  </VirtualGrid>
-                )}
-              </section>
-            )}
+                    Prev
+                  </Button>
+                  <span className="border border-line/50 tone-well-60 px-2 py-0.5 font-data text-[10px] text-ink">
+                    {safePage + 1} / {totalPages}
+                  </span>
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={safePage >= totalPages - 1}
+                    onClick={() => goPage(safePage + 1)}
+                    title="Next page"
+                  >
+                    Next
+                    <ChevronRight className="ml-1 h-3.5 w-3.5" />
+                  </Button>
+                </div>
+              )
+
+              return (
+                <section className="flex flex-col gap-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-label text-[10px] font-bold caps-12 text-dim">
+                      Vault Images &amp; Custom Sprites ({totalVault})
+                    </span>
+                    {pager}
+                  </div>
+                  {totalVault === 0 ? (
+                    <div className="flex flex-col items-center justify-center gap-2 border border-dashed border-line/50 tone-well-40 px-4 py-8 text-center">
+                      <Images className="h-6 w-6 text-faint" />
+                      <p className="font-ui text-[11.5px] text-dim">
+                        {hasActiveFilters
+                          ? 'No sprites match the active filters.'
+                          : 'No images imported yet. Import PNG/WebP sprites, slice a tilesheet, or generate one with AI.'}
+                      </p>
+                      <div className="flex items-center gap-1.5">
+                        {hasActiveFilters && (
+                          <Button size="sm" variant="secondary" icon={<RotateCcw />} onClick={resetFilters}>
+                            Reset Filters
+                          </Button>
+                        )}
+                        <Button size="sm" variant="secondary" icon={<ImagePlus />} onClick={() => void handleImportDisk()}>
+                          Import Images
+                        </Button>
+                        <Button size="sm" variant="secondary" icon={<Aperture />} onClick={() => void handleGenerate()}>
+                          AI Generate
+                        </Button>
+                      </div>
+                    </div>
+                  ) : (
+                    <>
+                      <div
+                        className="grid gap-2"
+                        style={{ gridTemplateColumns: `repeat(auto-fill, ${cellPx}px)` }}
+                      >
+                        {pageItems.map((a) => (
+                          <VaultSpriteTile
+                            key={a.id}
+                            asset={a}
+                            active={selected?.kind === 'vault' && selected.id === a.id}
+                            cellPx={cellPx}
+                            imgPx={imgPx}
+                            renderSvgPreview={renderSvgThumbs}
+                            onSelect={handleSelectVault}
+                            onCopy={handleCopyId}
+                          />
+                        ))}
+                      </div>
+                      {pager && <div className="flex justify-end pt-1">{pager}</div>}
+                    </>
+                  )}
+                </section>
+              )
+            })()}
           </div>
         </MainPane>
       </Split>

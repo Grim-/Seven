@@ -1,6 +1,7 @@
 import type { ComponentDef } from './core/registry'
 import type { ZoneMoodPreset } from './components/zone/ZoneAtmosphere'
 import type { FactionAuthorityPower, FactionAuthorityRank } from './components/FactionAuthority'
+import { cleanVisualEffects, type VisualEffectInstance } from '../visualEffects/types'
 
 export type WorldMutation =
   | { kind: 'set_flag'; flag: string; value: string | number | boolean }
@@ -14,7 +15,16 @@ export type WorldMutation =
   | { kind: 'shift_faction'; factionId: string; powerDelta?: number; targetFactionId?: string; stance?: 'allied' | 'friendly' | 'neutral' | 'unfriendly' | 'hostile' }
   | { kind: 'grant_faction_authority'; factionId: string; title: string; rank: FactionAuthorityRank; powers?: FactionAuthorityPower[]; actorSheet?: string }
   | { kind: 'revoke_faction_authority'; factionId: string; actorSheet?: string }
-  | { kind: 'set_atmosphere'; weather: string; moodPreset?: ZoneMoodPreset; moodStrength?: number; ambientTrack?: string; note?: string }
+  | {
+      kind: 'set_atmosphere'
+      weather: string
+      moodPreset?: ZoneMoodPreset
+      moodStrength?: number
+      ambientTrack?: string
+      effects?: VisualEffectInstance[]
+      effectsMode?: 'replace' | 'merge' | 'clear'
+      note?: string
+    }
   | { kind: 'grant_item'; itemId: string; quantity?: number; gold?: number }
   | { kind: 'award_xp'; amount: number; reason?: string }
   | { kind: 'activate_event'; eventId: string }
@@ -144,12 +154,19 @@ export function cleanWorldMutation(raw: unknown): WorldMutation | null {
   }
   if (kind === 'set_atmosphere') {
     const weather = str(v.weather) || 'clear'
+    const effects = cleanVisualEffects(v.effects)
+    const effectsMode =
+      v.effectsMode === 'replace' || v.effectsMode === 'merge' || v.effectsMode === 'clear'
+        ? v.effectsMode
+        : undefined
     return {
       kind,
       weather,
       ...(str(v.moodPreset) ? { moodPreset: str(v.moodPreset) as ZoneMoodPreset } : {}),
       ...(typeof v.moodStrength === 'number' && Number.isFinite(v.moodStrength) ? { moodStrength: v.moodStrength } : {}),
       ...(str(v.ambientTrack) ? { ambientTrack: str(v.ambientTrack) } : {}),
+      ...(effects.length ? { effects } : {}),
+      ...(effectsMode ? { effectsMode } : {}),
       ...(str(v.note) ? { note: str(v.note) } : {})
     }
   }

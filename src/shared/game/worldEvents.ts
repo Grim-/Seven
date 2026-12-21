@@ -243,7 +243,9 @@ export function cleanWorldEvent(raw: unknown): WorldEvent | null {
     ? v.outcomes
         .map((o, i): WorldEventOutcome | null => {
           const item = obj(o)
-          const label = str(item.label)
+          const rawLabel = str(item.label)
+          const hasBoard = Boolean(str(item.storyboardId) || item.graph)
+          const label = rawLabel || (hasBoard ? `Outcome ${i + 1}` : '')
           if (!label) return null
           const factors: WorldEventScoreFactor[] = Array.isArray(item.factors)
             ? item.factors

@@ -1,4 +1,7 @@
 import { interactionPoint } from '@shared/game/components/InteractionPoint'
+import { isLogicBoard } from '@shared/game/storyboards'
+import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
+import { writeMapRef } from '@shared/mapGen/mapRef'
 import { enterLabel, parentOf } from '@shared/game/geography'
 import { buildNavGrid } from '@shared/game/nav'
 import { beingTalk } from '../play/beingTokens'
@@ -19,7 +22,7 @@ import { SlateContainer } from '../entries/EntrySlate'
 import { Markdown } from '../chat/Markdown'
 import { EntryPicker } from '../library/EntryPicker'
 import { bringHere } from '../play/bringHere'
-import { engine } from '../../lib/ipc'
+import { engine, on } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { useKindEntries } from '../../views/data/useKindEntries'
 import { startChatItems } from '../../views/data/entryMenu'
@@ -51,7 +54,8 @@ import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { useRegionRecords, type PlaceData } from '../maps/usePlaceRecords'
 import { clearPlayAudio, setPlayAmbience, setPlayMusic } from '../../store/audio'
-import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
+import { sourcedEffectId } from '@shared/visualEffects'
+import { triggerStageEffect, VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import { useVoyageBeats } from '../play/hud/useVoyageBeats'
 import { RegionBanner } from '../play/hud/RegionBanner'
 import { useWorldPlayer } from '../play/useWorldPlayer'
@@ -74,6 +78,7 @@ import { routeStoryboardResult } from '../play/storyboard/handoffRoutes'
 import { sendParleyToChat } from '../play/parleyBridge'
 import { CommandTableView } from '../play/CommandTableView'
 import { ShopView } from '../play/ShopView'
+import { PlayDebugMenu } from '../play/hud/PlayDebugMenu'
 import { MetaNarrativeView } from '../play/MetaNarrativeView'
 import { openMetaScene } from '../worldEvents/useMetaScene'
 import { isWaiting, useWorldEvents } from '../worldEvents/useWorldEvents'
@@ -576,6 +581,51 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     return () => clearPlayAudio()
   }, [zoneMusicTrack, zoneAmbienceTrack])
 
+  // Live VFX bursts & Storyboard launches fired by Logic Boards
+  useEffect(() => {
+    const offVfx = on('play.vfx', (ev) => {
+      if (ev.worldId && ev.worldId !== world) return
+      const id = ev.prefabId.startsWith('vfx:') ? ev.prefabId : sourcedEffectId('vfx', ev.prefabId)
+      triggerStageEffect({ id, intensity: ev.intensity }, 'play')
+    })
+    const offStory = on('play.storyboard', (ev) => {
+      if (ev.worldId && ev.worldId !== world) return
+      enterStoryboard(ev.storyboardId)
+    })
+    const offShop = on('play.shop', (ev) => {
+      if (ev.worldId && ev.worldId !== world) return
+      usePlayMode.getState().enterShop({
+        shopKey: ev.shopKey || 'shop_default',
+        merchantSheet: null,
+        title: ev.title || 'Merchant Shop',
+        tableId: ev.tableId || '',
+        buyRate: ev.buyRate || 1,
+        sellRate: ev.sellRate || 0.6,
+        returnTo: 'explore'
+      })
+    })
+    const offRest = on('play.rest', (ev) => {
+      if (ev.worldId && ev.worldId !== world) return
+      usePlayMode.getState().openRestModal({
+        label: ev.title || 'Sanctuary Hearthfire',
+        allowShort: true,
+        allowLong: ev.mode !== 'short',
+        costGold: 0,
+        setsRespawn: true,
+        wellRestedBuff: '',
+        safe: true,
+        map: map.id,
+        placeKey: activePlaceKey ?? null
+      })
+    })
+    return () => {
+      offVfx()
+      offStory()
+      offShop()
+      offRest()
+    }
+  }, [world, map.id, activePlaceKey, enterStoryboard])
+
   // Auto-trigger `new_save`, `enter_place`, `enter_region`, and `on_flag` Storyboards cleanly
   const storyboardsList = useLive(
     () => engine('storyboards.list', { world }).catch(() => []),
@@ -592,7 +642,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     const started = autoStarted.current.ids
     const done = new Set(save.completedStoryboards ?? [])
     const match = storyboardsList.find((sb) => {
-      if (sb.trigger.once !== false && (done.has(sb.id) || started.has(sb.id))) return false
+      const isOnce = sb.trigger.on === 'new_save' || sb.trigger.once !== false
+      if (isOnce && (done.has(sb.id) || started.has(sb.id))) return false
       if (sb.trigger.on === 'new_save') return true
       if (sb.trigger.on === 'enter_place' && sb.trigger.refId && sb.trigger.refId === activePlaceKey) return true
       if (sb.trigger.on === 'enter_region' && sb.trigger.refId && sb.trigger.refId === zoneStack.regionKey) return true
@@ -601,7 +652,22 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     })
     if (match) {
       started.add(match.id)
-      enterStoryboard(match.id)
+      if (isLogicBoard(match) || isTypedLogicGraph(match)) {
+        void engine('logicBoards.runLive', {
+          worldId: world,
+          boardId: match.id,
+          triggererId: player ?? undefined,
+          activeMapRef: writeMapRef({ kind: 'world', world, map: map.id })
+        })
+          .then(() => {
+            if (match.trigger.once !== false) {
+              void engine('storyboards.markCompleted', { world, id: match.id }).catch(failed('Could not mark logic board completed'))
+            }
+          })
+          .catch(failed(`Could not run logic board "${match.title}"`))
+      } else {
+        enterStoryboard(match.id)
+      }
     }
   }, [voyagePending, save?.id, save?.completedStoryboards?.length, save?.flags, playMode.kind, battle, storyboardsList, activePlaceKey, zoneStack.regionKey, enterStoryboard])
 
@@ -938,6 +1004,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           startNodeId={playMode.startNodeId ?? null}
           restart={Boolean(playMode.restart)}
           launchKey={playMode.launchKey}
+          mode="stage"
           save={save}
           playerSheet={player}
           playerGame={playerTokenNow?.visitor.game ?? null}
@@ -1340,6 +1407,14 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
       )}
 
       <exploreScene.Screen hud={hud} />
+      <PlayDebugMenu
+        world={world}
+        mapId={map.id}
+        player={player}
+        triggers={use.triggers ?? []}
+        onFireTrigger={(t) => void triggers.activate(t, player ?? '')}
+        onEnterStoryboard={(boardId) => enterStoryboard(boardId)}
+      />
       {restModal && (
         <RestModal
           world={world}

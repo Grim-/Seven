@@ -99,6 +99,7 @@ class StoryboardStore extends EventEmitter {
       if (fs.existsSync(oldFile)) fs.unlinkSync(oldFile)
     }
     writeJson(this.file(normalizedWorld, finalBoard.id), finalBoard)
+    this.indexes.get(dir)?.clear()
     this.emit('changed', normalizedWorld)
     return finalBoard
   }

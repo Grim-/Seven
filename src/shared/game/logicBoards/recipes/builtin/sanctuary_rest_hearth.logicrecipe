@@ -1,0 +1,19 @@
+[meta]
+id = sanctuary_rest_hearth
+name = "Sanctuary · Rest Hearthfire"
+category = mechanics
+dmCallable = true
+signals = sanctuary_rest
+description = "Opens the Sanctuary Hearthfire Rest & Recovery screen, restores the party's HP, and plays a warm healing mote burst on the active map."
+order = 26
+
+[nodes]
+root: logic_root "On Use Hearthfire"
+rest: logic_rest "Rest at Hearthfire" in:title="Sanctuary Hearthfire" in:mode="long" in:fullRestore=1
+fx: logic_play_vfx "Healing Motes" in:prefab="heal_motes" in:intensity=1
+
+[edges]
+root.exec -> rest.exec
+rest.next -> fx.exec
+root.activeMap -> fx.targetMap
+root.position -> fx.position

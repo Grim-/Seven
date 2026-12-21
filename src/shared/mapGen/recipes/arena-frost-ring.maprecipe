@@ -1,0 +1,27 @@
+[meta]
+id = builtin:arena:frost-ring
+name = Frost Ring
+category = Arena
+order = 92
+size = 36
+seed = arena-frost-ring-7
+description = Glaciated ice combat ring framed by snow-banked stands and frozen slate perimeter.
+
+[nodes]
+n_root = root(size=[36, 22]) at=60,180
+n_all = value_float(value=1) at=280,440
+n_snow = fill_map(fill=snow) at=520,180
+n_iceBlob = stamp_blob(size=[28, 18]) at=520,440
+n_ice = stamp_apply(fill=ice) at=820,180
+n_floorBlob = stamp_blob(size=[20, 12]) at=820,440
+n_floor = stamp_apply(fill=stone_floor) at=1120,180
+n_out = map_output(layerName="Frost Ring") at=1420,180
+
+[wires]
+n_root.out -> n_snow.in
+n_all.value -> n_snow.mask
+n_snow.out -> n_ice.base
+n_iceBlob.mask -> n_ice.mask
+n_ice.map -> n_floor.base
+n_floorBlob.mask -> n_floor.mask
+n_floor.map -> n_out.map

@@ -11,6 +11,8 @@ import type { GraphValue } from './values'
  */
 export interface MapInputSpec extends PortSpec {
   type: PortType
+  /** Optional fixed choice list for enum-like inline inputs (rendered as a picker, never a raw text box). */
+  choices?: readonly { value: string; label: string }[]
   /** Nothing wired and nothing set is fine (the node does without). */
   optional?: boolean
   default?: GraphValue
@@ -51,6 +53,8 @@ export interface MapOutputSpec extends PortSpec {
 export interface GraphNodeIOBase<E extends GraphEnv = GraphEnv> {
   /** An input's value, converted to the port's type; null when it has none. */
   input(id: string): GraphValue | null
+  /** Whether an input port has an incoming wire attached (even if the upstream node failed). */
+  wired?(id: string): boolean
   /** A setting (with its default when unset). */
   param(key: string): unknown
   nodeId: string

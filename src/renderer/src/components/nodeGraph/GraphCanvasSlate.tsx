@@ -61,6 +61,12 @@ const GraphSlateStackContext = createContext<GraphSlateStackContextValue | null>
  * and click-to-front focus ordering across sibling `GraphCanvasSlate` windows.
  */
 export function GraphSlateStackProvider({ children }: { children: ReactNode }) {
+  const existing = useContext(GraphSlateStackContext)
+  if (existing) return <>{children}</>
+  return <GraphSlateStackProviderRoot>{children}</GraphSlateStackProviderRoot>
+}
+
+function GraphSlateStackProviderRoot({ children }: { children: ReactNode }) {
   const regRef = useRef(new Map<string, RegisteredGraphSlate>())
   const [regTick, setRegTick] = useState(0)
   const [stacks, setStacks] = useState<Record<string, { members: string[]; activeId: string }>>({})

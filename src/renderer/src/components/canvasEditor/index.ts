@@ -10,10 +10,15 @@ export { CanvasLayerList, type CanvasLayerListProps } from './CanvasLayerList'
 export { CanvasEditorShell, type CanvasEditorShellProps } from './CanvasEditorShell'
 export {
   CanvasStudio,
+  StudioSlateButtonRow,
+  StudioToolRail,
   type CanvasStudioProps,
   type CanvasStudioSlateContext,
   type CanvasStudioSlateDef,
-  type CanvasStudioSubView
+  type CanvasStudioSubView,
+  type StudioButtonTone,
+  type StudioSlateButtonItem,
+  type StudioToolRailItem
 } from './CanvasStudio'
 export { ExtensionSchemaInspector } from './ExtensionSchemaInspector'
 export * from './paramControls'

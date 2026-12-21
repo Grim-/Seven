@@ -57,7 +57,7 @@ import type { StoredMapObject } from './game/mapObjects'
 import type { StoredLootTable, ResolvedLootDrop } from './game/lootTables'
 import type { Almanac, AlmanacEntry, SessionSceneBinding } from './almanac'
 import type { WorldBeat, WorldBeatCategory, WorldBeatInput, WorldPulseConfig } from './game/worldPulse'
-import type { BattleSide } from './game/state/battle'
+import type { BattleArenaConfig, BattleSide } from './game/state/battle'
 import type { Problem, ProblemReport } from './problems'
 import type { RemoteModelInfo } from './remoteModels'
 import type {
@@ -350,6 +350,7 @@ export interface EngineRequests {
   'toolsets.delete': Req<{ id: string }, Toolset[]>
   'worlds.list': Req<void, WorldMeta[]>
   'worlds.create': Req<{ name: string; schema?: WorldSchema | null }, WorldMeta>
+  'worlds.createPreset': Req<{ preset: 'crucible_spire'; name?: string }, WorldMeta>
   'worlds.rename': Req<{ id: string; name: string }, WorldMeta>
   'worlds.delete': Req<{ id: string }, boolean>
   'worlds.schema': Req<{ id: string }, WorldSchema>
@@ -829,7 +830,7 @@ export interface EngineRequests {
   'effects.run': Req<EffectRun, EffectOutcome>
   'game.useAbility': Req<{ sheet: string; ability: string; target: EffectTargetRef | null; targets?: EffectTargetRef[]; world: string | null; at: { x: number; y: number } | null; distance: number }, string>
   'game.useItem': Req<{ sheet: string; item: string; target: EffectTargetRef | null; world: string | null; at: { x: number; y: number } | null }, string>
-  'battle.start': Req<{ world: string; map: string; initiatorId: string; targetIds: string[] }, GameSave>
+  'battle.start': Req<{ world: string; map: string; initiatorId: string; targetIds: string[]; arena?: BattleArenaConfig | null }, GameSave>
   'battle.join': Req<{ world: string; entries: { id: string; kind: 'sheet' | 'creature'; side?: BattleSide }[] }, GameSave>
   'battle.endTurn': Req<{ world: string }, GameSave>
   'battle.parley': Req<{ world: string; targetId: string; mode: 'truce' | 'recruit'; checkId?: string }, GameSave>
@@ -1312,6 +1313,10 @@ export interface Events {
   'storyboards.changed': Record<string, never>
   'storyboards.runChanged': { run: StoryboardRunState }
   'storyboards.runEnded': StoryboardRunOutcome
+  'play.vfx': { worldId: string; mapRef: string; position: [number, number]; prefabId: string; intensity: number }
+  'play.storyboard': { worldId: string; storyboardId: string }
+  'play.shop': { worldId: string; title: string; shopKey: string; tableId: string; buyRate: number; sellRate: number }
+  'play.rest': { worldId: string; title: string; mode: 'short' | 'long' }
   'artPresets.changed': Record<string, never>
   'dialoguePresets.changed': Record<string, never>
   'lightRigs.changed': Record<string, never>

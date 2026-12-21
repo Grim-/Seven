@@ -8,7 +8,7 @@ import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { Button, SearchBar, askText, confirmDelete } from '../ui'
-import { WorldForgeModal } from '../worlds/WorldForgeModal'
+import { WorldForgeView } from '../worlds/WorldForgeView'
 
 function formatTimeAgo(timestamp: number): string {
   if (!timestamp) return 'Never'
@@ -72,6 +72,18 @@ export function PlayWorldLauncher({
       `Delete "${s.name}"?`,
       'Everything that happened in this save is removed permanently.',
       () => engine('saves.remove', { id: s.id })
+    )
+  }
+
+  if (forgeOpen) {
+    return (
+      <WorldForgeView
+        onBack={() => setForgeOpen(false)}
+        onCreated={(w) => {
+          setForgeOpen(false)
+          onSelectWorld(w.id)
+        }}
+      />
     )
   }
 
@@ -169,15 +181,6 @@ export function PlayWorldLauncher({
             </div>
           )}
         </div>
-
-        <WorldForgeModal
-          open={forgeOpen}
-          onClose={() => setForgeOpen(false)}
-          onCreated={(w) => {
-            setForgeOpen(false)
-            onSelectWorld(w.id)
-          }}
-        />
       </div>
     )
   }

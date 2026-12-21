@@ -32,6 +32,16 @@ export interface LogicRuntimeServices {
   rollLoot(targetId: string, tableId: string): string
   moveEntity(targetId: string, mapRef: string, position: [number, number]): string
   startCombat(targetId: string, creatureId: string): string
+  startArenaBattle(args: {
+    nodeId: string
+    enemies?: string[]
+    creatureId?: string
+    count: number
+    arenaRecipe: string
+    seed?: number
+    floor?: number
+    title?: string
+  }): { ok: boolean; summary: string; dryRun?: boolean }
   runMapGraph(args: {
     targetMap: string
     graphId: string
@@ -39,7 +49,7 @@ export interface LogicRuntimeServices {
     weatherOverride?: string
     seed?: number
   }): { ok: boolean; summary: string }
-  setMapWeather(targetMap: string, weather: string, mood: string, intensity: number): string
+  setMapWeather(targetMap: string, weather: string, mood: string, intensity: number, vfxPrefab?: string): string
   toggleMapLayer(targetMap: string, layerId: string, visible: boolean): string
   controlSpawner(targetMap: string, spawnerId: string, action: string): string
   spawnEntity(targetMap: string, position: [number, number], creatureId: string, count: number): { ids: string[]; summary: string }
@@ -50,6 +60,8 @@ export interface LogicRuntimeServices {
   emitSignal(signal: string, payload: string): string
   callLogicBoard(boardId: string, inputs: Record<string, GraphValue>): string
   invokeStoryboard(storyboardId: string): string
+  openShop(args: { title: string; shopKey: string; tableId: string; buyRate: number; sellRate: number }): string
+  openRest(args: { title: string; mode: 'short' | 'long'; fullRestore: boolean }): string
   skillCheck(targetId: string, checkId: string, dc: number): { passed: boolean; total: number; summary: string }
 }
 

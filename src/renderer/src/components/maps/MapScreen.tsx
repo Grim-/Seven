@@ -74,6 +74,8 @@ import {
 } from '../ui'
 import {
   CanvasLayerList,
+  StudioSlateButtonRow,
+  StudioToolRail,
   createCanvasStore,
   useCanvasTools,
   type CanvasLayerState
@@ -1715,145 +1717,84 @@ function MapEditor({ source }: { source: MapData }) {
                 </div>
               </div>
 
-              {/* Center: Modular Registered Canvas Tools (modal / stroke / armed / one-shot) */}
-              <div className="flex items-center gap-1 border border-line/60 tone-panel-90 p-0.5 shadow-panel">
-                {registeredMapTools.map((t) => {
-                  const active = tool === t.id
-                  const titleText = [
-                    t.shortcut ? `${t.label} (${t.shortcut})` : t.label,
-                    t.mode === 'armed' ? 'Armed: left-click to place, right-click/Esc disarms' : t.description
-                  ]
-                    .filter(Boolean)
-                    .join(' — ')
-                  return (
-                    <button
-                      key={t.id}
-                      type="button"
-                      title={titleText}
-                      onClick={() => {
-                        handleSelectTool(t.id as MapTool)
-                      }}
-                      className={cn(
-                        'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                        active
-                          ? 'border-accent bg-accent text-on-accent'
-                          : 'border-transparent text-dim hover:text-ink'
-                      )}
-                    >
-                      <NamedIcon name={t.icon} className="h-3 w-3 shrink-0" />
-                      <span>{t.label}</span>
-                      {active && t.mode === 'armed' && (
-                        <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-on-accent/90" title="Armed — right-click or Esc to disarm" />
-                      )}
-                    </button>
-                  )
-                })}
-              </div>
+              {/* Center: Modular Registered Canvas Tools (shared StudioToolRail) */}
+              <StudioToolRail
+                tools={registeredMapTools}
+                activeToolId={tool}
+                onSelectTool={(id) => handleSelectTool(id as MapTool)}
+              />
 
-              {/* Right: Focused Slate Triggers (zero modals!) */}
-              <div className="flex flex-wrap items-center gap-1">
-                <button
-                  type="button"
-                  onClick={() => setShowGrid((v) => !v)}
-                  title="Toggle Tile Grid Overlay"
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                    showGrid
-                      ? 'border-accent/70 bg-accent/15 text-accent tone-panel-90'
-                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-                  )}
-                >
-                  <Grid className="h-3 w-3" />
-                  <span>Grid</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleSlate('canvas')}
-                  title="Toggle Canvas & Grid Alignment Slate (small maps, image-first grid snap)"
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                    openSlates.includes('canvas')
-                      ? 'border-accent bg-accent text-on-accent'
-                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-                  )}
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>Canvas</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleSlate('layers')}
-                  title="Toggle Layers & Outliner Slate"
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                    openSlates.includes('layers')
-                      ? 'border-accent bg-accent text-on-accent'
-                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-                  )}
-                >
-                  <Layers3 className="h-3 w-3" />
-                  <span>Layers</span>
-                  <span className="font-data text-[9px]">{draft.layers.length}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleSlate('catalog')}
-                  title="Toggle Tiles, Props & Spawners Catalog Slate"
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                    openSlates.includes('catalog')
-                      ? 'border-tint-cyan bg-tint-cyan text-on-accent'
-                      : 'border-line/55 tone-panel-90 text-dim hover:border-tint-cyan hover:text-ink'
-                  )}
-                >
-                  <Box className="h-3 w-3" />
-                  <span>Catalog</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleSlate('tilesets')}
-                  title="Toggle Map Tilesets Slate (Overworld, Interior, Custom PNGs)"
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                    openSlates.includes('tilesets')
-                      ? 'border-accent bg-accent text-on-accent'
-                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-                  )}
-                >
-                  <ImagePlus className="h-3 w-3" />
-                  <span>Tilesets</span>
-                  <span className="font-data text-[9px]">{draft.tilesets.length}</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => toggleSlate('generator')}
-                  title="Toggle Procedural Map Generator & Singular Stamps Slate"
-                  className={cn(
-                    'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                    openSlates.includes('generator')
-                      ? 'border-accent bg-accent text-on-accent'
-                      : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-                  )}
-                >
-                  <Sparkles className="h-3 w-3" />
-                  <span>Generate</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={importInto}
-                  title="Import Tiled (.tmj) or image map"
-                  className="inline-flex h-6 items-center gap-1 border border-line/55 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-dim shadow-panel hover:border-accent hover:text-ink cursor-pointer"
-                >
-                  <FileUp className="h-3 w-3" />
-                  <span>Import</span>
-                </button>
-              </div>
+              {/* Right: Focused Slate Triggers (shared StudioSlateButtonRow — zero modals!) */}
+              <StudioSlateButtonRow
+                items={[
+                  {
+                    id: 'grid',
+                    label: 'Grid',
+                    icon: <Grid />,
+                    title: 'Toggle Tile Grid Overlay',
+                    active: showGrid,
+                    group: 'view',
+                    onClick: () => setShowGrid((v) => !v)
+                  },
+                  {
+                    id: 'canvas',
+                    label: 'Canvas',
+                    icon: <Maximize2 />,
+                    title: 'Toggle Canvas & Grid Alignment Slate (small maps, image-first grid snap)',
+                    active: openSlates.includes('canvas'),
+                    group: 'blueprint',
+                    onClick: () => toggleSlate('canvas')
+                  },
+                  {
+                    id: 'layers',
+                    label: 'Layers',
+                    icon: <Layers3 />,
+                    badge: draft.layers.length,
+                    title: 'Toggle Layers & Outliner Slate',
+                    active: openSlates.includes('layers'),
+                    group: 'spatial',
+                    onClick: () => toggleSlate('layers')
+                  },
+                  {
+                    id: 'catalog',
+                    label: 'Catalog',
+                    icon: <Box />,
+                    title: 'Toggle Tiles, Props & Spawners Catalog Slate',
+                    active: openSlates.includes('catalog'),
+                    tone: 'cyan',
+                    group: 'spatial',
+                    onClick: () => toggleSlate('catalog')
+                  },
+                  {
+                    id: 'tilesets',
+                    label: 'Tilesets',
+                    icon: <ImagePlus />,
+                    badge: draft.tilesets.length,
+                    title: 'Toggle Map Tilesets Slate (Overworld, Interior, Custom PNGs)',
+                    active: openSlates.includes('tilesets'),
+                    group: 'blueprint',
+                    onClick: () => toggleSlate('tilesets')
+                  },
+                  {
+                    id: 'generator',
+                    label: 'Generate',
+                    icon: <Sparkles />,
+                    title: 'Toggle Procedural Map Generator & Singular Stamps Slate',
+                    active: openSlates.includes('generator'),
+                    group: 'actions',
+                    onClick: () => toggleSlate('generator')
+                  },
+                  {
+                    id: 'import',
+                    label: 'Import',
+                    icon: <FileUp />,
+                    title: 'Import Tiled (.tmj) or image map',
+                    active: false,
+                    group: 'actions',
+                    onClick: importInto
+                  }
+                ]}
+              />
             </div>
 
             {/* Compact Swatch-First Contextual Paint Strip (no giant forced catalog!) */}

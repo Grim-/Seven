@@ -9,11 +9,13 @@ order = 40
 
 [nodes]
 root: logic_root "On Trigger"
+fac: logic_faction_ref "Target Faction" in:value=wardens
 shift: logic_faction_shift "Shift Faction Power" in:powerDelta=5 in:notice="The balance of power shifts across the region."
 clock: logic_advance_clock "Advance Clock" in:minutes=60
 log: logic_log_almanac "Log World Fallout" in:text="The world shifts as the event takes effect."
 
 [edges]
 root.exec -> shift.exec
+fac.value -> shift.faction
 shift.next -> clock.exec
 clock.next -> log.exec

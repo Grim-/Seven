@@ -6,7 +6,9 @@ import { contest, rollCheck, rollLine } from '@shared/game/rules'
 import type { GameSave } from '@shared/game/save'
 import { ITEM_TEMPLATES } from '@shared/game/templateKinds'
 import {
+  cleanBattleArena,
   type BattleActionImpact,
+  type BattleArenaConfig,
   type BattleLogEntry,
   type BattleLogType,
   type BattleLootDrop,
@@ -37,9 +39,11 @@ import { noteFailure } from '../util/report'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
+import { numberValue } from '@shared/graphTypes'
 import { evaluateWorldSimulation } from './simulation'
 import { worlds } from './store'
 import { advanceWorldTime, clockOf } from './time'
+import { runLogicBoardLive } from '../logicBoards/runner'
 import {
   assertActionCost,
   assertReactionAvailable,
@@ -399,6 +403,7 @@ export function startBattle(opts: {
   initiatorId: string
   targetIds: string[]
   initialActionSpent?: CombatCost
+  arena?: BattleArenaConfig | null
 }): GameSave {
   let save = saveInPlay(opts.world, true)
   if (!save) throw new ToolError('This world has no save in play.')
@@ -526,6 +531,7 @@ export function startBattle(opts: {
         stand: snapshotStand
       }
 
+      const cleanArena = cleanBattleArena(opts.arena)
       const battle: BattleRecord = {
         id: crypto.randomUUID(),
         map: opts.map,
@@ -550,7 +556,8 @@ export function startBattle(opts: {
             `Battle started! Turn order: ${rolled.map((p) => `${ctx.entity(p.id)?.name ?? p.id} (${p.initiative})`).join(', ')}.`
           )
         ],
-        snapshot
+        snapshot,
+        ...(cleanArena ? { arena: cleanArena } : {})
       }
       ctx.setBattle(battle)
 
@@ -871,6 +878,24 @@ export function claimBattleVictory(worldId: string): GameSave {
 
   const ended = endBattle(worldId)
   evaluateWorldSimulation(worldId, 'battle_victory', { mapId: battle.map })
+  if (battle.arena?.sourceBoardId && battle.arena.sourceNodeId) {
+    void runLogicBoardLive({
+      worldId,
+      boardId: battle.arena.sourceBoardId,
+      triggererId: partyIds[0] || undefined,
+      sourceId: `battle_victory:${battle.id}`,
+      signal: 'battle_victory',
+      resumeFrom: {
+        nodeId: battle.arena.sourceNodeId,
+        port: 'onVictory',
+        outputs: {
+          floorOut: numberValue('int', [battle.arena.floor ?? 1]),
+          xp: numberValue('int', [summary?.xpAwarded ?? 0]),
+          gold: numberValue('int', [summary?.goldAwarded ?? 0])
+        }
+      }
+    }).catch((err) => noteFailure(err, 'logicBoard', `Could not resume Victory exec on "${battle.arena?.sourceBoardId}"`))
+  }
   return saveInPlay(worldId, false) ?? ended
 }
 
@@ -918,7 +943,8 @@ export function retryBattle(worldId: string): GameSave {
     world: worldId,
     map: battle.map,
     initiatorId,
-    targetIds: hostileIds
+    targetIds: hostileIds,
+    ...(battle.arena ? { arena: battle.arena } : {})
   })
 }
 
@@ -981,6 +1007,24 @@ export function wakeAtRestPoint(worldId: string): GameSave {
     noteFailure(err, 'worlds', 'Could not advance recovery time after waking at rest point')
   }
   evaluateWorldSimulation(worldId, 'wake_at_rest_point', { mapId: fallbackMap })
+  if (battle.arena?.sourceBoardId && battle.arena.sourceNodeId) {
+    void runLogicBoardLive({
+      worldId,
+      boardId: battle.arena.sourceBoardId,
+      triggererId: partyIds[0] || undefined,
+      sourceId: `battle_defeat:${battle.id}`,
+      signal: 'battle_defeat',
+      resumeFrom: {
+        nodeId: battle.arena.sourceNodeId,
+        port: 'onDefeat',
+        outputs: {
+          floorOut: numberValue('int', [battle.arena.floor ?? 1]),
+          xp: numberValue('int', [0]),
+          gold: numberValue('int', [0])
+        }
+      }
+    }).catch((err) => noteFailure(err, 'logicBoard', `Could not resume Defeat exec on "${battle.arena?.sourceBoardId}"`))
+  }
   return saveInPlay(worldId, false)!
 }
 
@@ -1048,6 +1092,24 @@ export function acceptBattleDefeat(worldId: string): { save: GameSave; defeatSum
     battle: null
   })
   evaluateWorldSimulation(worldId, 'battle_defeat_accepted', { mapId: battle.map, skipSpawners: true })
+  if (battle.arena?.sourceBoardId && battle.arena.sourceNodeId) {
+    void runLogicBoardLive({
+      worldId,
+      boardId: battle.arena.sourceBoardId,
+      triggererId: partyIds[0] || undefined,
+      sourceId: `battle_defeat:${battle.id}`,
+      signal: 'battle_defeat',
+      resumeFrom: {
+        nodeId: battle.arena.sourceNodeId,
+        port: 'onDefeat',
+        outputs: {
+          floorOut: numberValue('int', [battle.arena.floor ?? 1]),
+          xp: numberValue('int', [0]),
+          gold: numberValue('int', [0])
+        }
+      }
+    }).catch((err) => noteFailure(err, 'logicBoard', `Could not resume Defeat exec on "${battle.arena?.sourceBoardId}"`))
+  }
 
   const where = battle.placeName ? ` at ${battle.placeName}` : ''
   const foes = enemyNames.length ? enemyNames.join(', ') : 'their foes'

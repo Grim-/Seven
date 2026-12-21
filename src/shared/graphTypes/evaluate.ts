@@ -237,6 +237,7 @@ export async function evaluateGraph<E extends GraphEnv, IO extends GraphNodeIOBa
     try {
       const io: GraphNodeIOBase<E> = {
         input: (id) => values.get(id) ?? null,
+        wired: (id) => wires.some((e) => (e.toPort ?? specs[0]?.id) === id),
         param: (key) => params[key],
         nodeId: node.id,
         seed: def.seeded ? mixSeed(env.seed, Number(params[NODE_SEED_KEY])) : env.seed,

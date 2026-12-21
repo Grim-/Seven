@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import {
+  ArrowLeft,
   Bot,
   Clapperboard,
   Copy,
@@ -9,11 +10,16 @@ import {
   Film,
   Play,
   Radio,
+  Save,
   Search,
   Sparkles,
   Trash2
 } from 'lucide-react'
 import { BOARD_KINDS, type EditableBoardKind } from '@shared/boards/boardIdentity'
+import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
+import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
+import '@shared/game/logicBoards/recipes'
+import '@shared/game/storyboards/recipes'
 import { formatLogicRecipe } from '@shared/graphTypes/logicRecipeDsl'
 import { formatStoryRecipe } from '@shared/graphTypes/storyRecipeDsl'
 import {
@@ -30,8 +36,10 @@ import { useChatStoryboards } from '../../store/chatStoryboards'
 import type { DataSelection } from '../../store/data'
 import { toast } from '../../store/toasts'
 import { BoardIcon, boardToneStyle } from '../boards/BoardBadge'
+import { LogicBoardEditor } from '../boards/LogicBoardEditor'
 import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
-import { Input, SearchBar, Segmented, confirmDelete, openMenu, type MenuItem } from '../ui'
+import { Button, Input, SearchBar, Segmented, confirmDelete, openMenu, type MenuItem } from '../ui'
+import { StoryboardGraphEditor } from './StoryboardGraphEditor'
 import { PRESENTATION_LABEL, useLogicRecipes, useStoryRecipes } from './storyboardEditor/starterMeta'
 
 const EMPTY_BOARDS: Storyboard[] = []
@@ -60,6 +68,7 @@ export function StoryboardHome({
   const [presentation, setPresentation] = useState<StoryboardPresentation>('stage')
   const [creating, setCreating] = useState(false)
   const [search, setSearch] = useState('')
+  const [preview, setPreview] = useState<{ board: Storyboard; kind: EditableBoardKind } | null>(null)
 
   const storyBoards = useMemo(() => boards.filter((b) => !isLogicBoard(b)), [boards])
   const logicBoards = useMemo(() => boards.filter((b) => isLogicBoard(b)), [boards])
@@ -80,6 +89,55 @@ export function StoryboardHome({
       })
       .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
   }, [tabBoards, search])
+
+  const openRecipePreview = (
+    starter: string,
+    defaultPres?: StoryboardPresentation,
+    boardKind: EditableBoardKind = activeTab
+  ) => {
+    const title = newName.trim() || undefined
+    if (boardKind === 'logic') {
+      const rec = logicRecipeRegistry.get(starter)
+      if (!rec) {
+        void createFromRecipe(starter, defaultPres, boardKind)
+        return
+      }
+      const draft = rec.build('', `preview_${starter}`, title)
+      setPreview({ board: draft, kind: 'logic' })
+      return
+    }
+    const rec = storyRecipeRegistry.get(starter)
+    if (!rec) {
+      void createFromRecipe(starter, defaultPres, boardKind)
+      return
+    }
+    const draft = rec.build('', `preview_${starter}`, title)
+    if (defaultPres) draft.presentation = defaultPres
+    setPreview({ board: draft, kind: 'storyboard' })
+  }
+
+  const savePreviewCopy = async () => {
+    if (!preview || creating) return
+    setCreating(true)
+    try {
+      const id = `sb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
+      const toSave: Storyboard = {
+        ...preview.board,
+        id,
+        worldId: '',
+        updatedAt: Date.now()
+      }
+      const saved = await engine('storyboards.save', { world: '', storyboard: toSave })
+      setPreview(null)
+      setNewName('')
+      select({ kind: 'storyboard', id: saved.id })
+      toast.success(`${BOARD_KINDS[preview.kind].label} Saved`, `Saved "${saved.title}" to Studio`)
+    } catch (err) {
+      failed(`Could not save ${BOARD_KINDS[preview.kind].label.toLowerCase()}`)(err)
+    } finally {
+      setCreating(false)
+    }
+  }
 
   const createFromRecipe = async (
     starter: string,
@@ -134,9 +192,27 @@ export function StoryboardHome({
       .catch(failed(`Could not copy ${ext}`))
   }
 
+  const runLogicLive = (b: Storyboard) => {
+    void engine('logicBoards.runLive', {
+      worldId: b.worldId || '',
+      boardId: b.id,
+      board: b,
+      signal: b.trigger?.signals?.[0]
+    })
+      .then((res) => {
+        const detail = res.appliedLog.length
+          ? res.appliedLog.slice(0, 3).join(' · ')
+          : `Executed ${res.steps.length} step(s)`
+        toast.success(`Ran "${b.title}"`, detail)
+      })
+      .catch(failed(`Could not run "${b.title}"`))
+  }
+
   const menuFor = (b: Storyboard): MenuItem[] => [
     { label: 'Open in Studio', icon: <Clapperboard className="h-3.5 w-3.5" />, onSelect: () => select({ kind: 'storyboard', id: b.id }) },
-    { label: 'Run in Chat', icon: <Play className="h-3.5 w-3.5" />, onSelect: () => useChatStoryboards.getState().launchTest(b.id) },
+    isLogicBoard(b)
+      ? { label: 'Run Live', icon: <Play className="h-3.5 w-3.5" />, onSelect: () => runLogicLive(b) }
+      : { label: 'Run in Chat', icon: <Play className="h-3.5 w-3.5" />, onSelect: () => useChatStoryboards.getState().launchTest(b.id) },
     {
       label: isLogicBoard(b) ? 'Copy .logicrecipe' : 'Copy .storyrecipe',
       icon: <Copy className="h-3.5 w-3.5" />,
@@ -153,6 +229,69 @@ export function StoryboardHome({
   const isLogic = activeTab === 'logic'
   const activeTone = boardToneStyle(activeTab)
   const activeMeta = BOARD_KINDS[activeTab]
+
+  if (preview) {
+    const isLogicPreview = preview.kind === 'logic'
+    return (
+      <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+        <div className="flex shrink-0 items-center justify-between gap-3 border-b border-line/60 tone-sidebar-90 px-4 py-2 font-ui">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <Button
+              size="sm"
+              variant="ghost"
+              icon={<ArrowLeft className="h-3.5 w-3.5" />}
+              onClick={() => setPreview(null)}
+            >
+              Back to Studio
+            </Button>
+            <span className="h-4 w-px bg-line/60" aria-hidden />
+            <span
+              className={cn(
+                'border px-1.5 py-0.5 font-label text-[9.5px] font-bold caps-10',
+                isLogicPreview
+                  ? 'border-tint-blue/50 bg-tint-blue/12 text-tint-blue'
+                  : 'border-accent/50 bg-accent/12 text-accent'
+              )}
+            >
+              RECIPE PREVIEW · NOT SAVED
+            </span>
+            <span className="truncate font-display text-[13px] font-bold text-ink">{preview.board.title}</span>
+          </div>
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={creating}
+            icon={<Save className="h-3.5 w-3.5" />}
+            onClick={() => void savePreviewCopy()}
+          >
+            {creating ? 'Saving…' : 'Save Copy to Studio'}
+          </Button>
+        </div>
+        <div className="flex min-h-0 flex-1 overflow-hidden">
+          {isLogicPreview ? (
+            <LogicBoardEditor
+              board={preview.board}
+              worldId=""
+              allBoards={[preview.board]}
+              hideBoardBar
+              onBack={() => setPreview(null)}
+              onSave={(next) => setPreview({ board: next, kind: 'logic' })}
+              onSelectBoard={() => undefined}
+              onCreateNew={() => void savePreviewCopy()}
+            />
+          ) : (
+            <StoryboardGraphEditor
+              worldId=""
+              embeddedBoard={preview.board}
+              onChangeEmbeddedBoard={(next) => setPreview({ board: next, kind: 'storyboard' })}
+              hideBoardBar
+              onBack={() => setPreview(null)}
+            />
+          )}
+        </div>
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-bg p-5 font-ui text-ink">
@@ -284,7 +423,22 @@ export function StoryboardHome({
                   key={rec.id}
                   type="button"
                   disabled={creating}
-                  onClick={() => void createFromRecipe(rec.id, rec.presentation, 'storyboard')}
+                  onClick={() => openRecipePreview(rec.id, rec.presentation, 'storyboard')}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    openMenu(e, rec.label, [
+                      {
+                        label: 'Inspect Recipe (No Copy)',
+                        icon: <Film className="h-3.5 w-3.5 text-accent" />,
+                        onSelect: () => openRecipePreview(rec.id, rec.presentation, 'storyboard')
+                      },
+                      {
+                        label: 'Create Saved Copy…',
+                        icon: <Save className="h-3.5 w-3.5 text-ok" />,
+                        onSelect: () => void createFromRecipe(rec.id, rec.presentation, 'storyboard')
+                      }
+                    ])
+                  }}
                   className={cn(
                     'group flex flex-col gap-2 border p-3 text-left transition-colors cursor-pointer',
                     idx === 0
@@ -331,7 +485,22 @@ export function StoryboardHome({
                   key={rec.id}
                   type="button"
                   disabled={creating}
-                  onClick={() => void createFromRecipe(rec.id, 'inline', 'logic')}
+                  onClick={() => openRecipePreview(rec.id, 'inline', 'logic')}
+                  onContextMenu={(e) => {
+                    e.preventDefault()
+                    openMenu(e, rec.label, [
+                      {
+                        label: 'Inspect Recipe (No Copy)',
+                        icon: <Cpu className="h-3.5 w-3.5 text-tint-blue" />,
+                        onSelect: () => openRecipePreview(rec.id, 'inline', 'logic')
+                      },
+                      {
+                        label: 'Create Saved Copy…',
+                        icon: <Save className="h-3.5 w-3.5 text-ok" />,
+                        onSelect: () => void createFromRecipe(rec.id, 'inline', 'logic')
+                      }
+                    ])
+                  }}
                   className={cn(
                     'group flex flex-col gap-2 border p-3 text-left transition-colors cursor-pointer',
                     idx === 0
@@ -452,19 +621,18 @@ export function StoryboardHome({
                       </div>
 
                       <div className="flex shrink-0 items-center gap-1 opacity-0 transition-opacity group-hover:opacity-100">
-                        {!isLogic && (
-                          <button
-                            type="button"
-                            title="Run in Chat"
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              useChatStoryboards.getState().launchTest(b.id)
-                            }}
-                            className="inline-flex h-6 w-6 items-center justify-center border border-line/50 tone-well-70 text-dim hover:border-accent hover:text-accent cursor-pointer"
-                          >
-                            <Play className="h-3 w-3" />
-                          </button>
-                        )}
+                        <button
+                          type="button"
+                          title={isLogic ? 'Run Live (headless)' : 'Run in Chat'}
+                          onClick={(e) => {
+                            e.stopPropagation()
+                            if (isLogic) runLogicLive(b)
+                            else useChatStoryboards.getState().launchTest(b.id)
+                          }}
+                          className="inline-flex h-6 w-6 items-center justify-center border border-line/50 tone-well-70 text-dim hover:border-accent hover:text-accent cursor-pointer"
+                        >
+                          <Play className="h-3 w-3" />
+                        </button>
                         <button
                           type="button"
                           title={`Delete "${b.title}"`}

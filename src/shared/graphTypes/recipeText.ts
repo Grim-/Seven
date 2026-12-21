@@ -291,11 +291,11 @@ export function autoLayoutLayered(
 
   for (const [c, list] of columns.entries()) {
     const totalHeight = (list.length - 1) * rowGap
-    const y0 = Math.round(startY - totalHeight / 2)
+    const y0 = Math.max(40, Math.round(startY - totalHeight / 2))
     list.forEach((n, idx) => {
       if (n.explicitPos) return
       n.x = startX + c * colGap
-      n.y = Math.max(40, y0 + idx * rowGap)
+      n.y = y0 + idx * rowGap
     })
   }
 }

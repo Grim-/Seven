@@ -1,0 +1,27 @@
+[meta]
+id = builtin:arena:sky-spire
+name = Sky Spire Terrace
+category = Arena
+order = 93
+size = 36
+seed = arena-sky-spire-7
+description = High-altitude carved stone terrace ringed by sheer sky drop-offs and parapet stands.
+
+[nodes]
+n_root = root(size=[36, 22]) at=60,180
+n_all = value_float(value=1) at=280,440
+n_sky = fill_map(fill=sea_water) at=520,180
+n_parapetBlob = stamp_blob(size=[28, 18]) at=520,440
+n_parapet = stamp_apply(fill=rock) at=820,180
+n_terraceBlob = stamp_blob(size=[22, 13]) at=820,440
+n_terrace = stamp_apply(fill=stone_floor) at=1120,180
+n_out = map_output(layerName="Sky Spire Terrace") at=1420,180
+
+[wires]
+n_root.out -> n_sky.in
+n_all.value -> n_sky.mask
+n_sky.out -> n_parapet.base
+n_parapetBlob.mask -> n_parapet.mask
+n_parapet.map -> n_terrace.base
+n_terraceBlob.mask -> n_terrace.mask
+n_terrace.map -> n_out.map

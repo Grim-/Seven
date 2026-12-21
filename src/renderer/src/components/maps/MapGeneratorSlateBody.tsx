@@ -138,11 +138,17 @@ function cloneGraph(g: MapGraph): MapGraph {
  */
 export function MapGeneratorSlateBody({
   activeTileset,
+  initialRecipeId,
+  initialGraph,
+  applyLabel = 'Apply to Map',
   onGenerate,
   onArmStamp,
   onClose
 }: {
   activeTileset?: Tileset | null
+  initialRecipeId?: string
+  initialGraph?: MapGraph
+  applyLabel?: string
   onGenerate: (config: ExtendedGenerateConfig) => Promise<void>
   onArmStamp: (stamp: ActiveTerrainStamp) => void
   onClose?: () => void
@@ -174,8 +180,11 @@ export function MapGeneratorSlateBody({
     [builtinRecipes, savedGraphs]
   )
 
-  const [activeRecipeId, setActiveRecipeId] = useState<string>(() => builtinRecipes[0]?.id ?? 'builtin:overworld:stamped')
+  const [activeRecipeId, setActiveRecipeId] = useState<string>(
+    () => initialRecipeId ?? builtinRecipes[0]?.id ?? 'builtin:overworld:stamped'
+  )
   const [graph, setGraph, graphHistory] = useUndoableState<MapGraph>('map-generator', () => {
+    if (initialGraph) return cloneGraph(initialGraph)
     const first = builtinRecipes[0]
     return first
       ? { ...cloneGraph(first.graph), seed: makeSeed() }
@@ -745,7 +754,7 @@ export function MapGeneratorSlateBody({
           <Button size="sm" variant="ghost" icon={<Copy className="h-3.5 w-3.5" />} onClick={() => void handleCopyDsl()} title="Copy .maprecipe text for an agent" />
 
           <Button size="sm" variant="primary" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={() => void handleApplyToMap()} disabled={busy}>
-            {busy ? 'Applying…' : 'Apply to Map'}
+            {busy ? 'Applying…' : applyLabel}
           </Button>
         </div>
       </header>

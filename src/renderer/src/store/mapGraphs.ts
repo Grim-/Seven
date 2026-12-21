@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { MapGraph } from '@shared/mapGraphs'
 import { registerMapGraph } from '@shared/mapGen/nodes/library'
 import { engine, on } from '../lib/ipc'
+import { noteFailure } from './problems'
 
 interface MapGraphStoreState {
   graphs: MapGraph[]
@@ -44,8 +45,7 @@ export const useMapGraphStore = create<MapGraphStoreState>((set, get) => ({
 export function ensureMapGraphStoreLoaded(): void {
   if (initialized) return
   initialized = true
-  void useMapGraphStore.getState().refresh()
-  on('mapGraphs.changed', () => {
-    void useMapGraphStore.getState().refresh()
-  })
+  const load = () => void useMapGraphStore.getState().refresh().catch(noteFailure('maps', 'Could not load saved map graphs'))
+  load()
+  on('mapGraphs.changed', load)
 }

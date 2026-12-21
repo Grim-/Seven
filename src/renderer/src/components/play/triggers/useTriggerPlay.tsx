@@ -22,6 +22,7 @@ import {
 } from '@shared/maps'
 import { formHas, type Point } from '@shared/shapes'
 import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
+import { isLogicBoard } from '@shared/game/storyboards'
 import { writeMapRef } from '@shared/mapGen/mapRef'
 import { useLatest } from '../../../game/react/useLatest'
 import { engine } from '../../../lib/ipc'
@@ -137,7 +138,7 @@ export function useTriggerPlay(options: Options) {
         const boardDoc =
           (await engine('storyboards.get', { world, id: target.boardId }).catch(() => null)) ??
           (await engine('storyboards.get', { world: '', id: target.boardId }).catch(() => null))
-        if (boardDoc && isTypedLogicGraph(boardDoc)) {
+        if (boardDoc && (isLogicBoard(boardDoc) || isTypedLogicGraph(boardDoc))) {
           const shapeCenter = 'x' in trigger.shape && 'w' in trigger.shape ? centre(trigger.shape) : { x: 0, y: 0 }
           await engine('logicBoards.runLive', {
             worldId: world,
@@ -166,7 +167,7 @@ export function useTriggerPlay(options: Options) {
         const worldBoards = await engine('storyboards.list', { world })
         const listeners = worldBoards.filter((b) => b.trigger.signals?.includes(target.signal))
         for (const listener of listeners) {
-          if (isTypedLogicGraph(listener)) {
+          if (isLogicBoard(listener) || isTypedLogicGraph(listener)) {
             const shapeCenter = 'x' in trigger.shape && 'w' in trigger.shape ? centre(trigger.shape) : { x: 0, y: 0 }
             await engine('logicBoards.runLive', {
               worldId: world,

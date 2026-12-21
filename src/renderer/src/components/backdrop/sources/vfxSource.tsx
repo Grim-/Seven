@@ -1,5 +1,5 @@
 import { sourcedEffectId } from '@shared/visualEffects'
-import { useVfxPrefabStore } from '../../../store/vfxPrefabs'
+import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../../../store/vfxPrefabs'
 import { VfxPicker } from '../../vfx/VfxPicker'
 import { registerEffectSourceView, type EffectSourcePickerProps } from '../effectSources'
 
@@ -24,7 +24,10 @@ function VfxPrefabPickerSection({ activeIds, onAdd }: EffectSourcePickerProps) {
 registerEffectSourceView({
   prefix: 'vfx',
   icon: 'Sparkles',
-  label: (key) => useVfxPrefabStore.getState().resolve(key)?.name ?? key,
+  label: (key) => {
+    ensureVfxPrefabStoreLoaded()
+    return useVfxPrefabStore.getState().resolve(key)?.name ?? key
+  },
   defaultIntensity: () => 1,
   PickerSection: VfxPrefabPickerSection
 })

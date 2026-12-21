@@ -39,6 +39,10 @@ export class FillMapNode extends MapNodeDef {
     const fill = identityOf(io, 'fill')
     const outside = identityOf(io, 'outside')
     if (!fill && !outside) return {}
+    if (io.wired?.('in') && src?.kind !== 'map') {
+      io.issue('Wired Map input produced no map — aborted fill to avoid wiping the map')
+      return {}
+    }
 
     const baseMap =
       src?.kind === 'map'

@@ -1,0 +1,27 @@
+[meta]
+id = builtin:arena:lava-crucible
+name = Molten Crucible
+category = Arena
+order = 91
+size = 36
+seed = arena-lava-crucible-7
+description = Obsidian combat platform surrounded by a glowing magma moat and raised stone viewing ledges.
+
+[nodes]
+n_root = root(size=[36, 22]) at=60,180
+n_all = value_float(value=1) at=280,440
+n_ledge = fill_map(fill=rock) at=520,180
+n_moatBlob = stamp_blob(size=[28, 18]) at=520,440
+n_moat = stamp_apply(fill=lava) at=820,180
+n_islandBlob = stamp_blob(size=[18, 11]) at=820,440
+n_island = stamp_apply(fill=stone_floor) at=1120,180
+n_out = map_output(layerName="Molten Crucible") at=1420,180
+
+[wires]
+n_root.out -> n_ledge.in
+n_all.value -> n_ledge.mask
+n_ledge.out -> n_moat.base
+n_moatBlob.mask -> n_moat.mask
+n_moat.map -> n_island.base
+n_islandBlob.mask -> n_island.mask
+n_island.map -> n_out.map

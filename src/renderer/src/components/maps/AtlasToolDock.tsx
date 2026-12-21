@@ -1,20 +1,12 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
-  Box,
-  Cable,
   Compass,
   Eye,
   Flag,
   Grid,
   Layers,
   Layers3,
-  MapPin,
-  MousePointer2,
-  Skull,
-  Stamp,
-  UserPlus,
-  X,
-  Zap
+  X
 } from 'lucide-react'
 import { showName } from '@shared/ids'
 import type { CreatureDisposition } from '@shared/maps'
@@ -22,11 +14,11 @@ import type { WorldNpc } from '@shared/worldNpcs'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
-import { CanvasLayerList, useCanvasEditor } from '../canvasEditor'
+import { CanvasLayerList, StudioSlateButtonRow, useCanvasEditor, useCanvasTools } from '../canvasEditor'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { FactionSelect } from '../factions/FactionSelect'
 import { SheetPortrait } from '../data/SheetPortrait'
-import { Button, CollapsibleSearch, CountStepper, FloatLayer, Popover, Segmented } from '../ui'
+import { Button, CollapsibleSearch, CountStepper, FloatLayer, NamedIcon, Popover, Segmented } from '../ui'
 
 export type AtlasCanvasTool =
   | 'select'
@@ -207,26 +199,6 @@ export function StampPickerPanel({
   )
 }
 
-interface ToolItem {
-  id: AtlasCanvasTool
-  label: string
-  shortcut?: string
-  group: 'nav' | 'zones' | 'place' | 'wire'
-  icon: typeof MousePointer2
-}
-
-const ATLAS_TOOLS: readonly ToolItem[] = [
-  { id: 'select', label: 'Select', shortcut: 'V', group: 'nav', icon: MousePointer2 },
-  { id: 'region', label: 'Region', shortcut: 'R', group: 'zones', icon: Layers },
-  { id: 'place', label: 'Place', shortcut: 'P', group: 'zones', icon: MapPin },
-  { id: 'stamp', label: 'Stamp', shortcut: 'S', group: 'place', icon: Stamp },
-  { id: 'character', label: 'Actor', group: 'place', icon: UserPlus },
-  { id: 'spawner', label: 'Spawner', group: 'place', icon: Skull },
-  { id: 'trigger', label: 'Trigger', group: 'place', icon: Zap },
-  { id: 'prop', label: 'Prop', group: 'place', icon: Box },
-  { id: 'link', label: 'Link', shortcut: 'L', group: 'wire', icon: Cable }
-]
-
 export interface AtlasTopToolbarProps {
   worldId: string
   isPlayerMode: boolean
@@ -293,6 +265,7 @@ export function AtlasTopToolbar({
   const [stampOpen, setStampOpen] = useState(false)
   const stampAnchorRef = useRef<HTMLDivElement>(null)
   const canvasLayers = useCanvasEditor((s) => s.layers)
+  const registeredAtlasTools = useCanvasTools('world-atlas')
 
   const hiddenOrLockedCount = useMemo(
     () => canvasLayers.filter((l) => !l.visible || l.locked).length,
@@ -408,19 +381,18 @@ export function AtlasTopToolbar({
           </div>
         </div>
 
-        {/* Center: Primary Canvas Mode Tools */}
+        {/* Center: Primary Canvas Mode Tools (registered via toolRegistry 'world-atlas') */}
         {!isPlayerMode && (
           <div className="pointer-events-auto flex items-center gap-0.5 border border-line/60 tone-panel-90 p-0.5 shadow-panel">
-            {ATLAS_TOOLS.map((t, idx) => {
-              const Icon = t.icon
-              const prevGroup = idx > 0 ? ATLAS_TOOLS[idx - 1].group : t.group
+            {registeredAtlasTools.map((t, idx) => {
+              const prevGroup = idx > 0 ? registeredAtlasTools[idx - 1].group : t.group
               const groupBreak = idx > 0 && prevGroup !== t.group
               const active = activeTool === t.id || (t.id === 'link' && Boolean(linkingSourceLabel))
               const btn = (
                 <button
                   type="button"
                   title={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
-                  onClick={() => handleToolClick(t.id)}
+                  onClick={() => handleToolClick(t.id as AtlasCanvasTool)}
                   className={cn(
                     'inline-flex h-6 shrink-0 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
                     active
@@ -428,8 +400,11 @@ export function AtlasTopToolbar({
                       : 'border-transparent text-dim hover:text-ink'
                   )}
                 >
-                  <Icon className="h-3 w-3 shrink-0" />
+                  <NamedIcon name={t.icon} className="h-3 w-3 shrink-0" />
                   <span>{t.label}</span>
+                  {active && t.mode === 'armed' && (
+                    <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-on-accent/90" title="Armed — right-click or Esc to disarm" />
+                  )}
                 </button>
               )
 
@@ -486,65 +461,56 @@ export function AtlasTopToolbar({
           </div>
         )}
 
-        {/* Right: Focused Slate & View Triggers */}
+        {/* Right: Focused Slate & View Triggers (shared StudioSlateButtonRow) */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1">
-          <button
-            type="button"
-            onClick={onToggleOutliner}
-            title={outlinerOpen ? 'Hide Atlas Outliner Slate' : 'Show Atlas Outliner Slate'}
-            className={cn(
-              'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-              outlinerOpen
-                ? 'border-accent bg-accent text-on-accent'
-                : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-            )}
-          >
-            <Layers3 className="h-3 w-3" />
-            <span>Outliner</span>
-          </button>
-
-          {!isPlayerMode && onToggleCatalog && (
-            <button
-              type="button"
-              onClick={onToggleCatalog}
-              title={catalogOpen ? 'Hide Atlas Catalog Slate' : 'Show Atlas Catalog Slate'}
-              className={cn(
-                'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel cursor-pointer',
-                catalogOpen
-                  ? 'border-tint-cyan bg-tint-cyan text-on-accent'
-                  : 'border-line/55 tone-panel-90 text-dim hover:border-tint-cyan hover:text-ink'
-              )}
-            >
-              <Grid className="h-3 w-3" />
-              <span>Catalog</span>
-            </button>
-          )}
-
-          {!isPlayerMode && onEditTerritory && (
-            <button
-              type="button"
-              title="Edit selected territory (G)"
-              onClick={onEditTerritory}
-              className="inline-flex h-6 items-center gap-1 border border-accent/60 tone-panel-90 px-2 font-ui text-[10px] font-semibold text-accent shadow-panel hover:border-accent cursor-pointer"
-            >
-              <span>Edit territory</span>
-            </button>
-          )}
-
-          <button
-            type="button"
-            onClick={onToggleVoronoi}
-            title="Toggle Land & Water Voronoi region borders"
-            className={cn(
-              'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel transition-colors cursor-pointer',
-              showVoronoi
-                ? 'border-ok/60 bg-ok/15 text-ok tone-panel-90'
-                : 'border-line/55 tone-panel-90 text-dim hover:border-accent hover:text-ink'
-            )}
-          >
-            <Compass className="h-3 w-3" />
-            <span>Borders</span>
-          </button>
+          <StudioSlateButtonRow
+            items={[
+              {
+                id: 'outliner',
+                label: 'Outliner',
+                icon: <Layers3 />,
+                title: outlinerOpen ? 'Hide Atlas Outliner Slate' : 'Show Atlas Outliner Slate',
+                active: outlinerOpen,
+                group: 'spatial',
+                onClick: onToggleOutliner
+              },
+              ...(!isPlayerMode && onToggleCatalog
+                ? [
+                    {
+                      id: 'catalog',
+                      label: 'Catalog',
+                      icon: <Grid />,
+                      title: catalogOpen ? 'Hide Atlas Catalog Slate' : 'Show Atlas Catalog Slate',
+                      active: catalogOpen,
+                      tone: 'cyan' as const,
+                      group: 'spatial',
+                      onClick: onToggleCatalog
+                    }
+                  ]
+                : []),
+              ...(!isPlayerMode && onEditTerritory
+                ? [
+                    {
+                      id: 'territory',
+                      label: 'Edit territory',
+                      title: 'Edit selected territory (G)',
+                      active: false,
+                      group: 'view',
+                      onClick: onEditTerritory
+                    }
+                  ]
+                : []),
+              {
+                id: 'borders',
+                label: 'Borders',
+                icon: <Compass />,
+                title: 'Toggle Land & Water Voronoi region borders',
+                active: showVoronoi,
+                group: 'view',
+                onClick: onToggleVoronoi
+              }
+            ]}
+          />
 
           <Popover
             align="end"

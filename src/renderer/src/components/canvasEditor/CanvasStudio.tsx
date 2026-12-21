@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { isEditableKeyboardTarget } from '../../lib/commandHistory'
 import { useViewPlace } from '../../lib/viewPlace'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import type { GraphSlateCorner, GraphSlateDock } from '../nodeGraph/GraphCanvasSlate'
-import { Button } from '../ui'
+import { Button, NamedIcon } from '../ui'
 import {
   CanvasStoreContext,
   createCanvasStore,
@@ -21,10 +21,153 @@ export interface CanvasStudioSlateContext {
   toggleSlate: (slateId: string) => void
 }
 
+export type StudioButtonTone = 'accent' | 'cyan'
+
+export interface StudioSlateButtonItem {
+  id: string
+  label: string
+  icon?: ReactNode
+  badge?: string | number
+  title?: string
+  shortcut?: string
+  active: boolean
+  tone?: StudioButtonTone
+  /** Optional category group name — adjacent items with different groups get a crisp vertical divider. */
+  group?: string
+  onClick: () => void
+}
+
+/**
+ * Shared categorized `h-6` studio slate/toggle button row used by BOTH Map Studio and World Studio
+ * (exact compact active-filled toolbar language from Map Studio, with automatic category dividers).
+ */
+export function StudioSlateButtonRow({
+  items,
+  className
+}: {
+  items: readonly StudioSlateButtonItem[]
+  className?: string
+}) {
+  if (!items.length) return null
+  return (
+    <div className={cn('flex flex-wrap items-center gap-1', className)}>
+      {items.map((item, idx) => {
+        const prev = idx > 0 ? items[idx - 1] : null
+        const needsDivider = Boolean(prev && item.group && prev.group && item.group !== prev.group)
+        const activeTone =
+          item.tone === 'cyan'
+            ? 'border-tint-cyan bg-tint-cyan text-on-accent'
+            : 'border-accent bg-accent text-on-accent'
+        const idleHover =
+          item.tone === 'cyan'
+            ? 'hover:border-tint-cyan hover:text-ink'
+            : 'hover:border-accent hover:text-ink'
+        const tooltip =
+          item.title ?? (item.shortcut ? `${item.label} (${item.shortcut.toUpperCase()})` : item.label)
+        return (
+          <Fragment key={item.id}>
+            {needsDivider && <span aria-hidden className="mx-0.5 h-4 w-px bg-line/50" />}
+            <button
+              type="button"
+              onClick={item.onClick}
+              title={tooltip}
+              className={cn(
+                'inline-flex h-6 cursor-pointer items-center gap-1 border px-2 font-ui text-[10px] font-semibold shadow-panel transition-colors',
+                item.active ? activeTone : cn('border-line/55 tone-panel-90 text-dim', idleHover)
+              )}
+            >
+              {item.icon && (
+                <span className="flex h-3 w-3 shrink-0 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">
+                  {item.icon}
+                </span>
+              )}
+              <span>{item.label}</span>
+              {item.badge !== undefined && item.badge !== 0 && item.badge !== '' && (
+                <span className="font-data text-[9px] opacity-85">{item.badge}</span>
+              )}
+            </button>
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
+export interface StudioToolRailItem {
+  id: string
+  label: string
+  icon: string | ReactNode
+  shortcut?: string
+  description?: string
+  mode?: 'modal' | 'stroke' | 'armed' | 'one-shot'
+  group?: string
+}
+
+/**
+ * Shared modular Canvas Tool Rail (`h-6` active-filled tool strip) used by BOTH Map Studio and World Studio.
+ */
+export function StudioToolRail({
+  tools,
+  activeToolId,
+  onSelectTool,
+  className
+}: {
+  tools: readonly StudioToolRailItem[]
+  activeToolId: string
+  onSelectTool: (toolId: string) => void
+  className?: string
+}) {
+  if (!tools.length) return null
+  return (
+    <div className={cn('flex flex-wrap items-center gap-1 border border-line/60 tone-panel-90 p-0.5 shadow-panel', className)}>
+      {tools.map((t, idx) => {
+        const prev = idx > 0 ? tools[idx - 1] : null
+        const needsDivider = Boolean(prev && t.group && prev.group && t.group !== prev.group)
+        const active = activeToolId === t.id
+        const titleText = [
+          t.shortcut ? `${t.label} (${t.shortcut})` : t.label,
+          t.mode === 'armed' ? 'Armed: left-click to place, right-click/Esc disarms' : t.description
+        ]
+          .filter(Boolean)
+          .join(' — ')
+        return (
+          <Fragment key={t.id}>
+            {needsDivider && <span aria-hidden className="mx-0.5 h-4 w-px bg-line/45" />}
+            <button
+              type="button"
+              title={titleText}
+              onClick={() => onSelectTool(t.id)}
+              className={cn(
+                'inline-flex h-6 cursor-pointer items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors',
+                active ? 'border-accent bg-accent text-on-accent' : 'border-transparent text-dim hover:text-ink'
+              )}
+            >
+              {typeof t.icon === 'string' ? (
+                <NamedIcon name={t.icon} className="h-3 w-3 shrink-0" />
+              ) : (
+                <span className="flex h-3 w-3 shrink-0 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">
+                  {t.icon}
+                </span>
+              )}
+              <span>{t.label}</span>
+              {active && t.mode === 'armed' && (
+                <span
+                  className="ml-0.5 h-1.5 w-1.5 rounded-full bg-on-accent/90"
+                  title="Armed — right-click or Esc to disarm"
+                />
+              )}
+            </button>
+          </Fragment>
+        )
+      })}
+    </div>
+  )
+}
+
 export interface CanvasStudioSlateDef {
   /** Unique slate id within this studio. */
   id: string
-  /** Label shown on the top-bar toggle chip and default slate title. */
+  /** Label shown on the top-bar toggle button and default slate title. */
   label: string
   /** Optional custom title rendered inside the slate header. */
   title?: ReactNode
@@ -32,11 +175,15 @@ export interface CanvasStudioSlateDef {
   shortTitle?: string
   /** Short category badge rendered inside the slate chrome (e.g. WORLD, MAP, INSPECTOR). */
   tag?: string
-  /** Icon shown on the top-bar toggle chip. */
+  /** Category group name for visual dividers in `StudioSlateButtonRow`. */
+  group?: string
+  /** Optional accent tone for the toggle button (`accent` or `cyan`). */
+  tone?: StudioButtonTone
+  /** Icon shown on the top-bar toggle button. */
   icon?: ReactNode
   /** Optional single-key hotkey to toggle this slate (guarded against text inputs). */
   shortcut?: string
-  /** Optional live counter or status badge shown on the toggle chip. */
+  /** Optional live counter or status badge shown on the toggle button. */
   badge?: string | number
   /** Whether the slate starts open on first visit. */
   defaultOpen?: boolean
@@ -102,9 +249,9 @@ export interface CanvasStudioProps {
  * Reusable `CanvasStudio` base for Seven's full-viewport Studios (Map Studio, World Studio, and future Studios).
  *
  * Sibling to `NodeGraphEditor`, built on top of `CanvasEditor`:
- * - Provides an isolated `CanvasStoreContext` + `GraphSlateStackProvider`
- * - Renders a consistent top studio bar with auto-generated Slate Toggle Chips
- * - Mounts declarative, dockable/floating `GraphCanvasSlate` windows over a 100%-viewport canvas
+ * - Provides a single `CanvasStoreContext` + `GraphSlateStackProvider`
+ * - Renders Map Studio's compact `h-6` categorized `StudioSlateButtonRow`
+ * - Mounts declarative, single-job dockable/floating `GraphCanvasSlate` windows over a 100%-viewport canvas
  * - Supports an optional bottom `paletteDock` and full-canvas `subView` handoff
  * - Handles guarded Undo/Redo, tool, command, and slate hotkeys
  */
@@ -240,6 +387,22 @@ export function CanvasStudio({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [internalStore, tools, commands, history, visibleSlates, toggleSlate, subView])
 
+  const slateButtonItems = useMemo<StudioSlateButtonItem[]>(
+    () =>
+      visibleSlates.map((slate) => ({
+        id: slate.id,
+        label: slate.label,
+        icon: slate.icon,
+        badge: slate.badge,
+        shortcut: slate.shortcut,
+        tone: slate.tone,
+        group: slate.group,
+        active: isSlateOpen(slate.id),
+        onClick: () => toggleSlate(slate.id)
+      })),
+    [visibleSlates, isSlateOpen, toggleSlate]
+  )
+
   return (
     <CanvasStoreContext.Provider value={internalStore}>
       <GraphSlateStackProvider>
@@ -266,40 +429,11 @@ export function CanvasStudio({
                     {headerCenter}
                   </div>
                   <div className="flex flex-wrap items-center gap-1.5">
-                    {visibleSlates.length > 0 && (
-                      <div className="flex flex-wrap items-center gap-1 border-r border-line/40 pr-2">
-                        {visibleSlates.map((slate) => {
-                          const open = isSlateOpen(slate.id)
-                          return (
-                            <button
-                              key={slate.id}
-                              type="button"
-                              onClick={() => toggleSlate(slate.id)}
-                              title={
-                                slate.shortcut
-                                  ? `${slate.label} (${slate.shortcut.toUpperCase()})`
-                                  : slate.label
-                              }
-                              className={cn(
-                                'inline-flex h-7 cursor-pointer items-center gap-1.5 border px-2 font-ui text-[11px] transition-colors',
-                                open
-                                  ? 'border-accent/65 bg-accent/15 text-ink'
-                                  : 'border-line/45 tone-well-50 text-dim hover:border-accent/50 hover:text-ink'
-                              )}
-                            >
-                              {slate.icon && (
-                                <span className="flex h-3.5 w-3.5 items-center justify-center [&>svg]:h-3.5 [&>svg]:w-3.5">
-                                  {slate.icon}
-                                </span>
-                              )}
-                              <span>{slate.label}</span>
-                              {slate.badge !== undefined && slate.badge !== 0 && slate.badge !== '' && (
-                                <span className="font-data text-[10px] text-accent">{slate.badge}</span>
-                              )}
-                            </button>
-                          )
-                        })}
-                      </div>
+                    {slateButtonItems.length > 0 && (
+                      <StudioSlateButtonRow
+                        items={slateButtonItems}
+                        className={headerRight ? 'border-r border-line/40 pr-2' : undefined}
+                      />
                     )}
                     {headerRight}
                   </div>

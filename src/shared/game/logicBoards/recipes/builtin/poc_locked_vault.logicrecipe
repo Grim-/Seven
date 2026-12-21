@@ -4,7 +4,7 @@ name = "Locked Vault & Secret Door"
 category = mechanics
 dmCallable = true
 signals = vault_lever_pulled
-description = "One-shot guard → ECS Key check on Triggerer → Lockpick fallback → reveals secret door layer on Active Map, rolls loot for Triggerer, or shocks them on fail."
+description = "One-shot guard -> ECS Key check on Triggerer -> Lockpick fallback -> reveals secret door layer on Active Map, rolls loot for Triggerer, or shocks them on fail."
 order = 30
 
 [nodes]
@@ -14,6 +14,7 @@ has_key: logic_has_component "Has Key Component?" in:component=Key
 branch_key: logic_branch "Key Held?"
 pick_lock: logic_skill_check "Lockpick Fallback" in:checkId=sleight_of_hand in:dc=14
 reveal: logic_toggle_map_layer "Reveal Secret Door" in:layerId=secret_door in:visible=true
+vault_loot: logic_loot_table_ref "Vault Loot Table" in:value=treasure_cache
 loot: logic_roll_loot "Award Vault Loot"
 log_open: logic_log_almanac "Record Vault Opened" in:text="The hidden vault door unlocked and swung open."
 shock_type: logic_damage_type "Lightning" in:value=lightning
@@ -32,6 +33,7 @@ pick_lock.pass -> reveal.exec
 root.activeMap -> reveal.targetMap
 reveal.next -> loot.exec
 root.triggerer -> loot.target
+vault_loot.value -> loot.table
 loot.next -> log_open.exec
 pick_lock.fail -> shock.exec
 root.triggerer -> shock.target

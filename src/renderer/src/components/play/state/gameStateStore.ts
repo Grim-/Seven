@@ -99,7 +99,8 @@ function projectBattle(
       ...(l.impacts?.length ? { impacts: l.impacts } : {})
     })),
     victorySummary: record.victorySummary ?? null,
-    hasSnapshot: Boolean(record.snapshot)
+    hasSnapshot: Boolean(record.snapshot),
+    arena: record.arena ?? null
   }
 }
 

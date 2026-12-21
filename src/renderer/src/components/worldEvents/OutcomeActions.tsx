@@ -42,7 +42,7 @@ export function OutcomeActions({
             worldId={worldId}
             value={storyboardId ?? null}
             onChange={(id) => onStoryboardId(id || undefined)}
-            placeholder="Link an Outcome Storyboard…"
+            placeholder="Link a Logic Board or Storyboard…"
             className="h-7 text-[11px]"
           />
         </div>

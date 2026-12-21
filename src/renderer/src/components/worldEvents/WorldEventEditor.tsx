@@ -331,7 +331,7 @@ export function WorldEventEditor({
                   ...value.outcomes,
                   {
                     id: `outcome_${value.outcomes.length + 1}`,
-                    label: '',
+                    label: `Outcome ${value.outcomes.length + 1}`,
                     summary: '',
                     known: '',
                     winnerFactionId: null,

@@ -961,12 +961,17 @@ export function BattleView({
                   )}
                 >
                   {battle.status === 'victory'
-                    ? 'Victory Achieved'
+                    ? battle.arena?.floor
+                      ? `Floor ${battle.arena.floor} Cleared`
+                      : 'Victory Achieved'
                     : battle.status === 'defeat'
-                      ? 'Party Defeated'
+                      ? battle.arena?.floor
+                        ? `Defeated on Floor ${battle.arena.floor}`
+                        : 'Party Defeated'
                       : 'Withdrew from Battle'}
                 </span>
                 <span className="text-[11px] text-dim">
+                  {battle.arena?.title ? `${battle.arena.title} · ` : ''}
                   {battle.round} round{battle.round === 1 ? '' : 's'} · {partySide.filter((u) => !u.isDead).length} / {partySide.length} standing
                 </span>
               </div>
@@ -1017,19 +1022,41 @@ export function BattleView({
                     )}
                   </div>
                 )}
-                <button
-                  type="button"
-                  disabled={resolving}
-                  onClick={async () => {
-                    setResolving(true)
-                    await claimVictory()
-                    setResolving(false)
-                  }}
-                  className="flex h-10 items-center justify-center gap-2 border border-accent bg-accent text-[12px] font-bold caps-5 text-on-accent transition-all hover:opacity-90 disabled:opacity-50 cursor-pointer"
-                >
-                  <Sparkles className="h-4 w-4" />
-                  <span>{resolving ? 'Claiming…' : 'Claim Rewards & Return to World'}</span>
-                </button>
+                <div className="flex flex-col gap-2">
+                  <button
+                    type="button"
+                    disabled={resolving}
+                    onClick={async () => {
+                      setResolving(true)
+                      await claimVictory()
+                      setResolving(false)
+                    }}
+                    className="flex h-10 items-center justify-center gap-2 border border-accent bg-accent text-[12px] font-bold caps-5 text-on-accent transition-all hover:opacity-90 disabled:opacity-50 cursor-pointer"
+                  >
+                    <Sparkles className="h-4 w-4" />
+                    <span>
+                      {resolving
+                        ? 'Claiming…'
+                        : battle.arena?.sourceBoardId
+                          ? 'Claim Rewards & Continue'
+                          : 'Claim Rewards & Return to World'}
+                    </span>
+                  </button>
+                  {battle.arena?.sourceBoardId && (
+                    <button
+                      type="button"
+                      disabled={resolving}
+                      onClick={async () => {
+                        setResolving(true)
+                        await endBattle()
+                        setResolving(false)
+                      }}
+                      className="flex h-8 items-center justify-center gap-1.5 border border-line/60 tone-well-70 text-[11px] font-semibold text-dim transition-colors hover:border-line-strong hover:text-ink disabled:opacity-50 cursor-pointer"
+                    >
+                      <span>Pause Climb & Return to Sanctuary</span>
+                    </button>
+                  )}
+                </div>
               </div>
             )}
 

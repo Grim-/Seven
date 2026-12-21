@@ -317,7 +317,8 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
 
   autoLayoutLayered(
     nodes,
-    edges.map((e) => ({ from: e.fromNodeId, to: e.toNodeId }))
+    edges.map((e) => ({ from: e.fromNodeId, to: e.toNodeId })),
+    { startX: 80, startY: 80, colGap: 460, rowGap: 280 }
   )
 
   const finalNodes: StoryNode[] = nodes.map(({ explicitPos: _ep, ...n }) => n)

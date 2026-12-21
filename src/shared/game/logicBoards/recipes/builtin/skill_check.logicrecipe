@@ -10,6 +10,8 @@ root: logic_root "On Trigger"
 check: logic_skill_check "Perception Check" in:checkId=perception in:dc=12
 pass_heal: logic_heal "Reward Vitality" in:amount=10
 pass_log: logic_log_almanac "Log Breakthrough" in:text="Sharp senses spotted the hidden mechanism in time."
+fail_type: logic_damage_type "Piercing" in:value=piercing
+fail_mk: logic_make_damage "Trap Damage" in:amount=8
 fail_dmg: logic_deal_damage "Complication Damage"
 
 [edges]
@@ -20,3 +22,5 @@ root.triggerer -> pass_heal.target
 pass_heal.next -> pass_log.exec
 check.fail -> fail_dmg.exec
 root.triggerer -> fail_dmg.target
+fail_type.value -> fail_mk.type
+fail_mk.damage -> fail_dmg.damage

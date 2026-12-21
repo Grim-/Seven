@@ -22,7 +22,11 @@ import { ToolError } from '../tools/types'
 import { almanacs } from '../almanac/store'
 import { applyWorldMutations } from './mutations'
 import { factions } from '../factions/store'
+import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
+import { isLogicBoard } from '@shared/game/storyboards'
+import { runLogicBoardLive } from '../logicBoards/runner'
 import { startRun } from '../storyboards/runner'
+import { storyboards } from './storyboards'
 import { saves } from './saves'
 import { worlds } from './store'
 import { recordWorldBeat } from './worldPulse'
@@ -235,7 +239,14 @@ export class WorldEventStore extends EventEmitter {
 
     if (chosen.storyboardId) {
       try {
-        startRun({ world: targetWorld, storyboardId: chosen.storyboardId, caller: { kind: 'world_event', ref: ev.id } })
+        const linked = storyboards.get(targetWorld, chosen.storyboardId) ?? storyboards.get('', chosen.storyboardId)
+        if (linked && (isLogicBoard(linked) || isTypedLogicGraph(linked))) {
+          void runLogicBoardLive({ worldId: targetWorld, boardId: linked.id, board: linked, sourceId: ev.id }).catch(
+            (err) => noteFailure(err, 'logicBoard', `Could not run outcome logic board "${chosen.storyboardId}" for ${ev.title}`)
+          )
+        } else {
+          startRun({ world: targetWorld, storyboardId: chosen.storyboardId, caller: { kind: 'world_event', ref: ev.id } })
+        }
       } catch (err) {
         noteFailure(err, 'storyboard', `Could not run outcome storyboard "${chosen.storyboardId}" for ${ev.title}`)
       }
@@ -243,7 +254,13 @@ export class WorldEventStore extends EventEmitter {
 
     if (chosen.graph && chosen.graph.nodes.length > 0) {
       try {
-        startRun({ world: targetWorld, board: chosen.graph, caller: { kind: 'world_event', ref: ev.id } })
+        if (isLogicBoard(chosen.graph) || isTypedLogicGraph(chosen.graph)) {
+          void runLogicBoardLive({ worldId: targetWorld, boardId: chosen.graph.id, board: chosen.graph, sourceId: ev.id }).catch(
+            (err) => noteFailure(err, 'logicBoard', `Could not run inline outcome logic board for ${ev.title}`)
+          )
+        } else {
+          startRun({ world: targetWorld, board: chosen.graph, caller: { kind: 'world_event', ref: ev.id } })
+        }
       } catch (err) {
         noteFailure(err, 'storyboard', `Could not run inline outcome storyboard for ${ev.title}`)
       }

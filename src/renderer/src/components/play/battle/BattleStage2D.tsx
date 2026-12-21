@@ -4,6 +4,8 @@ import { SheetPortrait } from '../../data/SheetPortrait'
 import { AssetMedia } from '../../pictures/AssetMedia'
 import { countTargetPicks } from '../targeting/targetingStore'
 import type { BattleDayPhase, BattleStageRendererProps, StageCombatant, StageImpactCue } from './BattleStageTypes'
+import { BattleArenaBackdrop } from './BattleArenaBackdrop'
+import { BattleSpectatorRing } from './BattleSpectatorRing'
 import { BattleVfxLayer } from './BattleVfxLayer'
 
 function impactText(cue: StageImpactCue): string {
@@ -444,8 +446,10 @@ export function BattleStage2D({
       className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg select-none"
       onClick={() => onClearSelection?.()}
     >
-      {/* LAYER 1: CONTEXTUAL PLACE / MAP BACKDROP OR ILLUSTRATED HORIZON SCENE */}
-      {resolvedBackdrop ? (
+      {/* LAYER 1: PROCEDURAL ARENA TILEMAP, CONTEXTUAL PLACE/MAP BACKDROP, OR ILLUSTRATED HORIZON SCENE */}
+      {battle.arena ? (
+        <BattleArenaBackdrop arena={battle.arena} />
+      ) : resolvedBackdrop ? (
         <div className="pointer-events-none absolute inset-0">
           <AssetMedia id={resolvedBackdrop} className="h-full w-full object-cover opacity-50 scale-[1.03]" />
           <div className="absolute inset-0 bg-gradient-to-b from-bg/70 via-bg/35 to-bg/92" />
@@ -492,6 +496,11 @@ export function BattleStage2D({
         </div>
       </div>
 
+      {/* LAYER 3.5: PERIMETER SPECTATORS (when Arena config declares spectators) */}
+      {battle.arena?.spectators?.length ? (
+        <BattleSpectatorRing spectators={battle.arena.spectators} activeCues={activeCues} />
+      ) : null}
+
       {/* TOP-CENTER SCENE PLAQUE / TARGETING CUE / ACTIVE ACTION CALLOUT */}
       <div className="pointer-events-none relative z-20 flex flex-col items-center gap-1.5 px-4 pt-3.5">
         {targetingActive ? (
@@ -510,13 +519,22 @@ export function BattleStage2D({
         ) : (
           <div className="flex flex-col items-center gap-1">
             <div className="flex flex-wrap items-center justify-center gap-2 border border-line/55 tone-panel-85 px-3.5 py-1 shadow-lg backdrop-blur-[var(--panel-blur)]">
-              {resolvedPlace && (
+              {battle.arena && (
+                <>
+                  <span className="inline-flex items-center gap-1.5 font-label text-[10.5px] font-bold uppercase tracking-wider text-accent">
+                    {battle.arena.floor ? `FLOOR ${battle.arena.floor}` : 'ARENA'}
+                    {battle.arena.title ? ` · ${battle.arena.title}` : ''}
+                  </span>
+                  {(clockLabel || activeCombatant) && <span className="text-line/70">·</span>}
+                </>
+              )}
+              {resolvedPlace && !battle.arena && (
                 <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-ink">
                   <MapPin className="h-3 w-3 text-accent" />
                   <span>{resolvedPlace}</span>
                 </span>
               )}
-              {resolvedPlace && (clockLabel || activeCombatant) && <span className="text-line/70">·</span>}
+              {resolvedPlace && !battle.arena && (clockLabel || activeCombatant) && <span className="text-line/70">·</span>}
               {clockLabel && (
                 <span className="inline-flex items-center gap-1 text-[10.5px] text-dim">
                   <PhaseIcon phase={dayPhase} />

@@ -130,7 +130,8 @@ const PRIMITIVES: ConstructorParameters<typeof ValuePrimitiveNode>[0][] = [
 
   // World, Map & Environment Kinds
   { id: 'logic_biome_ref', label: 'Biome', subgroup: 'World & Map Kinds', icon: 'Trees', tone: 'ok', type: 'biome', description: 'Reference a registered Map Generator Biome (tundra, desert, forest, etc.).', order: 120 },
-  { id: 'logic_weather_ref', label: 'Weather', subgroup: 'World & Map Kinds', icon: 'CloudRain', tone: 'ok', type: 'weather', defaultVal: { kind: 'ref', refType: 'weather', id: 'blizzard' }, description: 'Reference a Weather state (clear, rain, snow, blizzard, etc.).', order: 121 },
+  { id: 'logic_weather_ref', label: 'Weather', subgroup: 'World & Map Kinds', icon: 'CloudRain', tone: 'ok', type: 'weather', defaultVal: { kind: 'ref', refType: 'weather', id: 'snow' }, description: 'Reference a Weather state (clear, rain, storm, fog, snow, ash, petals, eclipse).', order: 121 },
+  { id: 'logic_mood_ref', label: 'Mood Light', subgroup: 'World & Map Kinds', icon: 'Sun', tone: 'ok', type: 'mood', defaultVal: { kind: 'ref', refType: 'mood', id: 'frost' }, description: 'Reference an ambient Mood Light preset (hearth, sanctuary, blight, frost, crimson, arcane, dusk, storm).', order: 121.5 },
   { id: 'logic_map_ref', label: 'Map Reference', subgroup: 'World & Map Kinds', icon: 'Map', tone: 'ok', type: 'mapRef', description: 'Reference a specific World Map, Blueprint, or Active Map.', order: 122 },
   { id: 'logic_map_graph_ref', label: 'Map Graph', subgroup: 'World & Map Kinds', icon: 'Network', tone: 'ok', type: 'mapGraph', description: 'Reference a Map Generator graph recipe to run on a map.', order: 123 },
   { id: 'logic_faction_ref', label: 'Faction', subgroup: 'World & Map Kinds', icon: 'Crown', tone: 'ok', type: 'faction', description: 'Reference a World Faction.', order: 124 },

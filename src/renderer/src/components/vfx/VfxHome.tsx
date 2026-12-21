@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { CloudRain, Copy, Download, FileUp, Flame, Plus, Repeat, Search, Sparkles, Trash2 } from 'lucide-react'
 import { createDefaultVfxPrefab, isVfxPrefabLooping, type VfxPrefab, type VfxSpace } from '@shared/vfx'
 import { vfxGraphOf } from '@shared/vfx/graph/prefab'
@@ -33,6 +33,7 @@ export function VfxHome({
   onOpenGraph: (graph: VfxGraph) => void
   onOpenId: (id: string) => void
 }) {
+  useEffect(ensureVfxPrefabStoreLoaded, [])
   const graphs = useVfxPrefabStore((s) => s.graphs)
   const prefabs = useVfxPrefabStore((s) => s.prefabs)
   const removeGraph = useVfxPrefabStore((s) => s.remove)

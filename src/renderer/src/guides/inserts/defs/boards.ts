@@ -1,4 +1,7 @@
 import { boardNodeRegistry } from '@shared/extensions/nodes/registry'
+import '@shared/game/storyboards/catalog'
+import '@shared/game/storyboards/recipes'
+import '@shared/game/logicBoards/recipes'
 import { logicNodeRegistry } from '@shared/game/logicBoards/nodes'
 import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
 import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'

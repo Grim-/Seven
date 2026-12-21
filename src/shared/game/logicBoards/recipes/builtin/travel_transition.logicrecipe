@@ -9,7 +9,7 @@ order = 45
 [nodes]
 root: logic_root "On Trigger"
 dest_pos: logic_vec2 "Destination XY" in:value="[10,10]"
-vfx: logic_play_vfx "Warp Flash" in:prefab=portal_flash in:intensity=1.2
+vfx: logic_play_vfx "Warp Flash" in:prefab=arcane_pulse in:intensity=1.2
 warp: logic_move_entity "Warp Triggerer"
 
 [edges]

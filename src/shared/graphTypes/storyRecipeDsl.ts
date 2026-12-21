@@ -417,7 +417,7 @@ export function parseStoryRecipe(raw: string, fallbackId = 'story_recipe'): Stor
     description: meta.description,
     presentation: meta.presentation,
     ...(inputs.length > 0 ? { inputs } : {}),
-    trigger: { on: meta.trigger, once: meta.once },
+    trigger: { on: meta.trigger, once: meta.trigger === 'new_save' ? true : meta.once },
     entryNodeId,
     nodes: finalNodes,
     edges,

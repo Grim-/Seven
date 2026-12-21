@@ -1,5 +1,5 @@
 import type { Point } from '../../shapes'
-import type { BattleActionImpact, BattleLogType, BattleVictorySummary } from './battle'
+import type { BattleActionImpact, BattleArenaConfig, BattleLogType, BattleVictorySummary } from './battle'
 
 export interface CombatAttack {
   id: string
@@ -56,4 +56,5 @@ export interface BattleState {
   logs: CombatLogEntry[]
   victorySummary?: BattleVictorySummary | null
   hasSnapshot?: boolean
+  arena?: BattleArenaConfig | null
 }

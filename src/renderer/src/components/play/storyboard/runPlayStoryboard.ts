@@ -1,5 +1,6 @@
 import type { EffectTargetRef } from '@shared/effects'
-import type { Storyboard, StoryboardBinding } from '@shared/game/storyboards'
+import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
+import { isLogicBoard, type Storyboard, type StoryboardBinding } from '@shared/game/storyboards'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
@@ -17,9 +18,10 @@ export interface PlayStoryboardRunOpts {
 }
 
 /**
- * Single Play View dispatcher for running any Storyboard binding (Triggers, Map Props, or Places).
- * The run is the engine's; a board that never stops on a node needing a screen is done when it
- * answers, and anything it asked to be shown plays here. A run that stopped opens the Stage.
+ * Single Play View dispatcher for running any Storyboard or Logic Board binding (Triggers, Map Props, or Places).
+ * - Logic Boards (`boardKind === 'logic'` or typed `logic_root` graphs) ALWAYS execute headlessly via
+ *   `logicBoards.runLive` and NEVER open a narrative/meta-narrative stage unless they explicitly invoke a Storyboard.
+ * - Storyboards run on the engine's Storyboard runner and only open the Stage if they stop on a waiting node.
  */
 export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<boolean> {
   const { world, title, binding, actorSheet = null, caster = null, onSaveInline } = opts
@@ -28,6 +30,26 @@ export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<bo
     return false
   }
   try {
+    const resolvedBoard: Storyboard | null =
+      binding.graph ??
+      (binding.storyboardId
+        ? ((await engine('storyboards.get', { world, id: binding.storyboardId }).catch(() => null)) ??
+          (await engine('storyboards.get', { world: '', id: binding.storyboardId }).catch(() => null)))
+        : null)
+
+    if (resolvedBoard && (isLogicBoard(resolvedBoard) || isTypedLogicGraph(resolvedBoard))) {
+      const res = await engine('logicBoards.runLive', {
+        worldId: world,
+        boardId: resolvedBoard.id,
+        board: resolvedBoard,
+        triggererId: actorSheet ?? undefined,
+        sourceId: caster && 'placed' in caster ? caster.placed?.id : undefined
+      })
+      const lines = res.appliedLog.filter(Boolean)
+      if (lines.length) toast.info(resolvedBoard.title || title, lines.slice(0, 3).join(' · '))
+      return true
+    }
+
     const outcome = await engine('storyboards.runs.start', {
       world,
       ...(binding.storyboardId ? { storyboardId: binding.storyboardId } : { board: binding.graph }),

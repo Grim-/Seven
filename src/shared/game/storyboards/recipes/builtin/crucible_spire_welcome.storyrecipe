@@ -1,0 +1,18 @@
+[meta]
+id = crucible_spire_welcome
+name = "The Crucible Spire · Herald's Call"
+presentation = stage
+trigger = new_save
+once = true
+description = "Opening scene in the Sanctuary Hall introducing the 100-floor Battle Tower, Quartermaster Vex, the Hearthfire, and the Ascension Gate."
+order = 35
+
+[nodes]
+curtain_1: curtain "The Crucible Spire" curtainMode=fade_black durationMs=700 caption="One hundred tiers of shifting stone, flame, frost, and sky…"
+scene_1: scene_line "Herald Kael" text="One hundred tiers of shifting stone, flame, frost, and sky rise above the Sanctuary Hall."
+  line "One hundred tiers of shifting stone, flame, frost, and sky rise above the Sanctuary Hall." id=l_1
+  line "Every fifth floor opens a Sanctuary respite to mend wounds and trade spoils; every tenth awaits a named Champion." id=l_2
+  line "Step through the Ascension Gate whenever you are ready to face Floor 1." id=l_3
+
+[edges]
+curtain_1 -> scene_1

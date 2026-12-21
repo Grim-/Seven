@@ -6,6 +6,28 @@ export type BattleParticipantKind = 'sheet' | 'creature'
 export type BattleStatus = 'active' | 'victory' | 'defeat' | 'fled'
 export type BattleLogType = 'attack' | 'damage' | 'heal' | 'turn' | 'parley' | 'info' | 'death'
 export type BattleImpactKind = 'damage' | 'heal' | 'buff' | 'miss' | 'death' | 'info'
+export type BattleSpectatorSeat = 'north' | 'south' | 'east' | 'west'
+
+export interface BattleSpectator {
+  id: string
+  name: string
+  image?: string | null
+  seat: BattleSpectatorSeat
+  faction?: string | null
+  cheers?: string[]
+}
+
+export interface BattleArenaConfig {
+  recipeId: string
+  seed: number
+  title?: string
+  subtitle?: string
+  floor?: number
+  spectators?: BattleSpectator[]
+  /** Logic Board + `logic_start_arena_battle` node that launched this battle; resumed via `onVictory` / `onDefeat` exec outputs. */
+  sourceBoardId?: string | null
+  sourceNodeId?: string | null
+}
 
 export interface BattleSnapshot {
   takenAt: number
@@ -77,6 +99,7 @@ export interface BattleRecord {
   logs: BattleLogEntry[]
   snapshot?: BattleSnapshot | null
   victorySummary?: BattleVictorySummary | null
+  arena?: BattleArenaConfig | null
 }
 
 const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
@@ -88,6 +111,52 @@ const KINDS = new Set<BattleParticipantKind>(['sheet', 'creature'])
 const STATUSES = new Set<BattleStatus>(['active', 'victory', 'defeat', 'fled'])
 const LOG_TYPES = new Set<BattleLogType>(['attack', 'damage', 'heal', 'turn', 'parley', 'info', 'death'])
 const IMPACT_KINDS = new Set<BattleImpactKind>(['damage', 'heal', 'buff', 'miss', 'death', 'info'])
+const SPECTATOR_SEATS = new Set<BattleSpectatorSeat>(['north', 'south', 'east', 'west'])
+
+function cleanSpectator(raw: unknown): BattleSpectator | null {
+  const v = obj(raw)
+  const id = str(v.id)
+  const name = str(v.name)
+  if (!id || !name) return null
+  const image = str(v.image) || null
+  const faction = str(v.faction) || null
+  const cheers = Array.isArray(v.cheers)
+    ? v.cheers.filter((c): c is string => typeof c === 'string' && c.trim().length > 0).slice(0, 12)
+    : undefined
+  return {
+    id,
+    name,
+    ...(image ? { image } : {}),
+    seat: SPECTATOR_SEATS.has(v.seat as BattleSpectatorSeat) ? (v.seat as BattleSpectatorSeat) : 'north',
+    ...(faction ? { faction } : {}),
+    ...(cheers?.length ? { cheers } : {})
+  }
+}
+
+export function cleanBattleArena(raw: unknown): BattleArenaConfig | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  const v = obj(raw)
+  const recipeId = str(v.recipeId).trim()
+  if (!recipeId) return null
+  const title = str(v.title).trim() || undefined
+  const subtitle = str(v.subtitle).trim() || undefined
+  const floor = typeof v.floor === 'number' && Number.isFinite(v.floor) ? Math.max(1, Math.floor(v.floor)) : undefined
+  const spectators = Array.isArray(v.spectators)
+    ? v.spectators.map(cleanSpectator).filter((s): s is BattleSpectator => s !== null).slice(0, 24)
+    : undefined
+  const sourceBoardId = str(v.sourceBoardId).trim() || null
+  const sourceNodeId = str(v.sourceNodeId).trim() || null
+  return {
+    recipeId,
+    seed: Math.floor(num(v.seed, 1)),
+    ...(title ? { title } : {}),
+    ...(subtitle ? { subtitle } : {}),
+    ...(floor !== undefined ? { floor } : {}),
+    ...(spectators?.length ? { spectators } : {}),
+    ...(sourceBoardId ? { sourceBoardId } : {}),
+    ...(sourceNodeId ? { sourceNodeId } : {})
+  }
+}
 
 function cleanParticipant(raw: unknown): BattleParticipant | null {
   const v = obj(raw)
@@ -199,6 +268,7 @@ export function cleanBattleRecord(raw: unknown): BattleRecord | null {
   const backdropImage = str(v.backdropImage) || null
   const snapshot = cleanSnapshot(v.snapshot)
   const victorySummary = cleanVictorySummary(v.victorySummary)
+  const arena = cleanBattleArena(v.arena)
   return {
     id,
     map,
@@ -212,6 +282,7 @@ export function cleanBattleRecord(raw: unknown): BattleRecord | null {
     economy: cleanEconomy(v.economy),
     logs: (Array.isArray(v.logs) ? v.logs : []).map(cleanLog).filter((l): l is BattleLogEntry => l !== null).slice(-60),
     ...(snapshot ? { snapshot } : {}),
-    ...(victorySummary ? { victorySummary } : {})
+    ...(victorySummary ? { victorySummary } : {}),
+    ...(arena ? { arena } : {})
   }
 }

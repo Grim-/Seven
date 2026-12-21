@@ -12,7 +12,7 @@ roll: logic_dice_roll "Roll 2d6" in:formula="2d6"
 dtype: logic_damage_type "Piercing" in:value=piercing
 mk_dmg: logic_make_damage "Make Damage"
 dmg: logic_deal_damage "Spring Trap"
-vfx: logic_play_vfx "Spike Burst" in:prefab=spark_burst in:intensity=1.4
+vfx: logic_play_vfx "Spike Burst" in:prefab=slash_arc in:intensity=1.4
 
 [edges]
 root.exec -> dmg.exec

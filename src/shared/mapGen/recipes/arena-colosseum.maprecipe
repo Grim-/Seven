@@ -1,0 +1,27 @@
+[meta]
+id = builtin:arena:colosseum
+name = Colosseum Pit
+category = Arena
+order = 90
+size = 36
+seed = arena-colosseum-7
+description = Circular sand combat pit ringed by tiered stone walls and outer spectator stands.
+
+[nodes]
+n_root = root(size=[36, 22]) at=60,180
+n_all = value_float(value=1) at=280,440
+n_stands = fill_map(fill=stone_floor) at=520,180
+n_wallBlob = stamp_blob(size=[28, 18]) at=520,440
+n_wall = stamp_apply(fill=rock) at=820,180
+n_pitBlob = stamp_blob(size=[20, 12]) at=820,440
+n_pit = stamp_apply(fill=sand) at=1120,180
+n_out = map_output(layerName="Colosseum Pit") at=1420,180
+
+[wires]
+n_root.out -> n_stands.in
+n_all.value -> n_stands.mask
+n_stands.out -> n_wall.base
+n_wallBlob.mask -> n_wall.mask
+n_wall.map -> n_pit.base
+n_pitBlob.mask -> n_pit.mask
+n_pit.map -> n_out.map

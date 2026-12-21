@@ -214,11 +214,61 @@ export function assetUrl(asset: AssetMeta, thumb?: number): string {
   return base
 }
 
-const MAX_BLOB_THUMBS = 256
+const MAX_BLOB_THUMBS = 1024
+const MAX_CONCURRENT_THUMB_FETCHES = 6
 const blobThumbCache = new LruCache<string, string>(MAX_BLOB_THUMBS)
 const blobThumbPending = new Map<string, Promise<string | null>>()
 
+interface QueuedThumbTask {
+  url: string
+  cancelled: boolean
+  resolve: (url: string | null) => void
+}
+const thumbQueue: QueuedThumbTask[] = []
+let activeThumbFetches = 0
+
+function pumpThumbQueue(): void {
+  while (activeThumbFetches < MAX_CONCURRENT_THUMB_FETCHES && thumbQueue.length > 0) {
+    // LIFO so currently visible tiles after a fast scroll load first.
+    const task = thumbQueue.pop()!
+    if (task.cancelled) continue
+    const cached = blobThumbCache.get(task.url)
+    if (cached) {
+      task.resolve(cached)
+      continue
+    }
+    activeThumbFetches++
+    const run =
+      blobThumbPending.get(task.url) ??
+      (() => {
+        const p = fetch(task.url)
+          .then((res) => (res.ok ? res.blob() : null))
+          .then((blob) => {
+            if (!blob) return null
+            const objUrl = URL.createObjectURL(blob)
+            blobThumbCache.set(task.url, objUrl, (_evictedKey, oldUrl) => {
+              URL.revokeObjectURL(oldUrl)
+            })
+            return objUrl
+          })
+          .catch(() => null)
+          .finally(() => {
+            blobThumbPending.delete(task.url)
+          })
+        blobThumbPending.set(task.url, p)
+        return p
+      })()
+    void run.then((resolved) => {
+      activeThumbFetches--
+      if (!task.cancelled) task.resolve(resolved)
+      pumpThumbQueue()
+    })
+  }
+}
+
 function clearBlobThumbs(): void {
+  for (const t of thumbQueue) t.cancelled = true
+  thumbQueue.length = 0
   for (const key of [...blobThumbCache.keys()]) {
     const url = blobThumbCache.peek(key)
     blobThumbCache.delete(key)
@@ -230,32 +280,24 @@ useVault.subscribe((s, prev) => {
   if (prev.status.unlocked && !s.status.unlocked) clearBlobThumbs()
 })
 
-function fetchThumbBlob(url: string): Promise<string | null> {
+function enqueueThumbBlob(url: string, onDone: (resolved: string | null) => void): () => void {
   const cached = blobThumbCache.get(url)
-  if (cached) return Promise.resolve(cached)
-  const inflight = blobThumbPending.get(url)
-  if (inflight) return inflight
-  const promise = fetch(url)
-    .then((res) => (res.ok ? res.blob() : null))
-    .then((blob) => {
-      if (!blob) return null
-      const objUrl = URL.createObjectURL(blob)
-      blobThumbCache.set(url, objUrl, (_evictedKey, oldUrl) => {
-        URL.revokeObjectURL(oldUrl)
-      })
-      return objUrl
-    })
-    .catch(() => null)
-    .finally(() => {
-      blobThumbPending.delete(url)
-    })
-  blobThumbPending.set(url, promise)
-  return promise
+  if (cached) {
+    onDone(cached)
+    return () => undefined
+  }
+  const task: QueuedThumbTask = { url, cancelled: false, resolve: onDone }
+  thumbQueue.push(task)
+  pumpThumbQueue()
+  return () => {
+    task.cancelled = true
+  }
 }
 
 /**
  * Returns an instant in-memory `blob:` URL for image thumbnails so scrolling a virtualised
  * grid never re-fetches or re-decrypts images on remount (cleared automatically on vault lock).
+ * Uses a bounded LIFO concurrency queue so mounting 100+ tiles never stalls the main process.
  */
 export function useCachedThumbUrl(asset: AssetMeta | null | undefined, thumb?: number): string | null {
   const rawUrl = asset && asset.kind === 'image' ? assetUrl(asset, thumb) : null
@@ -278,11 +320,12 @@ export function useCachedThumbUrl(asset: AssetMeta | null | undefined, thumb?: n
     }
     let live = true
     setSrc(null)
-    void fetchThumbBlob(rawUrl).then((resolved) => {
+    const cancel = enqueueThumbBlob(rawUrl, (resolved) => {
       if (live) setSrc(resolved ?? rawUrl)
     })
     return () => {
       live = false
+      cancel()
     }
   }, [rawUrl, useBlob])
 

@@ -1,0 +1,24 @@
+[meta]
+id = thaw_spring
+name = "Spring Thaw (Melt Snow & Clear Weather)"
+category = events
+dmCallable = true
+signals = spring_thaw_triggered
+description = "Clears winter weather back to clear skies and melts snow and ice back to grass and water on the Active Map in place."
+order = 16
+
+[nodes]
+root: logic_root "On Trigger"
+clear_wx: logic_weather_ref "Clear Skies" in:value=clear
+set_wx: logic_set_map_weather "Clear Atmosphere" in:mood=hearth in:intensity=0.25
+run_gen: logic_run_map_graph "Melt Snow & Ice" in:graph="builtin:mutate:thaw-spring"
+log: logic_log_almanac "Record Spring Thaw" in:text="Warm winds melted the snow and ice across the region."
+
+[edges]
+root.exec -> set_wx.exec
+root.activeMap -> set_wx.targetMap
+clear_wx.value -> set_wx.weather
+set_wx.next -> run_gen.exec
+root.activeMap -> run_gen.targetMap
+clear_wx.value -> run_gen.weatherOverride
+run_gen.done -> log.exec

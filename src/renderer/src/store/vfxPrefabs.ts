@@ -62,10 +62,9 @@ export const useVfxPrefabStore = create<VfxPrefabStoreState>((_set, get) => ({
 export function ensureVfxPrefabStoreLoaded(): void {
   if (initialized) return
   initialized = true
-  void useVfxPrefabStore.getState().refresh()
-  on('vfx.changed', () => {
-    void useVfxPrefabStore.getState().refresh()
-  })
+  const load = () => void useVfxPrefabStore.getState().refresh().catch(noteFailure('vfx', 'Could not load saved VFX graphs'))
+  load()
+  on('vfx.changed', load)
   vfxRecipeRegistry.subscribe(() => {
     void publish()
   })

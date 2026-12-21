@@ -284,11 +284,43 @@ export class SecureFs {
     return !this.plain(rel.split(path.sep).join('/'))
   }
 
+  private replaceFileSync(tmp: string, target: string): void {
+    const retryable = new Set(['EPERM', 'EBUSY', 'EACCES'])
+    const delays = [10, 20, 40, 80, 120]
+    let lastErr: unknown = null
+    for (let attempt = 0; attempt <= delays.length; attempt++) {
+      try {
+        fs.renameSync(tmp, target)
+        return
+      } catch (err) {
+        const code = (err as NodeJS.ErrnoException)?.code ?? ''
+        lastErr = err
+        if (!retryable.has(code)) break
+        if (attempt < delays.length) {
+          Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, delays[attempt])
+        }
+      }
+    }
+    // Windows fallback: if Defender/indexer holds target without FILE_SHARE_DELETE, overwrite in place then clean up tmp.
+    const code = (lastErr as NodeJS.ErrnoException)?.code ?? ''
+    if (retryable.has(code)) {
+      try {
+        fs.copyFileSync(tmp, target)
+        try { fs.rmSync(tmp, { force: true }) } catch { /* best-effort cleanup of temp file */ }
+        return
+      } catch (copyErr) {
+        lastErr = copyErr
+      }
+    }
+    try { fs.rmSync(tmp, { force: true }) } catch { /* best-effort cleanup of temp file */ }
+    throw lastErr
+  }
+
   private atomic(file: string, data: Buffer | string): void {
     fs.mkdirSync(path.dirname(file), { recursive: true })
     const tmp = `${file}.${process.pid}.${Math.random().toString(36).slice(2, 7)}.tmp`
     fs.writeFileSync(tmp, data)
-    fs.renameSync(tmp, file)
+    this.replaceFileSync(tmp, file)
   }
 
   decode(buf: Buffer): Buffer {
@@ -344,7 +376,7 @@ export class SecureFs {
       fs.closeSync(inp)
       fs.closeSync(out)
     }
-    fs.renameSync(tmp, target)
+    this.replaceFileSync(tmp, target)
     if (size <= PENDING_MAX) this.remember(target, { complete: true, bytes: fs.readFileSync(source) })
   }
 

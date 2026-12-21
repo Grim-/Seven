@@ -2,8 +2,10 @@ import { useMemo, useState } from 'react'
 import { Check, Pencil, Plus } from 'lucide-react'
 import { BOARD_KINDS } from '@shared/boards/boardIdentity'
 import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
+import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
 import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
 import '@shared/game/logicBoards/recipes'
+import { useExtensions } from '../../lib/useExtensions'
 import { BoardIcon } from '../boards/BoardBadge'
 import { toId } from '@shared/ids'
 import { cn } from '../../lib/cn'
@@ -27,6 +29,8 @@ export interface StoryboardSelectProps {
   hideInlineButton?: boolean
 }
 
+export const LOGIC_RECIPE_OPTION_PREFIX = '__logic_recipe__:'
+
 export function useStoryboardOptions(explicitWorldId?: string | null): {
   boards: Storyboard[]
   options: BrowseOption[]
@@ -34,6 +38,7 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
 } {
   const scopedWorld = useWorldScope()
   const worldId = (explicitWorldId !== undefined ? explicitWorldId : scopedWorld)?.trim() || ''
+  const logicRecipes = useExtensions(logicRecipeRegistry)
 
   const worldBoards =
     useLive<Storyboard[]>(
@@ -54,36 +59,38 @@ export function useStoryboardOptions(explicitWorldId?: string | null): {
     const boards: Storyboard[] = []
     const options: BrowseOption[] = []
 
-    for (const b of worldBoards) {
-      if (seen.has(b.id)) continue
+    const pushBoard = (b: Storyboard, scopeLabel: 'World' | 'Global') => {
+      if (seen.has(b.id)) return
       seen.add(b.id)
       boards.push(b)
-      const kind = isLogicBoard(b) ? 'logic' : 'storyboard'
+      const kind = isLogicBoard(b) || isTypedLogicGraph(b) ? 'logic' : 'storyboard'
       options.push({
         value: b.id,
         label: b.title || b.id,
-        group: b.tags?.[0] ?? (kind === 'logic' ? 'World logic boards' : 'World storyboards'),
+        group: b.tags?.[0] ?? (kind === 'logic' ? `${scopeLabel} logic boards` : `${scopeLabel} storyboards`),
         note: `${BOARD_KINDS[kind].label} · ${b.nodes.length} nodes${kind === 'storyboard' ? ` · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}` : ''}${b.description ? ` — ${b.description}` : ''}`,
         leading: <BoardIcon kind={kind} className="h-3.5 w-3.5" />
       })
     }
 
-    for (const b of globalBoards) {
-      if (seen.has(b.id)) continue
-      seen.add(b.id)
-      boards.push(b)
-      const kind = isLogicBoard(b) ? 'logic' : 'storyboard'
+    for (const b of worldBoards) pushBoard(b, 'World')
+    for (const b of globalBoards) pushBoard(b, 'Global')
+
+    // Also surface built-in & module Logic Board recipes directly so users can link any preset without opening it first
+    const sortedRecipes = [...logicRecipes].sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
+    for (const rec of sortedRecipes) {
+      if (rec.id === 'blank_logic') continue
       options.push({
-        value: b.id,
-        label: b.title || b.id,
-        group: b.tags?.[0] ?? (kind === 'logic' ? 'Global logic boards' : 'Global storyboards'),
-        note: `${BOARD_KINDS[kind].label} · ${b.nodes.length} nodes${kind === 'storyboard' ? ` · ${PRESENTATION_LABEL[b.presentation ?? 'stage']}` : ''}${b.description ? ` — ${b.description}` : ''}`,
-        leading: <BoardIcon kind={kind} className="h-3.5 w-3.5" />
+        value: `${LOGIC_RECIPE_OPTION_PREFIX}${rec.id}`,
+        label: rec.name,
+        group: 'Logic Board Presets (create & link)',
+        note: `Logic Board Preset${rec.description ? ` — ${rec.description}` : ''}`,
+        leading: <BoardIcon kind="logic" className="h-3.5 w-3.5" />
       })
     }
 
     return { boards, options, worldId }
-  }, [worldBoards, globalBoards, worldId])
+  }, [worldBoards, globalBoards, logicRecipes, worldId])
 }
 
 export function StoryboardSelect({
@@ -148,6 +155,24 @@ export function StoryboardSelect({
     setModalOpen(false)
   }
 
+  const handlePick = (picked: string | null) => {
+    if (picked && picked.startsWith(LOGIC_RECIPE_OPTION_PREFIX)) {
+      const recipeId = picked.slice(LOGIC_RECIPE_OPTION_PREFIX.length)
+      void engine('storyboards.createStarter', {
+        world: worldId,
+        boardKind: 'logic',
+        starter: recipeId,
+        presentation: 'inline',
+        targetWorldMode: worldId ? 'specific' : 'running',
+        ...(worldId ? { targetWorldId: worldId } : {})
+      })
+        .then((created) => onChange(created.id))
+        .catch(failed('Could not create Logic Board from preset'))
+      return
+    }
+    onChange(picked)
+  }
+
   return (
     <>
       <div className={cn('flex items-center gap-1.5 w-full', className)}>
@@ -156,7 +181,7 @@ export function StoryboardSelect({
             value={value ?? null}
             options={options}
             placeholder={placeholder}
-            onChange={onChange}
+            onChange={handlePick}
             className="h-full w-full"
           />
         </div>

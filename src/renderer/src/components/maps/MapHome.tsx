@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import {
   Copy,
   FileUp,
@@ -14,6 +14,8 @@ import { ANY_ZOOM, type ImageLayerData, type MapMeta, type TileLayerData } from 
 import { formatMapRecipeDsl } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { mapRecipeRegistry, type MapRecipeDef } from '@shared/extensions/mapGen/recipes'
+import { generateSubdivision } from '@shared/game/subdivision'
+import { anchorSpawners, graphResultTiles, terrainTilesetFor, writeGeneratedMap } from '@shared/mapGen/writeMap'
 import '@shared/mapGen'
 import type { LibrarySection } from '@shared/types'
 import { cn } from '../../lib/cn'
@@ -21,8 +23,10 @@ import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useExtensions } from '../../lib/useExtensions'
 import { useLive } from '../../lib/useLive'
-import type { DataSelection } from '../../store/data'
-import { useMapGraphStore } from '../../store/mapGraphs'
+import { useApp } from '../../store/app'
+import { useData, type DataSelection } from '../../store/data'
+import { ensureMapGraphStoreLoaded, useMapGraphStore } from '../../store/mapGraphs'
+import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
 import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
 import { Input, SearchBar, VectorField, confirmDelete, openMenu } from '../ui'
@@ -30,6 +34,7 @@ import { pickMapPicture } from './addImageLayer'
 import { MapImporter } from './MapImporter'
 import { MapThumb } from './MapSurfaces'
 import { MapRecipeThumb } from './generator/RecipeGallery'
+import { MapGeneratorSlateBody, type ExtendedGenerateConfig } from './MapGeneratorSlateBody'
 
 const CELL = 32
 
@@ -61,6 +66,7 @@ export function MapHome({
   select: (s: DataSelection | null) => void
 }) {
   const maps = useLive<MapMeta[]>(() => engine('maps.list').catch(() => []), 'maps.changed', []) ?? []
+  useEffect(ensureMapGraphStoreLoaded, [])
   const savedGraphs = useMapGraphStore((s) => s.graphs)
   const registeredRecipes = useExtensions(mapRecipeRegistry)
 
@@ -71,6 +77,7 @@ export function MapHome({
   const [search, setSearch] = useState('')
   const [recipeCategory, setRecipeCategory] = useState<string>('All')
   const [importOpen, setImportOpen] = useState(false)
+  const [previewRecipe, setPreviewRecipe] = useState<MapRecipeDef | null>(null)
 
   const allRecipes = useMemo<MapRecipeDef[]>(() => {
     const custom: MapRecipeDef[] = savedGraphs.map((g) => ({
@@ -239,6 +246,79 @@ export function MapHome({
     })
 
   const isRecipes = activeTab === 'recipes'
+
+  const createFromGenerated = async (cfg: ExtendedGenerateConfig, fallbackName: string) => {
+    if (creating) return
+    setCreating(true)
+    try {
+      const prebuilt = cfg.prebuilt
+      const w = prebuilt?.map.width ?? cfg.graph?.width ?? cfg.width ?? size[0]
+      const h = prebuilt?.map.height ?? cfg.graph?.height ?? cfg.height ?? size[1]
+      const name = resolveName(cfg.graph?.name || fallbackName)
+      const created = await engine('maps.create', {
+        name,
+        init: {
+          size: { w: w * CELL, h: h * CELL },
+          tile: { w: CELL, h: CELL },
+          ...(cfg.graph ? { generator: cfg.graph } : {})
+        }
+      })
+      if (prebuilt) {
+        const outNode = cfg.graph?.nodes.find((n) => n.kind === 'map_output')
+        const recipeTilesetId = (outNode?.params.tilesetAssetId as string | undefined) || null
+        const overrideAssetId = recipeTilesetId ?? useApp.getState().settings?.defaultTilesetAssetId ?? null
+        const bundled = await engine('maps.ensureDefaultTileset', { overrideAssetId })
+        if (bundled) useData.getState().onAsset(bundled.asset.id, bundled.asset)
+        const written = writeGeneratedMap(created, {
+          label: 'Graph',
+          map: prebuilt.map,
+          tiles: graphResultTiles(prebuilt),
+          tileset: terrainTilesetFor(created, bundled),
+          spawners: prebuilt.anchors ? anchorSpawners(prebuilt) : [],
+          generator: cfg.graph
+        })
+        const withSub = {
+          ...written.map,
+          subdivision: generateSubdivision(written.map, written.map.subdivision?.parameters.spacing)
+        }
+        await engine('maps.save', { map: withSub })
+      } else if (cfg.graph?.id) {
+        await engine('mapGraphs.applyToMap', {
+          graphId: cfg.graph.id,
+          target: { kind: 'blueprint', map: created.id },
+          width: w,
+          height: h,
+          seed: cfg.graph.seed
+        }).catch(noteFailure('maps', 'Could not apply generated map graph'))
+      }
+      setPreviewRecipe(null)
+      setNewName('')
+      select({ kind: 'map', id: created.id })
+      toast.success('Map Created', `Created "${created.name}"`)
+    } catch (err) {
+      failed('Could not create map from recipe')(err)
+    } finally {
+      setCreating(false)
+    }
+  }
+
+  if (previewRecipe) {
+    return (
+      <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
+        <MapGeneratorSlateBody
+          key={previewRecipe.id}
+          initialRecipeId={previewRecipe.id}
+          initialGraph={previewRecipe.graph}
+          applyLabel="Create Map"
+          onGenerate={(cfg) => createFromGenerated(cfg, previewRecipe.name)}
+          onArmStamp={() => {
+            toast.info('Open a Map to Stamp', 'Click Create Map to save this graph into a new map first.')
+          }}
+          onClose={() => setPreviewRecipe(null)}
+        />
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col overflow-y-auto bg-bg p-5 font-ui text-ink">
@@ -480,13 +560,18 @@ export function MapHome({
                       key={r.id}
                       type="button"
                       disabled={creating}
-                      onClick={() => void createProcedural(r)}
+                      onClick={() => setPreviewRecipe(r)}
                       onContextMenu={(e) => {
                         e.preventDefault()
                         openMenu(e, r.name, [
                           {
-                            label: `Generate Map (${size[0]}×${size[1]})`,
-                            icon: <Sparkles className="h-3.5 w-3.5 text-accent" />,
+                            label: 'Inspect Graph (No Copy)',
+                            icon: <MapIcon className="h-3.5 w-3.5 text-accent" />,
+                            onSelect: () => setPreviewRecipe(r)
+                          },
+                          {
+                            label: `Create New Map (${size[0]}×${size[1]})`,
+                            icon: <Sparkles className="h-3.5 w-3.5 text-ok" />,
                             onSelect: () => void createProcedural(r)
                           },
                           {

@@ -1,0 +1,28 @@
+[meta]
+id = crucible_tower_floor
+name = "Crucible Tower · Arena Floor Trial"
+category = events
+dmCallable = true
+signals = spire_enter_arena
+description = "Launches a procedural Arena Battle for the current floor. On Victory, advances spire_floor and logs the triumph so the player returns to the Sanctuary Hall to rest, shop, and RP before challenging the next floor. On Defeat, resets the win streak and logs the setback."
+order = 25
+
+[nodes]
+root: logic_root "On Enter Arena"
+get_floor: logic_get_flag "Current Floor" in:key="spire_floor"
+fight: logic_start_arena_battle "Arena Trial" in:count=1 in:arenaRecipe="builtin:arena:colosseum"
+add_floor: logic_add "Next Floor" in:b=1
+save_floor: logic_set_flag "Save Next Floor" in:key="spire_floor"
+log_win: logic_log_almanac "Log Floor Victory" in:text="Triumphed in the Crucible Spire arena and returned to the Sanctuary Hall to rest at the Hearthfire, trade with Quartermaster Vex, and prepare for the next floor."
+reset_streak: logic_set_flag "Reset Streak" in:key="spire_streak" in:value="0"
+log_fall: logic_log_almanac "Log Arena Defeat" in:text="Driven back from the Crucible Spire arena and carried to the Sanctuary Hearthfire to recover."
+
+[edges]
+root.exec -> fight.exec
+get_floor.number -> fight.floor
+fight.onVictory -> save_floor.exec
+fight.floorOut -> add_floor.a
+add_floor.result -> save_floor.value
+save_floor.next -> log_win.exec
+fight.onDefeat -> reset_streak.exec
+reset_streak.next -> log_fall.exec

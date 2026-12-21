@@ -1,0 +1,15 @@
+[meta]
+id = quartermaster_shop
+name = "Sanctuary · Quartermaster Shop"
+category = mechanics
+dmCallable = true
+signals = open_quartermaster_shop
+description = "Opens the Quartermaster's Armory Shop in Play View so the player can buy potions, weapons, and upgrades or sell arena spoils."
+order = 27
+
+[nodes]
+root: logic_root "On Visit Quartermaster"
+shop: logic_open_shop "Open Armory Shop" in:title="Quartermaster Vex's Armory" in:shopKey="quartermaster_vex" in:buyRate=1 in:sellRate=0.6
+
+[edges]
+root.exec -> shop.exec

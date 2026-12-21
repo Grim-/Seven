@@ -20,7 +20,7 @@ Rules:
 - ALWAYS start `[nodes]` with `root: logic_root "On Trigger"`. Never emit floating single-node graphs.
 - Wire `root.exec` into your first action/flow node, and wire `root.triggerer` into `target` inputs so the board works for any entity (NPC, creature, or player) — only use `logic_get_player` when the user explicitly asks to target only the player.
 - Wire `root.activeMap` and `root.position` into map/weather/spawn/VFX nodes so the board works on whichever map it fires on.
-- Set inline unwired input values using `in:<portId>=<value>` (e.g. `in:dc=13`, `in:formula="2d6"`, `in:weather=blizzard`).
+- Set inline unwired input values using `in:<portId>=<value>` (e.g. `in:dc=13`, `in:formula="2d6"`, `in:weather=snow`).
 - Wire explicit ports in `[edges]` using `fromNode.outPort -> toNode.inPort`.
 
 Format:
@@ -47,10 +47,10 @@ dtype.value -> mk.type
 mk.damage -> dmg.damage
 
 Available Logic Board nodes in this Seven installation:
-{{insert:logicNodes}}
+{{live:logicNodes}}
 
 Existing Logic Recipes (do not reuse their IDs):
-{{insert:logicRecipes}}
+{{live:logicRecipes}}
 ```
 
 ## Prompt 2: Build a Storyboard (`.storyrecipe`)
@@ -81,8 +81,8 @@ curtain_1 -> scene_1
 scene_1 -> choice_1
 
 Available Storyboard nodes in this Seven installation:
-{{insert:boardNodes}}
+{{live:boardNodes}}
 
 Existing Story Recipes (do not reuse their IDs):
-{{insert:storyRecipes}}
+{{live:storyRecipes}}
 ```

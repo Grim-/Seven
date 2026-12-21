@@ -47,7 +47,7 @@ interface StoredAsset {
   mime: string
 }
 
-const MAX_THUMB_CACHE = 256
+const MAX_THUMB_CACHE = 1024
 const thumbCache = new Map<string, { bytes: Uint8Array<ArrayBuffer>; mime: string }>()
 const metaCache = new Map<string, StoredAsset>()
 
@@ -74,7 +74,7 @@ function parseThumbWidth(raw: string | null): number | null {
   return clamped
 }
 
-function serveThumbnail(id: string, found: StoredAsset, width: number, sealed: boolean): Response | null {
+async function serveThumbnail(id: string, found: StoredAsset, width: number, sealed: boolean): Promise<Response | null> {
   if (!found.mime.startsWith('image/') || found.mime === 'image/gif' || found.mime === 'image/svg+xml') return null
   const key = `${id}@${width}`
   let entry = thumbCache.get(key)
@@ -82,6 +82,8 @@ function serveThumbnail(id: string, found: StoredAsset, width: number, sealed: b
     thumbCache.delete(key)
     thumbCache.set(key, entry)
   } else {
+    // Yield to the main-process event loop before synchronous nativeImage decode/resize so UI & IPC stay responsive.
+    await new Promise<void>((r) => setImmediate(r))
     const raw = sealed ? mainSecure.readBytes(found.file) : fs.readFileSync(found.file)
     const img = nativeImage.createFromBuffer(Buffer.from(raw))
     if (img.isEmpty()) return null
@@ -89,8 +91,12 @@ function serveThumbnail(id: string, found: StoredAsset, width: number, sealed: b
     if (sz.width <= width) {
       entry = { bytes: Uint8Array.from(raw), mime: found.mime }
     } else {
-      const resized = img.resize({ width, quality: 'good' }).toPNG()
-      entry = { bytes: Uint8Array.from(resized), mime: 'image/png' }
+      const scaled = img.resize({ width, quality: 'good' })
+      if (found.mime === 'image/jpeg') {
+        entry = { bytes: Uint8Array.from(scaled.toJPEG(82)), mime: 'image/jpeg' }
+      } else {
+        entry = { bytes: Uint8Array.from(scaled.toPNG()), mime: 'image/png' }
+      }
     }
     cacheThumb(key, entry)
   }
@@ -144,7 +150,7 @@ export function handleAssets(): void {
       const sealed = sealedFile(found.file)
       const thumbWidth = parseThumbWidth(url.searchParams.get('w'))
       if (thumbWidth) {
-        const thumbRes = serveThumbnail(id, found, thumbWidth, sealed)
+        const thumbRes = await serveThumbnail(id, found, thumbWidth, sealed)
         if (thumbRes) return thumbRes
       }
       if (!sealed) {

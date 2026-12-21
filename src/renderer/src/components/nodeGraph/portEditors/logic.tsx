@@ -1,6 +1,9 @@
-import { useMemo } from 'react'
-import { useSyncExternalStore } from 'react'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { ZONE_MOOD_PRESETS } from '@shared/game/components/zone/ZoneAtmosphere'
+import { BUILTIN_WEATHER_DEFS } from '@shared/game/weather'
 import { mapGraphLibrary } from '@shared/mapGen/nodes/library'
+import { ensureMapGraphStoreLoaded } from '../../../store/mapGraphs'
+import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../../../store/vfxPrefabs'
 import { activeUse, writeMapRef } from '@shared/mapGen/mapRef'
 import type { MapMeta } from '@shared/maps'
 import { engine } from '../../../lib/ipc'
@@ -8,18 +11,18 @@ import { useLive } from '../../../lib/useLive'
 import { BrowsePick, InlineEdit, ScrubNumber } from '../../ui'
 import { registerPortEditor, shownValue, type PortEditorProps } from './registry'
 
-const WEATHER_OPTIONS = [
-  { value: 'clear', label: 'Clear', group: 'Weather' },
-  { value: 'overcast', label: 'Overcast', group: 'Weather' },
-  { value: 'rain', label: 'Rain', group: 'Weather' },
-  { value: 'storm', label: 'Storm', group: 'Weather' },
-  { value: 'fog', label: 'Fog', group: 'Weather' },
-  { value: 'snow', label: 'Snow', group: 'Weather' },
-  { value: 'blizzard', label: 'Blizzard (Cold)', group: 'Weather' },
-  { value: 'heatwave', label: 'Heatwave', group: 'Weather' },
-  { value: 'sandstorm', label: 'Sandstorm', group: 'Weather' },
-  { value: 'ash', label: 'Ashfall', group: 'Weather' }
-]
+const WEATHER_OPTIONS = BUILTIN_WEATHER_DEFS.map((w) => ({
+  value: w.id,
+  label: w.label,
+  group: 'Weather',
+  note: w.description
+}))
+
+const MOOD_OPTIONS = ZONE_MOOD_PRESETS.map((m) => ({
+  value: m,
+  label: m === 'none' ? 'None (Use Weather Default)' : m.charAt(0).toUpperCase() + m.slice(1),
+  group: 'Mood Light'
+}))
 
 const FALLBACK_DAMAGE_TYPES = [
   { value: 'physical', label: 'Physical', group: 'Damage' },
@@ -42,6 +45,18 @@ function TextPortEditor({ spec, value, onChange }: PortEditorProps) {
   const shown = shownValue(spec)
   const fallback = shown?.kind === 'string' ? shown.value : shown?.kind === 'ref' ? shown.id : ''
   const current = strOf(value, fallback)
+  if (spec.choices?.length) {
+    return (
+      <div className="w-36">
+        <BrowsePick
+          value={current}
+          options={spec.choices.map((c) => ({ value: c.value, label: c.label, group: spec.label }))}
+          placeholder={spec.label}
+          onChange={(next) => onChange(next ?? '')}
+        />
+      </div>
+    )
+  }
   return (
     <div className="w-32">
       <InlineEdit
@@ -49,6 +64,43 @@ function TextPortEditor({ spec, value, onChange }: PortEditorProps) {
         placeholder={spec.hint ?? spec.label}
         onSave={(next) => onChange(next)}
         className="h-6 border border-line/50 tone-well-60 px-1.5 text-[11px]"
+      />
+    </div>
+  )
+}
+
+function MoodPortEditor({ spec, value, onChange }: PortEditorProps) {
+  const shown = shownValue(spec)
+  const fallback = shown?.kind === 'ref' ? shown.id : shown?.kind === 'string' ? shown.value : 'none'
+  const current = strOf(value, fallback) || 'none'
+  return (
+    <div className="w-36">
+      <BrowsePick
+        value={current}
+        options={MOOD_OPTIONS}
+        placeholder={spec.label}
+        searchable
+        onChange={(next) => onChange(next ?? 'none')}
+      />
+    </div>
+  )
+}
+
+function VfxPrefabPortEditor({ spec, value, onChange }: PortEditorProps) {
+  useEffect(ensureVfxPrefabStoreLoaded, [])
+  const prefabs = useVfxPrefabStore((s) => s.prefabs)
+  const options = useMemo(
+    () => prefabs.map((p) => ({ value: p.id, label: p.name, group: p.category || 'VFX' })),
+    [prefabs]
+  )
+  return (
+    <div className="w-36">
+      <BrowsePick
+        value={strOf(value) || null}
+        options={options}
+        placeholder={spec.label}
+        searchable
+        onChange={(next) => onChange(next ?? '')}
       />
     </div>
   )
@@ -178,11 +230,20 @@ const listGraphs = () => mapGraphLibrary.list()
 const subscribeGraphs = (fn: () => void) => mapGraphLibrary.subscribe(fn)
 
 function MapGraphPortEditor({ spec, value, onChange }: PortEditorProps) {
+  useEffect(ensureMapGraphStoreLoaded, [])
   const entries = useSyncExternalStore(subscribeGraphs, listGraphs)
-  const options = useMemo(
-    () => entries.map((e) => ({ value: e.id, label: e.label, group: e.group ?? 'Map Graphs', note: e.description })),
-    [entries]
-  )
+  const options = useMemo(() => {
+    const isMutation = (e: (typeof entries)[number]) =>
+      e.group === 'Mutations' || e.graph.nodes.some((n) => n.kind === 'get_map')
+    return [...entries]
+      .sort((a, b) => Number(isMutation(b)) - Number(isMutation(a)) || a.label.localeCompare(b.label))
+      .map((e) => ({
+        value: e.id,
+        label: isMutation(e) ? e.label : `${e.label} (Replaces Terrain)`,
+        group: isMutation(e) ? 'In-Place Mutations' : e.group ?? 'Generators (Replaces Terrain)',
+        note: e.description
+      }))
+  }, [entries])
   return (
     <div className="w-36">
       <BrowsePick
@@ -245,7 +306,9 @@ registerPortEditor({ id: 'faction', component: makeCatalogRefEditor('faction', '
 registerPortEditor({ id: 'place', component: TextPortEditor })
 registerPortEditor({ id: 'region', component: TextPortEditor })
 registerPortEditor({ id: 'weather', component: WeatherPortEditor })
+registerPortEditor({ id: 'mood', component: MoodPortEditor })
 registerPortEditor({ id: 'mapRef', component: MapRefPortEditor })
 registerPortEditor({ id: 'mapGraph', component: MapGraphPortEditor })
 registerPortEditor({ id: 'world', component: WorldPortEditor })
 registerPortEditor({ id: 'storyboardRef', component: StoryboardRefPortEditor })
+registerPortEditor({ id: 'vfxPrefab', component: VfxPrefabPortEditor })

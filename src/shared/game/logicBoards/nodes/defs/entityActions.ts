@@ -97,7 +97,13 @@ class ModifyBuffNode extends LogicNodeDef {
     execIn(),
     dataIn('target', 'Target', 'entity', { wireOnly: true }),
     dataIn('buff', 'Buff', 'buff'),
-    dataIn('action', 'Action', 'string', { default: { kind: 'string', value: 'apply' }, hint: 'apply / remove' }),
+    dataIn('action', 'Action', 'string', {
+      default: { kind: 'string', value: 'apply' },
+      choices: [
+        { value: 'apply', label: 'Apply' },
+        { value: 'remove', label: 'Remove' }
+      ]
+    }),
     dataIn('stacks', 'Stacks', 'int', { default: numberValue('int', [1]), span: { min: 1, max: 99, step: 1 } }),
     dataIn('rounds', 'Rounds', 'int', { default: numberValue('int', [3]), span: { min: 0, max: 99, step: 1 } })
   ]
@@ -134,7 +140,13 @@ class ModifyInventoryNode extends LogicNodeDef {
     dataIn('target', 'Target', 'entity', { wireOnly: true }),
     dataIn('item', 'Item', 'item'),
     dataIn('count', 'Count', 'int', { default: numberValue('int', [1]), span: { min: 1, max: 999, step: 1 } }),
-    dataIn('action', 'Action', 'string', { default: { kind: 'string', value: 'give' }, hint: 'give / take' })
+    dataIn('action', 'Action', 'string', {
+      default: { kind: 'string', value: 'give' },
+      choices: [
+        { value: 'give', label: 'Give' },
+        { value: 'take', label: 'Take' }
+      ]
+    })
   ]
   readonly outputs = [execOut()]
 

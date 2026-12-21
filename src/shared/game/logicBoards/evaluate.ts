@@ -52,6 +52,12 @@ export interface LogicEvalOptions {
   seed?: number
   maxSteps?: number
   services: LogicRuntimeServices
+  /** Optional async continuation: resume firing from a specific node's exec output port (e.g. `onVictory` / `onDefeat`). */
+  resumeFrom?: {
+    nodeId: string
+    port: string
+    outputs?: GraphNodeResult
+  }
 }
 
 function mulberry32(seed: number): () => number {
@@ -245,7 +251,29 @@ export function evaluateLogicBoard(
     def.execute(io, inPort)
   }
 
-  runExecNode(root.id, 'exec')
+  if (opts.resumeFrom) {
+    const rootDef = logicNodeRegistry.get(root.kind)
+    if (rootDef?.execute) {
+      const rootIo = makeIO(root, (_port, extra) => {
+        if (extra) activeOutputs.set(root.id, extra)
+      })
+      rootDef.execute(rootIo, 'exec')
+    }
+    const { nodeId, port, outputs } = opts.resumeFrom
+    if (outputs) activeOutputs.set(nodeId, outputs)
+    visitedNodes.push(nodeId)
+    const outgoing = edgesBySource.get(`${nodeId}:${port}`) ?? []
+    for (const edge of outgoing) {
+      if (stepCount >= maxSteps) {
+        stoppedReason = 'step-limit'
+        break
+      }
+      visitedEdges.push(edge.id)
+      runExecNode(edge.toNodeId, edge.toPort ?? 'exec')
+    }
+  } else {
+    runExecNode(root.id, 'exec')
+  }
 
   return { steps, visitedNodes, visitedEdges, issues, stoppedReason }
 }
@@ -306,6 +334,13 @@ export function createMockLogicServices(opts?: {
     rollLoot: (targetId, tableId) => record(`Rolled loot table "${tableId || 'default'}" for ${targetId}`),
     moveEntity: (targetId, mapRef, pos) => record(`Moved ${targetId} to ${mapRef} (${pos[0]}, ${pos[1]})`),
     startCombat: (targetId, creatureId) => record(`Started combat: ${targetId} vs ${creatureId || 'enemy'}`),
+    startArenaBattle: ({ enemies, creatureId, count, arenaRecipe, floor, title }) => ({
+      ok: true,
+      dryRun: true,
+      summary: record(
+        `Started Arena Battle${floor ? ` (Floor ${floor})` : ''}: ${enemies?.length ? `${enemies.length} enemy(s)` : `${count}x "${creatureId || 'challenger'}"`} in ${arenaRecipe || 'arena'}${title ? ` — ${title}` : ''}`
+      )
+    }),
     runMapGraph: ({ targetMap, graphId, biomeOverride, weatherOverride, seed }) => ({
       ok: true,
       summary: record(
@@ -337,6 +372,8 @@ export function createMockLogicServices(opts?: {
     emitSignal: (signal, payload) => record(`Emitted signal "${signal}"${payload ? ` (${payload})` : ''}`),
     callLogicBoard: (boardId) => record(`Called Logic Board "${boardId}"`),
     invokeStoryboard: (storyboardId) => record(`Invoked Storyboard "${storyboardId}"`),
+    openShop: ({ title, tableId }) => record(`Opened Shop "${title || 'Shop'}"${tableId ? ` (table=${tableId})` : ''}`),
+    openRest: ({ title, mode }) => record(`Opened ${mode} Rest "${title || 'Rest'}"`),
     skillCheck: (targetId, checkId, dc) => ({
       passed: passChecks,
       total: passChecks ? dc + 3 : Math.max(1, dc - 3),

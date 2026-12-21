@@ -102,6 +102,7 @@ import { boardView } from './present/places'
 import { backdrops } from './backdrops'
 import { clearStats, summarize } from './turnstats'
 import { worlds } from './worlds/store'
+import { createCrucibleSpireWorld } from './worlds/presets/crucibleSpire'
 import { runLogicBoardLive } from './logicBoards/runner'
 import { copyWorldItems, listWorldTransferables } from './worlds/transfer'
 import { importMap, previewImport } from './maps/importMap'
@@ -860,6 +861,10 @@ const handlers: Handlers = {
   'toolsets.delete': ({ id }) => toolsets.delete(id),
   'worlds.list': () => worlds.list(),
   'worlds.create': ({ name, schema }) => worlds.create(name, schema ?? undefined),
+  'worlds.createPreset': ({ preset, name }) => {
+    if (preset === 'crucible_spire') return createCrucibleSpireWorld(name)
+    throw new Error(`Unknown world preset: ${String(preset)}`)
+  },
   'worlds.rename': ({ id, name }) => worlds.rename(id, name),
   'worlds.setPlayer': ({ id, sheet }) => worlds.setPlayer(id, sheet),
   'worlds.addCharacter': ({ id, sheet, map }) => placeCharacter(id, sheet, map),
@@ -978,7 +983,14 @@ const handlers: Handlers = {
   'storyboards.createStarter': (req) => storyboards.createStarter(req.world, req.title, req.starter, req),
   'storyboards.delete': ({ world, id }) => storyboards.remove(world, id),
   'storyboards.markCompleted': ({ world, id }) => storyboards.markCompleted(world, id),
-  'logicBoards.runLive': (req) => runLogicBoardLive(req),
+  'logicBoards.runLive': (req) =>
+    runLogicBoardLive({
+      ...req,
+      onPlayVfx: (ev) => emit('play.vfx', ev),
+      onInvokeStoryboard: (ev) => emit('play.storyboard', ev),
+      onOpenShop: (ev) => emit('play.shop', ev),
+      onOpenRest: (ev) => emit('play.rest', ev)
+    }),
   'storyboards.rollCheck': (req) => rollStoryScrollCheck(req),
   'storyboards.runs.start': (req) => storyboardRunApi.start(req),
   'storyboards.runs.get': (req) => storyboardRunApi.get(req),
@@ -1499,7 +1511,7 @@ const handlers: Handlers = {
   'effects.run': (req) => runEffects(req),
   'game.useAbility': ({ sheet, ability, target, targets, world, at, distance }) => useAbilityInWorld(sheet, ability, target, world, at, distance, targets),
   'game.useItem': ({ sheet, item, target, world, at }) => useItemInWorld(sheet, item, target, world, at),
-  'battle.start': ({ world, map, initiatorId, targetIds }) => startBattle({ world, map, initiatorId, targetIds }),
+  'battle.start': ({ world, map, initiatorId, targetIds, arena }) => startBattle({ world, map, initiatorId, targetIds, arena }),
   'battle.join': ({ world, entries }) => joinBattle(world, entries),
   'battle.endTurn': ({ world }) => endTurn(world),
   'battle.parley': (req) => parleyInBattle(req),

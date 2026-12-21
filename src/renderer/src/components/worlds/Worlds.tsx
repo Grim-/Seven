@@ -3,15 +3,22 @@ import {
   ArrowLeft,
   ArrowRightLeft,
   BookOpen,
+  Calendar,
+  Compass,
+  Database,
   Flag,
+  MapPin,
+  MessageSquare,
   Play,
   Plus,
-  Sliders,
+  Shield,
+  Sparkles,
   Tag,
   Trash2,
   Unlink,
   Users,
-  Workflow
+  Workflow,
+  Zap
 } from 'lucide-react'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, inspectSchema, type WorldMeta, type WorldSchema } from '@shared/world'
 import { NPC_SEGMENT, type WorldNpc } from '@shared/worldNpcs'
@@ -54,7 +61,7 @@ import { WorldFlags } from './WorldFlags'
 import { WorldTriggers } from './WorldTriggers'
 import { WorldRecords } from './Records'
 import { WorldKnowledgeList } from './WorldKnowledgeList'
-import { WorldForgeModal } from './WorldForgeModal'
+import { WorldForgeView } from './WorldForgeView'
 import { WorldHome } from './WorldHome'
 import { parentOf } from '@shared/game/geography'
 import type { AtlasTarget } from './AtlasInspector'
@@ -71,10 +78,6 @@ import { checkConversions } from '../../store/conversions'
 import { setWhere } from '../maps/placeActions'
 import { failed } from '../../lib/notify'
 import { entryMenuAt } from '../../views/data/entryMenu'
-
-type CastPlacesSubTab = 'cast' | 'places'
-type WorldLoreSubTab = 'events' | 'factions' | 'lore' | 'board'
-type OpeningRulesSubTab = 'opening' | 'flags' | 'triggers' | 'schema' | 'records'
 
 const ATLAS_SEGMENTS = new Set<string>([REGION_TYPE_KEY, 'region', PLACE_TYPE_KEY, 'place'])
 const KNOWN_SEGMENTS = new Set<string>([
@@ -171,22 +174,17 @@ function WorldWorkspace({
 
   const isCustomRecordRoute = Boolean(firstType && !KNOWN_SEGMENTS.has(firstType))
 
-  const [castPlacesTab, setCastPlacesTab] = useState<CastPlacesSubTab>('cast')
-  const [worldLoreTab, setWorldLoreTab] = useState<WorldLoreSubTab>(() => {
-    if (firstType === 'faction') return 'factions'
-    if (firstType === 'knowledge') return 'lore'
-    return 'events'
-  })
-  const [openingRulesTab, setOpeningRulesTab] = useState<OpeningRulesSubTab>(() =>
-    isCustomRecordRoute ? 'records' : 'opening'
+  const [schemaMode, setSchemaMode] = useState<'visual' | 'json' | 'records'>(() =>
+    isCustomRecordRoute ? 'records' : 'visual'
   )
-  const [schemaMode, setSchemaMode] = useState<'visual' | 'json'>('visual')
   const [boardsOpen, setBoardsOpen] = useState(false)
   const [controlledSlates, setControlledSlates] = useState<Record<string, boolean>>((): Record<string, boolean> => {
     if (!firstType || ATLAS_SEGMENTS.has(firstType)) return {}
-    if (firstType === NPC_SEGMENT) return { cast_places: true }
-    if (firstType === EVENT_SEGMENT || firstType === 'faction' || firstType === 'knowledge') return { world_lore: true }
-    if (isCustomRecordRoute) return { opening_rules: true }
+    if (firstType === NPC_SEGMENT) return { cast: true }
+    if (firstType === EVENT_SEGMENT) return { events: true }
+    if (firstType === 'faction') return { factions: true }
+    if (firstType === 'knowledge') return { lore: true }
+    if (isCustomRecordRoute) return { schema: true }
     return {}
   })
 
@@ -272,7 +270,7 @@ function WorldWorkspace({
       toast.info('Attach a Map First', 'Link a map in Atlas before stamping on it.')
     }
     setPendingStampNpc(npc ?? null)
-    setControlledSlates((prev) => ({ ...prev, cast_places: false }))
+    setControlledSlates((prev) => ({ ...prev, cast: false }))
     setBoardsOpen(false)
   }
 
@@ -521,154 +519,181 @@ function WorldWorkspace({
     </div>
   )
 
+  /**
+   * Dedicated, single-job `GraphCanvasSlate` windows grouped cleanly by category — ZERO tabbed slates!
+   */
   const slates = useMemo<CanvasStudioSlateDef[]>(
     () => [
+      // Group: map (Spatial Places & Cast)
       {
-        id: 'cast_places',
-        label: 'Cast & Places',
-        tag: 'WORLD',
-        icon: <Users />,
+        id: 'places',
+        label: 'Places',
+        tag: 'ATLAS',
+        group: 'map',
+        icon: <MapPin />,
         badge: placeCount || undefined,
+        defaultDock: 'left',
+        defaultWidth: 460,
+        defaultHeight: 600,
+        render: () => <WorldPlacesTab key={world.id} world={world} />
+      },
+      {
+        id: 'cast',
+        label: 'Cast',
+        tag: 'CAST',
+        group: 'map',
+        tone: 'cyan',
+        icon: <Users />,
         defaultDock: 'left',
         defaultWidth: 520,
         defaultHeight: 620,
         render: () => (
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/40 tone-panel-40 px-3 py-2">
-              <Segmented<CastPlacesSubTab>
-                value={castPlacesTab}
-                onChange={setCastPlacesTab}
-                options={[
-                  { value: 'cast', label: 'Cast & Archetypes' },
-                  { value: 'places', label: `Places (${placeCount})` }
-                ]}
-              />
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {castPlacesTab === 'cast' ? (
-                <WorldCastStage
-                  key={`${world.id}:editor`}
-                  world={world}
-                  mode="editor"
-                  initialNpcKey={world.id === first && firstType === NPC_SEGMENT ? firstKey : undefined}
-                  onStampOnMap={launchStampOnMap}
-                />
-              ) : (
-                <WorldPlacesTab key={world.id} world={world} />
-              )}
-            </div>
+            <WorldCastStage
+              key={`${world.id}:editor`}
+              world={world}
+              mode="editor"
+              initialNpcKey={world.id === first && firstType === NPC_SEGMENT ? firstKey : undefined}
+              onStampOnMap={launchStampOnMap}
+            />
           </div>
         )
       },
+
+      // Group: world (Living World Entities)
       {
-        id: 'world_lore',
-        label: 'Factions & Lore',
+        id: 'events',
+        label: 'Events',
         tag: 'WORLD',
-        icon: <Flag />,
-        badge: events.length + worldFactions.length || undefined,
+        group: 'world',
+        icon: <Calendar />,
+        badge: events.length || undefined,
         defaultDock: 'right',
-        defaultWidth: 560,
+        defaultWidth: 760,
         defaultHeight: 640,
         render: () => (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
-            <div className="flex shrink-0 items-center justify-between gap-2 border-b border-line/40 tone-panel-40 px-3 py-2">
-              <Segmented<WorldLoreSubTab>
-                value={worldLoreTab}
-                onChange={setWorldLoreTab}
-                options={[
-                  { value: 'events', label: `Events (${events.length})` },
-                  { value: 'factions', label: `Factions (${worldFactions.length})` },
-                  { value: 'lore', label: 'Lore' },
-                  { value: 'board', label: 'Board' }
-                ]}
-              />
-            </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {worldLoreTab === 'events' && (
-                <WorldEventsTab
-                  key={world.id}
-                  world={world}
-                  initialKey={world.id === first && firstType === EVENT_SEGMENT ? firstKey : undefined}
-                />
-              )}
-              {worldLoreTab === 'factions' && <WorldFactions key={`${world.id}:editor`} world={world} mode="editor" />}
-              {worldLoreTab === 'lore' && <WorldKnowledgeList key={`${world.id}:editor`} world={world} mode="editor" />}
-              {worldLoreTab === 'board' && <WorldBoard key={world.id} worldId={world.id} mode="editor" />}
-            </div>
-          </div>
+          <WorldEventsTab
+            key={world.id}
+            world={world}
+            initialKey={world.id === first && firstType === EVENT_SEGMENT ? firstKey : undefined}
+          />
         )
       },
       {
-        id: 'opening_rules',
-        label: 'Opening & Rules',
+        id: 'factions',
+        label: 'Factions',
         tag: 'WORLD',
-        icon: <Sliders />,
+        group: 'world',
+        icon: <Shield />,
+        badge: worldFactions.length || undefined,
+        defaultDock: 'right',
+        defaultWidth: 520,
+        defaultHeight: 620,
+        render: () => <WorldFactions key={`${world.id}:editor`} world={world} mode="editor" />
+      },
+      {
+        id: 'lore',
+        label: 'Lore',
+        tag: 'WORLD',
+        group: 'world',
+        icon: <Compass />,
+        defaultDock: 'right',
+        defaultWidth: 500,
+        defaultHeight: 600,
+        render: () => <WorldKnowledgeList key={`${world.id}:editor`} world={world} mode="editor" />
+      },
+      {
+        id: 'board',
+        label: 'Board',
+        tag: 'WORLD',
+        group: 'world',
+        icon: <MessageSquare />,
+        badge: world.posts || undefined,
+        defaultDock: 'right',
+        defaultWidth: 460,
+        defaultHeight: 580,
+        render: () => <WorldBoard key={world.id} worldId={world.id} mode="editor" />
+      },
+
+      // Group: setup (Opening, Flags, Triggers, Schema)
+      {
+        id: 'opening',
+        label: 'Opening',
+        tag: 'SETUP',
+        group: 'setup',
+        icon: <Sparkles />,
         defaultDock: 'right',
         defaultWidth: 540,
-        defaultHeight: 640,
+        defaultHeight: 620,
+        render: () => <WorldOpening key={world.id} world={world} />
+      },
+      {
+        id: 'flags',
+        label: 'Flags',
+        tag: 'SETUP',
+        group: 'setup',
+        icon: <Flag />,
+        defaultDock: 'right',
+        defaultWidth: 440,
+        defaultHeight: 560,
         render: () => (
-          <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg">
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/40 tone-panel-40 px-3 py-2">
-              <Segmented<OpeningRulesSubTab>
-                value={openingRulesTab}
-                onChange={setOpeningRulesTab}
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-bg p-4">
+            <WorldFlags key={world.id} world={world} />
+          </div>
+        )
+      },
+      {
+        id: 'triggers',
+        label: 'Triggers',
+        tag: 'SETUP',
+        group: 'setup',
+        icon: <Zap />,
+        defaultDock: 'right',
+        defaultWidth: 480,
+        defaultHeight: 580,
+        render: () => (
+          <div className="flex min-h-0 flex-1 flex-col overflow-y-auto bg-bg p-4">
+            <WorldTriggers key={world.id} world={world} />
+          </div>
+        )
+      },
+      {
+        id: 'schema',
+        label: 'Schema',
+        tag: 'SETUP',
+        group: 'setup',
+        icon: <Database />,
+        defaultDock: 'right',
+        defaultWidth: 540,
+        defaultHeight: 620,
+        render: () => (
+          <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto bg-bg p-4">
+            <div className="flex items-center justify-between gap-2">
+              <span className="type-title text-ink">World Data Schema</span>
+              <Segmented<'visual' | 'json' | 'records'>
+                value={schemaMode}
+                onChange={setSchemaMode}
                 options={[
-                  { value: 'opening', label: 'Opening' },
-                  { value: 'flags', label: 'Flags' },
-                  { value: 'triggers', label: 'Triggers' },
-                  { value: 'schema', label: 'Schema' },
+                  { value: 'visual', label: 'Visual' },
+                  { value: 'json', label: 'JSON' },
                   { value: 'records', label: 'Records' }
                 ]}
               />
             </div>
-            <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-              {openingRulesTab === 'opening' && <WorldOpening key={world.id} world={world} />}
-              {openingRulesTab === 'flags' && (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-                  <WorldFlags key={world.id} world={world} />
-                </div>
-              )}
-              {openingRulesTab === 'triggers' && (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-                  <WorldTriggers key={world.id} world={world} />
-                </div>
-              )}
-              {openingRulesTab === 'schema' && (
-                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="type-title text-ink">World Data Schema</span>
-                    <Segmented
-                      value={schemaMode}
-                      onChange={setSchemaMode}
-                      options={[
-                        { value: 'visual', label: 'Visual' },
-                        { value: 'json', label: 'JSON' }
-                      ]}
-                    />
-                  </div>
-                  {schemaMode === 'visual' ? (
-                    <SchemaEditor key={world.id} worldId={world.id} />
-                  ) : (
-                    <SchemaJson key={world.id} world={world} />
-                  )}
-                </div>
-              )}
-              {openingRulesTab === 'records' && (
-                <div className="flex min-h-0 flex-1 flex-col overflow-y-auto p-4">
-                  {schema ? (
-                    <WorldRecords
-                      key={world.id}
-                      worldId={world.id}
-                      schema={schema}
-                      initialType={world.id === first ? firstType : undefined}
-                      initialKey={world.id === first ? firstKey : undefined}
-                    />
-                  ) : (
-                    <EmptyState title="No schema yet">Define custom data types in Schema first.</EmptyState>
-                  )}
-                </div>
-              )}
-            </div>
+            {schemaMode === 'visual' && <SchemaEditor key={world.id} worldId={world.id} />}
+            {schemaMode === 'json' && <SchemaJson key={world.id} world={world} />}
+            {schemaMode === 'records' &&
+              (schema ? (
+                <WorldRecords
+                  key={world.id}
+                  worldId={world.id}
+                  schema={schema}
+                  initialType={world.id === first ? firstType : undefined}
+                  initialKey={world.id === first ? firstKey : undefined}
+                />
+              ) : (
+                <EmptyState title="No schema yet">Define custom data types in Visual or JSON first.</EmptyState>
+              ))}
           </div>
         )
       }
@@ -681,9 +706,6 @@ function WorldWorkspace({
       placeCount,
       events.length,
       worldFactions.length,
-      castPlacesTab,
-      worldLoreTab,
-      openingRulesTab,
       schemaMode,
       schema
     ]
@@ -824,49 +846,41 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
       })
       .catch(failed('Could not read its saves'))
 
-  if (!world) {
+  if (forgeOpen) {
     return (
-      <>
-        <WorldHome
-          worlds={list}
-          onOpenWorld={(id) => setSelected(id)}
-          onCreateWorld={create}
-          onDeleteWorld={remove}
-        />
-        <WorldForgeModal
-          open={forgeOpen}
-          onClose={() => setForgeOpen(false)}
-          onCreated={(w) => {
-            setForgeOpen(false)
-            setSelected(w.id)
-          }}
-        />
-      </>
-    )
-  }
-
-  return (
-    <>
-      <WorldWorkspace
-        key={`${world.id}:${initial ?? ''}`}
-        worlds={list}
-        world={world}
-        first={first}
-        firstType={firstType}
-        firstKey={firstKey}
-        onBackToHome={() => setSelected(null)}
-        onSelectWorld={setSelected}
-        onCreateWorld={create}
-        onDeleteWorld={remove}
-      />
-      <WorldForgeModal
-        open={forgeOpen}
-        onClose={() => setForgeOpen(false)}
+      <WorldForgeView
+        onBack={() => setForgeOpen(false)}
         onCreated={(w) => {
           setForgeOpen(false)
           setSelected(w.id)
         }}
       />
-    </>
+    )
+  }
+
+  if (!world) {
+    return (
+      <WorldHome
+        worlds={list}
+        onOpenWorld={(id) => setSelected(id)}
+        onCreateWorld={create}
+        onDeleteWorld={remove}
+      />
+    )
+  }
+
+  return (
+    <WorldWorkspace
+      key={`${world.id}:${initial ?? ''}`}
+      worlds={list}
+      world={world}
+      first={first}
+      firstType={firstType}
+      firstKey={firstKey}
+      onBackToHome={() => setSelected(null)}
+      onSelectWorld={setSelected}
+      onCreateWorld={create}
+      onDeleteWorld={remove}
+    />
   )
 }
