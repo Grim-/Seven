@@ -1,5 +1,5 @@
 import { mapStateKey, spawnGroup } from '@shared/game/interior'
-import { Health } from '@shared/game/components'
+import { Body } from '@shared/game/components'
 import { interactionDefs } from '@shared/game/components/InteractionPoint'
 import { createComponents, GameEntity } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
@@ -10,7 +10,6 @@ import { findSheet, getSheet } from '../library/sheets'
 import { report } from '../util/report'
 import { effectCatalog } from '../effects/catalog'
 import { npcs } from './npcs'
-import { sweepDeadNpcs } from './mortality'
 import { isSpawnedNpcStanding, resolveSpawnerTemplate, stampIntoSaveState, type ResolvedSpawnerTemplate } from './npcStamp'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
@@ -38,7 +37,7 @@ function partyHasLivingMember(save: GameSave): boolean {
     const rec = save.characters[id]?.game ?? (findSheet(id, save.world) ? getSheet(findSheet(id, save.world)!).game : null)
     if (!rec) continue
     sawGameRecord = true
-    const health = GameEntity.fromRecord(rec, cat).comp(Health)
+    const health = GameEntity.fromRecord(rec, cat).comp(Body)
     if (!health || (!health.isDead && health.get() > 0)) return true
   }
   return !sawGameRecord
@@ -128,9 +127,7 @@ export function wakeMapSpawners(world: string, mapId: string, entering: boolean)
   const map = use?.instance
   const save = saveInPlay(world, true)
   if (!map || !save) return save
-  const swept = sweepDeadNpcs(save, { activeMapId: entering ? mapId : null, catalog: effectCatalog() })
-  const baseSave = swept.changed ? swept.save : save
-  const next = wakeSpawners(baseSave, map, entering, use)
+  const next = wakeSpawners(save, map, entering, use)
   if (next === save) return save
   const written = saves.write(next)
   npcs.emit('changed', world)

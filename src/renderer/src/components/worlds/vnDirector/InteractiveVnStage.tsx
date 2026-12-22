@@ -67,7 +67,7 @@ import {
   resolveTextToneClass,
   StagePropsLayer
 } from '../../play/storyboard/StagePropsLayer'
-import { openMenu, Popover } from '../../ui'
+import { openMenu, Popover, StageChip } from '../../ui'
 import { MarkdownEditor } from '../../data/MarkdownEditor'
 import { DialogueBoxStyleEditor } from '../inspector/DialogueBoxStyleEditor'
 import { RevealPacingEditor, type RevealPacingValue } from '../inspector/RevealPacingEditor'
@@ -405,20 +405,7 @@ function DirectorStandeeSlot({
               side="bottom"
               align="center"
               className="w-72 p-2"
-              trigger={
-                <span
-                  title={`Set ${label}'s mood / expression on this line`}
-                  className={cn(
-                    'inline-flex h-5 items-center gap-0.5 border px-1.5 font-ui text-[9.5px] font-semibold capitalize cursor-pointer',
-                    ownLook?.expression
-                      ? 'border-accent bg-accent/20 text-accent'
-                      : 'border-line/60 tone-panel-95 text-dim hover:border-accent hover:text-accent'
-                  )}
-                >
-                  <Smile className="h-2.5 w-2.5" />
-                  {actor.speakerExpression || 'Mood'}
-                </span>
-              }
+              trigger={<StageChip icon={<Smile />} label={<span className="capitalize">{actor.speakerExpression || 'Mood'}</span>} on={Boolean(ownLook?.expression)} title={`Set ${label}'s mood / expression on this line`} />}
             >
               <CharacterLookPicker
                 sheetId={actor.speakerSheet}
@@ -435,68 +422,16 @@ function DirectorStandeeSlot({
             </Popover>
           )}
           {onSetLook && (
-            <button
-              type="button"
-              title={`Mirror ${label} horizontally`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onSetLook({ flipX: !resolved.flipX })
-              }}
-              className={cn(
-                'flex h-5 w-5 items-center justify-center border cursor-pointer',
-                resolved.flipX
-                  ? 'border-accent bg-accent text-on-accent'
-                  : 'border-line/60 tone-panel-95 text-dim hover:border-accent hover:text-accent'
-              )}
-            >
-              <FlipHorizontal2 className="h-2.5 w-2.5" />
-            </button>
+            <StageChip icon={<FlipHorizontal2 />} on={resolved.flipX} solid title={`Mirror ${label} horizontally`} onClick={() => onSetLook({ flipX: !resolved.flipX })} />
           )}
           {onSetLook && (
-            <button
-              type="button"
-              title={`Flip ${label} vertically`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onSetLook({ flipY: !resolved.flipY })
-              }}
-              className={cn(
-                'flex h-5 w-5 items-center justify-center border cursor-pointer',
-                resolved.flipY
-                  ? 'border-accent bg-accent text-on-accent'
-                  : 'border-line/60 tone-panel-95 text-dim hover:border-accent hover:text-accent'
-              )}
-            >
-              <FlipVertical2 className="h-2.5 w-2.5" />
-            </button>
+            <StageChip icon={<FlipVertical2 />} on={resolved.flipY} solid title={`Flip ${label} vertically`} onClick={() => onSetLook({ flipY: !resolved.flipY })} />
           )}
           {actor.speaking && hasPortraitOverride && onResetPortrait && (
-            <button
-              type="button"
-              title="Reset portrait override back to character default"
-              onClick={(e) => {
-                e.stopPropagation()
-                onResetPortrait()
-              }}
-              className="inline-flex h-5 items-center gap-0.5 border border-accent/60 tone-panel-95 px-1.5 font-ui text-[9.5px] font-semibold text-accent hover:border-alert hover:text-alert cursor-pointer"
-            >
-              <RotateCcw className="h-2.5 w-2.5" />
-              Reset
-            </button>
+            <StageChip icon={<RotateCcw />} label="Reset" on danger title="Reset portrait override back to character default" onClick={onResetPortrait} />
           )}
           {onExitSlot && (
-            <button
-              type="button"
-              title={actor.speaking ? `${label} leaves the stage when this line ends` : `Dismiss ${label} off stage on this line`}
-              onClick={(e) => {
-                e.stopPropagation()
-                onExitSlot()
-              }}
-              className="inline-flex h-5 items-center gap-0.5 border border-line/60 tone-panel-95 px-1.5 font-ui text-[9.5px] font-semibold text-dim hover:border-alert hover:text-alert cursor-pointer"
-            >
-              <X className="h-2.5 w-2.5" />
-              Exit
-            </button>
+            <StageChip icon={<X />} label="Exit" danger title={actor.speaking ? `${label} leaves the stage when this line ends` : `Dismiss ${label} off stage on this line`} onClick={onExitSlot} />
           )}
         </div>
       )}

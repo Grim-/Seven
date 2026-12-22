@@ -2,6 +2,7 @@
 [meta]
 id = fog
 name = Rolling Fog
+tags = weather, mist, ambient
 category = weather
 space = screen
 warmupMs = 4000

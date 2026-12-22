@@ -1,6 +1,7 @@
 [meta]
 id = builtin:mutate:thaw-spring
 name = Spring Thaw (Melt Snow & Ice)
+tags = mutation, weather, thaw
 category = Mutations
 order = 11
 size = 64

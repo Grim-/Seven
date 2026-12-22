@@ -2,7 +2,7 @@ import { CONDITIONS, type EffectGroup } from '../../effectGroups'
 import { registerComponent } from '../../core'
 import { ActionPiece, type ActionEvent } from '../Action'
 import { Buff, Buffs } from '../Buffs'
-import { Trait } from '../Traits'
+import { Trait } from '../Trait'
 
 export class RemoveSelf extends ActionPiece {
   static readonly type: string = 'action.removeSelf'

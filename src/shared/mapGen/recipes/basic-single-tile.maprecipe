@@ -1,6 +1,7 @@
 [meta]
 id = builtin:basic:single-tile
 name = Single Tile
+tags = blank, starter
 category = Basic
 order = 10
 size = 64

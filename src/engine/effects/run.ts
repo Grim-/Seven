@@ -2,8 +2,9 @@ import { mapStateKey } from '@shared/game/interior'
 import '@shared/game/components'
 import { beingOf, putBeing } from '@shared/game/beings'
 import { effectTargetKey, placedKey, type EffectOutcome, type PlacedRef, type EffectResult, type EffectRun, type EffectTargetRef } from '@shared/effects'
-import { Effects, type ActionEvent, type UseContext } from '@shared/game/components'
-import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord } from '@shared/game/core'
+import { Body, Effects, type ActionEvent, type UseContext } from '@shared/game/components'
+import type { GameSave } from '@shared/game/save'
+import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord, type SignalContext } from '@shared/game/core'
 import type { Storyboard } from '@shared/game/storyboards'
 import type { CharacterSheet } from '@shared/types'
 import { actorLink, npcActorId, splitNpcRef } from '@shared/worldNpcs'
@@ -58,15 +59,6 @@ function creatureSide(uid: string, world: string | null, cat: Catalog): Side {
   return sheetSide(resolved, world, cat)
 }
 
-function built(uid: string, name: string, defs: ComponentDef[], cat: Catalog): GameEntity {
-  const entity = bare(uid, name, cat)
-  for (const def of defs) {
-    const made = createComponent(def)
-    if (made) entity.add(made)
-  }
-  return entity
-}
-
 const thingSide = (name: string, cat: Catalog): Side => ({ key: null, token: null, entity: bare('user', name, cat), sheet: null, hittable: true, persist: () => undefined })
 
 function placedSide(at: PlacedRef, world: string | null, cat: Catalog): Side {
@@ -74,25 +66,46 @@ function placedSide(at: PlacedRef, world: string | null, cat: Catalog): Side {
   if (!world || !found) throw new ToolError('That is not on the map.')
   const key = placedKey(at)
   const save = saveInPlay(world, true)
+  if (!save) throw new ToolError('No active save in play.')
   const storageKey = placedKey({ ...at, map: mapStateKey(save, at.map) })
-  const kept = save?.placed[storageKey]
-  const entity = kept ? GameEntity.fromRecord(kept, cat) : built(key, found.name, found.comps, cat)
+  const kept = save.placed[storageKey]
+  if (!kept) throw new ToolError(`${found.name} has not been spawned in this save: nobody has been on its map.`)
+  const entity = GameEntity.fromRecord(kept, cat)
   return {
     key,
     token: null,
     entity,
     sheet: null,
-    hittable: found.comps.length > 0,
+    hittable: true,
     persist: () => {
       const now = saveInPlay(world, true)
-      if (now && found.comps.length) saves.write({ ...now, placed: { ...now.placed, [storageKey]: entity.toRecord() } })
+      if (now) saves.write({ ...now, placed: { ...now.placed, [storageKey]: entity.toRecord() }, thingFlags: withDownFlag(now.thingFlags, key, entity) })
     }
   }
+}
+
+/** A placed thing's Body state flag (for example broken) follows its Body: set while down, cleared once back up. */
+function withDownFlag(thingFlags: GameSave['thingFlags'], key: string, entity: GameEntity): GameSave['thingFlags'] {
+  const body = entity.comp(Body)
+  const flag = body?.downFlag
+  if (!body || !flag) return thingFlags
+  const own = thingFlags[key] ?? {}
+  if (body.isDead === (own[flag] === true)) return thingFlags
+  const { [flag]: _cleared, ...rest } = own
+  return { ...thingFlags, [key]: body.isDead ? { ...own, [flag]: true } : rest }
 }
 
 export function placedEntity(world: string, at: PlacedRef): GameEntity | null {
   const cat = effectCatalog()
   return cat ? placedSide(at, world, cat).entity : null
+}
+
+/** Something a verb or effect acts on (a character, a creature or a placed thing) as an entity, and how to save it back. */
+export function sideOf(world: string, ref: EffectTargetRef): { entity: GameEntity; persist: () => void } {
+  const cat = effectCatalog()
+  if (!cat) throw new ToolError('The game catalog is not loaded.')
+  const side = resolveSide(ref, world, cat)
+  return { entity: side.entity, persist: side.persist }
 }
 
 function resolveSide(ref: EffectTargetRef, world: string | null, cat: Catalog): Side {
@@ -248,7 +261,7 @@ export function runEffects(req: EffectRun): EffectOutcome {
   return { results, lines, view }
 }
 
-export function signalPlaced(world: string, at: PlacedRef, signal: string, payload: Record<string, unknown>): EffectOutcome {
+export function signalPlaced(world: string, at: PlacedRef, signal: string, context: Pick<SignalContext, 'actorSheet' | 'linkPath'>): EffectOutcome {
   const cat = effectCatalog()
   if (!cat) throw new ToolError('The game module is not available.')
   const lines: string[] = []
@@ -258,8 +271,8 @@ export function signalPlaced(world: string, at: PlacedRef, signal: string, paylo
   if (!side.hittable) return { results, lines, view }
   side.entity.start()
   try {
-    side.entity.signals.emit(signal, {
-      ...payload,
+    side.entity.emitNamed(signal, {
+      ...context,
       collect: (result: EffectResult) => results.push(result),
       view: (event: { kind: string; data: Record<string, unknown> }) => {
         const act = worldAct(event.kind)

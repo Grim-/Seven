@@ -16,7 +16,7 @@ import {
   Radio,
   Layers
 } from 'lucide-react'
-import { actionHasGroup, Classes, Equipment, Inventory, Item, Stats, Traits, Weapon, usableAbilities, type Ability, type Trait } from '@shared/game/components'
+import { actionHasGroup, Progression, Equipment, Inventory, Item, Body, Traits, Weapon, usableAbilities, type Ability, type Trait } from '@shared/game/components'
 import { HARM } from '@shared/game/effectGroups'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
@@ -150,7 +150,7 @@ export function TacticalActionDeck({
     return usableAbilities(entity)
   }, [entity])
 
-  const heldClasses = useMemo(() => entity?.comp(Classes)?.held ?? [], [entity])
+  const heldClasses = useMemo(() => entity?.comp(Progression)?.held ?? [], [entity])
   const traits = useMemo<Trait[]>(() => entity?.comp(Traits)?.held ?? [], [entity])
   const classTitleOf = (classId: string) =>
     heldClasses.find((c) => c.id === classId)?.title || String(catalog?.template('game_class', classId)?.label || classId)
@@ -382,7 +382,7 @@ export function TacticalActionDeck({
   const timeDef = useGameState((s) => s.timeDef)
   const speedStat = timeDef?.speedStat ?? ''
   const defaultSpeed = speedStat ? (catalog?.stat(speedStat)?.default ?? 0) : 0
-  const maxSpeed = activeActor?.speedMax ?? (speedStat ? entity?.comp(Stats)?.value(speedStat) : undefined) ?? defaultSpeed
+  const maxSpeed = activeActor?.speedMax ?? (speedStat ? entity?.comp(Body)?.value(speedStat) : undefined) ?? defaultSpeed
 
   return (
     <div
@@ -400,7 +400,7 @@ export function TacticalActionDeck({
           ) : (
             traits.map((t) => {
               const active = t.isActive()
-              const sig = String(t.params.signal || '')
+              const sig = t.reactsTo()
               const maxUses = Number(t.params.maxUses ?? 0)
               const classTitle = t.sourceClass ? classTitleOf(t.sourceClass) : ''
               const tipBody = (

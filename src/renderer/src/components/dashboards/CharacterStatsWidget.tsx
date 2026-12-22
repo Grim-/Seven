@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { Activity, Minus, Plus, SlidersHorizontal } from 'lucide-react'
 import { showName } from '@shared/ids'
 import type { CharacterSheet, WidgetSource } from '@shared/types'
-import { Buffs, Stats, resourcesOf } from '@shared/game/components'
+import { Buffs, Body, resourcesOf } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import { BUFF_TEMPLATES } from '@shared/game/defs'
 import { engine, on } from '../../lib/ipc'
@@ -95,7 +95,7 @@ function StatList({
   editable: boolean
   onSetBase: (statId: string, value: number) => void
 }) {
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   if (!stats) {
     return <div className="font-ui text-[11px] text-faint">This character has no Stats component yet.</div>
   }
@@ -204,7 +204,7 @@ function CharacterStatsBody({ widget, compact }: WidgetBodyProps) {
   const editable = canEditSource && !sheet.save
 
   const setBase = (statId: string, value: number) => {
-    const stats = entity.comp(Stats)
+    const stats = entity.comp(Body)
     if (!stats) return
     stats.setBase(statId, value)
     void engine('game.saveCharacter', { sheet: sheet.id, record: entity.toRecord() }).catch(failed('Could not update stat'))

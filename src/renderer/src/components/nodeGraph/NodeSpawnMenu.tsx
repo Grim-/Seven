@@ -42,6 +42,7 @@ export function NodeSpawnMenu({
         label: tpl.label,
         description: tpl.description,
         group: tpl.group?.trim() || 'Nodes',
+        groupOrder: tpl.groupOrder,
         subgroup: tpl.subgroup?.trim() || 'General',
         tone: TONE_COLOR[tpl.tone ?? 'default'],
         icon: tpl.icon ?? <Plus className="h-3.5 w-3.5" />

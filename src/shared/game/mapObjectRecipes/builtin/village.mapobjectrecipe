@@ -1,0 +1,14 @@
+[meta]
+id = village
+name = "Village"
+tags = place, travel, starter
+description = "A whole map inside one object: entering it loads its map."
+order = 70
+
+[object]
+collision = passable
+width = 96
+height = 96
+
+[pieces]
+place.map_portal

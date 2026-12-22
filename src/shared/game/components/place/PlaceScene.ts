@@ -1,15 +1,14 @@
+import type { Passage } from '../../interfaces/Passage'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Place marking it as an enterable
  * full-viewport Illustrated Scene Stage (inn taproom, temple hall, campsite, tavern room).
  */
-export class PlaceScene extends Component {
+export class PlaceScene extends Component implements Passage {
   static readonly type: string = 'place.scene'
   static readonly LABEL: string = 'Place Scene'
   static readonly ICON: string = 'Compass'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Configures a Place as an enterable illustrated scene stage with subtitle, optional travel time, and room actions. Edit visual backdrop, camera, VFX, audio, and click zones in the Place Stage editor.'
   static readonly PARAMS = {
@@ -63,6 +62,15 @@ export class PlaceScene extends Component {
   get allowNoticeBoard(): boolean {
     return Boolean(this.params.allowNoticeBoard)
   }
+
+  travelTime(): number {
+    return this.travelMinutes
+  }
+
+  sealedFor(): string | null {
+    return null
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [{ label: 'Entry', value: 'Illustrated Scene' }]

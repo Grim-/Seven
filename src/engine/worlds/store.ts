@@ -387,6 +387,12 @@ class WorldStore extends EventEmitter {
     return path.join(this.dir(id), 'maps.json')
   }
 
+  /** Changes whenever the world's maps (instances, triggers) are saved, so callers can tell them apart from the copy they last read without reading them. */
+  mapUsesVersion(id: string): number {
+    const file = this.usesFile(id)
+    return fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0
+  }
+
   private mapDocument(id: string): unknown {
     const file = this.usesFile(id)
     if (!fs.existsSync(file)) return { maps: [] }

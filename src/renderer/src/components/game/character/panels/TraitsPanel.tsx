@@ -22,7 +22,7 @@ function statusMeta(trait: Trait): { label: string; tone: 'ok' | 'busy' | 'warn'
   if (trait.exhausted) return { label: 'exhausted', tone: 'warn' }
   if (trait.cooldownLeft > 0) return { label: `${Math.ceil(trait.cooldownLeft)} s`, tone: 'busy' }
   if (!trait.isActive()) return { label: 'inactive', tone: 'warn' }
-  const sig = String(trait.params.signal || '')
+  const sig = trait.reactsTo()
   return { label: sig ? sig : 'passive', tone: 'ok' }
 }
 

@@ -1,6 +1,7 @@
 [meta]
 id = random_spawner
 name = "Random-Count Ambush Spawner"
+tags = ambush, spawn, combat, buff
 category = automation
 dmCallable = true
 signals = ambush_alarm

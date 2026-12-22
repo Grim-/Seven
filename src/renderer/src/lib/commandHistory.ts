@@ -239,3 +239,32 @@ export function useUndoableState<T>(scopeKey: string, initial: T | (() => T)): r
   )
   return [state, set, canvasHistory] as const
 }
+
+/**
+ * Runs Ctrl+Z (undo), Ctrl+Shift+Z or Ctrl+Y (redo) against `history`. True when the key was one of them,
+ * so a caller's own key handling stops there.
+ */
+export function undoKey(e: KeyboardEvent, history: Pick<CanvasHistory, 'canUndo' | 'canRedo' | 'undo' | 'redo'> | undefined): boolean {
+  if (!(e.ctrlKey || e.metaKey)) return false
+  const key = e.key.toLowerCase()
+  const redo = key === 'y' || (key === 'z' && e.shiftKey)
+  if (!redo && key !== 'z') return false
+  if (redo ? history?.canRedo : history?.canUndo) {
+    e.preventDefault()
+    if (redo) history?.redo()
+    else history?.undo()
+  }
+  return true
+}
+
+/** Undo and redo keys for a screen, ignored while typing in a field. */
+export function useUndoKeys(history: CanvasHistory | undefined): void {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
+      undoKey(e, history)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [history])
+}

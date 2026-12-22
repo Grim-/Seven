@@ -1,5 +1,6 @@
+import type { Device } from '../../interfaces/Device'
+import { isCarried, isWorn } from '../Inventory'
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
-import { PART_OBJECTS } from '../../partGroups'
 import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
 
 /**
@@ -9,11 +10,10 @@ import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
  * Opens the illustrated Command Table stage ONLY if the interacting character holds
  * a qualifying `faction_authority` ECS component.
  */
-export class CommandTable extends Component {
+export class CommandTable extends Component implements Device {
   static readonly type: string = 'command_table'
   static readonly LABEL: string = 'Command Table'
   static readonly ICON: string = 'Crown'
-  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Turns a Map Object, Place, or field Item into an interactive Faction Command Table for characters holding earned `faction_authority`.'
   static readonly PARAMS = {
@@ -77,6 +77,11 @@ export class CommandTable extends Component {
 
   affordances(): Verb[] {
     return [{ id: 'command', label: 'Command from {name}', rank: 30 }]
+  }
+
+  /** Works innate, worn, or anywhere on its holder when it need not be worn. */
+  usable(): boolean {
+    return !isCarried(this) || !this.requiresEquipped || isWorn(this)
   }
 
   tooltipRows(): TooltipRow[] {

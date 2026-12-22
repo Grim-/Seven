@@ -1,15 +1,17 @@
 import { useEffect, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
-import { boxForm, movedForm, shapeBounds, tooSmall, type Point, type Shape, type ShapeForm, type ShapeKind, type Size } from '@shared/shapes'
+import { frameLines, withBoxLines } from '@shared/boxEdit'
+import { EditableBox } from '../space/EditableBox'
+import { EditableOutline } from '../space/EditableOutline'
+import { boxForm, shapeBounds, tooSmall, type Point, type Shape, type ShapeForm, type ShapeKind, type Size } from '@shared/shapes'
 import { cn } from '../../lib/cn'
 import { boundsStyle } from './boundsStyle'
 import { OutlinePath } from './OutlinePath'
 
 interface Drag {
-  mode: 'draw' | 'move' | 'size' | 'point'
+  mode: 'draw'
   id: string
   start: Point
   origin: ShapeForm
-  index?: number
   made?: Shape
   el: Element
 }
@@ -109,12 +111,7 @@ export function ShapeEditor({ size, shapes, onChange, selected, onSelect, drawin
     if (drawing === 'outline') setCursor(point(e))
     const d = drag.current
     if (!d) return
-    const p = point(e)
-    const o = d.origin
-    if (d.mode === 'draw') drawForm(d, boxForm(d.start, p))
-    else if (d.mode === 'move') setForm(d.id, movedForm(o, p.x - d.start.x, p.y - d.start.y, size))
-    else if (d.mode === 'size' && o.kind === 'box') setForm(d.id, { ...o, w: Math.max(min, Math.min(p.x - o.x, size.w - o.x)), h: Math.max(min, Math.min(p.y - o.y, size.h - o.y)) })
-    else if (d.mode === 'point' && o.kind === 'outline') setForm(d.id, { kind: 'outline', points: o.points.map((q, i) => (i === d.index ? p : q)) })
+    drawForm(d, boxForm(d.start, point(e)))
   }
 
   const onUp = (e: PointerEvent) => {
@@ -136,6 +133,8 @@ export function ShapeEditor({ size, shapes, onChange, selected, onSelect, drawin
     e.stopPropagation()
     finishOutline(pending)
   }
+
+  const snapFor = (id: string) => withBoxLines(frameLines({ x: 0, y: 0, ...size }), shapes.filter((s) => s.id !== id && s.form.kind === 'box').map((s) => shapeBounds(s.form)))
 
   const handle = (p: Point) => ({ left: `${(p.x / size.w) * 100}%`, top: `${(p.y / size.h) * 100}%` })
 
@@ -166,44 +165,52 @@ export function ShapeEditor({ size, shapes, onChange, selected, onSelect, drawin
       {shown.map((s) => {
         const on = s.id === selected
         const b = shapeBounds(s.form)
-        return (
-          <span
-            key={s.id}
-            style={boundsStyle(b, size)}
-            data-hit
-            onPointerDown={(e) => !drawing && s.form.kind === 'box' && begin(e, { mode: 'move', id: s.id, start: point(e), origin: s.form })}
-            onContextMenu={onMenu && ((e) => onMenu(e, s.id))}
-            className={cn(
-              'shape-edit absolute',
-              drawing ? 'pointer-events-none' : s.form.kind === 'box' ? 'pointer-events-auto cursor-move' : 'pointer-events-none',
-              s.form.kind === 'outline' && 'shape-edit-outline'
-            )}
-            data-on={on || undefined}
-          >
-            {s.form.kind === 'outline' && (
-              <span className={cn('absolute inset-0', !drawing && 'pointer-events-auto')} onPointerDown={(e) => !drawing && begin(e, { mode: 'move', id: s.id, start: point(e), origin: s.form })}>
-                <OutlinePath points={s.form.points} bounds={b} />
+        if (s.form.kind === 'box' && !(drawing && live?.id === s.id))
+          return (
+            <EditableBox
+              key={s.id}
+              box={b}
+              extent={size}
+              selected={on && !drawing}
+              options={{ within: { x: 0, y: 0, ...size }, min }}
+              snap={snapFor(s.id)}
+              onSelect={() => onSelect(s.id)}
+              onCommit={(next) => setForm(s.id, { kind: 'box', ...next })}
+              onMenu={onMenu && ((e) => onMenu(e, s.id))}
+              data-on={on || undefined}
+              className={cn('shape-edit', drawing ? 'pointer-events-none' : 'pointer-events-auto')}
+            >
+              <span className="shape-edit-tag">{s.label}</span>
+              {marks && <span className="shape-marks">{marks(s)}</span>}
+            </EditableBox>
+          )
+        if (s.form.kind === 'outline' && !(drawing && live?.id === s.id))
+          return (
+            <EditableOutline
+              key={s.id}
+              points={s.form.points}
+              extent={size}
+              selected={on && !drawing}
+              snap={snapFor(s.id)}
+              onSelect={() => onSelect(s.id)}
+              onCommit={(points) => setForm(s.id, { kind: 'outline', points })}
+              onMenu={onMenu && ((e) => onMenu(e, s.id))}
+              className={cn(drawing && '[&_*]:pointer-events-none!')}
+              shapeClassName={cn('stroke-[3]', on ? 'fill-cyan/7 stroke-cyan' : 'fill-accent/7 stroke-accent')}
+            >
+              <span style={boundsStyle(b, size)} data-on={on || undefined} className="shape-edit shape-edit-outline pointer-events-none absolute">
+                <span className="shape-edit-tag">{s.label}</span>
+                {marks && <span className="shape-marks">{marks(s)}</span>}
               </span>
-            )}
+            </EditableOutline>
+          )
+        return (
+          <span key={s.id} style={boundsStyle(b, size)} data-on={on || undefined} className="shape-edit pointer-events-none absolute">
             <span className="shape-edit-tag">{s.label}</span>
             {marks && <span className="shape-marks">{marks(s)}</span>}
-            {on && !drawing && s.form.kind === 'box' && <span onPointerDown={(e) => begin(e, { mode: 'size', id: s.id, start: point(e), origin: s.form })} data-hit className="shape-handle pointer-events-auto -bottom-1 -right-1 cursor-nwse-resize" />}
           </span>
         )
       })}
-      {!drawing &&
-        shapes
-          .filter((s) => s.id === selected && s.form.kind === 'outline')
-          .flatMap((s) => (s.form.kind === 'outline' ? s.form.points.map((p, i) => ({ s, p, i })) : []))
-          .map(({ s, p, i }) => (
-            <span
-              key={`${s.id}:${i}`}
-              style={handle(p)}
-              data-hit
-              onPointerDown={(e) => begin(e, { mode: 'point', id: s.id, start: p, origin: s.form, index: i })}
-              className="shape-handle shape-point pointer-events-auto cursor-move"
-            />
-          ))}
       {drawing === 'outline' && pending.length > 0 && (
         <span className="pointer-events-none absolute inset-0">
           <OutlinePath points={cursor ? [...pending, cursor] : pending} bounds={{ x: 0, y: 0, ...size }} closed={false} />

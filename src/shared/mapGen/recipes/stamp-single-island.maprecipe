@@ -1,6 +1,7 @@
 [meta]
 id = builtin:stamp:single-island
 name = Singular Procedural Stamp
+tags = stamp, island, brush
 category = Stamp
 order = 95
 size = 32

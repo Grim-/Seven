@@ -1,6 +1,7 @@
 [meta]
 id = builtin:mutate:water-to-lava
 name = Volcanic Flood (Water to Lava)
+tags = mutation, lava, fire
 category = Mutations
 order = 12
 size = 64

@@ -1,14 +1,14 @@
-import { componentClass, componentsFor, type ComponentDef } from '@shared/game/core'
+import { componentClass, componentsFor, pieceName, type ComponentDef } from '@shared/game/core'
 import { NamedIcon, openMenu } from '../../ui'
 import { ParamTokens } from '../ParamTokens'
 import { partActions, partKeys, type PartHandlers } from './partActions'
 import { partExtra } from './partExtras'
-import { partIcon, partLabel, partTone } from './partInfo'
+import { partIcon, partTone } from './partInfo'
 import { Pieces } from './Pieces'
 
 export function PartCard({ def, index, size, onChange, handlers }: { def: ComponentDef; index: number; size: number; onChange: (def: ComponentDef) => void; handlers: PartHandlers }) {
   const Class = componentClass(def.type)
-  const label = partLabel(Class, def.type)
+  const label = pieceName(def.type)
   const items = partActions(handlers, index, size)
   const holds = componentsFor(def.type).length > 0
   const children = Array.isArray(def.comps) ? (def.comps as ComponentDef[]) : []

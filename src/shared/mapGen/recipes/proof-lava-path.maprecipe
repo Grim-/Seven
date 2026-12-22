@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:lava-path
 name = Guaranteed Lava Path
+tags = demo, lava, path
 category = Proof
 order = 106
 size = 64

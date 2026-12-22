@@ -6,6 +6,7 @@ import { storedMapObjectText } from '@shared/game/mapObjects'
 import { describeStoryboardForAgent } from '@shared/game/storyboards'
 import { stripRef, toId } from '@shared/ids'
 import { layerNames, localPlaceMermaid, mapObjects, placeBreadcrumbNames, placeRef, type MapData, type ObjectLayerData } from '@shared/maps'
+import { tagLine, tagsMatch } from '@shared/tags'
 import { linkFor, splitLink, worldLink } from '@shared/text'
 import { pageKindOf } from '@shared/types'
 import { PLACE_TYPE, PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldChange, type WorldType } from '@shared/world'
@@ -430,8 +431,8 @@ export const mapKind: Kind = {
   search(query, limit) {
     const q = query.toLowerCase()
     return maps.list()
-      .map((m) => ({ kind: 'map', id: m.id, title: m.name, at: m.updatedAt }))
-      .filter((h) => !q || has(h.title, q))
+      .filter((m) => !q || has(m.name, q) || tagsMatch(m.tags, q))
+      .map((m) => ({ kind: 'map', id: m.id, title: m.name, at: m.updatedAt, ...(m.tags ? { tags: m.tags } : {}) }))
       .slice(0, limit)
   },
   resolve(ref) {
@@ -455,7 +456,7 @@ export const mapKind: Kind = {
         .filter(Boolean)
         .join('\n')
     )
-    return [`# ${m.name}`, `Layers: ${layerNames(m.layers).join(', ') || 'none'}.`, ...(objects.length ? [`Objects on it (generic: a door, a rock, a scroll; using one starts from there):\n${objects.join('\n')}`] : [])].join('\n\n')
+    return [`# ${m.name}`, ...(m.tags?.length ? [tagLine(m.tags)] : []), `Layers: ${layerNames(m.layers).join(', ') || 'none'}.`, ...(objects.length ? [`Objects on it (generic: a door, a rock, a scroll; using one starts from there):\n${objects.join('\n')}`] : [])].join('\n\n')
   },
   remove(id) {
     removeMap(id)
@@ -520,7 +521,7 @@ export const objectKind: Kind = {
   }),
   image: (id) => mapObjectsStore.list().find((o) => o.id === id)?.image ?? null,
   label: 'Map object',
-  plural: 'Map objects',
+  plural: 'Map Object Studio',
   icon: 'box',
   description: 'objects placed on maps: a door, a chest, a scroll, with ECS components and Storyboards',
   parts: [],

@@ -2,6 +2,7 @@
 id = builtin:proof:temperature-gradient
 name = Temperature Ã— Gradient
 category = Proof
+tags = demo, temperature, frost
 order = 103
 size = 80
 seed = temperature-gradient-7

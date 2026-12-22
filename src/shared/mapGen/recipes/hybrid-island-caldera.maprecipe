@@ -1,6 +1,7 @@
 [meta]
 id = builtin:hybrid:island-caldera
 name = Hybrid Island + Caldera
+tags = island, desert, lake, stamp
 category = Hybrid
 order = 90
 size = 64

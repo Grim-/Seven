@@ -1,4 +1,5 @@
 import { cleanEdges, cleanPlacedNodes, type GraphEdgeDoc, type PlacedNodeDoc } from './graphTypes'
+import { cleanTagList } from './tags'
 
 export type MapGraphNode = PlacedNodeDoc
 
@@ -7,6 +8,8 @@ export interface MapGraph {
   id: string
   name: string
   description?: string
+  /** What it makes (`island`, `frost`, `arena`); a map made from it starts with these. */
+  tags?: string[]
   width: number
   height: number
   seed: string
@@ -26,10 +29,12 @@ const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite
 /** A stored or imported map graph made safe to use, or null when it is not one. */
 export function cleanMapGraph(raw: unknown, fallbackId?: string): MapGraph | null {
   if (!isObj(raw) || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return null
+  const tags = cleanTagList(raw.tags)
   return {
     id: str(raw.id, fallbackId ?? ''),
     name: str(raw.name, 'Map Graph'),
     ...(typeof raw.description === 'string' ? { description: raw.description } : {}),
+    ...(tags.length ? { tags } : {}),
     width: num(raw.width, 64),
     height: num(raw.height, 64),
     seed: str(raw.seed, String(raw.seed ?? '')),

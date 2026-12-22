@@ -1,7 +1,7 @@
 import { HARM, type EffectGroup } from '../../effectGroups'
 import { registerComponent } from '../../core'
-import { ActionPiece, type ActionEvent } from '../Action'
-import { Health } from '../Health'
+import { ActionPiece, contextOf, type ActionEvent } from '../Action'
+import { Body } from '../Body'
 
 export class Kill extends ActionPiece {
   static readonly type: string = 'action.kill'
@@ -13,9 +13,9 @@ export class Kill extends ActionPiece {
 
   handle(event: ActionEvent): void {
     const name = event.target?.named ?? 'No one'
-    const health = event.target?.comp(Health)
+    const health = event.target?.comp(Body)
     if (!health || health.isDead) return this.report(event, {}, `${name} cannot be killed.`)
-    health.kill(event.action.id)
+    health.kill(event.action.id, null, 0, contextOf(event, 1))
     this.report(event, {}, `${name} is slain outright.`)
     this.next(event)
   }

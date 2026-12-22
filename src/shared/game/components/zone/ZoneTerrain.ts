@@ -1,16 +1,15 @@
+import type { ZoneRule } from '../../interfaces/ZoneRule'
 import { Component, registerComponent, type ConditionDef, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 import { traversalKinds } from '../movement'
 
 /**
  * Pure data-defined ECS component controlling movement speed, difficult terrain,
  * and traversal requirements for a Region or Place.
  */
-export class ZoneTerrain extends Component {
+export class ZoneTerrain extends Component implements ZoneRule {
   static readonly type: string = 'zone.terrain'
   static readonly LABEL: string = 'Zone Terrain'
   static readonly ICON: string = 'Footprints'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Modifies walking speed and traversal requirements inside a Region or Place (e.g. boggy marsh, deep snow, paved king’s road).'
   static readonly PARAMS = {
@@ -79,6 +78,21 @@ export class ZoneTerrain extends Component {
   get travelCostNote(): string {
     return String(this.params.travelCostNote || '').trim()
   }
+
+  overridesRegion(): boolean {
+    return true
+  }
+
+  zoneNotes(): string[] {
+    if (this.speedMultiplier === 1 && !this.difficultTerrain && !this.travelCostNote) return []
+    const parts: string[] = []
+    if (this.difficultTerrain) parts.push('difficult terrain')
+    if (this.speedMultiplier !== 1) parts.push(`${Math.round(this.speedMultiplier * 100)}% movement speed`)
+    if (this.requiredTag) parts.push(`requires ${this.requiredTag}`)
+    if (this.travelCostNote) parts.push(this.travelCostNote)
+    return [`Terrain: ${parts.join(', ')}`]
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [

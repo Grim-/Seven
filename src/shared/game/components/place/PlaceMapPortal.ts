@@ -1,15 +1,14 @@
+import type { Passage } from '../../interfaces/Passage'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Place (or child exit room)
  * that transitions the party onto another playable tactical/region map when entered.
  */
-export class PlaceMapPortal extends Component {
+export class PlaceMapPortal extends Component implements Passage {
   static readonly type: string = 'place.map_portal'
   static readonly LABEL: string = 'Map Portal'
   static readonly ICON: string = 'MapPin'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Entering this Place transitions the party onto another playable map at a chosen place or coordinate, optionally passing travel time.'
   static readonly PARAMS = {
@@ -86,6 +85,15 @@ export class PlaceMapPortal extends Component {
   get lockedMessage(): string {
     return String(this.params.lockedMessage || 'The way ahead is sealed.').trim()
   }
+
+  travelTime(): number {
+    return this.travelMinutes
+  }
+
+  sealedFor(flags: Record<string, string | number | boolean>): string | null {
+    return this.requiredFlag && !flags[this.requiredFlag] ? this.lockedMessage : null
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [{ label: 'Leads To', value: this.targetMapId || 'Linked map' }]

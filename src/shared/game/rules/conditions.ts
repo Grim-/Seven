@@ -1,24 +1,14 @@
 import { Buffs } from '../components/Buffs'
-import { Health } from '../components/Health'
+import { Body } from '../components/Body'
 import { Equipment, Inventory, Item } from '../components/Inventory'
-import { Progression } from '../components/Progression'
-import { Stats } from '../components/Stats'
+import { Progression } from '../components/progression/Progression'
 import { entityHasTag } from '../components/Tags'
 import { Traits } from '../components/Traits'
-import { registerCondition, test, type Component, type ConditionContext, type ConditionDef, type ConditionScope, type GameEntity } from '../core'
+import { registerCondition, test, type ConditionContext, type ConditionDef, type ConditionScope, type GameEntity } from '../core'
 import { registeredConditionKind, registeredConditionKinds, type ConditionKindMeta } from './conditionKinds'
 import './scoped'
 
 export type { ConditionKindMeta } from './conditionKinds'
-
-interface ClassQuery {
-  hasClass(id: string, opts?: { minLevel?: number; activeOnly?: boolean }): boolean
-  classLevel(id: string): number
-}
-
-function classComp(entity: GameEntity): (Component & Partial<ClassQuery>) | undefined {
-  return entity.comps.find((c) => c.type === 'classes') as (Component & Partial<ClassQuery>) | undefined
-}
 
 const KINDS = [
   { kind: 'level', label: 'Level', description: 'Character or class minimum/maximum level.' },
@@ -84,7 +74,7 @@ export function makeConditionContext(
     flags: opts.flags,
     seed: opts.seed ?? self.uid,
     scope: opts.scope ?? self.scope ?? undefined,
-    stat: (who, id) => who.comp(Stats)?.value(id) ?? 0
+    stat: (who, id) => who.stat(id) ?? 0
   }
 }
 
@@ -97,7 +87,7 @@ export function conditionsHold(rules: ConditionDef[], self: GameEntity | null, s
 
 registerCondition('level', (def, ctx) => {
   const clsId = String(def.class ?? '').trim()
-  const actual = clsId ? (classComp(ctx.self)?.classLevel?.(clsId) ?? 0) : (ctx.self.comp(Progression)?.level ?? 1)
+  const actual = clsId ? (ctx.self.comp(Progression)?.classLevel(clsId) ?? 0) : (ctx.self.comp(Progression)?.level ?? 1)
   if (def.min !== undefined && actual < Number(def.min)) return false
   if (def.max !== undefined && actual > Number(def.max)) return false
   return true
@@ -106,8 +96,8 @@ registerCondition('level', (def, ctx) => {
 registerCondition('class', (def, ctx) => {
   const id = String(def.id ?? '').trim()
   if (!id) return false
-  const cls = classComp(ctx.self)
-  if (!cls || typeof cls.hasClass !== 'function') return false
+  const cls = ctx.self.comp(Progression)
+  if (!cls) return false
   return cls.hasClass(id, {
     minLevel: def.minLevel !== undefined ? Number(def.minLevel) : undefined,
     activeOnly: def.activeOnly !== undefined ? Boolean(def.activeOnly) : false
@@ -129,7 +119,7 @@ registerCondition('trait', (def, ctx) => {
 })
 
 registerCondition('healthPct', (def, ctx) => {
-  const health = ctx.self.comp(Health)
+  const health = ctx.self.comp(Body)
   if (!health) return false
   const max = Math.max(1, health.max())
   const pct = (health.get() / max) * 100

@@ -2,6 +2,7 @@ import type { GraphEdgeDoc } from '../../graphTypes'
 import { parseVfxRecipe } from '../../graphTypes/vfxRecipeDsl'
 import type { VfxGraph, VfxGraphNode } from '../../vfxGraphs'
 import type { VfxCategory, VfxSpace } from '../../vfx/types'
+import { parseTagList } from '../../tags'
 import { ExtensionRegistry } from '../registry'
 import { vfxNodeRegistry } from './nodes'
 
@@ -16,6 +17,8 @@ export abstract class VfxRecipeDef {
   readonly space?: VfxSpace
   readonly warmupMs?: number
   readonly description?: string
+  /** What it is (`impact`, `fire`); an effect made from it starts with these. */
+  readonly tags: readonly string[] = []
   /** Library position, low first. */
   readonly order?: number
   /** A full-screen looping effect offered in the Atmosphere picker. */
@@ -32,6 +35,7 @@ export abstract class VfxRecipeDef {
       ...(this.space ? { space: this.space } : {}),
       ...(this.warmupMs ? { warmupMs: this.warmupMs } : {}),
       ...(this.description ? { description: this.description } : {}),
+      ...(this.tags.length ? { tags: [...this.tags] } : {}),
       ...(this.atmosphere ? { atmosphere: true } : {}),
       nodes: this.nodes(),
       edges: this.edges(),
@@ -49,6 +53,7 @@ export class TextVfxRecipeDef extends VfxRecipeDef {
   readonly space?: VfxSpace
   readonly warmupMs?: number
   readonly description?: string
+  readonly tags: readonly string[]
   readonly order?: number
   readonly atmosphere?: boolean
   readonly source: string
@@ -64,6 +69,7 @@ export class TextVfxRecipeDef extends VfxRecipeDef {
     this.space = meta.space
     this.warmupMs = meta.warmupMs
     this.description = meta.description
+    this.tags = meta.tags ?? []
     this.order = meta.order
     this.atmosphere = meta.atmosphere
   }
@@ -96,6 +102,7 @@ function readMetaHeader(source: string, fallbackId: string): {
   space?: VfxSpace
   warmupMs?: number
   description?: string
+  tags?: string[]
   order?: number
   atmosphere?: boolean
 } {
@@ -119,6 +126,7 @@ function readMetaHeader(source: string, fallbackId: string): {
     else if (k === 'space') out.space = v as VfxSpace
     else if (k === 'warmupMs') out.warmupMs = Number(v) || 0
     else if (k === 'description') out.description = v
+    else if (k === 'tags') out.tags = parseTagList(v)
     else if (k === 'order') out.order = Number(v)
     else if (k === 'atmosphere') out.atmosphere = v === 'true' || v === '1'
   }

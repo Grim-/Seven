@@ -1,0 +1,16 @@
+[meta]
+id = breakable_barrel
+name = "Breakable Barrel"
+tags = breakable, loot, starter
+description = "Breaks when hit hard enough and drops loot. Pick the loot table."
+order = 90
+
+[object]
+collision = solid
+width = 32
+height = 32
+
+[pieces]
+body base.health=5 downFlag=broken downMessage="It splinters apart!"
+reaction signal=OnDeath
+  world.rollLoot

@@ -1,10 +1,9 @@
-import { useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useState, type MouseEvent } from 'react'
 import { LogOut, MousePointerClick, Zap } from 'lucide-react'
-import { shapeBounds, type Point, type Size } from '@shared/shapes'
+import { shapeBounds, type Bounds, type Point, type Size } from '@shared/shapes'
 import { describeTriggerSummary, type TriggerDef } from '@shared/game/triggers'
 import { OutlinePath } from '../shapes/OutlinePath'
-import { useViewZoom } from '../space/viewZoom'
-import { useSpaceDrag } from '../space/useSpaceDrag'
+import { EditableBox } from '../space/EditableBox'
 import { cn } from '../../lib/cn'
 
 interface Props {
@@ -14,64 +13,39 @@ interface Props {
   selected?: string | null
   onPick?: (trigger: TriggerDef) => void
   onMove?: (id: string, delta: Point) => void
-  onResize?: (id: string, w: number, h: number) => void
+  /** A box trigger moved or reshaped by its handles. */
+  onReshape?: (id: string, bounds: Bounds) => void
   onMenu?: (e: MouseEvent, trigger: TriggerDef) => void
   routed?: boolean
   className?: string
 }
 
-type DragMode = 'move' | 'resize'
-
 function TriggerZone({
   trigger: t,
   index,
+  size,
   selected,
   routed,
   onHover,
   onPick,
   onMove,
-  onResize,
+  onReshape,
   onMenu
 }: {
   trigger: TriggerDef
   index: number
+  size: Size
   selected: boolean
   routed: boolean
   onHover: (id: string | null) => void
   onPick?: (trigger: TriggerDef) => void
   onMove?: (id: string, delta: Point) => void
-  onResize?: (id: string, w: number, h: number) => void
+  onReshape?: (id: string, bounds: Bounds) => void
   onMenu?: (e: MouseEvent, trigger: TriggerDef) => void
 }) {
-  const zoom = useViewZoom()
-  const boxRef = useRef<HTMLDivElement>(null)
   const canDrag = Boolean(onMove)
-  const canResize = Boolean(onResize && t.shape.kind === 'box')
-
-  const drag = useSpaceDrag<DragMode>(
-    canDrag,
-    (d) => {
-      onPick?.(t)
-      const dx = Math.round(d.delta.x / zoom)
-      const dy = Math.round(d.delta.y / zoom)
-      if (d.mode === 'resize' && canResize) {
-        const b = shapeBounds(t.shape)
-        onResize?.(t.id, Math.max(16, Math.round(b.w + dx)), Math.max(16, Math.round(b.h + dy)))
-        return
-      }
-      if (dx || dy) onMove?.(t.id, { x: dx, y: dy })
-    },
-    () => onPick?.(t)
-  )
-
+  const canResize = Boolean(onReshape && t.shape.kind === 'box')
   const baseBounds = shapeBounds(t.shape)
-  const dxLive = drag.live ? drag.live.delta.x / zoom : 0
-  const dyLive = drag.live ? drag.live.delta.y / zoom : 0
-  const isResizing = drag.live?.mode === 'resize'
-  const left = isResizing ? baseBounds.x : baseBounds.x + dxLive
-  const top = isResizing ? baseBounds.y : baseBounds.y + dyLive
-  const width = isResizing ? Math.max(16, baseBounds.w + dxLive) : baseBounds.w
-  const height = isResizing ? Math.max(16, baseBounds.h + dyLive) : baseBounds.h
   const isEnter = t.fires === 'enter'
   const isExit = t.fires === 'exit'
   const interactive = canDrag || !routed
@@ -81,55 +55,31 @@ function TriggerZone({
   const hasStoryTarget = t.targets.some((x) => x.kind === 'board' && x.boardKind !== 'logic')
 
   return (
-    <div
-      ref={boxRef}
-      role="button"
-      tabIndex={-1}
-      draggable={false}
-      data-hit={interactive || undefined}
-      data-keep={canDrag || undefined}
-      title={`${t.name} · ${describeTriggerSummary(t)}${canDrag ? ' · Drag to move' : ''}`}
+    <EditableBox
+      box={baseBounds}
+      extent={size}
+      selected={selected && canResize}
+      movable={canDrag}
+      handles={canResize ? undefined : []}
+      options={{ within: { x: 0, y: 0, ...size }, min: 16 }}
+      onSelect={() => onPick?.(t)}
+      onCommit={(b, grip) => {
+        onPick?.(t)
+        if (grip === 'move') {
+          const delta = { x: Math.round(b.x - baseBounds.x), y: Math.round(b.y - baseBounds.y) }
+          if (delta.x || delta.y) onMove?.(t.id, delta)
+        } else onReshape?.(t.id, { x: Math.round(b.x), y: Math.round(b.y), w: Math.round(b.w), h: Math.round(b.h) })
+      }}
+      onMenu={onMenu ? (e) => onMenu(e, t) : undefined}
       onMouseEnter={() => onHover(t.id)}
       onMouseLeave={() => onHover(null)}
-      onPointerDown={
-        canDrag
-          ? (e: PointerEvent<HTMLDivElement>) => {
-              if (e.button !== 0) return
-              e.preventDefault()
-              e.stopPropagation()
-              drag.begin('move', boxRef)(e)
-            }
-          : undefined
-      }
-      onPointerMove={canDrag ? drag.move : undefined}
-      onPointerUp={canDrag ? drag.end : undefined}
-      onPointerCancel={canDrag ? drag.end : undefined}
-      onClick={
-        !canDrag && !routed
-          ? (e) => {
-              e.stopPropagation()
-              onPick?.(t)
-            }
-          : undefined
-      }
-      onContextMenu={
-        onMenu
-          ? (e) => {
-              e.preventDefault()
-              e.stopPropagation()
-              onMenu(e, t)
-            }
-          : undefined
-      }
-      style={{
-        left,
-        top,
-        width,
-        height,
-        animationDelay: `${0.1 + index * 0.05}s`
-      }}
+      role="button"
+      tabIndex={-1}
+      data-keep={canDrag || undefined}
+      title={`${t.name} · ${describeTriggerSummary(t)}${canDrag ? ' · Drag to move' : ''}`}
+      style={{ animationDelay: `${0.1 + index * 0.05}s` }}
       className={cn(
-        'absolute border-2 border-dashed transition-colors font-ui touch-none select-none',
+        'border-2 border-dashed font-ui transition-colors select-none',
         interactive ? 'pointer-events-auto' : 'pointer-events-none',
         canDrag ? 'cursor-grab active:cursor-grabbing' : interactive ? 'cursor-pointer' : '',
         selected
@@ -165,24 +115,7 @@ function TriggerZone({
           </span>
         )}
       </span>
-      {selected && canResize && (
-        <span
-          data-hit
-          data-keep
-          title="Drag to resize trigger"
-          onPointerDown={(e: PointerEvent<HTMLSpanElement>) => {
-            if (e.button !== 0) return
-            e.preventDefault()
-            e.stopPropagation()
-            drag.begin('resize', boxRef)(e)
-          }}
-          onPointerMove={drag.move}
-          onPointerUp={drag.end}
-          onPointerCancel={drag.end}
-          className="shape-handle pointer-events-auto -bottom-1.5 -right-1.5 cursor-nwse-resize"
-        />
-      )}
-    </div>
+    </EditableBox>
   )
 }
 
@@ -193,7 +126,7 @@ export function TriggerOverlay({
   selected,
   onPick,
   onMove,
-  onResize,
+  onReshape,
   onMenu,
   routed = false,
   className
@@ -251,8 +184,9 @@ export function TriggerOverlay({
           routed={routed}
           onHover={setHoveredId}
           onPick={onPick}
+          size={size}
           onMove={onMove}
-          onResize={onResize}
+          onReshape={onReshape}
           onMenu={onMenu}
         />
       ))}

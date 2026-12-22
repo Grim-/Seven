@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:water-to-lava
 name = Water to Lava
+tags = demo, lava, mutation
 category = Proof
 order = 105
 size = 64

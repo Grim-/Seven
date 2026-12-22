@@ -1,32 +1,25 @@
 import { BUFF_TEMPLATES, CHARACTER_TEMPLATES, ITEM_TEMPLATES, catalogFrom, defType, misfitsOf } from '@shared/game/defs'
-import {
-  Abilities,
-  Buffs,
-  Concentrating,
-  Concentration,
-  CharacterClass,
-  Classes,
-  Equipment,
-  Health,
-  Inventory,
-  Progression,
-  Resource,
-  Skills,
-  Stats,
-  Tags,
-  Traits,
-  allEntityTags,
-  ensureCharacterDefaults,
-  resourcesOf,
-  usableAbilities,
-  type PendingClassUnlock
-} from '@shared/game/components'
+import type { SignalDef } from '@shared/game/core'
+import { OnBuffApplied } from '@shared/game/signals/buffs/OnBuffApplied'
+import { OnTurnEnd } from '@shared/game/signals/combat/OnTurnEnd'
+import { OnTurnStart } from '@shared/game/signals/combat/OnTurnStart'
+import { OnMove } from '@shared/game/signals/movement/OnMove'
+import { OnClassOffer } from '@shared/game/signals/progression/OnClassOffer'
+import { OnStoryMoment } from '@shared/game/signals/story/OnStoryMoment'
+import { OnDawn } from '@shared/game/signals/time/OnDawn'
+import { OnTimePassed } from '@shared/game/signals/time/OnTimePassed'
+import { MovePayload } from '@shared/game/signals/payloads/MovePayload'
+import { RoundPayload } from '@shared/game/signals/payloads/RoundPayload'
+import { StoryPayload } from '@shared/game/signals/payloads/StoryPayload'
+import { TimePayload } from '@shared/game/signals/payloads/TimePayload'
+import { Buffs, Concentrating, Concentration, CharacterClass, Equipment, Body, Inventory, Progression, Resource, Tags, Traits, allEntityTags, ensureCharacterDefaults, resourcesOf, usableAbilities, type ClassGrantCost, type PendingClassUnlock } from '@shared/game/components'
 import { DND_POOL_STATS } from '@shared/dnd'
 import type { Point } from '@shared/shapes'
 import type { EffectTargetRef } from '@shared/effects'
 import type { StoryMemory } from '@shared/story'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { GameEntity, createComponent, spawn, type Catalog, type ConditionScope, type EntityRecord } from '@shared/game/core'
+import { GameEntity, spawn, type Catalog, type ConditionScope, type EntityRecord } from '@shared/game/core'
+import { pieceLines } from '@shared/game/whatYouAre'
 import { campaignOfActor, findSheet, getSheet, registerSheetSection, setDnd, setGame, setMind } from '../../engine/library/sheets'
 import { editHold } from '../../engine/library/holds'
 import { ToolError } from '../../engine/tools/types'
@@ -92,8 +85,8 @@ export function diffAndLogProgression(
       events.push({ summary: `Reached character level ${aLevel}`, detail: `Advanced from level ${bLevel} to ${aLevel}.`, tags: ['level-up'] })
     }
 
-    const bClasses = new Map((before.comp(Classes)?.held ?? []).map((c) => [c.id, c]))
-    const aClasses = new Map((after.comp(Classes)?.held ?? []).map((c) => [c.id, c]))
+    const bClasses = new Map((before.comp(Progression)?.held ?? []).map((c) => [c.id, c]))
+    const aClasses = new Map((after.comp(Progression)?.held ?? []).map((c) => [c.id, c]))
     for (const [id, cls] of aClasses) {
       const prev = bClasses.get(id)
       if (!prev) {
@@ -181,9 +174,9 @@ registerSheetSection((sheet) => {
   try {
     const entity = GameEntity.fromRecord(sheet.game, catalog())
     const prog = entity.comp(Progression)
-    const classes = entity.comp(Classes)?.held ?? []
+    const classes = entity.comp(Progression)?.held ?? []
     const traits = entity.comp(Traits)?.held ?? []
-    const skills = entity.comp(Skills)
+    const skills = prog?.checkBonuses() ?? {}
     const tags = allEntityTags(entity)
     const lines: string[] = []
     if (prog) lines.push(`- Level ${prog.level} (${prog.xp}/${prog.xpNeeded()} XP)`)
@@ -195,16 +188,16 @@ registerSheetSection((sheet) => {
     if (traits.length) {
       lines.push(`- Traits: ${traits.map((t) => `${t.title}${t.isActive() ? '' : ' [inactive]'}`).join(', ')}`)
     }
-    if (skills && Object.keys(skills.ranks()).length) {
+    if (Object.keys(skills).length) {
       lines.push(
-        `- Skills: ${Object.entries(skills.ranks())
+        `- Skills: ${Object.entries(skills)
           .map(([k, v]) => `${k} ${v >= 0 ? `+${v}` : v}`)
           .join(', ')}`
       )
     }
     if (tags.length) lines.push(`- Tags: ${tags.join(', ')}`)
     for (const comp of entity.comps) {
-      if (comp instanceof Progression || comp instanceof Classes || comp instanceof Traits || comp instanceof Skills || comp instanceof Tags) continue
+      if (comp instanceof Progression || comp instanceof Traits || comp instanceof Tags) continue
       const rows = comp.tooltipRows()
       if (rows.length) lines.push(`- ${comp.type}: ${rows.map((r) => `${r.label} ${r.value}`).join(', ')}`)
     }
@@ -228,25 +221,25 @@ function runSpan(entity: GameEntity, span: TimeSpan): void {
   if (entity.at !== null && entity.at < span.from) entity.comp(Buffs)?.dropExpired(span.from - entity.at)
   const rounds = span.skipTurnSignals ? 0 : Math.floor(span.seconds / Math.max(1, span.roundSeconds))
   for (let round = 1; round <= rounds; round++) {
-    entity.emit('OnTurnStart', { round })
+    entity.emit(OnTurnStart, RoundPayload.of({ round }))
     entity.tickSim(span.roundSeconds)
-    entity.emit('OnTurnEnd', { round })
+    entity.emit(OnTurnEnd, RoundPayload.of({ round }))
   }
   const rest = span.seconds - rounds * span.roundSeconds
   if (rest > 0) entity.tickSim(rest)
-  for (let i = 0; i < span.dawns; i++) entity.emit('OnDawn', {})
-  entity.emit('OnTimePassed', { seconds: span.seconds, source: span.source })
+  for (let i = 0; i < span.dawns; i++) entity.emit(OnDawn, new OnDawn.payload())
+  entity.emit(OnTimePassed, TimePayload.of({ seconds: span.seconds, source: span.source }))
   entity.at = span.from + span.seconds
 }
 
-export function signalCharacters(sheets: string[], signal: string): void {
+export function signalCharacters(sheets: string[], signal: SignalDef): void {
   for (const id of sheets) {
     try {
       const s = getSheet(id)
       if (!s.game) continue
       const entity = GameEntity.fromRecord(s.game, catalog())
       entity.start()
-      entity.emit(signal, {})
+      entity.emit(signal, new signal.payload())
       const record = entity.toRecord()
       entity.stop()
       setGame(s.id, record)
@@ -309,7 +302,7 @@ export function changeHealth(sheet: string, delta: number): { from: number; to: 
   const s = getSheet(sheet)
   if (!s.game) throw new ToolError(`${s.title} is not in the game.`)
   const entity = GameEntity.fromRecord(s.game, catalog())
-  const health = entity.comp(Health)
+  const health = entity.comp(Body)
   if (!health) throw new ToolError(`${s.title} has no health.`)
   const from = health.get()
   health.set(from + delta)
@@ -370,15 +363,15 @@ export function sheetTarget(id: string, cat: Catalog): AbilityTarget {
     entity = starter ? spawn({ ...starter, name: t.title }, cat) : new GameEntity(t.id, { kind: CHARACTER_TEMPLATES, id: '' }, t.title, cat)
     ensureCharacterDefaults(entity)
     if (t.dnd && t.dnd.hp.max > 0) {
-      const stats = entity.comp(Stats)
+      const stats = entity.comp(Body)
       if (stats) {
         for (const [k, v] of Object.entries(t.dnd.stats)) stats.setBase(k, v)
-        const healthStat = String(entity.comp(Health)?.params.stat || DND_POOL_STATS.hp)
+        const healthStat = String(entity.comp(Body)?.params.stat || DND_POOL_STATS.hp)
         stats.setBase(healthStat, t.dnd.hp.max)
         if (cat.stat(DND_POOL_STATS.ac)) stats.setBase(DND_POOL_STATS.ac, t.dnd.ac)
         if (cat.stat(DND_POOL_STATS.speed)) stats.setBase(DND_POOL_STATS.speed, t.dnd.speed)
       }
-      if (t.dnd.hp.cur > 0) entity.comp(Health)?.set(t.dnd.hp.cur)
+      if (t.dnd.hp.cur > 0) entity.comp(Body)?.set(t.dnd.hp.cur)
     }
     before = entity.toRecord()
   }
@@ -389,7 +382,7 @@ export function sheetTarget(id: string, cat: Catalog): AbilityTarget {
       const next = entity.toRecord()
       setGame(t.id, next)
       if (t.dnd) {
-        const hp = entity.comp(Health)
+        const hp = entity.comp(Body)
         if (hp) setDnd(t.id, { ...t.dnd, hp: { ...t.dnd.hp, cur: Math.max(0, Math.round(hp.get())) } })
       }
       if (t.game) diffAndLogProgression(t.id, before, next, cat)
@@ -458,22 +451,10 @@ export function useAbility(
   }
 }
 
-function ensureComp<T extends Progression | Classes | Traits | Abilities>(
-  entity: GameEntity,
-  cls: new () => T,
-  type: string
-): T {
-  const existing = entity.comp(cls)
-  if (existing) return existing
-  const made = createComponent({ type })
-  if (made) entity.add(made)
-  return entity.comp(cls)!
-}
-
 export function awardCharacterXp(
   sheet: string,
-  opts: { amount: number; classId?: string; reason?: string }
-): { gained: number; level: number; xp: number; classUpdated: number; offers: PendingClassUnlock[] } {
+  opts: { amount: number; reason?: string }
+): { gained: number; level: number; xp: number; unspent: number; offers: PendingClassUnlock[] } {
   const s = getSheet(sheet)
   if (!s.game) throw new ToolError(`${s.title} is not in the game.`)
   const cat = catalog()
@@ -482,33 +463,15 @@ export function awardCharacterXp(
   const offers: PendingClassUnlock[] = []
   entity.start()
   try {
-    entity.signals.on('OnClassOffer', (p) => {
-      offers.push(p as unknown as PendingClassUnlock)
+    entity.on(OnClassOffer, (p) => {
+      offers.push({ classId: p.classId, label: p.label, signal: p.signal, prompt: p.prompt, triggeredAt: p.triggeredAt })
     })
-    const classes = ensureComp(entity, Classes as unknown as new () => Classes, Classes.type)
-    if (opts.classId) {
-      const count = classes.awardXp(opts.amount, { classId: opts.classId, reason: opts.reason ?? '' })
-      if (!count) throw new ToolError(`${s.title} does not have class "${opts.classId}".`)
-      const prog = entity.comp(Progression)
-      const after = entity.toRecord()
-      setGame(s.id, after)
-      diffAndLogProgression(s.id, before, after, cat, [
-        { summary: `Awarded ${opts.amount} XP to ${opts.classId}`, detail: opts.reason || undefined, tags: ['xp', 'class'] }
-      ])
-      return { gained: opts.amount, level: prog?.level ?? 1, xp: prog?.xp ?? 0, classUpdated: count, offers }
-    }
-    const prog = ensureComp(entity, Progression as unknown as new () => Progression, Progression.type)
+    const prog = entity.ensure(Progression)
     const res = prog.grantXp(opts.amount, opts.reason ?? '')
     const after = entity.toRecord()
     setGame(s.id, after)
     diffAndLogProgression(s.id, before, after, cat)
-    return {
-      gained: res.gained,
-      level: res.level,
-      xp: res.xp,
-      classUpdated: classes.held.length,
-      offers
-    }
+    return { gained: res.gained, level: res.level, xp: res.xp, unspent: prog.unspent, offers }
   } finally {
     entity.stop()
   }
@@ -520,6 +483,7 @@ export function setCharacterClass(
     action: 'add' | 'remove' | 'level' | 'accept_offer' | 'dismiss_offer'
     classId: string
     level?: number
+    cost?: ClassGrantCost
     bypassConditions?: boolean
     reason?: string
   }
@@ -531,11 +495,12 @@ export function setCharacterClass(
   const entity = GameEntity.fromRecord(before, cat)
   entity.start()
   try {
-    const classes = ensureComp(entity, Classes as unknown as new () => Classes, Classes.type)
+    const classes = entity.ensure(Progression)
     let message = ''
     if (opts.action === 'add') {
       const res = classes.grantClass(opts.classId, {
         level: opts.level,
+        cost: opts.cost,
         bypassConditions: opts.bypassConditions,
         reason: opts.reason
       })
@@ -548,12 +513,11 @@ export function setCharacterClass(
     } else if (opts.action === 'level') {
       const cls = classes.byId(opts.classId)
       if (!cls) throw new ToolError(`${s.title} does not have class "${opts.classId}".`)
-      const targetLevel = Math.max(1, Math.floor(opts.level ?? cls.level + 1))
-      cls.setLevel(targetLevel)
-      classes.refreshRestrictions()
-      message = `${s.title}'s ${cls.title} is now level ${cls.level}.`
+      const done = classes.levelClass(opts.classId, opts.level ?? cls.level + 1, { cost: opts.cost, reason: opts.reason })
+      if (done !== true) throw new ToolError(done)
+      message = `${s.title}'s ${cls.title} is now level ${cls.level} (character level ${classes.level}).`
     } else if (opts.action === 'accept_offer') {
-      const res = classes.acceptUnlock(opts.classId)
+      const res = classes.acceptUnlock(opts.classId, { level: opts.level, cost: opts.cost })
       if (!res.ok) throw new ToolError((res.reasons ?? ['Cannot accept offer.']).join('; '))
       message = `${s.title} unlocked class ${res.cls?.title ?? opts.classId}.`
     } else {
@@ -584,7 +548,7 @@ export function setCharacterTrait(
   const entity = GameEntity.fromRecord(before, cat)
   entity.start()
   try {
-    const traits = ensureComp(entity, Traits as unknown as new () => Traits, Traits.type)
+    const traits = entity.ensure(Traits)
     let message = ''
     if (opts.action === 'add') {
       const tpl = cat.template('game_trait', opts.traitId)
@@ -623,15 +587,15 @@ export function triggerStoryMoment(
   const offers: PendingClassUnlock[] = []
   entity.start()
   try {
-    entity.signals.on('OnClassOffer', (p) => {
-      offers.push(p as unknown as PendingClassUnlock)
+    entity.on(OnClassOffer, (p) => {
+      offers.push({ classId: p.classId, label: p.label, signal: p.signal, prompt: p.prompt, triggeredAt: p.triggeredAt })
     })
-    entity.emit('OnStoryMoment', {
+    entity.emit(OnStoryMoment, StoryPayload.of({
       tag: opts.tag ?? '',
       summary: opts.summary,
       detail: opts.detail ?? '',
       flags: opts.flags ?? (opts.tag ? { [opts.tag]: true } : {})
-    })
+    }))
     const after = entity.toRecord()
     setGame(s.id, after)
     const logged = diffAndLogProgression(s.id, before, after, cat, [
@@ -654,8 +618,8 @@ export function onEntityMoved(opts: { sheet?: string; world?: string; token?: st
     const entity = GameEntity.fromRecord(before, cat)
     entity.start()
     try {
-      entity.signals.on('OnBuffApplied', (p) => triggered.push(String(p.buff ?? 'buff')))
-      entity.emit('OnMove', { distance })
+      entity.on(OnBuffApplied, (p) => triggered.push(p.buff || 'buff'))
+      entity.emit(OnMove, MovePayload.of({ distance }))
       const after = entity.toRecord()
       setGame(s.id, after)
       diffAndLogProgression(s.id, before, after, cat)
@@ -678,22 +642,26 @@ export function inspectCharacterGame(sheet: string): string {
   if (!s.game) {
     return `${s.title} is not initialized in the game yet. Call character_game with action "join" to add them.`
   }
-  const cat = catalog()
-  const entity = GameEntity.fromRecord(s.game, cat)
+  return describeGameThing(GameEntity.fromRecord(s.game, catalog()), s.title)
+}
+
+/** A thing's live game state for agents (a character, a creature or a placed object): what its pieces hold, then every piece in its own words. */
+export function describeGameThing(entity: GameEntity, title: string): string {
+  const cat = entity.catalog
   entity.start()
   try {
     const prog = entity.comp(Progression)
-    const classesComp = entity.comp(Classes)
+    const classesComp = entity.comp(Progression)
     const classes = classesComp?.held ?? []
     const offers = classesComp?.pendingUnlocks ?? []
     const traits = entity.comp(Traits)?.held ?? []
-    const stats = entity.comp(Stats)
+    const stats = entity.comp(Body)
     const bag = entity.comp(Inventory)
     const equip = entity.comp(Equipment)
     const buffs = entity.comp(Buffs)?.held ?? []
     const abilities = usableAbilities(entity)
     const res = resourcesOf(entity)
-    const lines: string[] = [`# ${s.title} (Game State)`]
+    const lines: string[] = [`# ${title} (Game State)`]
     if (prog) lines.push(`Level ${prog.level} · ${prog.xp}/${prog.xpNeeded()} XP`)
     if (res.length) lines.push(`Resources: ${res.map((r) => `${r.label} (${r.stat}): ${Math.round(r.current)}/${Math.round(r.max)}`).join(', ')}`)
     if (stats) {
@@ -743,6 +711,8 @@ export function inspectCharacterGame(sheet: string): string {
           .join(', ')}`
       )
     }
+    const pieces = pieceLines(entity)
+    if (pieces.length) lines.push('Pieces:', ...pieces.map((l) => `  ${l}`))
     return lines.join('\n')
   } finally {
     entity.stop()
@@ -758,7 +728,7 @@ export function changeResource(
   const cat = catalog()
   const entity = GameEntity.fromRecord(s.game, cat)
   const targetStat = (opts.resourceId || 'health').trim()
-  const res = targetStat === 'health' ? (entity.comp(Health) ?? Resource.of(entity, 'health')) : Resource.of(entity, targetStat)
+  const res = targetStat === 'health' ? (entity.comp(Body) ?? Resource.of(entity, 'health')) : Resource.of(entity, targetStat)
   if (!res) throw new ToolError(`${s.title} has no resource "${targetStat}".`)
   const from = res.get()
   const next = opts.setValue !== undefined ? opts.setValue : from + (opts.delta ?? 0)
@@ -847,12 +817,7 @@ export function applyCharacterBuff(sheet: string, buffId: string): string {
   const entity = GameEntity.fromRecord(before, cat)
   entity.start()
   try {
-    const buffs = entity.comp(Buffs) ?? (() => {
-      const made = createComponent({ type: Buffs.type })
-      if (made) entity.add(made)
-      return entity.comp(Buffs)
-    })()
-    if (!buffs) throw new ToolError(`${s.title} cannot hold buffs.`)
+    const buffs = entity.ensure(Buffs)
     const applied = buffs.apply(def, entity)
     if (!applied) throw new ToolError(`Could not apply buff "${buffId}" to ${s.title}.`)
     const after = entity.toRecord()

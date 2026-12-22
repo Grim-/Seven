@@ -55,6 +55,7 @@ registerGraphType({
   widget: 'biome',
   tone: 'accent',
   order: 31,
+  valueNode: { id: 'logic_biome_ref', subgroup: 'maps', icon: 'Trees' },
   inline(raw) {
     const code = codeOf(raw, (id) => mapGenBiomeRegistry.get(id))
     if (code !== null) return { kind: 'biome', id: code, main: biomeMainTile(biomeOfCode(code)) }

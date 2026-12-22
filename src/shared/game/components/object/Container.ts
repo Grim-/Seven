@@ -1,18 +1,20 @@
-import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
-import { PART_OBJECTS } from '../../partGroups'
+import type { Resettable } from '../../interfaces/Resettable'
+import { registerComponent, type Component, type GameEntity, type ParamSchema, type PerformContext, type TooltipRow, type Verb } from '../../core'
+import { ITEM_TEMPLATES } from '../../templateKinds'
+import { isLock } from '../../interfaces/Lock'
+import { Inventory } from '../Inventory'
 
 /**
- * Pure data-defined ECS component turning any Map Object (chest, crate, desk, shelf)
- * or Place stash into a persistent per-save lootable container.
+ * Turns a Map Object (chest, crate, desk, shelf) or Place stash into a bag anyone can open: it holds real items and gold,
+ * filled once from its own list, loot table and coins the first time it is opened, and asks any lock on it first.
  */
-export class Container extends Component {
+export class Container extends Inventory implements Resettable {
   static readonly type: string = 'container'
   static readonly LABEL: string = 'Container'
   static readonly ICON: string = 'PackageOpen'
-  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Turns a Map Object or Place into a persistent lootable container holding static items, loot-table rolls, and gold.'
-  static readonly PARAMS = {
+  static readonly PARAMS: ParamSchema = {
     title: {
       kind: 'text' as const,
       default: '',
@@ -50,6 +52,14 @@ export class Container extends Component {
     }
   }
 
+
+  /** Whether it has been filled from its own list, loot table and coins. */
+  filled = false
+
+  canApply(_host: Component | GameEntity): true | string {
+    return true
+  }
+
   get title(): string {
     return String(this.params.title || '').trim()
   }
@@ -57,6 +67,10 @@ export class Container extends Component {
   get capacity(): number {
     const n = Number(this.params.capacity)
     return Number.isFinite(n) ? Math.max(1, Math.min(64, Math.round(n))) : 16
+  }
+
+  protected get room(): number {
+    return this.capacity
   }
 
   get lootTableId(): string {
@@ -68,7 +82,7 @@ export class Container extends Component {
     return Array.isArray(raw) ? raw.map((s) => String(s).trim()).filter(Boolean) : []
   }
 
-  get gold(): number {
+  get startingGold(): number {
     const n = Number(this.params.gold)
     return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0
   }
@@ -77,13 +91,51 @@ export class Container extends Component {
     return String(this.params.openedFlag || '').trim()
   }
 
+  /** Anyone may open it unless a lock on it is shut. */
+  openTo(actor: GameEntity): true | string {
+    const lock = this.entity?.comps.find(isLock)
+    return lock?.isLocked() ? lock.lockInfo(actor).lockedMessage : true
+  }
+
+  protected opening(ctx: PerformContext): void {
+    if (this.filled) return
+    this.filled = true
+    const catalog = ctx.actor.catalog
+    const give = (itemId: string, count: number) => {
+      const template = catalog.template(ITEM_TEMPLATES, itemId)
+      if (template) this.give({ ...template, id: itemId }, count)
+    }
+    for (const itemId of this.staticItems) give(itemId, 1)
+    const drop = this.lootTableId ? ctx.rollLoot(this.lootTableId) : null
+    for (const rolled of drop?.items ?? []) give(rolled.itemId, rolled.quantity)
+    const gold = this.startingGold + (drop?.gold ?? 0)
+    if (gold > 0) this.changeGold(gold)
+    if (this.openedFlag) ctx.setFlag(this.openedFlag, true)
+  }
+
+  /** Emptied and unfilled, so it fills from its own list, loot table and coins the next time it is opened. */
+  reset(): void {
+    for (const item of this.items) this.remove(item)
+    this.changeGold(-this.gold)
+    this.filled = false
+  }
+
   affordances(): Verb[] {
     return [{ id: 'open', label: 'Open {name}', rank: 10, subject: this.title }]
   }
 
+  protected saveState(): Record<string, unknown> {
+    return { ...super.saveState(), ...(this.filled ? { filled: true } : {}) }
+  }
+
+  protected loadState(state: Record<string, unknown>): void {
+    super.loadState(state)
+    this.filled = state.filled === true
+  }
+
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [{ label: 'Storage', value: `${this.capacity} slots` }]
-    if (this.gold > 0) rows.push({ label: 'Coins', value: `${this.gold} GP` })
+    if (this.startingGold > 0) rows.push({ label: 'Coins', value: `${this.startingGold} GP` })
     if (this.lootTableId) rows.push({ label: 'Loot Table', value: this.lootTableId })
     return rows
   }

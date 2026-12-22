@@ -1,5 +1,5 @@
 import { PackageOpen } from 'lucide-react'
-import { resolveMortality } from '@shared/game/components'
+import { remainsOf } from '@shared/game/components'
 import { registerTargetAction } from './registry'
 
 registerTargetAction({
@@ -11,6 +11,6 @@ registerTargetAction({
   title: 'Loot fallen body',
   label: () => 'Loot',
   short: () => 'Loot',
-  offered: ({ on, alive, game, catalog, isCreature }) => Boolean(on.loot && !alive && resolveMortality(game, catalog, { isSpawnedCreature: isCreature }).lootable),
+  offered: ({ on, alive, game, catalog }) => Boolean(on.loot && !alive && remainsOf(game, catalog).lootable),
   run: ({ on }) => on.loot?.()
 })

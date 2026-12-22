@@ -60,8 +60,7 @@ registerBlueprintProvider({
       ref: { kind: CREATURE_TEMPLATES, id: `dnd:${monster.id}` },
       name: monster.name,
       components: [
-        { type: 'stats', base },
-        { type: 'health', stat: DND_POOL_STATS.hp },
+        { type: 'body', stat: DND_POOL_STATS.hp, base },
         { type: 'buffs' },
         { type: 'abilities', comps: dnd.attacks.map((a, i) => attackAbility(a, i, catalog)) }
       ]

@@ -23,6 +23,8 @@ import { ExtensionSchemaInspector } from '../canvasEditor'
 import { GraphCanvasSlate, GraphProblemsPanel, GraphSlateStackProvider, NodeGraphEditor, useGraphDocEditor, type GraphNodeItem } from '../nodeGraph'
 import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
 import { BrowsePick, Button, Input, OptionTile, ScrubNumber, Segmented } from '../ui'
+import { StudioItemHeader } from '../studio/StudioItemHeader'
+import { tagSuggestions } from '../studio/tagCounts'
 import { VfxHome } from './VfxHome'
 import { BoardBadge } from '../boards/BoardBadge'
 import { VfxRecipeGallery, type VfxGalleryItem } from './VfxRecipeGallery'
@@ -76,6 +78,7 @@ export function VfxStudioView({
   onClose?: () => void
 }) {
   const graphs = useVfxPrefabStore((s) => s.graphs)
+  const vfxTagSuggestions = useMemo(() => tagSuggestions(graphs), [graphs])
   const prefabs = useVfxPrefabStore((s) => s.prefabs)
   const saveGraph = useVfxPrefabStore((s) => s.save)
   const removeGraph = useVfxPrefabStore((s) => s.remove)
@@ -459,7 +462,16 @@ export function VfxStudioView({
           <Sparkles className="h-4 w-4 text-tint-purple" />
           <span className="font-display text-[13px] font-bold text-ink">VFX Studio</span>
           <BoardBadge kind="vfx" short />
-          <span className="font-ui text-[11px] text-dim">— {graph.name}</span>
+          <span className="h-4 w-px bg-line/60" aria-hidden />
+          <StudioItemHeader
+            name={graph.name}
+            onRename={(name) => setGraph((prev) => ({ ...prev, name }), 'Rename prefab')}
+            tags={graph.tags ?? []}
+            onTags={(tags) => setGraph((prev) => ({ ...prev, tags }), 'Tag prefab')}
+            tagSuggestions={vfxTagSuggestions}
+            description={graph.description}
+            onDescription={(description) => setGraph((prev) => ({ ...prev, description }), 'Describe prefab', 'vfx:description')}
+          />
           <span className="border border-line/45 tone-well-70 px-1.5 py-0.5 font-data text-[10px] text-dim" title="Effect space and category (edit on VFX Root)">
             {graph.space ?? 'world'} · {graph.category ?? 'spell'}
           </span>
@@ -805,14 +817,6 @@ export function VfxStudioView({
                   <div className="flex flex-col gap-3">
                     {selected.def.isEntry && (
                       <div className="flex flex-col gap-2 border-b border-line/35 pb-3">
-                        <label className="flex items-center justify-between gap-2">
-                          <span className="font-label text-[9px] font-bold caps-8 text-dim">Name</span>
-                          <Input
-                            value={graph.name}
-                            onChange={(e) => setGraph((prev) => ({ ...prev, name: e.target.value }), 'Rename prefab', 'vfx:name')}
-                            className="h-7 w-56 text-[11.5px]"
-                          />
-                        </label>
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-label text-[9px] font-bold caps-8 text-dim">Category</span>
                           <BrowsePick

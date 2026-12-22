@@ -1,6 +1,7 @@
 [meta]
 id = builtin:arena:colosseum
 name = Colosseum Pit
+tags = arena, combat, sand
 category = Arena
 order = 90
 size = 36

@@ -1,21 +1,13 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import '../src/shared/game/rules/conditions'
-import { BOARD_KINDS, boardKindOf } from '../src/shared/boards/boardIdentity'
-import {
-  dmCallableLogicBoards,
-  dryRunLogicBoard,
-  findBoardBrokenRefs,
-  validateBoardInputs
-} from '../src/shared/boards/logicDryRun'
 import type { Storyboard } from '../src/shared/game/storyboards/types'
-import {
-  cleanTrigger,
-  describeTriggerSummary,
-  firstBlockingCondition,
-  newTrigger,
-  triggerFlagsIn
-} from '../src/shared/game/triggers/trigger'
+import './support/viteGlob'
+
+// Loaded after the glob hook: Logic Board nodes and ports load their folders.
+await import('../src/shared/game/rules/conditions')
+const { BOARD_KINDS, boardKindOf } = await import('../src/shared/boards/boardIdentity')
+const { dmCallableLogicBoards, dryRunLogicBoard, findBoardBrokenRefs, validateBoardInputs } = await import('../src/shared/boards/logicDryRun')
+const { cleanTrigger, describeTriggerSummary, firstBlockingCondition, newTrigger, triggerFlagsIn } = await import('../src/shared/game/triggers/trigger')
 
 const BOX = { kind: 'box' as const, x: 100, y: 100, w: 64, h: 64 }
 

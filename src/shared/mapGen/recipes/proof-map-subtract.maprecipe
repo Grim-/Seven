@@ -2,6 +2,7 @@
 id = builtin:proof:map-subtract
 name = Map − Number
 category = Proof
+tags = demo, math
 order = 107
 size = 64
 seed = map-subtract-7

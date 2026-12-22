@@ -2,6 +2,7 @@
 [meta]
 id = lightning_arc
 name = Lightning Arc
+tags = lightning, spell, projectile, impact
 category = spell
 space = projectile
 order = 8

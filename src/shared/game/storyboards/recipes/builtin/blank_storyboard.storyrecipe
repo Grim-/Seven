@@ -1,6 +1,7 @@
 [meta]
 id = blank
 name = "Blank Storyboard"
+tags = blank, starter
 presentation = stage
 trigger = manual
 description = "Empty narrative storyboard ready for scenes, curtains, choices, and dialogue."

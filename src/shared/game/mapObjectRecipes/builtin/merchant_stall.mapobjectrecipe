@@ -1,0 +1,15 @@
+[meta]
+id = merchant_stall
+name = "Merchant Stall"
+tags = shop, trade, starter
+description = "Opens a shop. Pick the loot table its stock comes from."
+order = 60
+
+[object]
+collision = solid
+width = 64
+height = 48
+footprint = 0, 0.5, 1, 0.5
+
+[pieces]
+world.openShop title="Stall"

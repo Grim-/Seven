@@ -1,4 +1,5 @@
 import { cleanComponents, createComponent, type ComponentDef } from './core'
+import { isZoneRule, type ZoneRule } from './interfaces/ZoneRule'
 import {
   ZoneAtmosphere,
   ZoneAura,
@@ -102,14 +103,6 @@ export interface ResolvedZoneStack {
   isIndoors: boolean
 }
 
-const SINGLETON_ZONE_TYPES = new Set([
-  ZoneSafety.type,
-  ZoneEncounters.type,
-  ZoneTerrain.type,
-  ZoneAtmosphere.type,
-  ZonePuzzle.type
-])
-
 function instantiate<T>(defs: ComponentDef[], type: string): T[] {
   const out: T[] = []
   for (const def of defs) {
@@ -147,7 +140,11 @@ export function resolveZoneStack(opts: {
 
   const regionComps = zoneComponentsOf(region)
   const placeComps = zoneComponentsOf(place)
-  const placeSingletonTypes = new Set(placeComps.map((c) => c.type).filter((t) => SINGLETON_ZONE_TYPES.has(t)))
+  const overridesRegion = (def: ComponentDef): boolean => {
+    const rule = createComponent(def)
+    return isZoneRule(rule) && rule.overridesRegion()
+  }
+  const placeSingletonTypes = new Set(placeComps.filter(overridesRegion).map((c) => c.type))
 
   const mergedDefs: ComponentDef[] = [
     ...regionComps.filter((c) => !placeSingletonTypes.has(c.type)),
@@ -193,47 +190,8 @@ export function resolveZoneStack(opts: {
  * (used in `[SCENE UPDATE]` and region/place markdown cards).
  */
 export function summarizeZoneConditions(stack: ResolvedZoneStack): string[] {
-  const notes: string[] = []
-  if (stack.safety) {
-    if (stack.safety.safeForRest) {
-      notes.push(stack.safety.indoors ? 'Safe indoor haven (rests are safe)' : 'Safe haven (rests are safe)')
-    } else if (stack.safety.indoors) {
-      notes.push('Indoors / sheltered')
-    }
-  }
-  if (stack.terrain && (stack.terrain.speedMultiplier !== 1 || stack.terrain.difficultTerrain || stack.terrain.travelCostNote)) {
-    const parts: string[] = []
-    if (stack.terrain.difficultTerrain) parts.push('difficult terrain')
-    if (stack.terrain.speedMultiplier !== 1) parts.push(`${Math.round(stack.terrain.speedMultiplier * 100)}% movement speed`)
-    if (stack.terrain.requiredTag) parts.push(`requires ${stack.terrain.requiredTag}`)
-    if (stack.terrain.travelCostNote) parts.push(stack.terrain.travelCostNote)
-    notes.push(`Terrain: ${parts.join(', ')}`)
-  }
-  for (const aura of stack.auras) {
-    if (aura.mode === 'apply' && aura.buffId) {
-      notes.push(`Zone aura: applies ${aura.buffId} every ${aura.intervalMinutes} min${aura.flavorText ? ` (${aura.flavorText})` : ''}`)
-    } else if (aura.mode === 'cleanse') {
-      const target = aura.cleanseTags.length ? aura.cleanseTags.join(', ') : (aura.buffId || 'afflictions')
-      notes.push(`Zone aura: cleanses ${target} over ${aura.intervalMinutes} min`)
-    }
-  }
-  if (stack.encounters && (stack.encounters.chancePerHour > 0 || stack.encounters.chanceOnCamp > 0)) {
-    const bits: string[] = []
-    if (stack.encounters.chancePerHour > 0) bits.push(`${stack.encounters.chancePerHour}%/hr wandering encounters`)
-    if (stack.encounters.chanceOnCamp > 0 && !stack.safety?.safeForRest) bits.push(`${stack.encounters.chanceOnCamp}% camp ambush risk`)
-    if (bits.length) notes.push(`Danger: ${bits.join(', ')}`)
-  }
-  if (stack.atmosphere && (stack.atmosphere.weather || stack.atmosphere.lightingNote || stack.atmosphere.moodPreset !== 'none')) {
-    const bits: string[] = []
-    if (stack.atmosphere.weather) bits.push(`weather: ${stack.atmosphere.weather}`)
-    if (stack.atmosphere.moodPreset !== 'none') bits.push(`mood: ${stack.atmosphere.moodPreset}`)
-    if (stack.atmosphere.lightingNote) bits.push(stack.atmosphere.lightingNote)
-    notes.push(`Atmosphere: ${bits.join(' · ')}`)
-  }
-  if (stack.puzzle && (stack.puzzle.title || stack.puzzle.prompt)) {
-    notes.push(`Area trial: ${stack.puzzle.title || stack.puzzle.puzzleId}${stack.puzzle.solvedFlag ? ` (flag: ${stack.puzzle.solvedFlag})` : ''}`)
-  }
-  return notes
+  const rules: ZoneRule<ResolvedZoneStack>[] = [stack.safety, stack.terrain, ...stack.auras, stack.encounters, stack.atmosphere, stack.puzzle].filter((r) => r !== null)
+  return rules.flatMap((rule) => rule.zoneNotes(stack))
 }
 
 export interface PlacePassageOption {
@@ -287,8 +245,9 @@ export function resolvePlaceNav(
     const targetPortal = instantiate<PlaceMapPortal>(targetComps, PlaceMapPortal.type).at(-1) ?? null
     const targetScene = instantiate<PlaceScene>(targetComps, PlaceScene.type).at(-1) ?? null
     const targetName = String(targetRec?.Name || targetKey)
-    const travelMinutes = targetPortal?.travelMinutes ?? targetScene?.travelMinutes ?? 0
-    const locked = Boolean(targetPortal?.requiredFlag && !flags[targetPortal.requiredFlag])
+    const travelMinutes = (targetPortal ?? targetScene)?.travelTime() ?? 0
+    const sealed = targetPortal?.sealedFor(flags) ?? null
+    const locked = sealed !== null
     return {
       kind,
       label: labelOverride?.trim() || targetName,
@@ -298,7 +257,7 @@ export function resolvePlaceNav(
       targetMapId: targetPortal?.targetMapId || null,
       travelMinutes,
       locked,
-      lockedMessage: locked ? (targetPortal?.lockedMessage ?? 'Sealed') : null
+      lockedMessage: sealed
     }
   }
 

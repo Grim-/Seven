@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { isEditableKeyboardTarget } from '../../lib/commandHistory'
+import { isEditableKeyboardTarget, undoKey } from '../../lib/commandHistory'
 import { useViewPlace } from '../../lib/viewPlace'
 import {
   CanvasStoreContext,
@@ -94,24 +94,7 @@ export function CanvasEditorShell({
       if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return
       const keyLower = e.key.toLowerCase()
 
-      if ((e.ctrlKey || e.metaKey) && keyLower === 'z') {
-        if (e.shiftKey) {
-          if (history?.canRedo) {
-            e.preventDefault()
-            history.redo()
-          }
-        } else if (history?.canUndo) {
-          e.preventDefault()
-          history.undo()
-        }
-        return
-      }
-
-      if ((e.ctrlKey || e.metaKey) && keyLower === 'y' && history?.canRedo) {
-        e.preventDefault()
-        history.redo()
-        return
-      }
+      if (undoKey(e, history)) return
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey && tools?.length) {
         const matchedTool = tools.find((t) => t.shortcut?.toLowerCase() === keyLower)

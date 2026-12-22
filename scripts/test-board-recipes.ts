@@ -3,19 +3,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { formatStoryRecipe, parseStoryRecipe } from '../src/shared/graphTypes/storyRecipeDsl'
-import { formatLogicRecipe, parseLogicRecipe } from '../src/shared/graphTypes/logicRecipeDsl'
-import { dryRunLogicBoard } from '../src/shared/boards/logicDryRun'
-import {
-  TextStoryRecipeDef,
-  registerStoryRecipe,
-  storyRecipeRegistry
-} from '../src/shared/extensions/storyboards/recipes'
-import {
-  TextLogicRecipeDef,
-  registerLogicRecipe,
-  logicRecipeRegistry
-} from '../src/shared/extensions/logicBoards/recipes'
+import './support/viteGlob'
+
+// Loaded after the glob hook: Logic Board nodes and ports load their folders.
+const { formatStoryRecipe, parseStoryRecipe } = await import('../src/shared/graphTypes/storyRecipeDsl')
+const { formatLogicRecipe, parseLogicRecipe } = await import('../src/shared/graphTypes/logicRecipeDsl')
+const { dryRunLogicBoard } = await import('../src/shared/boards/logicDryRun')
+const { TextStoryRecipeDef, registerStoryRecipe, storyRecipeRegistry } = await import('../src/shared/extensions/storyboards/recipes')
+const { TextLogicRecipeDef, registerLogicRecipe, logicRecipeRegistry } = await import('../src/shared/extensions/logicBoards/recipes')
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const STORY_DIR = path.resolve(HERE, '../src/shared/game/storyboards/recipes/builtin')

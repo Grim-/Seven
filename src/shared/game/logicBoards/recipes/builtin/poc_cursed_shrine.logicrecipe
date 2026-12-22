@@ -1,6 +1,7 @@
 [meta]
 id = poc_cursed_shrine
 name = "AoE Shrine Aura (Radius & Cooldown)"
+tags = shrine, heal, aoe, cooldown
 category = hazards
 dmCallable = true
 signals = shrine_touched

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:winter
 name = Winter: Snow and Walkable Ice
+tags = demo, frost, temperature
 category = Proof
 order = 104
 size = 64

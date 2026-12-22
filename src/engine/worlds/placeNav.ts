@@ -54,13 +54,12 @@ export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
   const nav = resolvePlaceNav(placeKey, places, save.flags)
   const placeName = String(targetRec.Name || placeKey)
 
-  if (!req.leave && nav.portal?.requiredFlag && !save.flags[nav.portal.requiredFlag]) {
-    throw new ToolError(nav.portal.lockedMessage || 'The way ahead is sealed.')
-  }
+  const sealed = req.leave ? null : (nav.portal?.sealedFor(save.flags) ?? null)
+  if (sealed) throw new ToolError(sealed)
 
   const authoredMinutes = Math.max(
     0,
-    req.leave ? 0 : Math.round(req.travelMinutes ?? nav.portal?.travelMinutes ?? nav.scene?.travelMinutes ?? 0)
+    req.leave ? 0 : Math.round(req.travelMinutes ?? (nav.portal ?? nav.scene)?.travelTime() ?? 0)
   )
   const partySheets = save.party?.length ? save.party : Object.keys(save.characters)
 

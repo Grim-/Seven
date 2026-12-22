@@ -25,6 +25,8 @@ import { saves } from '../worlds/saves'
 import { tags as tagStore } from '../library/tags'
 import { pageKindOf as pageKindForType, type AgentProfile } from '@shared/types'
 import { boardExportRefs, mapBoardExports, type Storyboard } from '@shared/game/storyboards'
+import { storyboards } from '../worlds/storyboards'
+import type { TriggerDef } from '@shared/game/triggers'
 import { vfxStore } from '../vfx/store'
 import { noteFailure } from '../util/report'
 
@@ -513,6 +515,35 @@ function swapMapLayers(layers: MapLayer[], entry: Unpack['entry']): MapLayer[] {
   })
 }
 
+function collectTriggerRefs(
+  triggers: readonly TriggerDef[] | undefined,
+  out: EntryRef[],
+  seen: Set<string>,
+  localBoardIds?: ReadonlySet<string>
+): void {
+  for (const t of triggers ?? []) {
+    collectConditionRefs(t.conditions, out, seen)
+    for (const target of t.targets ?? []) {
+      if (target.kind === 'board' && target.boardId && !localBoardIds?.has(target.boardId)) {
+        pushRef(out, seen, 'storyboard', target.boardId)
+      }
+    }
+  }
+}
+
+function swapTriggers(triggers: readonly TriggerDef[] | undefined, entry: Unpack['entry']): TriggerDef[] | undefined {
+  if (!triggers?.length) return triggers as TriggerDef[] | undefined
+  return triggers.map((t) => ({
+    ...t,
+    conditions: swapConditionRefs(t.conditions, entry) as TriggerDef['conditions'],
+    targets: (t.targets ?? []).map((target) =>
+      target.kind === 'board' && target.boardId
+        ? { ...target, boardId: entry(target.boardId, 'storyboard') }
+        : target
+    )
+  }))
+}
+
 export function mapPacking(): Packing {
   return {
     pack(id) {
@@ -526,6 +557,7 @@ export function mapPacking(): Packing {
       const out: EntryRef[] = []
       const seen = new Set<string>()
       collectMapLayerRefs(found.layers, out, seen)
+      collectTriggerRefs(found.triggers, out, seen)
       for (const sub of found.generator ? subgraphIds(found.generator) : []) if (mapGraphStore.has(sub)) out.push({ kind: 'mapgraph', id: sub })
       return out
     },
@@ -533,14 +565,15 @@ export function mapPacking(): Packing {
       if (!isObj(value)) throw new Error('The map in this bundle is damaged')
       const base = cleanMap(value, typeof value.id === 'string' && value.id ? value.id : 'map')
       const layers = swapMapLayers(base.layers, how.entry)
+      const triggers = swapTriggers(base.triggers, how.entry)
       if (base.generator) base.generator = swapSubgraphs(base.generator, (sub) => how.entry(sub, 'mapgraph'))
       const taken = new Set(maps.list().map((m) => m.name.toLowerCase()))
       const name = how.replace ? base.name : freeName(base.name, (n) => taken.has(n.toLowerCase()))
       if (how.replace && maps.get(how.replace)) {
-        return maps.save({ ...base, id: how.replace, name, layers }).id
+        return maps.save({ ...base, id: how.replace, name, layers, ...(triggers ? { triggers } : {}) }).id
       }
       const { id: _id, name: _n, updatedAt: _u, ...init } = base
-      return maps.create(name, { ...init, layers }).id
+      return maps.create(name, { ...init, layers, ...(triggers ? { triggers } : {}) }).id
     }
   }
 }
@@ -560,6 +593,7 @@ interface WorldPack {
   events?: WorldEvent[]
   factions?: StoredFaction[]
   npcs?: WorldNpc[]
+  storyboards?: Storyboard[]
   saves?: ReturnType<typeof saves.list>
 }
 
@@ -651,6 +685,7 @@ export function worldPacking(): Packing {
         events: worldEvents.listDefinitions(id),
         factions: factions.list(id, 'template'),
         npcs: npcs.list(id, 'template'),
+        storyboards: storyboards.list(id),
         ...(includeSaves ? { saves: saves.list().filter((s) => s.world === id) } : {})
       }
       return pack
@@ -711,7 +746,12 @@ export function worldPacking(): Packing {
       const meta = worlds.meta(id)
       if (meta.player && !splitNpcRef(meta.player)) pushRef(out, seen, 'sheet', meta.player)
       if (meta.launch?.startingMap) pushRef(out, seen, 'map', meta.launch.startingMap)
-      for (const sId of meta.launch?.openingStoryboardIds ?? []) pushRef(out, seen, 'storyboard', sId)
+      const localBoards = storyboards.list(id)
+      const localBoardIds = new Set(localBoards.map((sb) => sb.id))
+      for (const sb of localBoards) collectStoryboardRefs(sb, out, seen)
+      for (const sId of meta.launch?.openingStoryboardIds ?? []) {
+        if (!localBoardIds.has(sId)) pushRef(out, seen, 'storyboard', sId)
+      }
       for (const p of Object.values(worlds.entities(id, PLACE_TYPE_KEY, true, 'template'))) {
         if (typeof p.Files === 'string') {
           for (const r of refsIn(p.Files)) {
@@ -733,6 +773,8 @@ export function worldPacking(): Packing {
       }
       for (const u of worlds.mapUses(id)) {
         pushRef(out, seen, 'map', u.map)
+        if (u.instance?.layers) collectMapLayerRefs(u.instance.layers, out, seen)
+        if (u.instance?.triggers) collectTriggerRefs(u.instance.triggers, out, seen, localBoardIds)
         for (const sId of Object.keys(u.stand ?? {})) {
           if (!splitNpcRef(sId)) pushRef(out, seen, 'sheet', sId)
         }
@@ -804,6 +846,22 @@ export function worldPacking(): Packing {
         : worlds.create(name, raw.schema)
       if (how.replace && worlds.exists(target.id)) worlds.rename(target.id, name)
       const remapActorId = (actorRef: string): string => remapActor(target.id, actorRef)
+      const localBoardIds = new Set(
+        (Array.isArray(raw.storyboards) ? raw.storyboards : [])
+          .map((sb) => (sb && typeof sb.id === 'string' ? sb.id : ''))
+          .filter(Boolean)
+      )
+      const boardAwareEntry: Unpack['entry'] = (refId, kind) => {
+        if (kind === 'storyboard' && localBoardIds.has(refId)) return refId
+        return how.entry(refId, kind)
+      }
+      if (Array.isArray(raw.storyboards)) {
+        for (const sb of raw.storyboards) {
+          if (!sb || typeof sb !== 'object') continue
+          const swapped = swapStoryboardRefs(sb, boardAwareEntry, sb.worldId ?? '')
+          storyboards.save(target.id, { ...swapped, id: sb.id, worldId: target.id })
+        }
+      }
       if (raw.player) worlds.setPlayer(target.id, remapActorId(raw.player))
       if (raw.tags?.length) worlds.setTags(target.id, raw.tags)
       if (raw.flags && Object.keys(raw.flags).length) worlds.setFlags(target.id, raw.flags)
@@ -811,7 +869,7 @@ export function worldPacking(): Packing {
         worlds.setLaunch(target.id, {
           ...raw.launch,
           startingMap: raw.launch.startingMap ? how.entry(raw.launch.startingMap, 'map') : null,
-          openingStoryboardIds: (raw.launch.openingStoryboardIds ?? []).map((sId) => how.entry(sId, 'storyboard'))
+          openingStoryboardIds: (raw.launch.openingStoryboardIds ?? []).map((sId) => boardAwareEntry(sId, 'storyboard'))
         })
       }
       for (const [typeKey, records] of Object.entries(raw.entities ?? {})) {
@@ -846,7 +904,7 @@ export function worldPacking(): Packing {
         )
       }
       for (const ev of Array.isArray(raw.events) ? raw.events : []) {
-        worldEvents.save(remapWorldEvent(ev, target.id, how.entry))
+        worldEvents.save(remapWorldEvent(ev, target.id, boardAwareEntry))
       }
       if (Array.isArray(raw.board)) {
         for (const post of raw.board) {
@@ -857,7 +915,18 @@ export function worldPacking(): Packing {
         const remappedUses = raw.mapUses.map((u) => ({
           ...u,
           map: how.entry(u.map, 'map'),
-          ...(u.instance?.generator ? { instance: { ...u.instance, generator: swapSubgraphs(u.instance.generator, (sub) => how.entry(sub, 'mapgraph')) } } : {}),
+          ...(u.instance
+            ? {
+                instance: {
+                  ...u.instance,
+                  layers: swapMapLayers(u.instance.layers, boardAwareEntry),
+                  ...(u.instance.triggers ? { triggers: swapTriggers(u.instance.triggers, boardAwareEntry) } : {}),
+                  ...(u.instance.generator
+                    ? { generator: swapSubgraphs(u.instance.generator, (sub) => how.entry(sub, 'mapgraph')) }
+                    : {})
+                }
+              }
+            : {}),
           stand: Object.fromEntries(Object.entries(u.stand ?? {}).map(([sId, st]) => [remapActorId(sId), st]))
         }))
         worlds.saveMapUses(target.id, remappedUses)

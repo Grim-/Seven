@@ -1,5 +1,5 @@
+import type { Authority } from '../interfaces/Authority'
 import { Component, GameEntity, registerComponent, type Catalog, type EntityRecord, type TooltipRow } from '../core'
-import { PART_IDENTITY } from '../partGroups'
 
 export type FactionAuthorityRank = 'envoy' | 'officer' | 'steward' | 'leader'
 export type FactionAuthorityPower = 'decrees' | 'garrisons' | 'training' | 'diplomacy' | 'projects'
@@ -31,11 +31,10 @@ export interface ResolvedFactionAuthority {
  * Unlocks interacting with `command_table` stations/items and stepping into `MetaNarrativeView`
  * as that Faction's opposing Figurehead.
  */
-export class FactionAuthority extends Component {
+export class FactionAuthority extends Component implements Authority<ResolvedFactionAuthority> {
   static readonly type: string = 'faction_authority'
   static readonly LABEL: string = 'Faction Authority'
   static readonly ICON: string = 'Crown'
-  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string =
     'Grants earned governance authority inside a Faction (decrees, garrisons, training, diplomacy) and lets the character act as a Meta-Narrative Figurehead.'
   static readonly PARAMS = {

@@ -15,7 +15,6 @@ import {
   X
 } from 'lucide-react'
 import {
-  Classes,
   Progression,
   recordHealth,
   resourcesOf
@@ -60,7 +59,7 @@ type StageTab = 'company' | 'camp' | 'nearby'
 function classSubtitle(tok: MapToken, catalog: Catalog | null): string | null {
   if (!tok.visitor.game || !catalog) return null
   const ent = GameEntity.fromRecord(tok.visitor.game, catalog)
-  const cls = ent.comp(Classes)?.held ?? []
+  const cls = ent.comp(Progression)?.held ?? []
   if (cls.length) return cls.map((c) => `${c.title} · Lv.${c.level}`).join(', ')
   const prog = ent.comp(Progression)
   return prog ? `Lv.${prog.level}` : null

@@ -6,6 +6,7 @@ export interface MapGenRecipe {
   name: string
   category: string
   description: string
+  tags?: readonly string[]
   graph: MapGraph
   builtin?: boolean
 }
@@ -16,6 +17,7 @@ export const recipeOf = (def: MapRecipeDef): MapGenRecipe => ({
   name: def.name,
   category: def.category,
   description: def.description,
+  tags: def.tags ?? [],
   builtin: true,
   graph: def.graph
 })

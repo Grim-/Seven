@@ -864,7 +864,6 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
         worlds={list}
         onOpenWorld={(id) => setSelected(id)}
         onCreateWorld={create}
-        onDeleteWorld={remove}
       />
     )
   }

@@ -15,6 +15,12 @@ export interface ViewEvent {
   entity?: string | null
 }
 
+/** A thing a chat now speaks as: what it is, and the character sheet that voices it, if any. */
+export interface VoicedThing {
+  whatYouAre: string
+  voice: string | null
+}
+
 export interface PlacedRef {
   map: string
   id: string

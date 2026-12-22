@@ -1,0 +1,15 @@
+[meta]
+id = chest
+name = "Chest"
+tags = container, lock, loot, starter
+description = "Holds things. Lock it if it should be earned."
+order = 20
+
+[object]
+collision = solid
+width = 32
+height = 32
+
+[pieces]
+container
+lockable locked=false

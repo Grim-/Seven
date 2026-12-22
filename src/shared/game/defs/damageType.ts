@@ -3,9 +3,11 @@ import { DAMAGE_STARTER } from './stat'
 
 registerDefType({
   type: 'damage_type',
+  order: 20,
   label: 'Damage type',
   plural: 'Damage types',
   icon: 'flame',
+  port: { type: 'damageType', node: 'logic_damage_type', subgroup: 'gameRules', default: 'piercing' },
   description: 'kinds of damage (fire, radiant, slashing…): the resist stat that reduces each and the stat that scales it',
   params: {
     resistedBy: { label: 'Reduced by', kind: 'template', templateKind: 'stat', default: '', description: 'The stat on the target that reduces this damage.' },

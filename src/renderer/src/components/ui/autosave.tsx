@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
+import { useUndoableState, type UndoableSetter } from '../../lib/commandHistory'
+import type { CanvasHistory } from '../canvasEditor/types'
 import { Check, Plus } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { errorText } from '../../lib/format'
@@ -157,4 +159,29 @@ export function DoneEditing({ saver, onDone, disabled = false, size = 'sm' }: { 
       </Button>
     </>
   )
+}
+
+/**
+ * `useUndoableState` that also saves: every change is one undo step (Ctrl+Z / Ctrl+Y through `history`)
+ * and is saved after a pause, undo and redo included.
+ */
+export function useUndoableAutosavedState<T>(
+  scopeKey: string,
+  initial: T,
+  save: (value: T) => Promise<unknown>,
+  options: { when?: (value: T) => boolean; delay?: number } = {}
+): { value: T; set: UndoableSetter<T>; history: CanvasHistory; status: SaveStatus; error: string | null; flush: () => Promise<void> } {
+  const [value, set, history] = useUndoableState(scopeKey, initial)
+  const auto = useAutosave<T>(save, options.delay)
+  const first = useRef(true)
+  const when = options.when
+  useEffect(() => {
+    if (first.current) {
+      first.current = false
+      return
+    }
+    if (!when || when(value)) auto.queue(value)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value])
+  return { value, set, history, status: auto.status, error: auto.error, flush: auto.flush }
 }

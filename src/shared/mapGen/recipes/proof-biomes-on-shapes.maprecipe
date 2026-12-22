@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:biomes-on-shapes
 name = Biomes Bound to Shapes
+tags = demo, biome, stamp, island
 category = Proof
 order = 101
 size = 80

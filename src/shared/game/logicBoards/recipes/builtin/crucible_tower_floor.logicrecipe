@@ -1,6 +1,7 @@
 [meta]
 id = crucible_tower_floor
 name = "Crucible Tower · Arena Floor Trial"
+tags = arena, combat, tower, progression
 category = events
 dmCallable = true
 signals = spire_enter_arena

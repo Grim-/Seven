@@ -65,6 +65,12 @@ function VisualOffsetPad({
   )
 }
 
+/** The actions an interaction point can be for: the object's own verbs (from its pieces), then the usual ones. */
+export function usePointActions(sources?: ComponentDef[], actions: string[] = tokenActions): string[] {
+  const verbs = useMemo(() => affordancesOf(createComponents(sources)).flatMap(({ verb }) => (verb.key ? [verb.id, verb.key] : [verb.id])), [sources])
+  return [...new Set([...verbs, ...actions])]
+}
+
 export function InteractionPoints({
   value,
   onChange,
@@ -82,11 +88,7 @@ export function InteractionPoints({
   const list = useId()
   const armPick = useMapPointPick((s) => s.arm)
   const points = interactionDefs(value)
-  const verbs = useMemo(
-    () => affordancesOf(createComponents(sources)).flatMap(({ verb }) => (verb.key ? [verb.id, verb.key] : [verb.id])),
-    [sources]
-  )
-  const choices = [...new Set([...verbs, ...actions])]
+  const choices = usePointActions(sources, actions)
 
   const patch = (index: number, change: Record<string, unknown>) =>
     onChange(points.map((point, i) => (i === index ? { ...point, ...change } : point)))

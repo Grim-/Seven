@@ -20,6 +20,8 @@ export interface LogicRuntimeServices {
   getEntityInfo(entityId: string): { id: string; name: string; position: [number, number]; hp: number; maxHp: number }
   hasComponent(entityId: string, component: string): boolean
   hasItem(entityId: string, itemId: string): boolean
+  /** The tags a wired thing carries (a character, an Item, a World…); null when its kind has no tags. */
+  tagsOf(thing: GraphValue): string[] | null
   getStat(entityId: string, stat: string): number
   getFlag(key: string): string | number | boolean | undefined
   setFlag(key: string, value: string | number | boolean | undefined): void
@@ -94,8 +96,10 @@ export interface LogicNodeIO extends GraphNodeIOBase<LogicGraphEnv> {
 export abstract class LogicNodeDef implements GraphNodeSpec<LogicNodeIO> {
   abstract readonly id: string
   abstract readonly label: string
-  abstract readonly group: string
-  readonly subgroup?: string
+  /** Registered `logicNodeGroupRegistry` id the node is listed under. */
+  abstract readonly groupId: string
+  /** Id of one of its group's subgroups. */
+  readonly subgroupId?: string
   readonly badge?: string
   readonly icon?: string
   readonly tone: BoardTone = 'cyan'
@@ -113,6 +117,19 @@ export abstract class LogicNodeDef implements GraphNodeSpec<LogicNodeIO> {
     _inputs: Readonly<Record<string, PortType | null>>,
     _params: Record<string, unknown>
   ): Partial<Record<string, PortType>>
+
+  get group(): string {
+    return logicNodeGroupRegistry.get(this.groupId)?.label ?? this.groupId
+  }
+
+  get groupOrder(): number | undefined {
+    return logicNodeGroupRegistry.get(this.groupId)?.order
+  }
+
+  get subgroup(): string | undefined {
+    if (!this.subgroupId) return undefined
+    return logicNodeGroupRegistry.get(this.groupId)?.subgroups.find((s) => s.id === this.subgroupId)?.label ?? this.subgroupId
+  }
 
   /** Evaluates pure data outputs (pull-based, memoized per exec step). */
   evaluateData?(_io: LogicNodeIO): GraphNodeResult
@@ -161,6 +178,30 @@ export const dataOut = (id: string, label: string, type: string, hint?: string):
   type: { type },
   ...(hint ? { hint } : {})
 })
+
+/** A Logic Board node picker group: its label, place in the menu and subgroups. */
+export interface LogicNodeGroup {
+  readonly id: string
+  readonly label: string
+  readonly order: number
+  readonly subgroups: readonly { id: string; label: string }[]
+}
+
+export const logicNodeGroupRegistry = new ExtensionRegistry<LogicNodeGroup>('logicNodeGroups')
+
+export function registerLogicNodeGroup(group: LogicNodeGroup, owner?: string): () => void {
+  return logicNodeGroupRegistry.register(group, owner ?? null)
+}
+
+/** Why a node's group or subgroup isn't registered, or null when it is. */
+export function logicNodePlacementIssue(def: LogicNodeDef): string | null {
+  const group = logicNodeGroupRegistry.get(def.groupId)
+  if (!group) return `Logic node "${def.id}" names unknown group "${def.groupId}"`
+  if (def.subgroupId && !group.subgroups.some((s) => s.id === def.subgroupId)) {
+    return `Logic node "${def.id}" names unknown subgroup "${def.subgroupId}" in group "${def.groupId}"`
+  }
+  return null
+}
 
 export const logicNodeRegistry = new ExtensionRegistry<LogicNodeDef>('logicNodes')
 

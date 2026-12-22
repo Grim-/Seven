@@ -1,6 +1,6 @@
 import { toId } from './ids'
 import { actionText, cleanAction, type Action } from './actions'
-import { cleanTagList } from './storedDecision'
+import { cleanTagList } from './tags'
 
 export interface StoredAction {
   id: string

@@ -2,6 +2,7 @@
 [meta]
 id = snow
 name = Snow
+tags = weather, frost, ambient
 category = weather
 space = screen
 warmupMs = 3200

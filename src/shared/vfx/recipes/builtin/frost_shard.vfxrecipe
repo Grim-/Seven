@@ -2,6 +2,7 @@
 [meta]
 id = frost_shard
 name = Frost Shard
+tags = frost, spell, projectile, impact
 category = spell
 space = projectile
 order = 5

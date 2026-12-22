@@ -1,6 +1,7 @@
 [meta]
 id = builtin:dungeon:crypt
 name = Ancient Crypt & Catacombs
+tags = dungeon, crypt, undead, secret
 category = Dungeon
 order = 72
 size = 64

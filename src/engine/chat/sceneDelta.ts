@@ -1,5 +1,5 @@
 import { formatAlmanacClock, isGameplayScene, type SessionSceneBinding } from '@shared/almanac'
-import { Stats, recordHealth } from '@shared/game/components'
+import { Body, recordHealth } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
 import { renderStandaloneStageCue, renderWorldPulseDigest } from '@shared/game/worldPulse'
 import { formatPlaceStageRef, parsePlaceStageRef } from '@shared/stageSet'
@@ -49,7 +49,7 @@ function npcKnowledgeBlock(sheetId: string, campaign: string | null): string {
       const hp = recordHealth(s.game, cat)
       if (hp) lines.push(`  - Health: ${hp.cur}/${hp.max}${hp.cur <= 0 ? ' (DEAD)' : ''}`)
       const entity = GameEntity.fromRecord(s.game, cat)
-      const statsComp = entity.comp(Stats)
+      const statsComp = entity.comp(Body)
       if (statsComp) {
         const statSummaries = cat
           .stats()

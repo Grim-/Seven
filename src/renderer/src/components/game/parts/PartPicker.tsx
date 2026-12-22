@@ -1,26 +1,27 @@
 import { useMemo } from 'react'
 import { Plus } from 'lucide-react'
-import { componentsFor } from '@shared/game/core'
+import { componentsFor, pieceName } from '@shared/game/core'
 import { CascadingPickerMenu, NamedIcon, Popover, type CascadingPickerItem } from '../../ui'
-import { partGroup, partIcon, partLabel, partTone } from './partInfo'
+import { capabilitiesOf } from '@shared/game/capabilities'
+import { partIcon } from './partInfo'
 
 export function PartPicker({ host, onPick }: { host: string; onPick: (type: string) => void }) {
   const fits = useMemo(() => componentsFor(host).filter((Class) => !Class.AUTHORING), [host])
 
   const items = useMemo<CascadingPickerItem[]>(
     () =>
-      fits.map((Class) => {
-        const group = partGroup(Class)
-        return {
-          id: Class.type,
-          label: partLabel(Class, Class.type),
-          description: Class.DESCRIPTION,
-          group: group?.label ?? 'Other',
-          groupOrder: group?.order ?? 999,
-          tone: partTone(Class),
+      fits.flatMap((Class) =>
+        capabilitiesOf(Class).map((group) => ({
+          id: `${Class.type}@${group.id}`,
+          value: Class.type,
+          label: pieceName(Class.type),
+          description: Class.NOT_BUILT ? `${Class.DESCRIPTION} Not built yet: ${Class.NOT_BUILT}` : Class.DESCRIPTION,
+          group: group.label,
+          groupOrder: group.order,
+          tone: group.tone,
           icon: <NamedIcon name={partIcon(Class)} className="h-3.5 w-3.5" />
-        }
-      }),
+        }))
+      ),
     [fits]
   )
 

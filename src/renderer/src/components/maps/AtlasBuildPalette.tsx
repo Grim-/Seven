@@ -1,3 +1,4 @@
+import { MapPicture } from '../pictures/MapPicture'
 import { useMemo, useState } from 'react'
 import {
   Box,
@@ -18,7 +19,6 @@ import type { WorldEntity } from '@shared/world'
 import type { WorldNpc } from '@shared/worldNpcs'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
-import { assetUrl, useAsset } from '../../store/data'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { SheetPortrait } from '../data/SheetPortrait'
 import { CountStepper, Segmented } from '../ui'
@@ -38,11 +38,8 @@ const DISPOSITION_OPTS: { value: CreatureDisposition; label: string }[] = [
 ]
 
 function AtlasPropThumb({ image, name }: { image?: string; name: string }) {
-  const isDirect = Boolean(image && (image.startsWith('data:') || image.startsWith('http') || image.includes('/')))
-  const asset = useAsset(isDirect ? '' : image ?? '')
-  const src = isDirect ? image : asset ? assetUrl(asset) : ''
-  if (!src) return <Box className="h-7 w-7 text-faint" />
-  return <img src={src} alt={name} className="max-h-11 max-w-11 object-contain [image-rendering:pixelated]" />
+  if (!image) return <Box className="h-7 w-7 text-faint" />
+  return <MapPicture image={image} alt={name} className="max-h-11 max-w-11" />
 }
 
 interface AtlasBuildPaletteProps {

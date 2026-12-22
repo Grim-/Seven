@@ -9,9 +9,12 @@ import { toast } from '../../store/toasts'
 import { effectLogElement } from './EffectLogElement'
 import { ensurePlayDmSession, findGameplaySession } from './gameplaySession'
 import type { PlayOutcome } from './playStore'
+import type { PlacedRef, VoicedThing } from '@shared/effects'
 
 export interface ParleyHandoff {
   npcSheet: string | null
+  /** The placed thing being talked to: its agent is told what it is and can do its own acts. */
+  thing?: PlacedRef | null
   npcName: string
   worldId?: string | null
   saveId?: string | null
@@ -48,15 +51,18 @@ export function sendParleyToChat(handoff: ParleyHandoff): void {
   const lines = [handoff.checkLine, ...(handoff.effectLines ?? [])].filter((x): x is string => Boolean(x))
   const scriptBlock = formatQuestScriptForPrompt(handoff.script, handoff.flags)
 
-  const prompt = [
-    handoff.npcSheet
-      ? `You are now playing as NPC: ${npcRef}${whereRef}.${playerRef}`
-      : `In-world player action${whereRef}.${playerRef}`,
-    ...(scriptBlock ? [scriptBlock] : []),
-    ...lines,
-    `The user says: "${handoff.said}"`,
-    handoff.npcSheet ? `Reply in character as ${handoff.npcName}.` : 'Respond as the world narrator.'
-  ].join('\n')
+  const promptWith = ({ whatYouAre, voice }: VoicedThing): string =>
+    [
+      whatYouAre
+        ? `You are now speaking as ${handoff.npcName}${voice ? `, voiced by @sheet:${voice}` : ''}${whereRef}.${playerRef}\n${whatYouAre}`
+        : handoff.npcSheet
+          ? `You are now playing as NPC: ${npcRef}${whereRef}.${playerRef}`
+          : `In-world player action${whereRef}.${playerRef}`,
+      ...(scriptBlock ? [scriptBlock] : []),
+      ...lines,
+      `The user says: "${handoff.said}"`,
+      whatYouAre || handoff.npcSheet ? `Reply in character as ${handoff.npcName}.` : 'Respond as the world narrator.'
+    ].join('\n')
 
   const element = effectLogElement({
     title: handoff.checkLine ? 'PARLEY · NPC TAKEOVER' : 'NPC DIALOGUE',
@@ -90,7 +96,8 @@ export function sendParleyToChat(handoff: ParleyHandoff): void {
       return
     }
 
-    await engine('sessions.send', { id: session.id, text: prompt, elements: [element] })
+    const voiced = await engine('objects.voice', { session: session.id, world: worldId, at: handoff.thing ?? null, speakerSheet: handoff.playerSheet ?? null })
+    await engine('sessions.send', { id: session.id, text: promptWith(voiced), elements: [element] })
   }
 
   void dispatch().catch(failed('Could not reach Play DM'))

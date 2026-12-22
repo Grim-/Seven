@@ -1,5 +1,7 @@
 import type { AttributionEntry, ModuleActionDef, ModuleKind, ModuleSettingDef, PageTypeInfo, PanelTabInfo, ToolPermission } from '@shared/types'
 import type { EditorExtensionContributionKind } from '@shared/extensions/manifest'
+import { contributionKinds } from '@shared/extensions/recipeFiles'
+import '../extensions/recipeFormats'
 import { API_VERSION } from './sdk'
 
 export interface McpConfig {
@@ -210,22 +212,11 @@ function attributionsOf(value: unknown, moduleId: string): AttributionEntry[] {
   return out
 }
 
-const EXT_KINDS: readonly EditorExtensionContributionKind[] = [
-  'brushes',
-  'canvasTools',
-  'tilesets',
-  'vfx',
-  'nodes',
-  'mapGenerators',
-  'storyRecipes',
-  'logicRecipes'
-]
-
 function editorExtensionsOf(value: unknown): Partial<Record<EditorExtensionContributionKind, string[]>> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return {}
   const raw = value as Record<string, unknown>
   const out: Partial<Record<EditorExtensionContributionKind, string[]>> = {}
-  for (const kind of EXT_KINDS) {
+  for (const kind of contributionKinds()) {
     const list = raw[kind]
     if (!Array.isArray(list)) continue
     const clean = list.filter((s): s is string => typeof s === 'string' && s.trim().length > 0).map((s) => s.trim())

@@ -1,5 +1,6 @@
 import { cleanEdges, cleanPlacedNodes, type GraphEdgeDoc, type PlacedNodeDoc } from './graphTypes'
 import type { VfxCategory, VfxSpace } from './vfx/types'
+import { cleanTagList } from './tags'
 
 export type VfxGraphNode = PlacedNodeDoc
 
@@ -14,6 +15,8 @@ export interface VfxGraph {
   id: string
   name: string
   description?: string
+  /** What it is (`impact`, `fire`, `ambient`); set by hand or copied from the recipe it was made from. */
+  tags?: string[]
   /** Effect category for library browsing. */
   category?: VfxCategory
   /** Coordinate space: world, screen, or projectile. */
@@ -40,10 +43,12 @@ export function cleanVfxGraph(raw: unknown, fallbackId?: string): VfxGraph | nul
   const category = typeof raw.category === 'string' && VALID_CATEGORIES.has(raw.category) ? (raw.category as VfxCategory) : undefined
   const space = typeof raw.space === 'string' && VALID_SPACES.has(raw.space) ? (raw.space as VfxSpace) : undefined
   const warmupMs = typeof raw.warmupMs === 'number' && Number.isFinite(raw.warmupMs) && raw.warmupMs > 0 ? Math.round(raw.warmupMs) : undefined
+  const tags = cleanTagList(raw.tags)
   return {
     id: typeof raw.id === 'string' && raw.id ? raw.id : (fallbackId ?? ''),
     name: typeof raw.name === 'string' && raw.name ? raw.name : 'VFX Prefab',
     ...(typeof raw.description === 'string' ? { description: raw.description } : {}),
+    ...(tags.length ? { tags } : {}),
     ...(category ? { category } : {}),
     ...(space ? { space } : {}),
     ...(warmupMs !== undefined ? { warmupMs } : {}),

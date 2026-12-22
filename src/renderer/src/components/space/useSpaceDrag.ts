@@ -9,6 +9,7 @@ export interface SpaceDrag<M extends string> {
   pointer: Point
   center: Point
   shift: boolean
+  alt: boolean
 }
 
 export function useSpaceDrag<M extends string>(enabled: boolean, onDrop: (drag: SpaceDrag<M>) => void, onTap: (e: PointerEvent, mode: M) => void) {
@@ -16,7 +17,7 @@ export function useSpaceDrag<M extends string>(enabled: boolean, onDrop: (drag: 
   const [live, setLive] = useState<SpaceDrag<M> | null>(null)
   const info = (e: PointerEvent): SpaceDrag<M> | null => {
     const s = start.current
-    return s ? { mode: s.mode, delta: { x: e.clientX - s.at.x, y: e.clientY - s.at.y }, pointer: { x: e.clientX, y: e.clientY }, center: s.center, shift: e.shiftKey } : null
+    return s ? { mode: s.mode, delta: { x: e.clientX - s.at.x, y: e.clientY - s.at.y }, pointer: { x: e.clientX, y: e.clientY }, center: s.center, shift: e.shiftKey, alt: e.altKey } : null
   }
   const begin = (mode: M, box?: RefObject<HTMLElement | null>) => (e: PointerEvent) => {
     if (!enabled || e.button !== 0) return

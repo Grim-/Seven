@@ -20,6 +20,7 @@ import {
   unquoteMetaValue,
   unwrapCodeFence
 } from './recipeText'
+import { cleanTagList, formatTagList, parseTagList } from '../tags'
 
 export type LogicRecipeCategory = 'mechanics' | 'events' | 'hazards' | 'travel' | 'automation'
 
@@ -30,6 +31,7 @@ export interface LogicRecipeMeta {
   category: LogicRecipeCategory
   dmCallable: boolean
   signals: string[]
+  tags: string[]
   entry?: string
   order?: number
 }
@@ -90,7 +92,8 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
     description: '',
     category: 'mechanics',
     dmCallable: false,
-    signals: []
+    signals: [],
+    tags: []
   }
 
   const inputs: StoryboardInputParam[] = []
@@ -143,6 +146,8 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
           .split(',')
           .map((s) => s.trim())
           .filter(Boolean)
+      } else if (key === 'tags') {
+        meta.tags = parseTagList(val)
       } else if (key === 'entry' && val) {
         meta.entry = val
       } else if (key === 'order') {
@@ -331,6 +336,7 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
     ...(meta.dmCallable ? { dmCallable: true } : {}),
     title: meta.name,
     description: meta.description,
+    ...(meta.tags.length > 0 ? { tags: meta.tags } : {}),
     presentation: 'inline',
     ...(inputs.length > 0 ? { inputs } : {}),
     trigger: {
@@ -358,6 +364,7 @@ export function formatLogicRecipe(board: Storyboard, opts?: FormatLogicRecipeOpt
   const category = opts?.meta?.category ?? 'mechanics'
   const dmCallable = opts?.meta?.dmCallable ?? Boolean(board.dmCallable)
   const signals = opts?.meta?.signals ?? board.trigger?.signals ?? []
+  const tags = cleanTagList(opts?.meta?.tags ?? board.tags)
   const order = opts?.meta?.order
 
   out.push('[meta]')
@@ -366,6 +373,7 @@ export function formatLogicRecipe(board: Storyboard, opts?: FormatLogicRecipeOpt
   out.push(`category = ${category}`)
   if (dmCallable) out.push(`dmCallable = true`)
   if (signals.length > 0) out.push(`signals = ${quoteIfNeeded(signals.join(', '))}`)
+  if (tags.length > 0) out.push(`tags = ${quoteIfNeeded(formatTagList(tags))}`)
   if (board.entryNodeId && board.nodes[0] && board.entryNodeId !== board.nodes[0].id) {
     out.push(`entry = ${quoteIfNeeded(board.entryNodeId)}`)
   }

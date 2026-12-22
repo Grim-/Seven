@@ -1,5 +1,6 @@
+import type { Captor } from '../interfaces/Captor'
+import type { Animate } from '../interfaces/Animate'
 import { Component, registerComponent, restoreComponent, type ConditionDef, GameEntity, type EntityRecord, type TooltipRow, type Verb } from '../core'
-import { PART_IDENTITY } from '../partGroups'
 import { conditionsHold } from '../rules/conditions'
 import { Resource } from './Resource'
 import { Mind } from './Mind'
@@ -19,11 +20,10 @@ export interface SealedBeing {
   home: SealedHome | null
 }
 
-export class Containment extends Component {
+export class Containment extends Component implements Animate, Captor {
   static readonly type: string = 'containment'
   static readonly LABEL: string = 'Containment'
   static readonly ICON: string = 'FlaskConical'
-  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'A vessel that can seal beings inside it (a jar, a lamp, a soul gem). A sealed being travels with the vessel and comes out where the vessel is.'
   static readonly PARAMS = {
     interiorMap: { kind: 'text' as const, default: '', description: 'Map of the space inside.', section: 'Interior' },
@@ -37,6 +37,10 @@ export class Containment extends Component {
     sealCheck: { kind: 'template' as const, templateKind: 'check', default: '', description: 'Check the being rolls to resist. Empty seals without a roll.' },
     sealDc: { kind: 'number' as const, default: 12, min: 0, max: 40, description: 'The being resists if its roll meets or beats this.' },
     whileSealed: { kind: 'choice' as const, get choices() { return sealPolicies().map((p) => p.id) }, get labels() { return Object.fromEntries(sealPolicies().map((p) => [p.id, p.label])) }, default: 'frozen', description: 'What life is like inside.' }
+  }
+
+  animates(): true {
+    return true
   }
 
   sealed: SealedBeing[] = []
@@ -99,6 +103,10 @@ export class Containment extends Component {
 
   seal(being: SealedBeing): void {
     this.sealed = [...this.sealed, being]
+  }
+
+  holding(): string[] {
+    return this.sealed.map((s) => s.uid)
   }
 
   release(uid: string): SealedBeing | null {

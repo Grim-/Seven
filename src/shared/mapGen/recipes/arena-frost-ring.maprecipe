@@ -1,6 +1,7 @@
 [meta]
 id = builtin:arena:frost-ring
 name = Frost Ring
+tags = arena, combat, frost
 category = Arena
 order = 92
 size = 36

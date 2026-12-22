@@ -2,6 +2,7 @@
 [meta]
 id = arcane_chain_nova
 name = Arcane Chain Nova
+tags = arcane, spell, nova, chain
 category = spell
 space = world
 order = 4

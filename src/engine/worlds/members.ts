@@ -4,8 +4,8 @@ import { placeBreadcrumbNames, placePath, placesIn, placesOnMap, type Standing }
 import { resolveRegionAt } from '@shared/game/zones'
 import { GameClock } from '@shared/game/core/clock'
 import type { GameSave } from '@shared/game/save'
-import type { Destination, Whereabouts } from '@shared/whereabouts'
-import { findSheet, getSheet, setGame } from '../library/sheets'
+import type { Destination, Whereabouts, WorldActor } from '@shared/whereabouts'
+import { findSheet, getSheet, setGame, sheetIds } from '../library/sheets'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
@@ -146,6 +146,23 @@ export function moveCharacter(sheet: string, world: string, map: string, place: 
   const save = saves.current(world) ?? createNewWorldSave(world, 'Save 1')
   standAt(sheet, save.id, map, place)
   return whereabouts(sheet)
+}
+
+/** Every NPC and placed character of one World (or of every World), whether or not it is running. */
+export function worldActors(world?: string | null): WorldActor[] {
+  const metas = world ? [worlds.meta(world)] : worlds.list()
+  const sheets = sheetIds()
+  const out: WorldActor[] = []
+  for (const meta of metas) {
+    for (const npc of npcs.list(meta.id, 'play')) {
+      out.push({ id: npcActorId(meta.id, npc.id), name: npc.title, world: meta.id, worldName: meta.name, source: 'npc' })
+    }
+    for (const s of sheets) {
+      if (worldOfSheet(s.id) !== meta.id) continue
+      out.push({ id: s.id, name: s.title, world: meta.id, worldName: meta.name, source: 'character' })
+    }
+  }
+  return out
 }
 
 export function placeCharacter(world: string, sheet: string, map: string | null): void {

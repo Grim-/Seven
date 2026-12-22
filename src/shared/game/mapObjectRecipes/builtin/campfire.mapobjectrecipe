@@ -1,0 +1,14 @@
+[meta]
+id = campfire
+name = "Campfire"
+tags = rest, camp, starter
+description = "Somewhere to rest and set the party's respawn point."
+order = 50
+
+[object]
+collision = solid
+width = 32
+height = 32
+
+[pieces]
+camp_site

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:overworld:roads
 name = Roads Between Landmarks
+tags = overworld, roads, rivers
 category = Overworld
 order = 60
 size = 64

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:thawing-lava-river
 name = Lava River Thawing Winter
+tags = demo, lava, frost, rivers
 category = Proof
 order = 113
 size = 64

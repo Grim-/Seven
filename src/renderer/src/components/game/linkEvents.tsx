@@ -1,5 +1,5 @@
 import { createContext, useContext, type ReactNode } from 'react'
-import { GAME_SIGNALS } from '@shared/game/core'
+import { signals } from '@shared/game/core'
 
 const LinkEventsContext = createContext<string[]>([])
 
@@ -18,6 +18,10 @@ export function useSignalOptions(): SignalOption[] {
   const linked = useContext(LinkEventsContext)
   return [
     ...linked.map((e) => ({ value: e, label: e, group: 'Link events', note: 'Sent down a link into this thing.' })),
-    ...GAME_SIGNALS.map((s) => ({ value: s.id, label: s.id ? `${s.label} (${s.id})` : s.label, group: s.group, note: s.note }))
+    { value: '', label: 'Always active (no signal)', group: 'Passive', note: 'Runs continuously while active conditions hold.' },
+    ...signals().map((s) => {
+      const fields = Object.values(s.payload.FIELDS).map((f) => f.label)
+      return { value: s.id, label: `${s.label} (${s.id})`, group: s.group, note: fields.length ? `${s.description} Carries: ${fields.join(', ')}.` : s.description }
+    })
   ]
 }

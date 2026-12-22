@@ -6,8 +6,8 @@ import { registerComponentPanel, type PanelProps } from './registry'
 
 function TagsPanel({ comp, entity, changed }: PanelProps<Tags>) {
   const knownTags = useKnownGameTags()
-  const direct = comp.list()
-  const derived = allEntityTags(entity).filter((t) => !comp.has(t))
+  const direct = comp.tags()
+  const derived = allEntityTags(entity).filter((t) => !comp.hasTag(t))
   const total = direct.length + derived.length
 
   return (

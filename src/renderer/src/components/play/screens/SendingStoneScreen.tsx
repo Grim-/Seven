@@ -26,10 +26,8 @@ interface ResolvedCommunicator {
 
 /**
  * Pure ECS resolution — NO keyword or tag string-matching!
- * A character has a communicator if and only if:
- * 1. The entity itself owns a `Communicator` component (e.g. innate telepathy), OR
- * 2. Any equipped item owns a `Communicator` component, OR
- * 3. Any carried inventory item owns a `Communicator` component with `requiresEquipped === false`.
+ * A character has a communicator when it owns one itself (innate telepathy) or holds an item whose
+ * `Communicator` says it is usable where it is (worn, or carried when it need not be worn), worn ones first.
  */
 function findCommunicatorComponent(entity: GameEntity, catalog: Catalog): ResolvedCommunicator | null {
   const direct = entity.comp(Communicator)
@@ -42,18 +40,9 @@ function findCommunicatorComponent(entity: GameEntity, catalog: Catalog): Resolv
   }
 
   const worn = (entity.comp(Equipment)?.comps ?? []).filter((c): c is Item => c instanceof Item)
-  for (const item of worn) {
+  for (const item of [...worn, ...(entity.comp(Inventory)?.items ?? [])]) {
     const comm = item.comp(Communicator)
-    if (comm) {
-      const meta = itemMeta(item, catalog)
-      return { component: comm, name: comm.deviceTitle || meta.label, image: meta.image }
-    }
-  }
-
-  const bag = entity.comp(Inventory)?.items ?? []
-  for (const item of bag) {
-    const comm = item.comp(Communicator)
-    if (comm && !comm.requiresEquipped) {
+    if (comm?.usable()) {
       const meta = itemMeta(item, catalog)
       return { component: comm, name: comm.deviceTitle || meta.label, image: meta.image }
     }

@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { acceptsOf, affordancesOf, createComponents, emitsOf, verbLabel, type ComponentDef } from '@shared/game/core'
+import { actsOf, affordancesOf, createComponents, emitsOf, verbLabel, type ComponentDef } from '@shared/game/core'
 import { hasStoryboardBinding } from '@shared/game/storyboards'
 import { ALL_SIGNALS, actText, wireActKind, wireChoices, wireChoiceKey, type WireAct } from '@shared/game/wireActs'
 import type { Wire } from '@shared/maps'
@@ -23,7 +23,7 @@ export const outputs = (defs: ComponentDef[]) => emitsOf(createComponents(defs))
 function choices(defs: ComponentDef[], name: string) {
   const target = createComponents(defs)
   return wireChoices({
-    signals: acceptsOf(target),
+    signals: actsOf(target),
     verbs: affordancesOf(target).map(({ verb }) => ({ id: verb.key ?? verb.id, label: verbLabel(verb, name) }))
   })
 }

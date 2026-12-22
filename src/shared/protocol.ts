@@ -30,14 +30,14 @@ import type { ResolvedWorldEvent, WorldEvent, WorldEventStatus } from './game/wo
 import type { CreatureDisposition, JourneyEntry, JourneyKind, MapData, MapMeta, PlaceVisitor, TokenVisitor, WorldMapUse, AtlasCreationRecord } from './maps'
 import type { Action, ActionResult } from './actions'
 import type { ChatElement } from './chatElements'
-import type { EffectOutcome, EffectRun, EffectTargetRef, ViewEvent } from './effects'
+import type { EffectOutcome, EffectRun, EffectTargetRef, PlacedRef, ViewEvent, VoicedThing } from './effects'
 import type { Decision } from './decisions'
 import type { CardSwap, DeckOwner, DeckRef } from './cardDecks'
 import type { Ambience, AmbienceCue, Theme } from './theme'
 import type { Avatar, AvatarInput } from './avatars'
 import type { StoredFaction } from './game/factions'
 import type { WorldKnowledge } from './worldKnowledge'
-import type { ComponentRecord } from './game/core/Component'
+import type { PerformOutcome, PerformTarget } from './game/lootView'
 import type { WorldMutation } from './game/mutations'
 import type { Storyboard } from './game/storyboards'
 import type {
@@ -50,7 +50,7 @@ import type {
 } from './game/storyboards/run'
 import type { CouncilDecree, EnactedDecreeRecord } from './game/commandTable'
 import type { WorldNpc } from './worldNpcs'
-import type { Destination, Whereabouts } from './whereabouts'
+import type { Destination, Whereabouts, WorldActor } from './whereabouts'
 import type { CharacterHold } from './characterHold'
 import type { AvatarRef, BundledTileset, CharacterAvatarLook, CharacterExpressionMedia, CharacterPortraitCrop, ChatWorld, ImageModelInstalledEvent, ResolvedAttribution } from './types'
 import type { StoredMapObject } from './game/mapObjects'
@@ -370,6 +370,7 @@ export interface EngineRequests {
   'worlds.ofSheet': Req<{ sheet: string }, string | null>
   'worlds.whereabouts': Req<{ sheet: string }, Whereabouts | null>
   'worlds.destinations': Req<void, Destination[]>
+  'worlds.actors': Req<{ world?: string | null }, WorldActor[]>
   'worlds.moveCharacter': Req<{ sheet: string; world: string; map: string; place: string }, Whereabouts | null>
   'worldEvents.list': Req<{ worldId?: string | null } | void, ResolvedWorldEvent[]>
   'worldEvents.get': Req<{ id: string; worldId?: string | null }, ResolvedWorldEvent>
@@ -648,56 +649,9 @@ export interface EngineRequests {
     { world: string; placeKey: string; doorId?: string; leave?: boolean; travelMinutes?: number },
     { mode: 'map' | 'scene'; placeKey: string; placeName: string; mapId: string | null; travelMinutes: number; message: string | null }
   >
-  'objects.openContainer': Req<
-    { world: string; sourceKind: 'object' | 'npc'; mapId?: string; objectId?: string; npcSheet?: string; actorSheet: string },
-    {
-      sourceKind: 'object' | 'npc'
-      title: string
-      locked: boolean
-      lockInfo: { dc: number; skill: string; keyItemId: string; hasKey: boolean; breakable: boolean; lockedMessage: string } | null
-      gold: number
-      capacity: number
-      items: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
-      actorGold: number
-      actorItems: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
-    }
-  >
-  'objects.unlock': Req<
-    { world: string; mapId: string; objectId: string; actorSheet: string; method: 'key' | 'pick' | 'force' },
-    {
-      unlocked: boolean
-      message: string
-      container: {
-        sourceKind: 'object' | 'npc'
-        title: string
-        locked: boolean
-        lockInfo: { dc: number; skill: string; keyItemId: string; hasKey: boolean; breakable: boolean; lockedMessage: string } | null
-        gold: number
-        capacity: number
-        items: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
-        actorGold: number
-        actorItems: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
-      }
-    }
-  >
-  'objects.transfer': Req<
-    { world: string; sourceKind: 'object' | 'npc'; mapId?: string; objectId?: string; npcSheet?: string; actorSheet: string; direction: 'take' | 'put' | 'take_all' | 'take_gold'; itemUid?: string },
-    {
-      sourceKind: 'object' | 'npc'
-      title: string
-      locked: boolean
-      lockInfo: { dc: number; skill: string; keyItemId: string; hasKey: boolean; breakable: boolean; lockedMessage: string } | null
-      gold: number
-      capacity: number
-      items: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
-      actorGold: number
-      actorItems: { uid: string; itemId: string; name: string; image: string | null; description: string; quantity: number; record: ComponentRecord }[]
-    }
-  >
-  'objects.hitWithAbility': Req<
-    { world: string; mapId: string; objectId: string; actorSheet: string; abilityUid: string },
-    { affected: boolean; ignited: boolean; destroyed: boolean; damageDealt: number; hpRemaining: number | null; message: string }
-  >
+  'objects.perform': Req<{ world: string; target: PerformTarget; actorSheet: string; verb: string; args?: Record<string, unknown> }, PerformOutcome>
+  /** This chat speaks as a placed thing (at null: as nobody in particular). Returns its "What you are" and the sheet that voices it. */
+  'objects.voice': Req<{ session: string; world: string; at: PlacedRef | null; speakerSheet: string | null }, VoicedThing>
   'storyboards.list': Req<{ world: string }, Storyboard[]>
   'storyboards.get': Req<{ world: string; id: string }, Storyboard | null>
   'storyboards.save': Req<{ world: string; storyboard: Storyboard; previousId?: string | null }, Storyboard>
@@ -912,7 +866,7 @@ export interface EngineRequests {
       haggledAt: number | null
     }
   }>
-  'game.awardXp': Req<{ sheet: string; amount: number; classId?: string; reason?: string }, { gained: number; level: number; xp: number; classUpdated: number }>
+  'game.awardXp': Req<{ sheet: string; amount: number; reason?: string }, { gained: number; level: number; xp: number; unspent: number }>
   'game.onMove': Req<{ sheet?: string; world?: string; token?: string; distance?: number }, { triggered: string[] }>
   'game.storyTrigger': Req<{ sheet: string; tag?: string; summary: string; detail?: string; flags?: Record<string, unknown> }, { logged: number }>
   'saves.markUsed': Req<{ id: string; trigger: string; flag: string }, GameSave>
@@ -1046,7 +1000,7 @@ export interface EngineRequests {
   'npcs.writeToTemplate': Req<{ world: string; id: string; asArchetype?: boolean }, WorldNpc>
   'npcs.resetInSave': Req<{ world: string; id: string }, WorldNpc>
   'npcs.copyToSheet': Req<{ world: string; id: string; layer?: 'play' | 'template' }, CharacterSheet>
-  'npcs.promoteToSheet': Req<{ world: string; id: string }, CharacterSheet>
+  'things.promoteToSheet': Req<{ world: string; target: PerformTarget }, CharacterSheet>
   'npcs.copyFromSheet': Req<
     {
       world: string

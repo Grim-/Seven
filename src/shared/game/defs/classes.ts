@@ -1,11 +1,14 @@
 import type { ConditionDef } from '../core'
-import { registerDefType, type GameDef, type StarterDef } from './defs'
+import { registerDefType, templateTags, type GameDef, type StarterDef } from './defs'
 import { CLASS_TEMPLATES } from '../templateKinds'
 
 export interface ClassReward {
   level: number
   stats?: Record<string, number>
+  /** Flat bonus per check. */
   skills?: Record<string, number>
+  /** Proficiency tier per check (0.5 half, 1 proficient, 2 expertise), scaled by the proficiency bonus. */
+  proficiencies?: Record<string, number>
   traits?: string[]
   abilities?: string[]
   tags?: string[]
@@ -27,7 +30,6 @@ export interface ClassTemplateDef {
   image: string
   description: string
   parentClass: string
-  curve: string
   tags: string[]
   unlockWhen: ConditionDef[]
   activeWhen: ConditionDef[]
@@ -42,7 +44,6 @@ const STARTER_CLASSES: StarterDef[] = [
     notes: 'Frontline martial class focused on durability, athletics, and heavy blows.',
     values: {
       parentClass: '',
-      curve: 'standard',
       tags: ['martial'],
       unlockWhen: [],
       activeWhen: [],
@@ -50,10 +51,10 @@ const STARTER_CLASSES: StarterDef[] = [
         {
           level: 1,
           stats: { health: 10, str: 1 },
-          skills: { athletics: 2 },
+          proficiencies: { athletics: 1 },
           traits: ['battle_grit'],
           tags: ['martial'],
-          summary: '+10 Health, +1 Strength, +2 Athletics, Battle Grit'
+          summary: '+10 Health, +1 Strength, Athletics proficiency, Battle Grit'
         },
         {
           level: 2,
@@ -64,9 +65,9 @@ const STARTER_CLASSES: StarterDef[] = [
         {
           level: 3,
           stats: { str: 1, health: 10 },
-          skills: { athletics: 1 },
+          proficiencies: { athletics: 2 },
           permanent: true,
-          summary: 'Permanent +1 Strength, +10 Health, +1 Athletics'
+          summary: 'Permanent +1 Strength, +10 Health, Athletics expertise'
         }
       ],
       clutchTriggers: []
@@ -78,7 +79,6 @@ const STARTER_CLASSES: StarterDef[] = [
     notes: 'Arcane spellcaster with expanded mana reserves and elemental magic.',
     values: {
       parentClass: '',
-      curve: 'standard',
       tags: ['arcane', 'caster'],
       unlockWhen: [],
       activeWhen: [],
@@ -86,11 +86,11 @@ const STARTER_CLASSES: StarterDef[] = [
         {
           level: 1,
           stats: { mana: 20, int: 1 },
-          skills: { arcana: 2 },
+          proficiencies: { arcana: 1 },
           traits: ['arcane_focus'],
           abilities: ['fire_bolt'],
           tags: ['arcane'],
-          summary: '+20 Mana, +1 Intelligence, +2 Arcana, Arcane Focus, Fire Bolt'
+          summary: '+20 Mana, +1 Intelligence, Arcana proficiency, Arcane Focus, Fire Bolt'
         },
         {
           level: 2,
@@ -115,7 +115,6 @@ const STARTER_CLASSES: StarterDef[] = [
     notes: 'Agile skirmisher excelling at speed, stealth, and evasion.',
     values: {
       parentClass: '',
-      curve: 'fast',
       tags: ['stealth', 'agile'],
       unlockWhen: [],
       activeWhen: [],
@@ -123,9 +122,9 @@ const STARTER_CLASSES: StarterDef[] = [
         {
           level: 1,
           stats: { speed: 5, dex: 1 },
-          skills: { stealth: 2, acrobatics: 2 },
+          proficiencies: { stealth: 1, acrobatics: 1 },
           tags: ['agile'],
-          summary: '+5 ft Speed, +1 Dexterity, +2 Stealth, +2 Acrobatics'
+          summary: '+5 ft Speed, +1 Dexterity, Stealth and Acrobatics proficiency'
         },
         {
           level: 2,
@@ -148,7 +147,6 @@ const STARTER_CLASSES: StarterDef[] = [
     notes: 'Mage specialization channeling scorching flame and rebirth from ash.',
     values: {
       parentClass: 'mage',
-      curve: 'standard',
       tags: ['arcane', 'fire'],
       unlockWhen: [{ type: 'class', id: 'mage', minLevel: 2, activeOnly: true }],
       activeWhen: [{ type: 'class', id: 'mage', activeOnly: true }],
@@ -175,7 +173,6 @@ const STARTER_CLASSES: StarterDef[] = [
     notes: 'Clutch awakening forged at the brink of defeat: raw fury, resilience, and strength.',
     values: {
       parentClass: '',
-      curve: 'fast',
       tags: ['rage', 'martial'],
       unlockWhen: [{ type: 'level', min: 1 }],
       activeWhen: [],
@@ -208,10 +205,13 @@ const STARTER_CLASSES: StarterDef[] = [
 
 registerDefType({
   type: CLASS_TEMPLATES,
+  order: 130,
   label: 'Class',
   plural: 'Classes',
   icon: 'Award',
-  description: 'Optional character classes and specializations with independent XP, milestone rewards, conditions, and clutch unlock triggers.',
+  port: { type: 'class', node: 'logic_class_ref', subgroup: 'gameRules' },
+  tagsOf: templateTags(CLASS_TEMPLATES),
+  description: 'Optional character classes and specializations: levels are spent on them, with milestone rewards, conditions, and clutch unlock triggers.',
   params: {
     image: {
       label: 'Emblem / Art',
@@ -226,13 +226,6 @@ registerDefType({
       templateKind: CLASS_TEMPLATES,
       default: '',
       description: 'Optional parent class if this is a specialization.'
-    },
-    curve: {
-      label: 'XP Curve',
-      kind: 'choice',
-      choices: ['standard', 'fast', 'slow'],
-      default: 'standard',
-      description: 'How quickly this class levels up independently.'
     },
     tags: {
       label: 'Tags',
@@ -258,7 +251,7 @@ registerDefType({
       label: 'Level Milestones',
       kind: 'classRewards',
       default: [],
-      description: 'Stats, skills, traits, abilities, and tags granted when this class reaches each level.',
+      description: 'Stats, skill proficiencies and bonuses, traits, abilities, and tags granted when this class reaches each level.',
       section: 'Level Milestones'
     },
     clutchTriggers: {
@@ -294,7 +287,6 @@ export function parseClassTemplateDef(raw: { id: string; [key: string]: unknown 
     image: String(raw.image || ''),
     description: String(raw.description || ''),
     parentClass: String(raw.parentClass || ''),
-    curve: String(raw.curve || 'standard'),
     tags: Array.isArray(raw.tags) ? raw.tags.map(String).filter(Boolean) : [],
     unlockWhen: Array.isArray(raw.unlockWhen) ? (raw.unlockWhen as ConditionDef[]) : [],
     activeWhen: Array.isArray(raw.activeWhen) ? (raw.activeWhen as ConditionDef[]) : [],

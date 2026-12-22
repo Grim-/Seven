@@ -1,5 +1,6 @@
+import type { Carrier } from '../interfaces/Carrier'
+import type { Animate } from '../interfaces/Animate'
 import { mapPoint } from '../core/params'
-import { PART_TRAVEL } from '../partGroups'
 import { CHARACTER_TEMPLATES } from '../templateKinds'
 import { Component, registerComponent, type ConditionDef, type GameEntity, type TooltipRow, type Verb } from '../core'
 
@@ -7,7 +8,6 @@ export class VesselPort extends Component {
   static readonly type: string = 'vessel.port'
   static readonly LABEL: string = 'Port'
   static readonly ICON: string = 'Anchor'
-  static readonly GROUP = PART_TRAVEL
   static readonly DESCRIPTION: string = 'A place this vessel can sail to.'
   static readonly PARAMS = {
     label: { kind: 'text' as const, default: '', description: 'Name shown on the sail action, e.g. "Saltmarsh harbour".' },
@@ -32,7 +32,6 @@ export class VesselCrew extends Component {
   static readonly LABEL = 'Crew member'
   static readonly DESCRIPTION = 'A crew role filled by a separate Being for each vehicle.'
   static readonly ICON = 'Users'
-  static readonly GROUP = PART_TRAVEL
   static readonly PARAMS = {
     member: { kind: 'template' as const, templateKind: CHARACTER_TEMPLATES, default: '', description: 'Character template for this crew member.' },
     duty: { kind: 'text' as const, default: '', description: 'Duty aboard the vehicle.' },
@@ -51,11 +50,10 @@ export class VesselCrew extends Component {
   get station() { return mapPoint(this.params.station) }
 }
 
-export class Vessel extends Component {
+export class Vessel extends Component implements Animate, Carrier {
   static readonly type: string = 'vessel'
   static readonly LABEL: string = 'Vessel'
   static readonly ICON: string = 'Ship'
-  static readonly GROUP = PART_TRAVEL
   static readonly DESCRIPTION: string = 'A ship, airship or caravan the party can board and travel in over in-world time. Give it a Locomotion for its speed and Ports for where it can go.'
   static readonly PARAMS = {
     hullImage: { kind: 'image' as const, default: '', description: 'Top-down hull artwork facing right.' },
@@ -65,6 +63,10 @@ export class Vessel extends Component {
     crewRequired: { kind: 'number' as const, default: 0, min: 0, max: 200, description: 'Minimum living assigned crew needed to depart. Passengers do not count.' },
     segmentHours: { kind: 'number' as const, default: 1, min: 0.25, max: 24, step: 0.25, description: 'In-world hours per voyage step (each step can bring an encounter).' },
     dockAt: { kind: 'conditions' as const, default: [], description: 'Where the party may go ashore (checked on the vessel). Empty means anywhere it has stopped.', section: 'Conditions' }
+  }
+
+  animates(): true {
+    return true
   }
 
   canApply(): true {

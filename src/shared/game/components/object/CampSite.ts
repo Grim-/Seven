@@ -1,16 +1,15 @@
+import type { RestSpot, RestTerms } from '../../interfaces/RestSpot'
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
-import { PART_OBJECTS } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attachable to a Map Object (campfire, hearth, bedroll)
  * OR a carried Item (portable Camp Kit) to open the illustrated Camp / Rest Stage
  * with custom safety, respawn, and well-rested bonuses.
  */
-export class CampSite extends Component {
+export class CampSite extends Component implements RestSpot {
   static readonly type: string = 'camp_site'
   static readonly LABEL: string = 'Camp Site'
   static readonly ICON: string = 'Flame'
-  static readonly GROUP = PART_OBJECTS
   static readonly DESCRIPTION: string =
     'Turns a Map Object or Item into a usable camp / rest station with configurable safety, respawn binding, and rest buffs.'
   static readonly PARAMS = {
@@ -76,6 +75,10 @@ export class CampSite extends Component {
 
   affordances(): Verb[] {
     return [{ id: 'rest', label: 'Rest at {name}', rank: 20 }]
+  }
+
+  restTerms(): RestTerms {
+    return { allowLong: this.allowLongRest, costGold: this.costGold, setsRespawn: this.setsRespawn, wellRestedBuff: this.wellRestedBuff, safe: this.safeForRest }
   }
 
   tooltipRows(): TooltipRow[] {

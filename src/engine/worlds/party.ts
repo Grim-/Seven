@@ -5,7 +5,7 @@ import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import type { GameSave, SaveCreateOptions, SaveLoadoutOverride } from '@shared/game/save'
 import { GameEntity, createComponent } from '@shared/game/core'
-import { Abilities, Ability, Buffs, Classes, Health, Inventory, ensureCharacterDefaults } from '@shared/game/components'
+import { Abilities, Ability, Buffs, Progression, Body, Inventory, ensureCharacterDefaults } from '@shared/game/components'
 import { ABILITY_TEMPLATES, BUFF_TEMPLATES, ITEM_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import { renderSentenceTemplate } from '@shared/game/effectWords'
 import { findSheet, getSheet, setGame, setSheetSave, sheetIds, storedGame } from '../library/sheets'
@@ -118,7 +118,7 @@ function loadOrInitCharacterEntity(
   const entity = GameEntity.fromRecord(baseRecord, catalog)
   ensureCharacterDefaults(entity)
   if (ensureAlive) {
-    const hp = entity.comp(Health)
+    const hp = entity.comp(Body)
     if (hp && (hp.isDead || hp.get() <= 0)) hp.revive(1)
   }
   return entity
@@ -132,12 +132,7 @@ function applyLoadoutOverride(saveId: string, sheetId: string, override: SaveLoa
   const entity = loadOrInitCharacterEntity(sheetId, held.game, catalog)
 
   if (override.classId) {
-    let classes = entity.comp(Classes)
-    if (!classes) {
-      classes = createComponent({ type: 'classes' }) as Classes
-      entity.add(classes)
-    }
-    classes.grantClass(override.classId, { bypassConditions: true, reason: 'quick_start' })
+    entity.ensure(Progression).grantClass(override.classId, { bypassConditions: true, reason: 'quick_start' })
   }
 
   if (override.abilities?.length) {

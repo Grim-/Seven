@@ -1,6 +1,7 @@
 [meta]
 id = builtin:overworld:archipelago
 name = Archipelago Island Chain
+tags = overworld, island, sea
 category = Overworld
 order = 41
 size = 64

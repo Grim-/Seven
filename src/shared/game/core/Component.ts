@@ -1,7 +1,8 @@
 import { resolveParams, type ParamSchema } from './params'
-import { SignalBus, type SignalHandler } from './signals'
+import { SignalBus, type SignalDef, type SignalHandler, type SignalPayload } from './signals'
 import type { GameEntity } from './GameEntity'
 import type { Verb } from './verbs'
+import type { Act, PerformContext, PerformResult } from './perform'
 import type { WireSignal } from './wires'
 
 export interface ComponentRecord {
@@ -12,9 +13,13 @@ export interface ComponentRecord {
   comps: ComponentRecord[]
 }
 
-export interface SignalSource {
-  readonly signals: SignalBus
+/** Anything signals can be heard on: entities carry typed game signals, pieces carry their own lane events. */
+export interface SignalSource<P = unknown> {
+  readonly signals: SignalBus<P>
 }
+
+/** An event on a piece's own lanes (an ability's OnUse, a branch it emits). */
+export type LaneEvent = Record<string, unknown>
 
 export interface SheetNode {
   kind: string
@@ -42,7 +47,7 @@ export interface TokenGlyph {
   hull?: { image: string; heading: number; crew: number }
 }
 
-export abstract class Component implements SignalSource {
+export abstract class Component implements SignalSource<LaneEvent> {
   static readonly type: string = ''
   static readonly DESCRIPTION: string = ''
   static readonly PARAMS: ParamSchema = {}
@@ -52,7 +57,7 @@ export abstract class Component implements SignalSource {
   parent: Component | null = null
   host: GameEntity | null = null
   comps: Component[] = []
-  private own: SignalBus | null = null
+  private own: SignalBus<LaneEvent> | null = null
   private bindings: (() => void)[] = []
   private intervals: Record<string, number> = {}
   private attached = false
@@ -70,7 +75,7 @@ export abstract class Component implements SignalSource {
     return this.host ?? this.parent?.entity ?? null
   }
 
-  get signals(): SignalBus {
+  get signals(): SignalBus<LaneEvent> {
     this.own ??= new SignalBus()
     return this.own
   }
@@ -116,14 +121,23 @@ export abstract class Component implements SignalSource {
     this.onRemoved()
   }
 
+  /** Runs every time the thing it is on goes live (first spawn, and each load after). */
   onApplied(): void {}
+
+  /** Runs once ever: the first time the thing it is on comes into being in a world, after `onApplied` and before its state is first saved. First set up goes here. */
+  onSpawned(): void {}
 
   onRemoved(): void {
     this.unbind()
   }
 
-  bind(source: SignalSource, signal: string, fn: SignalHandler): void {
+  bind<P>(source: SignalSource<P>, signal: string, fn: SignalHandler<P>): void {
     this.bindings.push(source.signals.on(signal, fn))
+  }
+
+  /** Hears a declared signal on an entity with its typed payload. */
+  listen<P extends SignalPayload>(source: SignalSource<SignalPayload>, signal: SignalDef<P>, fn: SignalHandler<P>): void {
+    this.bind(source, signal.id, fn as SignalHandler<SignalPayload>)
   }
 
   unbind(): void {
@@ -131,8 +145,8 @@ export abstract class Component implements SignalSource {
     this.bindings = []
   }
 
-  emit(signal: string, payload: Record<string, unknown> = {}): void {
-    this.signals.emit(signal, payload)
+  emit(lane: string, event: LaneEvent = {}): void {
+    this.signals.emit(lane, event)
   }
 
   tickSim(seconds: number): void {
@@ -159,6 +173,11 @@ export abstract class Component implements SignalSource {
     let out = value
     for (const c of this.comps) out = c.modifyStatLate(domain, key, out)
     return out
+  }
+
+  /** The current value of a stat when this component holds stats (Body); null otherwise. */
+  statValue(_id: string): number | null {
+    return null
   }
 
   modifyIncomingDamage(amount: number, hit: { type: string; cause: string; source: GameEntity | null }): number {
@@ -215,11 +234,17 @@ export abstract class Component implements SignalSource {
     return []
   }
 
+  /** Carries out one of its verbs headless, the same for a player, a spell, a board or an agent. Null when the verb is not its own. */
+  perform(_verb: string, _ctx: PerformContext): PerformResult | null {
+    return null
+  }
+
   emits(): WireSignal[] {
     return []
   }
 
-  acceptedSignals(): WireSignal[] {
+  /** What it can do or have done to it by id: one list for wires, boards, triggers and its own mind. Each runs through `perform` when the piece owns it, and is sent on as a signal either way. */
+  acts(): Act[] {
     return []
   }
 }

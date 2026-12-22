@@ -147,7 +147,15 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     () =>
       [...defs]
         .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
-        .map((def) => ({ kind: def.id, group: def.group ?? 'Nodes', label: def.label, description: def.description, tone: toneOf(def.outputs[0]?.type) })),
+        .map((def) => ({
+          kind: def.id,
+          group: def.group ?? 'Nodes',
+          groupOrder: def.groupOrder,
+          subgroup: def.subgroup,
+          label: def.label,
+          description: def.description,
+          tone: toneOf(def.outputs[0]?.type)
+        })),
     [defs]
   )
 

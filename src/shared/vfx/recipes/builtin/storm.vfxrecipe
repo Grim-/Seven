@@ -2,6 +2,7 @@
 [meta]
 id = storm
 name = Storm
+tags = weather, rain, lightning
 category = weather
 space = screen
 warmupMs = 2000

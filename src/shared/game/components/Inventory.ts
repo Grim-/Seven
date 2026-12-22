@@ -1,8 +1,20 @@
-import { Component, createComponent, registerComponent, restoreComponent, type Catalog, type ComponentDef, type ComponentRecord, type GameEntity, type SlotDef, type TooltipRow } from '../core'
-import { PART_GEAR } from '../partGroups'
+import type { Carried } from '../interfaces/Carried'
+import type { Holds } from '../interfaces/Holds'
+import { Component, createComponent, registerComponent, restoreComponent, type Catalog, type ComponentDef, type ComponentRecord, type GameEntity, type ParamSchema, type PerformContext, type PerformResult, type SlotDef, type TooltipRow } from '../core'
+import { OnEquipped } from '../signals/items/OnEquipped'
+import { OnGoldChanged } from '../signals/items/OnGoldChanged'
+import { OnItemGained } from '../signals/items/OnItemGained'
+import { OnItemLost } from '../signals/items/OnItemLost'
+import { OnItemUsed } from '../signals/items/OnItemUsed'
+import { OnUnequipped } from '../signals/items/OnUnequipped'
+import { EquipPayload } from '../signals/payloads/EquipPayload'
+import { GoldPayload } from '../signals/payloads/GoldPayload'
+import { ItemPayload } from '../signals/payloads/ItemPayload'
+import { OnUse } from '../signals/actions/OnUse'
+import { UsePayload } from '../signals/payloads/UsePayload'
 import { defId } from '../defs/defs'
-import { Action, type UseContext } from './Action'
-import { Stats } from './Stats'
+import { Action, contextOf, type UseContext } from './Action'
+import { Body } from './Body'
 
 export function slotLabel(slot: string): string {
   return slot.replace(/([a-z])([A-Z0-9])/g, '$1 $2').toLowerCase()
@@ -27,32 +39,15 @@ export interface EquipSlot {
   icon: string
 }
 
-/**
- * What an inventory or an equipment slot holds. Copies of one template stack together;
- * an individual (`UniqueItem`) never stacks. Callers ask; they never check which one they hold.
- */
-export interface Carried {
-  readonly id: string
-  readonly count: number
-  /** What it stacks under, or null when it never stacks. */
-  stackKey(): string | null
-  stacksWith(other: Carried): boolean
-  /** Takes `count` off as a separate item (state and pieces kept). All of it detaches it from where it is. */
-  split(count: number): Item | null
-  /** One individual of this: itself if it already is one, otherwise one split off and made unique in the same place. Null when there is no room. */
-  identify(): UniqueItem | null
-}
-
 /** A copy of a record with new uids throughout, so split stacks never share component uids. */
 function reissued(record: ComponentRecord, type: string = record.type): ComponentRecord {
   return { ...record, type, uid: crypto.randomUUID(), comps: record.comps.map((c) => reissued(c)) }
 }
 
-export class Item extends Action implements Carried {
+export class Item extends Action implements Carried<Item, UniqueItem> {
   static readonly type: string = 'item'
   static readonly LABEL: string = 'Item'
   static readonly ICON: string = 'Package'
-  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'An item. Its pieces decide what it does: used, worn or wielded.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which item this is; same ids stack.' },
@@ -64,7 +59,8 @@ export class Item extends Action implements Carried {
     maxStack: { kind: 'number' as const, default: 1, min: 1, description: 'How many fit in one stack.', section: 'Trade and carrying' },
     usedUp: { kind: 'flag' as const, default: false, description: 'One is used up each time it is used.', section: 'Use' },
     action: { kind: 'choice' as const, default: 'action', choices: ['action', 'bonus', 'free'], description: 'What using this item takes in a battle turn.', section: 'Use' },
-    grantsWhen: { kind: 'choice' as const, default: 'worn', choices: ['worn', 'carried'], description: 'When the abilities inside it can be used: while it is worn or wielded, or while it is carried.', section: 'Use' }
+    grantsWhen: { kind: 'choice' as const, default: 'worn', choices: ['worn', 'carried'], description: 'When the abilities inside it can be used: while it is worn or wielded, or while it is carried.', section: 'Use' },
+    tags: { kind: 'list' as const, default: [], of: { kind: 'text' as const, default: '', description: 'A tag, such as cursed or silver.' }, description: 'Tags that boards and effects can check it by, such as cursed or quest.', section: 'Tags' }
   }
   count = 1
 
@@ -76,7 +72,7 @@ export class Item extends Action implements Carried {
     return this.id
   }
 
-  stacksWith(other: Carried): boolean {
+  stacksWith(other: Carried<Item, UniqueItem>): boolean {
     const key = this.stackKey()
     return key !== null && key === other.stackKey()
   }
@@ -126,7 +122,8 @@ export class Item extends Action implements Carried {
       if (check !== true) return check
     }
     this.fire('OnUse', ctx)
-    ctx.user.emit('OnItemUsed', { item: this.id })
+    ctx.user.emit(OnItemUsed, ItemPayload.of({ item: this.id }), contextOf(ctx))
+    ctx.user.emit(OnUse, UsePayload.of({ action: this.id, target: ctx.target?.uid ?? null }), contextOf(ctx))
     if (this.params.usedUp && this.parent instanceof ItemHolder) this.parent.spend(this, 1)
     return true
   }
@@ -154,7 +151,6 @@ export class UniqueItem extends Item {
   static readonly type: string = 'item.unique'
   static readonly LABEL: string = 'Unique item'
   static readonly ICON: string = 'Gem'
-  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'One particular item with its own identity. It never stacks with others, even of the same kind.'
 
   stackKey(): string | null {
@@ -181,8 +177,14 @@ export function isCarried(comp: Component): boolean {
   return false
 }
 
+/** Whether `comp` is on something worn: the nearest holder above it is Equipment. */
+export function isWorn(comp: Component): boolean {
+  for (let at = comp.parent; at; at = at.parent) if (at instanceof ItemHolder) return at instanceof Equipment
+  return false
+}
+
 /** Where items are kept: an inventory or equipment. Each decides how an item leaves, is spent or is swapped in place. */
-export abstract class ItemHolder extends Component {
+export abstract class ItemHolder extends Component implements Holds {
   /** Uses up `count` of `item` here. */
   abstract spend(item: Item, count: number): void
   /** Whether one more separate item can go next to the ones here. */
@@ -197,9 +199,8 @@ export class Inventory extends ItemHolder {
   static readonly type: string = 'inventory'
   static readonly LABEL: string = 'Inventory'
   static readonly ICON: string = 'Backpack'
-  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'Items and gold carried.'
-  static readonly PARAMS = { slots: { kind: 'number' as const, default: 20, min: 0, description: 'Stacks it can hold.' } }
+  static readonly PARAMS: ParamSchema = { slots: { kind: 'number', default: 20, min: 0, description: 'Stacks it can hold.' } }
   gold = 0
 
   canApply(host: Component | GameEntity): true | string {
@@ -210,12 +211,17 @@ export class Inventory extends ItemHolder {
     return this.comps.filter((c): c is Item => c instanceof Item)
   }
 
+  /** Stacks it can hold. */
+  protected get room(): number {
+    return Number(this.params.slots)
+  }
+
   private hasRoom(): boolean {
-    return this.items.length < Number(this.params.slots)
+    return this.items.length < this.room
   }
 
   /** Tops up stacks that `incoming` stacks with; returns how many were put. */
-  private topUp(incoming: Carried, count: number): number {
+  private topUp(incoming: Carried<Item, UniqueItem>, count: number): number {
     let left = count
     for (const stack of this.items) {
       if (left <= 0) break
@@ -242,7 +248,7 @@ export class Inventory extends ItemHolder {
       if (!this.add(made)) break
       left -= made.count
     }
-    if (count - left > 0) this.entity?.emit('OnItemGained', { item: def.id, count: count - left })
+    if (count - left > 0) this.entity?.emit(OnItemGained, ItemPayload.of({ item: String(def.id), count: count - left }))
     return count - left
   }
 
@@ -257,7 +263,7 @@ export class Inventory extends ItemHolder {
     let placed = 0
     if (item.count > 0 && this.hasRoom() && this.add(item)) placed = item.count
     const total = merged + placed
-    if (total > 0) this.entity?.emit('OnItemGained', { item: item.id, count: total })
+    if (total > 0) this.entity?.emit(OnItemGained, ItemPayload.of({ item: item.id, count: total }))
     return total
   }
 
@@ -286,15 +292,39 @@ export class Inventory extends ItemHolder {
     const taken = Math.min(count, item.count)
     item.count -= taken
     if (item.count <= 0) this.remove(item)
-    if (taken > 0) this.entity?.emit('OnItemLost', { item: item.id, count: taken })
+    if (taken > 0) this.entity?.emit(OnItemLost, ItemPayload.of({ item: item.id, count: taken }))
     return taken
   }
 
   changeGold(amount: number): boolean {
     if (this.gold + amount < 0) return false
     this.gold += amount
-    this.entity?.emit('OnGoldChanged', { gold: this.gold, change: amount })
+    this.entity?.emit(OnGoldChanged, GoldPayload.of({ gold: this.gold, change: amount }))
     return true
+  }
+
+  /** Whether `actor` may look in and take from it: nobody may while its owner stands, anyone once the owner has fallen and its remains allow looting. */
+  openTo(actor: GameEntity): true | string {
+    const owner = this.entity
+    if (!owner || owner === actor) return 'There is nothing to loot.'
+    const body = owner.comp(Body)
+    if (!body?.isDead) return `${owner.name} is still alive.`
+    return body.remainsRules().lootable ? true : `${owner.name} cannot be looted.`
+  }
+
+  /** Runs as someone opens it, before anything is looked at or moved. */
+  protected opening(_ctx: PerformContext): void {}
+
+  /** Looking in, taking and putting, for whoever it is open to. */
+  perform(verb: string, ctx: PerformContext): PerformResult | null {
+    const move = LOOT_MOVES[verb]
+    if (!move) return null
+    const open = this.openTo(ctx.actor)
+    if (open !== true) return { ok: false, message: open }
+    this.opening(ctx)
+    const bag = ctx.actor.comp(Inventory)
+    if (!bag) return { ok: false, message: `${ctx.actor.name} has nothing to carry things in.` }
+    return move(this, bag, ctx)
   }
 
   protected saveState(): Record<string, unknown> {
@@ -314,7 +344,6 @@ export class Equipment extends ItemHolder {
   static readonly type: string = 'equipment'
   static readonly LABEL: string = 'Equipment'
   static readonly ICON: string = 'Shield'
-  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string = 'What is worn and wielded, by slot. Worn items change stats.'
   static readonly PARAMS = {
     slots: { kind: 'list' as const, default: ['head', 'chest', 'legs', 'mainHand', 'offHand', 'bag', 'belt'], of: { kind: 'template' as const, templateKind: 'slot', default: '', description: 'A slot.' }, description: 'Slots it has, in order. A slot whose definition takes its number from a stat gives that many.' }
@@ -365,7 +394,7 @@ export class Equipment extends ItemHolder {
           delete this.worn[slot]
           if (inventory) {
             inventory.add(item)
-            this.entity?.emit('OnUnequipped', { item: item.id, slot })
+            this.entity?.emit(OnUnequipped, EquipPayload.of({ item: item.id, slot }))
           }
         } else {
           delete this.worn[slot]
@@ -380,7 +409,7 @@ export class Equipment extends ItemHolder {
     // Ensure catalog belt slot (driven by countStat) is included on older characters whose saved slot list predates 'belt'
     const beltDef = slotDef(catalog, 'belt')
     if (beltDef?.countStat && !configured.some((k) => sameSlot(k, 'belt'))) {
-      const beltCount = Math.max(0, Math.floor(this.entity?.comp(Stats)?.value(beltDef.countStat) ?? 0))
+      const beltCount = Math.max(0, Math.floor(this.entity?.comp(Body)?.value(beltDef.countStat) ?? 0))
       if (beltCount > 0) configured.push('belt')
     }
     const base = configured.flatMap((kind) => {
@@ -388,7 +417,7 @@ export class Equipment extends ItemHolder {
       const label = def?.label ?? slotLabel(kind)
       const icon = def?.icon ?? ''
       if (!def?.countStat) return [{ id: kind, kind, label, icon }]
-      const count = Math.max(0, Math.floor(this.entity?.comp(Stats)?.value(def.countStat) ?? 0))
+      const count = Math.max(0, Math.floor(this.entity?.comp(Body)?.value(def.countStat) ?? 0))
       return Array.from({ length: count }, (_, i) => ({ id: `${kind}${i + 1}`, kind, label: `${label} ${i + 1}`, icon }))
     })
 
@@ -442,7 +471,7 @@ export class Equipment extends ItemHolder {
     inventory.remove(item)
     this.add(item)
     this.worn[slot] = item.uid
-    this.entity?.emit('OnEquipped', { item: item.id, slot })
+    this.entity?.emit(OnEquipped, EquipPayload.of({ item: item.id, slot }))
     return true
   }
 
@@ -454,7 +483,7 @@ export class Equipment extends ItemHolder {
     this.remove(item)
     delete this.worn[slot]
     inventory.add(item)
-    this.entity?.emit('OnUnequipped', { item: item.id, slot })
+    this.entity?.emit(OnUnequipped, EquipPayload.of({ item: item.id, slot }))
     return true
   }
 
@@ -491,3 +520,43 @@ registerComponent(Item)
 registerComponent(UniqueItem)
 registerComponent(Inventory)
 registerComponent(Equipment)
+
+/** Moves an item between bags, keeping its uid, count, state and pieces. Whatever does not fit goes back where it came from. */
+function moveItem(item: Item, from: Inventory, to: Inventory): boolean {
+  to.put(item)
+  const left = item.count > 0 && item.parent !== to
+  if (left) from.put(item)
+  return !left
+}
+
+const named = (item: Item): string => String(item.params.label || item.id)
+
+/** What each looting verb does between a bag being looted and the looter's own bag. */
+const LOOT_MOVES: Record<string, (source: Inventory, bag: Inventory, ctx: PerformContext) => PerformResult> = {
+  open: (source) => ({ ok: true, message: `Opened ${source.entity?.name ?? 'it'}.` }),
+  take: (source, bag, ctx) => {
+    const item = source.items.find((i) => i.uid === ctx.args.itemUid)
+    if (!item) return { ok: false, message: 'That is not in there.' }
+    const label = named(item)
+    return moveItem(item, source, bag) ? { ok: true, message: `Took ${label}.` } : { ok: false, message: `No room for all of ${label}.` }
+  },
+  take_gold: (source, bag) => {
+    const gold = source.gold
+    if (gold <= 0) return { ok: false, message: 'There is no gold.' }
+    source.changeGold(-gold)
+    bag.changeGold(gold)
+    return { ok: true, message: `Took ${gold} gold.` }
+  },
+  take_all: (source, bag, ctx) => {
+    if (source.gold > 0) LOOT_MOVES.take_gold(source, bag, ctx)
+    const left = [...source.items].filter((item) => !moveItem(item, source, bag))
+    return left.length ? { ok: false, message: `No room for ${left.map(named).join(', ')}.` } : { ok: true, message: 'Took everything.' }
+  },
+  put: (source, bag, ctx) => {
+    const item = bag.items.find((i) => i.uid === ctx.args.itemUid)
+    if (!item) return { ok: false, message: 'You are not carrying that.' }
+    const label = named(item)
+    const where = source.entity?.name ?? 'it'
+    return moveItem(item, bag, source) ? { ok: true, message: `Put ${label} in ${where}.` } : { ok: false, message: `${where} is full.` }
+  }
+}

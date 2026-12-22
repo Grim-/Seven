@@ -2,6 +2,7 @@
 [meta]
 id = fireball
 name = Fireball
+tags = fire, spell, projectile, impact
 category = spell
 space = projectile
 order = 1

@@ -2,6 +2,7 @@
 [meta]
 id = ash
 name = Ash & Embers
+tags = weather, fire, ambient
 category = weather
 space = screen
 warmupMs = 2600

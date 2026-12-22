@@ -2,6 +2,7 @@
 [meta]
 id = heal_motes
 name = Heal Motes
+tags = heal, spell, aura
 category = spell
 space = world
 order = 7

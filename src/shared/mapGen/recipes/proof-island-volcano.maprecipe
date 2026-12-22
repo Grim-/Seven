@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:island-volcano
 name = Island + Volcano Subgraph
+tags = demo, island, volcano, subgraph
 category = Proof
 order = 110
 size = 96

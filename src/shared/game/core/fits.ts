@@ -9,6 +9,7 @@ const NO_CATALOG: Catalog = {
   stats: () => [],
   damageType: () => null,
   formula: () => null,
+  ruleset: () => null,
   time: () => null,
   times: () => [],
   check: () => null,

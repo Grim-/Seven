@@ -2,6 +2,7 @@
 [meta]
 id = frost_shatter
 name = Frost Shatter
+tags = frost, spell, burst
 category = spell
 space = world
 order = 6

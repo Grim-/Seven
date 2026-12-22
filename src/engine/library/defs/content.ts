@@ -1,4 +1,5 @@
 import { FOLDER_TYPE, ROOT_FOLDER, toId } from '@shared/ids'
+import { tagsMatch } from '@shared/tags'
 import { cleanStoryboard, describeStoryboardForAgent, type Storyboard } from '@shared/game/storyboards'
 import { SLIDESHOW_TYPE } from '@shared/slideshow'
 import { pageKindOf, type AssetMeta, type CharacterSheet, type Dashboard, type WidgetSource } from '@shared/types'
@@ -681,10 +682,10 @@ export const chatStoryboardKind: Kind = {
           has(b.title, q) ||
           has(b.description, q) ||
           has(b.id, q) ||
-          (b.tags ?? []).some((tg) => has(tg, q))
+          tagsMatch(b.tags, q)
       )
       .slice(0, limit)
-      .map((b) => ({ kind: 'storyboard', id: b.id, title: b.title, at: b.updatedAt }))
+      .map((b) => ({ kind: 'storyboard', id: b.id, title: b.title, at: b.updatedAt, ...(b.tags ? { tags: b.tags } : {}) }))
   },
   resolve(ref) {
     if (ref.includes('/')) {

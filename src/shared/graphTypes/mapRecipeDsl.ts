@@ -11,12 +11,14 @@ import {
   type GraphEdgeDoc
 } from './graph'
 import type { NodeLookup } from './placed'
+import { formatTagList, parseTagList } from '../tags'
 
 export interface MapRecipeMeta {
   id: string
   name: string
   category: string
   description: string
+  tags: string[]
   order?: number
   width: number
   height: number
@@ -570,8 +572,9 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
   const height = clampSize(metaRaw.height ?? metaRaw.size, width)
   const seed = metaRaw.seed || `${slugOf(id.split(':').pop() || name)}-7`
 
-  const meta: MapRecipeMeta = { id, name, category, description, ...(order !== undefined ? { order } : {}), width, height, seed }
-  const graph: MapGraph = { id, name, ...(description ? { description } : {}), width, height, seed, nodes: parsedNodes, edges: parsedEdges }
+  const tags = parseTagList(metaRaw.tags ?? '')
+  const meta: MapRecipeMeta = { id, name, category, description, tags, ...(order !== undefined ? { order } : {}), width, height, seed }
+  const graph: MapGraph = { id, name, ...(description ? { description } : {}), ...(tags.length ? { tags } : {}), width, height, seed, nodes: parsedNodes, edges: parsedEdges }
   return { recipe: { meta, graph, ...(Object.keys(assetsRaw).length ? { assets: assetsRaw } : {}) }, errors, warnings }
 }
 
@@ -609,10 +612,12 @@ export function formatMapRecipeDsl(graph: MapGraph, nodes?: NodeLookup, opts: Fo
   const width = m.width ?? graph.width
   const height = m.height ?? graph.height
   const seed = m.seed ?? graph.seed
+  const tags = formatTagList(m.tags ?? graph.tags ?? [])
 
   if (id) lines.push(`id = ${id}`)
   if (name) lines.push(`name = ${name}`)
   if (category) lines.push(`category = ${category}`)
+  if (tags) lines.push(`tags = ${tags}`)
   if (order !== undefined) lines.push(`order = ${order}`)
   if (width === height) lines.push(`size = ${width}`)
   else {

@@ -122,13 +122,15 @@ import { visitorsOf, whoIsHere } from './worlds/presence'
 import { worldEvents } from './worlds/events'
 import './worlds/eventPart'
 import './worlds/placePart'
+import './worlds/placedSpawn'
 import './worlds/factionPart'
 import './worlds/knowledgePart'
 import './worlds/npcPart'
 import { npcs } from './worlds/npcs'
 import { stampNpcs } from './worlds/npcStamp'
 import { navigatePlace } from './worlds/placeNav'
-import { hitMapObjectWithAbility, openContainerState, transferContainerLoot, unlockContainerState } from './worlds/objects'
+import { performOnObject } from './worlds/objects'
+import { promoteToSheet, voiceThing } from './worlds/voicing'
 import { applyWorldMutations } from './worlds/mutations'
 import { rollStoryScrollCheck, storyboards } from './worlds/storyboards'
 import type { StoryboardRunResult } from '@shared/game/storyboards'
@@ -146,7 +148,6 @@ import {
   copyNpcToSheet,
   copySheetToNpc,
   hasSaveNpcOverrides,
-  promoteNpcToSheet,
   resetNpcInSave,
   writeNpcToTemplate
 } from './worlds/npcLifecycle'
@@ -158,7 +159,7 @@ import { toolsets } from './toolsets/store'
 import { skills } from './skills'
 import { setBrowserOpener, setChatNudge, setViewNotifier } from './modules/sdk'
 import { setBindingResolver } from './worlds/ops'
-import { characterBinding, destinations, moveCharacter, placeCharacter, removeCharacter, whereabouts, worldOfSheet } from './worlds/members'
+import { characterBinding, destinations, moveCharacter, placeCharacter, removeCharacter, whereabouts, worldActors, worldOfSheet } from './worlds/members'
 import { chatWorld, sheetsOutside } from './worlds/chatWorld'
 import type { ChatMessage, ModuleInfo } from '@shared/types'
 import os from 'node:os'
@@ -872,6 +873,7 @@ const handlers: Handlers = {
   'worlds.ofSheet': ({ sheet }) => worldOfSheet(sheet),
   'worlds.whereabouts': ({ sheet }) => whereabouts(sheet),
   'worlds.destinations': () => destinations(),
+  'worlds.actors': ({ world }) => worldActors(world),
   'worlds.moveCharacter': ({ sheet, world, map, place }) => moveCharacter(sheet, world, map, place),
   'worldEvents.list': (args) => worldEvents.list(args?.worldId ?? null),
   'worldEvents.get': ({ id, worldId }) => worldEvents.get(id, worldId ?? null),
@@ -972,10 +974,8 @@ const handlers: Handlers = {
   'worlds.saveMapUse': ({ id, use, create }) => worlds.saveMapUse(id, use, create),
   'worlds.wakeSpawners': ({ world, map, entering }) => wakeMapSpawners(world, map, Boolean(entering)),
   'worlds.navigatePlace': (req) => navigatePlace(req),
-  'objects.openContainer': (req) => openContainerState(req),
-  'objects.unlock': (req) => unlockContainerState(req),
-  'objects.transfer': (req) => transferContainerLoot(req),
-  'objects.hitWithAbility': (req) => hitMapObjectWithAbility(req),
+  'objects.perform': (req) => performOnObject(req),
+  'objects.voice': (req) => voiceThing(req),
   'storyboards.list': ({ world }) => storyboards.list(world),
   'storyboards.get': ({ world, id }) => storyboards.get(world, id),
   'storyboards.save': ({ world, storyboard, previousId }) => storyboards.save(world, storyboard, previousId ?? null),
@@ -1054,7 +1054,7 @@ const handlers: Handlers = {
   'npcs.writeToTemplate': ({ world, id, asArchetype }) => writeNpcToTemplate(world, id, { asArchetype }),
   'npcs.resetInSave': ({ world, id }) => resetNpcInSave(world, id),
   'npcs.copyToSheet': ({ world, id, layer }) => copyNpcToSheet(world, id, layer ?? 'play'),
-  'npcs.promoteToSheet': ({ world, id }) => promoteNpcToSheet(world, id),
+  'things.promoteToSheet': ({ world, target }) => promoteToSheet(world, target),
   'npcs.copyFromSheet': (req) =>
     copySheetToNpc(req.world, req.sheet, {
       archetype: req.archetype,
@@ -1529,7 +1529,7 @@ const handlers: Handlers = {
   'shops.buy': (req) => buyFromShop(req),
   'shops.sell': (req) => sellToShop(req),
   'shops.buyback': (req) => buybackFromShop(req),
-  'game.awardXp': ({ sheet, amount, classId, reason }) => awardCharacterXp(sheet, { amount, classId, reason }),
+  'game.awardXp': ({ sheet, amount, reason }) => awardCharacterXp(sheet, { amount, reason }),
   'game.onMove': (req) => onEntityMoved(req),
   'game.storyTrigger': ({ sheet, tag, summary, detail, flags }) => triggerStoryMoment(sheet, { tag, summary, detail, flags }),
   'saves.markUsed': ({ id, trigger, flag }) => saves.markUsed(id, trigger, flag),

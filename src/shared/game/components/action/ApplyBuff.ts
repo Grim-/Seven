@@ -4,8 +4,10 @@ import { ActionPiece, type ActionEvent, type UseContext } from '../Action'
 import { BUFF_KIND } from '../../templateKinds'
 import { Buffs } from '../Buffs'
 import { Concentrating, Concentration } from '../buff/Concentration'
+import type { Invertible } from '../../interfaces/Invertible'
+import { RemoveBuff } from './RemoveBuff'
 
-export class ApplyBuff extends ActionPiece {
+export class ApplyBuff extends ActionPiece implements Invertible {
   static readonly type: string = 'action.applyBuff'
   static readonly DESCRIPTION: string = 'Puts a buff on the target, from its template.'
   static readonly PARAMS = {
@@ -20,6 +22,13 @@ export class ApplyBuff extends ActionPiece {
     const id = String(this.params.buff)
     const def = id ? this.entity?.catalog.template(ApplyBuff.PARAMS.buff.templateKind, id) : null
     return id ? [{ label: 'Applies', value: String(def?.label || id) }] : []
+  }
+
+  inverse(): { label: string; undo: { type: string; buff: string; count: number } } | null {
+    const id = String(this.params.buff || '')
+    if (!id) return null
+    const def = this.entity?.catalog.template(ApplyBuff.PARAMS.buff.templateKind, id)
+    return { label: String(def?.label || id), undo: { type: RemoveBuff.type, buff: id, count: 1 } }
   }
 
   handle(event: ActionEvent): void {

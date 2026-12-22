@@ -2,13 +2,10 @@ import { createComponent, type ComponentDef, type GameEntity } from '../core'
 import { Resource } from './Resource'
 
 export const DEFAULT_CHARACTER_COMPONENTS: readonly ComponentDef[] = [
-  { type: 'stats', base: {} },
-  { type: 'progression', level: 1, xp: 0, curve: 'standard' },
-  { type: 'classes' },
+  { type: 'body', stat: 'health', base: {} },
+  { type: 'progression', level: 1, xp: 0 },
   { type: 'traits' },
-  { type: 'skills', ranks: {} },
   { type: 'tags', values: [] },
-  { type: 'health', stat: 'health' },
   { type: 'resource', stat: 'stamina' },
   { type: 'buffs' },
   { type: 'abilities', comps: [] },

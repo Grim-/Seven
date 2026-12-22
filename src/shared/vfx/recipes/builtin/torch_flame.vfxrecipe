@@ -2,6 +2,7 @@
 [meta]
 id = torch_flame
 name = Torch Flame
+tags = fire, prop, light, loop
 category = prop
 space = world
 warmupMs = 1200

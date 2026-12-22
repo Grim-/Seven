@@ -1,4 +1,4 @@
-import { BUILTIN_BOARD_NODE_OWNER, registerBoardNode } from '../../../../extensions/nodes/registry'
+import { BUILTIN_BOARD_NODE_OWNER, registerBoardNode } from '@shared/extensions/nodes/registry'
 import type { ExportFields } from '../../exports'
 import type { ExposableFieldSpec } from '../../types'
 import { ConditionNodeDef } from '../kinds/ConditionNodeDef'

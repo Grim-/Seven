@@ -2,6 +2,7 @@
 [meta]
 id = confetti_burst
 name = Confetti Burst
+tags = celebration, burst
 category = prop
 space = world
 order = 11

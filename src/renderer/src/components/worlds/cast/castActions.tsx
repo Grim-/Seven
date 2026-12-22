@@ -143,7 +143,7 @@ export function castMemberExtraMenuItems(member: CastMember, ctx: CastActionCall
           label: 'Promote to Standalone Character (Move)',
           icon: <ArrowUpRight />,
           onSelect: () =>
-            void engine('npcs.promoteToSheet', { world: ctx.worldId, id: npcId })
+            void engine('things.promoteToSheet', { world: ctx.worldId, target: { npc: npcId } })
               .then((sheet) => {
                 ctx.onSelectActor?.(sheet.id)
                 toast.success(

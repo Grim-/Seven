@@ -1,0 +1,15 @@
+[meta]
+id = locked_door
+name = "Locked Door"
+tags = door, lock, starter
+description = "A door that starts locked. Pick it, force it, or bring the key."
+order = 10
+
+[object]
+collision = solid
+width = 32
+height = 48
+footprint = 0, 0.6, 1, 0.4
+
+[pieces]
+lockable locked=true dc=13

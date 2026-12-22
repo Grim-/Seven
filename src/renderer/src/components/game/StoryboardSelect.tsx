@@ -176,7 +176,10 @@ export function StoryboardSelect({
   return (
     <>
       <div className={cn('flex items-center gap-1.5 w-full', className)}>
-        <div className="flex-1 min-w-0 h-full">
+        <div
+          className="flex-1 min-w-0 h-full"
+          onClick={(e) => e.stopPropagation()}
+        >
           <BrowsePick
             value={value ?? null}
             options={options}

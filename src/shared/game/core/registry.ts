@@ -3,6 +3,8 @@ import type { ParamSchema } from './params'
 
 export interface ComponentClass {
   readonly AUTHORING?: 'interactionPoints'
+  /** Set while nothing in play reads this piece yet: why, in a few words. It is offered under Not built yet. */
+  readonly NOT_BUILT?: string
   readonly type: string
   readonly DESCRIPTION: string
   readonly PARAMS: ParamSchema
@@ -54,4 +56,16 @@ export function restoreComponent(record: ComponentRecord): Component | null {
     if (made) comp.add(made)
   }
   return comp
+}
+
+const humanize = (type: string): string => {
+  const last = type.split('.').pop() ?? type
+  const words = last.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/_/g, ' ').toLowerCase()
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** A piece's name for people: its own label, or its type made readable. */
+export function pieceName(type: string): string {
+  const label = (componentClass(type) as { LABEL?: string } | null)?.LABEL
+  return label ?? humanize(type)
 }

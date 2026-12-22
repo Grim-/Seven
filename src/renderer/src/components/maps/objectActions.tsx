@@ -1,5 +1,5 @@
 import { BookOpen, Footprints, GitBranch, Pencil, Sparkles, Trash2 } from 'lucide-react'
-import { createComponents } from '@shared/game/core'
+import type { Component } from '@shared/game/core'
 import { hasStoryboardBinding } from '@shared/game/storyboards'
 import { objectCenter, type MapLayer, type ObjectLayerData } from '@shared/maps'
 import { interactionPoint, type InteractionKey } from '@shared/game/components/InteractionPoint'
@@ -58,22 +58,23 @@ export function objectHandlers(
   world: string,
   mapId: string,
   character: string | null,
-  onWalk?: (target: Point) => void,
-  onApproach?: (target: Point, onReach: () => void) => void,
-  onOpenScreen?: (screen: string) => void,
-  layers?: MapLayer[],
-  entrances?: (object: ObjectLayerData) => MenuItem[]
-): MapObjectHandlers {
+  onWalk: ((target: Point) => void) | undefined,
+  onApproach: ((target: Point, onReach: () => void) => void) | undefined,
+  onOpenScreen: ((screen: string) => void) | undefined,
+  layers: MapLayer[] | undefined,
+  entrances: ((object: ObjectLayerData) => MenuItem[]) | undefined,
+  piecesOf: (object: ObjectLayerData) => Component[]
+): MapObjectHandlers & Required<Pick<MapObjectHandlers, 'piecesOf'>> {
   const open = (object: ObjectLayerData, e: MenuEvent) =>
     openMenu(
       e,
       object.name,
-      [...(entrances?.(object) ?? []), ...objectItems(object, null, onWalk, onApproach, { world, mapId, character, onOpenScreen, layers })]
+      [...(entrances?.(object) ?? []), ...objectItems(object, null, onWalk, onApproach, { world, mapId, character, onOpenScreen, layers, piecesOf })]
     )
   const pick = (object: ObjectLayerData, event: MenuEvent) => {
     if (entrances?.(object).length) return open(object, event)
     const ctx = { world, mapId, character, object, onOpenScreen }
-    const [primary] = runnableVerbs(createComponents(object.comps), ctx)
+    const [primary] = runnableVerbs(piecesOf(object), ctx)
     const reach = (action: InteractionKey, run: () => void) => {
       if (onApproach) onApproach(interactionPoint(objectCenter(object, layers), object.interactionPoints, action), run)
       else run()
@@ -84,7 +85,7 @@ export function objectHandlers(
     const entry = entryOf(object)
     if (entry) reach('inspect', () => void openObjectLoreInPlay(object, entry))
   }
-  return { onPick: pick, onMenu: open }
+  return { onPick: pick, onMenu: open, piecesOf }
 }
 
 export interface ObjectEdit {
@@ -97,7 +98,7 @@ export function objectItems(
   edit: ObjectEdit | null,
   onWalk?: (target: Point) => void,
   onApproach?: (target: Point, onReach: () => void) => void,
-  playCtx?: { layers?: MapLayer[]; world: string; mapId: string; character: string | null; onOpenScreen?: (screen: string) => void }
+  playCtx?: { layers?: MapLayer[]; world: string; mapId: string; character: string | null; onOpenScreen?: (screen: string) => void; piecesOf: (object: ObjectLayerData) => Component[] }
 ): MenuItem[] {
   const entry = entryOf(object)
   const hasComps = Boolean(object.comps?.length)
@@ -107,7 +108,7 @@ export function objectItems(
     if (onApproach) onApproach(interactionPoint(center, object.interactionPoints, action), cb)
     else cb()
   }
-  const verbs = playCtx ? runnableVerbs(createComponents(object.comps), { ...playCtx, object }) : []
+  const verbs = playCtx ? runnableVerbs(playCtx.piecesOf(object), { ...playCtx, object }) : []
 
   return [
     ...verbs.map(({ verb, label, icon: Icon, run }) => ({

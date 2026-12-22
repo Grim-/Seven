@@ -2,6 +2,7 @@
 [meta]
 id = rain
 name = Rain
+tags = weather, rain, ambient
 category = weather
 space = screen
 warmupMs = 1800

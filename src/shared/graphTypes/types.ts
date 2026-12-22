@@ -22,7 +22,6 @@ export type GraphTypeDomain =
   | 'string'
   | 'entity'
   | 'entityList'
-  | 'damage'
   | 'ref'
 
 /**
@@ -55,10 +54,26 @@ export interface GraphTypeDef extends RegisteredExtension {
   readonly tone?: string
   /** Semantic flow role for layout & routing (`'event'` for control/trigger ports, `'data'` default). */
   readonly flow?: 'event' | 'data'
+  /** Logic Boards list a Value node for this type (a constant, or a pick from its picker). */
+  readonly valueNode?: GraphValueNodeSpec
+  /** Its values carry tags (a character's, an Item's, a World's): it wires into a Has Tag check. */
+  readonly tagged?: boolean
   /** The value an unwired port holds from what its control stored (numbers, a code, a choice); null if unreadable. */
   inline?(raw: unknown): GraphValue | null
   /** What its control would store for a value: the reverse of `inline` (a config written from a graph reads it). */
   stored?(value: GraphValue): unknown
+}
+
+/** The Value node a type gets on Logic Boards: its stable node id, where it is listed and its starting value. */
+export interface GraphValueNodeSpec {
+  readonly id: string
+  /** Subgroup id within the Logic Board `values` group. */
+  readonly subgroup: string
+  readonly icon: string
+  /** Node label when it should differ from the type's label. */
+  readonly label?: string
+  readonly default?: GraphValue
+  readonly span?: { min: number; max: number; step?: number }
 }
 
 /**

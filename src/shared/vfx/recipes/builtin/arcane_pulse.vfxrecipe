@@ -2,6 +2,7 @@
 [meta]
 id = arcane_pulse
 name = Arcane Pulse
+tags = arcane, spell, shockwave
 category = spell
 space = world
 order = 3

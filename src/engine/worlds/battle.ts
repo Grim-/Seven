@@ -1,4 +1,12 @@
-import { Health, Inventory, Progression, Stats, resolveMortality } from '@shared/game/components'
+import { placedKey, type PlacedRef } from '@shared/effects'
+import { sideOf } from '../effects/run'
+import { Body, Inventory, Progression } from '@shared/game/components'
+import { OnBattleEnd } from '@shared/game/signals/combat/OnBattleEnd'
+import { OnBattleStart } from '@shared/game/signals/combat/OnBattleStart'
+import { OnTurnEnd } from '@shared/game/signals/combat/OnTurnEnd'
+import { OnTurnStart } from '@shared/game/signals/combat/OnTurnStart'
+import { BattlePayload } from '@shared/game/signals/payloads/BattlePayload'
+import { RoundPayload } from '@shared/game/signals/payloads/RoundPayload'
 import { GameEntity, type Catalog, type EntityLookup, type EntityRecord, type TimeDef } from '@shared/game/core'
 import type { FactionStance, StoredFaction } from '@shared/game/factions'
 import { pointsDistanceFeet } from '@shared/game/nav'
@@ -195,11 +203,11 @@ function computeVictorySummary(
     if (p.side !== 'hostile') continue
     const ent = entitiesById.get(p.id)
     if (!ent) continue
-    if (!ent.comp(Health)?.isDead) continue
+    if (!ent.comp(Body)?.isDead) continue
     defeatedNames.push(ent.name)
 
     const lvl = ent.comp(Progression)?.level ?? 1
-    const maxHp = Math.max(1, ent.comp(Health)?.max() ?? 10)
+    const maxHp = Math.max(1, ent.comp(Body)?.max() ?? 10)
     xpAwarded += Math.max(25, Math.round(lvl * 35 + maxHp * 2))
 
     const bag = ent.comp(Inventory)
@@ -238,7 +246,7 @@ function computeVictorySummary(
 export function withBattleWorld<T>(
   worldId: string,
   fn: (ctx: BattleWorldContext) => T,
-  extraIds: { sheets?: string[]; creatures?: string[] } = {}
+  extraIds: { sheets?: string[]; creatures?: string[]; placed?: PlacedRef[] } = {}
 ): T {
   const initialSave = saveInPlay(worldId, true)
   if (!initialSave) throw new ToolError('This world has no save in play.')
@@ -272,6 +280,17 @@ export function withBattleWorld<T>(
   for (const p of currentBattle?.queue ?? []) register(p.id)
   for (const id of extraIds.sheets ?? []) register(id)
   for (const id of extraIds.creatures ?? []) register(id)
+  const placedIds = new Set<string>()
+  for (const at of extraIds.placed ?? []) {
+    const id = placedKey(at)
+    if (targets.has(id)) continue
+    const side = sideOf(worldId, { placed: at })
+    targets.set(id, { entity: side.entity, title: side.entity.name, persist: side.persist })
+    entitiesById.set(id, side.entity)
+    entitiesByUid.set(side.entity.uid, side.entity)
+    idByUid.set(side.entity.uid, id)
+    placedIds.add(id)
+  }
 
   const lookup: EntityLookup = {
     find: (uid) => entitiesByUid.get(uid) ?? entitiesById.get(uid) ?? null,
@@ -323,7 +342,8 @@ export function withBattleWorld<T>(
       if (
         currentBattle?.queue.some((p) => p.id === id) ||
         extraIds.sheets?.includes(id) ||
-        extraIds.creatures?.includes(id)
+        extraIds.creatures?.includes(id) ||
+        placedIds.has(id)
       ) {
         target.persist()
       }
@@ -342,8 +362,8 @@ export function withBattleWorld<T>(
 
     // Sync alive state & outcomes if battle still active
     if (currentBattle && currentBattle.status === 'active') {
-      const livingParty = currentBattle.queue.filter((p) => (p.side === 'party' || p.side === 'ally') && !entitiesById.get(p.id)?.comp(Health)?.isDead)
-      const livingHostiles = currentBattle.queue.filter((p) => p.side === 'hostile' && !entitiesById.get(p.id)?.comp(Health)?.isDead)
+      const livingParty = currentBattle.queue.filter((p) => (p.side === 'party' || p.side === 'ally') && !entitiesById.get(p.id)?.comp(Body)?.isDead)
+      const livingHostiles = currentBattle.queue.filter((p) => p.side === 'hostile' && !entitiesById.get(p.id)?.comp(Body)?.isDead)
       if (livingHostiles.length === 0) {
         const victorySummary = computeVictorySummary(worldId, currentBattle, entitiesById, cat)
         currentBattle = {
@@ -352,14 +372,14 @@ export function withBattleWorld<T>(
           victorySummary,
           logs: appendBattleLog(currentBattle.logs, logEntry(currentBattle.round, 'system', 'Combat', 'info', 'All hostile combatants defeated — Victory!'))
         }
-        for (const e of all) e.emit('OnBattleEnd', { status: 'victory' })
+        for (const e of all) e.emit(OnBattleEnd, BattlePayload.of({ status: 'victory' }))
       } else if (livingParty.length === 0) {
         currentBattle = {
           ...currentBattle,
           status: 'defeat',
           logs: appendBattleLog(currentBattle.logs, logEntry(currentBattle.round, 'system', 'Combat', 'info', 'The party has fallen — Defeat.'))
         }
-        for (const e of all) e.emit('OnBattleEnd', { status: 'defeat' })
+        for (const e of all) e.emit(OnBattleEnd, BattlePayload.of({ status: 'defeat' }))
       }
     }
 
@@ -432,7 +452,7 @@ export function startBattle(opts: {
   const livingPartyCount = partySheets.filter((sheetId) => {
     const s = getSheet(sheetId)
     if (!s.game) return true
-    const hp = GameEntity.fromRecord(s.game, cat).comp(Health)
+    const hp = GameEntity.fromRecord(s.game, cat).comp(Body)
     return !hp || (!hp.isDead && hp.get() > 0)
   }).length
   if (livingPartyCount === 0) {
@@ -473,7 +493,7 @@ export function startBattle(opts: {
     if (!resolvedId) continue
     if (tokenId in save.characters && partySheets.includes(tokenId)) continue
     const sheet = getSheet(resolvedId)
-    if (sheet.game && GameEntity.fromRecord(sheet.game, cat).comp(Health)?.isDead) continue
+    if (sheet.game && GameEntity.fromRecord(sheet.game, cat).comp(Body)?.isDead) continue
     const npcRef = splitNpcRef(resolvedId)
     const disp = npcRef ? npcs.find(npcRef.id, opts.world, 'play')?.disposition : undefined
     const side = resolveSideFor(partyFactions, sheet.faction ?? '', disp, byId, explicit)
@@ -493,7 +513,7 @@ export function startBattle(opts: {
       const snapshotStand: Record<string, Standing> = {}
       for (const [id, meta] of candidateMeta) {
         const entity = ctx.entity(id)
-        if (!entity || entity.comp(Health)?.isDead) continue
+        if (!entity || entity.comp(Body)?.isDead) continue
         snapshotRecords[id] = entity.toRecord()
         if (standMap[id]) snapshotStand[id] = { ...standMap[id], at: { ...standMap[id].at } }
         rolled.push({
@@ -561,8 +581,8 @@ export function startBattle(opts: {
       }
       ctx.setBattle(battle)
 
-      for (const p of rolled) ctx.entity(p.id)?.emit('OnBattleStart', { battle: battle.id })
-      firstEntity?.emit('OnTurnStart', { round: 1 })
+      for (const p of rolled) ctx.entity(p.id)?.emit(OnBattleStart, BattlePayload.of({ battle: battle.id }))
+      firstEntity?.emit(OnTurnStart, RoundPayload.of({ round: 1 }))
     },
     { sheets: [...sheetIdsToMount] }
   )
@@ -589,7 +609,7 @@ export function joinBattle(worldId: string, entries: { id: string; kind: 'sheet'
       for (const entry of entries) {
         if (existing.has(entry.id)) continue
         const entity = ctx.entity(entry.id)
-        if (!entity || entity.comp(Health)?.isDead) continue
+        if (!entity || entity.comp(Body)?.isDead) continue
         const resolvedId = findSheet(entry.id, worldId) ?? entry.id
         const sheet = findSheet(resolvedId, worldId) ? getSheet(resolvedId) : null
         const faction = sheet?.faction ?? ''
@@ -604,7 +624,7 @@ export function joinBattle(worldId: string, entries: { id: string; kind: 'sheet'
           initiative: rollInitiativeValue(entity, ctx.catalog, ctx.timeDef)
         }
         added.push(participant)
-        entity.emit('OnBattleStart', { battle: battle.id })
+        entity.emit(OnBattleStart, BattlePayload.of({ battle: battle.id }))
         ctx.addLog(participant.id, entity.name, 'info', `${entity.name} joined the battle (Initiative ${participant.initiative}).`)
       }
       if (added.length) {
@@ -627,15 +647,15 @@ export function advanceTurnInContext(ctx: BattleWorldContext): void {
 
   const ending = battle.queue[battle.activeIndex]
   const endingEntity = ending ? ctx.entity(ending.id) : null
-  endingEntity?.emit('OnTurnEnd', { round: battle.round })
+  endingEntity?.emit(OnTurnEnd, RoundPayload.of({ round: battle.round }))
 
-  const livingParty = battle.queue.filter((p) => (p.side === 'party' || p.side === 'ally') && !ctx.entity(p.id)?.comp(Health)?.isDead)
-  const livingHostiles = battle.queue.filter((p) => p.side === 'hostile' && !ctx.entity(p.id)?.comp(Health)?.isDead)
+  const livingParty = battle.queue.filter((p) => (p.side === 'party' || p.side === 'ally') && !ctx.entity(p.id)?.comp(Body)?.isDead)
+  const livingHostiles = battle.queue.filter((p) => p.side === 'hostile' && !ctx.entity(p.id)?.comp(Body)?.isDead)
   if (livingHostiles.length === 0 || livingParty.length === 0) return
 
   let nextIndex = (battle.activeIndex + 1) % battle.queue.length
   let attempts = 0
-  while (ctx.entity(battle.queue[nextIndex].id)?.comp(Health)?.isDead && attempts < battle.queue.length) {
+  while (ctx.entity(battle.queue[nextIndex].id)?.comp(Body)?.isDead && attempts < battle.queue.length) {
     nextIndex = (nextIndex + 1) % battle.queue.length
     attempts++
   }
@@ -649,7 +669,7 @@ export function advanceTurnInContext(ctx: BattleWorldContext): void {
     // Tick battle buffs cleanly for all mounted entities in combat
     for (const p of battle.queue) {
       const e = ctx.entity(p.id)
-      if (!e || e.comp(Health)?.isDead) continue
+      if (!e || e.comp(Body)?.isDead) continue
       e.tickSim(ctx.timeDef.roundSeconds)
     }
     const nonBattleSheets = Object.keys(ctx.save.characters).filter((id) => !battle.queue.some((p) => p.id === id))
@@ -676,7 +696,7 @@ export function advanceTurnInContext(ctx: BattleWorldContext): void {
     )
   }
   ctx.setBattle(nextBattle)
-  nextEntity?.emit('OnTurnStart', { round: nextRound })
+  nextEntity?.emit(OnTurnStart, RoundPayload.of({ round: nextRound }))
 }
 
 /** Player-facing End Turn IPC. */
@@ -790,7 +810,7 @@ function revivePartyMembers(
     const ent = GameEntity.fromRecord(s.game, cat)
     ent.start()
     try {
-      const hp = ent.comp(Health)
+      const hp = ent.comp(Body)
       if (!hp) continue
       const frac = Math.max(0.01, Math.min(1, fractionFn(ent)))
       const targetHp = Math.max(1, Math.round(hp.max() * frac))
@@ -808,7 +828,7 @@ function revivePartyMembers(
 }
 
 function recoveryRateOf(ent: GameEntity): number {
-  const raw = ent.comp(Stats)?.value('recovery_rate')
+  const raw = ent.comp(Body)?.value('recovery_rate')
   if (typeof raw === 'number' && Number.isFinite(raw) && raw > 0) return Math.max(0.05, Math.min(1, raw))
   return 0.5
 }
@@ -823,7 +843,7 @@ export function fleeBattle(worldId: string): GameSave {
     const actor = ctx.entity(active.id)
     ctx.addLog(active.id, actor?.name ?? active.id, 'info', `${actor?.name ?? active.id} withdrew the party from combat.`)
     ctx.setBattle({ ...ctx.battle!, status: 'fled' })
-    for (const e of ctx.allEntities()) e.emit('OnBattleEnd', { status: 'fled' })
+    for (const e of ctx.allEntities()) e.emit(OnBattleEnd, BattlePayload.of({ status: 'fled' }))
   })
   const latest = saveInPlay(worldId, true)
   if (latest?.battle) {
@@ -1118,7 +1138,7 @@ export function acceptBattleDefeat(worldId: string): { save: GameSave; defeatSum
   return { save: saveInPlay(worldId, false)!, defeatSummary }
 }
 
-/** Clears completed battle state from GameSave and applies each fallen actor's `Mortality` ECS component. */
+/** Clears completed battle state from GameSave and marks the fallen dead where they lie. */
 export function endBattle(worldId: string): GameSave {
   const save = saveInPlay(worldId, true)
   if (!save) throw new ToolError('This world has no save in play.')
@@ -1127,7 +1147,6 @@ export function endBattle(worldId: string): GameSave {
   const cat = gameCatalog()
 
   const nextNpcs = { ...save.npcs }
-  const vanishedTokens = new Set<string>()
   let npcsChanged = false
 
   for (const p of battle.queue) {
@@ -1136,41 +1155,14 @@ export function endBattle(worldId: string): GameSave {
     if (!npcRef) continue
     const found = npcs.find(npcRef.id, worldId, 'play')
     if (!found?.game) continue
-    if (!GameEntity.fromRecord(found.game, cat).comp(Health)?.isDead) continue
+    if (!GameEntity.fromRecord(found.game, cat).comp(Body)?.isDead) continue
 
-    const isSpawnedCreature = !npcs.hasTemplate(worldId, npcRef.id)
-    const mortality = resolveMortality(found.game, cat, { isSpawnedCreature })
-
-    if (mortality.onDeath === 'vanish' || (mortality.onDeath === 'decay' && mortality.decayMinutes <= 0)) {
-      vanishedTokens.add(p.id)
-      if (isSpawnedCreature) delete nextNpcs[npcRef.id]
-      else nextNpcs[npcRef.id] = { ...(nextNpcs[npcRef.id] ?? {}), dead: true, diedAt: save.clock.time }
-      npcsChanged = true
-    } else {
-      // Persist or timed-decay: keep token in-world for now and stamp `diedAt` for Mortality decay sweeps
-      const prev = nextNpcs[npcRef.id]
-      nextNpcs[npcRef.id] = {
-        ...(prev ?? {}),
-        dead: true,
-        diedAt: prev?.diedAt ?? save.clock.time
-      }
-      npcsChanged = true
-    }
+    const prev = nextNpcs[npcRef.id]
+    nextNpcs[npcRef.id] = { ...(prev ?? {}), dead: true, diedAt: prev?.diedAt ?? save.clock.time }
+    npcsChanged = true
   }
 
-  const written = saves.write({
-    ...save,
-    npcs: nextNpcs,
-    stand: vanishedTokens.size
-      ? Object.fromEntries(
-          Object.entries(save.stand).map(([m, list]) => [
-            m,
-            Object.fromEntries(Object.entries(list).filter(([tok]) => !vanishedTokens.has(tok)))
-          ])
-        )
-      : save.stand,
-    battle: null
-  })
+  const written = saves.write({ ...save, npcs: nextNpcs, battle: null })
   if (npcsChanged) npcs.emit('changed', worldId)
   return written
 }

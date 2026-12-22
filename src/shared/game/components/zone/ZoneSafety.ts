@@ -1,15 +1,15 @@
+import type { ZoneRule } from '../../interfaces/ZoneRule'
+import type { RestSpot, RestTerms } from '../../interfaces/RestSpot'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place controlling
  * rest safety, respawn binding, well-rested buffs, and ambush likelihood.
  */
-export class ZoneSafety extends Component {
+export class ZoneSafety extends Component implements ZoneRule, RestSpot {
   static readonly type: string = 'zone.safety'
   static readonly LABEL: string = 'Zone Safety'
   static readonly ICON: string = 'ShieldCheck'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Defines whether a Region or Place is safe for resting, sets respawn points, counts as indoors, and adjusts ambush risk.'
   static readonly PARAMS = {
@@ -63,6 +63,20 @@ export class ZoneSafety extends Component {
     const n = Number(this.params.ambushChancePct)
     return Number.isFinite(n) ? Math.max(0, Math.min(100, n)) : 25
   }
+
+  overridesRegion(): boolean {
+    return true
+  }
+
+  zoneNotes(): string[] {
+    if (this.safeForRest) return [this.indoors ? 'Safe indoor haven (rests are safe)' : 'Safe haven (rests are safe)']
+    return this.indoors ? ['Indoors / sheltered'] : []
+  }
+
+  restTerms(): RestTerms {
+    return { allowLong: true, costGold: 0, setsRespawn: this.setsRespawn, wellRestedBuff: this.wellRestedBuff, safe: this.safeForRest }
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [

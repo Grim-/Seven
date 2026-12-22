@@ -1,5 +1,5 @@
+import type { ZoneRule } from '../../interfaces/ZoneRule'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 
 export type ZoneAuraMode = 'apply' | 'cleanse'
 
@@ -8,11 +8,10 @@ export type ZoneAuraMode = 'apply' | 'cleanse'
  * applies a catalog Buff (e.g. Undead Rot, Chilling Fog, Arcane Inspiration) OR
  * cleanses matching Buffs/tags after passing time inside the zone (e.g. Hallowed Shrine).
  */
-export class ZoneAura extends Component {
+export class ZoneAura extends Component implements ZoneRule {
   static readonly type: string = 'zone.aura'
   static readonly LABEL: string = 'Zone Aura'
   static readonly ICON: string = 'Sparkles'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Applies a catalog Buff over time or cleanses specific Buffs/tags as characters spend time in this Region or Place.'
   static readonly PARAMS = {
@@ -78,6 +77,17 @@ export class ZoneAura extends Component {
   get flavorText(): string {
     return String(this.params.flavorText || '').trim()
   }
+
+  overridesRegion(): boolean {
+    return false
+  }
+
+  zoneNotes(): string[] {
+    if (this.mode === 'apply' && this.buffId) return [`Zone aura: applies ${this.buffId} every ${this.intervalMinutes} min${this.flavorText ? ` (${this.flavorText})` : ''}`]
+    if (this.mode === 'cleanse') return [`Zone aura: cleanses ${this.cleanseTags.length ? this.cleanseTags.join(', ') : this.buffId || 'afflictions'} over ${this.intervalMinutes} min`]
+    return []
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [

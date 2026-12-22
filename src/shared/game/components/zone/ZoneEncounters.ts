@@ -1,15 +1,14 @@
+import type { ZoneRule } from '../../interfaces/ZoneRule'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place governing
  * wandering encounters, camp ambushes, and night danger multipliers.
  */
-export class ZoneEncounters extends Component {
+export class ZoneEncounters extends Component implements ZoneRule<{ safety: { safeForRest: boolean } | null }> {
   static readonly type: string = 'zone.encounters'
   static readonly LABEL: string = 'Zone Encounters'
   static readonly ICON: string = 'Swords'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Configures wandering encounter frequency, camp ambush risk, night danger scaling, and linked ambush world events.'
   static readonly PARAMS = {
@@ -80,6 +79,18 @@ export class ZoneEncounters extends Component {
     const n = Number(this.params.cooldownMinutes)
     return Number.isFinite(n) ? Math.max(0, n) : 60
   }
+
+  overridesRegion(): boolean {
+    return true
+  }
+
+  zoneNotes(stack: { safety: { safeForRest: boolean } | null }): string[] {
+    const bits: string[] = []
+    if (this.chancePerHour > 0) bits.push(`${this.chancePerHour}%/hr wandering encounters`)
+    if (this.chanceOnCamp > 0 && !stack.safety?.safeForRest) bits.push(`${this.chanceOnCamp}% camp ambush risk`)
+    return bits.length ? [`Danger: ${bits.join(', ')}`] : []
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = []

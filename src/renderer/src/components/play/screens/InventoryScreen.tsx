@@ -13,7 +13,7 @@ import {
   Trash2,
   Weight
 } from 'lucide-react'
-import { Equipment, Inventory, Item, Stats } from '@shared/game/components'
+import { Equipment, Inventory, Item, Body } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
 import { BrowsePick, EmptyState, VirtualGrid, VirtualList, openMenu, type BrowseOption, type MenuItem } from '../../ui'
 import { GameArtTile, ItemSlot, type ItemDrag } from '../../../game/ui'
@@ -343,7 +343,7 @@ type BagSort = 'default' | 'name' | 'value' | 'weight'
 function InventoryScreen({ entity, act, visitor, catalog }: ScreenProps) {
   const bag = entity.comp(Inventory)
   const equipment = entity.comp(Equipment)
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   const scrollerRef = useRef<HTMLDivElement>(null)
 
   const [picked, setPicked] = useState<string | null>(null)

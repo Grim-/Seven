@@ -14,6 +14,7 @@ export interface BoardRecipeItem {
   hint: string
   presentation: StoryboardPresentation
   category?: string
+  tags: readonly string[]
   order: number
 }
 
@@ -24,6 +25,7 @@ function toStoryItem(def: StoryRecipeDef): BoardRecipeItem {
     label: def.name,
     hint: def.description ?? '',
     presentation: def.presentation ?? 'stage',
+    tags: def.tags,
     order: def.order ?? 50
   }
 }
@@ -36,6 +38,7 @@ function toLogicItem(def: LogicRecipeDef): BoardRecipeItem {
     hint: def.description ?? '',
     presentation: 'inline',
     category: def.category,
+    tags: def.tags,
     order: def.order ?? 50
   }
 }

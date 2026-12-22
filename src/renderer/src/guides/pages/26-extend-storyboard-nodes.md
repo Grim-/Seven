@@ -35,16 +35,12 @@ description = "One sentence explaining what this Logic Board does."
 [nodes]
 root: logic_root "On Trigger"
 roll: logic_dice_roll "Roll 2d6" in:formula="2d6"
-dtype: logic_damage_type "Piercing" in:value=piercing
-mk: logic_make_damage "Make Damage"
-dmg: logic_deal_damage "Spring Trap"
+dmg: logic_deal_damage "Spring Trap" in:type=piercing
 
 [edges]
 root.exec -> dmg.exec
 root.triggerer -> dmg.target
-roll.total -> mk.amount
-dtype.value -> mk.type
-mk.damage -> dmg.damage
+roll.total -> dmg.amount
 
 Available Logic Board nodes in this Seven installation:
 {{live:logicNodes}}

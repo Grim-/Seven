@@ -38,6 +38,7 @@ import { TargetingConfirmBar } from '../play/targeting/TargetingConfirmBar'
 import { resolveSplashIdsOnMap, useTargeting } from '../play/targeting/targetingStore'
 import { useLatest } from '../../game/react/useLatest'
 import { useCurrentSave } from '../play/useSaves'
+import { piecesInPlay } from '@shared/game/piecesInPlay'
 import { useTriggerPlay } from '../play/triggers/useTriggerPlay'
 import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
 import { useGameplaySettings } from '../play/settings/gameplaySettingsStore'
@@ -282,8 +283,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   }, [targeting, aim, actor?.visitor.game, catalog])
 
   const tokenKeyOf = (t: MapToken) => t.visitor.token || t.visitor.sheet
-  const refOf = (picked: { sheet: string | null; token?: string }): EffectTargetRef | null =>
-    picked.sheet ? { sheet: picked.sheet } : picked.token ? { creature: picked.token } : null
+  const refOf = (picked: { sheet: string | null; token?: string; objectId?: string }): EffectTargetRef | null =>
+    picked.sheet ? { sheet: picked.sheet } : picked.token ? { creature: picked.token } : picked.objectId ? { placed: { map: map.id, id: picked.objectId } } : null
 
   const castExploreTargets = (abilityUid: string, abilityLabel: string, targetIds: string[]) => {
     if (!actor?.visitor.sheet) return
@@ -339,7 +340,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     return [...new Set([...targeting.selectedIds, ...exploreSplashPreview.previewIds])]
   }, [targeting, exploreSplashPreview.previewIds])
 
-  const castAt = (aimed: PlayAim, user: MapToken, picked: { sheet: string | null; token?: string; at: { x: number; y: number }; label: string }) => {
+  const castAt = (aimed: PlayAim, user: MapToken, picked: { sheet: string | null; token?: string; objectId?: string; at: { x: number; y: number }; label: string }) => {
     if (!user.visitor.sheet) return
     const feet = (Math.hypot(picked.at.x - user.at.x, picked.at.y - user.at.y) / Math.max(1, map.tile.w)) * tileFeet
     const ref = refOf(picked)
@@ -468,32 +469,14 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     }
   }
 
-  const hitMapObject = (abilityUid: string, abilityLabel: string, objectId: string) => {
-    if (!actor?.visitor.sheet) return
-    void engine('objects.hitWithAbility', {
-      world,
-      mapId: map.id,
-      objectId,
-      actorSheet: actor.visitor.sheet,
-      abilityUid
-    })
-      .then((res) => toast.info(abilityLabel, res.message))
-      .catch(failed(`Could not use ${abilityLabel} on object`))
-  }
-
   const target = (picked: { sheet: string | null; token?: string; objectId?: string; at: { x: number; y: number }; label: string }) => {
-    if (targeting && picked.objectId) {
-      hitMapObject(targeting.abilityUid, targeting.abilityLabel, picked.objectId)
+    if (targeting && picked.objectId && actor) {
+      castAt({ uid: targeting.abilityUid, label: targeting.abilityLabel }, actor, picked)
       cancelTargeting()
       return true
     }
     if (targeting) return handleExploreTargetingClick(picked)
     if (!aim || !actor) return false
-    if (picked.objectId) {
-      hitMapObject(aim.uid, aim.label, picked.objectId)
-      setAim(null)
-      return true
-    }
     castAt(aim, actor, picked)
     setAim(null)
     return true
@@ -1275,7 +1258,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
                 nav.walkTo(point, () => void handleNavigatePlace(place, undefined, door.id))
               }
             }))
-          })
+          }),
+          object => piecesInPlay(object, map.id, save, catalog)
         )}
         onNavigation={setNav}
         className="h-full"

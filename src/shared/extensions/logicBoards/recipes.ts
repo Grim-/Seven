@@ -1,7 +1,9 @@
 import type { Storyboard } from '../../game/storyboards/types'
 import { parseLogicRecipe, type LogicRecipeCategory } from '../../graphTypes/logicRecipeDsl'
 import { unquoteMetaValue } from '../../graphTypes/recipeText'
+import { parseTagList } from '../../tags'
 import { ExtensionRegistry } from '../registry'
+import { declareRecipeFiles } from '../recipeFiles'
 
 /**
  * A ready-made Logic Board recipe, either loaded from a `.logicrecipe` file in
@@ -17,6 +19,8 @@ export abstract class LogicRecipeDef {
   readonly category?: LogicRecipeCategory
   readonly dmCallable?: boolean
   readonly signals?: string[]
+  /** What it is for and touches (`trap`, `piercing`); a board built from it starts with these. */
+  readonly tags: readonly string[] = []
   /** Gallery position, low first. */
   readonly order?: number
 
@@ -31,6 +35,7 @@ export class TextLogicRecipeDef extends LogicRecipeDef {
   readonly category?: LogicRecipeCategory
   readonly dmCallable?: boolean
   readonly signals?: string[]
+  readonly tags: readonly string[]
   readonly order?: number
   readonly source: string
 
@@ -44,6 +49,7 @@ export class TextLogicRecipeDef extends LogicRecipeDef {
     this.category = meta.category
     this.dmCallable = meta.dmCallable
     this.signals = meta.signals
+    this.tags = meta.tags ?? []
     this.order = meta.order
   }
 
@@ -71,6 +77,7 @@ function readLogicMetaHeader(source: string, fallbackId: string): {
   category?: LogicRecipeCategory
   dmCallable?: boolean
   signals?: string[]
+  tags?: string[]
   order?: number
 } {
   const out: ReturnType<typeof readLogicMetaHeader> = { id: fallbackId, name: fallbackId }
@@ -95,6 +102,8 @@ function readLogicMetaHeader(source: string, fallbackId: string): {
     else if (k === 'signals') {
       const list = v.split(',').map((s) => s.trim()).filter(Boolean)
       if (list.length > 0) out.signals = list
+    } else if (k === 'tags') {
+      out.tags = parseTagList(v)
     } else if (k === 'order') {
       const n = Number(v)
       if (Number.isFinite(n)) out.order = n
@@ -108,3 +117,5 @@ export const logicRecipeRegistry = new ExtensionRegistry<LogicRecipeDef>('logicR
 export function registerLogicRecipe(def: LogicRecipeDef, owner?: string): () => void {
   return logicRecipeRegistry.register(def, owner)
 }
+
+declareRecipeFiles({ kind: 'logicRecipes', suffix: '.logicrecipe', what: 'Logic recipe', registry: logicRecipeRegistry, read: (code, id) => new TextLogicRecipeDef(code, id) })

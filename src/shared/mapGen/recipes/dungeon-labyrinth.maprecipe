@@ -1,6 +1,7 @@
 [meta]
 id = builtin:dungeon:labyrinth
 name = Twisting Labyrinth
+tags = dungeon, maze
 category = Dungeon
 order = 73
 size = 64

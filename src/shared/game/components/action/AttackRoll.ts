@@ -3,7 +3,7 @@ import { LUCK, type EffectGroup } from '../../effectGroups'
 import { registerComponent, rollInt, type CheckDef, type TooltipRow } from '../../core'
 import { contest, rollCheck, rollLine } from '../../rules'
 import { ActionPiece, chainScore, expectedActionValue, type ActionEvent, type EffectBranch, type UseContext } from '../Action'
-import { Stats } from '../Stats'
+import { Body } from '../Body'
 
 /** Rolls an attack using rules/check against the target's configured defense stat. */
 export class AttackRoll extends ActionPiece {
@@ -46,7 +46,7 @@ export class AttackRoll extends ActionPiece {
     const targetName = target?.named ?? 'the target'
     const defenseStat = String(this.params.defenseStat || 'armour')
     const defenseLabel = event.user.catalog.stat(defenseStat)?.label ?? defenseStat
-    const targetDefense = target?.comp(Stats)?.value(defenseStat) ?? (event.user.catalog.stat(defenseStat)?.default ?? 0)
+    const targetDefense = target?.comp(Body)?.value(defenseStat) ?? (event.user.catalog.stat(defenseStat)?.default ?? 0)
 
     const out = event.user.rollFlags('outgoing')
     const inc = target ? target.rollFlags('incoming') : { advantage: false, disadvantage: false }
@@ -88,7 +88,7 @@ export class AttackRoll extends ActionPiece {
     const down = chainScore(this.action, String(this.params.emit), ctx)
     if (!this.action || down <= 0) return 0
     const defenseStat = String(this.params.defenseStat || 'armour')
-    const def = ctx.target?.comp(Stats)?.value(defenseStat) ?? (ctx.user.catalog.stat(defenseStat)?.default ?? 0)
+    const def = ctx.target?.comp(Body)?.value(defenseStat) ?? (ctx.user.catalog.stat(defenseStat)?.default ?? 0)
     const bonus = expectedActionValue(String(this.params.bonus || '0'), { ...ctx, action: this.action })
     return down * chanceOf(bonus, def)
   }

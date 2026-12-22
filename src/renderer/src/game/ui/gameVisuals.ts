@@ -14,7 +14,7 @@ import {
   Zap,
   type LucideIcon
 } from 'lucide-react'
-import { Stats } from '@shared/game/components'
+import { Body } from '@shared/game/components'
 import type { Catalog, GameEntity } from '@shared/game/core'
 
 export interface GameVisual {
@@ -191,7 +191,7 @@ export function getGameVisual(label: string, hint = '', fallback: 'item' | 'abil
 }
 
 export function statNumber(entity: GameEntity, catalog: Catalog, nameLike: string, fallback: number): number {
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   if (!stats) return fallback
   const target = nameLike.toLowerCase()
   const hit = catalog.stats().find((s) => s.id.toLowerCase() === target || s.label.toLowerCase() === target)
@@ -207,7 +207,7 @@ export interface CombatVital {
 }
 
 export function combatVitalsOf(entity: GameEntity, catalog: Catalog): CombatVital[] {
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   const dex = stats?.value('dexterity') ?? 10
   const mod = Math.floor((dex - 10) / 2)
   const signedMod = `${mod >= 0 ? '+' : ''}${mod}`

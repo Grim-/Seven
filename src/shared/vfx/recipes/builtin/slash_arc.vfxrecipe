@@ -2,6 +2,7 @@
 [meta]
 id = slash_arc
 name = Slash Arc
+tags = combat, melee, impact, shake
 category = combat
 space = world
 order = 10

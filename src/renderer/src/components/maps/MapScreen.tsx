@@ -46,6 +46,7 @@ import {
   newObject,
   type MapData,
   type MapLayer,
+  type MapMeta,
   type ObjectLayerData,
   type TileLayerData,
   type CreatureSpawner
@@ -54,7 +55,7 @@ import type { Point } from '@shared/shapes'
 import { showName } from '@shared/ids'
 import { classifyMapTerrain } from '@shared/game/mapTerrain'
 import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
-import type { StoredMapObject } from '@shared/game/mapObjects'
+import { objectLayerFrom, type StoredMapObject } from '@shared/game/mapObjects'
 import type { KindScreenProps } from '../../registries/kinds'
 import {
   BrowsePick,
@@ -87,9 +88,12 @@ import { useExtensions } from '../../lib/useExtensions'
 import '../../extensions/registerBuiltins'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import { cn } from '../../lib/cn'
+import { undoKey } from '../../lib/commandHistory'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
+import { StudioItemHeader } from '../studio/StudioItemHeader'
+import { tagSuggestions } from '../studio/tagCounts'
 import { useViewPlace } from '../../lib/viewPlace'
 import { assetUrl, useAsset, useData } from '../../store/data'
 import { entryMenuAt } from '../../views/data/entryMenu'
@@ -109,7 +113,7 @@ import { discoverAnchors, generateDungeon, generateMap, resolveDungeonTiles, res
 import { anchorSpawners, graphResultTiles, terrainTilesetFor, writeGeneratedMap } from '@shared/mapGen/writeMap'
 import './generator/materials'
 import { MapGeneratorSlateBody, type ExtendedGenerateConfig } from './MapGeneratorSlateBody'
-import { consumeOpenGeneratorForMap } from './MapHome'
+import { consumeOpenGeneratorForMap } from './mapNewSource'
 import { MapCanvasSetupPanel } from './MapCanvasSetupPanel'
 import { type MapTool } from './OverlayToolbar'
 import { LayerDeck } from './LayerDeck'
@@ -181,6 +185,8 @@ function isTypingTarget(target: EventTarget | null): boolean {
 
 function MapEditor({ source }: { source: MapData }) {
   const saved = useDraft(source, (map) => engine('maps.save', { map }))
+  const mapList = useLive<MapMeta[]>(() => engine('maps.list'), 'maps.changed', [])
+  const mapTagSuggestions = useMemo(() => tagSuggestions(mapList ?? []), [mapList])
   const [pending, setPending] = useState<MapData | null>(null)
   const [review, setReview] = useState<{ file?: string } | null>(null)
   const draft = pending ?? saved.draft
@@ -415,17 +421,8 @@ function MapEditor({ source }: { source: MapData }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (review || isTypingTarget(e.target)) return
-      if (e.ctrlKey || e.metaKey) {
-        const key = e.key.toLowerCase()
-        if (key === 'z' && !e.shiftKey) {
-          e.preventDefault()
-          handleUndo()
-        } else if ((key === 'z' && e.shiftKey) || key === 'y') {
-          e.preventDefault()
-          handleRedo()
-        }
-        return
-      }
+      if (undoKey(e, { canUndo: true, canRedo: true, undo: handleUndo, redo: handleRedo })) return
+      if (e.ctrlKey || e.metaKey) return
       if (e.altKey) return
       const key = e.key.toLowerCase()
       if (key === 'v') handleSelectTool('select')
@@ -538,18 +535,8 @@ function MapEditor({ source }: { source: MapData }) {
   // Stamp prop directly when a prop card is selected in the swatch or Catalog!
   const buildPropFromQuick = (at: Point, sample?: { scale: number; rotation: number }): ObjectLayerData | null => {
     if (!quickProp) return null
-    const obj = newObject(quickProp.name, quickProp.image, quickProp.size, at)
-    obj.collision = quickProp.collision
-    if (sample) {
-      obj.scale = sample.scale
-      obj.rotation = sample.rotation
-    }
-    if (quickProp.comps?.length) obj.comps = [...quickProp.comps]
-    if ('entry' in quickProp && quickProp.entry) obj.entry = quickProp.entry
-    if ('storyboardId' in quickProp && quickProp.storyboardId) obj.storyboardId = quickProp.storyboardId
-    if ('subInputs' in quickProp && quickProp.subInputs) obj.subInputs = quickProp.subInputs
-    if ('graph' in quickProp && quickProp.graph) obj.graph = quickProp.graph
-    return obj
+    const obj = objectLayerFrom(quickProp, at)
+    return sample ? { ...obj, scale: sample.scale, rotation: sample.rotation } : obj
   }
 
   const placeObject = (at: Point, sample?: { scale: number; rotation: number }) => {
@@ -1497,7 +1484,15 @@ function MapEditor({ source }: { source: MapData }) {
   return (
     <div className="relative flex min-h-0 flex-1 flex-col gap-2">
       <EntryHeader
-        title={showName(draft.name)}
+        title={
+          <StudioItemHeader
+            name={draft.name}
+            onRename={(name) => commitChange({ ...draft, name })}
+            tags={draft.tags ?? []}
+            onTags={(tags) => commitChange({ ...draft, tags })}
+            tagSuggestions={mapTagSuggestions}
+          />
+        }
         kind={
           !usage ? 'Map Blueprint'
           : !usedBy ? 'Map Blueprint · usage unavailable'

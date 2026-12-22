@@ -1,3 +1,4 @@
+import { tagLine } from '../../tags'
 import { referencesIn } from '../../text'
 import { STORY_NODE_BY_KIND } from './catalog'
 import { storyboardEntryNodeId } from './ports'
@@ -169,7 +170,7 @@ export function describeStoryboardForAgent(board: Storyboard): string {
   const metaBits = [
     `Presentation: ${board.presentation === 'inline' ? 'Inline Chat Card' : 'Illustrated Stage'}`,
     `Nodes: ${board.nodes.length}`,
-    ...(board.tags?.length ? [`Tags: ${board.tags.map((tg) => `#${tg}`).join(' ')}`] : [])
+    ...(board.tags?.length ? [tagLine(board.tags)] : [])
   ]
   lines.push(metaBits.join(' · '))
 

@@ -1,5 +1,7 @@
 import { BUFF_TEMPLATES, CHARACTER_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES, defTypes } from '@shared/game/defs'
 import { FACTION_STANCES, type FactionStance } from '@shared/game/factions'
+import { CLASS_GRANT_COSTS, classGrantCost } from '@shared/game/components'
+import type { JsonObjectSchema } from '../../engine/tools/schema'
 import { toId } from '@shared/ids'
 import { getSheet, sheetIds } from '../../engine/library/sheets'
 import { ToolError, type ToolDef } from '../../engine/tools/types'
@@ -18,6 +20,7 @@ import {
   changeResource,
   equipCharacterItem,
   giveItem,
+  describeGameThing,
   inspectCharacterGame,
   joinCharacter,
   leaveCharacter,
@@ -32,6 +35,7 @@ import {
 } from './characters'
 import { gameDefs } from './store'
 import { saves } from '../../engine/worlds/saves'
+import { sideOf } from '../../engine/effects/run'
 import { advanceWorldTime, performRest } from '../../engine/worlds/time'
 import { restockShop, setShopDiscount } from '../../engine/worlds/shops'
 
@@ -111,6 +115,22 @@ async function promptPendingOffers(
   return accepted
 }
 
+function setClassParams(classId: Record<string, unknown>): JsonObjectSchema {
+  return {
+    type: 'object',
+    properties: {
+      sheet: { type: 'string', description: 'Character sheet id or name' },
+      action: { enum: ['add', 'remove', 'level', 'accept_offer', 'dismiss_offer'], description: 'Operation to perform' },
+      classId,
+      level: { type: ['number', 'null'], description: 'Class level to grant at (add, accept_offer; default 1) or set to (level; default +1)' },
+      cost: { enum: [...CLASS_GRANT_COSTS.map((c) => c.id), null], description: `${CLASS_GRANT_COSTS.map((c) => `${c.id}: ${c.hint}`).join('. ')}. Default free for add, spend for level` },
+      bypassConditions: { type: ['boolean', 'null'], description: 'Bypass unlock conditions (DM/override)' },
+      reason: { type: ['string', 'null'], description: 'Optional reason logged to the Story Sheet' }
+    },
+    required: ['sheet', 'action', 'classId']
+  }
+}
+
 const GAME_DEF_SCOPE = 'game_def'
 
 registerSchemaSource({
@@ -127,13 +147,12 @@ export const gameTools: ToolDef[] = [
     group: 'game',
     needsWorkspace: false,
     description:
-      'Award XP to a character (which automatically cascades the same XP to every class the character owns), or target one specific classId. Prompts the user if a clutch class unlock triggers.',
+      'Award XP to a character. XP raises the character level; with one class the level goes to it, with several it waits as an unspent level (spend with set_character_class action level). Prompts the user if a clutch class unlock triggers.',
     params: {
       type: 'object',
       properties: {
         sheet: { type: 'string', description: 'Character sheet id or name' },
         amount: { type: 'number', description: 'Positive XP amount to award' },
-        classId: { type: ['string', 'null'], description: 'Optional single class id to award XP to instead of whole character' },
         reason: { type: ['string', 'null'], description: 'Reason logged to the character Story Sheet' }
       },
       required: ['sheet', 'amount']
@@ -141,15 +160,15 @@ export const gameTools: ToolDef[] = [
     async execute(params, ctx) {
       const sheet = str(params.sheet)
       const amount = Math.round(num(params.amount, 0))
-      const classId = str(params.classId) || undefined
       const reason = str(params.reason) || undefined
-      const res = awardCharacterXp(sheet, { amount, classId, reason })
+      const res = awardCharacterXp(sheet, { amount, reason })
       journalForSheet(sheet, `Gained ${res.gained} XP${reason ? ` (${reason})` : ''}`)
       const accepted = await promptPendingOffers(sheet, res.offers, ctx)
       const extra = accepted.length ? ` Unlocked classes: ${accepted.join(', ')}.` : ''
       const pending = res.offers.length - accepted.length
       const pendingNote = pending > 0 ? ` ${pending} clutch class offer(s) waiting in the Classes panel.` : ''
-      return `Awarded ${res.gained} XP (Level ${res.level}, ${res.xp} XP toward next; ${res.classUpdated} classes updated).${extra}${pendingNote}`
+      const unspentNote = res.unspent > 0 ? ` ${res.unspent} unspent level(s) to put into a class.` : ''
+      return `Awarded ${res.gained} XP (Level ${res.level}, ${res.xp} XP toward next).${unspentNote}${extra}${pendingNote}`
     }
   },
   {
@@ -157,42 +176,20 @@ export const gameTools: ToolDef[] = [
     group: 'game',
     needsWorkspace: false,
     description:
-      'Grant, permanently remove, set level on, or accept/dismiss a clutch unlock offer for a character class or specialization.',
-    params: {
-      type: 'object',
-      properties: {
-        sheet: { type: 'string', description: 'Character sheet id or name' },
-        action: { enum: ['add', 'remove', 'level', 'accept_offer', 'dismiss_offer'], description: 'Operation to perform' },
-        classId: { type: 'string', description: 'Class template id' },
-        level: { type: ['number', 'null'], description: 'Optional initial/target level' },
-        bypassConditions: { type: ['boolean', 'null'], description: 'Bypass unlock conditions (DM/override)' },
-        reason: { type: ['string', 'null'], description: 'Optional reason logged to the Story Sheet' }
-      },
-      required: ['sheet', 'action', 'classId']
-    },
+      'Grant (at any level), permanently remove, set the level of, or accept/dismiss a clutch unlock offer for a character class or specialization.',
+    params: setClassParams({ type: 'string', description: 'Class template id' }),
     forAgent: () => {
       const ids = gameDefs.list(CLASS_TEMPLATES).map((d) => d.id)
-      return {
-        params: {
-          type: 'object',
-          properties: {
-            sheet: { type: 'string', description: 'Character sheet id or name' },
-            action: { enum: ['add', 'remove', 'level', 'accept_offer', 'dismiss_offer'], description: 'Operation to perform' },
-            classId: ids.length ? { enum: ids, description: 'Class template id' } : { type: 'string', description: 'Class template id' },
-            level: { type: ['number', 'null'], description: 'Optional initial/target level' },
-            bypassConditions: { type: ['boolean', 'null'], description: 'Bypass unlock conditions (DM/override)' },
-            reason: { type: ['string', 'null'], description: 'Optional reason logged to the Story Sheet' }
-          },
-          required: ['sheet', 'action', 'classId']
-        }
-      }
+      return { params: setClassParams(ids.length ? { enum: ids, description: 'Class template id' } : { type: 'string', description: 'Class template id' }) }
     },
     async execute(params) {
       const sheet = str(params.sheet)
+      const cost = classGrantCost(params.cost)
       const res = setCharacterClass(sheet, {
         action: str(params.action) as 'add' | 'remove' | 'level' | 'accept_offer' | 'dismiss_offer',
         classId: str(params.classId),
         level: typeof params.level === 'number' ? params.level : undefined,
+        cost,
         bypassConditions: params.bypassConditions === true,
         reason: str(params.reason) || undefined
       })
@@ -717,18 +714,26 @@ export const gameTools: ToolDef[] = [
     }
   },
   {
-    name: 'character_game_state',
+    name: 'thing_game_state',
     group: 'game',
     needsWorkspace: false,
-    description: 'Inspect a character\'s full live Game RPG state: resources (HP/Mana/Stamina), stats, classes + pending offers, traits, inventory, equipped slots, active buffs, and usable abilities.',
+    description: 'Inspect the live game state of a character (sheet) or a placed map object (world, map, object): resources, stats, classes, traits, items, buffs, abilities, and every piece it has.',
     params: {
       type: 'object',
       properties: {
-        sheet: { type: 'string', description: 'Character sheet id or name' }
-      },
-      required: ['sheet']
+        sheet: { type: ['string', 'null'], description: 'Character sheet id or name' },
+        world: { type: ['string', 'null'], description: 'World id, for a placed object' },
+        map: { type: ['string', 'null'], description: 'Map id the object is placed on' },
+        object: { type: ['string', 'null'], description: 'Placed object id' }
+      }
     },
     async execute(params) {
+      const [world, map, object] = [str(params.world), str(params.map), str(params.object)]
+      if (world && map && object) {
+        const { entity } = sideOf(world, { placed: { map, id: object } })
+        return describeGameThing(entity, entity.name)
+      }
+      if (!str(params.sheet)) throw new ToolError('Give sheet, or world, map and object.')
       return inspectCharacterGame(str(params.sheet))
     }
   },

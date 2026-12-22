@@ -1,6 +1,7 @@
 [meta]
 id = decision
 name = "Branching Choice"
+tags = choice, skill-check
 presentation = inline
 trigger = manual
 description = "Compact inline branching decision with optional skill checks and tailored outcomes."

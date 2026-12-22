@@ -1,3 +1,4 @@
+import type { PlacedRef } from '../effects'
 export interface DialogueChoice {
   id: string
   label: string
@@ -30,6 +31,8 @@ export interface DialogueNode {
 export interface DialogueTree {
   id: string
   sheetId: string
+  /** The placed thing being talked to, when it is a thing rather than (or as well as) a character. */
+  thing?: PlacedRef
   title: string
   rootNodeId: string
   nodes: Record<string, DialogueNode>

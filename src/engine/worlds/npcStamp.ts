@@ -1,5 +1,5 @@
-import { DEFAULT_CREATURE_MORTALITY_DEF, Health, Mortality } from '@shared/game/components'
-import { createComponent, GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
+import { Body } from '@shared/game/components'
+import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import type { CreatureDisposition, WorldMapUse } from '@shared/maps'
 import { placeSpot } from '@shared/maps'
@@ -223,18 +223,6 @@ export function stampIntoSaveState(
     disposition: opts.disposition,
     lootTableId: opts.lootTableId
   })
-  if (opts.isSpawnerCreature && built.state.game && !built.state.game.comps.some((c) => c.type === Mortality.type)) {
-    const mortComp = createComponent(DEFAULT_CREATURE_MORTALITY_DEF)
-    if (mortComp) {
-      built.state = {
-        ...built.state,
-        game: {
-          ...built.state.game,
-          comps: [...built.state.game.comps, mortComp.toJSON()]
-        }
-      }
-    }
-  }
   const actorId = npcActorId(worldId, built.npcId)
   const nextStand =
     resolvedMap && resolvedAt
@@ -347,7 +335,7 @@ export function isSpawnedNpcStanding(save: GameSave, spawnerRef: string, actorOr
     const bpSource = blueprintSourceOf(spawnerRef)
     const catalog = bpSource ? blueprintCatalog(bpSource) : fallbackCatalog ?? null
     if (catalog) {
-      return !GameEntity.fromRecord(record, catalog).comp(Health)?.isDead
+      return !GameEntity.fromRecord(record, catalog).comp(Body)?.isDead
     }
   }
   const dnd = state?.dnd ?? tpl?.dnd ?? null

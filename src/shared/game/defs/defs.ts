@@ -1,7 +1,8 @@
 import { resolveParams, type ParamSchema } from '../core/params'
-import type { CheckDef, DamageTypeDef, SlotDef, StatDef, TimeDef } from '../core/catalog'
+import type { Catalog, CheckDef, DamageTypeDef, SlotDef, StatDef, TimeDef } from '../core/catalog'
 import type { ComponentDef } from '../core/registry'
 import type { Template } from '../core/GameEntity'
+import type { RulesetDef } from '../core/RulesetDef'
 
 export interface GameDef {
   id: string
@@ -14,6 +15,7 @@ export interface CatalogData {
   stats: StatDef[]
   damageTypes: DamageTypeDef[]
   formulas: Record<string, string>
+  rulesets: Record<string, RulesetDef>
   times: TimeDef[]
   checks: CheckDef[]
   slots: SlotDef[]
@@ -37,9 +39,26 @@ export interface DefType {
   description: string
   params: ParamSchema
   starter: StarterDef[]
+  /** Where it is listed among the definition types (lower first). */
+  order: number
+  /** Logic Boards can reference definitions of this type: its port type id, Value node id and Inputs subgroup. */
+  port?: DefPortSpec
+  /** The tags one definition of this type carries, for those that have tags (Has Tag reads them). */
+  tagsOf?(catalog: Catalog, id: string): string[]
   line(def: GameDef): string
   brief?(def: GameDef, holder: StatHolder | null): { title: string; text: string }
   addTo(data: CatalogData, def: GameDef): void
+}
+
+export interface DefPortSpec {
+  /** Port type id (kept stable: stored boards name it). */
+  type: string
+  /** Value node id (kept stable: stored boards name it). */
+  node: string
+  /** Subgroup id within the Logic Board `inputs` group. */
+  subgroup: string
+  /** Definition id a new Value node starts on, when one is expected. */
+  default?: string
 }
 
 export interface StatHolder {
@@ -47,14 +66,30 @@ export interface StatHolder {
 }
 
 const types = new Map<string, DefType>()
+const typeListeners = new Set<() => void>()
 
 export function registerDefType(type: DefType): void {
   types.set(type.type, type)
+  for (const fn of typeListeners) fn()
+}
+
+/** Calls `fn` whenever a definition type is registered; returns the unsubscribe. */
+export function onDefTypes(fn: () => void): () => void {
+  typeListeners.add(fn)
+  return () => typeListeners.delete(fn)
 }
 
 export function defTypes(): DefType[] {
-  return [...types.values()]
+  return [...types.values()].sort((a, b) => a.order - b.order)
 }
+
+/** Reads a definition's `tags` list from its stored template (Buffs, Traits, Items, Classes…). */
+export const templateTags =
+  (type: string) =>
+  (catalog: Catalog, id: string): string[] => {
+    const tags = catalog.template(type, id)?.tags
+    return Array.isArray(tags) ? tags.map(String).filter(Boolean) : []
+  }
 
 export function defType(type: string): DefType | null {
   return types.get(type) ?? [...types.values()].find((t) => t.kind === type) ?? null
@@ -84,7 +119,7 @@ export function starterDefs(type: DefType): GameDef[] {
 }
 
 export function emptyCatalogData(): CatalogData {
-  return { stats: [], damageTypes: [], formulas: {}, times: [], checks: [], slots: [], templates: {}, entities: {} }
+  return { stats: [], damageTypes: [], formulas: {}, rulesets: {}, times: [], checks: [], slots: [], templates: {}, entities: {} }
 }
 
 export function catalogData(defs: Record<string, GameDef[]>): CatalogData {

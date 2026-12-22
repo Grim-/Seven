@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Check, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react'
-import { CharacterClass, Classes } from '@shared/game/components'
+import { CLASS_GRANT_COSTS, Progression, type CharacterClass, type ClassGrantCost } from '@shared/game/components'
 import { CLASS_TEMPLATES } from '@shared/game/defs'
 import {
   AlertBox,
@@ -10,24 +10,27 @@ import {
   Modal,
   RowAction,
   StatusBadge,
+  Segmented,
   Toggle,
   TraitChips,
   confirmDelete,
   type ShellTrait
 } from '../../../ui'
 import { BrowsePick, type BrowseOption } from '../../../ui/BrowsePick'
-import { GameArtTile, GameBar, GamePanel } from '../../../../game/ui'
+import { GameArtTile, GamePanel } from '../../../../game/ui'
 import { cn } from '../../../../lib/cn'
 import { useGameDefs } from '../../useGameDefs'
-import { EffectTokenButton } from '../../effects/EffectTokenButton'
-import { registerComponentPanel, type PanelProps } from './registry'
+import type { PanelProps } from './registry'
 
-function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
+const COST_OPTIONS = CLASS_GRANT_COSTS.map((c) => ({ value: c.id, label: c.label, hint: `Granting or raising a class: ${c.hint}` }))
+
+export function ClassesSection({ comp, changed }: PanelProps<Progression>) {
   const defs = useGameDefs(CLASS_TEMPLATES).list ?? []
   const [pickId, setPickId] = useState<string | null>(null)
   const [bypassLock, setBypassLock] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const [xpAdd, setXpAdd] = useState<Record<string, number>>({})
+  const [cost, setCost] = useState<ClassGrantCost>('free')
+  const [grantLevel, setGrantLevel] = useState(1)
   const [inspectId, setInspectId] = useState<string | null>(null)
 
   const unlockCheck = pickId ? comp.canUnlock(pickId, { bypassConditions: bypassLock }) : null
@@ -48,6 +51,7 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
     <GamePanel
       title="Classes & Specializations"
       aside={comp.held.length ? `${comp.held.length} held` : 'classless'}
+      action={<Segmented value={cost} options={COST_OPTIONS} onChange={setCost} />}
       bodyClassName="gap-2 p-2.5"
     >
       {comp.pendingUnlocks.length > 0 && (
@@ -66,7 +70,7 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
                     variant="primary"
                     icon={<Check />}
                     onClick={() => {
-                      const res = comp.acceptUnlock(offer.classId)
+                      const res = comp.acceptUnlock(offer.classId, { cost })
                       if (!res.ok) setError((res.reasons ?? ['Could not unlock class.']).join('; '))
                       else {
                         setError(null)
@@ -101,8 +105,6 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
             const def = cls.def()
             const restrictions = cls.restrictionReasons()
             const restricted = restrictions.length > 0
-            const needed = cls.xpNeeded()
-            const amount = xpAdd[cls.id] ?? 50
             const tags: ShellTrait[] = [
               ...(def?.parentClass ? [{ key: 'parent', label: def.parentClass, tone: 'busy' as const }] : []),
               ...cls.grantedTags().map((t) => ({ key: `tag:${t}`, label: t, tone: 'idle' as const }))
@@ -136,30 +138,12 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
                       min={1}
                       max={999}
                       onChange={(next) => {
-                        cls.setLevel(next)
-                        comp.refreshRestrictions()
+                        const done = comp.levelClass(cls.id, next, { cost, reason: 'sheet' })
+                        if (done !== true) return setError(done)
+                        setError(null)
                         changed()
                       }}
                     />
-                    <EffectTokenButton
-                      name="xp"
-                      spec={{ kind: 'number', default: 50, min: 1, description: `XP to grant directly to ${cls.title}.` }}
-                      value={amount}
-                      onChange={(v) => setXpAdd((m) => ({ ...m, [cls.id]: Math.max(1, Number(v || 50)) }))}
-                    />
-                    <Button
-                      size="sm"
-                      variant="ghost"
-                      icon={<Plus />}
-                      title={`Grant ${amount} XP to ${cls.title}`}
-                      onClick={() => {
-                        cls.grantXp(amount, 'manual_class')
-                        comp.refreshRestrictions()
-                        changed()
-                      }}
-                    >
-                      XP
-                    </Button>
                     <RowAction icon={<SlidersHorizontal />} title="View milestones" onClick={() => setInspectId(cls.id)} />
                     <RowAction
                       danger
@@ -185,13 +169,6 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
                   <p className="m-0 text-[11.5px] leading-snug text-dim">{def.description}</p>
                 )}
 
-                <div className="flex items-center gap-2">
-                  <GameBar value={cls.xp} max={needed} colour={restricted ? 'warn' : null} size="xs" className="flex-1" />
-                  <span className="shrink-0 font-data text-[10.5px] tabular-nums text-dim">
-                    {cls.xp} / {needed} XP
-                  </span>
-                </div>
-
                 {restricted && (
                   <div className="border-t border-warn/30 pt-1 font-ui text-[11px] text-warn">
                     Restricted: {restrictions.join('; ')}
@@ -215,6 +192,10 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
             }}
             className="min-w-[14rem] flex-1"
           />
+          <div className="flex items-center gap-1 [--tone:var(--color-accent)]" title="Class level to grant it at">
+            <span className="font-label text-[10px] caps text-faint">at Lv</span>
+            <CountStepper small value={grantLevel} min={1} max={999} onChange={setGrantLevel} />
+          </div>
           <Toggle checked={bypassLock} onChange={setBypassLock} label="Override requirements" />
           <Button
             size="sm"
@@ -223,7 +204,7 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
             icon={<Plus />}
             onClick={() => {
               if (!pickId) return
-              const res = comp.grantClass(pickId, { bypassConditions: bypassLock, reason: 'sheet_add' })
+              const res = comp.grantClass(pickId, { level: grantLevel, cost, bypassConditions: bypassLock, reason: 'sheet_add' })
               if (!res.ok) {
                 setError((res.reasons ?? ['Requirements not met.']).join('; '))
                 return
@@ -272,4 +253,3 @@ function ClassesPanel({ comp, changed }: PanelProps<Classes>) {
   )
 }
 
-registerComponentPanel(Classes.type, { Panel: ClassesPanel })

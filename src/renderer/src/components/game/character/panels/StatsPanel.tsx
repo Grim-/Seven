@@ -1,4 +1,4 @@
-import { Stats } from '@shared/game/components'
+import { Body } from '@shared/game/components'
 import { Fold } from '../../../ui'
 import { hideTip, showTip } from '../../../ui/TooltipHost'
 import { GamePanel } from '../../../../game/ui'
@@ -9,7 +9,7 @@ import { registerComponentPanel, type PanelProps } from './registry'
 const round = (n: number) => Math.round(n * 100) / 100
 const signed = (n: number) => `${n >= 0 ? '+' : ''}${n}`
 
-function StatsPanel({ comp, catalog, changed }: PanelProps<Stats>) {
+function StatsPanel({ comp, catalog, changed }: PanelProps<Body>) {
   const all = catalog.stats()
   const attributes = all.filter((d) => d.domain.toLowerCase() === 'attribute')
   const resists = all.filter((d) => d.domain.toLowerCase() === 'resist')
@@ -203,4 +203,4 @@ function StatsPanel({ comp, catalog, changed }: PanelProps<Stats>) {
   )
 }
 
-registerComponentPanel(Stats.type, { Panel: StatsPanel })
+registerComponentPanel(Body.type, { Panel: StatsPanel })

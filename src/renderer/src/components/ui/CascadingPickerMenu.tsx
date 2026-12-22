@@ -4,6 +4,8 @@ import { cn } from '../../lib/cn'
 
 export interface CascadingPickerItem {
   id: string
+  /** What picking it gives `onPick`, when one choice is listed under several groups (each with its own `id`). Defaults to `id`. */
+  value?: string
   label: string
   description?: string
   group: string
@@ -13,6 +15,8 @@ export interface CascadingPickerItem {
   icon?: ReactNode
   keywords?: string
 }
+
+const pickOf = (item: CascadingPickerItem): string => item.value ?? item.id
 
 interface SubBucket {
   name: string
@@ -121,6 +125,7 @@ export function CascadingPickerMenu({
       .filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score || a.item.label.localeCompare(b.item.label))
       .map((x) => x.item)
+      .filter((item, i, all) => all.findIndex((other) => pickOf(other) === pickOf(item)) === i)
   }, [items, query])
 
   const refreshFlip = () => {
@@ -183,7 +188,7 @@ export function CascadingPickerMenu({
         setActiveItemIdx((i) => (flatList.length ? (i - 1 + flatList.length) % flatList.length : 0))
       } else if (e.key === 'Enter' && flatList[activeItemIdx]) {
         e.preventDefault()
-        onPick(flatList[activeItemIdx].id)
+        onPick(pickOf(flatList[activeItemIdx]))
       }
       return
     }
@@ -201,7 +206,7 @@ export function CascadingPickerMenu({
         setActiveItemIdx((i) => (flat.length ? (i - 1 + flat.length) % flat.length : 0))
       } else if (e.key === 'Enter' && flat[activeItemIdx]) {
         e.preventDefault()
-        onPick(flat[activeItemIdx].id)
+        onPick(pickOf(flat[activeItemIdx]))
       }
       return
     }
@@ -275,7 +280,7 @@ export function CascadingPickerMenu({
                   key={item.id}
                   type="button"
                   onMouseEnter={() => setActiveItemIdx(idx)}
-                  onClick={() => onPick(item.id)}
+                  onClick={() => onPick(pickOf(item))}
                   style={{ ['--tone' as string]: item.tone ?? 'var(--color-accent)' }}
                   className={cn(
                     'flex w-full items-start gap-2 border-l-2 border-l-[var(--tone)] px-2 py-1.5 text-left transition-colors cursor-pointer',
@@ -372,7 +377,7 @@ export function CascadingPickerMenu({
                       key={item.id}
                       type="button"
                       onMouseEnter={() => setActiveItemIdx(flatIdx)}
-                      onClick={() => onPick(item.id)}
+                      onClick={() => onPick(pickOf(item))}
                       style={{ ['--tone' as string]: item.tone ?? activeBucket.tone ?? 'var(--color-accent)' }}
                       className={cn(
                         'flex items-start gap-2 border-l-2 border-l-[var(--tone)] px-2 py-1.5 text-left transition-colors cursor-pointer',

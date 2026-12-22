@@ -26,10 +26,13 @@ import '../src/shared/mapGen/nodes/defs/BlobStampNode'
 import '../src/shared/mapGen/nodes/defs/PlaceStampNode'
 import '../src/shared/mapGen/nodes/defs/MapOutputNode'
 import { mapGraphResult } from '../src/shared/mapGen/nodes/result'
-import { evaluateLogicBoard, createMockLogicServices } from '../src/shared/game/logicBoards/evaluate'
-import { storyboardToLogicGraphDoc } from '../src/shared/game/logicBoards/graphDoc'
-import { parseLogicRecipe } from '../src/shared/graphTypes/logicRecipeDsl'
 import { numberValue } from '../src/shared/graphTypes'
+import './support/viteGlob'
+
+// Loaded after the glob hook: Logic Board nodes and ports load their folders.
+const { evaluateLogicBoard, createMockLogicServices } = await import('../src/shared/game/logicBoards/evaluate')
+const { storyboardToLogicGraphDoc } = await import('../src/shared/game/logicBoards/graphDoc')
+const { parseLogicRecipe } = await import('../src/shared/graphTypes/logicRecipeDsl')
 
 describe('Battle Arena & Crucible Spire POC', () => {
   it('cleans and round-trips BattleRecord.arena with spectators and board hooks', () => {

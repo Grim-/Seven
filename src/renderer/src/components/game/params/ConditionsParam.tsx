@@ -1,7 +1,7 @@
 import { Fragment, type ReactNode } from 'react'
 import { Plus, X } from 'lucide-react'
 import { ABILITY_TEMPLATES, BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES } from '@shared/game/defs'
-import { SIGNAL_PAYLOAD_FIELDS, type ConditionDef } from '@shared/game/core'
+import { signalFields, type ConditionDef } from '@shared/game/core'
 import type { ParamSpec } from '@shared/game/core/params'
 import { CONDITION_KINDS, defaultCondition, explainOne } from '@shared/game/rules/conditions'
 import { registeredConditionKind } from '@shared/game/rules/conditionKinds'
@@ -294,7 +294,7 @@ export function ConditionSentence({ cond, onChange }: { cond: ConditionDef; onCh
             emptyLabel="field"
             title="Signal payload field"
             allowCustom
-            options={SIGNAL_PAYLOAD_FIELDS.map((f) => ({ value: f.id, label: f.label, group: f.group, note: f.note }))}
+            options={signalFields().map((f) => ({ value: f.id, label: `${f.label} (${f.id})`, group: 'Signal fields', note: `${f.description} On: ${f.signals.join(', ')}` }))}
             onChange={(next) => patch({ ...c, field: next })}
           />
           <span>==</span>

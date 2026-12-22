@@ -18,7 +18,8 @@ import {
   Sparkles,
   Store
 } from 'lucide-react'
-import { Health, resolveMortality } from '@shared/game/components'
+import { Body, remainsOf } from '@shared/game/components'
+import { OPEN_REST } from '@shared/game/interfaces'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import { resolvePlaceNav, resolveZoneStack, type PlacePassageOption } from '@shared/game/zones'
@@ -283,9 +284,9 @@ export function PlaceSceneView({
             const npc = npcByActorId.get(v.sheet) ?? (npcRef ? npcByActorId.get(npcRef.id) : undefined) ?? null
             const isDead = Boolean(
               npc?.dead ||
-              (npc?.game && catalog && GameEntity.fromRecord(npc.game, catalog).comp(Health)?.isDead)
+              (npc?.game && catalog && GameEntity.fromRecord(npc.game, catalog).comp(Body)?.isDead)
             )
-            const mortality = npc ? resolveMortality(npc.game, catalog, { isSpawnedCreature: Boolean(npc.sourceTemplateId) }) : null
+            const mortality = npc ? remainsOf(npc.game, catalog) : null
             const merchant = !isDead ? npc?.roles?.merchant : undefined
             const innkeeper = !isDead ? npc?.roles?.innkeeper : undefined
             const displayName = showName(v.name)
@@ -491,11 +492,7 @@ export function PlaceSceneView({
                     openRestModal({
                       label: nav.campSite?.label || `${placeTitle} · Rest`,
                       allowShort: true,
-                      allowLong: nav.campSite?.allowLongRest ?? true,
-                      costGold: nav.campSite?.costGold ?? 0,
-                      setsRespawn: nav.campSite?.setsRespawn ?? zoneStack.safety?.setsRespawn ?? true,
-                      wellRestedBuff: nav.campSite?.wellRestedBuff || zoneStack.safety?.wellRestedBuff || '',
-                      safe: nav.campSite?.safeForRest ?? zoneStack.safety?.safeForRest ?? true,
+                      ...((nav.campSite ?? zoneStack.safety)?.restTerms() ?? OPEN_REST),
                       map: mapUse?.map,
                       placeKey
                     })

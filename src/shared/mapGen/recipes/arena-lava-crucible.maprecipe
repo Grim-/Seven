@@ -1,6 +1,7 @@
 [meta]
 id = builtin:arena:lava-crucible
 name = Molten Crucible
+tags = arena, combat, lava, fire
 category = Arena
 order = 91
 size = 36

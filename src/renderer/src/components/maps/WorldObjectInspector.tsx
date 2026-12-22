@@ -1,7 +1,8 @@
 import { InteractionPoints } from '../game/InteractionPoints'
 import { VesselCrewEditor } from '../game/VesselCrewEditor'
 import { ArrowDownToLine, ArrowUpToLine, Box, Flag, GitBranch, Move, RotateCw, Trash2 } from 'lucide-react'
-import type { ConditionGating, ObjectLayerData, PropCollision } from '@shared/maps'
+import type { ConditionGating, ObjectLayerData } from '@shared/maps'
+import { COLLISION_CHOICES } from './collisionChoices'
 import { Field, Segmented, confirmDelete, type MenuItem } from '../ui'
 import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { FlagSelect } from '../game/FlagSelect'
@@ -27,13 +28,6 @@ interface Props {
   extraTabs?: InspectorTab[]
 }
 
-const COLLISIONS: { value: PropCollision; label: string }[] = [
-  { value: 'solid', label: 'Solid' },
-  { value: 'passable', label: 'Passable' },
-  { value: 'bridge', label: 'Bridge' },
-  { value: 'water', label: 'Water' }
-]
-
 export function WorldObjectInspector({ object, placeBound, world = '', gating, isExpanded, onToggleExpand, onChange, onFlush, onChangeGating, onBringToFront, onSendToBack, onDelete, onClose, extraTabs = [] }: Props) {
   const gate = (patch: ConditionGating) => {
     const next = { ...gating, ...patch }
@@ -51,7 +45,7 @@ export function WorldObjectInspector({ object, placeBound, world = '', gating, i
               <img src={object.image} alt={object.name} className="max-h-full max-w-full object-contain" />
             </div>
             <div className="flex min-w-0 flex-1 flex-col gap-1.5">
-              {placeBound ? <span className="text-xs text-dim">Collision set in Entrances</span> : <Segmented value={object.collision ?? 'solid'} options={COLLISIONS} onChange={(collision) => onChange({ ...object, collision })} />}
+              {placeBound ? <span className="text-xs text-dim">Collision set in Entrances</span> : <Segmented value={object.collision ?? 'solid'} options={COLLISION_CHOICES} onChange={(collision) => onChange({ ...object, collision })} />}
             </div>
           </div>
           {!placeBound && ((object.collision ?? 'solid') === 'solid' || object.collision === 'bridge') && (

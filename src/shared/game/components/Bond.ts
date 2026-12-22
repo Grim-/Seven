@@ -1,17 +1,21 @@
+import type { Speaker } from '../interfaces/Speaker'
+import type { Captor } from '../interfaces/Captor'
+import type { Animate } from '../interfaces/Animate'
 import { Component, createComponents, ENTITY_HOST, registerComponent, restoreComponent, type ComponentDef, type ComponentRecord, type ConditionDef, type GameEntity, type TooltipRow, type Verb } from '../core'
-import { PART_IDENTITY } from '../partGroups'
+import { OnBondTakeover } from '../signals/bonds/OnBondTakeover'
+import { OnBeforeDeath } from '../signals/body/OnBeforeDeath'
+import { BondPayload } from '../signals/payloads/BondPayload'
 import { conditionsHold } from '../rules/conditions'
-import { Health } from './Health'
+import { Body } from './Body'
 import { isCarried } from './Inventory'
 import { Mind } from './Mind'
 
 export type BondControl = 'host' | 'shared' | 'inner'
 
-export class Bond extends Component {
+export class Bond extends Component implements Animate, Captor, Speaker {
   static readonly type: string = 'bond'
   static readonly LABEL: string = 'Bond'
   static readonly ICON: string = 'Link'
-  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Another being living inside this one (a spirit in a blade, a passenger in a mind). Give the inner being a Mind to let it speak. Components placed in the bond are what it grants its host while it is inside.'
   static readonly PARAMS = {
     label: { kind: 'text' as const, default: '', description: 'Name of the inner being.' },
@@ -25,6 +29,10 @@ export class Bond extends Component {
     takeover: { kind: 'conditions' as const, default: [], description: 'When these hold, the inner being takes control of the host.', section: 'Conditions' },
     onHostDeath: { kind: 'choice' as const, default: 'nothing', choices: ['nothing', 'takesOver'], labels: { nothing: 'Nothing', takesOver: 'Takes over the body' }, description: 'What the inner being does when its host would die.' },
     takeoverHealth: { kind: 'number' as const, default: 0.5, min: 0.05, max: 1, step: 0.05, description: 'Share of the host\'s health it keeps when the inner being takes over at death.' }
+  }
+
+  animates(): true {
+    return true
   }
 
   held: ComponentRecord[] | null = null
@@ -54,6 +62,10 @@ export class Bond extends Component {
   innerComps(): Component[] {
     if (!this.held) return createComponents(this.params.inner as ComponentDef[])
     return this.held.map((r) => restoreComponent(r)).filter((c): c is Component => c !== null)
+  }
+
+  holding(): string[] {
+    return this.out ? [] : [this.innerUid]
   }
 
   release(): ComponentRecord[] {
@@ -121,13 +133,13 @@ export class Bond extends Component {
     super.onApplied()
     const self = this.entity
     if (!self) return
-    this.bind(self, 'OnBeforeDeath', () => {
+    this.listen(self, OnBeforeDeath, () => {
       if (this.out || String(this.params.onHostDeath) !== 'takesOver') return
-      const health = self.comp(Health)
+      const health = self.comp(Body)
       if (!health) return
       this.taken = true
       health.set(Math.max(1, health.max() * (Number(this.params.takeoverHealth) || 0.5)))
-      self.emit('OnBondTakeover', { bond: this.uid, inner: this.title })
+      self.emit(OnBondTakeover, BondPayload.of({ bond: this.uid, inner: this.title }))
     })
   }
 

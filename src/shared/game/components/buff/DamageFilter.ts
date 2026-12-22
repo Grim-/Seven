@@ -1,7 +1,7 @@
 import { CONDITIONS, type EffectGroup } from '../../effectGroups'
 import { registerComponent } from '../../core'
 import { BuffPiece } from '../Buffs'
-import type { Hit } from '../Health'
+import type { Hit } from '../Body'
 
 const FILTER_MODES: Record<string, (amount: number, n: number) => number> = {
   under: (amount, n) => (amount < n ? 0 : amount),

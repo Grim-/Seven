@@ -1,6 +1,7 @@
 [meta]
 id = builtin:arena:sky-spire
 name = Sky Spire Terrace
+tags = arena, combat, sky, tower
 category = Arena
 order = 93
 size = 36

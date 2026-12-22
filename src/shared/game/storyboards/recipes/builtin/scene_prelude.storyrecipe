@@ -1,6 +1,7 @@
 [meta]
 id = prelude
 name = "Scene / Chat Prelude"
+tags = intro, choice, chat
 presentation = stage
 trigger = manual
 description = "Curtain, character setup, branching choice, and handoff into a live Chat session."

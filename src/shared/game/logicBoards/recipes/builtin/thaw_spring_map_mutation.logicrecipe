@@ -1,6 +1,7 @@
 [meta]
 id = thaw_spring
 name = "Spring Thaw (Melt Snow & Clear Weather)"
+tags = weather, thaw, mutation
 category = events
 dmCallable = true
 signals = spring_thaw_triggered

@@ -90,8 +90,6 @@ export type GraphValue =
   | { kind: 'entity'; id: string; position?: [number, number]; hp?: number; maxHp?: number; name?: string }
   /** Ordered list of entity references (party, radius query, spawned group). */
   | { kind: 'entityList'; ids: string[] }
-  /** Structured damage packet (unfolds to `amount: float` and `type: damageType`). */
-  | { kind: 'damage'; amount: number; damageType: string }
   /** Typed reference to a Seven domain Kind (`damageType`, `item`, `buff`, `faction`, `mapRef`, `weather`, etc.). */
   | { kind: 'ref'; refType: string; id: string }
 

@@ -11,8 +11,9 @@ import { registerRunNode, unregisterRunNodesByOwner, type RunNodeDef } from '../
 import { paths } from '../util/paths'
 import { reportError } from '../util/report'
 import { clearMapGenOwner, mapGenSdk } from '@shared/extensions/mapGen/sdk'
-import { TextStoryRecipeDef, registerStoryRecipe, storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
-import { TextLogicRecipeDef, registerLogicRecipe, logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
+import { isScriptExtensionKind } from '@shared/extensions/manifest'
+import { contributionKinds, recipeFileId, recipeFileKinds } from '@shared/extensions/recipeFiles'
+import './recipeFormats'
 
 const loadedNodeOwners = new Set<string>()
 
@@ -46,9 +47,10 @@ function syncEngineNodeRunners(discovered: DiscoveredEditorExtension[]): void {
         ) => void
         fn(engineSdk)
         loadedNodeOwners.add(ownerId)
-      } catch {
-        // Renderer-only extension files or syntax issues are reported on the renderer side
-        continue
+      } catch (err) {
+        // A file that does not parse here is an ES module for the window, which loads it and reports its own errors.
+        if (err instanceof SyntaxError) continue
+        reportError('warning', 'extensions', err, `Storyboard node "${ext.manifest.name}" (${mod.file})`)
       }
     }
   }
@@ -86,82 +88,62 @@ async function syncEngineMapGen(discovered: DiscoveredEditorExtension[]): Promis
 const loadedRecipeOwners = new Set<string>()
 
 /**
- * Registers `.storyrecipe` and `.logicrecipe` files contributed by Modules (`module.json` -> `editorExtensions`)
- * or `<SEVEN_HOME>/extensions/` directly into `storyRecipeRegistry` / `logicRecipeRegistry` on the engine side.
+ * Registers recipe files (every format a registry declared with `declareRecipeFiles`) contributed by Modules
+ * (`module.json` -> `editorExtensions`) or `<SEVEN_HOME>/extensions/` into their registries on the engine side.
  */
-function syncEngineBoardRecipes(discovered: DiscoveredEditorExtension[]): void {
-  for (const owner of loadedRecipeOwners) {
-    storyRecipeRegistry.unregisterByOwner(owner)
-    logicRecipeRegistry.unregisterByOwner(owner)
-  }
+function syncEngineRecipeFiles(discovered: DiscoveredEditorExtension[]): void {
+  for (const owner of loadedRecipeOwners) for (const kind of recipeFileKinds.list()) kind.unload(owner)
   loadedRecipeOwners.clear()
 
   for (const ext of discovered) {
     const ownerId = `ext:${ext.manifest.id}`
-    let added = false
     for (const mod of ext.modules) {
-      const base = path.basename(mod.file).replace(/\.(storyrecipe|logicrecipe)$/i, '')
-      if (mod.kind === 'storyRecipes') {
-        try {
-          registerStoryRecipe(new TextStoryRecipeDef(mod.code, base), ownerId)
-          added = true
-        } catch (err) {
-          reportError('warning', 'extensions', err, `Story recipe "${ext.manifest.name}" (${mod.file})`)
-        }
-      } else if (mod.kind === 'logicRecipes') {
-        try {
-          registerLogicRecipe(new TextLogicRecipeDef(mod.code, base), ownerId)
-          added = true
-        } catch (err) {
-          reportError('warning', 'extensions', err, `Logic recipe "${ext.manifest.name}" (${mod.file})`)
-        }
+      const kind = recipeFileKinds.get(mod.kind)
+      if (!kind) continue
+      try {
+        kind.load(mod.code, recipeFileId(mod.file, kind.suffix), ownerId)
+        loadedRecipeOwners.add(ownerId)
+      } catch (err) {
+        reportError('warning', 'extensions', err, `${kind.what} "${ext.manifest.name}" (${mod.file})`)
       }
     }
-    if (added) loadedRecipeOwners.add(ownerId)
   }
 }
 
-const KINDS: readonly EditorExtensionContributionKind[] = [
-  'brushes',
-  'canvasTools',
-  'tilesets',
-  'vfx',
-  'nodes',
-  'mapGenerators',
-  'storyRecipes',
-  'logicRecipes'
-]
 
 function isSafeRelativeFile(kind: EditorExtensionContributionKind, rel: string): boolean {
   if (!rel || path.isAbsolute(rel)) return false
-  if (kind === 'storyRecipes') {
-    if (!rel.endsWith('.storyrecipe')) return false
-  } else if (kind === 'logicRecipes') {
-    if (!rel.endsWith('.logicrecipe')) return false
-  } else if (!rel.endsWith('.mjs') && !rel.endsWith('.js')) {
-    return false
-  }
+  const suffix = recipeFileKinds.get(kind)?.suffix
+  if (suffix ? !rel.toLowerCase().endsWith(suffix) : !isScriptExtensionKind(kind) || !(rel.endsWith('.mjs') || rel.endsWith('.js'))) return false
   const norm = path.posix.normalize(rel.replace(/\\/g, '/'))
   return !norm.startsWith('..') && !norm.includes('/../')
 }
 
 function readContributedModules(
   baseDir: string,
-  contributes: Partial<Record<EditorExtensionContributionKind, string[]>>
+  contributes: Partial<Record<EditorExtensionContributionKind, string[]>>,
+  owner: string
 ): DiscoveredExtensionModule[] {
+  const skip = (rel: unknown, why: string, err?: unknown) =>
+    reportError('warning', 'extensions', err ?? new Error(why), `${owner}: ${typeof rel === 'string' ? rel : 'a file entry'}`)
   const out: DiscoveredExtensionModule[] = []
-  for (const kind of KINDS) {
+  for (const kind of contributionKinds()) {
     const files = contributes[kind]
     if (!Array.isArray(files)) continue
     for (const rel of files) {
-      if (typeof rel !== 'string' || !isSafeRelativeFile(kind, rel)) continue
-      const abs = path.resolve(baseDir, rel)
-      if (!abs.startsWith(baseDir + path.sep) || !fs.existsSync(abs)) continue
-      try {
-        const code = fs.readFileSync(abs, 'utf8')
-        out.push({ kind, file: rel, code })
-      } catch {
+      if (typeof rel !== 'string' || !isSafeRelativeFile(kind, rel)) {
+        skip(rel, `Not a ${kind} file inside the folder, so it was not loaded.`)
         continue
+      }
+      const abs = path.resolve(baseDir, rel)
+      if (!abs.startsWith(baseDir + path.sep)) {
+        skip(rel, 'Points outside its folder, so it was not loaded.')
+        continue
+      }
+      try {
+        out.push({ kind, file: rel, code: fs.readFileSync(abs, 'utf8') })
+      } catch (err) {
+        skip(rel, '', err)
       }
     }
   }
@@ -179,7 +161,7 @@ export function discoverEditorExtensions(): DiscoveredEditorExtension[] {
 
   // 1. Enabled Seven Modules that self-declare `editorExtensions` in module.json
   for (const mod of moduleRegistry.activeEditorExtensions()) {
-    const contributed = readContributedModules(mod.dir, mod.editorExtensions)
+    const contributed = readContributedModules(mod.dir, mod.editorExtensions, `Module "${mod.name}"`)
     if (contributed.length > 0) {
       results.push({
         manifest: {
@@ -201,7 +183,8 @@ export function discoverEditorExtensions(): DiscoveredEditorExtension[] {
   let entries: fs.Dirent[]
   try {
     entries = fs.readdirSync(root, { withFileTypes: true })
-  } catch {
+  } catch (err) {
+    reportError('warning', 'extensions', err, 'Could not read the extensions folder')
     return results
   }
 
@@ -214,7 +197,8 @@ export function discoverEditorExtensions(): DiscoveredEditorExtension[] {
     let raw: Partial<EditorExtensionManifest>
     try {
       raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Partial<EditorExtensionManifest>
-    } catch {
+    } catch (err) {
+      reportError('warning', 'extensions', err, `Extension "${dirent.name}": extension.json is not valid, so it was not loaded`)
       continue
     }
 
@@ -222,7 +206,7 @@ export function discoverEditorExtensions(): DiscoveredEditorExtension[] {
     const name = typeof raw.name === 'string' && raw.name.trim() ? raw.name.trim() : id
     const version = typeof raw.version === 'string' && raw.version.trim() ? raw.version.trim() : '1.0.0'
     const contributes = raw.contributes && typeof raw.contributes === 'object' ? raw.contributes : {}
-    const contributed = readContributedModules(extDir, contributes)
+    const contributed = readContributedModules(extDir, contributes, `Extension "${name}"`)
 
     if (contributed.length > 0) {
       results.push({
@@ -239,7 +223,7 @@ export function discoverEditorExtensions(): DiscoveredEditorExtension[] {
   }
 
   syncEngineNodeRunners(results)
-  syncEngineBoardRecipes(results)
+  syncEngineRecipeFiles(results)
   mapGenSync = mapGenSync.then(() => syncEngineMapGen(results))
   return results
 }
@@ -254,7 +238,7 @@ export function installEditorExtension(folder: string): { id: string; name: stri
   const raw = JSON.parse(fs.readFileSync(manifestPath, 'utf8')) as Partial<EditorExtensionManifest>
   const id = typeof raw.id === 'string' && raw.id.trim() ? raw.id.trim() : path.basename(folder)
   if (!/^[a-z0-9][a-z0-9._-]*$/i.test(id)) throw new Error(`"${id}" is not a usable extension id (letters, digits, . _ - only)`)
-  const contributed = readContributedModules(folder, raw.contributes && typeof raw.contributes === 'object' ? raw.contributes : {})
+  const contributed = readContributedModules(folder, raw.contributes && typeof raw.contributes === 'object' ? raw.contributes : {}, `Extension "${id}"`)
   if (!contributed.length) throw new Error('extension.json lists no script files under "contributes" that exist in the folder')
   const root = path.join(paths.root, 'extensions')
   const target = path.join(root, id)

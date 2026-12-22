@@ -1,0 +1,14 @@
+[meta]
+id = cave_entrance
+name = "Cave Entrance"
+tags = travel, entrance, starter
+description = "Leads to another map. Pick where it goes."
+order = 40
+
+[object]
+collision = passable
+width = 64
+height = 48
+
+[pieces]
+world.changeMap button=true

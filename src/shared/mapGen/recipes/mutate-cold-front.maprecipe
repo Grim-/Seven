@@ -1,6 +1,7 @@
 [meta]
 id = builtin:mutate:cold-front
 name = Cold Front (Freeze Existing Map)
+tags = mutation, weather, frost
 category = Mutations
 order = 10
 size = 64

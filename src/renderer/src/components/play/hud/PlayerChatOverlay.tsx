@@ -179,6 +179,7 @@ export function PlayerChatOverlay({
   const setSpeaker = useDialogue((s) => s.setSpeaker)
   const activeNode = useDialogue((s) => s.activeNode)
   const speakerSheet = useDialogue((s) => s.speakerSheet)
+  const speakerThing = useDialogue((s) => s.speakerThing)
   const speakerName = useDialogue((s) => s.speakerName)
   const dynamicChoices = useDialogue((s) => s.dynamicChoices)
   const clearDynamicChoices = useDialogue((s) => s.clearDynamicChoices)
@@ -423,6 +424,7 @@ export function PlayerChatOverlay({
 
     sendParleyToChat({
       npcSheet: targetSheetToUse,
+      thing: overrideTarget ? null : speakerThing,
       npcName: targetNameToUse,
       worldId,
       saveId,

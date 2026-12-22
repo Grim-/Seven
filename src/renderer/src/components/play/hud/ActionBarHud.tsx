@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
-import { Classes, Equipment, Inventory, Item, usableAbilities, type Ability } from '@shared/game/components'
+import { Progression, Equipment, Inventory, Item, usableAbilities, type Ability } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
 import { cn } from '../../../lib/cn'
@@ -200,7 +200,7 @@ function ActiveBar({
           const a = abilities.find((x) => x.uid === slot.uid || x.id === slot.id)
           const sourceClassId = String(a?.params.sourceClass || '')
           const sourceClassTitle = sourceClassId
-            ? entity.comp(Classes)?.byId(sourceClassId)?.title || String(catalog.template('game_class', sourceClassId)?.label || sourceClassId)
+            ? entity.comp(Progression)?.byId(sourceClassId)?.title || String(catalog.template('game_class', sourceClassId)?.label || sourceClassId)
             : ''
           const ready = a ? a.canUse({ user: entity, target: entity, at: null, distance: 0 }) : 'not available'
           const actionCost = String(a?.params.action || 'action')

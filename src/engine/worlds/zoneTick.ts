@@ -1,6 +1,6 @@
 import { mapUseInPlay } from '@shared/maps'
 import { presenceOf } from '@shared/game/beings'
-import { Buffs, Health, Tags } from '@shared/game/components'
+import { Buffs, Body, Tags } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
 import { BUFF_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import type { GameSave } from '@shared/game/save'
@@ -90,7 +90,7 @@ export function tickZoneAuras(
     if (!stack || !stack.auras.length) continue
 
     const ent = GameEntity.fromRecord(sheet.game, cat)
-    const health = ent.comp(Health)
+    const health = ent.comp(Body)
     if (health && (health.isDead || health.get() <= 0)) continue
 
     ent.start()
@@ -114,7 +114,7 @@ export function tickZoneAuras(
           const targets = buffs.held.filter((b) => {
             if (aura.buffId && b.id === aura.buffId) return true
             if (tagSet.size === 0) return false
-            const bTags = b.comp(Tags)?.list() ?? []
+            const bTags = b.comp(Tags)?.tags() ?? []
             return bTags.some((t) => tagSet.has(t.toLowerCase()))
           })
           for (const b of targets) {

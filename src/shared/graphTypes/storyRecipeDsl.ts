@@ -25,6 +25,7 @@ import {
   unquoteMetaValue,
   unwrapCodeFence
 } from './recipeText'
+import { cleanTagList, formatTagList, parseTagList } from '../tags'
 
 export interface StoryRecipeMeta {
   id: string
@@ -33,6 +34,7 @@ export interface StoryRecipeMeta {
   presentation: StoryboardPresentation
   trigger: StoryboardTriggerMode
   once: boolean
+  tags: string[]
   entry?: string
   order?: number
 }
@@ -100,7 +102,8 @@ export function parseStoryRecipe(raw: string, fallbackId = 'story_recipe'): Stor
     description: '',
     presentation: 'stage',
     trigger: 'manual',
-    once: false
+    once: false,
+    tags: []
   }
 
   const inputs: StoryboardInputParam[] = []
@@ -155,6 +158,8 @@ export function parseStoryRecipe(raw: string, fallbackId = 'story_recipe'): Stor
         else warnings.push({ line: lineNo, severity: 'warning', message: `Unknown trigger "${val}"` })
       } else if (key === 'once') {
         meta.once = val === 'true' || val === '1'
+      } else if (key === 'tags') {
+        meta.tags = parseTagList(val)
       } else if (key === 'entry' && val) {
         meta.entry = val
       } else if (key === 'order') {
@@ -415,6 +420,7 @@ export function parseStoryRecipe(raw: string, fallbackId = 'story_recipe'): Stor
     boardKind: 'storyboard',
     title: meta.name,
     description: meta.description,
+    ...(meta.tags.length > 0 ? { tags: meta.tags } : {}),
     presentation: meta.presentation,
     ...(inputs.length > 0 ? { inputs } : {}),
     trigger: { on: meta.trigger, once: meta.trigger === 'new_save' ? true : meta.once },
@@ -438,6 +444,7 @@ export function formatStoryRecipe(board: Storyboard, opts?: FormatStoryRecipeOpt
   const presentation = opts?.meta?.presentation ?? board.presentation ?? 'stage'
   const trigger = opts?.meta?.trigger ?? board.trigger?.on ?? 'manual'
   const once = opts?.meta?.once ?? Boolean(board.trigger?.once)
+  const tags = cleanTagList(opts?.meta?.tags ?? board.tags)
   const order = opts?.meta?.order
 
   out.push('[meta]')
@@ -446,6 +453,7 @@ export function formatStoryRecipe(board: Storyboard, opts?: FormatStoryRecipeOpt
   if (presentation !== 'stage') out.push(`presentation = ${presentation}`)
   if (trigger !== 'manual') out.push(`trigger = ${trigger}`)
   if (once) out.push(`once = true`)
+  if (tags.length > 0) out.push(`tags = ${quoteIfNeeded(formatTagList(tags))}`)
   if (board.entryNodeId && board.nodes[0] && board.entryNodeId !== board.nodes[0].id) {
     out.push(`entry = ${quoteIfNeeded(board.entryNodeId)}`)
   }

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:dungeon:cavern
 name = Natural Cavern & Grotto
+tags = dungeon, cave
 category = Dungeon
 order = 71
 size = 64

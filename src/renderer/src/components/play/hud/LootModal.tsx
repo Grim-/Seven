@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Coins, Hammer, KeyRound, Lock, PackageOpen, Sparkles, X } from 'lucide-react'
-import type { ComponentRecord } from '@shared/game/core'
+import type { ContainerItemView, ContainerViewResult, PerformOutcome, PerformTarget } from '@shared/game/lootView'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
@@ -8,35 +8,6 @@ import { cn } from '../../../lib/cn'
 import { GameArtTile } from '../../../game/ui/GameArtTile'
 import { hideTip, showTip } from '../../ui/TooltipHost'
 import type { LootModalPayload } from '../state/playModeStore'
-
-interface ContainerItem {
-  uid: string
-  itemId: string
-  name: string
-  image: string | null
-  description: string
-  quantity: number
-  record: ComponentRecord
-}
-
-interface ContainerData {
-  sourceKind: 'object' | 'npc'
-  title: string
-  locked: boolean
-  lockInfo: {
-    dc: number
-    skill: string
-    keyItemId: string
-    hasKey: boolean
-    breakable: boolean
-    lockedMessage: string
-  } | null
-  gold: number
-  capacity: number
-  items: ContainerItem[]
-  actorGold: number
-  actorItems: ContainerItem[]
-}
 
 interface LootModalProps {
   world: string
@@ -47,29 +18,38 @@ interface LootModalProps {
 
 /**
  * Illustrated Play Window for looting Map Object `Container`s (chests, crates, shelves)
- * and Fallen NPC / Creature bodies (`Mortality.lootable`), plus `Lockable` unlocking.
+ * and fallen characters whose Body leaves lootable remains, plus `Lockable` unlocking, all through `objects.perform`.
  * Uses strictly fixed square 52px sockets (`repeat(4, 52px)`) per Seven's UI sizing rules.
  */
+
 export function LootModal({ world, actorSheet, payload, onClose }: LootModalProps) {
-  const [data, setData] = useState<ContainerData | null>(null)
+  const [data, setData] = useState<ContainerViewResult | null>(null)
   const [busy, setBusy] = useState(false)
+
+  const { sourceKind, npcSheet, mapId, objectId } = payload
+  const perform = useCallback(
+    (verb: string, args?: Record<string, unknown>): Promise<PerformOutcome> => {
+      const target: PerformTarget | null =
+        sourceKind === 'npc' ? (npcSheet ? { npc: npcSheet } : null) : mapId && objectId ? { placed: { map: mapId, id: objectId } } : null
+      if (!target) return Promise.reject(new Error('There is nothing here to open.'))
+      return engine('objects.perform', { world, target, actorSheet, verb, args })
+    },
+    [world, actorSheet, sourceKind, npcSheet, mapId, objectId]
+  )
 
   const load = useCallback(async () => {
     try {
-      const res = await engine('objects.openContainer', {
-        world,
-        sourceKind: payload.sourceKind,
-        mapId: payload.mapId,
-        objectId: payload.objectId,
-        npcSheet: payload.npcSheet,
-        actorSheet
-      })
-      setData(res)
+      const res = await perform('open')
+      if (!res.container) {
+        toast.info('Cannot open', res.message)
+        return onClose()
+      }
+      setData(res.container)
     } catch (err) {
       failed('Could not open container')(err)
       onClose()
     }
-  }, [world, payload.sourceKind, payload.mapId, payload.objectId, payload.npcSheet, actorSheet, onClose])
+  }, [perform, onClose])
 
   useEffect(() => {
     void load()
@@ -86,51 +66,28 @@ export function LootModal({ world, actorSheet, payload, onClose }: LootModalProp
     return () => window.removeEventListener('keydown', onKey)
   }, [onClose])
 
-  const runUnlock = async (method: 'key' | 'pick' | 'force') => {
-    if (!payload.mapId || !payload.objectId || busy) return
-    setBusy(true)
-    try {
-      const res = await engine('objects.unlock', {
-        world,
-        mapId: payload.mapId,
-        objectId: payload.objectId,
-        actorSheet,
-        method
-      })
-      if (res.unlocked) toast.success('Unlocked', res.message)
-      else toast.info('Locked', res.message)
-      setData(res.container)
-    } catch (err) {
-      failed('Could not unlock')(err)
-    } finally {
-      setBusy(false)
-    }
-  }
-
-  const runTransfer = async (direction: 'take' | 'put' | 'take_all' | 'take_gold', itemUid?: string) => {
+  const act = async (verb: string, args: Record<string, unknown>, says: (res: PerformOutcome) => void, what: string) => {
     if (busy) return
     setBusy(true)
     try {
-      const next = await engine('objects.transfer', {
-        world,
-        sourceKind: payload.sourceKind,
-        mapId: payload.mapId,
-        objectId: payload.objectId,
-        npcSheet: payload.npcSheet,
-        actorSheet,
-        direction,
-        itemUid
-      })
-      setData(next)
+      const res = await perform(verb, args)
+      says(res)
+      if (res.container) setData(res.container)
       hideTip()
     } catch (err) {
-      failed('Transfer failed')(err)
+      failed(what)(err)
     } finally {
       setBusy(false)
     }
   }
 
-  const renderSlot = (item: ContainerItem | null, idx: number, onClick?: () => void, actionHint?: string) => (
+  const runUnlock = (method: 'key' | 'pick' | 'force') =>
+    act('unlock', { method }, (res) => (res.ok ? toast.success('Unlocked', res.message) : toast.info('Locked', res.message)), 'Could not unlock')
+
+  const runTransfer = (verb: 'take' | 'put' | 'take_all' | 'take_gold', itemUid?: string) =>
+    act(verb, itemUid ? { itemUid } : {}, (res) => (res.ok ? undefined : toast.info('Not done', res.message)), 'Transfer failed')
+
+  const renderSlot = (item: ContainerItemView | null, idx: number, onClick?: () => void, actionHint?: string) => (
     <button
       key={item ? item.uid : `empty-${idx}`}
       type="button"

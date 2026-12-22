@@ -1,5 +1,4 @@
 import { evaluate, type CheckDef, type GameEntity } from '../core'
-import { Stats } from '../components/Stats'
 
 export type DieRoller = (sides: number) => number
 
@@ -29,7 +28,7 @@ function scope(entity: GameEntity | null, faces: DieFace[], die: DieRoller) {
   return {
     value: (name: string) => {
       const [who, stat] = name.split('.')
-      return who === 'user' && entity && stat ? entity.comp(Stats)?.value(stat) : undefined
+      return who === 'user' && entity && stat ? (entity.stat(stat) ?? undefined) : undefined
     },
     dice: (count: number, sides: number) => {
       let total = 0

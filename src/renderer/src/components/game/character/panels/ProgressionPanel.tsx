@@ -1,31 +1,22 @@
 import { useState } from 'react'
 import { Plus } from 'lucide-react'
-import { Progression, xpCurveChoices } from '@shared/game/components'
-import { Button, CountStepper } from '../../../ui'
+import { Progression } from '@shared/game/components'
+import { Button, CountStepper, StatusBadge } from '../../../ui'
 import { GameBar, GamePanel } from '../../../../game/ui'
 import { EffectTokenButton } from '../../effects/EffectTokenButton'
+import { ClassesSection } from './ClassesPanel'
+import { SkillsSection } from './SkillsPanel'
 import { registerComponentPanel, type PanelProps } from './registry'
 
-function ProgressionPanel({ comp, changed }: PanelProps<Progression>) {
+function LevelSection({ comp, changed }: PanelProps<Progression>) {
   const [award, setAward] = useState<number>(100)
   const needed = comp.xpNeeded()
+  const unspent = comp.unspent
   return (
     <GamePanel
       title="Level & XP"
-      action={
-        <div className="flex items-center gap-1.5 [--tone:var(--color-accent)]">
-          <span className="font-label text-[10px] caps-10 text-dim">Curve</span>
-          <EffectTokenButton
-            name="curve"
-            spec={{ kind: 'choice', choices: xpCurveChoices(), default: 'standard', description: 'XP curve rate for level thresholds.' }}
-            value={comp.curve}
-            onChange={(curve) => {
-              comp.params.curve = String(curve || 'standard')
-              changed()
-            }}
-          />
-        </div>
-      }
+      aside={`Proficiency +${comp.proficiency()}`}
+      action={unspent > 0 ? <StatusBadge tone="busy">{`${unspent} unspent`}</StatusBadge> : undefined}
       bodyClassName="gap-2 p-2.5 [--tone:var(--color-accent)]"
     >
       <div className="flex flex-wrap items-center gap-2">
@@ -44,16 +35,14 @@ function ProgressionPanel({ comp, changed }: PanelProps<Progression>) {
         </div>
 
         <div className="flex min-w-[7rem] flex-1 items-center gap-2">
-          <GameBar value={comp.xp} max={needed} colour={null} size="sm" className="flex-1" />
-          <span className="shrink-0 font-data text-[11px] tabular-nums text-dim">
-            {comp.xp}/{needed}
-          </span>
+          <GameBar value={comp.xp} max={Math.max(1, needed)} colour={null} size="sm" className="flex-1" />
+          <span className="shrink-0 font-data text-[11px] tabular-nums text-dim">{comp.atCap() ? `${comp.xp} · max` : `${comp.xp}/${needed}`}</span>
         </div>
 
         <div className="flex shrink-0 items-center gap-1">
           <EffectTokenButton
             name="xp"
-            spec={{ kind: 'number', default: 100, min: 1, description: 'Experience points to award (cascades equally to every owned class).' }}
+            spec={{ kind: 'number', default: 100, min: 1, description: 'XP to award.' }}
             value={award}
             onChange={(v) => setAward(Math.max(1, Number(v || 100)))}
           />
@@ -61,7 +50,7 @@ function ProgressionPanel({ comp, changed }: PanelProps<Progression>) {
             size="sm"
             variant="primary"
             icon={<Plus />}
-            title="Award XP (cascades equally to every owned class)"
+            title="Award XP. With one class the new level goes to it; with several it waits as an unspent level."
             onClick={() => {
               comp.grantXp(award, 'sheet')
               changed()
@@ -72,6 +61,16 @@ function ProgressionPanel({ comp, changed }: PanelProps<Progression>) {
         </div>
       </div>
     </GamePanel>
+  )
+}
+
+function ProgressionPanel(props: PanelProps<Progression>) {
+  return (
+    <>
+      <LevelSection {...props} />
+      <ClassesSection {...props} />
+      <SkillsSection {...props} />
+    </>
   )
 }
 

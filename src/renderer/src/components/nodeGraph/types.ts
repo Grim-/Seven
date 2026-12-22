@@ -84,6 +84,7 @@ export interface GraphEdgeItem {
 export interface GraphNodeTemplate {
   kind: string
   group?: string
+  groupOrder?: number
   subgroup?: string
   label: string
   description?: string

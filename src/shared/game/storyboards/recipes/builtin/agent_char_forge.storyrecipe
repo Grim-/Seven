@@ -1,6 +1,7 @@
 [meta]
 id = agent_char_forge
 name = "Agent Character Forge"
+tags = character, agent, intro
 presentation = stage
 trigger = manual
 description = "Spools up the model, asks the player for a character concept, has the agent create a real character sheet via sheet_write, displays it on stage, and branches to Chat or Play."

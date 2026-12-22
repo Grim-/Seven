@@ -61,6 +61,9 @@ import { AffordanceRequestCard } from '../play/AffordanceRequestCard'
 import { registerUiRequest } from '../../registries/ui-requests'
 import { MapScreen } from '../maps/MapScreen'
 import { MapHome } from '../maps/MapHome'
+import { mapNewSource } from '../maps/mapNewSource'
+import { openStudioNew } from '../studio/NewFromRecipePicker'
+import { boardNewSources } from '../worlds/boardNewSources'
 import { MapImporter } from '../maps/MapImporter'
 import { MapChat, MapStage, MapThumb, MapWidget } from '../maps/MapSurfaces'
 import { SkillsPanel } from '../skills/Skills'
@@ -96,7 +99,9 @@ import { AssetMedia } from '../pictures/AssetMedia'
 import { SlideshowScreen, askNewSlideshow } from '../slideshow/SlideshowScreen'
 import { SlideshowPart, SlideshowThumb } from '../slideshow/SlideshowPlayer'
 import { BoardView } from '../board/BoardView'
-import { MapObjectScreen } from '../mapObjects/MapObjectScreen'
+import { MapObjectStudio } from '../mapObjects/MapObjectStudio'
+import { MapObjectHome } from '../mapObjects/MapObjectHome'
+import { mapObjectNewSource } from '../mapObjects/mapObjectNewSource'
 import { LootTableScreen } from '../lootTables/LootTableScreen'
 import { AlmanacScreen, askNewAlmanac } from '../almanac/AlmanacScreen'
 import { failed } from '../../lib/notify'
@@ -426,14 +431,14 @@ function ChatScreen({ id }: KindScreenProps) {
 
 registerKindUi('workout', { present: { Screen: WorkoutEntryScreen, Chat: WorkoutChat, Stage: WorkoutChat, Widget: entryWidget(WorkoutWidget) }, home: WorkoutHome, addLabel: 'New workout', add: () => () => newWorkoutEntry('workout', 'workout', { items: [] }), importer: ({ onClose }) => <JsonImporter initial="workouts" onClose={onClose} /> })
 registerKindUi('exercise', { present: { Screen: ExerciseScreen, Chat: ExerciseChat, Stage: ExerciseChat, Widget: entryWidget(ExerciseChat) }, addLabel: 'New exercise', add: () => () => newWorkoutEntry('exercise', 'exercise', {}), importer: ({ onClose }) => <JsonImporter initial="exercises" onClose={onClose} /> })
-registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, home: MapHome, addLabel: 'New map', add: (_k, select) => () => select(null), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
+registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, home: MapHome, addLabel: 'New map', add: (_k, select) => () => openStudioNew([mapNewSource({ open: (m) => select({ kind: 'map', id: m.id }) })]), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
 registerKindUi('world', {
   present: { Screen: panelScreen(WorldsPanel), Chat: WorldChat, Stage: WorldChat, Widget: entryWidget(WorldWidget) },
   whole: true,
   openEntry: () => useOpenWorld.getState().ref
 })
 registerKindUi('almanac', { present: { Screen: AlmanacScreen }, addLabel: 'New almanac', add: (_k, select) => () => askNewAlmanac(select) })
-registerKindUi('map_object', { present: { Screen: MapObjectScreen }, addLabel: 'New map object', add: (kind, select) => () => select({ kind, id: '__new' }) })
+registerKindUi('map_object', { present: { Screen: MapObjectStudio }, home: MapObjectHome, addLabel: 'New map object', add: (kind, select) => () => openStudioNew([mapObjectNewSource((o) => select({ kind, id: o.id }))]) })
 for (const legacyKind of ['story_decision', 'story_action', 'trigger_action'] as const) {
   registerKindUi(legacyKind, {
     railUnder: { kind: 'storyboard', count: false },
@@ -524,7 +529,7 @@ registerKindUi('storyboard', {
   },
   home: StoryboardHome,
   addLabel: 'New storyboard',
-  add: (_k, select) => () => select({ kind: 'storyboard', id: 'all' })
+  add: (_k, select) => () => openStudioNew(boardNewSources({ open: (b) => select({ kind: 'storyboard', id: b.id }) }))
 })
 
 registerStoryteller()

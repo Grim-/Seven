@@ -1,4 +1,5 @@
 import { evaluate, rollInt, type Component, type GameEntity } from '../core'
+import { OnTurnStart } from '../signals/combat/OnTurnStart'
 
 export interface RefillRule {
   on: string[]
@@ -34,7 +35,7 @@ export function bindRefills(comp: Component, entity: GameEntity, rule: RefillRul
     })
   }
   if (rule.rechargeAt > 0) {
-    comp.bind(entity, 'OnTurnStart', () => {
+    comp.listen(entity, OnTurnStart, () => {
       if (pool.refillable() && pool.get() < pool.max() && die(6) >= rule.rechargeAt) pool.change(pool.max())
     })
   }

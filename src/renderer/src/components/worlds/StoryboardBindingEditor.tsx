@@ -134,7 +134,7 @@ export function StoryboardBindingEditor({
 
       {effectiveMode === 'linked' ? (
         <div className="flex flex-col gap-2.5">
-          <Field label="Storyboard">
+          <Field label="Storyboard" group>
             <StoryboardSelect
               worldId={worldId}
               value={value.storyboardId ?? null}

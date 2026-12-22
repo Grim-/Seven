@@ -1,4 +1,4 @@
-import { Stats, recordHealth } from '@shared/game/components'
+import { Body, recordHealth } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import type { PlaceVisitor, Standing, WorldMapUse } from '@shared/maps'
@@ -49,7 +49,7 @@ export function extractStatPills(
 ): CastStatPill[] {
   if (!game || !catalog) return []
   const entity = GameEntity.fromRecord(game, catalog)
-  const statsComp = entity.comp(Stats)
+  const statsComp = entity.comp(Body)
   if (!statsComp) {
     entity.stop()
     return []

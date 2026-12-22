@@ -1,6 +1,7 @@
 [meta]
 id = builtin:overworld:stamped
 name = Stamped Continental Landmass
+tags = overworld, continent, stamp
 category = Overworld
 order = 40
 size = 64

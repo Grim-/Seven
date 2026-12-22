@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { DialogueTree, DialogueNode, DialogueChoice } from '@shared/game/dialogue'
+import type { PlacedRef } from '@shared/effects'
 import { rollDie } from '@shared/storyRolls'
 import { sendParleyToChat } from '../parleyBridge'
 import { usePlayMode } from '../state/playModeStore'
@@ -26,6 +27,8 @@ export interface DialogueState {
   activeTree: DialogueTree | null
   activeNode: DialogueNode | null
   speakerSheet: string | null
+  /** The placed thing being talked to, if any. */
+  speakerThing: PlacedRef | null
   speakerName: string | null
   /** Contextual decision choices pushed dynamically by the DM agent (`offer_choices` tool). Cleared on pick or reply. */
   dynamicChoices: DialogueChoice[]
@@ -55,6 +58,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
   activeTree: null,
   activeNode: null,
   speakerSheet: null,
+  speakerThing: null,
   speakerName: null,
   dynamicChoices: [],
   bubbles: {},
@@ -66,7 +70,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
       conversationOpen: true,
       ...(speakerSheet !== undefined ? { speakerSheet } : {}),
       ...(speakerName !== undefined ? { speakerName } : {}),
-      ...(speakerSheet !== undefined ? { activeTree: null, activeNode: null } : {})
+      ...(speakerSheet !== undefined ? { activeTree: null, activeNode: null, speakerThing: null } : {})
     }))
     const mode = usePlayMode.getState().mode
     if (mode.kind === 'explore' || mode.kind === 'conversation' || mode.kind === 'storyboard') {
@@ -85,7 +89,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
   },
 
   setSpeaker: (speakerSheet, speakerName) => {
-    set({ speakerSheet, speakerName, activeTree: null, activeNode: null })
+    set({ speakerSheet, speakerName, speakerThing: null, activeTree: null, activeNode: null })
   },
 
   setDynamicChoices: (dynamicChoices) => set({ dynamicChoices }),
@@ -164,6 +168,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
       activeTree: tree,
       activeNode: root,
       speakerSheet: tree.sheetId,
+      speakerThing: tree.thing ?? null,
       speakerName: name
     })
 
@@ -197,6 +202,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
 
       sendParleyToChat({
         npcSheet: speakerSheet,
+        thing: state.speakerThing,
         npcName: speakerName,
         said: choice.label,
         checkLine: rollResultText,
@@ -244,6 +250,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
     // Dynamic DM choice or custom freeform option without a tree node -> hand directly to DM
     sendParleyToChat({
       npcSheet: speakerSheet,
+      thing: state.speakerThing,
       npcName: speakerName,
       said: choice.label
     })
@@ -255,6 +262,7 @@ export const useDialogue = create<DialogueState>((set, get) => ({
       activeTree: null,
       activeNode: null,
       speakerSheet: null,
+      speakerThing: null,
       speakerName: null,
       dynamicChoices: []
     })

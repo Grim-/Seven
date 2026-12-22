@@ -1,7 +1,12 @@
+import type { Shapeshifter } from '../interfaces/Shapeshifter'
+import type { Animate } from '../interfaces/Animate'
 import { Component, createComponents, ENTITY_HOST, registerComponent, restoreComponent, type ComponentDef, type ComponentRecord, type GameEntity, type TooltipRow, type Verb } from '../core'
-import { PART_IDENTITY } from '../partGroups'
+import { OnBeforeDeath } from '../signals/body/OnBeforeDeath'
+import { OnFormRevert } from '../signals/forms/OnFormRevert'
+import { OnFormShift } from '../signals/forms/OnFormShift'
+import { FormPayload } from '../signals/payloads/FormPayload'
 import { manifestTypes } from '../beings/manifests'
-import { Health } from './Health'
+import { Body } from './Body'
 
 export interface FormLayer {
   form: string
@@ -22,7 +27,6 @@ export class Form extends Component {
   static readonly type: string = 'form'
   static readonly LABEL: string = 'Form'
   static readonly ICON: string = 'Repeat'
-  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'One shape the body can take. While it holds, its components lay over the body; each replaces the body\'s component of the same type. Give a form its own Health to give it its own health pool.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Identifier of this form.' },
@@ -86,16 +90,19 @@ export class Form extends Component {
   }
 }
 
-export class Forms extends Component {
+export class Forms extends Component implements Animate, Shapeshifter {
   static readonly type: string = 'forms'
   static readonly LABEL: string = 'Forms'
   static readonly ICON: string = 'Repeat'
-  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Shapes this body can shift between (a sword that becomes a knight, a druid that becomes a wolf). It is still one body: shifting changes it, never copies it.'
   static readonly PARAMS = {
     baseManifest: { kind: 'choice' as const, get choices() { return manifestChoices() }, default: 'item', description: 'What the body is in its own shape.' },
     baseLabel: { kind: 'text' as const, default: '', description: 'Name of its own shape, shown on the revert action.' },
     maxDepth: { kind: 'number' as const, default: 1, min: 1, max: 5, description: 'How many forms can be stacked (a form shifting again).' }
+  }
+
+  animates(): true {
+    return true
   }
 
   layers: FormLayer[] = []
@@ -141,11 +148,11 @@ export class Forms extends Component {
     const layer: FormLayer = { form: form.id, overlay: [], displaced: [], waiting: form.take().map((c) => c.toJSON()) }
     this.layers.push(layer)
     const added = this.settle(layer, body)
-    if (added.some((c) => c instanceof Health && c.get() <= 0)) {
+    if (added.some((c) => c instanceof Body && c.get() <= 0)) {
       this.revert()
       return `${form.title} is too spent to take`
     }
-    this.entity?.emit('OnFormShift', { form: form.id, manifest: this.manifest })
+    this.entity?.emit(OnFormShift, FormPayload.of({ form: form.id, manifest: this.manifest }))
     return true
   }
 
@@ -188,12 +195,12 @@ export class Forms extends Component {
       const back = restoreComponent(rec)
       if (back) body.add(back)
     }
-    const health = this.entity?.comp(Health)
+    const health = this.entity?.comp(Body)
     if (overflow > 0 && health) {
       health.change(-overflow)
       if (health.get() <= 0) health.kill('form broke')
     }
-    this.entity?.emit('OnFormRevert', { form: layer.form, manifest: this.manifest })
+    this.entity?.emit(OnFormRevert, FormPayload.of({ form: layer.form, manifest: this.manifest }))
     return true
   }
 
@@ -201,9 +208,9 @@ export class Forms extends Component {
     super.onApplied()
     const self = this.entity
     if (!self) return
-    this.bind(self, 'OnBeforeDeath', (payload) => {
+    this.listen(self, OnBeforeDeath, (payload) => {
       if (!this.top?.revertAtZero) return
-      this.revert(Number(payload.overflow) || 0)
+      this.revert(payload.overflow)
     })
   }
 

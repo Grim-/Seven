@@ -284,7 +284,9 @@ export function createMockLogicServices(opts?: {
   playerId?: string
   partyIds?: string[]
   passChecks?: boolean
-  entities?: Record<string, { name?: string; position?: [number, number]; hp?: number; maxHp?: number; components?: string[]; items?: string[]; stats?: Record<string, number> }>
+  entities?: Record<string, { name?: string; position?: [number, number]; hp?: number; maxHp?: number; components?: string[]; items?: string[]; stats?: Record<string, number>; tags?: string[] }>
+  /** Tags of referenced things, keyed `<port type>:<id>` (`item:silver_dagger`). */
+  tags?: Record<string, string[]>
 }): { services: LogicRuntimeServices; flags: Record<string, string | number | boolean>; log: string[] } {
   const flags: Record<string, string | number | boolean> = { ...(opts?.flags ?? {}) }
   const log: string[] = []
@@ -311,6 +313,8 @@ export function createMockLogicServices(opts?: {
     }),
     hasComponent: (id, comp) => Boolean(entities[id]?.components?.includes(comp) ?? passChecks),
     hasItem: (id, itemId) => Boolean(entities[id]?.items?.includes(itemId) ?? passChecks),
+    tagsOf: (thing) =>
+      thing.kind === 'entity' ? (entities[thing.id]?.tags ?? []) : thing.kind === 'ref' ? (opts?.tags?.[`${thing.refType}:${thing.id}`] ?? []) : null,
     getStat: (id, stat) => entities[id]?.stats?.[stat] ?? 12,
     getFlag: (key) => flags[key],
     setFlag: (key, value) => {

@@ -12,6 +12,7 @@ export function catalogFrom(data: CatalogData): Catalog {
     stats: (domain) => (domain === undefined ? data.stats : data.stats.filter((s) => s.domain === domain)),
     damageType: (id) => damage.get(id) ?? null,
     formula: (id) => data.formulas[id] ?? null,
+    ruleset: (id) => data.rulesets[id] ?? null,
     time: (id) => times.get(id) ?? null,
     times: () => data.times,
     check: (id) => checks.get(id) ?? null,

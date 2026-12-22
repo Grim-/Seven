@@ -1928,6 +1928,19 @@
     background: color-mix(in srgb, var(--color-panel) calc(85% + 15% * var(--solidity)), transparent);
   }
 
+  .shape-point.shape-corner {
+    background: var(--color-cyan);
+  }
+
+  .shape-point.shape-add {
+    opacity: 0.55;
+  }
+
+  .shape-point.shape-add:hover {
+    opacity: 1;
+    background: var(--color-cyan);
+  }
+
   .shape-path polyline {
     stroke: var(--color-cyan);
     stroke-dasharray: 4 3;

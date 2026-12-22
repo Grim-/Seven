@@ -17,6 +17,8 @@ import {
   useGraphDocEditor
 } from '../nodeGraph'
 import { Button } from '../ui'
+import { StudioItemHeader } from '../studio/StudioItemHeader'
+import { tagSuggestions } from '../studio/tagCounts'
 import { StoryboardSwitcher } from '../worlds/storyboardEditor/StoryboardSwitcher'
 import { LogicBoardTools } from './LogicBoardTools'
 
@@ -35,7 +37,7 @@ interface Props {
 const PORT_LEGEND = [
   { label: 'Exec', dot: 'bg-alert' },
   { label: 'Primitives', dot: 'bg-tint-cyan' },
-  { label: 'Entity / Damage', dot: 'bg-accent' },
+  { label: 'Entity', dot: 'bg-accent' },
   { label: 'World / Map', dot: 'bg-ok' }
 ] as const
 
@@ -82,6 +84,7 @@ export function LogicBoardEditor({
   })
 
   const errorCount = problems.filter((p) => p.severity === 'error').length
+  const tagSuggestionList = useMemo(() => tagSuggestions(allBoards), [allBoards])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg font-ui text-ink">
@@ -104,6 +107,17 @@ export function LogicBoardEditor({
             <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={onCreateNew}>
               New
             </Button>
+            <span className="h-4 w-px bg-line/60" aria-hidden />
+            <StudioItemHeader
+              name={board.title}
+              onRename={(title) => onSave({ ...board, title })}
+              tags={board.tags ?? []}
+              onTags={(tags) => onSave({ ...board, tags })}
+              tagSuggestions={tagSuggestionList}
+              description={board.description}
+              onDescription={(description) => onSave({ ...board, description })}
+            />
+            <span className="h-4 w-px bg-line/60" aria-hidden />
 
             <LogicBoardTools
               board={board}

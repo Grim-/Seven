@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:dungeon-rooms
 name = Dungeon Rooms by Biome
+tags = demo, dungeon, biome, frost, lava
 category = Proof
 order = 108
 size = 64

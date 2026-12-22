@@ -18,7 +18,9 @@ const FUNCTIONS: Record<string, (...args: number[]) => number> = {
   ceil: Math.ceil,
   round: Math.round,
   abs: Math.abs,
-  clamp: (x, a, b) => Math.min(b, Math.max(a, x))
+  clamp: (x, a, b) => Math.min(b, Math.max(a, x)),
+  /** pick(i, a, b, c…): the i-th value (from 1), the first below 1 and the last past the end. A table in one formula. */
+  pick: (i, ...values) => values[Math.min(values.length, Math.max(1, Math.floor(i))) - 1] ?? 0
 }
 
 const TOKEN = /\s*(?:(\d+)d(\d+)|(\d+(?:\.\d+)?)|([A-Za-z_][\w.]*)|(.))/y

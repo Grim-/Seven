@@ -2,12 +2,13 @@ import { registerDefType } from './defs'
 
 registerDefType({
   type: 'formula',
+  order: 30,
   label: 'Formula',
   plural: 'Formulas',
   icon: 'sigma',
   description: 'the game rules written as formulas, such as how much damage gets through; the game looks each up by its id',
   params: {
-    formula: { label: 'Formula', kind: 'formula', default: '0', description: 'Numbers, + - * / % ^, min max floor ceil round abs clamp, dice like 2d6, and the names the rule gives.' }
+    formula: { label: 'Formula', kind: 'formula', default: '0', description: 'Numbers, + - * / % ^, min max floor ceil round abs clamp, pick(i, a, b, …) for a table, dice like 2d6, and the names the rule gives.' }
   },
   starter: [
     {

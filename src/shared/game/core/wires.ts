@@ -19,4 +19,5 @@ const collect = (comps: Component[], pick: (c: Component) => WireSignal[]): Wire
 
 export const emitsOf = (comps: Component[]): WireSignal[] => collect(comps, (c) => c.emits())
 
-export const acceptsOf = (comps: Component[]): WireSignal[] => collect(comps, (c) => c.acceptedSignals())
+/** Every act the pieces offer, as signals a wire can send in. */
+export const actsOf = (comps: Component[]): WireSignal[] => collect(comps, (c) => c.acts().map((a) => ({ signal: a.id, label: a.label })))

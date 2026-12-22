@@ -9,8 +9,7 @@ import {
   Unlock,
   X
 } from 'lucide-react'
-import { Classes, type CharacterClass } from '@shared/game/components'
-import { createComponent } from '@shared/game/core'
+import { Progression, type CharacterClass } from '@shared/game/components'
 import { parseClassTemplateDef, type ClassTemplateDef } from '@shared/game/defs/classes'
 import { CLASS_TEMPLATES } from '@shared/game/templateKinds'
 import { ShellFace } from '../../ui'
@@ -87,7 +86,7 @@ async function persistClassArt(classId: string, assetId: string | null): Promise
  * 1-click AI art generation, lineage links, and direct Awakening/Unlock actions.
  */
 function ClassesScreen({ entity, catalog, act }: ScreenProps) {
-  const classesComp = entity.comp(Classes)
+  const classesComp = entity.comp(Progression)
   const heldList = classesComp?.held ?? []
   const pendingList = classesComp?.pendingUnlocks ?? []
 
@@ -190,7 +189,7 @@ function ClassesScreen({ entity, catalog, act }: ScreenProps) {
 
   const acceptAwakening = (classId: string, label: string) => {
     act((e) => {
-      const cls = e.comp(Classes)
+      const cls = e.comp(Progression)
       if (!cls) return 'character has no Classes component'
       const ok = cls.acceptUnlock(classId)
       if (!ok) return `Could not accept ${label}`
@@ -201,7 +200,7 @@ function ClassesScreen({ entity, catalog, act }: ScreenProps) {
 
   const dismissAwakening = (classId: string) => {
     act((e) => {
-      const cls = e.comp(Classes)
+      const cls = e.comp(Progression)
       if (!cls) return 'character has no Classes component'
       cls.dismissUnlock(classId)
       return true
@@ -210,15 +209,9 @@ function ClassesScreen({ entity, catalog, act }: ScreenProps) {
 
   const unlockClass = (classId: string, label: string) => {
     act((e) => {
-      let cls = e.comp(Classes)
-      if (!cls) {
-        const created = createComponent({ type: 'classes', id: 'classes', name: 'Classes', params: {} })
-        if (!(created instanceof Classes)) return 'could not initialize Classes'
-        e.add(created)
-        cls = created
-      }
+      const cls = e.ensure(Progression)
       const res = cls.grantClass(classId, { level: 1 })
-      if (!res) return `Could not unlock ${label}`
+      if (!res.ok) return res.reasons?.join('; ') || `Could not unlock ${label}`
       toast.success('Calling Unlocked', `${label} (Level 1) joined your build!`)
       return true
     })
@@ -570,7 +563,7 @@ registerGameScreen({
   defaultSize: { w: 940, h: 600 },
   when: (_entity, catalog) => Object.keys(catalog.templates?.(CLASS_TEMPLATES) ?? {}).length > 0,
   badge: (entity) => {
-    const cls = entity.comp(Classes)
+    const cls = entity.comp(Progression)
     if (!cls) return null
     const pending = cls.pendingUnlocks.length
     return pending > 0 ? pending : null

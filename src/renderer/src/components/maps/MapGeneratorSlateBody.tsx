@@ -173,6 +173,7 @@ export function MapGeneratorSlateBody({
         name: g.name,
         category: 'Saved' as const,
         description: g.description ?? `${g.nodes.length} nodes · ${g.width}×${g.height}`,
+        tags: g.tags ?? [],
         graph: g,
         builtin: false
       }))
@@ -666,7 +667,7 @@ export function MapGeneratorSlateBody({
     try {
       const text = formatMapRecipeDsl(rec.graph, mapNodeRegistry, {
         includePositions: false,
-        meta: { id: rec.id, name: rec.name, category: rec.category, description: rec.description }
+        meta: { id: rec.id, name: rec.name, category: rec.category, description: rec.description, tags: [...(rec.tags ?? [])] }
       })
       await navigator.clipboard.writeText(text)
       toast.success(`Copied "${rec.name}" as .maprecipe`)

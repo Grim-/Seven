@@ -1,6 +1,7 @@
 [meta]
 id = builtin:overworld:void
 name = Void & Winding Trails
+tags = overworld, void, floating, trails
 category = Overworld
 order = 43
 size = 64

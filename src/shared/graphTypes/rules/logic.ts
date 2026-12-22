@@ -1,5 +1,23 @@
-import { registerGraphConversion } from '../types'
+import { domainOf, registerGraphConversion } from '../types'
 import { compAt } from '../values'
+
+// Named Character -> Entity (a picked character sheet plugs into any Target port)
+registerGraphConversion({
+  id: 'character-to-entity',
+  order: 59,
+  applies: (from, to) => from.type === 'character' && to.type === 'entity',
+  resolve: () => ({ result: { type: 'entity' }, step: 'Character as entity' }),
+  convert: (value) => ({ kind: 'entity', id: value.kind === 'ref' ? value.id : '' })
+})
+
+// Any reference -> Text (its id, for logs, notices and keys)
+registerGraphConversion({
+  id: 'ref-to-string',
+  order: 64,
+  applies: (from, to) => from.type !== 'signal' && domainOf(from.type) === 'ref' && to.type === 'string',
+  resolve: () => ({ result: { type: 'string' }, step: 'Reference id as text' }),
+  convert: (value) => ({ kind: 'string', value: value.kind === 'ref' ? value.id : '' })
+})
 
 // Single Entity -> 1-element Entity List
 registerGraphConversion({
@@ -8,18 +26,6 @@ registerGraphConversion({
   applies: (from, to) => from.type === 'entity' && to.type === 'entityList',
   resolve: () => ({ result: { type: 'entityList' }, step: 'Wrap entity as list' }),
   convert: (value) => (value.kind === 'entity' ? { kind: 'entityList', ids: value.id ? [value.id] : [] } : { kind: 'entityList', ids: [] })
-})
-
-// Number (float / int) -> Damage (physical default)
-registerGraphConversion({
-  id: 'number-to-damage',
-  order: 61,
-  applies: (from, to) => (from.type === 'float' || from.type === 'int') && to.type === 'damage',
-  resolve: () => ({ result: { type: 'damage' }, step: 'Number to physical damage' }),
-  convert: (value) => {
-    const amount = value.kind === 'number' && value.lanes[0] !== undefined ? compAt(value.lanes[0], 0, 1) : 0
-    return { kind: 'damage', amount, damageType: 'physical' }
-  }
 })
 
 // Signal <-> String

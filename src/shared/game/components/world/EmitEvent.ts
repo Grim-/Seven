@@ -1,12 +1,10 @@
 import { registerComponent, GameEntity, type Component, type ParamSchema, type Verb, type WireSignal } from '../../core'
-import { PART_TRIGGERS } from '../../partGroups'
 import type { ActionEvent } from '../Action'
 import { WorldPiece } from './WorldPiece'
 
 export class EmitEvent extends WorldPiece {
   static readonly type: string = 'world.emitEvent'
   static readonly LABEL: string = 'Emit Event'
-  static readonly GROUP = PART_TRIGGERS
   static readonly DESCRIPTION: string = 'Sends a named event down every link leaving this map thing. Reactions on the linked things listen for it.'
   static readonly PARAMS: ParamSchema = {
     ...WorldPiece.PARAMS_BASE,

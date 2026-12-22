@@ -47,7 +47,6 @@ import {
   mapArea,
   mapObjects, objectCenter, placeContext,
   moveLayer,
-  newObject,
   placeId,
   placeTree,
   regionTree,
@@ -92,7 +91,7 @@ import { cn } from '../../lib/cn'
 import { entryMenuAt } from '../../views/data/entryMenu'
 import { MapCanvas } from './MapCanvas'
 import type { PredefinedObject } from '@shared/game/predefinedObjects'
-import type { StoredMapObject } from '@shared/game/mapObjects'
+import { objectLayerFrom, type StoredMapObject } from '@shared/game/mapObjects'
 import { TerritoryPainter, VoronoiRegionOverlay, type PaintTarget } from './VoronoiRegionOverlay'
 import { AtlasBuildPalette } from './AtlasBuildPalette'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
@@ -1272,13 +1271,7 @@ function PlacesOnMap({
     }
     if (activeTool === 'prop') {
       if (quickAtlasProp) {
-        const obj = newObject(quickAtlasProp.name, quickAtlasProp.image, quickAtlasProp.size, at)
-        obj.collision = quickAtlasProp.collision
-        if (quickAtlasProp.comps?.length) obj.comps = [...quickAtlasProp.comps]
-        if ('entry' in quickAtlasProp && quickAtlasProp.entry) obj.entry = quickAtlasProp.entry
-        if ('storyboardId' in quickAtlasProp && quickAtlasProp.storyboardId) obj.storyboardId = quickAtlasProp.storyboardId
-        if ('subInputs' in quickAtlasProp && quickAtlasProp.subInputs) obj.subInputs = quickAtlasProp.subInputs
-        if ('graph' in quickAtlasProp && quickAtlasProp.graph) obj.graph = quickAtlasProp.graph
+        const obj = objectLayerFrom(quickAtlasProp, at)
         changeMap({ ...mapDraft, layers: [...mapDraft.layers, obj] })
         change((u) => org.claim(u, mapThingKey(PROP_THING, obj.id)))
         navigateTarget(null)
@@ -2077,15 +2070,15 @@ function PlacesOnMap({
                           }))
                         }
                   }
-                  onResizeTrigger={
+                  onReshapeTrigger={
                     isPlayerMode || layerLocked.triggers
                       ? undefined
-                      : (id, w, h) => {
+                      : (id, bounds) => {
                           change((u) => ({
                             ...u,
                             triggers: (u.triggers ?? []).map((t) =>
                               t.id === id && t.shape.kind === 'box'
-                                ? { ...t, shape: { ...t.shape, w, h } }
+                                ? { ...t, shape: { ...t.shape, ...bounds } }
                                 : t
                             )
                           }))

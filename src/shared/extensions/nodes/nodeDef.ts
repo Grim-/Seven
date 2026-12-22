@@ -23,6 +23,8 @@ export interface NodeDef<In extends PortSpec = PortSpec, Out extends PortSpec = 
   readonly description?: string
   /** Where the node is listed in the node picker. */
   readonly group?: string
+  /** Place of its group in the node picker (lower first). */
+  readonly groupOrder?: number
   readonly subgroup?: string
   /** Lucide icon name rendered via `NamedIcon`. */
   readonly icon?: string

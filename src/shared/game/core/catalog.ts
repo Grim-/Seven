@@ -1,3 +1,4 @@
+import type { RulesetDef } from './RulesetDef'
 import type { ClockConfig } from './clock'
 import type { ComponentDef } from './registry'
 import type { Template } from './GameEntity'
@@ -63,6 +64,7 @@ export interface Catalog {
   stats(domain?: string): StatDef[]
   damageType(id: string): DamageTypeDef | null
   formula(id: string): string | null
+  ruleset(id: string): RulesetDef | null
   time(id: string): TimeDef | null
   times(): TimeDef[]
   check(id: string): CheckDef | null

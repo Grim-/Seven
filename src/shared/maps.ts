@@ -6,11 +6,13 @@ import type { EntityRecord } from './game/core/GameEntity'
 import { cleanTrigger, type TriggerDef } from './game/triggers'
 import { cleanStoryboardBinding, type StoryboardBinding } from './game/storyboards'
 import { cleanComponents, cleanInteractionPoints } from './game/core/params'
-import type { ComponentDef } from './game/core/registry'
+import { componentClass, type ComponentDef } from './game/core/registry'
+import { isAnimate } from './game/interfaces/Animate'
 import type { ConditionDef } from './game/core/conditions'
 import { wireActKind, type WireAct } from './game/wireActs'
 import { refsIn } from './story'
 import { cleanMapGraph, type MapGraph } from './mapGraphs'
+import { cleanTagList } from './tags'
 
 export interface LayerBase {
   id: string
@@ -211,16 +213,16 @@ export interface ObjectLayerData extends LayerBase, PictureLayer, StoryboardBind
   collisionBox?: CollisionBox
   entry?: string | null
   states?: ObjectStateRule[]
+  /** The faction that owns it. */
+  owner?: string
   comps?: ComponentDef[]
   /** Optional per-placement crew character template overrides (indexed by VesselCrew roles). */
   crew?: string[]
 }
 
-const BEING_COMP_TYPES = new Set(['vessel', 'locomotion', 'forms', 'bond', 'containment'])
-
-/** True when a placed map object spawns as an independent dynamic Being (e.g. a Vessel) in Play. */
+/** True when a placed map object spawns as an independent being in play: one of its pieces makes it act on its own (see `Animate`). */
 export function isBeingMapObject(obj: Pick<ObjectLayerData, 'comps'>): boolean {
-  return (obj.comps ?? []).some((c) => BEING_COMP_TYPES.has(c.type))
+  return (obj.comps ?? []).some((c) => isAnimate(componentClass(c.type)?.prototype))
 }
 
 export type MapLayer = TileLayerData | ImageLayerData | GroupLayerData | ObjectLayerData
@@ -278,6 +280,7 @@ export interface MapData {
   id: string
   name: string
   size: Size
+  tags?: string[]
   tile: Size
   tilesets: Tileset[]
   layers: MapLayer[]
@@ -451,6 +454,8 @@ export interface MapMeta {
   id: string
   name: string
   size: Size
+  /** What it is (`dungeon`, `frost`, `arena`); set by hand or copied from the recipe it was made from. */
+  tags?: string[]
   updatedAt: number
 }
 
@@ -466,12 +471,12 @@ function cleanZoom(raw: unknown): ZoomRange {
   return { min: n(v.min), max: n(v.max) }
 }
 
-function cleanCollision(raw: unknown): PropCollision {
+export function cleanCollision(raw: unknown): PropCollision {
   const s = String(raw).trim().toLowerCase()
   return s === 'passable' || s === 'water' || s === 'bridge' ? s : 'solid'
 }
 
-function cleanCollisionBox(raw: unknown): CollisionBox | undefined {
+export function cleanCollisionBox(raw: unknown): CollisionBox | undefined {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return undefined
   const v = raw as Record<string, unknown>
   const clamp01 = (val: unknown, fallback: number) =>
@@ -504,7 +509,7 @@ function cleanStateRule(raw: unknown): ObjectStateRule | null {
   }
 }
 
-function cleanStateRules(raw: unknown): ObjectStateRule[] {
+export function cleanStateRules(raw: unknown): ObjectStateRule[] {
   return Array.isArray(raw) ? raw.map(cleanStateRule).filter((r): r is ObjectStateRule => r !== null) : []
 }
 
@@ -535,7 +540,8 @@ function cleanLayer(raw: unknown): MapLayer | null {
       states: cleanStateRules(v.states),
       interactionPoints: cleanInteractionPoints(v.interactionPoints),
       comps: cleanComponents(v.comps),
-      ...(Array.isArray(v.crew) && v.crew.length ? { crew: v.crew.map((c) => str(c)) } : {})
+      ...(Array.isArray(v.crew) && v.crew.length ? { crew: v.crew.map((c) => str(c)) } : {}),
+      ...(str(v.owner) ? { owner: str(v.owner) } : {})
     }
   }
   return null
@@ -764,7 +770,8 @@ export function cleanSpawners(raw: unknown): CreatureSpawner[] {
 
 export function mapMeta(raw: unknown, id: string): MapMeta {
   const v = obj(raw)
-  return { id, name: str(v.name, id), size: size(v.size), updatedAt: num(v.updatedAt, 0) }
+  const tags = cleanTagList(v.tags)
+  return { id, name: str(v.name, id), size: size(v.size), ...(tags.length ? { tags } : {}), updatedAt: num(v.updatedAt, 0) }
 }
 
 const withGenerator = (raw: unknown): { generator?: MapGraph } => {

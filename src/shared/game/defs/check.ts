@@ -39,9 +39,11 @@ const STARTER: StarterDef[] = [
 
 registerDefType({
   type: 'check',
+  order: 50,
   label: 'Check',
   plural: 'Checks',
   icon: 'dices',
+  port: { type: 'check', node: 'logic_check_ref', subgroup: 'gameRules' },
   description: 'rolls the game asks a character for, such as Perception or a Strength check: the dice and the bonus from the roller’s stats',
   params: {
     group: { label: 'Group', kind: 'text', default: 'skill', description: 'Where it is listed, such as attribute or skill.' },

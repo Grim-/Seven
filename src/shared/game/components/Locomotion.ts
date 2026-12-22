@@ -1,5 +1,6 @@
+import type { Mover } from '../interfaces/Mover'
+import type { Animate } from '../interfaces/Animate'
 import { Component, registerComponent, type TooltipRow } from '../core'
-import { PART_TRAVEL } from '../partGroups'
 import { movementMode, movementModes } from './movement'
 
 export interface TravelPlan {
@@ -7,15 +8,18 @@ export interface TravelPlan {
   seconds: number
 }
 
-export class Locomotion extends Component {
+export class Locomotion extends Component implements Animate, Mover {
   static readonly type: string = 'locomotion'
   static readonly LABEL: string = 'Locomotion'
   static readonly ICON: string = 'Footprints'
-  static readonly GROUP = PART_TRAVEL
   static readonly DESCRIPTION: string = 'One way this body moves (walk, swim, sail, fly…) and how fast. Add one per way it can move.'
   static readonly PARAMS = {
     mode: { kind: 'choice' as const, get choices() { return movementModes().map((m) => m.id) }, get labels() { return Object.fromEntries(movementModes().map((m) => [m.id, m.label])) }, default: 'walk', description: 'How it moves.' },
     pace: { kind: 'number' as const, default: 400, min: 1, max: 100000, description: 'Map pixels it covers in one in-world hour this way.' }
+  }
+
+  animates(): true {
+    return true
   }
 
   canApply(): true {

@@ -2,6 +2,7 @@
 [meta]
 id = fireball_explosion
 name = Fireball Explosion
+tags = fire, spell, explosion, shake
 category = spell
 space = world
 order = 2

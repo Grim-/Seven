@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:molten-core-dungeon
 name = Frozen Dungeon, Molten Core
+tags = demo, dungeon, frost, lava, temperature
 category = Proof
 order = 114
 size = 64

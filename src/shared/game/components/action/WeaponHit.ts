@@ -2,9 +2,11 @@ import { HARM, type EffectGroup } from '../../effectGroups'
 import { entryLink, registerComponent, type Component, type GameEntity, type TooltipRow } from '../../core'
 import { ITEM_KIND } from '../../templateKinds'
 import { Ability } from '../Abilities'
-import { ActionPiece, actionValue, expectedActionValue, type ActionEvent, type UseContext } from '../Action'
+import { ActionPiece, actionValue, contextOf, expectedActionValue, type ActionEvent, type UseContext } from '../Action'
+import { OnHit } from '../../signals/combat/OnHit'
+import { DamageDealtPayload } from '../../signals/payloads/DamageDealtPayload'
 import { Item } from '../Inventory'
-import { Health } from '../Health'
+import { Body } from '../Body'
 import { Weapon } from '../item/Weapon'
 
 export class WeaponHit extends ActionPiece {
@@ -30,28 +32,28 @@ export class WeaponHit extends ActionPiece {
 
   canUse(ctx: UseContext): true | string {
     if (!this.weapon()) return 'it is not inside a weapon'
-    if (!ctx.target?.comp(Health) || ctx.target.comp(Health)?.isDead) return 'nothing to hit'
+    if (!ctx.target?.comp(Body) || ctx.target.comp(Body)?.isDead) return 'nothing to hit'
     return true
   }
 
   handle(event: ActionEvent): void {
     const weapon = this.weapon()
     const item = weapon?.item
-    const health = event.target?.comp(Health)
+    const health = event.target?.comp(Body)
     if (!weapon || !item || !health || !event.target) return
     const from = health.get()
     let hits = 0
     for (let i = 0; i < Number(this.params.times); i++) {
       if (health.isDead) break
       const amount = actionValue(`(${String(weapon.params.damage)}) + (${String(this.params.bonus)})`, { ...event, hit: i }, `${this.seed(event)}:${i}`)
-      health.damage(amount, { type: String(weapon.params.damageType), cause: item.id, source: event.user })
-      item.fire('OnHit', event, { damage: amount })
+      health.damage(amount, { type: String(weapon.params.damageType), cause: item.id, source: event.user }, contextOf(event, 1))
+      item.fire('OnHit', event, DamageDealtPayload.of({ amount, type: String(weapon.params.damageType), cause: item.id, source: event.user.uid, target: event.target.uid }))
       hits++
     }
     const to = health.get()
     const dealt = from - to
     if (!event.nonTriggering && dealt > 0) {
-      event.user.emit('OnHit', { target: event.target.uid, damage: dealt, type: String(weapon.params.damageType), action: item.id, chainDepth: (event.chainDepth ?? 0) + 1 })
+      event.user.emit(OnHit, DamageDealtPayload.of({ amount: dealt, type: String(weapon.params.damageType), cause: item.id, source: event.user.uid, target: event.target.uid }), contextOf(event, 1))
     }
     this.report(event, { hits, from, to }, `${entryLink(ITEM_KIND, item.id)} hit ${event.target.named} ${hits === 1 ? 'once' : `${hits} times`} for ${dealt} (${from} → ${to} HP)${health.isDead ? `; ${event.target.named} is down` : ''}.`)
     this.next(event)
@@ -67,7 +69,7 @@ export class WeaponHit extends ActionPiece {
 
   score(ctx: UseContext): number {
     const weapon = this.weapon()
-    const health = ctx.target?.comp(Health)
+    const health = ctx.target?.comp(Body)
     if (!this.action || !weapon || !ctx.target || !health || health.isDead) return 0
     const times = Math.max(1, Math.floor(Number(this.params.times) || 1))
     const raw = Math.max(0, expectedActionValue(`(${String(weapon.params.damage)}) + (${String(this.params.bonus)})`, { ...ctx, action: this.action }))

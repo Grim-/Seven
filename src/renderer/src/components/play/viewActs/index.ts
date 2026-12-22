@@ -9,6 +9,7 @@ import './script'
 import './recruit'
 import './cue'
 import './speak'
+import './narrate'
 import './vfx'
 import './wires'
 

@@ -1,15 +1,14 @@
+import type { ZoneRule } from '../../interfaces/ZoneRule'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place marking an
  * area puzzle, riddle, or environmental trial whose completion sets a story flag.
  */
-export class ZonePuzzle extends Component {
+export class ZonePuzzle extends Component implements ZoneRule {
   static readonly type: string = 'zone.puzzle'
   static readonly LABEL: string = 'Zone Puzzle'
   static readonly ICON: string = 'Puzzle'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Attaches an interactive area puzzle or environmental trial to a Region or Place that unlocks progress when solved.'
   static readonly PARAMS = {
@@ -60,6 +59,16 @@ export class ZonePuzzle extends Component {
   get hint(): string {
     return String(this.params.hint || '').trim()
   }
+
+  overridesRegion(): boolean {
+    return true
+  }
+
+  zoneNotes(): string[] {
+    if (!this.title && !this.prompt) return []
+    return [`Area trial: ${this.title || this.puzzleId}${this.solvedFlag ? ` (flag: ${this.solvedFlag})` : ''}`]
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = []

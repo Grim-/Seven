@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react'
 import { Shield, X } from 'lucide-react'
-import { Equipment, Inventory, Item, Stats } from '@shared/game/components'
+import { Equipment, Inventory, Item, Body } from '@shared/game/components'
 import { Button, openMenu } from '../../../ui'
 import { BrowsePick } from '../../../ui/BrowsePick'
 import { KindIcon } from '../../../../lib/library'
@@ -16,7 +16,7 @@ const slotOfDrag = (from: string) => (from.startsWith('slot:') ? from.slice(5) :
 function EquipmentPanel({ comp, entity, catalog, changed }: PanelProps<Equipment>) {
   const bag = entity.comp(Inventory)
   const carried = bag?.items ?? []
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   const armour = Math.round(stats?.value('armour') ?? stats?.value('armor') ?? 10)
   const allSlots = comp.slotList()
   const gearSlots = allSlots.filter((s) => s.kind !== 'belt')

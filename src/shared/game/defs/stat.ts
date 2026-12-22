@@ -27,9 +27,11 @@ export const DAMAGE_STARTER: [string, string][] = [
 
 registerDefType({
   type: 'stat',
+  order: 10,
   label: 'Stat',
   plural: 'Stats',
   icon: 'bar-chart-3',
+  port: { type: 'stat', node: 'logic_stat_ref', subgroup: 'gameRules' },
   description: 'game stats: attributes, the maximum of each resource (Health, Stamina, Mana), combat numbers and resists, with their default, limits and what refills them',
   params: {
     domain: { label: 'Group', kind: 'text', default: 'attribute', description: 'The group it belongs to (attribute, resource, combat, resist…). Buffs and equipment change stats by group and id.', section: 'Values' },

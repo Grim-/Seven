@@ -27,10 +27,21 @@ Logic Boards are typed-port visual scripts sharing the same node canvas, inline 
 - **Typed Port Color Legend:**
   - **Red (`Exec`):** Execution flow pulses.
   - **Cyan (`Primitives`):** `Float`, `Int`, `Bool`, `Text`, `Signal`, `Vector2/3`.
-  - **Amber (`Entity / Damage`):** `Entity`, `Entities`, `Damage` (amount + type), `Damage Type`, `Item`, `Buff`, `Creature`, `Loot Table`.
+  - **Amber (`Entity`):** `Entity`, `Entities`, `Damage Type`, `Item`, `Buff`, `Creature`, `Loot Table`.
   - **Green (`World / Map`):** `Map`, `Map Graph`, `Biome`, `Weather`, `Faction`, `Place`, `World`, `Storyboard`.
 - **Reusable by Design:** Wire `On Trigger.Triggerer -> Deal Damage.Target` so a trap hits any NPC, creature, or party member who triggers it. Drop **Get Player** only when you explicitly want the player. Wire `On Trigger.Active Map` into **Set Map Weather** or **Run Map Graph** to mutate the live map dynamically.
 - **Run Live Anytime:** Click **Run Live** in the Logic Board toolbar to trigger a board directly against any World, or attach it to a **TriggerZone**, interactive prop, or **World Signal**.
+
+## Starting and Organising Boards
+
+Storyboards, Logic Boards, Maps and VFX share one landing page.
+
+- **New** (on the page, or **New** in the header from anywhere) opens a picker: Blank, then every recipe grouped by category. Pick one and it opens straight away, named after the recipe.
+- **Find a recipe or board:** type to search, or type `#trap` (or click a tag chip) to show only that tag. Press `/` to jump to the search, `Enter` to pick the first match.
+- **Rename:** click a card's name. **Tags:** click the tag button on the card and add or remove tags; suggestions come from tags already used in that studio.
+- **Select several:** click the check on a card (or `Space`), `Ctrl+click` to add one, `Shift+click` for a run, `Ctrl+A` for all shown (filter first to select just a tag). While anything is selected a click toggles. The bar at the top then tags or deletes them all at once; `Delete` deletes the selection, `Esc` clears it. Arrow keys move between cards, `Enter` opens one. The same works on the Maps, VFX and World Studio pages.
+- **Inside an editor** (Storyboard, Logic Board, Map, VFX) the same name, tags and description sit at the top: click the name to rename, the tag button for tags, the page button for the description. Board renames undo with `Ctrl+Z`.
+- **Right-click a card** for Open, Rename, Edit tags, Duplicate, Run, Copy recipe, Export and Delete. Right-click a recipe to Inspect it without making a copy.
 
 ## Working Faster on the Canvas
 

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:basic:image-island
 name = Island from Image
+tags = island, image, starter
 category = Basic
 order = 11
 size = 64

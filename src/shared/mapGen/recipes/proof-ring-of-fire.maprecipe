@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:ring-of-fire
 name = Coastline Ring of Fire
+tags = demo, coast, lava, fire
 category = Proof
 order = 112
 size = 64

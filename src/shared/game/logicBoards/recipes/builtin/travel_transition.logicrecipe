@@ -1,6 +1,7 @@
 [meta]
 id = portal
 name = "Waypoint / Warp Triggerer"
+tags = travel, warp
 category = travel
 dmCallable = true
 description = "Plays a warp VFX at the trigger position and moves whoever triggered the waypoint to a target Map and Vector2 coordinate."

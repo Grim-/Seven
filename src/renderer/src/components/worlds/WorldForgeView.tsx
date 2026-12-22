@@ -67,17 +67,21 @@ export function WorldForgeView({ onBack, onCreated }: Props) {
   const savedGraphs = useMapGraphStore((s) => s.graphs)
   const registeredRecipes = useExtensions(mapRecipeRegistry)
   const allRecipes = useMemo<MapRecipeDef[]>(() => {
-    const custom: MapRecipeDef[] = savedGraphs.map((g) => ({
-      id: g.id,
-      name: g.name,
-      category: 'Saved',
-      description: g.description ?? 'Saved custom procedural map graph.',
-      order: -10,
-      graph: g
-    }))
-    const builtins = [...registeredRecipes].sort(
-      (a, b) => (a.order ?? 100) - (b.order ?? 100) || a.name.localeCompare(b.name)
-    )
+    const isStandaloneGenerator = (r: MapRecipeDef) =>
+      !r.graph.nodes.some((n) => n.kind === 'image_field' || n.kind === 'get_map')
+    const custom: MapRecipeDef[] = savedGraphs
+      .map((g) => ({
+        id: g.id,
+        name: g.name,
+        category: 'Saved',
+        description: g.description ?? 'Saved custom procedural map graph.',
+        order: -10,
+        graph: g
+      }))
+      .filter(isStandaloneGenerator)
+    const builtins = [...registeredRecipes]
+      .filter(isStandaloneGenerator)
+      .sort((a, b) => (a.order ?? 100) - (b.order ?? 100) || a.name.localeCompare(b.name))
     return [...custom, ...builtins]
   }, [savedGraphs, registeredRecipes])
 

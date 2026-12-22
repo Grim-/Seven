@@ -10,7 +10,7 @@ import {
   Sparkle,
   Sparkles
 } from 'lucide-react'
-import { Classes, Traits, usableAbilities, type Ability, type Trait } from '@shared/game/components'
+import { Progression, Traits, usableAbilities, type Ability, type Trait } from '@shared/game/components'
 import { EmptyState, VirtualGrid, VirtualList, openMenu } from '../../ui'
 import { hideTip, showTip } from '../../ui/TooltipHost'
 import { GameArtTile } from '../../../game/ui'
@@ -221,7 +221,7 @@ function SpellBookScreen(props: ScreenProps) {
   const { entity, act, visitor, catalog } = props
   const all = usableAbilities(entity)
   const traits = entity.comp(Traits)?.held ?? []
-  const heldClasses = entity.comp(Classes)?.held ?? []
+  const heldClasses = entity.comp(Progression)?.held ?? []
 
   const classTitleOf = (classId: string) =>
     heldClasses.find((c) => c.id === classId)?.title || String(catalog.template('game_class', classId)?.label || classId)
@@ -282,7 +282,7 @@ function SpellBookScreen(props: ScreenProps) {
       if (facet.kind === 'class' && t.sourceClass !== facet.id) return false
       if (!q) return true
       const m = traitMeta(t, catalog)
-      const hay = `${m.label} ${m.description} ${t.sourceClass} ${String(t.params.signal || '')}`.toLowerCase()
+      const hay = `${m.label} ${m.description} ${t.sourceClass} ${t.reactsTo()}`.toLowerCase()
       return hay.includes(q)
     })
   }, [traits, catalog, search, facet])
@@ -763,7 +763,7 @@ function SpellBookScreen(props: ScreenProps) {
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <h2 className="font-display text-[19px] font-bold leading-tight text-ink">{selTraitMeta.label}</h2>
                 <span className="text-[10.5px] font-semibold text-tint-purple">
-                  {selectedTrait.isActive() ? 'Active' : 'Inactive'} · {String(selectedTrait.params.signal || 'Passive')}
+                  {selectedTrait.isActive() ? 'Active' : 'Inactive'} · {selectedTrait.reactsTo() || 'Passive'}
                 </span>
               </div>
             </div>

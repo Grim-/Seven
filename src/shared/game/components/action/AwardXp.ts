@@ -1,11 +1,11 @@
 import { HELP, type EffectGroup } from '../../effectGroups'
 import { registerComponent } from '../../core'
 import { ActionPiece, type ActionEvent } from '../Action'
-import { Progression } from '../Progression'
+import { Progression } from '../progression/Progression'
 
 export class AwardXp extends ActionPiece {
   static readonly type: string = 'action.awardXp'
-  static readonly DESCRIPTION: string = 'Grants XP to the target character (which also cascades to each of its classes).'
+  static readonly DESCRIPTION: string = 'Grants XP to the target character. XP raises the character level; with one class the level goes to it, with several it waits as an unspent level.'
   static readonly PARAMS = {
     ...ActionPiece.PARAMS_BASE,
     amount: { kind: 'formula' as const, default: '50', description: 'XP amount or formula to grant.' },

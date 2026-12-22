@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:volcano
 name = Volcano
+tags = demo, volcano, lava, island
 category = Proof
 order = 109
 size = 64

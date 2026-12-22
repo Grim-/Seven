@@ -9,7 +9,7 @@ import {
   Weight,
   Zap
 } from 'lucide-react'
-import { Buffs, Progression, Stats, resourcesOf } from '@shared/game/components'
+import { Buffs, Progression, Body, resourcesOf } from '@shared/game/components'
 import { checkBonus } from '@shared/game/rules'
 import { showName } from '@shared/ids'
 import { hideTip, showTip } from '../../ui/TooltipHost'
@@ -36,7 +36,7 @@ function rollD20(): number {
  * - Borderless Skills Ledger with proficiency markers
  */
 function CharacterScreen({ entity, catalog, visitor }: ScreenProps) {
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   const buffs = entity.comp(Buffs)?.held ?? []
   const progression = entity.comp(Progression)
   const checks = catalog.checks()

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:stamp-dungeon
 name = Lava Stamp on a Dungeon
+tags = demo, dungeon, lava, stamp
 category = Proof
 order = 100
 size = 64

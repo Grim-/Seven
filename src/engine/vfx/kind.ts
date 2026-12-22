@@ -4,6 +4,7 @@ import { nodeParamFields } from '@shared/graphTypes'
 import { VfxLayerNode } from '@shared/vfx/nodes'
 import { vfxGraphOf } from '@shared/vfx/graph/prefab'
 import { cleanVfxGraph, isVfxGraph, type VfxGraph, type VfxGraphNode } from '@shared/vfxGraphs'
+import { tagLine } from '@shared/tags'
 import type { Kind } from '../library/kinds'
 import { registerKind } from '../library/kindRegistry'
 import { freeName, type EntryRef } from '../library/packing'
@@ -38,7 +39,7 @@ function describeGraph(graph: VfxGraph): string {
   const subs = vfxRefs(graph)
     .map((r) => `- ${nodeName(r.node)} -> ${r.id}`)
     .join('\n')
-  return [`# ${graph.name}`, summary(graph), graph.description ?? '', layers ? `## Layers\n${layers}` : '', subs ? `## Sub-Emitters\n${subs}` : '']
+  return [`# ${graph.name}`, summary(graph), graph.description ?? '', tagLine(graph.tags), layers ? `## Layers\n${layers}` : '', subs ? `## Sub-Emitters\n${subs}` : '']
     .filter(Boolean)
     .join('\n\n')
 }

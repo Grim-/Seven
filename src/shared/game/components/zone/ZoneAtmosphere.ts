@@ -1,5 +1,5 @@
+import type { ZoneRule } from '../../interfaces/ZoneRule'
 import { Component, registerComponent, type TooltipRow } from '../../core'
-import { PART_ZONES } from '../../partGroups'
 import { cleanVisualEffects, type VisualEffectInstance } from '../../../visualEffects/types'
 
 export type ZoneMoodPreset =
@@ -29,11 +29,10 @@ export const ZONE_MOOD_PRESETS: ZoneMoodPreset[] = [
  * Pure data-defined ECS component controlling a Region or Place's ambient mood light
  * (wired to Seven's MoodGlow), ambient soundscape track, weather, and lighting note.
  */
-export class ZoneAtmosphere extends Component {
+export class ZoneAtmosphere extends Component implements ZoneRule {
   static readonly type: string = 'zone.atmosphere'
   static readonly LABEL: string = 'Zone Atmosphere'
   static readonly ICON: string = 'CloudRain'
-  static readonly GROUP = PART_ZONES
   static readonly DESCRIPTION: string =
     'Drives ambient mood lighting (MoodGlow), soundscape music/audio, weather, and atmospheric lighting notes for a Region or Place.'
   static readonly PARAMS = {
@@ -115,6 +114,19 @@ export class ZoneAtmosphere extends Component {
   get effects(): VisualEffectInstance[] {
     return cleanVisualEffects(this.params.effects)
   }
+
+  overridesRegion(): boolean {
+    return true
+  }
+
+  zoneNotes(): string[] {
+    const bits: string[] = []
+    if (this.weather) bits.push(`weather: ${this.weather}`)
+    if (this.moodPreset !== 'none') bits.push(`mood: ${this.moodPreset}`)
+    if (this.lightingNote) bits.push(this.lightingNote)
+    return bits.length ? [`Atmosphere: ${bits.join(' · ')}`] : []
+  }
+
 
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = []

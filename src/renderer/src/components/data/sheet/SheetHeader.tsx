@@ -82,7 +82,7 @@ export function SheetHeader({
           label: 'Promote to Standalone Character (Move)',
           icon: <ArrowUpRight />,
           onSelect: () =>
-            void engine('npcs.promoteToSheet', { world: npcRef.world, id: npcRef.id })
+            void engine('things.promoteToSheet', { world: npcRef.world, target: { npc: npcRef.id } })
               .then((sheet) => {
                 toast.success(
                   'Promoted to Character',

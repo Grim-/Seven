@@ -1,7 +1,7 @@
 import { CONDITIONS, type EffectGroup } from '../../effectGroups'
 import { registerComponent } from '../../core'
 import { ActionPiece, type ActionEvent } from '../Action'
-import { Stats } from '../Stats'
+import { Body } from '../Body'
 
 const STAT_MODES: Record<string, (base: number, val: number) => number> = {
   add: (base, val) => base + val,
@@ -30,7 +30,7 @@ export class ModifyStat extends ActionPiece {
 
   handle(event: ActionEvent): void {
     const stat = String(this.params.stat ?? '').trim()
-    const stats = event.target?.comp(Stats)
+    const stats = event.target?.comp(Body)
     const name = event.target?.named ?? 'No one'
     if (!stat || !stats) return this.report(event, { updated: 0 }, `${name} cannot update ${stat || 'stat'}.`)
     const before = stats.baseValue(stat)

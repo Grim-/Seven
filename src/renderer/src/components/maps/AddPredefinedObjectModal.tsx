@@ -1,3 +1,4 @@
+import { MapPicture } from '../pictures/MapPicture'
 import { useState } from 'react'
 import { Image, Plus, Shield } from 'lucide-react'
 import type { ConditionGating, MapData, ObjectLayerData, PropCollision } from '@shared/maps'
@@ -5,12 +6,11 @@ import type { Point } from '@shared/shapes'
 import { newObject } from '@shared/maps'
 import { PREDEFINED_OBJECTS, type PredefinedObject } from '@shared/game/predefinedObjects'
 import type { StoryboardBinding } from '@shared/game/storyboards'
-import type { StoredMapObject } from '@shared/game/mapObjects'
+import { objectLayerFrom, type StoredMapObject } from '@shared/game/mapObjects'
 import { Button, Modal, Segmented } from '../ui'
 import { pickMapPicture } from './addImageLayer'
 import { StoryboardBindingEditor } from '../worlds/StoryboardBindingEditor'
 import { FlagSelect } from '../game/FlagSelect'
-import { AssetMedia } from '../pictures/AssetMedia'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { cn } from '../../lib/cn'
@@ -72,13 +72,7 @@ export function AddPredefinedObjectPanel({ world = '', at, placeName, onClose, o
   }
 
   const handlePlacePredefined = () => {
-    const object = newObject(name.trim() || selectedTemplate.name, selectedTemplate.image, selectedTemplate.size, at)
-    object.collision = collision
-    if (selectedTemplate.comps?.length) object.comps = [...selectedTemplate.comps]
-    if ('entry' in selectedTemplate && selectedTemplate.entry) object.entry = selectedTemplate.entry
-    if (binding.storyboardId) object.storyboardId = binding.storyboardId
-    if (binding.subInputs) object.subInputs = binding.subInputs
-    if (binding.graph) object.graph = binding.graph
+    const object = objectLayerFrom({ ...selectedTemplate, collision, storyboardId: binding.storyboardId, subInputs: binding.subInputs, graph: binding.graph }, at, name.trim() || selectedTemplate.name)
 
     const gating = needsFlag.trim() || hiddenIfFlag.trim()
       ? { needsFlag: needsFlag.trim() || undefined, hiddenIfFlag: hiddenIfFlag.trim() || undefined }
@@ -149,11 +143,7 @@ export function AddPredefinedObjectPanel({ world = '', at, placeName, onClose, o
                   )}
                 >
                   <div className="flex h-12 w-12 shrink-0 items-center justify-center border border-line/60 tone-well-80 p-1">
-                    {tmpl.image.startsWith('data:') || tmpl.image.includes('/') || tmpl.image.startsWith('http') ? (
-                      <img src={tmpl.image} alt={tmpl.name} className="max-h-full max-w-full object-contain [image-rendering:pixelated]" />
-                    ) : (
-                      <AssetMedia id={tmpl.image} className="max-h-full max-w-full object-contain [image-rendering:pixelated]" />
-                    )}
+                    <MapPicture image={tmpl.image} alt={tmpl.name} className="max-h-full max-w-full" />
                   </div>
                   <div className="flex min-w-0 flex-1 flex-col">
                     <div className="flex items-center justify-between">
@@ -178,11 +168,7 @@ export function AddPredefinedObjectPanel({ world = '', at, placeName, onClose, o
               {/* HEADER WITH PREVIEW */}
               <div className="flex items-center gap-3 border border-line/60 tone-surface-60 p-2.5">
                 <div className="flex h-14 w-14 shrink-0 items-center justify-center border border-line tone-panel-90 p-1.5">
-                  {selectedTemplate.image.startsWith('data:') || selectedTemplate.image.includes('/') || selectedTemplate.image.startsWith('http') ? (
-                    <img src={selectedTemplate.image} alt={name} className="max-h-full max-w-full object-contain [image-rendering:pixelated]" />
-                  ) : (
-                    <AssetMedia id={selectedTemplate.image} className="max-h-full max-w-full object-contain [image-rendering:pixelated]" />
-                  )}
+                  <MapPicture image={selectedTemplate.image} alt={name} className="max-h-full max-w-full" />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col gap-1">
                   <input

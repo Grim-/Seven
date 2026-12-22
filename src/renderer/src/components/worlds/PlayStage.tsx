@@ -47,7 +47,7 @@ interface Props {
   onPlace: (key: string | null) => void
   onBlankMenu: (e: MenuEvent, at: Point) => void
   tokenHandlers: TokenHandlers
-  objects: MapObjectHandlers
+  objects: MapObjectHandlers & Required<Pick<MapObjectHandlers, 'piecesOf'>>
   save: GameSave | null
   triggers: TriggerDef[]
   onTrigger: (trigger: TriggerDef, sheet: string) => void
@@ -242,7 +242,7 @@ export function PlayStage({
         on.on('objectHover', ({ object }) => showOver(object, () => {
           if (!object) return null
           const key = latest.current.placeObjects[object.id]
-          return key ? describePlace(latest.current.places, key) : describeObject(object)
+          return key ? describePlace(latest.current.places, key) : describeObject(object, latest.current.objects.piecesOf(object))
         }))
         on.on('tokenMenu', ({ token, hit }) => {
           hideCards()

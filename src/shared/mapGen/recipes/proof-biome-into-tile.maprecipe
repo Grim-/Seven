@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:biome-into-tile
 name = Biome Into a Tile Port
+tags = demo, biome
 category = Proof
 order = 102
 size = 64

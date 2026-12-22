@@ -1,6 +1,7 @@
 [meta]
 id = quartermaster_shop
 name = "Sanctuary · Quartermaster Shop"
+tags = shop, sanctuary
 category = mechanics
 dmCallable = true
 signals = open_quartermaster_shop

@@ -1,8 +1,12 @@
-import { SignalBus } from './signals'
+import { SignalBus, blankPayload, type SignalContext, type SignalDef, type SignalHandler, type SignalPayload } from './signals'
+import { OnDestroy } from './signals/lifecycle/OnDestroy'
+import { OnSpawn } from './signals/lifecycle/OnSpawn'
+import type { PerformContext, PerformResult } from './perform'
 import type { Component, ComponentRecord, SignalSource } from './Component'
 import { createComponent, restoreComponent, type ComponentDef } from './registry'
 import type { Catalog } from './catalog'
 import type { ConditionScope } from './scope'
+import type { Owned } from '../interfaces/Owned'
 
 export interface TemplateRef {
   kind: string
@@ -23,6 +27,8 @@ export interface EntityRecord {
   name: string
   comps: ComponentRecord[]
   at?: number
+  /** The faction that owns it. */
+  owner?: string
 }
 
 export interface EntityLookup {
@@ -31,13 +37,15 @@ export interface EntityLookup {
   tryReaction?(uid: string): boolean
 }
 
-export class GameEntity implements SignalSource {
-  readonly signals = new SignalBus()
+export class GameEntity implements SignalSource<SignalPayload>, Owned {
+  readonly signals = new SignalBus<SignalPayload>()
   world: EntityLookup | null = null
   scope: ConditionScope | null = null
   link: string | null = null
   comps: Component[] = []
   at: number | null = null
+  /** The faction that owns it, or null. */
+  owner: string | null = null
   private live = false
 
   constructor(
@@ -47,6 +55,10 @@ export class GameEntity implements SignalSource {
     readonly catalog: Catalog
   ) {}
 
+  ownedBy(): string | null {
+    return this.owner
+  }
+
   get named(): string {
     return this.link ?? this.name
   }
@@ -54,6 +66,28 @@ export class GameEntity implements SignalSource {
   comp<T extends Component>(Type: abstract new (...args: never[]) => T): T | null {
     for (const c of this.comps) if (c instanceof Type) return c
     return null
+  }
+
+  /** Every piece on the entity, at any depth, that passes the guard (usually an interface's `is<Name>`). */
+  all<T>(guard: (comp: Component) => comp is Component & T): (Component & T)[] {
+    const out: (Component & T)[] = []
+    const walk = (comps: Component[]): void => {
+      for (const c of comps) {
+        if (guard(c)) out.push(c)
+        walk(c.comps)
+      }
+    }
+    walk(this.comps)
+    return out
+  }
+
+  /** The entity's piece of this class, adding a fresh one first when it has none. */
+  ensure<T extends Component>(Type: (abstract new (...args: never[]) => T) & { readonly type: string }): T {
+    const found = this.comp(Type)
+    if (found) return found
+    const made = createComponent({ type: Type.type })
+    if (!(made instanceof Type) || !this.add(made)) throw new Error(`Could not add ${Type.type} to ${this.name}.`)
+    return made
   }
 
   add(comp: Component): boolean {
@@ -73,8 +107,28 @@ export class GameEntity implements SignalSource {
     return true
   }
 
-  emit(signal: string, payload: Record<string, unknown> = {}): void {
-    this.signals.emit(signal, { ...payload, entity: this.uid })
+  /** Sends a declared signal with its typed payload, and the run it happens in. */
+  emit<P extends SignalPayload>(signal: SignalDef<P>, payload: P, context: SignalContext = {}): void {
+    this.signals.emit(signal.id, payload, context)
+  }
+
+  /** Sends a signal named only by id (from authored data such as a wire), carrying its declared payload at defaults. */
+  /** Carries out a verb through whichever of its pieces owns it; null when none does. */
+  perform(verb: string, ctx: PerformContext): PerformResult | null {
+    for (const comp of this.comps) {
+      const done = comp.perform(verb, ctx)
+      if (done) return done
+    }
+    return null
+  }
+
+  emitNamed(id: string, context: SignalContext = {}): void {
+    this.signals.emit(id, blankPayload(id), context)
+  }
+
+  /** Hears a declared signal with its typed payload; returns the way to stop. */
+  on<P extends SignalPayload>(signal: SignalDef<P>, fn: SignalHandler<P>): () => void {
+    return this.signals.on(signal.id, fn as SignalHandler<SignalPayload>)
   }
 
   tickSim(seconds: number): void {
@@ -91,6 +145,15 @@ export class GameEntity implements SignalSource {
     let out = value
     for (const c of this.comps) out = c.modifyStatLate(domain, key, out)
     return out
+  }
+
+  /** A stat's current value from whichever component holds stats; null when nothing does. */
+  stat(id: string): number | null {
+    for (const c of this.comps) {
+      const v = c.statValue(id)
+      if (v !== null) return v
+    }
+    return null
   }
 
   modifyIncomingDamage(amount: number, hit: { type: string; cause: string; source: GameEntity | null }): number {
@@ -121,8 +184,20 @@ export class GameEntity implements SignalSource {
     for (const c of this.comps) c.attach()
   }
 
+  /** Its first moment in a world, once ever: every piece's `onSpawned` runs, then `OnSpawn` goes out. Call on a live entity before its first save. */
+  spawned(): void {
+    const walk = (list: Component[]): void => {
+      for (const c of list) {
+        c.onSpawned()
+        walk(c.comps)
+      }
+    }
+    walk(this.comps)
+    this.emit(OnSpawn, new OnSpawn.payload())
+  }
+
   destroy(): void {
-    if (this.live) this.emit('OnDestroy', {})
+    if (this.live) this.emit(OnDestroy, new OnDestroy.payload())
     this.stop()
   }
 
@@ -133,12 +208,13 @@ export class GameEntity implements SignalSource {
   }
 
   toRecord(): EntityRecord {
-    return { uid: this.uid, template: { ...this.template }, name: this.name, comps: this.comps.map((c) => c.toJSON()), ...(this.at === null ? {} : { at: this.at }) }
+    return { uid: this.uid, template: { ...this.template }, name: this.name, comps: this.comps.map((c) => c.toJSON()), ...(this.at === null ? {} : { at: this.at }), ...(this.owner ? { owner: this.owner } : {}) }
   }
 
   static fromRecord(record: EntityRecord, catalog: Catalog): GameEntity {
     const entity = new GameEntity(record.uid, record.template, record.name, catalog)
     entity.at = typeof record.at === 'number' ? record.at : null
+    entity.owner = typeof record.owner === 'string' && record.owner ? record.owner : null
     for (const r of record.comps) {
       const comp = restoreComponent(r)
       if (comp) entity.add(comp)
@@ -158,6 +234,6 @@ export function spawn(template: Template, catalog: Catalog): GameEntity {
     if (comp) entity.add(comp)
   }
   entity.start()
-  entity.emit('OnSpawn', {})
+  entity.spawned()
   return entity
 }

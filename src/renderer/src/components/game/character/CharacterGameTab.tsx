@@ -16,21 +16,19 @@ import { panelFor } from './panels'
 import { InSave } from './InSave'
 
 const MANAGEABLE_COMPONENTS: Array<{ type: string; label: string; note: string }> = [
-  { type: 'progression', label: 'Level & XP', note: 'Character level, XP bar, and XP cascading to classes' },
-  { type: 'classes', label: 'Classes & Specializations', note: 'Multi-class leveling, conditions, and clutch unlocks' },
+  { type: 'progression', label: 'Progression', note: 'Level, XP, classes and skill proficiency' },
   { type: 'traits', label: 'Traits', note: 'Innate passive effects and reactive triggers' },
-  { type: 'skills', label: 'Skills', note: 'Skill check ranks and calculated bonuses' },
   { type: 'tags', label: 'Tags', note: 'Keyword identity tags used by rules and conditions' },
-  { type: 'stats', label: 'Stats & Attributes', note: 'Base attributes, combat stats, and damage resistances' },
+  { type: 'body', label: 'Body', note: 'Health, base attributes, combat stats, and damage resistances' },
   { type: 'buffs', label: 'Buffs', note: 'Timed status buffs and debuffs' },
   { type: 'abilities', label: 'Abilities & Attacks', note: 'Innate unarmed strikes, spells, and active moves' },
   { type: 'inventory', label: 'Inventory', note: 'Gold, carried stacks, weight, and item bag' },
   { type: 'equipment', label: 'Equipment', note: 'Worn gear and utility belt slots' }
 ]
 
-const LEFT_TYPES = new Set(['stats', 'skills', 'traits'])
-const RIGHT_TYPES = new Set(['classes', 'buffs', 'abilities', 'equipment', 'inventory'])
-const HEADER_TYPES = new Set(['progression', 'tags'])
+const LEFT_TYPES = new Set(['body', 'progression', 'traits'])
+const RIGHT_TYPES = new Set(['buffs', 'abilities', 'equipment', 'inventory'])
+const HEADER_TYPES = new Set(['tags'])
 
 function Join({ sheet, onJoined }: { sheet: CharacterSheet; onJoined: (record: EntityRecord) => void }) {
   const templates = useGameDefs(CHARACTER_TEMPLATES).list ?? []
@@ -40,7 +38,7 @@ function Join({ sheet, onJoined }: { sheet: CharacterSheet; onJoined: (record: E
   return (
     <div className="flex flex-col items-start gap-3 p-5">
       <div className="text-[13px] text-dim">
-        Joining the game attaches all character components: Stats, Vitals, Level & XP, Classes, Traits, Skills, Tags, Abilities, Inventory, and Equipment.
+        Joining the game attaches all character components: Body, Progression, Traits, Tags, Abilities, Inventory, and Equipment.
       </div>
       <div className="flex items-center gap-2">
         <Select value={template} options={templates.map((t) => ({ value: t.id, label: t.name }))} onChange={setPicked} className="w-56" />

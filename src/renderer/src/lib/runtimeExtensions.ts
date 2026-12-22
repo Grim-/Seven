@@ -29,16 +29,22 @@ import { registerVfxRecipe, VfxRecipeDef, vfxRecipeRegistry } from '@shared/exte
 import {
   StoryRecipeDef,
   TextStoryRecipeDef,
-  registerStoryRecipe,
-  storyRecipeRegistry
+  registerStoryRecipe
 } from '@shared/extensions/storyboards/recipes'
 import {
   LogicRecipeDef,
   TextLogicRecipeDef,
-  registerLogicRecipe,
-  logicRecipeRegistry
+  registerLogicRecipe
 } from '@shared/extensions/logicBoards/recipes'
-import { LogicNodeDef, logicNodeRegistry, registerLogicNode } from '@shared/extensions/logicBoards/nodes'
+import {
+  LogicNodeDef,
+  logicNodeGroupRegistry,
+  logicNodePlacementIssue,
+  logicNodeRegistry,
+  registerLogicNode,
+  registerLogicNodeGroup,
+  type LogicNodeGroup
+} from '@shared/extensions/logicBoards/nodes'
 import {
   CanvasTool,
   canvasToolRegistry,
@@ -82,6 +88,8 @@ import {
   type VfxScreenImpactDef
 } from '../vfx/impacts/registry'
 import { VfxTextureCache } from '../vfx/VfxTextureCache'
+import { recipeFileId, recipeFileKinds } from '@shared/extensions/recipeFiles'
+import '@shared/extensions/mapObjects/recipes'
 import { engine } from './ipc'
 import { noteFailure } from '../store/problems'
 
@@ -133,6 +141,8 @@ export interface SevenEditorExtensionSdk extends MapGenSdk {
   /** Typed Logic Board nodes (`logicNodeRegistry`). */
   LogicNodeDef: typeof LogicNodeDef
   registerLogicNode: (def: LogicNodeDef) => () => void
+  /** Logic Board node picker groups (a module's nodes name one by `groupId`). */
+  registerLogicNodeGroup: (group: LogicNodeGroup) => () => void
 }
 
 function makeSdk(ownerId: string): SevenEditorExtensionSdk {
@@ -180,7 +190,12 @@ function makeSdk(ownerId: string): SevenEditorExtensionSdk {
     TextLogicRecipeDef,
     registerLogicRecipe: (def) => registerLogicRecipe(def, ownerId),
     LogicNodeDef,
-    registerLogicNode: (def) => registerLogicNode(def, ownerId)
+    registerLogicNode: (def) => {
+      const issue = logicNodePlacementIssue(def)
+      if (issue) noteFailure('extensions', `Logic node from "${ownerId}" is listed under no known group`)(new Error(issue))
+      return registerLogicNode(def, ownerId)
+    },
+    registerLogicNodeGroup: (group) => registerLogicNodeGroup(group, ownerId)
   }
 }
 
@@ -200,9 +215,9 @@ function clearOwner(ownerId: string): void {
   vfxScreenImpactRegistry.unregisterByOwner(ownerId)
   vfxRecipeRegistry.unregisterByOwner(ownerId)
   vfxNodeRegistry.unregisterByOwner(ownerId)
-  storyRecipeRegistry.unregisterByOwner(ownerId)
-  logicRecipeRegistry.unregisterByOwner(ownerId)
+  for (const kind of recipeFileKinds.list()) kind.unload(ownerId)
   logicNodeRegistry.unregisterByOwner(ownerId)
+  logicNodeGroupRegistry.unregisterByOwner(ownerId)
 }
 
 const builtinModuleActivators = new Map<string, Array<(sdk: SevenEditorExtensionSdk) => void>>()
@@ -261,23 +276,13 @@ export async function loadRuntimeExtensions(): Promise<number> {
     let activatedAny = false
 
     for (const mod of ext.modules) {
-      if (mod.kind === 'storyRecipes') {
+      const recipeKind = recipeFileKinds.get(mod.kind)
+      if (recipeKind) {
         try {
-          const fallbackId = mod.file.split('/').pop()?.replace(/\.storyrecipe$/i, '') || 'story_recipe'
-          registerStoryRecipe(new TextStoryRecipeDef(mod.code, fallbackId), ownerId)
+          recipeKind.load(mod.code, recipeFileId(mod.file, recipeKind.suffix), ownerId)
           activatedAny = true
         } catch (err) {
-          noteFailure('extensions', `Failed to load story recipe "${ext.manifest.name}" (${mod.file})`)(err)
-        }
-        continue
-      }
-      if (mod.kind === 'logicRecipes') {
-        try {
-          const fallbackId = mod.file.split('/').pop()?.replace(/\.logicrecipe$/i, '') || 'logic_recipe'
-          registerLogicRecipe(new TextLogicRecipeDef(mod.code, fallbackId), ownerId)
-          activatedAny = true
-        } catch (err) {
-          noteFailure('extensions', `Failed to load logic recipe "${ext.manifest.name}" (${mod.file})`)(err)
+          noteFailure('extensions', `Failed to load ${recipeKind.what.toLowerCase()} "${ext.manifest.name}" (${mod.file})`)(err)
         }
         continue
       }

@@ -1,13 +1,14 @@
 import { formatMapRecipeDsl } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { cleanMapGraph, subgraphIds, swapSubgraphs, type MapGraph } from '@shared/mapGraphs'
+import { tagLine, tagsMatch } from '@shared/tags'
 import type { Kind } from '../library/kinds'
 import { registerKind } from '../library/kindRegistry'
 import { freeName } from '../library/packing'
 import { mapGraphStore } from './store'
 
 const describe = (g: MapGraph) =>
-  [`# ${g.name}`, g.description ?? '', `${g.width}×${g.height} · ${g.nodes.length} nodes`].filter(Boolean).join('\n\n')
+  [`# ${g.name}`, g.description ?? '', `${g.width}×${g.height} · ${g.nodes.length} nodes`, tagLine(g.tags)].filter(Boolean).join('\n\n')
 
 const fullDsl = (g: MapGraph) =>
   [describe(g), '```maprecipe\n' + formatMapRecipeDsl(g, mapNodeRegistry).trimEnd() + '\n```'].join('\n\n')
@@ -31,9 +32,9 @@ export const mapGraphKind: Kind = {
     const q = query.trim().toLowerCase()
     return mapGraphStore
       .list()
-      .filter((g) => !q || g.name.toLowerCase().includes(q) || (g.description ?? '').toLowerCase().includes(q))
+      .filter((g) => !q || g.name.toLowerCase().includes(q) || (g.description ?? '').toLowerCase().includes(q) || tagsMatch(g.tags, q))
       .slice(0, limit)
-      .map((g) => ({ kind: 'mapgraph', id: g.id, title: g.name, at: g.updatedAt || undefined }))
+      .map((g) => ({ kind: 'mapgraph', id: g.id, title: g.name, at: g.updatedAt || undefined, ...(g.tags ? { tags: g.tags } : {}) }))
   },
   exportEntries: () => mapGraphStore.list().map((g) => ({ kind: 'mapgraph', id: g.id, title: g.name, at: g.updatedAt || undefined })),
   resolve: (ref) => {

@@ -1,7 +1,8 @@
 import { HELP, type EffectGroup } from '../../effectGroups'
 import { registerComponent, type TooltipRow } from '../../core'
 import { ActionPiece, expectedActionValue, type ActionEvent, type UseContext } from '../Action'
-import { Health } from '../Health'
+import { isMendable } from '../../interfaces/Mendable'
+import { isRestorable } from '../../interfaces/Restorable'
 import { registerLegacyTriggerAction } from '../../triggerActions'
 
 export class Heal extends ActionPiece {
@@ -21,24 +22,24 @@ export class Heal extends ActionPiece {
 
   handle(event: ActionEvent): void {
     const name = event.target?.named ?? 'No one'
-    const health = event.target?.comp(Health)
-    if (health?.isDead) return this.report(event, {}, `${name} is down and cannot be healed.`)
-    if (!health) return this.report(event, {}, `${name} cannot be healed.`)
+    if (event.target?.comps.find(isRestorable)?.isFallen()) return this.report(event, {}, `${name} is down and cannot be healed.`)
+    const body = event.target?.comps.find(isMendable)
+    if (!body) return this.report(event, {}, `${name} cannot be healed.`)
     const amount = this.value(String(this.params.amount), event)
-    const from = health.get()
-    health.heal(amount, event.action.id)
-    const to = health.get()
+    const from = body.health().now
+    body.mend(amount, event.action.id)
+    const to = body.health().now
     this.report(event, { amount, from, to }, `Healed ${name} for ${to - from} (${from} → ${to} HP).`)
     this.next(event)
   }
 
   score(ctx: UseContext): number {
-    const health = ctx.target?.comp(Health)
-    if (!this.action || !health || health.isDead) return 0
-    const missing = Math.max(0, health.max() - health.get())
-    if (missing <= 0) return 0
+    if (!this.action || ctx.target?.comps.find(isRestorable)?.isFallen()) return 0
+    const health = ctx.target?.comps.find(isMendable)?.health()
+    const missing = health ? Math.max(0, health.max - health.now) : 0
+    if (!health || missing <= 0) return 0
     const expected = Math.max(0, expectedActionValue(String(this.params.amount), { ...ctx, action: this.action }))
-    return Math.min(missing, expected) * (missing / Math.max(1, health.max()) + 0.5)
+    return Math.min(missing, expected) * (missing / Math.max(1, health.max) + 0.5)
   }
 }
 

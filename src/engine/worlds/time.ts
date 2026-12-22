@@ -1,5 +1,7 @@
 import { voyageSegment } from './voyages'
-import { Buffs, Health, Inventory } from '@shared/game/components'
+import { OnLongRest } from '@shared/game/signals/time/OnLongRest'
+import { OnShortRest } from '@shared/game/signals/time/OnShortRest'
+import { Buffs, Body, Inventory } from '@shared/game/components'
 import { BUFF_TEMPLATES, catalogFrom } from '@shared/game/defs'
 import { dawnsBetween, GameEntity, type TimeDef } from '@shared/game/core'
 import { longRest as dndLongRest, spendHitDice } from '@shared/dnd'
@@ -13,12 +15,10 @@ import { noteFailure } from '../util/report'
 import { saves } from './saves'
 import { worldEvents } from './events'
 import { wakeMapSpawners } from './spawners'
-import { sweepDeadNpcs } from './mortality'
 import { resolveActorZoneStack, tickZoneAuras } from './zoneTick'
 import { assertOutOfCombat } from './battleGate'
 import { actorScope } from './scope'
 import { WorldError, worlds } from './store'
-import { npcs } from './npcs'
 import { rollDie } from '@shared/storyRolls'
 
 export interface RestOptions {
@@ -96,16 +96,7 @@ export function advanceWorldTime(
   } catch (err) {
     noteFailure(err, 'worlds', 'Could not evaluate zone auras after advancing time')
   }
-  let latest = saved
-  try {
-    const swept = sweepDeadNpcs(saved, { catalog: catalogFrom(gameDefs.catalog()) })
-    if (swept.changed) {
-      latest = saves.write(swept.save)
-      if (swept.removed.length > 0) npcs.emit('changed', latest.world)
-    }
-  } catch (err) {
-    noteFailure(err, 'worlds', 'Could not sweep decayed corpses after advancing time')
-  }
+  const latest = saved
   try {
     worldEvents.checkTriggers(latest.world)
   } catch (err) {
@@ -173,7 +164,7 @@ function reviveAndBuffOnRest(
     ent.start()
     try {
       let dirty = false
-      const health = ent.comp(Health)
+      const health = ent.comp(Body)
       if (kind === 'long' && health && (health.isDead || health.get() <= 0)) {
         health.revive(1)
         dirty = true
@@ -242,8 +233,9 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   const zoneStack = leaderSheet
     ? resolveActorZoneStack(initial, leaderSheet, loc ? { map: loc.map, at: loc.at, placeKey: loc.placeKey } : undefined)
     : null
-  const effectiveSafe = opts.safe === true || (opts.safe === undefined && Boolean(zoneStack?.safety?.safeForRest))
-  const effectiveSetRespawn = opts.setRespawn ?? Boolean(zoneStack?.safety?.setsRespawn)
+  const zoneTerms = zoneStack?.safety?.restTerms() ?? null
+  const effectiveSafe = opts.safe === true || (opts.safe === undefined && Boolean(zoneTerms?.safe))
+  const effectiveSetRespawn = opts.setRespawn ?? Boolean(zoneTerms?.setsRespawn)
 
   if (opts.kind === 'long') {
     const wait = longRestIn(initial)
@@ -305,7 +297,7 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   if (opts.kind === 'short') {
     const interrupted = restTime(id, timeDef.shortRestSeconds, 'short_rest', sheets)
     if (interrupted) return interrupted
-    signalCharacters(sheets, 'OnShortRest')
+    signalCharacters(sheets, OnShortRest)
     for (const [sheet, count] of Object.entries(opts.hitDice ?? {})) {
       const s = getSheet(sheet)
       if (s.dnd && count > 0) setDnd(s.id, { ...s.dnd, ...spendHitDice(s.dnd, count, rollDie) })
@@ -326,11 +318,11 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   const wellRestedBuff =
     opts.wellRestedBuff !== undefined
       ? opts.wellRestedBuff
-      : (zoneStack?.safety?.wellRestedBuff || (effectiveSafe ? 'well_rested' : ''))
+      : (zoneTerms?.wellRestedBuff || (effectiveSafe ? 'well_rested' : ''))
   const interrupted = restTime(id, timeDef.longRestSeconds, 'long_rest', sheets)
   if (interrupted) return interrupted
   const wellRestedApplied = reviveAndBuffOnRest(saves.get(id), sheets, 'long', wellRestedBuff)
-  signalCharacters(sheets, 'OnLongRest')
+  signalCharacters(sheets, OnLongRest)
   for (const sheet of sheets) {
     const s = getSheet(sheet)
     if (s.dnd) setDnd(s.id, { ...s.dnd, ...dndLongRest(s.dnd) })

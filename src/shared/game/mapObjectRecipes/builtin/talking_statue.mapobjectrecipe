@@ -1,0 +1,15 @@
+[meta]
+id = talking_statue
+name = "Talking Statue"
+tags = mind, talk, starter
+description = "A statue with a mind of its own: players can talk to it, and it can be given a voice."
+order = 30
+
+[object]
+collision = solid
+width = 32
+height = 64
+footprint = 0.15, 0.7, 0.7, 0.3
+
+[pieces]
+mind

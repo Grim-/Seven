@@ -60,7 +60,7 @@ function upgrade(save: GameSave) {
       const map = vessel.interiorMap
       next.interior = { host: entity.uid, map, entrance: spot, members: trip.aboard }
       const instance = mapStateKey(next, map)
-      for (const states of [next.objects, next.mapLayers, next.spawnerStates]) {
+      for (const states of [next.mapLayers, next.spawnerStates]) {
         if (!states?.[map]) continue
         if (states[instance]) throw new Error('Duplicate interior in ' + save.id)
         Object.assign(states, { [instance]: states[map] })

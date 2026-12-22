@@ -1,8 +1,7 @@
 import { HARM, type EffectGroup } from '../../effectGroups'
 import { evaluate, registerComponent, rollInt, type GameEntity } from '../../core'
 import { BuffPiece } from '../Buffs'
-import { Health } from '../Health'
-import { Stats } from '../Stats'
+import { Body } from '../Body'
 
 const SCALING: Record<string, (base: number, value: number, neutral: number) => number> = {
   times: (base, value) => base * value,
@@ -36,7 +35,7 @@ export class DamageOverTime extends BuffPiece {
     if (!source || source === '0') return this.strength
     const holder = this.entity
     const caster = this.buff?.source ? (holder?.world?.find(this.buff.source) ?? null) : null
-    const stat = (who: GameEntity | null | undefined, id: string) => (who ? who.comp(Stats)?.value(id) : undefined)
+    const stat = (who: GameEntity | null | undefined, id: string) => who?.stat(id) ?? undefined
     const who: Record<string, GameEntity | null | undefined> = { user: caster, target: holder }
     let n = 0
     return evaluate(source, {
@@ -57,7 +56,7 @@ export class DamageOverTime extends BuffPiece {
   private amount(): number {
     const base = Math.max(0, this.rolled())
     const stat = String(this.params.scalingStat)
-    const stats = this.entity?.comp(Stats)
+    const stats = this.entity?.comp(Body)
     if (!stat || !stats) return base
     const neutral = this.entity?.catalog.stat(stat)?.default ?? 1
     return (SCALING[String(this.params.scaling)] ?? SCALING.times)(base, stats.value(stat), neutral > 0 ? neutral : 1)
@@ -65,7 +64,7 @@ export class DamageOverTime extends BuffPiece {
 
   private hit(): void {
     const entity = this.entity
-    const health = entity?.comp(Health)
+    const health = entity?.comp(Body)
     if (!entity || !health || health.isDead) return
     const source = this.buff?.source ? (entity.world?.find(this.buff.source) ?? null) : null
     health.damage(this.amount(), { type: String(this.params.damageType), cause: this.buff?.id ?? 'buff', source, continuous: true })

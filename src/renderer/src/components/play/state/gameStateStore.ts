@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { EffectTargetRef } from '@shared/effects'
-import { type ActionPiece, Health, Stats, actionHasGroup, usableAbilities } from '@shared/game/components'
+import { type ActionPiece, Body, actionHasGroup, usableAbilities } from '@shared/game/components'
 import { GameEntity, type Catalog, type TimeDef } from '@shared/game/core'
 import { HARM } from '@shared/game/effectGroups'
 import type { BattleRecord } from '@shared/game/state/battle'
@@ -45,12 +45,12 @@ function projectBattle(
     const tok = tokens.find((t) => (p.kind === 'sheet' ? t.visitor.sheet === p.id : t.visitor.token === p.id))
     const v = tok?.visitor
     const ent = v?.game && catalog ? GameEntity.fromRecord(v.game, catalog) : null
-    const hpComp = ent?.comp(Health)
+    const hpComp = ent?.comp(Body)
     const hp = hpComp
       ? { cur: hpComp.isDead ? 0 : Math.max(0, Math.round(hpComp.get())), max: Math.max(1, Math.round(hpComp.max())) }
       : (v?.hp ?? { cur: 0, max: 0 })
-    const ac = ent?.comp(Stats)?.value('armour') ?? (catalog?.stat('armour')?.default ?? 0)
-    const statSpeed = speedStat ? ent?.comp(Stats)?.value(speedStat) : undefined
+    const ac = ent?.comp(Body)?.value('armour') ?? (catalog?.stat('armour')?.default ?? 0)
+    const statSpeed = speedStat ? ent?.comp(Body)?.value(speedStat) : undefined
     const speedMax = statSpeed || defaultSpeed
     if (p.id === activeId && ent) {
       activeDodging = Boolean(ent.rollFlags('incoming').disadvantage)

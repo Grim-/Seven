@@ -2,6 +2,7 @@
 [meta]
 id = petals
 name = Blossom Petals
+tags = weather, spring, ambient
 category = weather
 space = screen
 warmupMs = 3000

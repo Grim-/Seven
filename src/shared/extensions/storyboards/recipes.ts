@@ -1,7 +1,9 @@
 import type { Storyboard, StoryboardPresentation, StoryboardTriggerMode } from '../../game/storyboards/types'
 import { parseStoryRecipe } from '../../graphTypes/storyRecipeDsl'
 import { unquoteMetaValue } from '../../graphTypes/recipeText'
+import { parseTagList } from '../../tags'
 import { ExtensionRegistry } from '../registry'
+import { declareRecipeFiles } from '../recipeFiles'
 
 /**
  * A ready-made Storyboard recipe, either loaded from a `.storyrecipe` file in
@@ -16,6 +18,8 @@ export abstract class StoryRecipeDef {
   readonly description?: string
   readonly presentation?: StoryboardPresentation
   readonly trigger?: StoryboardTriggerMode
+  /** What it is for (`prelude`, `choice`); a board built from it starts with these. */
+  readonly tags: readonly string[] = []
   /** Gallery position, low first. */
   readonly order?: number
 
@@ -29,6 +33,7 @@ export class TextStoryRecipeDef extends StoryRecipeDef {
   readonly description?: string
   readonly presentation?: StoryboardPresentation
   readonly trigger?: StoryboardTriggerMode
+  readonly tags: readonly string[]
   readonly order?: number
   readonly source: string
 
@@ -41,6 +46,7 @@ export class TextStoryRecipeDef extends StoryRecipeDef {
     this.description = meta.description
     this.presentation = meta.presentation
     this.trigger = meta.trigger
+    this.tags = meta.tags ?? []
     this.order = meta.order
   }
 
@@ -67,6 +73,7 @@ function readStoryMetaHeader(source: string, fallbackId: string): {
   description?: string
   presentation?: StoryboardPresentation
   trigger?: StoryboardTriggerMode
+  tags?: string[]
   order?: number
 } {
   const out: ReturnType<typeof readStoryMetaHeader> = { id: fallbackId, name: fallbackId }
@@ -88,6 +95,7 @@ function readStoryMetaHeader(source: string, fallbackId: string): {
     else if (k === 'description') out.description = v
     else if (k === 'presentation') out.presentation = v as StoryboardPresentation
     else if (k === 'trigger') out.trigger = v as StoryboardTriggerMode
+    else if (k === 'tags') out.tags = parseTagList(v)
     else if (k === 'order') {
       const n = Number(v)
       if (Number.isFinite(n)) out.order = n
@@ -101,3 +109,5 @@ export const storyRecipeRegistry = new ExtensionRegistry<StoryRecipeDef>('storyR
 export function registerStoryRecipe(def: StoryRecipeDef, owner?: string): () => void {
   return storyRecipeRegistry.register(def, owner)
 }
+
+declareRecipeFiles({ kind: 'storyRecipes', suffix: '.storyrecipe', what: 'Story recipe', registry: storyRecipeRegistry, read: (code, id) => new TextStoryRecipeDef(code, id) })

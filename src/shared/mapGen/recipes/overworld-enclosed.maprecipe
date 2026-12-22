@@ -1,6 +1,7 @@
 [meta]
 id = builtin:overworld:enclosed
 name = Enclosed Central Island
+tags = overworld, island, sea
 category = Overworld
 order = 42
 size = 64

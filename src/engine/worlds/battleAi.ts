@@ -1,11 +1,5 @@
 import type { EffectResult } from '@shared/effects'
-import {
-  actionHasGroup,
-  cleaveIndices,
-  Health,
-  usableAbilities,
-  type Ability
-} from '@shared/game/components'
+import { actionHasGroup, cleaveIndices, Body, usableAbilities, type Ability, type UseContext } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
 import { HARM } from '@shared/game/effectGroups'
 import type { GameSave } from '@shared/game/save'
@@ -14,6 +8,16 @@ import { noteFailure } from '../util/report'
 import { consumeTurnCost, type CombatCost } from './battleGate'
 import { advanceTurnInContext, withBattleWorld, type BattleWorldContext } from './battle'
 import { saveInPlay } from './playLayer'
+
+/** An ability's worth to the AI. One whose formula can't be evaluated scores 0 and is reported, so a broken ability can't stop a turn. */
+function scoreOf(ability: Ability, ctx: UseContext): number {
+  try {
+    return ability.score(ctx)
+  } catch (err) {
+    noteFailure(err, 'game', `AI could not score ability "${ability.id}"`)
+    return 0
+  }
+}
 
 interface PlannedStep {
   ability: Ability
@@ -86,15 +90,15 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
       if (active.side === 'party' && !opts.allowParty) return
 
       const ai = ctx.entity(active.id)
-      if (!ai || ai.comp(Health)?.isDead) return
+      if (!ai || ai.comp(Body)?.isDead) return
 
       const livingOpponents = () =>
         (ctx.battle?.queue ?? []).filter(
-          (p) => !isSameAlliance(p.side, active.side) && !ctx.entity(p.id)?.comp(Health)?.isDead
+          (p) => !isSameAlliance(p.side, active.side) && !ctx.entity(p.id)?.comp(Body)?.isDead
         )
       const livingAllies = () =>
         (ctx.battle?.queue ?? []).filter(
-          (p) => isSameAlliance(p.side, active.side) && !ctx.entity(p.id)?.comp(Health)?.isDead
+          (p) => isSameAlliance(p.side, active.side) && !ctx.entity(p.id)?.comp(Body)?.isDead
         )
 
       const planBest = (): PlannedStep | null => {
@@ -118,7 +122,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
           const spec = ability.targeting()
 
           if (spec.mode === 'self') {
-            const s = ability.score({ user: ai, target: ai, at: null, distance: 0 })
+            const s = scoreOf(ability, { user: ai, target: ai, at: null, distance: 0 })
             consider(ability, cost, [active.id], [ai], s)
             continue
           }
@@ -139,7 +143,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
 
           if (spec.mode === 'group') {
             const total = entries.reduce(
-              (sum, e) => sum + ability.score({ user: ai, target: e.ent, at: null, distance: 0 }),
+              (sum, e) => sum + scoreOf(ability, { user: ai, target: e.ent, at: null, distance: 0 }),
               0
             )
             consider(
@@ -157,7 +161,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
               const idxs = cleaveIndices(entries.length, idx, spec.count)
               const slice = idxs.map((i) => entries[i])
               const total = slice.reduce(
-                (sum, e) => sum + ability.score({ user: ai, target: e.ent, at: null, distance: 0 }),
+                (sum, e) => sum + scoreOf(ability, { user: ai, target: e.ent, at: null, distance: 0 }),
                 0
               )
               consider(
@@ -173,7 +177,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
 
           if (spec.mode === 'multi') {
             const scored = entries
-              .map((e) => ({ ...e, score: ability.score({ user: ai, target: e.ent, at: null, distance: 0 }) }))
+              .map((e) => ({ ...e, score: scoreOf(ability, { user: ai, target: e.ent, at: null, distance: 0 }) }))
               .filter((e) => e.score > 0)
               .sort((a, b) => b.score - a.score)
             if (!scored.length) continue
@@ -201,7 +205,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
 
           // Single target
           for (const e of entries) {
-            const s = ability.score({ user: ai, target: e.ent, at: null, distance: 0 })
+            const s = scoreOf(ability, { user: ai, target: e.ent, at: null, distance: 0 })
             consider(ability, cost, [e.p.id], [e.ent], s)
           }
         }
@@ -210,11 +214,11 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
 
       const executePlan = (chosen: PlannedStep): boolean => {
         const b = ctx.battle
-        if (!b || b.status !== 'active' || ai.comp(Health)?.isDead) return false
+        if (!b || b.status !== 'active' || ai.comp(Body)?.isDead) return false
 
         const collected: EffectResult[] = []
         const impacts: BattleActionImpact[] = []
-        const hpSnapshots = chosen.targetEntities.map((ent) => ent.comp(Health)?.get() ?? 0)
+        const hpSnapshots = chosen.targetEntities.map((ent) => ent.comp(Body)?.get() ?? 0)
 
         const done = chosen.ability.useMany(ai, chosen.targetEntities, {
           at: null,
@@ -224,7 +228,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
             if (!target) return
             const tid = chosen.targetIds[idx] ?? target.uid
             const before = hpSnapshots[idx] ?? 0
-            const after = target.comp(Health)?.get() ?? before
+            const after = target.comp(Body)?.get() ?? before
             // Update remaining snapshots if the same target appears multiple times (allowRepeat)
             for (let j = idx + 1; j < chosen.targetEntities.length; j++) {
               if (chosen.targetEntities[j] === target) hpSnapshots[j] = after
@@ -252,7 +256,7 @@ export function stepAiTurn(worldId: string, opts: { allowParty?: boolean } = {})
         const chosen = planBest()
         if (!chosen) break
         if (!executePlan(chosen)) break
-        if (ai.comp(Health)?.isDead) return
+        if (ai.comp(Body)?.isDead) return
       }
     } catch (err) {
       noteFailure(err, 'game', 'AI combat turn failed safely')

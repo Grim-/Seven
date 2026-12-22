@@ -1,7 +1,7 @@
 import { Fragment, useCallback, useEffect, useMemo, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { isEditableKeyboardTarget } from '../../lib/commandHistory'
+import { isEditableKeyboardTarget, undoKey } from '../../lib/commandHistory'
 import { useViewPlace } from '../../lib/viewPlace'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import type { GraphSlateCorner, GraphSlateDock } from '../nodeGraph/GraphCanvasSlate'
@@ -334,24 +334,7 @@ export function CanvasStudio({
       if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
       const keyLower = e.key.toLowerCase()
 
-      if ((e.ctrlKey || e.metaKey) && keyLower === 'z') {
-        if (e.shiftKey) {
-          if (history?.canRedo) {
-            e.preventDefault()
-            history.redo()
-          }
-        } else if (history?.canUndo) {
-          e.preventDefault()
-          history.undo()
-        }
-        return
-      }
-
-      if ((e.ctrlKey || e.metaKey) && keyLower === 'y' && history?.canRedo) {
-        e.preventDefault()
-        history.redo()
-        return
-      }
+      if (undoKey(e, history)) return
 
       if (!e.ctrlKey && !e.metaKey && !e.altKey) {
         if (tools?.length) {

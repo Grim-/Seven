@@ -1,6 +1,7 @@
 [meta]
 id = builtin:overworld:frozen-heart
 name = Frozen Heart Island
+tags = overworld, island, frost, temperature
 category = Overworld
 order = 30
 size = 96

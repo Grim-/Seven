@@ -1,7 +1,7 @@
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import { mapArea, mapObjects, mapThingKey, objectCenter, PROP_THING, type ConditionGating, type Wire, type PlaceVisitor, type MapData, type CreatureSpawner } from '@shared/maps'
 import type { WorldEntity } from '@shared/world'
-import type { Point, Shape, ShapeForm } from '@shared/shapes'
+import type { Bounds, Point, Shape, ShapeForm } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
 import { Viewport } from '../space/Viewport'
 import { ShapeOverlay } from '../shapes/ShapeOverlay'
@@ -46,7 +46,7 @@ export interface MapCanvasProps {
   selectedTrigger?: string | null
   onPickTrigger?: (trigger: TriggerDef) => void
   onMoveTrigger?: (id: string, delta: Point) => void
-  onResizeTrigger?: (id: string, w: number, h: number) => void
+  onReshapeTrigger?: (id: string, bounds: Bounds) => void
   onTriggerMenu?: (e: MouseEvent, trigger: TriggerDef) => void
   spawners?: CreatureSpawner[]
   selectedSpawner?: string | null
@@ -93,7 +93,7 @@ export function MapCanvas(props: MapCanvasProps) {
     selectedTrigger,
     onPickTrigger,
     onMoveTrigger,
-    onResizeTrigger,
+    onReshapeTrigger,
     onTriggerMenu,
     spawners,
     selectedSpawner,
@@ -187,7 +187,7 @@ export function MapCanvas(props: MapCanvasProps) {
             selected={selectedTrigger}
             onPick={onPickTrigger}
             onMove={suspendHits ? undefined : onMoveTrigger}
-            onResize={suspendHits ? undefined : onResizeTrigger}
+            onReshape={suspendHits ? undefined : onReshapeTrigger}
             onMenu={onTriggerMenu}
             routed
           />

@@ -1,8 +1,12 @@
+import type { AbilityUser } from '../interfaces/AbilityUser'
 import { Component, createComponent, registerComponent, type ComponentDef, type GameEntity, type TooltipRow } from '../core'
+import { OnCast } from '../signals/abilities/OnCast'
+import { OnUse } from '../signals/actions/OnUse'
+import { UsePayload } from '../signals/payloads/UsePayload'
+import { isClassHolder } from '../interfaces/ClassHolder'
 import { HARM, HELP } from '../effectGroups'
-import { PART_COMBAT } from '../partGroups'
 import { Resource } from './Resource'
-import { Action, ActionPiece, actionHasGroup, chainScore, type EffectLane, type UseContext } from './Action'
+import { Action, ActionPiece, actionHasGroup, chainScore, contextOf, type EffectLane, type UseContext } from './Action'
 import { Equipment, Inventory, Item, Wearable } from './Inventory'
 import { ItemResource } from './item/ItemResource'
 import { Weapon } from './item/Weapon'
@@ -35,14 +39,11 @@ export function cleaveIndices(length: number, centerIndex: number, count: number
   return out.sort((a, b) => a - b)
 }
 
-interface ClassActiveLookup {
-  isClassActive(id: string): boolean
-}
 
 function isClassActiveOnEntity(entity: GameEntity | null, classId: string): boolean {
   if (!entity || !classId) return false
-  const classes = entity.comps.find((c) => c.type === 'classes') as (Component & Partial<ClassActiveLookup>) | undefined
-  return Boolean(classes && typeof classes.isClassActive === 'function' && classes.isClassActive(classId))
+  const classes = entity.comps.find(isClassHolder)
+  return Boolean(classes?.isClassActive(classId))
 }
 
 function parentActiveHost(comp: Component): { isActive: () => boolean } | null {
@@ -63,7 +64,6 @@ export class Ability extends Action {
   static readonly type: string = 'ability'
   static readonly LABEL: string = 'Ability'
   static readonly ICON: string = 'Wand2'
-  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'An ability or spell. Using it pays its cost and sends OnUse to its pieces, which chain by sending further events.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Which ability this is.' },
@@ -82,6 +82,7 @@ export class Ability extends Action {
     targetCount: { kind: 'number' as const, default: 1, min: 1, description: 'Max targets for multi-pick or cleave abilities.', section: 'Targeting' },
     allowRepeat: { kind: 'flag' as const, default: false, description: 'For multi-pick abilities (like Magic Missile), allow picking the same target more than once.', section: 'Targeting' },
     areaRadius: { kind: 'number' as const, default: 10, min: 0, description: 'Splash radius in feet around the primary target in Explore view for cleave/splash abilities.', section: 'Targeting' },
+    tags: { kind: 'list' as const, default: [], of: { kind: 'text' as const, default: '', description: 'A tag, such as spell or fire.' }, description: 'Tags that boards and effects can check it by, such as spell or melee.', section: 'Tags' },
     sourceClass: { kind: 'template' as const, templateKind: 'game_class', default: '', description: 'Class id that granted this ability, if any.' },
     permanent: { kind: 'flag' as const, default: false, description: 'Keep this ability even if its granting class is lost.' },
     grantedBy: { kind: 'text' as const, default: '', description: 'Id of the item, ability or trait that granted this.', more: true },
@@ -194,7 +195,9 @@ export class Ability extends Action {
     const check = this.canUse(ctx)
     if (check !== true) return check
     this.spendCosts(ctx.user)
-    ctx.user.emit('OnCast', { ability: this.id, target: ctx.target?.uid ?? null })
+    const used = { action: this.id, target: ctx.target?.uid ?? null }
+    ctx.user.emit(OnCast, UsePayload.of(used), contextOf(ctx))
+    ctx.user.emit(OnUse, UsePayload.of(used), contextOf(ctx))
     this.fire('OnUse', ctx)
     return true
   }
@@ -210,7 +213,10 @@ export class Ability extends Action {
     const check = this.canUse({ ...base, user, target: list[0] })
     if (check !== true) return check
     this.spendCosts(user)
-    user.emit('OnCast', { ability: this.id, target: list[0]?.uid ?? null })
+    const used = { action: this.id, target: list[0]?.uid ?? null }
+    const context = contextOf({ ...base, user, target: list[0] })
+    user.emit(OnCast, UsePayload.of(used), context)
+    user.emit(OnUse, UsePayload.of(used), context)
     for (let i = 0; i < list.length; i++) {
       const target = list[i]
       const targetResults: import('../../effects').EffectResult[] = []
@@ -235,11 +241,10 @@ export class Ability extends Action {
 
 }
 
-export class Abilities extends Component {
+export class Abilities extends Component implements AbilityUser {
   static readonly type: string = 'abilities'
   static readonly LABEL: string = 'Abilities'
   static readonly ICON: string = 'BookOpen'
-  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'The abilities and spells an entity knows: its spell book.'
   static readonly PARAMS = {}
 

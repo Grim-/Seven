@@ -1,7 +1,6 @@
 import { GameEntity, type Catalog, type EntityRecord } from '../core'
-import { Health } from './Health'
+import { Body } from './Body'
 import { Resource } from './Resource'
-import { Stats } from './Stats'
 
 export interface ResourceView {
   stat: string
@@ -16,7 +15,7 @@ export function resourcesOf(entity: GameEntity): ResourceView[] {
     .filter((c): c is Resource => c instanceof Resource)
     .map((r) => {
       const def = entity.catalog.stat(r.stat)
-      const current = r instanceof Health && r.isDead ? 0 : r.get()
+      const current = r instanceof Body && r.isDead ? 0 : r.get()
       return { stat: r.stat, label: def?.label ?? r.stat, current, max: r.max(), colour: def?.colour ?? null }
     })
 }
@@ -28,9 +27,9 @@ export function recordHealth(
 ): { cur: number; max: number; dead: boolean } | null {
   if (!record || !catalog) return null
   const entity = GameEntity.fromRecord(record, catalog)
-  const hp = entity.comp(Health) ?? Resource.of(entity, 'health')
+  const hp = entity.comp(Body) ?? Resource.of(entity, 'health')
   if (!hp) return null
-  const dead = hp instanceof Health ? hp.isDead : hp.get() <= 0
+  const dead = hp instanceof Body ? hp.isDead : hp.get() <= 0
   return {
     cur: dead ? 0 : Math.max(0, Math.round(hp.get())),
     max: Math.max(0, Math.round(hp.max())),
@@ -45,6 +44,6 @@ export function recordStat(
   statId: string
 ): number | null {
   if (!record || !catalog || !statId) return null
-  const stats = GameEntity.fromRecord(record, catalog).comp(Stats)
+  const stats = GameEntity.fromRecord(record, catalog).comp(Body)
   return stats ? stats.value(statId) : null
 }

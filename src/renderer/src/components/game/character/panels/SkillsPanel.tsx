@@ -1,14 +1,22 @@
 import { useState } from 'react'
-import { Skills } from '@shared/game/components'
+import { Progression } from '@shared/game/components'
 import { checkBonus } from '@shared/game/rules'
 import { SearchBox } from '../../../ui'
 import { hideTip, showTip } from '../../../ui/TooltipHost'
 import { GamePanel } from '../../../../game/ui'
 import { cn } from '../../../../lib/cn'
 import { EffectTokenButton } from '../../effects/EffectTokenButton'
-import { registerComponentPanel, type PanelProps } from './registry'
+import type { PanelProps } from './registry'
 
-function SkillsPanel({ comp, entity, catalog, changed }: PanelProps<Skills>) {
+const TIERS = [
+  { name: 'none', tier: 0 },
+  { name: 'half', tier: 0.5 },
+  { name: 'proficient', tier: 1 },
+  { name: 'expertise', tier: 2 }
+]
+const tierName = (tier: number) => [...TIERS].reverse().find((t) => tier >= t.tier)?.name ?? TIERS[0].name
+
+export function SkillsSection({ comp, entity, catalog, changed }: PanelProps<Progression>) {
   const [filter, setFilter] = useState('')
   const checks = catalog.checks()
   const skillChecks = checks.filter((c) => c.group === 'skill')
@@ -30,7 +38,9 @@ function SkillsPanel({ comp, entity, catalog, changed }: PanelProps<Skills>) {
           <span className="col-span-full text-[12px] text-faint">No matching skills.</span>
         ) : (
           shown.map((def) => {
-            const rank = comp.rank(def.id)
+            const rank = comp.bonus(def.id)
+            const own = comp.tier(def.id)
+            const best = comp.tierOf(def.id)
             const total = checkBonus(entity, def)
             return (
               <div
@@ -51,11 +61,25 @@ function SkillsPanel({ comp, entity, catalog, changed }: PanelProps<Skills>) {
                   {def.label}
                 </span>
                 <EffectTokenButton
+                  name={`${def.label} proficiency`}
+                  spec={{
+                    kind: 'choice',
+                    choices: TIERS.map((t) => t.name),
+                    default: TIERS[0].name,
+                    description: best > own ? `Proficiency in ${def.label} (classes give ${tierName(best)})` : `Proficiency in ${def.label}`
+                  }}
+                  value={tierName(own)}
+                  onChange={(v) => {
+                    comp.setTier(def.id, TIERS.find((t) => t.name === v)?.tier ?? 0)
+                    changed()
+                  }}
+                />
+                <EffectTokenButton
                   name={def.label}
-                  spec={{ kind: 'number', default: 0, description: `Base rank for ${def.label}` }}
+                  spec={{ kind: 'number', default: 0, description: `Flat bonus for ${def.label}` }}
                   value={rank}
                   onChange={(v) => {
-                    comp.setRank(def.id, typeof v === 'number' ? v : 0)
+                    comp.setBonus(def.id, typeof v === 'number' ? v : 0)
                     changed()
                   }}
                 />
@@ -81,4 +105,3 @@ function SkillsPanel({ comp, entity, catalog, changed }: PanelProps<Skills>) {
   )
 }
 
-registerComponentPanel(Skills.type, { Panel: SkillsPanel })

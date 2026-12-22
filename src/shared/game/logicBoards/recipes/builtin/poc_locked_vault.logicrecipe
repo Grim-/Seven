@@ -1,6 +1,7 @@
 [meta]
 id = poc_locked_vault
 name = "Locked Vault & Secret Door"
+tags = lock, secret, loot, skill-check, trap
 category = mechanics
 dmCallable = true
 signals = vault_lever_pulled
@@ -17,9 +18,7 @@ reveal: logic_toggle_map_layer "Reveal Secret Door" in:layerId=secret_door in:vi
 vault_loot: logic_loot_table_ref "Vault Loot Table" in:value=treasure_cache
 loot: logic_roll_loot "Award Vault Loot"
 log_open: logic_log_almanac "Record Vault Opened" in:text="The hidden vault door unlocked and swung open."
-shock_type: logic_damage_type "Lightning" in:value=lightning
-mk_shock: logic_make_damage "Shock Packet" in:amount=14
-shock: logic_deal_damage "Shock Trap"
+shock: logic_deal_damage "Shock Trap" in:amount=14 in:type=lightning
 
 [edges]
 root.exec -> once_open.exec
@@ -37,5 +36,3 @@ vault_loot.value -> loot.table
 loot.next -> log_open.exec
 pick_lock.fail -> shock.exec
 root.triggerer -> shock.target
-shock_type.value -> mk_shock.type
-mk_shock.damage -> shock.damage

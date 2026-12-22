@@ -1,6 +1,7 @@
 [meta]
 id = cold_front
 name = "Cold Front (Map & Weather Mutation)"
+tags = weather, frost, mutation
 category = events
 dmCallable = true
 signals = winter_curse_triggered

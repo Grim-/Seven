@@ -3,11 +3,16 @@ import fs from 'node:fs'
 import path from 'node:path'
 import test from 'node:test'
 import { fileURLToPath } from 'node:url'
-import { parseLogicRecipe } from '../src/shared/graphTypes/logicRecipeDsl'
-import { nodeInputs, nodeOutputs, resolveWire, valuePart } from '../src/shared/graphTypes'
-import { createMockLogicServices, evaluateLogicBoard } from '../src/shared/game/logicBoards/evaluate'
-import { storyboardToLogicGraphDoc } from '../src/shared/game/logicBoards/graphDoc'
-import { logicNodeRegistry } from '../src/shared/game/logicBoards/nodes'
+import './support/viteGlob'
+
+// Loaded after the glob hook (Logic Board nodes and ports load their folders). Game definitions
+// bring their Logic Board ports (Item, Damage Type, Creature…), as in the app.
+const { parseLogicRecipe } = await import('../src/shared/graphTypes/logicRecipeDsl')
+const { nodeInputs, nodeOutputs, resolveWire, valuePart } = await import('../src/shared/graphTypes')
+const { createMockLogicServices, evaluateLogicBoard } = await import('../src/shared/game/logicBoards/evaluate')
+const { storyboardToLogicGraphDoc } = await import('../src/shared/game/logicBoards/graphDoc')
+const { logicNodeRegistry } = await import('../src/shared/game/logicBoards/nodes')
+await import('../src/shared/game/defs')
 
 const HERE = path.dirname(fileURLToPath(import.meta.url))
 const LOGIC_DIR = path.resolve(HERE, '../src/shared/game/logicBoards/recipes/builtin')
@@ -425,14 +430,23 @@ test('Random-Count Ambush Spawner rolls 2–5 creatures and For-Each buffs every
   assert.equal(buffLines.length, count, 'For Each should buff every spawned entity')
 })
 
-test('typed port conversions and composite sub-port unfolding (Damage, Entity, Signal)', () => {
+test('typed port conversions and composite sub-port unfolding (Entity, Signal)', () => {
   assert.equal(resolveWire({ type: 'entity' }, { type: 'entityList' }).fit, 'converted')
-  assert.equal(resolveWire({ type: 'float' }, { type: 'damage' }).fit, 'converted')
   assert.equal(resolveWire({ type: 'string' }, { type: 'signal' }).fit, 'same')
   assert.equal(resolveWire({ type: 'item' }, { type: 'buff' }).fit, 'rejected')
 
-  const dmgPart = valuePart({ kind: 'damage', amount: 18, damageType: 'fire' }, 'amount')
-  assert.deepEqual(dmgPart, { kind: 'number', type: 'float', lanes: [18] })
-  const dmgType = valuePart({ kind: 'damage', amount: 18, damageType: 'fire' }, 'type')
-  assert.deepEqual(dmgType, { kind: 'ref', refType: 'damageType', id: 'fire' })
+  const hp = valuePart({ kind: 'entity', id: 'goblin', hp: 18 }, 'hp')
+  assert.deepEqual(hp, { kind: 'number', type: 'float', lanes: [18] })
+})
+
+test('Deal Damage takes Amount and Damage Type directly; Set Flag takes a number or Bool wire', () => {
+  const deal = logicNodeRegistry.get('logic_deal_damage')!
+  const ins = Object.fromEntries(deal.inputs.map((p) => [p.id, p.type.type]))
+  assert.equal(ins.amount, 'float')
+  assert.equal(ins.type, 'damageType')
+  assert.equal(ins.damage, undefined)
+  for (const gone of ['logic_make_damage', 'logic_break_damage', 'logic_make_vec2']) assert.equal(logicNodeRegistry.has(gone), false, gone)
+  assert.notEqual(resolveWire({ type: 'int' }, { type: 'float' }).fit, 'rejected')
+  assert.notEqual(resolveWire({ type: 'float' }, { type: 'string' }).fit, 'rejected')
+  assert.notEqual(resolveWire({ type: 'bool' }, { type: 'string' }).fit, 'rejected')
 })

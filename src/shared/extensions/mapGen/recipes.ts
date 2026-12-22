@@ -14,6 +14,8 @@ export interface MapRecipeDef extends RegisteredExtension {
   /** The picker group: Basic, Overworld, Dungeon, Hybrid, Stamp, Proof, or a group of its own. */
   readonly category: string
   readonly description: string
+  /** What it makes (`island`, `frost`, `arena`); a map made from it starts with these. */
+  readonly tags?: readonly string[]
   /** Picker position, low first. */
   readonly order?: number
   readonly graph: MapGraph
@@ -38,6 +40,7 @@ export function registerMapRecipe(defOrText: MapRecipeDef | string, ownerId?: st
       name: meta.name,
       category: meta.category,
       description: meta.description,
+      tags: meta.tags,
       ...(meta.order !== undefined ? { order: meta.order } : {}),
       graph,
       source: defOrText

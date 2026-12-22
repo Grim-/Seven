@@ -15,7 +15,7 @@ import {
   Store,
   Weight
 } from 'lucide-react'
-import { Equipment, Inventory, Item, Stats } from '@shared/game/components'
+import { Equipment, Inventory, Item, Body } from '@shared/game/components'
 import { GameEntity, createComponent, type Catalog, type ComponentDef } from '@shared/game/core'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import type { FactionStance, StoredFaction } from '@shared/game/factions'
@@ -272,7 +272,7 @@ export function ShopView({
 
   const bag = buyerEntity?.comp(Inventory) ?? null
   const equipment = buyerEntity?.comp(Equipment) ?? null
-  const stats = buyerEntity?.comp(Stats) ?? null
+  const stats = buyerEntity?.comp(Body) ?? null
   const carriedWeight = bag ? bag.items.reduce((s, i) => s + Number(i.params.weight || 0) * i.count, 0) : 0
   const maxCarry = Math.max(1, stats?.value('carry') || stats?.value('carry weight') || 90)
   const weightPct = Math.min(100, Math.round((carriedWeight / maxCarry) * 100))

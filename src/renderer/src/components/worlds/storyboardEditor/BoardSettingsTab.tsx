@@ -9,9 +9,10 @@ import type {
 import { cn } from '../../../lib/cn'
 import { engine } from '../../../lib/ipc'
 import { useLive } from '../../../lib/useLive'
-import { ChipInput, Segmented } from '../../ui'
+import { Segmented } from '../../ui'
+import { StudioItemHeader } from '../../studio/StudioItemHeader'
 import { VisualEntityPicker } from '../inspector/pickers'
-import { StoryLinkInput, StoryMarkdownInput } from '../inspector/StoryLinkInput'
+import { StoryLinkInput } from '../inspector/StoryLinkInput'
 import { BoardVariablesPanel } from './BoardVariablesPanel'
 
 const TRIGGER_OPTIONS: readonly { value: StoryboardTriggerMode; label: string }[] = [
@@ -42,10 +43,12 @@ export function BoardSettingsTab({
   inputsOpen,
   setInputsOpen,
   persistBoard,
-  onSelectNode
+  onSelectNode,
+  tagSuggestions
 }: {
   activeBoard: Storyboard
   isStandalone: boolean
+  tagSuggestions: string[]
   inputsOpen: boolean
   setInputsOpen: (next: boolean | ((prev: boolean) => boolean)) => void
   persistBoard: (next: Storyboard) => void
@@ -103,37 +106,16 @@ export function BoardSettingsTab({
         )}
       </div>
 
-      <div className="flex max-w-[280px] flex-col gap-0.5 border-t border-line/35 pt-2">
-        <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Title</span>
-        <StoryLinkInput
-          value={activeBoard.title}
-          onValue={(next) => persistBoard({ ...activeBoard, title: next })}
-          placeholder="Storyboard title"
-          className="font-display text-[12px] font-bold"
-        />
-      </div>
-
-      <div className="flex flex-col gap-0.5">
-        <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Description</span>
-        <StoryMarkdownInput
-          compact
-          value={activeBoard.description}
-          onValue={(next) => persistBoard({ ...activeBoard, description: next })}
-          placeholder="When should players or agents run this storyboard…"
-          className="min-h-[54px] text-[11px] leading-snug"
-        />
-      </div>
-
-      {isStandalone && (
-        <div className="flex max-w-md flex-col gap-0.5">
-          <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Tags</span>
-          <ChipInput
-            value={activeBoard.tags ?? []}
-            onChange={(tags) => persistBoard({ ...activeBoard, tags })}
-            placeholder="prelude"
-          />
-        </div>
-      )}
+      <StudioItemHeader
+        className="border-t border-line/35 pt-2"
+        name={activeBoard.title}
+        onRename={(title) => persistBoard({ ...activeBoard, title })}
+        tags={activeBoard.tags ?? []}
+        onTags={(tags) => persistBoard({ ...activeBoard, tags })}
+        tagSuggestions={tagSuggestions}
+        description={activeBoard.description}
+        onDescription={(description) => persistBoard({ ...activeBoard, description })}
+      />
 
       {(!isStandalone || targetMode === 'specific') && (
         <div className="flex flex-col gap-1.5 border-t border-line/35 pt-2">

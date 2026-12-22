@@ -65,7 +65,7 @@ export function valueParts(value: GraphValue): ValuePart[] {
       ...Object.keys(map.categories).map((id) => ({ id: `${CLASS_PART}${id}`, type: at('int') }))
     ]
   }
-  if (value.kind === 'damage' || value.kind === 'entity') {
+  if (value.kind === 'entity') {
     const unfolds = graphTypeRegistry.get(value.kind)?.unfolds ?? []
     return unfolds.map((u) => ({ id: u.id, type: at(u.type) }))
   }
@@ -131,11 +131,6 @@ export function valuePart(value: GraphValue, part: string): GraphValue | null {
   if (value.kind === 'tile') return tilePart(value.code, part)
   if (value.kind === 'biome') return biomePart(value, part)
   if (value.kind === 'map') return mapPart(value.map, part)
-  if (value.kind === 'damage') {
-    if (part === 'amount') return numberValue('float', [value.amount])
-    if (part === 'type') return { kind: 'ref', refType: 'damageType', id: value.damageType }
-    return null
-  }
   if (value.kind === 'entity') {
     if (part === 'id') return { kind: 'string', value: value.id }
     if (part === 'position') return numberValue('vec2', [value.position?.[0] ?? 0, value.position?.[1] ?? 0])

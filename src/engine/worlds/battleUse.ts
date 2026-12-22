@@ -1,15 +1,5 @@
-import type { EffectResult, EffectTargetRef } from '@shared/effects'
-import {
-  Ability,
-  Action,
-  actionHasGroup,
-  Equipment,
-  Health,
-  Inventory,
-  Item,
-  usableAbilities,
-  type UseContext
-} from '@shared/game/components'
+import { placedKey, type EffectResult, type EffectTargetRef, type PlacedRef } from '@shared/effects'
+import { Ability, Action, actionHasGroup, Equipment, Body, Inventory, Item, usableAbilities, type UseContext } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
 import { HARM } from '@shared/game/effectGroups'
 import { buildNavGrid, pointsDistanceFeet } from '@shared/game/nav'
@@ -104,6 +94,7 @@ function runWorldAction(
 
   const extraSheets = [sheet, ...refList.map((r) => r.sheet).filter((s): s is string => Boolean(s && s !== sheet))]
   const extraCreatures = refList.map((r) => r.creature).filter((c): c is string => Boolean(c))
+  const extraPlaced = refList.map((r) => r.placed).filter((p): p is PlacedRef => Boolean(p))
 
   withBattleWorld(
     world,
@@ -120,7 +111,7 @@ function runWorldAction(
 
       const resolvedPairs: { id: string; entity: GameEntity }[] = []
       for (const ref of refList) {
-        const tid = targetIdOf(ref) ?? sheet
+        const tid = targetIdOf(ref) ?? (ref.placed ? placedKey(ref.placed) : sheet)
         const ent = tid === sheet ? user : ctx.entity(tid)
         if (ent) resolvedPairs.push({ id: tid, entity: ent })
       }
@@ -145,7 +136,7 @@ function runWorldAction(
 
       const collected: EffectResult[] = []
       const impacts: BattleActionImpact[] = []
-      const hpSnapshots = resolvedPairs.map((p) => p.entity.comp(Health)?.get() ?? 0)
+      const hpSnapshots = resolvedPairs.map((p) => p.entity.comp(Body)?.get() ?? 0)
 
       let done: true | string
       if (resolved.ability) {
@@ -160,7 +151,7 @@ function runWorldAction(
               if (!target) return
               const pair = resolvedPairs[idx]
               const before = hpSnapshots[idx] ?? 0
-              const after = target.comp(Health)?.get() ?? before
+              const after = target.comp(Body)?.get() ?? before
               for (let j = idx + 1; j < resolvedPairs.length; j++) {
                 if (resolvedPairs[j].entity === target) hpSnapshots[j] = after
               }
@@ -181,7 +172,7 @@ function runWorldAction(
           }
         })
         if (done === true) {
-          const after = primary.entity.comp(Health)?.get() ?? hpSnapshots[0]
+          const after = primary.entity.comp(Body)?.get() ?? hpSnapshots[0]
           impacts.push(impactFromDelta(primary.id, primary.entity.name, hpSnapshots[0], after, singleResults))
         }
       }
@@ -207,7 +198,8 @@ function runWorldAction(
     },
     {
       sheets: [...new Set(extraSheets)],
-      creatures: [...new Set(extraCreatures)]
+      creatures: [...new Set(extraCreatures)],
+      placed: extraPlaced
     }
   )
 

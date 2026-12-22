@@ -2,6 +2,7 @@ import { toId } from './ids'
 import { cleanPickOption, type PickOption } from './pickDecision'
 import { DICE } from './rolledDecision'
 import { optionRollLabel } from './storyRolls'
+import { cleanTagList } from './tags'
 
 export type DecisionMode = 'pick' | 'roll'
 export type RollerChoice = 'agent' | 'player'
@@ -16,10 +17,6 @@ export interface StoredDecision {
   count: number
   options: PickOption[]
   tags: string[]
-}
-
-export function cleanTagList(raw: unknown): string[] {
-  return [...new Set((Array.isArray(raw) ? raw : []).map((t) => String(t).trim().toLowerCase()).filter(Boolean))]
 }
 
 export function blankDecision(): StoredDecision {

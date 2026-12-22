@@ -1,5 +1,5 @@
 import { GameEntity } from '@shared/game/core'
-import { Health, Progression, Stats } from '@shared/game/components'
+import { Body, Progression } from '@shared/game/components'
 import { Resource } from '@shared/game/components/Resource'
 import type { BattleArenaConfig, BattleSpectator, BattleSpectatorSeat } from '@shared/game/state/battle'
 import type { LogicRuntimeServices } from '@shared/extensions/logicBoards/nodes'
@@ -12,6 +12,7 @@ import { sourcedEffectId } from '@shared/visualEffects/sources'
 import { almanacs } from '../almanac/store'
 import { applyMapGraph, runMapGraph } from '../mapGraphs/run'
 import { noteFailure } from '../util/report'
+import { tagsOfThing } from './tagReaders'
 import { applyWorldMutations } from '../worlds/mutations'
 import { startBattle } from '../worlds/battle'
 import { defaultCharacterGameRecord } from '../worlds/defaultGame'
@@ -144,6 +145,7 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       const sheet = resolved ? getSheet(resolved) : null
       return Boolean(sheet?.game?.comps?.some((c) => JSON.stringify(c.params ?? {}).includes(itemId)))
     },
+    tagsOf: (thing) => tagsOfThing(thing, { worldId }),
     getStat: () => 12,
     getFlag: (key) => save?.flags?.[key],
     setFlag: (key, value) => {
@@ -290,14 +292,14 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
           const rec = defaultCharacterGameRecord(baseName)
           if (!rec) continue
           const ent = GameEntity.fromRecord(rec, cat)
-          const hp = ent.comp(Health)
+          const hp = ent.comp(Body)
           const targetHp = Math.round((16 + floor * 5) * (isBossFloor ? 1.85 : 1))
           if (hp) {
             hp.set(targetHp)
           }
           const prog = ent.comp(Progression)
-          if (prog) prog.level = Math.max(1, Math.min(20, Math.ceil(floor / 5)))
-          const stats = ent.comp(Stats)
+          if (prog) prog.setLevel(Math.max(1, Math.min(20, Math.ceil(floor / 5))), 'arena_floor')
+          const stats = ent.comp(Body)
           if (stats) {
             const bonus = Math.min(10, Math.floor(floor / 8))
             if (bonus > 0) {
@@ -544,7 +546,7 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
           const sheet = getSheet(resolved)
           if (!sheet?.game) continue
           const ent = GameEntity.fromRecord(sheet.game, cat)
-          const hp = ent.comp(Health)
+          const hp = ent.comp(Body)
           if (hp) hp.set(hp.max())
           setGame(resolved, ent.toRecord())
         }

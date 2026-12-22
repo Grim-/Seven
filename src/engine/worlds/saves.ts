@@ -17,6 +17,12 @@ const CHATS = path.join(ROOT, 'chats.json')
 
 class SaveStore extends EventEmitter {
   private cache = new Map<string, GameSave>()
+  private shapers: ((save: GameSave) => GameSave)[] = []
+
+  /** A rule every save is written through, such as spawning the placed things of a map that just entered play. */
+  shapeWith(shape: (save: GameSave) => GameSave): void {
+    this.shapers.push(shape)
+  }
 
   private file(id: string): string {
     if (!/^[a-z0-9_-]+$/.test(id) || id === 'current' || id === 'chats') throw new WorldError(`There is no save "${id}"`)
@@ -59,7 +65,7 @@ class SaveStore extends EventEmitter {
         if (visit) worlds.validatePlaceVisit(save.world, visit)
       })
     }
-    const next = { ...save, updatedAt: Date.now() }
+    const next = { ...this.shapers.reduce((s, shape) => shape(s), save), updatedAt: Date.now() }
     fs.mkdirSync(ROOT, { recursive: true })
     writeJson(this.file(save.id), next)
     this.cache.set(save.id, next)

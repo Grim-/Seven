@@ -1,7 +1,8 @@
-import { Component, evaluate, rollInt, type GameEntity } from '../core'
+import type { Handles } from '../interfaces/Handles'
+import type { Fires } from '../interfaces/Fires'
+import { Component, evaluate, rollInt, type GameEntity, type SignalContext, type SignalPayload } from '../core'
 import type { Point } from '@shared/shapes'
 import type { EffectResult, ViewEvent } from '@shared/effects'
-import { Stats } from './Stats'
 import type { EffectGroup } from '../effectGroups'
 
 export interface EffectBranch {
@@ -36,24 +37,36 @@ export interface UseContext {
 
 export interface ActionEvent extends UseContext {
   action: Action
+  /** The signal that set this run off, when a reaction or trait fired it. Formulas read its fields as `trigger.<field>`. */
+  trigger?: SignalPayload
   crit?: boolean
   [extra: string]: unknown
+}
+
+/** The run a use happens in, as the context signals it sends carry. `deeper` counts the step into a reaction chain. */
+export function contextOf(ctx: UseContext, deeper = 0): SignalContext {
+  return { view: ctx.view, collect: ctx.collect, chainDepth: (ctx.chainDepth ?? 0) + deeper, actorSheet: ctx.actorSheet, linkPath: ctx.linkPath, origin: ctx.origin }
+}
+
+/** What a name in a formula reads: `distance`, `user.<stat>`, `target.<stat>`, `trigger.<field>`, or a number the run carries. */
+function formulaName(ctx: UseContext & { [extra: string]: unknown }, name: string): number | undefined {
+  if (name === 'distance') return ctx.distance
+  const [who, field] = name.split('.')
+  const readers: Record<string, () => unknown> = {
+    user: () => ctx.user.stat(field),
+    target: () => ctx.target?.stat(field),
+    trigger: () => (ctx.trigger as SignalPayload | undefined)?.toData()[field]
+  }
+  const v = field !== undefined && readers[who] ? readers[who]() : ctx[name]
+  return typeof v === 'number' ? v : undefined
 }
 
 export function actionValue(formula: string, event: UseContext & { [extra: string]: unknown }, seed: string): number {
   let n = 0
   const resolved = event.user.catalog.formula(formula.trim()) ?? formula
-  const read = (who: GameEntity | null, stat: string) => (who ? who.comp(Stats)?.value(stat) : undefined)
   const mult = event.crit === true ? 2 : 1
   return evaluate(resolved, {
-    value: (name) => {
-      if (name === 'distance') return event.distance
-      const [who, stat] = name.split('.')
-      if (who === 'user') return read(event.user, stat)
-      if (who === 'target') return read(event.target, stat)
-      const v = event[name]
-      return typeof v === 'number' ? v : undefined
-    },
+    value: (name) => formulaName(event, name),
     dice: (count, sides) => {
       let total = 0
       const rolls = Math.max(0, count * mult)
@@ -63,25 +76,13 @@ export function actionValue(formula: string, event: UseContext & { [extra: strin
   })
 }
 
-/** Deterministic expected midpoint of a formula using average dice values for AI/tactical scoring. */
+/** Deterministic expected midpoint of a formula using average dice values for AI/tactical scoring. Throws, naming the formula, when it cannot be evaluated. */
 export function expectedActionValue(formula: string, ctx: UseContext & { [extra: string]: unknown }): number {
   const resolved = ctx.user.catalog.formula(formula.trim()) ?? formula
-  const read = (who: GameEntity | null, stat: string) => (who ? who.comp(Stats)?.value(stat) : undefined)
-  try {
-    return evaluate(resolved, {
-      value: (name) => {
-        if (name === 'distance') return ctx.distance
-        const [who, stat] = name.split('.')
-        if (who === 'user') return read(ctx.user, stat)
-        if (who === 'target') return read(ctx.target, stat)
-        const v = ctx[name]
-        return typeof v === 'number' ? v : undefined
-      },
-      dice: (count, sides) => count * ((sides + 1) / 2)
-    })
-  } catch {
-    return 0
-  }
+  return evaluate(resolved, {
+    value: (name) => formulaName(ctx, name),
+    dice: (count, sides) => count * ((sides + 1) / 2)
+  })
 }
 
 /** Returns true if any piece inside an Action belongs to the given EffectGroup (e.g. HARM). */
@@ -102,7 +103,7 @@ export function chainScore(action: Action | null, signal: string, ctx: UseContex
     }, 0)
 }
 
-export abstract class Action extends Component {
+export abstract class Action extends Component implements Fires<UseContext> {
   static readonly LANES: EffectLane[] = []
   static readonly TRIES: boolean = true
   uses = 0
@@ -111,9 +112,10 @@ export abstract class Action extends Component {
     return String(this.params.id)
   }
 
-  fire(signal: string, ctx: UseContext, extra: Record<string, unknown> = {}): void {
+  /** Runs the pieces on one lane. `trigger` is the signal that set it off, if any. */
+  fire(lane: string, ctx: UseContext, trigger?: SignalPayload): void {
     this.uses++
-    this.emit(signal, { ...extra, ...ctx, action: this })
+    this.emit(lane, { ...ctx, action: this, ...(trigger ? { trigger } : {}) })
   }
 
   pieces(): ActionPiece[] {
@@ -136,7 +138,7 @@ const WHO: Record<string, (event: ActionEvent) => GameEntity | null> = {
 
 const originals = new WeakMap<ActionEvent, ActionEvent>()
 
-export abstract class ActionPiece extends Component {
+export abstract class ActionPiece extends Component implements Handles<ActionEvent> {
   static readonly PARAMS_BASE = {
     on: { kind: 'text' as const, default: 'OnUse', description: 'Event this piece runs on.' },
     emit: { kind: 'text' as const, default: '', description: 'Event it sends to the next pieces. Empty sends nothing.' },

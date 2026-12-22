@@ -9,11 +9,7 @@ registerVerbRunner('rest', CampSite, {
     usePlayMode.getState().openRestModal({
       label: camp.label || object.name,
       allowShort: true,
-      allowLong: camp.allowLongRest,
-      costGold: camp.costGold,
-      setsRespawn: camp.setsRespawn,
-      wellRestedBuff: camp.wellRestedBuff,
-      safe: camp.safeForRest,
+      ...camp.restTerms(),
       map: mapId,
       at: object.offset
     })

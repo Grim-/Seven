@@ -1,6 +1,7 @@
 [meta]
 id = world_opening
 name = "World Opening: Awakening"
+tags = intro, opening, character
 presentation = stage
 trigger = new_save
 once = true

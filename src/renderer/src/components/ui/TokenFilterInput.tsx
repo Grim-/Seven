@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type RefObject } from 'react'
 import { X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { SearchBar, type SearchBarScope } from './SearchBar'
@@ -45,7 +45,8 @@ export function TokenFilterInput({
   scope,
   count,
   total,
-  className
+  className,
+  inputRef
 }: {
   value: string
   onChange: (next: string) => void
@@ -61,6 +62,7 @@ export function TokenFilterInput({
   count?: number
   total?: number
   className?: string
+  inputRef?: RefObject<HTMLInputElement | null>
 }) {
   const [focused, setFocused] = useState(false)
   const parsed = useMemo(() => parseTokenFilter(value), [value])
@@ -106,6 +108,7 @@ export function TokenFilterInput({
         value={value}
         onChange={onChange}
         onClear={clearAll}
+        inputRef={inputRef}
         onFocus={() => setFocused(true)}
         onBlur={() => setTimeout(() => setFocused(false), 150)}
         onKeyDown={(e) => {

@@ -1,5 +1,6 @@
+import type { Device } from '../../interfaces/Device'
+import { isCarried, isWorn } from '../Inventory'
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
-import { PART_GEAR } from '../../partGroups'
 
 export type CommunicatorChannel = 'arcane' | 'voice' | 'text' | 'telepathy'
 export type CommunicatorRange = 'world' | 'region' | 'map'
@@ -10,11 +11,10 @@ export type CommunicatorRange = 'world' | 'region' | 'map'
  * any Map Object (e.g. Scrying Basin, Payphone), or directly onto a Character/Creature
  * (e.g. innate Telepathy or neural link).
  */
-export class Communicator extends Component {
+export class Communicator extends Component implements Device {
   static readonly type: string = 'communicator'
   static readonly LABEL: string = 'Communicator'
   static readonly ICON: string = 'Radio'
-  static readonly GROUP = PART_GEAR
   static readonly DESCRIPTION: string =
     'Grants long-distance communication beyond physical earshot when held, worn, or attached to an entity or map object.'
   static readonly PARAMS = {
@@ -73,6 +73,11 @@ export class Communicator extends Component {
 
   affordances(): Verb[] {
     return [{ id: 'contact', label: 'Use {name}', rank: 40 }]
+  }
+
+  /** Works innate, worn, or anywhere on its holder when it need not be worn. */
+  usable(): boolean {
+    return !isCarried(this) || !this.requiresEquipped || isWorn(this)
   }
 
   tooltipRows(): TooltipRow[] {

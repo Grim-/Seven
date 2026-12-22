@@ -1,7 +1,7 @@
 import { ANY_ZOOM, newObject, type ImageLayerData, type MapData } from '@shared/maps'
 import { findSpriteSlice, parseSpriteRef } from '@shared/spriteAtlas'
 import type { Point, Size } from '@shared/shapes'
-import type { AssetMeta } from '@shared/types'
+import type { AssetMeta, ImagePromptContext } from '@shared/types'
 import { pickPicture } from '../data/PicturePicker'
 import { assetUrl, useData } from '../../store/data'
 import { imageSize } from '../../lib/imageSize'
@@ -20,8 +20,8 @@ export interface PickedMapPicture {
 
 const nameOf = (asset: AssetMeta) => asset.name.replace(/\.[^.]+$/, '')
 
-export async function pickMapPicture(what: string): Promise<PickedMapPicture | null> {
-  const choice = await pickPicture(null, { what })
+export async function pickMapPicture(what: string, from: { current?: string | null; context?: ImagePromptContext | null } = {}): Promise<PickedMapPicture | null> {
+  const choice = await pickPicture(from.current ?? null, { what, context: from.context })
   if (!choice?.id) return null
   const { assetId, spriteId } = parseSpriteRef(choice.id)
   const asset = useData.getState().assetById.get(assetId) ?? useData.getState().assets.find((a) => a.id === assetId)

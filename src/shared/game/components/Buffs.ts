@@ -1,13 +1,18 @@
+import type { BuffHolder } from '../interfaces/BuffHolder'
 import type { EffectGroup } from '../effectGroups'
-import { PART_COMBAT } from '../partGroups'
+import { OnBuffApplied } from '../signals/buffs/OnBuffApplied'
+import { OnBuffRemoved } from '../signals/buffs/OnBuffRemoved'
+import { OnBuffStacked } from '../signals/buffs/OnBuffStacked'
+import { BuffPayload } from '../signals/payloads/BuffPayload'
+import { BuffStackPayload } from '../signals/payloads/BuffStackPayload'
+import type { ReactionHost } from '../interfaces/ReactionHost'
 import type { EffectBranch, EffectLane } from './Action'
 import { Component, createComponent, registerComponent, restoreComponent, type ComponentDef, type ComponentRecord, type GameEntity, type TooltipRow } from '../core'
 
-export class Buff extends Component {
+export class Buff extends Component implements ReactionHost {
   static readonly type: string = 'buff'
   static readonly LABEL: string = 'Buff'
   static readonly ICON: string = 'Sparkle'
-  static readonly GROUP = PART_COMBAT
   static readonly LANES: EffectLane[] = [{ event: 'OnUse', label: 'While it lasts' }]
   static readonly DESCRIPTION: string = 'A buff or debuff: lasts its duration and holds the pieces that do its work. The same buff from the same source adds stacks.'
   static readonly PARAMS = {
@@ -37,6 +42,15 @@ export class Buff extends Component {
   get strength(): number {
     return Number(this.params.potency) * this.stacks
   }
+
+  /** Its reactions react for as long as it lasts. */
+  mayReact(): boolean {
+    return true
+  }
+
+  reacting(): void {}
+
+  reacted(): void {}
 
   get tags(): string[] {
     return Array.isArray(this.params.tags) ? this.params.tags.map(String) : []
@@ -137,11 +151,10 @@ export abstract class BuffPiece extends Component {
   onEnd(): void {}
 }
 
-export class Buffs extends Component {
+export class Buffs extends Component implements BuffHolder {
   static readonly type: string = 'buffs'
   static readonly LABEL: string = 'Buffs'
   static readonly ICON: string = 'Sparkles'
-  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'The buffs and debuffs on an entity. Ticks them, stacks repeats, and removes them when they end.'
   static readonly PARAMS = {}
 
@@ -166,11 +179,11 @@ export class Buffs extends Component {
     if (same) {
       same.stacks = Math.min(Number(same.params.maxStacks), same.stacks + 1)
       if (Number(same.params.duration) > 0) same.remaining = Number(same.params.duration)
-      this.entity?.emit('OnBuffStacked', { buff: same.id, stacks: same.stacks })
+      this.entity?.emit(OnBuffStacked, BuffStackPayload.of({ buff: same.id, stacks: same.stacks }))
       return same
     }
     if (!this.add(made)) return null
-    this.entity?.emit('OnBuffApplied', { buff: made.id, source: made.source })
+    this.entity?.emit(OnBuffApplied, BuffPayload.of({ buff: made.id, source: made.source }))
     return made
   }
 
@@ -181,7 +194,7 @@ export class Buffs extends Component {
   take(buff: Buff): ComponentRecord | null {
     const record = buff.toJSON()
     if (!this.remove(buff)) return null
-    this.entity?.emit('OnBuffRemoved', { buff: buff.id })
+    this.entity?.emit(OnBuffRemoved, BuffPayload.of({ buff: buff.id }))
     return record
   }
 
@@ -192,11 +205,11 @@ export class Buffs extends Component {
     if (same) {
       same.stacks = Math.min(Number(same.params.maxStacks), same.stacks + made.stacks)
       same.remaining = Math.max(same.remaining, made.remaining)
-      this.entity?.emit('OnBuffStacked', { buff: same.id, stacks: same.stacks })
+      this.entity?.emit(OnBuffStacked, BuffStackPayload.of({ buff: same.id, stacks: same.stacks }))
       return same
     }
     if (!this.add(made)) return null
-    this.entity?.emit('OnBuffApplied', { buff: made.id, source: made.source })
+    this.entity?.emit(OnBuffApplied, BuffPayload.of({ buff: made.id, source: made.source }))
     return made
   }
 
@@ -206,7 +219,7 @@ export class Buffs extends Component {
 
   removeBuff(buff: Buff): void {
     buff.end()
-    if (this.remove(buff)) this.entity?.emit('OnBuffRemoved', { buff: buff.id })
+    if (this.remove(buff)) this.entity?.emit(OnBuffRemoved, BuffPayload.of({ buff: buff.id }))
   }
 
   tickSim(seconds: number): void {

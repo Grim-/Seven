@@ -2,6 +2,7 @@
 [meta]
 id = eclipse
 name = Eclipse Motes
+tags = weather, ambient, ominous
 category = weather
 space = screen
 warmupMs = 2400

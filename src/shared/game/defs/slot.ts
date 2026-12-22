@@ -12,9 +12,11 @@ const STARTER: StarterDef[] = [
 
 registerDefType({
   type: 'slot',
+  order: 60,
   label: 'Slot',
   plural: 'Slots',
   icon: 'shirt',
+  port: { type: 'slot', node: 'logic_slot_ref', subgroup: 'gameRules' },
   description: 'equipment slots items are worn or wielded in, such as Head or Main hand; one slot, or as many as a stat says (belt slots)',
   params: {
     icon: { label: 'Icon', kind: 'text', default: 'circle', description: 'The icon shown in an empty slot: a Lucide icon name such as shirt, sword or shield.' },

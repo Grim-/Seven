@@ -2,9 +2,11 @@ import { registerDefType } from './defs'
 
 registerDefType({
   type: 'clock',
+  order: 40,
   label: 'Clock',
   plural: 'Clocks',
   icon: 'clock',
+  port: { type: 'clock', node: 'logic_clock_ref', subgroup: 'gameRules' },
   description: 'game time: the length of an hour, a day and a battle round, rest lengths, dawn and default exit travel time',
   params: {
     hourSeconds: { label: 'Hour length (s)', kind: 'number', default: 3600, min: 1, description: 'Game seconds in an hour.' },

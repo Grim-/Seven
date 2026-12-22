@@ -1,6 +1,7 @@
 [meta]
 id = builtin:proof:crater-lake
 name = Crater Lake Volcano
+tags = demo, volcano, lake, subgraph
 category = Proof
 order = 111
 size = 64

@@ -1,6 +1,7 @@
 [meta]
 id = outcome
 name = "World Event / Fallout"
+tags = world-event, faction, clock, almanac
 category = events
 dmCallable = true
 signals = world_event_resolved

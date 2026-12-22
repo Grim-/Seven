@@ -2,7 +2,7 @@ import type { InteractionKey } from '@shared/game/components/InteractionPoint'
 import { beingTalk } from '../beingTokens'
 import { useEffect, useState } from 'react'
 import { Crosshair, Crown, DoorOpen, Flame, Layers, MessageCircle, Navigation, Users } from 'lucide-react'
-import { Classes, CommandTable, Equipment, Inventory, Item, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
+import { CommandTable, Equipment, Inventory, Item, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
 import { hasStoryboardBinding } from '@shared/game/storyboards'
@@ -44,7 +44,7 @@ function gameSubtitleOf(visitor: MapToken['visitor'], catalog: Catalog | null): 
   const level = ent.comp(Progression)?.level ?? null
   const cls =
     ent
-      .comp(Classes)
+      .comp(Progression)
       ?.held.filter((c) => c.isActive())
       .map((c) => c.title || c.id)
       .filter(Boolean)
@@ -154,7 +154,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
     for (const it of [...worn, ...bag]) {
       const ct = it.comp(CommandTable)
       if (!ct) continue
-      if (ct.requiresEquipped && !worn.includes(it)) continue
+      if (!ct.usable()) continue
       const auth = matchingFactionAuthority(playerToken.visitor.game, hud.catalog, {
         factionId: ct.factionId || undefined,
         requiredRank: ct.requiredRank

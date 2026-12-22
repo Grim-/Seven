@@ -31,6 +31,7 @@ import { DropPicturesHost } from './components/files/DropPictures'
 import { SaveLocationHost } from './components/files/SaveLocationModal'
 import { DataConversionHost } from './components/conversions/DataConversionModal'
 import { CreateStoryboardModalHost } from './components/worlds/storyboardEditor/CreateStoryboardModal'
+import { StudioNewHost } from './components/studio/NewFromRecipePicker'
 import { VfxStudioHost } from './components/vfx/VfxStudioView'
 import { StageOverlay } from './registries/presentations'
 import { WelcomeModalHost } from './components/shell/WelcomeModal'
@@ -123,6 +124,7 @@ export function App() {
       <SaveLocationHost />
       <DataConversionHost />
       <CreateStoryboardModalHost />
+      <StudioNewHost />
       <TooltipHost />
       {showWorkspace && <FieldRoomHost />}
       <StageOverlay />

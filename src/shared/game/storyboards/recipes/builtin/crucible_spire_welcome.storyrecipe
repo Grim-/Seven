@@ -1,6 +1,7 @@
 [meta]
 id = crucible_spire_welcome
 name = "The Crucible Spire · Herald's Call"
+tags = intro, tower, sanctuary
 presentation = stage
 trigger = new_save
 once = true

@@ -11,6 +11,7 @@ import {
 } from './graph'
 import { graphTypeRegistry } from './types'
 import type { NodeLookup } from './placed'
+import { formatTagList, parseTagList } from '../tags'
 
 export interface VfxRecipeMeta {
   id: string
@@ -20,6 +21,7 @@ export interface VfxRecipeMeta {
   warmupMs: number
   atmosphere: boolean
   description: string
+  tags: string[]
   order?: number
 }
 
@@ -342,7 +344,8 @@ export function parseVfxRecipe(raw: string, registry: NodeLookup): VfxRecipePars
     space: 'world',
     warmupMs: 0,
     atmosphere: false,
-    description: ''
+    description: '',
+    tags: []
   }
 
   let section: 'none' | 'meta' | 'assets' | 'events' | 'nodes' | 'wires' = 'none'
@@ -395,6 +398,7 @@ export function parseVfxRecipe(raw: string, registry: NodeLookup): VfxRecipePars
       else if (key === 'warmupMs') meta.warmupMs = Math.max(0, Math.round(parseNumber(val) ?? 0))
       else if (key === 'atmosphere') meta.atmosphere = val === 'true' || val === '1'
       else if (key === 'description') meta.description = val
+      else if (key === 'tags') meta.tags = parseTagList(val)
       else if (key === 'order') {
         const ord = parseNumber(val)
         if (ord !== null) meta.order = ord
@@ -597,6 +601,7 @@ export function parseVfxRecipe(raw: string, registry: NodeLookup): VfxRecipePars
     ...(meta.warmupMs > 0 ? { warmupMs: meta.warmupMs } : {}),
     ...(meta.atmosphere ? { atmosphere: true } : {}),
     ...(meta.description ? { description: meta.description } : {}),
+    ...(meta.tags.length ? { tags: meta.tags } : {}),
     nodes,
     edges,
     updatedAt: 0
@@ -620,9 +625,11 @@ export function formatVfxRecipe(graph: VfxGraph, registry: NodeLookup, opts: For
   const atmosphere = opts.meta?.atmosphere ?? graph.atmosphere ?? false
   const description = opts.meta?.description ?? graph.description ?? ''
   const order = opts.meta?.order
+  const tags = formatTagList(opts.meta?.tags ?? graph.tags ?? [])
 
   if (id) lines.push(`id = ${id}`)
   if (name) lines.push(`name = ${name}`)
+  if (tags) lines.push(`tags = ${tags}`)
   lines.push(`category = ${category}`)
   lines.push(`space = ${space}`)
   if (warmupMs > 0) lines.push(`warmupMs = ${warmupMs}`)

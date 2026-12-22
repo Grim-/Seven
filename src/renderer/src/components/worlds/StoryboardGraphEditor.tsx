@@ -50,6 +50,8 @@ import { openPortableExport, openPortableImportFromFiles } from '../portability/
 import { LogicBoardEditor } from '../boards/LogicBoardEditor'
 import { useReportActiveEntry } from '../../store/activeKindEntry'
 import { Button, EmptyState, NamedIcon, type MenuItem, confirmDelete } from '../ui'
+import { StudioItemHeader } from '../studio/StudioItemHeader'
+import { tagSuggestions } from '../studio/tagCounts'
 import { isVisualDisplayNode } from './StoryNodeVisualPreview'
 import { BoardSettingsTab } from './storyboardEditor/BoardSettingsTab'
 import { CopyPropertiesModal } from './storyboardEditor/CopyPropertiesModal'
@@ -176,6 +178,7 @@ export function StoryboardGraphEditor({
     }
     return map
   }, [boards, globalBoards, optimistic])
+  const boardTagSuggestions = useMemo(() => tagSuggestions([...boardById.values()]), [boardById])
 
   const activeBoard = useMemo(() => {
     if (isEmbedded && embeddedBoard) return embeddedBoard
@@ -782,6 +785,17 @@ export function StoryboardGraphEditor({
             <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={promptCreateNewBoard}>
               New
             </Button>
+            <span className="h-4 w-px bg-line/60" aria-hidden />
+            <StudioItemHeader
+              name={activeBoard.title}
+              onRename={(title) => persistBoard({ ...activeBoard, title }, 'Rename storyboard')}
+              tags={activeBoard.tags ?? []}
+              onTags={(tags) => persistBoard({ ...activeBoard, tags }, 'Tag storyboard')}
+              tagSuggestions={boardTagSuggestions}
+              description={activeBoard.description}
+              onDescription={(description) => persistBoard({ ...activeBoard, description }, 'Describe storyboard', 'board:description')}
+            />
+            <span className="h-4 w-px bg-line/60" aria-hidden />
             <Button
               size="sm"
               variant={boardSlateOpen ? 'primary' : 'ghost'}
@@ -1179,6 +1193,7 @@ export function StoryboardGraphEditor({
                       setInputsOpen={setInputsOpen}
                       persistBoard={persistBoard}
                       onSelectNode={openNodeSlateFor}
+                      tagSuggestions={boardTagSuggestions}
                     />
                   </div>
                 </GraphCanvasSlate>

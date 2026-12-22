@@ -3,10 +3,12 @@ import { actText } from '@shared/game/wireActs'
 import { signalPlaced } from '../run'
 import { registerWireRunner } from '../wires'
 import { applyFlag } from './flag'
+import { actAsSelf } from '../../worlds/objects'
 
 registerWireRunner('signal', ({ actorSheet, outcome, world, at, act, incoming, path }) => {
   const signal = actText(act.signal) || incoming
-  const next = signalPlaced(world, at, signal, { actorSheet, linkPath: path, source: null, target: null })
+  const context = { actorSheet, linkPath: path }
+  const next = actAsSelf({ world, at, act: signal, context }) ?? signalPlaced(world, at, signal, context)
   outcome.results.push(...next.results)
   outcome.view.push(...next.view)
   return next.lines

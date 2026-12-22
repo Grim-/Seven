@@ -1,6 +1,6 @@
 import { defTypes, type DefType, type GameDef, type StatHolder } from '@shared/game/defs'
 import { GameEntity } from '@shared/game/core'
-import { Stats } from '@shared/game/components'
+import { Body } from '@shared/game/components'
 import { agentSheets } from '@shared/types'
 import { agentAccess } from '../../engine/agents/access'
 import { gameCatalog } from './characters'
@@ -25,7 +25,7 @@ function holderFor(ctx: KindContext): StatHolder | null {
     try {
       const record = getSheet(id).game
       if (!record) continue
-      const stats = GameEntity.fromRecord(record, gameCatalog()).comp(Stats)
+      const stats = GameEntity.fromRecord(record, gameCatalog()).comp(Body)
       if (stats) return { value: (statId) => stats.value(statId) }
     } catch {
       continue

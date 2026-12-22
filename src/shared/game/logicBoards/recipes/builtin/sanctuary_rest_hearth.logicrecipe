@@ -1,6 +1,7 @@
 [meta]
 id = sanctuary_rest_hearth
 name = "Sanctuary · Rest Hearthfire"
+tags = rest, heal, sanctuary
 category = mechanics
 dmCallable = true
 signals = sanctuary_rest

@@ -1,13 +1,12 @@
+import type { Resettable } from '../interfaces/Resettable'
+import type { Pool } from '../interfaces/Pool'
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
-import { PART_VITALS } from '../partGroups'
-import { Stats } from './Stats'
 import { bindRefills, NO_REFILL } from './refill'
 
-export class Resource extends Component {
+export class Resource extends Component implements Pool, Resettable {
   static readonly type: string = 'resource'
   static readonly LABEL: string = 'Resource'
   static readonly ICON: string = 'Gauge'
-  static readonly GROUP = PART_VITALS
   static readonly DESCRIPTION: string = 'A pool that is spent and refilled, such as Health, Ki or spell slots. Its maximum and what refills it come from its stat.'
   static readonly PARAMS = { stat: { kind: 'template' as const, templateKind: 'stat', default: '', description: 'The stat that gives this pool its maximum and what refills it.' } }
   protected current = Number.NaN
@@ -25,12 +24,8 @@ export class Resource extends Component {
     return String(this.params.stat)
   }
 
-  private stats(): Stats | null {
-    return this.entity?.comp(Stats) ?? null
-  }
-
   max(): number {
-    return this.stats()?.value(this.stat) ?? 0
+    return this.entity?.stat(this.stat) ?? 0
   }
 
   get(): number {
@@ -61,6 +56,11 @@ export class Resource extends Component {
     super.onApplied()
     const entity = this.entity
     if (entity) bindRefills(this, entity, entity.catalog.stat(this.stat)?.refill ?? NO_REFILL, this)
+  }
+
+  /** Back to full. */
+  reset(): void {
+    this.current = Number.NaN
   }
 
   protected saveState(): Record<string, unknown> {

@@ -1,6 +1,6 @@
 import type { MouseEvent, ReactNode } from 'react'
 
-export function EntryHeader({ title, kind, onMenu, children }: { title: string; kind: string; onMenu?: (e: MouseEvent) => void; children?: ReactNode }) {
+export function EntryHeader({ title, kind, onMenu, children }: { title: ReactNode; kind: string; onMenu?: (e: MouseEvent) => void; children?: ReactNode }) {
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line/40 pb-2">
       <span onContextMenu={onMenu} className="text-[16px] font-semibold text-ink">

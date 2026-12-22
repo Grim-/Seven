@@ -1,6 +1,6 @@
 import { useState, type MouseEvent } from 'react'
 import { FlaskConical, Hand, Play, Shield, Shirt } from 'lucide-react'
-import { Equipment, Inventory, Item, Stats } from '@shared/game/components'
+import { Equipment, Inventory, Item, Body } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
 import { EmptyState, openMenu, type MenuItem } from '../../ui'
 import { KindIcon } from '../../../lib/library'
@@ -28,7 +28,7 @@ function findItem(entity: GameEntity, uid: string): Item | null {
 function EquipmentScreen({ entity, catalog, visitor, act }: ScreenProps) {
   const equipment = entity.comp(Equipment)
   const bag = entity.comp(Inventory)
-  const stats = entity.comp(Stats)
+  const stats = entity.comp(Body)
   const [selectedSlot, setSelectedSlot] = useState<string | null>(null)
 
   if (!equipment) {

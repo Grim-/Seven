@@ -1,18 +1,10 @@
 import { Component, registerComponent, type GameEntity, type TooltipRow } from '../core'
-import { PART_IDENTITY } from '../partGroups'
 import { Buffs } from './Buffs'
+import { normalizeTag } from '../../tags'
+import { isTagSource } from '../interfaces/TagSource'
+import { isTaggable, type Taggable } from '../interfaces/Taggable'
 
-export interface TagSource {
-  grantedTags(): string[]
-}
-
-function hasGrantedTags(comp: Component): comp is Component & TagSource {
-  return 'grantedTags' in comp && typeof (comp as unknown as TagSource).grantedTags === 'function'
-}
-
-export function normalizeTag(raw: string): string {
-  return raw.trim().toLowerCase()
-}
+export { normalizeTag }
 
 export function allEntityTags(entity: GameEntity | null | undefined): string[] {
   if (!entity) return []
@@ -24,16 +16,16 @@ export function allEntityTags(entity: GameEntity | null | undefined): string[] {
     if (!seen.has(key)) seen.set(key, trimmed)
   }
 
-  const direct = entity.comp(Tags)
-  if (direct) for (const t of direct.list()) push(t)
+  const direct = entity.comps.find(isTaggable)
+  if (direct) for (const t of direct.tags()) push(t)
 
   for (const comp of entity.comps) {
     if (comp === direct) continue
-    if (hasGrantedTags(comp)) {
+    if (isTagSource(comp)) {
       for (const t of comp.grantedTags()) push(t)
     }
     for (const child of comp.comps) {
-      if (hasGrantedTags(child)) {
+      if (isTagSource(child)) {
         for (const t of child.grantedTags()) push(t)
       }
     }
@@ -55,11 +47,10 @@ export function entityHasTag(entity: GameEntity | null | undefined, tag: string)
   return allEntityTags(entity).some((t) => normalizeTag(t) === wanted)
 }
 
-export class Tags extends Component {
+export class Tags extends Component implements Taggable {
   static readonly type: string = 'tags'
   static readonly LABEL: string = 'Tags'
   static readonly ICON: string = 'Tags'
-  static readonly GROUP = PART_IDENTITY
   static readonly DESCRIPTION: string = 'Keyword labels on an entity, checked by conditions, classes, and traits.'
   static readonly PARAMS = {
     values: { kind: 'list' as const, default: [], description: 'Tags on this entity, e.g. undead, noble, martial.' }
@@ -69,26 +60,26 @@ export class Tags extends Component {
     return 'catalog' in host ? true : 'tags belong on an entity'
   }
 
-  list(): string[] {
+  tags(): string[] {
     return ((this.params.values as string[]) ?? []).map((t) => String(t).trim()).filter(Boolean)
   }
 
-  has(tag: string): boolean {
+  hasTag(tag: string): boolean {
     const wanted = normalizeTag(tag)
-    return wanted ? this.list().some((t) => normalizeTag(t) === wanted) : false
+    return wanted ? this.tags().some((t) => normalizeTag(t) === wanted) : false
   }
 
   addTag(tag: string): boolean {
     const trimmed = tag.trim()
-    if (!trimmed || this.has(trimmed)) return false
-    this.params.values = [...this.list(), trimmed]
+    if (!trimmed || this.hasTag(trimmed)) return false
+    this.params.values = [...this.tags(), trimmed]
     return true
   }
 
   removeTag(tag: string): boolean {
     const wanted = normalizeTag(tag)
-    const next = this.list().filter((t) => normalizeTag(t) !== wanted)
-    if (next.length === this.list().length) return false
+    const next = this.tags().filter((t) => normalizeTag(t) !== wanted)
+    if (next.length === this.tags().length) return false
     this.params.values = next
     return true
   }

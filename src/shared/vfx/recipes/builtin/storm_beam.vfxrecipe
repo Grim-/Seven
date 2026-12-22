@@ -2,6 +2,7 @@
 [meta]
 id = storm_beam
 name = Storm Beam (Repeated)
+tags = lightning, combat, beam, repeat
 category = combat
 space = projectile
 order = 9

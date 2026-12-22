@@ -1,7 +1,7 @@
 import { Component, registerComponent, rollInt, type GameEntity } from '../../core'
-import { PART_COMBAT } from '../../partGroups'
+import { OnHurt } from '../../signals/body/OnHurt'
 import { BuffPiece } from '../Buffs'
-import { Stats } from '../Stats'
+import { Body } from '../Body'
 
 export class Concentration extends BuffPiece {
   static readonly type: string = 'buff.concentration'
@@ -17,7 +17,6 @@ export class Concentrating extends Component {
   static readonly type: string = 'concentrating'
   static readonly LABEL: string = 'Concentrating'
   static readonly ICON: string = 'Diamond'
-  static readonly GROUP = PART_COMBAT
   static readonly DESCRIPTION: string = 'The buff this caster is concentrating on.'
   static readonly PARAMS = {}
   buff = ''
@@ -35,12 +34,12 @@ export class Concentrating extends Component {
   onApplied(): void {
     super.onApplied()
     const entity = this.entity
-    if (entity) this.bind(entity, 'OnHurt', (payload) => this.check(entity, Number(payload.amount) || 0))
+    if (entity) this.listen(entity, OnHurt, (payload) => this.check(entity, payload.amount))
   }
 
   private check(entity: GameEntity, amount: number): void {
     if (!this.buff) return
-    const score = this.stat ? (entity.comp(Stats)?.value(this.stat) ?? 10) : 10
+    const score = this.stat ? (entity.comp(Body)?.value(this.stat) ?? 10) : 10
     const roll = rollInt(entity.uid, `${this.uid}:${entity.at ?? 0}:${this.rolls++}`, 1, 20) + Math.floor((score - 10) / 2)
     if (roll < Math.max(10, Math.floor(amount / 2))) this.buff = ''
   }

@@ -1,6 +1,7 @@
 [meta]
 id = builtin:dungeon:standard
 name = Standard Dungeon
+tags = dungeon, rooms, starter
 category = Dungeon
 order = 70
 size = 64
