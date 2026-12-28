@@ -139,16 +139,13 @@ Because the app covers a lot of ground and evolves quickly, things occasionally 
 
 | Status | Problem | Cause / Notes |
 | :--- | :--- | :--- |
-| 🟡 **Fix Incoming** | Chat elements vanish in certain situations | Caused by UI virtualization changes. Switching the chat view mode restores them. |
+
 
 ### Rough Edges & Polish Queue
 *Known layout quirks, minor visual hiccups, and non-blocking issues.*
 
 | Area | Issue | Status |
 | :--- | :--- | :--- |
-| **UI / Layout** | Decorations can overlap AgentAvatars in the ChatView's | Ongoing polish |
-| **General** | Theme Editor UI is too busy and scales poorly down on small widths | Tracked / iterative |
-
 ---
 
 
