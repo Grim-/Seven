@@ -6,7 +6,8 @@ import { contest, rollCheck } from '@shared/game/rules'
 import { rollDie } from '@shared/storyRolls'
 import { gameCatalog } from '../../../modules/game/characters'
 import { WorldError, worlds } from '../store'
-import { locateBody, restoreBody, type FoundBody, type Spot } from './body'
+import { locateBody, restoreBody, type FoundBody } from './body'
+import type { WorldSpot } from '@shared/maps'
 
 const STEP = 40
 
@@ -18,8 +19,8 @@ function vesselOf(found: FoundBody): Containment {
   return vessel
 }
 
-function inReach(from: Spot | null, to: Spot | null, reach: number): boolean {
-  if (!from || !to || from.map !== to.map) return false
+function inReach(from: WorldSpot | null, to: WorldSpot | null, reach: number): boolean {
+  if (!from || !to || from.map !== to.map || from.layer !== to.layer) return false
   return reach <= 0 || Math.hypot(from.at.x - to.at.x, from.at.y - to.at.y) <= reach
 }
 
@@ -36,7 +37,7 @@ export function sealInto(save: GameSave, vesselUid: string, targetUid: string): 
   if (targetUid === vesselUid || holds(being.toRecord().comps, vesselUid)) throw new WorldError(`${being.name} is carrying the vessel itself.`)
   const spot = target.standing()
   const actor = target.actor()
-  const overrides = spot && actor ? worlds.mapUses(save.world).find(use => use.map === spot.map)?.tokenInteractions?.[actor] : undefined
+  const overrides = spot && actor ? worlds.outlineUse(save.world, spot.map)?.tokenInteractions?.[actor] : undefined
   const point = spot && interactionPoint(spot.at, [...being.comps, ...(overrides ?? [])], { id: 'seal', key: 'seal:' + vesselUid })
   if (!inReach(vesselBody.standing(), spot && point ? { ...spot, at: point } : null, vessel.reach)) throw new WorldError(`${being.name} is too far away.`)
   const ok = vessel.accepts(being)
@@ -59,14 +60,14 @@ export function releaseFrom(save: GameSave, vesselUid: string, uid: string): Gam
   if (!sealed) throw new WorldError('Nobody like that is sealed inside.')
   const at = { x: near.at.x + STEP, y: near.at.y }
   if (!sealed.home) throw new WorldError('This being has no place to return to.')
-  return vesselBody.keep(restoreBody(save, sealed, sealed.home, { map: near.map, at }))
+  return vesselBody.keep(restoreBody(save, sealed, sealed.home, { ...near, at }))
 }
 
 interface BreakContext {
   save: GameSave
   uid: string
   container: Containment
-  near: Spot | null
+  near: WorldSpot | null
 }
 
 const breakPolicies = new Map<string, (ctx: BreakContext) => GameSave>()
@@ -82,7 +83,7 @@ registerBreakPolicy('release', ({ save, uid, container, near }) => {
   let next = removeBeing(save, uid)
   for (const [i, sealed] of container.sealed.entries()) {
     if (!sealed.home) throw new WorldError('The occupant has no home.')
-    next = restoreBody(next, sealed, sealed.home, { map: near.map, at: { x: near.at.x + STEP * (i + 1), y: near.at.y } })
+    next = restoreBody(next, sealed, sealed.home, { ...near, at: { x: near.at.x + STEP * (i + 1), y: near.at.y } })
   }
   return next
 })

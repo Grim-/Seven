@@ -7,6 +7,9 @@ import { createComponent, restoreComponent, type ComponentDef } from './registry
 import type { Catalog } from './catalog'
 import type { ConditionScope } from './scope'
 import type { Owned } from '../interfaces/Owned'
+import { isProvidesViews, type ProvidesViews } from '../interfaces/ProvidesViews'
+import type { PieceView } from '../views/PieceView'
+import { LoreFolioView } from '../views/defs/LoreFolioView'
 
 export interface TemplateRef {
   kind: string
@@ -29,6 +32,10 @@ export interface EntityRecord {
   at?: number
   /** The faction that owns it. */
   owner?: string
+  /** In-world description (inscription, lore, appearance) carried by the entity itself. */
+  description?: string
+  /** Artwork carried by the entity itself. */
+  image?: string
 }
 
 export interface EntityLookup {
@@ -37,7 +44,7 @@ export interface EntityLookup {
   tryReaction?(uid: string): boolean
 }
 
-export class GameEntity implements SignalSource<SignalPayload>, Owned {
+export class GameEntity implements SignalSource<SignalPayload>, Owned, ProvidesViews {
   readonly signals = new SignalBus<SignalPayload>()
   world: EntityLookup | null = null
   scope: ConditionScope | null = null
@@ -46,6 +53,10 @@ export class GameEntity implements SignalSource<SignalPayload>, Owned {
   at: number | null = null
   /** The faction that owns it, or null. */
   owner: string | null = null
+  /** In-world description carried by this entity itself. */
+  description = ''
+  /** Artwork carried by this entity itself. */
+  image = ''
   private live = false
 
   constructor(
@@ -57,6 +68,16 @@ export class GameEntity implements SignalSource<SignalPayload>, Owned {
 
   ownedBy(): string | null {
     return this.owner
+  }
+
+  /** Diegetic views provided directly by this entity itself (without needing a piece). */
+  ownViews(): PieceView[] {
+    return this.description.trim() ? [new LoreFolioView(this)] : []
+  }
+
+  /** Every diegetic view offered by this entity's pieces and by the entity itself. */
+  views(): PieceView[] {
+    return [...this.comps.filter(isProvidesViews).flatMap((c) => c.views()), ...this.ownViews()]
   }
 
   get named(): string {
@@ -208,13 +229,24 @@ export class GameEntity implements SignalSource<SignalPayload>, Owned {
   }
 
   toRecord(): EntityRecord {
-    return { uid: this.uid, template: { ...this.template }, name: this.name, comps: this.comps.map((c) => c.toJSON()), ...(this.at === null ? {} : { at: this.at }), ...(this.owner ? { owner: this.owner } : {}) }
+    return {
+      uid: this.uid,
+      template: { ...this.template },
+      name: this.name,
+      comps: this.comps.map((c) => c.toJSON()),
+      ...(this.at === null ? {} : { at: this.at }),
+      ...(this.owner ? { owner: this.owner } : {}),
+      ...(this.description ? { description: this.description } : {}),
+      ...(this.image ? { image: this.image } : {})
+    }
   }
 
   static fromRecord(record: EntityRecord, catalog: Catalog): GameEntity {
     const entity = new GameEntity(record.uid, record.template, record.name, catalog)
     entity.at = typeof record.at === 'number' ? record.at : null
     entity.owner = typeof record.owner === 'string' && record.owner ? record.owner : null
+    entity.description = typeof record.description === 'string' ? record.description : ''
+    entity.image = typeof record.image === 'string' ? record.image : ''
     for (const r of record.comps) {
       const comp = restoreComponent(r)
       if (comp) entity.add(comp)

@@ -1,7 +1,7 @@
 import { Crosshair, Flag, GitBranch, Zap } from 'lucide-react'
 import type { TriggerDef, TriggerFires } from '@shared/game/triggers'
 import type { ObjectLayerData } from '@shared/maps'
-import { shapeBounds, type ShapeForm } from '@shared/shapes'
+import { movedForm, shapeBounds, type ShapeForm } from '@shared/shapes'
 import { InteractionPoints } from '../game/InteractionPoints'
 import { Button, Field, OptionTile, Segmented, VectorField } from '../ui'
 import type { InspectorTab } from './InspectorShell'
@@ -14,14 +14,6 @@ const FIRES: { value: TriggerFires; label: string }[] = [
   { value: 'exit', label: 'Step out' },
   { value: 'interact', label: 'Interact' }
 ]
-
-function movedTo(shape: ShapeForm, x: number, y: number): ShapeForm {
-  const b = shapeBounds(shape)
-  if (shape.kind === 'box') return { ...shape, x, y }
-  const dx = x - b.x
-  const dy = y - b.y
-  return { kind: 'outline', points: shape.points.map((p) => ({ x: p.x + dx, y: p.y + dy })) }
-}
 
 function resized(shape: ShapeForm, w: number, h: number): ShapeForm {
   const b = shapeBounds(shape)
@@ -98,7 +90,7 @@ export function triggerTabs(
                   origin: { x: Math.round(b.x + b.w / 2), y: Math.round(b.y + b.h / 2) },
                   onPick: (at) =>
                     set({
-                      shape: movedTo(trigger.shape, Math.max(0, Math.round(at.x - b.w / 2)), Math.max(0, Math.round(at.y - b.h / 2)))
+                      shape: movedForm(trigger.shape, Math.round(at.x - b.w / 2 - b.x), Math.round(at.y - b.h / 2 - b.y))
                     })
                 })
               }

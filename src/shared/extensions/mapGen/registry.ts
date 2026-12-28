@@ -1,10 +1,13 @@
+import type { ChunkGrid } from 'agent_map_gen'
 import { ExtensionRegistry, type RegisteredExtension } from '../registry'
-import type { MapValue } from '../../graphTypes'
+import type { GridArea, MapValue } from '../../graphTypes'
 
 export interface MapGeneratorFieldSpec {
   id: string
   group: string
   label: string
+  /** One of the settings people change most: shown first, on the node's Common tab. */
+  common?: boolean
   kind?: 'toggle' | 'weights'
   items?: readonly { id: string; label: string }[]
   step?: number
@@ -27,7 +30,11 @@ export interface MapGeneratorArchetype extends RegisteredExtension {
   readonly order?: number
   readonly fields: MapGeneratorFieldSpec[]
   readonly defaultConfig: Record<string, unknown>
-  generate: (opts: { width: number; height: number; seed: string | number; config: Record<string, unknown> }) => Promise<MapValue>
+  /**
+   * Lays a map `width` × `height` out once (whatever it needs from all of it gathered a chunk at a time over `grid`,
+   * holding only what it keeps), and gives `over(area)`: the Map over an area of it, drawn from that layout.
+   */
+  plan: (opts: { width: number; height: number; seed: string | number; config: Record<string, unknown>; grid: ChunkGrid }) => Promise<{ over(area: GridArea): MapValue }>
 }
 
 export const mapGeneratorRegistry = new ExtensionRegistry<MapGeneratorArchetype>('mapGenerators')

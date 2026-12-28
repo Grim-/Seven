@@ -1,6 +1,6 @@
 import { FOLDER_TYPE, ROOT_FOLDER, toId } from '@shared/ids'
 import { tagsMatch } from '@shared/tags'
-import { cleanStoryboard, describeStoryboardForAgent, type Storyboard } from '@shared/game/storyboards'
+import { cleanStoryboard, describeStoryboardForAgent, isLogicBoard, type Storyboard } from '@shared/game/storyboards'
 import { SLIDESHOW_TYPE } from '@shared/slideshow'
 import { pageKindOf, type AssetMeta, type CharacterSheet, type Dashboard, type WidgetSource } from '@shared/types'
 import { attachedText, isTextAsset } from '../../../modules/core/files'
@@ -652,7 +652,7 @@ export const chatStoryboardKind: Kind = {
   plural: 'Storyboard Studio',
   exportable: true,
   icon: 'film',
-  description: 'interactive node-graph scenes, preludes, branching decisions, skill checks, triggers, and card draws — run by users or triggered by agents via run_storyboard',
+  description: 'interactive narrative scenes, dialogue, branching choices, preludes, and card draws — run by users or triggered by agents via run_storyboard',
   parts: ['storyboard'],
   actions: ['run_storyboard'],
   available: () => true,
@@ -678,11 +678,12 @@ export const chatStoryboardKind: Kind = {
       .list('')
       .filter(
         (b) =>
-          !q ||
-          has(b.title, q) ||
-          has(b.description, q) ||
-          has(b.id, q) ||
-          tagsMatch(b.tags, q)
+          !isLogicBoard(b) &&
+          (!q ||
+            has(b.title, q) ||
+            has(b.description, q) ||
+            has(b.id, q) ||
+            tagsMatch(b.tags, q))
       )
       .slice(0, limit)
       .map((b) => ({ kind: 'storyboard', id: b.id, title: b.title, at: b.updatedAt, ...(b.tags ? { tags: b.tags } : {}) }))
@@ -757,6 +758,124 @@ export const chatStoryboardKind: Kind = {
   }
 }
 
+export const logicBoardKind: Kind = {
+  presents: { chat: true, widget: ENTRY_WIDGET },
+  group: 'Yours',
+  kind: 'logic_board',
+  image: pageImage,
+  label: 'Logic Board',
+  plural: 'Logic Board Studio',
+  exportable: true,
+  icon: 'cpu',
+  description: 'mechanical node-graph rules, traps, triggers, damage, buffs, weather/map mutations, and world automation — can also invoke Storyboards',
+  parts: ['storyboard'],
+  actions: ['run_storyboard'],
+  available: () => true,
+  title: (id) => getStoryboardByRef(id)?.title ?? id,
+  rename: (id, name) => {
+    const { world, id: boardId } = parseStoryboardRef(id)
+    const existing = storyboards.get(world, boardId)
+    if (!existing) throw new ToolError(`No logic board "${id}".`)
+    storyboards.save(world, { ...existing, title: name.trim() || existing.title }, boardId)
+  },
+  remove: (id) => {
+    const { world, id: boardId } = parseStoryboardRef(id)
+    storyboards.remove(world, boardId)
+  },
+  export(id) {
+    const found = getStoryboardByRef(id)
+    if (!found) throw new ToolError(`No logic board "${id}".`)
+    return withJson(this, id, found)
+  },
+  search(query, limit) {
+    const q = query.trim().toLowerCase()
+    return storyboards
+      .list('')
+      .filter(
+        (b) =>
+          isLogicBoard(b) &&
+          (!q ||
+            has(b.title, q) ||
+            has(b.description, q) ||
+            has(b.id, q) ||
+            tagsMatch(b.tags, q))
+      )
+      .slice(0, limit)
+      .map((b) => ({ kind: 'logic_board', id: b.id, title: b.title, at: b.updatedAt, ...(b.tags ? { tags: b.tags } : {}) }))
+  },
+  resolve(ref) {
+    if (ref.includes('/')) {
+      const { world, id } = parseStoryboardRef(ref)
+      const found = storyboards.get(world, id)
+      return found && isLogicBoard(found) ? ref : null
+    }
+    const q = ref.trim().toLowerCase()
+    const found = storyboards
+      .list('')
+      .find((b) => isLogicBoard(b) && (b.id === ref || b.id.toLowerCase() === q || b.title.toLowerCase() === q))
+    return found?.id ?? null
+  },
+  line(id) {
+    const b = getStoryboardByRef(id)
+    if (!b) return 'Logic Board'
+    const tagText = b.tags?.length ? ` · ${b.tags.map((tg) => `#${tg}`).join(' ')}` : ''
+    return `${b.nodes.length} node${b.nodes.length === 1 ? '' : 's'}${b.description ? ` · ${b.description}` : ''}${tagText}`
+  },
+  fields(id) {
+    const b = getStoryboardByRef(id)
+    if (!b) return []
+    return [
+      { name: 'Purpose', text: b.description || '' },
+      ...(b.trigger?.signals?.length ? [{ name: 'Signals', text: b.trigger.signals.join(', ') }] : []),
+      ...(b.dmCallable ? [{ name: 'DM Callable', text: 'Yes' }] : []),
+      ...(b.tags?.length ? [{ name: 'Tags', text: b.tags.join(', ') }] : [])
+    ]
+  },
+  brief(id) {
+    const b = getStoryboardByRef(id)
+    if (!b) return { title: id, text: 'Logic Board' }
+    return {
+      title: b.title,
+      text: `${b.description || 'Mechanical logic board graph.'} (${b.nodes.length} nodes)`
+    }
+  },
+  card(id) {
+    const b = getStoryboardByRef(id)
+    if (!b) throw new ToolError(`No logic board "${id}".`)
+    return describeStoryboardForAgent(b)
+  },
+  full(id) {
+    const b = getStoryboardByRef(id)
+    if (!b) throw new ToolError(`No logic board "${id}".`)
+    return describeStoryboardForAgent(b)
+  },
+  pack(ref) {
+    const board = getStoryboardByRef(ref)
+    if (!board) throw new ToolError(`No logic board "${ref}".`)
+    return { ...board, updatedAt: undefined }
+  },
+  uses(ref) {
+    const board = getStoryboardByRef(ref)
+    if (!board) return []
+    const out: EntryRef[] = []
+    const seen = new Set<string>()
+    collectStoryboardRefs(board, out, seen)
+    return out
+  },
+  unpack(value, how) {
+    const replace = how.replace ? parseStoryboardRef(how.replace) : null
+    const world = replace ? replace.world : (how.targetWorld ?? '')
+    const raw = value && typeof value === 'object' ? (value as Record<string, unknown>) : null
+    if (!raw) throw new ToolError('The logic board in this picture is damaged')
+    const cleaned = cleanStoryboard({ ...raw, boardKind: 'logic', worldId: world }, world, typeof raw.id === 'string' ? raw.id : undefined)
+    if (!cleaned) throw new ToolError('The logic board in this picture is damaged')
+    const swapped = swapStoryboardRefs(cleaned, how.entry, typeof raw.worldId === 'string' ? raw.worldId : '')
+    const id = replace ? replace.id : storyboards.freeId(world, swapped.id || swapped.title)
+    const saved = storyboards.save(world, { ...swapped, id }, replace ? replace.id : null)
+    return saved.worldId ? `${saved.worldId}/${saved.id}` : saved.id
+  }
+}
+
 registerKind(10, pageKind)
 registerKind(20, folderKind)
 registerKind(30, sheetKind)
@@ -768,3 +887,4 @@ registerModuleKind('workout', workoutEntryKind, 80)
 registerModuleKind('workout', exerciseKind, 90)
 registerKind(290, boardKind)
 registerKind(295, chatStoryboardKind)
+registerKind(296, logicBoardKind)

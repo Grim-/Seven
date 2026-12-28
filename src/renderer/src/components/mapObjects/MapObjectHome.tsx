@@ -10,7 +10,7 @@ import { MapPicture } from '../pictures/MapPicture'
 import { openPortableExport } from '../portability/portabilityStore'
 import { StudioHome } from '../studio/StudioHome'
 import type { StudioItem } from '../studio/studioTypes'
-import { COLLISION_CHOICES } from '../maps/collisionChoices'
+import { collisionLabel, useCollisionTypes } from '../game/useCollisionTypes'
 import { createMapObject, mapObjectNewSource } from './mapObjectNewSource'
 
 interface MapObjectItem extends StudioItem {
@@ -19,12 +19,11 @@ interface MapObjectItem extends StudioItem {
 
 const EMPTY: StoredMapObject[] = []
 
-const collisionLabel = (o: StoredMapObject) => COLLISION_CHOICES.find((c) => c.value === o.collision)?.label ?? o.collision
-
 function MapObjectFacts({ object }: { object: StoredMapObject }) {
+  const types = useCollisionTypes()
   return (
     <>
-      <span>{collisionLabel(object)} ·</span>
+      <span>{collisionLabel(types, object.collision)} ·</span>
       <span>
         {object.size.w}×{object.size.h}
       </span>

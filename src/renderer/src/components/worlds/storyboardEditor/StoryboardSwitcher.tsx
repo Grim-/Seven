@@ -1,9 +1,9 @@
 import { useMemo, useState } from 'react'
-import { Check, ChevronDown, Plus, Search, X } from 'lucide-react'
+import { Check, ChevronDown, Plus } from 'lucide-react'
 import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
 import { cn } from '../../../lib/cn'
 import { BoardBadge, BoardIcon, boardToneStyle } from '../../boards/BoardBadge'
-import { Popover } from '../../ui'
+import { Popover, SearchBox } from '../../ui'
 import { PRESENTATION_LABEL } from './starterMeta'
 
 type ShowFilter = 'all' | 'story' | 'logic'
@@ -32,11 +32,10 @@ export function StoryboardSwitcher({
   onSelect: (boardId: string) => void
   onCreateNew: () => void
 }) {
-  const [query, setQuery] = useState('')
-  const [showFilter, setShowFilter] = useState<ShowFilter>('all')
-
   const activeKind = isLogicBoard(activeBoard) ? 'logic' : 'storyboard'
   const activeStyle = boardToneStyle(activeKind)
+  const [query, setQuery] = useState('')
+  const [showFilter, setShowFilter] = useState<ShowFilter>(activeKind === 'logic' ? 'logic' : 'story')
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase()
@@ -88,26 +87,12 @@ export function StoryboardSwitcher({
         <div className="flex max-h-[65vh] flex-col overflow-hidden font-ui">
           {/* Search + New Header */}
           <div className="flex items-center gap-1.5 border-b border-line/45 tone-well-70 p-2">
-            <div className="relative flex flex-1 items-center">
-              <Search className="pointer-events-none absolute left-2 h-3.5 w-3.5 text-faint" />
-              <input
-                type="text"
-                autoFocus
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search storyboards by name, purpose, or #tag…"
-                className="h-7 w-full border border-line/55 tone-panel-85 pl-7 pr-6 text-[11.5px] text-ink placeholder:text-faint focus:border-accent focus:outline-none"
-              />
-              {query && (
-                <button
-                  type="button"
-                  onClick={() => setQuery('')}
-                  className="absolute right-1.5 text-dim hover:text-ink cursor-pointer"
-                >
-                  <X className="h-3 w-3" />
-                </button>
-              )}
-            </div>
+            <SearchBox
+              value={query}
+              onChange={setQuery}
+              placeholder={showFilter === 'logic' ? 'Search logic boards by name, purpose, or #tag…' : 'Search storyboards by name, purpose, or #tag…'}
+              className="flex-1"
+            />
             <button
               type="button"
               onClick={() => {

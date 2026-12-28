@@ -15,7 +15,21 @@ import {
 import { panFramingByPixels, zoomFramingAtPoint, type AvatarFraming } from '@shared/avatars'
 import type { VisualEffectInstance } from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
-import { isEditableKeyboardTarget } from '../../../lib/commandHistory'
+import { ANY_STATE, keySpec, PAN_HOLD_KEY, registerKeybindGroup, registerKeybinds, useKeyActions, useKeyHeld } from '../../../store/keybinds'
+
+registerKeybindGroup({ id: 'avatar', title: 'Avatar studio', order: 62 })
+registerKeybinds([
+  { id: 'avatar.prevState', group: 'avatar', label: 'Previous state (second key)', hint: 'Also steps to the previous avatar state.', defaultSpec: keySpec('BracketLeft') },
+  { id: 'avatar.nextState', group: 'avatar', label: 'Next state (second key)', hint: 'Also steps to the next avatar state.', defaultSpec: keySpec('BracketRight') },
+  { id: 'avatar.flipX', group: 'avatar', label: 'Mirror across', hint: 'Mirrors the avatar left to right.', defaultSpec: keySpec('H') },
+  { id: 'avatar.flipY', group: 'avatar', label: 'Mirror up and down', hint: 'Mirrors the avatar top to bottom.', defaultSpec: keySpec('V') },
+  { id: 'avatar.resetView', group: 'avatar', label: 'Reset the view (second key)', hint: 'Also resets the avatar stage camera.', defaultSpec: keySpec('R') },
+  { id: 'avatar.dialogue', group: 'avatar', label: 'Show dialogue', hint: 'Shows or hides the dialogue preview.', defaultSpec: keySpec('D') },
+  { id: 'avatar.generate', group: 'avatar', label: 'Generate for this state', hint: 'Generates a picture for the shown avatar state.', defaultSpec: keySpec('G') },
+  { id: 'avatar.states', group: 'avatar', label: 'States panel', hint: 'Opens or closes the states panel.', defaultSpec: keySpec('1') },
+  { id: 'avatar.inspector', group: 'avatar', label: 'Inspector', hint: 'Opens or closes the inspector.', defaultSpec: keySpec('2') },
+  { id: 'avatar.agent', group: 'avatar', label: 'Agent', hint: 'Opens or closes the agent panel.', defaultSpec: keySpec('4') }
+])
 import { addPaths, onlyKinds } from '../../../lib/importFiles'
 import { useFileDrop } from '../../../lib/useFileDrop'
 import { toast } from '../../../store/toasts'
@@ -103,54 +117,29 @@ export function UnifiedAvatarStage({
   const latest = useRef({ st, select, slates, onToggleAgent, resetCamera, spacePanning })
   latest.current = { st, select, slates, onToggleAgent, resetCamera, spacePanning }
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const editing = isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)
-      if (e.code === 'Space' && !editing) {
-        if (!e.repeat) setSpacePanning(true)
-        return
-      }
-      if (editing || e.ctrlKey || e.metaKey || e.altKey) return
-      const { st: s, select: pick, slates: u, onToggleAgent: agent, resetCamera: reset } = latest.current
-      const list = s.stateList
-      const idx = list.findIndex((x) => x.key === s.activeState.key)
-      const k = e.key.toLowerCase()
-      const actions: Record<string, () => void> = {
-        arrowleft: () => pick(list[(idx - 1 + list.length) % list.length].key),
-        '[': () => pick(list[(idx - 1 + list.length) % list.length].key),
-        arrowright: () => pick(list[(idx + 1) % list.length].key),
-        ']': () => pick(list[(idx + 1) % list.length].key),
-        h: () => s.supportsFraming && s.toggleFlipX(),
-        v: () => s.supportsFraming && s.toggleFlipY(),
-        '0': reset,
-        r: reset,
-        '+': () => setCamZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100)),
-        '=': () => setCamZoom((z) => Math.min(3, Math.round((z + 0.15) * 100) / 100)),
-        '-': () => setCamZoom((z) => Math.max(0.4, Math.round((z - 0.15) * 100) / 100)),
-        d: () => u.setShowDialogue?.(!u.showDialogue),
-        g: () => s.supportsMedia && void s.generateFor(s.activeState.key, s.activeState.label),
-        '1': () => u.setStatesOpen(!u.statesOpen),
-        '2': () => u.setInspectorOpen(!u.inspectorOpen),
-        ...(agent ? { '4': agent } : {})
-      }
-      const act = actions[k]
-      if (!act) return
-      e.preventDefault()
-      act()
-    }
-    const onKeyUp = (e: KeyboardEvent) => {
-      if (e.code === 'Space') setSpacePanning(false)
-    }
-    const onBlur = () => setSpacePanning(false)
-    window.addEventListener('keydown', onKeyDown)
-    window.addEventListener('keyup', onKeyUp)
-    window.addEventListener('blur', onBlur)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      window.removeEventListener('keyup', onKeyUp)
-      window.removeEventListener('blur', onBlur)
-    }
-  }, [])
+  useKeyHeld(PAN_HOLD_KEY, setSpacePanning)
+  const stepState = (by: number) => {
+    const { st: s, select: pick } = latest.current
+    const list = s.stateList
+    const idx = list.findIndex((x) => x.key === s.activeState.key)
+    pick(list[(idx + by + list.length) % list.length].key)
+  }
+  const zoomBy = (by: number) => setCamZoom((z) => Math.min(3, Math.max(0.4, Math.round((z + by) * 100) / 100)))
+  const now = () => latest.current
+  useKeyActions([
+    ...['viewer.prev', 'avatar.prevState'].map((id) => ({ id, state: ANY_STATE, run: () => stepState(-1) })),
+    ...['viewer.next', 'avatar.nextState'].map((id) => ({ id, state: ANY_STATE, run: () => stepState(1) })),
+    { id: 'avatar.flipX', state: ANY_STATE, when: () => now().st.supportsFraming, run: () => now().st.toggleFlipX() },
+    { id: 'avatar.flipY', state: ANY_STATE, when: () => now().st.supportsFraming, run: () => now().st.toggleFlipY() },
+    ...['canvas.fit', 'avatar.resetView'].map((id) => ({ id, state: ANY_STATE, run: () => now().resetCamera() })),
+    ...['canvas.zoomIn', 'canvas.zoomInShift'].map((id) => ({ id, state: ANY_STATE, run: () => zoomBy(0.15) })),
+    { id: 'canvas.zoomOut', state: ANY_STATE, run: () => zoomBy(-0.15) },
+    { id: 'avatar.dialogue', state: ANY_STATE, run: () => now().slates.setShowDialogue?.(!now().slates.showDialogue) },
+    { id: 'avatar.generate', state: ANY_STATE, when: () => now().st.supportsMedia, run: () => void now().st.generateFor(now().st.activeState.key, now().st.activeState.label) },
+    { id: 'avatar.states', state: ANY_STATE, run: () => now().slates.setStatesOpen(!now().slates.statesOpen) },
+    { id: 'avatar.inspector', state: ANY_STATE, run: () => now().slates.setInspectorOpen(!now().slates.inspectorOpen) },
+    { id: 'avatar.agent', state: ANY_STATE, when: () => Boolean(now().onToggleAgent), run: () => now().onToggleAgent?.() }
+  ])
 
   // Wheel: over portrait frame -> live crop zoom; with Space or outside frame -> outer stage zoom
   const onWheel = (e: WheelEvent) => {

@@ -63,7 +63,7 @@ function sampleComp(comp: Comp, px: number, py: number, width: number, height: n
   return 0
 }
 
-import { FloatPort, IntPort } from '../ports'
+import { FloatPort, edgeSoftnessPort, seedOffsetPort, warpPort } from '../ports'
 
 export class ShatteredPlatesNode extends MapNodeDef {
   readonly id = 'shatter_tectonic_plates'
@@ -73,13 +73,13 @@ export class ShatteredPlatesNode extends MapNodeDef {
   readonly description = 'Generates organic Voronoi plates, uniform fissures, dome heights, and per-plate IDs in one node.'
 
   readonly inputs: readonly MapInputSpec[] = [
-    new FloatPort('cells', 'Plates', { default: 6, hint: 'Approximate number of plates across the longest map edge.' }),
+    new FloatPort('cells', 'Plates', { default: 6, span: { min: 1, max: 64, step: 1 }, hint: 'Approximate number of plates across the longest map edge.' }),
     new FloatPort('crackWidth', 'Crack Width', { default: 0.14, hint: 'Width of fissures between plates; accepts a mask to vary thickness.' }),
-    new FloatPort('warp', 'Warp', { default: 0.35, hint: 'Organic distortion applied to plate borders; accepts a mask.' }),
-    new FloatPort('softness', 'Edge Softness', { default: 0.08, hint: 'Smooth feathering along crack and plate boundaries.' }),
+    warpPort({ default: 0.35 }),
+    edgeSoftnessPort({ default: 0.08 }),
     new FloatPort('irregularity', 'Irregularity', { default: 0.85, section: 'Settings', hint: 'Blends plates from a regular grid (0) to natural shapes (1).' }),
-    new FloatPort('warpScale', 'Warp Detail', { default: 2.5, section: 'Settings', hint: 'Frequency of the organic distortion along fissures.' }),
-    new IntPort('seedOffset', 'Seed Offset', { default: 0, span: { min: -9999, max: 9999, step: 1 }, section: 'Settings', hint: 'Shifts the plate layout independently of the map seed.' }),
+    new FloatPort('warpScale', 'Warp Detail', { default: 2.5, span: { min: 0.1, max: 32, step: 0.1 }, section: 'Settings', hint: 'Frequency of the organic distortion along fissures.' }),
+    seedOffsetPort(),
   ]
 
   readonly outputs: readonly MapOutputSpec[] = [
@@ -122,7 +122,8 @@ export class ShatteredPlatesNode extends MapNodeDef {
     const dome = new Float32Array(total)
     const plateId = new Float32Array(total)
 
-    const invSpan = cells / Math.max(width, height)
+    // Plates are laid over the whole map; each cell of the part worked out is placed by where it is in it.
+    const invSpan = cells / Math.max(io.extent.width, io.extent.height)
     const halfSoft = softness * 0.25
 
     for (let py = 0; py < height; py++) {
@@ -132,8 +133,8 @@ export class ShatteredPlatesNode extends MapNodeDef {
         const w = clamp(sampleComp(warpIn.comp, px, py, width, height), 0, 4)
         const cw = clamp(sampleComp(crackIn.comp, px, py, width, height), 0, 1)
 
-        let ux = (px + 0.5) * invSpan
-        let uy = (py + 0.5) * invSpan
+        let ux = (io.column + px + 0.5) * invSpan
+        let uy = (io.row + py + 0.5) * invSpan
 
         if (w > 0) {
           const wx = fbm2(ux * warpScale, uy * warpScale, seed + 101)

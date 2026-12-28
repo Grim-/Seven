@@ -1,119 +1,102 @@
-import { mapArea, type MapData, type MapLayer } from '../maps'
-import { formHas, type Point, type Size } from '../shapes'
-import type { MapCell, MapSubdivision } from './geography'
-import { classifyMapTerrain, type TerrainDomain } from './mapTerrain'
+import { mapBounds, spaceArea, type MapData, type MapSpace } from '../maps'
+import { sameArea } from '../mapLayers/area'
+import type { Bounds, Point, Size } from '../shapes'
+import { Boundary, outlinesWithHoles, snap } from './cellRings'
+import type { CellLoss } from './cellLosses'
+import { newCellId, SUBDIVISION_VERSION, type MapCell, type MapSubdivision } from './geography'
+import { chunkArea, chunkSizeOf } from './cells/chunks'
+import { packChunk } from './cells/cellChunk'
+import type { CellArea } from './cells/CellGrid'
+import { joinedRings, type CellRoom } from './cells/CellRoom'
+import { eachChunkedTerrain, groundChunks, mapTerrain, sameTerrainGrid, sameTypes, terrainLayers, TerrainTypes, type ChunkRead, type MapTerrain, type TerrainDomain, type TerrainSource } from './mapTerrain'
 import { clipPlane, voronoiCellPolygon } from './voronoi'
 
-// Object placement may extend the scrollable canvas without changing the terrain.
-export function subdivisionSize(map: MapData): Size {
-  const terrain = (layers: MapLayer[]): MapLayer[] => layers.filter(l => l.kind !== 'object').map(l =>
-    l.kind === 'group' ? { ...l, layers: terrain(l.layers) } : l)
-  return mapArea({ ...map, layers: terrain(map.layers) })
+/** How many of the largest cells span the map's longer side. */
+const CELLS_ACROSS = 24
+/** The largest cells are never smaller than this many tiles across. */
+const COARSE_MIN_TILES = 2
+/** Where terrain types meet, cells halve in size up to this many times, but never below one tile. */
+const FINER_STEPS = 2
+
+/** The largest and smallest cells, in pixels: the largest is the smallest doubled `steps` times. */
+export interface CellSizes {
+  coarse: number
+  fine: number
+  steps: number
 }
 
-export function cellSpacing(map: MapData): number {
-  const size = subdivisionSize(map)
-  const auto = Math.max(1, Math.ceil(Math.max(size.w, size.h) / 16))
-  const prior = map.subdivision?.parameters
-  if (prior && (prior.width > 1 || prior.height > 1) && prior.spacing >= Math.max(1, Math.floor(Math.max(size.w, size.h) / 64))) {
-    return prior.spacing
-  }
-  return auto
+/**
+ * The sizes a set of cells was made with, so cells made later sit beside them alike: the smallest is kept with them, the
+ * largest is read from the chunk with the fewest cells (open ground, one cell to a block).
+ */
+export function sizesOfCells(cells: MapSubdivision): CellSizes {
+  const { spacing: fine, chunkWidth, chunkHeight } = cells.parameters
+  const fewest = Object.values(cells.chunks).reduce((least, chunk) => Math.min(least, chunk.cells.length || least), Infinity)
+  const across = Math.sqrt((chunkWidth * chunkHeight) / fewest)
+  const steps = Math.max(0, Math.min(FINER_STEPS, Math.round(Math.log2(Math.max(across, fine) / fine))))
+  return { coarse: fine * 2 ** steps, fine, steps }
 }
 
-export function sameTerrain(a: MapData, b: MapData): boolean {
-  if (a.layers === b.layers && a.tile === b.tile && a.size === b.size && a.tilesets === b.tilesets) return true
-  const before = subdivisionSize(a)
-  const after = subdivisionSize(b)
-  if (before.w !== after.w || before.h !== after.h) return false
-  const first = classifyMapTerrain(a)
-  const second = classifyMapTerrain(b)
+/**
+ * Cell sizes for a map, from its size and tile size: the largest (open ground) and the smallest (where terrain types
+ * meet), in whole pixels, the largest an exact power of two times the smallest so blocks always line up.
+ */
+export function cellSizes(map: MapSpace): CellSizes {
+  const size = mapBounds(map)
+  const tile = Math.max(1, Math.min(map.tile.w || 1, map.tile.h || 1))
+  const { chunkWidth, chunkHeight } = chunkSizeOf(map)
+  const wanted = Math.max(1, Math.ceil(Math.max(size.w / CELLS_ACROSS, size.h / CELLS_ACROSS, tile * COARSE_MIN_TILES)))
+  // Cells never cross a chunk line, so the largest is never bigger than a chunk.
+  const largest = Math.min(wanted, chunkWidth, chunkHeight)
+  let steps = FINER_STEPS
+  while (steps > 0 && largest / 2 ** steps < tile) steps--
+  const fine = Math.max(1, Math.ceil(largest / 2 ** steps))
+  return { coarse: fine * 2 ** steps, fine, steps }
+}
+
+export function sameTerrain(a: MapSpace, b: MapSpace, source: TerrainSource): boolean {
+  if (a.layers === b.layers && a.tile === b.tile && a.tilesets === b.tilesets) return true
+  if (!sameArea(spaceArea(a), spaceArea(b))) return false
+  const first = mapTerrain(a, source)
+  const second = mapTerrain(b, source)
   if (!first || !second) return first === second
-  return first.cols === second.cols && first.rows === second.rows && first.tileW === second.tileW &&
-    first.tileH === second.tileH && first.grid.every((value, index) => value === second.grid[index])
+  return sameTerrainGrid(first, second)
+}
+
+/**
+ * `sameTerrain` of a stored map read a chunk at a time (`outline`, its chunks through `read`: only those its ground
+ * layers keep, one at a time) and a map held (`b`), chunk by chunk.
+ */
+export function sameTerrainChunked(outline: MapSpace, read: ChunkRead, b: MapSpace, source: TerrainSource): boolean {
+  if (!sameArea(spaceArea(outline), spaceArea(b))) return false
+  const second = mapTerrain(b, source)
+  const typer = new TerrainTypes(outline, source)
+  let same = true
+  const visited = eachChunkedTerrain(outline, typer, read, (key, part) => {
+    if (same && second) same = sameTypes(typer, second, part.chunk(key), second.grid.chunk(key))
+  })
+  if (!visited || !second) return !visited && !second
+  // A chunk only `b` keeps has some terrain type the stored map hasn't there.
+  return same && second.grid.keys().every((key) => visited.has(key)) && Math.max(1, outline.tile.w) === second.tileW && Math.max(1, outline.tile.h) === second.tileH
 }
 
 export interface CellPreview {
+  /** The map the cells were made for (an imported file read over the map, as one complete map), with them. */
+  map: MapData
+  /** The imported complete map's cells. */
   subdivision: MapSubdivision
-  size: Size
+  /** The imported map's box, in its own pixels. */
+  box: Bounds
   removed: string[]
   added: string[]
-  conflicts: { world: string; region: string; cells: string[] }[]
+  /** What goes with the removed cells: each world's region on them, and which of its cells go. */
+  conflicts: CellLoss[]
 }
 
 
 interface Site extends Point {
   key: string
   domain: TerrainDomain
-}
-
-function cross(a: Point, b: Point, c: Point): number {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
-}
-
-function area(ring: Point[]): number {
-  return ring.reduce((sum, p, i) => {
-    const q = ring[(i + 1) % ring.length]
-    return sum + p.x * q.y - p.y * q.x
-  }, 0)
-}
-
-// Quantize shared intersections before cancelling interior tile edges.
-const snap = (n: number) => Math.round(n * 1e7) / 1e7
-const vertex = (p: Point) => p.x + ',' + p.y
-
-class Boundary {
-  private edges = new Map<string, Map<string, Point>>()
-
-  add(poly: Point[]): void {
-    const ring = poly.map(p => ({ x: snap(p.x), y: snap(p.y) }))
-    if (ring.length < 3 || area(ring) <= 0) return
-    for (const [i, p] of ring.entries()) {
-      const q = ring[(i + 1) % ring.length]
-      const a = vertex(p)
-      const b = vertex(q)
-      if (a === b || this.edges.get(b)?.delete(a)) continue
-      let edges = this.edges.get(a)
-      if (!edges) this.edges.set(a, edges = new Map())
-      edges.set(b, q)
-    }
-  }
-
-  // Turn right at diagonal contacts so islands sharing just a corner stay separate.
-  rings(): Point[][] {
-    const rings: Point[][] = []
-    for (const [start, outgoing] of this.edges) {
-      while (outgoing.size) {
-        const first = outgoing.values().next().value!
-        outgoing.delete(vertex(first))
-        const path = [first]
-        let p = first
-        let prev = start.split(',').map(Number)
-        while (vertex(p) !== start) {
-          const edges = this.edges.get(vertex(p))
-          if (!edges?.size) throw new Error('Open subdivision boundary at ' + vertex(p))
-          const dx = p.x - prev[0]
-          const dy = p.y - prev[1]
-          let turn = -Infinity
-          let next = p
-          for (const q of edges.values()) {
-            const angle = Math.atan2(dx * (q.y - p.y) - dy * (q.x - p.x), dx * (q.x - p.x) + dy * (q.y - p.y))
-            if (angle > turn) {
-              turn = angle
-              next = q
-            }
-          }
-          edges.delete(vertex(next))
-          path.push(next)
-          prev = [p.x, p.y]
-          p = next
-        }
-        const ring = path.filter((q, i) => cross(path[(i + path.length - 1) % path.length], q, path[(i + 1) % path.length]) !== 0)
-        if (ring.length >= 3) rings.push(ring)
-      }
-    }
-    return rings
-  }
 }
 
 function crop(poly: Point[], x: number, y: number, right: number, bottom: number): Point[] {
@@ -123,28 +106,75 @@ function crop(poly: Point[], x: number, y: number, right: number, bottom: number
   return clipPlane(result, p => p.y - bottom)
 }
 
-function terrainGrid(map: MapData, spacing: number) {
-  const mask = classifyMapTerrain(map)
-  const mixed = mask && mask.landCount && mask.waterCount
-  const w = mask?.tileW ?? spacing
-  const h = mask?.tileH ?? spacing
-  const cols = Math.ceil(map.size.w / w)
-  const rows = Math.ceil(map.size.h / h)
-  const water = (x: number, y: number) => Boolean(mask && mask.grid[Math.min(mask.rows - 1, y) * mask.cols + Math.min(mask.cols - 1, x)])
-  const domain = (x: number, y: number): TerrainDomain => water(x, y) ? 'water' : 'land'
-  return { w, h, cols, rows, domain, mixed: Boolean(mixed) }
+/** The terrain of one area of the map (a chunk), in that area's own tiles: tile (0, 0) is its top-left. */
+function terrainGrid(area: CellArea, terrain: MapTerrain | null, fine: number, room: CellRoom | null) {
+  const w = terrain?.tileW ?? fine
+  const h = terrain?.tileH ?? fine
+  const cols = Math.ceil(area.w / w)
+  const rows = Math.ceil(area.h / h)
+  const left = Math.round(area.x / w)
+  const top = Math.round(area.y / h)
+  // Past the map's edge there is no terrain, so what hangs over it is a cell of its own.
+  const type = (x: number, y: number): number => (terrain ? terrain.grid.at(x + left, y + top) : 0)
+  // A tile with no room for new cells has none of any terrain.
+  const domain = (x: number, y: number): TerrainDomain | null => (room && !room.has(x, y) ? null : terrain ? terrain.groups[type(x, y)] : '')
+  let mixed = room !== null
+  for (let y = 0; terrain && !mixed && y < rows; y++) for (let x = 0; !mixed && x < cols; x++) mixed = domain(x, y) !== domain(0, 0)
+  return { w, h, cols, rows, type, domain, mixed, room }
 }
 
 type Grid = ReturnType<typeof terrainGrid>
 
-// Each spacing block has a site for every domain present, plus sites for missed components.
-function sitesFor(size: Size, grid: Grid, spacing: number): Site[] {
+interface Block {
+  x: number
+  y: number
+  size: number
+}
+
+/** Whether more than one terrain type lies under a block. */
+function detailed(block: Block, area: Size, grid: Grid): boolean {
+  const left = Math.floor(block.x / grid.w)
+  const top = Math.floor(block.y / grid.h)
+  const right = Math.min(grid.cols, Math.ceil(Math.min(area.w, block.x + block.size) / grid.w))
+  const bottom = Math.min(grid.rows, Math.ceil(Math.min(area.h, block.y + block.size) / grid.h))
+  const first = grid.type(left, top)
+  for (let y = top; y < bottom; y++) for (let x = left; x < right; x++) if (grid.type(x, y) !== first) return true
+  return false
+}
+
+/** The map in blocks: the largest size over open ground, halved where terrain types meet, down to `fine`. */
+function blocksFor(area: Size, grid: Grid, coarse: number, fine: number): Block[] {
+  const out: Block[] = []
+  const split = (block: Block) => {
+    if (block.x >= area.w || block.y >= area.h) return
+    if (block.size <= fine || !detailed(block, area, grid)) {
+      out.push(block)
+      return
+    }
+    const half = block.size / 2
+    for (const [dx, dy] of [[0, 0], [half, 0], [0, half], [half, half]]) split({ x: block.x + dx, y: block.y + dy, size: half })
+  }
+  for (let y = 0; y < area.h; y += coarse) for (let x = 0; x < area.w; x += coarse) split({ x, y, size: coarse })
+  return out
+}
+
+// Each block has a site for every terrain group present, plus sites for missed components.
+function sitesFor(size: Size, grid: Grid, blocks: Block[], fine: number, origin: Point): Site[] {
   const { w, h, cols, rows, domain } = grid
+  const fineCols = Math.ceil(size.w / fine)
+  const blockAt = new Int32Array(fineCols * Math.ceil(size.h / fine))
+  blocks.forEach((b, index) => {
+    const cells = b.size / fine
+    for (let y = b.y / fine; y < b.y / fine + cells; y++) for (let x = b.x / fine; x < b.x / fine + cells; x++) {
+      if (x < fineCols && y * fineCols + x < blockAt.length) blockAt[y * fineCols + x] = index
+    }
+  })
   const sites = new Map<string, Site>()
   const visited = new Uint8Array(cols * rows)
   for (let start = 0; start < visited.length; start++) {
     if (visited[start]) continue
     const terrain = domain(start % cols, Math.floor(start / cols))
+    if (terrain === null) continue
     const queue = [start]
     visited[start] = 1
     const enqueue = (i: number) => {
@@ -165,22 +195,25 @@ function sitesFor(size: Size, grid: Grid, spacing: number): Site[] {
       const top = row * h
       const right = Math.min(size.w, left + w)
       const bottom = Math.min(size.h, top + h)
-      for (let bx = Math.floor(left / spacing); bx * spacing < right; bx++) {
-        for (let by = Math.floor(top / spacing); by * spacing < bottom; by++) {
-          const key = [terrain, bx, by, start % cols, Math.floor(start / cols)].join(':')
-          const hash = Math.imul(bx + 1, 73856093) ^ Math.imul(by + 1, 19349663)
-          const tx = (bx + ((hash & 65535) + 0.5) / 65536) * spacing
-          const ty = (by + ((hash >>> 16) + 0.5) / 65536) * spacing
-          const x = Math.max(left, Math.min(right, tx))
-          const y = Math.max(top, Math.min(bottom, ty))
-          const point = {
-            x: (x + (Math.max(left, bx * spacing) + Math.min(right, (bx + 1) * spacing)) / 2) / 2,
-            y: (y + (Math.max(top, by * spacing) + Math.min(bottom, (by + 1) * spacing)) / 2) / 2
-          }
-          const old = sites.get(key)
-          if (!old || (point.x - tx) ** 2 + (point.y - ty) ** 2 < (old.x - tx) ** 2 + (old.y - ty) ** 2) {
-            sites.set(key, { ...point, key, domain: terrain })
-          }
+      const touched = new Set<number>()
+      for (let fx = Math.floor(left / fine); fx * fine < right; fx++) {
+        for (let fy = Math.floor(top / fine); fy * fine < bottom; fy++) touched.add(blockAt[fy * fineCols + fx])
+      }
+      for (const index of touched) {
+        const b = blocks[index]
+        const key = [terrain, index, start % cols, Math.floor(start / cols)].join(':')
+        const hash = Math.imul(Math.round((b.x + origin.x) / fine) + 1, 73856093) ^ Math.imul(Math.round((b.y + origin.y) / fine) + 1, 19349663)
+        const tx = b.x + (((hash & 65535) + 0.5) / 65536) * b.size
+        const ty = b.y + (((hash >>> 16) + 0.5) / 65536) * b.size
+        const x = Math.max(left, Math.min(right, tx))
+        const y = Math.max(top, Math.min(bottom, ty))
+        const point = {
+          x: (x + (Math.max(left, b.x) + Math.min(right, b.x + b.size)) / 2) / 2,
+          y: (y + (Math.max(top, b.y) + Math.min(bottom, b.y + b.size)) / 2) / 2
+        }
+        const old = sites.get(key)
+        if (!old || (point.x - tx) ** 2 + (point.y - ty) ** 2 < (old.x - tx) ** 2 + (old.y - ty) ** 2) {
+          sites.set(key, { ...point, key, domain: terrain })
         }
       }
     }
@@ -197,6 +230,16 @@ function fragments(site: Site, poly: Point[], grid: Grid, radius: number): Point
     const top = Math.max(0, Math.floor(Math.max(site.y - radius, Math.min(...poly.map(p => p.y))) / h))
     const right = Math.min(cols, Math.ceil(Math.min(site.x + radius, Math.max(...poly.map(p => p.x))) / w))
     const bottom = Math.min(rows, Math.ceil(Math.min(site.y + radius, Math.max(...poly.map(p => p.y))) / h))
+    const { room } = grid
+    if (room) {
+      const parts: Point[][] = []
+      for (let y = top; y < bottom; y++) {
+        for (let x = left; x < right; x++) {
+          if (domain(x, y) === site.domain) parts.push(...room.within(x, y, crop(poly, x * w, y * h, (x + 1) * w, (y + 1) * h)))
+        }
+      }
+      return joinedRings(parts)
+    }
     let uniform = true
     for (let y = top; uniform && y < bottom; y++) {
       for (let x = left; x < right; x++) {
@@ -220,33 +263,32 @@ function fragments(site: Site, poly: Point[], grid: Grid, radius: number): Point
   return boundary.rings()
 }
 
-function canonical(ring: Point[]): Point[] {
-  let start = 0
-  for (const [i, p] of ring.entries()) {
-    if (p.y < ring[start].y || (p.y === ring[start].y && p.x < ring[start].x)) start = i
+/**
+ * Makes new cells for a map, chunk by chunk: every chunk it has ground in (or only those in `only`) on its own, all of the
+ * chunk whatever the map's edge, each cell wholly inside its chunk. Each cell gets its id here, once; making cells again gives new cells with new ids. `ground` is the map's
+ * terrain when its tiles are not held (read a chunk at a time, `chunkedMapTerrain`); else it is read from its tiles.
+ */
+export function generateSubdivision(map: MapSpace, source: TerrainSource, only?: readonly string[], ground?: MapTerrain | null): MapSubdivision {
+  const sizes = cellSizes(map)
+  const parameters = { spacing: sizes.fine, ...chunkSizeOf(map) }
+  const terrain = ground === undefined ? mapTerrain(map, source) : ground
+  const tiles = new Map(terrainLayers(map).map((l) => [l.id, l.chunks]))
+  const chunks: MapSubdivision['chunks'] = {}
+  for (const key of only ?? groundChunks(map, (id) => Object.keys(tiles.get(id) ?? {}))) {
+    const cells = chunkCells(chunkArea(parameters, key), terrain, sizes)
+    if (cells.length) chunks[key] = packChunk(cells)
   }
-  return ring.slice(start).concat(ring.slice(0, start))
+  return { version: SUBDIVISION_VERSION, parameters, chunks }
 }
 
-function cellId(domain: TerrainDomain, outline: Point[], holes: Point[][]): string {
-  const text = JSON.stringify([outline, holes])
-  let a = 2166136261
-  let b = 5381
-  for (let i = 0; i < text.length; i++) {
-    a = Math.imul(a ^ text.charCodeAt(i), 16777619)
-    b = Math.imul(b, 33) ^ text.charCodeAt(i)
-  }
-  return domain + ':' + (a >>> 0).toString(36) + ':' + (b >>> 0).toString(36)
-}
-
-export function generateSubdivision(map: MapData, spacing = cellSpacing(map)): MapSubdivision {
-  if (!Number.isSafeInteger(spacing) || spacing < 1) throw new Error('Cell spacing must be a positive whole number.')
-  map = { ...map, size: subdivisionSize(map) }
-  const grid = terrainGrid(map, spacing)
-  const sites = sitesFor(map.size, grid, spacing)
-  // Each point has a same-domain site within one block diagonal. A more distant
-  // bisector than this cannot change the part of a cell inside its terrain.
-  const radius = Math.SQRT2 * spacing
+/** New cells of one area of the map (a chunk), in map pixels, each wholly inside it; with `room`, only there. */
+export function chunkCells(area: CellArea, terrain: MapTerrain | null, { coarse, fine }: Pick<CellSizes, 'coarse' | 'fine'>, room: CellRoom | null = null): MapCell[] {
+  const size = { w: area.w, h: area.h }
+  const grid = terrainGrid(area, terrain, fine, room)
+  const sites = sitesFor(size, grid, blocksFor(size, grid, coarse, fine), fine, area)
+  // Each point has a same-domain site within the diagonal of its block, never more than the largest block's. A more
+  // distant bisector than this cannot change the part of a cell inside its terrain.
+  const radius = Math.SQRT2 * coarse
   const bucket = (n: number) => Math.floor(n / radius)
   const buckets = new Map<string, Site[]>()
   for (const site of sites) {
@@ -265,14 +307,11 @@ export function generateSubdivision(map: MapData, spacing = cellSpacing(map)): M
         }
       }
     }
-    const poly = voronoiCellPolygon(site.key, nearby, map.size)
-    const rings = fragments(site, poly, grid, radius).map(canonical)
-    const inner = rings.filter(r => area(r) < 0).sort((a, b) => a[0].y - b[0].y || a[0].x - b[0].x)
-    for (const outline of rings.filter(r => area(r) > 0)) {
-      const holes = inner.filter(h => formHas({ kind: 'outline', points: outline }, h[0]))
-      const id = cellId(site.domain, outline, holes)
-      cells.push({ id, site: { x: site.x, y: site.y }, domain: site.domain, outline, holes })
+    const poly = voronoiCellPolygon(site.key, nearby, size)
+    const shift = (ring: Point[]) => ring.map((p) => ({ x: snap(p.x + area.x), y: snap(p.y + area.y) }))
+    for (const { outline, holes } of outlinesWithHoles(fragments(site, poly, grid, radius))) {
+      cells.push({ id: newCellId(site.domain), site: { x: site.x + area.x, y: site.y + area.y }, domain: site.domain, outline: shift(outline), holes: holes.map(shift) })
     }
   }
-  return { version: 1, parameters: { spacing, width: map.size.w, height: map.size.h }, cells }
+  return cells
 }

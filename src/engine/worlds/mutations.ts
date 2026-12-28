@@ -1,15 +1,17 @@
 import { mapStateKey } from '@shared/game/interior'
 import { placedKey } from '@shared/effects'
 import { FactionAuthority, Inventory, Item } from '@shared/game/components'
+import { partyMembers } from '@shared/game/save'
 import { createComponent, GameEntity } from '@shared/game/core'
 import { ITEM_TEMPLATES } from '@shared/game/defs'
 import { describeMutation, type WorldMutation } from '@shared/game/mutations'
+import { factionRank } from '@shared/game/factions'
 import type { WorldBeatOrigin } from '@shared/game/worldPulse'
 import { encodeZoneComponents } from '@shared/game/zones'
-import { PLACE_TYPE_KEY, REGION_TYPE_KEY, worldLink, type WorldEntity } from '@shared/world'
-import { cleanStory } from '@shared/story'
-import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { placeSpot, standOn } from '@shared/maps'
+import { visitOf } from '@shared/game/crossing'
+import { PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldEntity } from '@shared/world'
+import { splitNpcRef } from '@shared/worldNpcs'
+import { crossTo } from './crossing'
 import { awardCharacterXp, gameCatalog } from '../../modules/game/characters'
 import { findSheet, getSheet, setGame } from '../library/sheets'
 import { noteFailure } from '../util/report'
@@ -44,9 +46,8 @@ export function applyWorldMutations(
   const log: string[] = []
   let applied = 0
   let npcsDirty = false
-  const party = save.party?.length ? save.party : Object.keys(save.characters)
+  const party = partyMembers(save)
   const targetActor = opts.actorSheet || party[0] || worlds.meta(worldId).player || null
-  const uses = worlds.mapUses(worldId)
 
   for (const m of mutations) {
     try {
@@ -68,29 +69,7 @@ export function applyWorldMutations(
       }
 
       if (m.kind === 'move_npc') {
-        const npcId = splitNpcRef(m.npcId)?.id ?? m.npcId
-        const actorId = npcActorId(worldId, npcId)
-        const whereLink = worldLink(worldId, PLACE_TYPE_KEY, m.placeKey)
-        const targetUse = uses.find(u => u.entrances?.[m.placeKey] && (!m.mapId || u.map === m.mapId))
-        const pt = placeSpot(targetUse, m.placeKey)
-
-        saves.change(save.id, (s) => {
-          const prevNpc = s.npcs[npcId] ?? {}
-          const nextStand = targetUse && pt ? standOn(s.stand, actorId, targetUse.map, pt) : s.stand
-          return {
-            ...s,
-            npcs: {
-              ...s.npcs,
-              [npcId]: {
-                ...prevNpc,
-                story: cleanStory({ ...(prevNpc.story ?? {}), where: whereLink }),
-                updatedAt: Date.now()
-              }
-            },
-            stand: nextStand
-          }
-        })
-        npcsDirty = true
+        crossTo(worldId, { who: [m.npcId], to: { type: 'place', place: m.placeKey, map: m.mapId ?? '' }, by: describeMutation(m) }, { save: save.id })
         applied++
         log.push(describeMutation(m))
         continue
@@ -137,7 +116,7 @@ export function applyWorldMutations(
             ...(s.mapLayers ?? {}),
             [mapStateKey(s, m.mapId)]: {
               ...(s.mapLayers?.[mapStateKey(s, m.mapId)] ?? {}),
-              [m.layerId]: { visible: m.visible, ...(m.solid !== undefined ? { solid: m.solid } : {}) }
+              [m.layerId]: { visible: m.visible, ...(m.collision !== undefined ? { collision: m.collision } : {}) }
             }
           }
         }))
@@ -175,8 +154,8 @@ export function applyWorldMutations(
       if (m.kind === 'shift_faction') {
         const cur = factions.find(m.factionId, worldId, 'play')
         if (cur) {
-          const basePower = cur.power ?? 50
-          const nextPower = m.powerDelta ? Math.max(0, Math.min(100, basePower + m.powerDelta)) : basePower
+          if (m.powerDelta && cur.power === undefined) noteFailure(new WorldError(`${cur.name} has no Power set.`), 'world', 'Could not change faction power')
+          const nextPower = m.powerDelta && cur.power !== undefined ? Math.max(0, Math.min(100, cur.power + m.powerDelta)) : cur.power
           const nextRelations = { ...(cur.relations ?? {}) }
           if (m.targetFactionId && m.stance) nextRelations[m.targetFactionId] = m.stance
           saves.change(save.id, (s) => ({
@@ -185,7 +164,7 @@ export function applyWorldMutations(
               ...(s.factions ?? {}),
               [cur.id]: {
                 ...(s.factions?.[cur.id] ?? {}),
-                power: nextPower,
+                ...(nextPower !== undefined ? { power: nextPower } : {}),
                 relations: nextRelations
               }
             }
@@ -198,6 +177,11 @@ export function applyWorldMutations(
       }
 
       if (m.kind === 'grant_faction_authority') {
+        const ladder = factions.find(m.factionId, worldId, 'play')
+        if (!ladder || !factionRank(ladder, m.rank)) {
+          noteFailure(new WorldError(m.rank ? `"${m.rank}" is not a rank of ${ladder?.name ?? m.factionId}.` : 'No rank set.'), 'world', 'Could not grant faction authority')
+          continue
+        }
         const who = m.actorSheet || targetActor
         if (who) {
           const resolved = findSheet(who, worldId) ?? who
@@ -317,7 +301,7 @@ export function applyWorldMutations(
   if (applied > 0) {
     const summary = log.length === 1 ? log[0] : `${log[0]} (+${log.length - 1} more)`
     recordWorldBeat(save.id, {
-      placeKey: opts.placeKey ?? save.placeVisit?.place ?? undefined,
+      placeKey: opts.placeKey ?? visitOf(saves.get(save.id), targetActor)?.place,
       category: mutations.some((m) => m.kind === 'set_flag' || m.kind === 'clear_flag') ? 'flag' : 'world_event',
       actor: targetActor
         ? { kind: 'sheet', id: targetActor, name: targetActor }

@@ -22,6 +22,8 @@ export interface BoardNodeSpec extends NodeDef<PortSpec, BoardPortSpec> {
   readonly stage?: boolean
   /** Storyboard-specific: true when this node pauses for interactive screen input. */
   readonly waitsForScreen?: boolean
+  /** True when this node invokes a nested sub-graph board (`sub_storyboard`). */
+  readonly subGraph?: boolean
   readonly outputs: readonly BoardPortSpec[]
   readonly getOutputs?: (data: Record<string, unknown>) => BoardPortSpec[]
   readonly defaultData: Record<string, unknown>

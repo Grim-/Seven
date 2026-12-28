@@ -32,6 +32,9 @@ export function seededUnit(seed: number, salt: string): number {
 /** A short hash of any text (cache keys). */
 export const hashText = (text: string): string => fnv(text).toString(36)
 
+/** A fresh random seed, as a graph keeps it (a short word). */
+export const newSeed = (): string => Math.random().toString(36).slice(2, 10)
+
 /** JSON with object keys in order, so equal settings always give equal text. */
 export function stableText(value: unknown): string {
   if (value === null || value === undefined) return 'null'

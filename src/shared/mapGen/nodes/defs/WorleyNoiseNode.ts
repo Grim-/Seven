@@ -2,7 +2,7 @@ import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import type { GraphNodeIO, GraphNodeLook, GraphNodeResult, MapInputSpec, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { worleyField, type WorleyMetric } from '../../noiseOps'
-import { SIZE_INPUT, fieldValue, numIn, pickIn, sizeIn } from '../io'
+import { SIZE_INPUT, placedUnlessSized, fieldValue, numIn, pickIn, sizeIn } from '../io'
 import { FloatPort, RangePort } from '../ports'
 
 export class WorleyNoiseNode extends MapNodeDef {
@@ -32,21 +32,22 @@ export class WorleyNoiseNode extends MapNodeDef {
       ]
     }
   ]
+  readonly placed = placedUnlessSized
   readonly outputs: readonly MapOutputSpec[] = [
     new FloatPort('f1', 'F1 (Nearest)', { hint: 'Distance to nearest cell center, 0–1.' }),
     new FloatPort('f2', 'F2 (Second)', { hint: 'Distance to second nearest cell center, 0–1.' }),
     new FloatPort('edge', 'Edge (F2 − F1)', { hint: '0 along cell cracks/borders, rising toward cell centers.' }),
-    new FloatPort('cellId', 'Cell IDs', { hint: 'Standard region ID grid (1..N) — plugs into Randomize Biome or Select Shapes.' })
+    new FloatPort('cellId', 'Cell IDs', { hint: 'One ID per Voronoi cell — plugs into Randomize Biome or Select Shapes.' })
   ]
   readonly look: GraphNodeLook = { picture: 'edge' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
-    const { width: w, height: h } = sizeIn(io)
+    const { column, row, width: w, height: h } = sizeIn(io)
     const scale = Math.max(0.002, pickIn(io, 'scale', 0.06))
     const jitter = Math.max(0, Math.min(1, numIn(io, 'jitter', 0.85)))
     const rawMetric = String(io.param('metric') ?? 'euclidean')
     const metric: WorleyMetric = rawMetric === 'manhattan' || rawMetric === 'chebyshev' ? rawMetric : 'euclidean'
-    const res = worleyField(io.seed + 5231, w, h, { scale, jitter, metric })
+    const res = worleyField(io.seed + 5231, column, row, w, h, { scale, jitter, metric })
     return {
       f1: fieldValue(w, h, res.f1),
       f2: fieldValue(w, h, res.f2),

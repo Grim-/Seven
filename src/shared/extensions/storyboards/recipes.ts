@@ -3,7 +3,6 @@ import { parseStoryRecipe } from '../../graphTypes/storyRecipeDsl'
 import { unquoteMetaValue } from '../../graphTypes/recipeText'
 import { parseTagList } from '../../tags'
 import { ExtensionRegistry } from '../registry'
-import { declareRecipeFiles } from '../recipeFiles'
 
 /**
  * A ready-made Storyboard recipe, either loaded from a `.storyrecipe` file in
@@ -109,5 +108,3 @@ export const storyRecipeRegistry = new ExtensionRegistry<StoryRecipeDef>('storyR
 export function registerStoryRecipe(def: StoryRecipeDef, owner?: string): () => void {
   return storyRecipeRegistry.register(def, owner)
 }
-
-declareRecipeFiles({ kind: 'storyRecipes', suffix: '.storyrecipe', what: 'Story recipe', registry: storyRecipeRegistry, read: (code, id) => new TextStoryRecipeDef(code, id) })

@@ -1,9 +1,13 @@
 import type { ThemeDraft, ThemeInput } from '@shared/theme'
 
+export type StudioTab = 'inspect' | 'look' | 'chrome' | 'scene'
+
 export interface SectionProps {
   draft: ThemeDraft
   set: (patch: Partial<ThemeDraft>) => void
   defaults: ThemeInput
+  readOnly?: boolean
+  query?: string
 }
 
 export function withKey<T extends object, K extends keyof T>(record: T, key: K, value: T[K] | null | undefined): T {

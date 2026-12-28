@@ -52,7 +52,9 @@ import { SAMPLER_OPTIONS } from '../components/models/samplerOptions'
 import { pickPicture } from '../components/data/PicturePicker'
 import { useInstallHelper } from '../components/install/useInstallHelper'
 import { openHelperInstaller, openServerView } from '../lib/openServer'
-import { chatSwapNotice, describeImageProgress } from '../lib/imageHostProgress'
+import { chatSwapNotice } from '../lib/chatSwapNotice'
+import { imageWorkStatus, useImageWork } from '../components/pictures/imageWork'
+import { workAmount } from '../components/work/shownWork'
 import { useActiveImageContext } from '../lib/imagePromptContext'
 import { showInData } from '../lib/library'
 import { engine, main } from '../lib/ipc'
@@ -102,11 +104,12 @@ export function ImageView() {
   const sdReady = Boolean(sdInstall?.active || String(sdInstall?.settings?.customExecutable ?? '').trim())
   const swapNotice = chatSwapNotice(sdInstall?.settings?.autoSwapChatModel)
   const keepLoaded = Boolean(sdInstall?.settings?.keepServerLoaded)
-  const progressInfo = describeImageProgress(host, undefined)
+  const imageWork = useImageWork(host)
+  const progressInfo = imageWorkStatus(imageWork)
 
   // Persistent busy derivation — survives view switching
   const busy = storeGenerating || host.status === 'loading' || host.status === 'generating' || host.busyCount > 0
-  const livePreviewUrl = busy ? (host.progress?.previewDataUrl ?? null) : null
+  const livePreviewUrl = busy ? (host.preview) : null
 
   const [dockOpen, setDockOpen] = useViewPlace<boolean>('image.dockOpen', true)
   const [sidePanelOpen, setSidePanelOpen] = useViewPlace<boolean>('image.sidePanelOpen', true)
@@ -726,7 +729,7 @@ export function ImageView() {
               <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
                 {busy && (
                   <div className="flex shrink-0 items-center gap-2.5 border-b border-accent/45 tone-panel-70 px-3 py-1.5 text-[11.5px] text-dim">
-                    <StatusBadge tone="busy">{host.progress?.stage || host.status}</StatusBadge>
+                    <StatusBadge tone="busy">{host.status}</StatusBadge>
                     <span className="min-w-0 flex-1 truncate font-ui text-ink">{progressInfo.text}</span>
                     <SegmentBar value={progressInfo.ratio} className="w-28 shrink-0" />
                     {!viewLive && (
@@ -742,10 +745,7 @@ export function ImageView() {
                   const currentIdx = displayedAsset ? generatedHistory.findIndex((a) => a.id === displayedAsset.id) : -1
                   const prevGenerated = currentIdx > 0 ? generatedHistory[currentIdx - 1] : null
                   const nextGenerated = currentIdx >= 0 && currentIdx < generatedHistory.length - 1 ? generatedHistory[currentIdx + 1] : null
-                  const streamBadge =
-                    host.progress?.completed !== null && host.progress?.total
-                      ? `Step ${host.progress.completed} / ${host.progress.total}`
-                      : host.progress?.stage || null
+                  const streamBadge = imageWork ? workAmount(imageWork) || imageWork.phase : null
                   const displayedHistoryEntry = displayedAsset ? historyByAssetId.get(displayedAsset.id) ?? null : null
 
                   return (
@@ -756,7 +756,7 @@ export function ImageView() {
                         liveStreamKey={`gen-${host.modelId ?? 'active'}-${host.startedAt ?? 0}`}
                         liveStreamBadge={streamBadge}
                         busy={showLiveCanvas}
-                        busyStage={host.progress?.stage || host.status}
+                        busyStage={imageWork?.phase ?? host.status}
                         busyText={progressInfo.text}
                         busyProgress={progressInfo.ratio}
                         targetDimensions={{ w: width, h: height }}

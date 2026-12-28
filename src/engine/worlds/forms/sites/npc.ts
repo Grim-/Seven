@@ -10,7 +10,7 @@ registerBodySite({
     return {
       ...save,
       npcs: { ...save.npcs, [home.key]: { ...home.state, game: sealed.record } },
-      stand: standOn(save.stand, npcActorId(save.world, home.key), spot.map, spot.at)
+      stand: standOn(save.stand, npcActorId(save.world, home.key), spot.map, spot)
     }
   },
   find(save, uid, catalog) {

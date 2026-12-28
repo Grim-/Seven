@@ -37,6 +37,7 @@ export function RestModal({
   world,
   save,
   mapId,
+  space,
   placeKey,
   partyIds,
   tokens,
@@ -47,6 +48,8 @@ export function RestModal({
   world: string
   save: GameSave | null
   mapId: string
+  /** The map layer on the stage (where the party's tokens and the rest's spot are). */
+  space: string | null
   placeKey: string | null
   partyIds: string[]
   tokens: MapToken[]
@@ -63,7 +66,7 @@ export function RestModal({
   const partySet = new Set(partyIds)
   const partyTokens = tokens.filter((t) => t.visitor.source !== 'creature' && partySet.has(t.visitor.sheet))
   const partySheets = partyTokens.map((t) => t.visitor.sheet)
-  const leaderAt = partyTokens[0]?.at
+  const restAt = payload.at ?? partyTokens[0]?.at
 
   const handleRest = async (kind: 'short' | 'long') => {
     if (!save || busy) return
@@ -78,7 +81,7 @@ export function RestModal({
         label: payload.label,
         map: payload.map || mapId,
         placeKey: payload.placeKey !== undefined ? payload.placeKey : placeKey,
-        at: payload.at ?? leaderAt,
+        spot: restAt && space ? { map: payload.map || mapId, layer: space, at: restAt } : undefined,
         costGold: kind === 'long' ? payload.costGold : 0,
         wellRestedBuff: kind === 'long' ? payload.wellRestedBuff : ''
       })

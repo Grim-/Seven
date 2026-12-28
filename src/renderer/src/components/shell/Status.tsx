@@ -14,6 +14,8 @@ import { toast } from '../../store/toasts'
 import { failed } from '../../lib/notify'
 import { formatBytes } from '../../lib/format'
 import { noteFailure } from '../../store/problems'
+import { loadingLabel, useModelLoad } from '../models/modelLoad'
+import { workAmount } from '../work/shownWork'
 
 type QuickScope = 'all' | 'favourites' | 'chat' | 'image' | 'remote'
 
@@ -56,6 +58,7 @@ export function StatusControl() {
   const setView = useApp((s) => s.setView)
   const engine = useApp((s) => s.engine)
   const host = useModels((s) => s.host)
+  const modelLoad = useModelLoad(host.modelId)
   const list = useModels((s) => s.list)
   const load = useModels((s) => s.load)
   const unload = useModels((s) => s.unload)
@@ -79,7 +82,7 @@ export function StatusControl() {
 
   const loadedId = host.status === 'ready' ? host.modelId : null
   const label = host.status === 'loading'
-    ? `Loading ${Math.round(host.progress * 100)}%`
+    ? loadingLabel(modelLoad)
     : host.status === 'error'
     ? 'Model error'
     : host.status === 'ready'
@@ -192,9 +195,7 @@ export function StatusControl() {
           <Cpu className={cn('h-3.5 w-3.5 shrink-0', worst ? METER_TEXT[worst] : 'text-dim')} />
           <StatusDot tone={modelTone} />
           <StatusDot tone={engineTone} />
-          {host.status === 'loading' && (
-            <span className="font-data text-[9.5px] text-secondary-ink">{Math.round(host.progress * 100)}%</span>
-          )}
+          {modelLoad && workAmount(modelLoad) && <span className="font-data text-[9.5px] text-secondary-ink">{workAmount(modelLoad)}</span>}
           {engineTone === 'error' && (
             <span className="font-data text-[9.5px] font-bold text-alert">!</span>
           )}
@@ -224,7 +225,7 @@ export function StatusControl() {
                   )}
                 </div>
                 <div className={cn('text-[11px] truncate', host.error ? 'text-alert' : 'text-dim')}>
-                  {host.error ?? (host.status === 'loading' ? `Loading ${Math.round(host.progress * 100)}%…` : host.contextSize ? `Context ${host.contextSize.toLocaleString()} tok${last ? ` · ${last.genTps?.toFixed(1) ?? '?'} tok/s` : ''}` : 'Select a runnable model below to load.')}
+                  {host.error ?? (host.status === 'loading' ? loadingLabel(modelLoad) : host.contextSize ? `Context ${host.contextSize.toLocaleString()} tok${last ? ` · ${last.genTps?.toFixed(1) ?? '?'} tok/s` : ''}` : 'Select a runnable model below to load.')}
                 </div>
               </div>
               <div className="flex items-center gap-1.5 shrink-0">

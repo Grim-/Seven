@@ -27,9 +27,11 @@ Format (flat, sectioned, order-independent):
 - `[assets]` (optional) declares custom images used by `image_field` nodes:
   - **Sidecar file (when you can write files for the user):** save `my_map.maprecipe` and `island_mask.png` in the **same folder**, declare `island = island_mask.png` in `[assets]`, reference it on `image_field` as `image="asset:island"`, and tell the user to import/drop `my_map.maprecipe` into Seven (Seven imports the sidecar images automatically).
   - **Single-paste inline image (when replying in chat only):** embed a base64 PNG or SVG directly as `island = data:image/svg+xml;base64,...` (or `data:image/png;base64,...`) in `[assets]` so the user only pastes one block into **Import**.
+- `[properties]` (optional) declares the graph's settings, what a Subgraph running it shows and sets: `<id> = <type>(value=<default>) name="Shown Name" section="Heading" hint="What it does" exposed=true` (only `exposed=true` ones are shown on a Subgraph) (types: `float`, `int`, `bool`, `vec2`, `color`, `tile`, `biome`; `span={ min: 0, max: 1, step: 0.01 }` for a number's range).
+- A recipe that makes a map starts from a `root` (Map Root) node; one that changes a map it is given starts from a `map_in` (Map In) node instead, whose `out` is that map with every value behind its tiles.
 - `[nodes]` declares each node as `<id> = <node_kind>(<port_or_setting>=<value>, ...)`.
   - Omit `at=x,y` coordinates — Seven auto-lays out the graph on import.
-  - Optional trailing modifiers after `(...)`: `label="Title"`, `expose=[port1, port2]` (for Subgraphs), `inputs=[c, d]` (extra variadic inputs), `seed=7`.
+  - Optional trailing modifiers after `(...)`: `label="Title"`, `property=<id>` (on a Value node such as `value_float` or `value_tile`: it gives that property), `expose=[out]` (an output a Subgraph running this graph gives), `inputs=[c, d]` (extra variadic inputs), `seed=7`.
   - Values can be numbers, booleans, bare identifiers (`temperate`, `lava`), quoted strings (`"Molten Core"`), arrays (`[64, 64]`), or objects (`{ t: 0, value: 1 }`).
 - `[wires]` connects outputs to inputs as `<fromNode>.<fromPort> -> <toNode>.<toPort>`.
   - Any compatible port wires directly into any other (numbers, masks, heightmaps, and ID grids all use `float`).
@@ -47,7 +49,7 @@ description = Rooms get Ice Cave or Lava Cave at random, with a south-hot temper
 [nodes]
 start = root(size=[64, 64])
 dungeon = dungeon_standard(biome=stone_dungeon)
-rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave)
+rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) inputs=[b]
 grad = gradient_linear(angle=90)
 noise = noise_mask
 heat = math_multiply

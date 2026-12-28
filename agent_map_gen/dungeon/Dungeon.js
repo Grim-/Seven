@@ -177,10 +177,6 @@ export class Dungeon {
     return this.pathfinder.findAccessibleRoomsBefore(rng, targetRoom, this.startRoom);
   }
 
-  floorMask() {
-    return this.gridManager.dungeonGrid.values.slice();
-  }
-
   toJSON() {
     return {
       def: this.defId,

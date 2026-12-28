@@ -1,5 +1,6 @@
 import type { Carrier } from '../interfaces/Carrier'
 import type { Animate } from '../interfaces/Animate'
+import type { Boardable } from '../interfaces/Boardable'
 import { mapPoint } from '../core/params'
 import { CHARACTER_TEMPLATES } from '../templateKinds'
 import { Component, registerComponent, type ConditionDef, type GameEntity, type TooltipRow, type Verb } from '../core'
@@ -23,7 +24,7 @@ export class VesselPort extends Component {
   get passageSeconds(): number { return Number(this.params.passageHours) * 3600 }
 
   get title(): string {
-    return String(this.params.label || this.destination?.place || this.destination?.map || 'Port')
+    return String(this.params.label || this.destination?.place || this.destination?.map || (this.entity?.named ?? ''))
   }
 }
 
@@ -50,7 +51,7 @@ export class VesselCrew extends Component {
   get station() { return mapPoint(this.params.station) }
 }
 
-export class Vessel extends Component implements Animate, Carrier {
+export class Vessel extends Component implements Animate, Boardable, Carrier {
   static readonly type: string = 'vessel'
   static readonly LABEL: string = 'Vessel'
   static readonly ICON: string = 'Ship'
@@ -97,6 +98,11 @@ export class Vessel extends Component implements Animate, Carrier {
 
   get interior() { return mapPoint(this.params.interior) }
   get interiorMap(): string { return this.interior?.map ?? '' }
+
+  spaceInside() {
+    const deck = this.interior
+    return deck && { map: deck.map, spot: { layer: deck.layer, at: deck.at }, place: deck.place ?? '' }
+  }
 
   get capacity(): number {
     return Math.max(1, Number(this.params.capacity) || 1)

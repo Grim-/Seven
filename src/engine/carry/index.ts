@@ -3,10 +3,11 @@ import type { CarryAbout, CarryMode, CarryOpened, CarrySource, CarrySummary } fr
 import { data } from '../data/hub'
 import { writeUserFile } from '../util/fs'
 import { USER, kindNamed, resolveEntry, type Kind } from '../library/kinds'
-import { assetsIn, swapAssets } from '../library/packing'
+import { assetsIn, swapAssets, withFilesInline } from '../library/packing'
 import { fileArrived, freshFiles, ownerOf, type Arrived } from '../data/filing'
 import { isPng } from './png'
 import { decodeCardPng, encodeCardPng, peekCardPng } from '../portability/codec'
+import { fromReleased } from '../portability/released'
 
 interface CarriedEntry {
   kind: string
@@ -40,7 +41,8 @@ function collect(entry: string): CarriedEntry[] {
     }
     const value = k.pack(id)
     if (value === undefined && main) throw new Error(`${k.title(id)} is built in, so every Seven already has it`)
-    if (value !== undefined) out.push({ kind: k.kind, id, title: k.title(id), value })
+    // A picture carries one document: an entry's files go inside it.
+    if (value !== undefined) out.push({ kind: k.kind, id, title: k.title(id), value: withFilesInline(value, k.files?.(id) ?? null) })
   }
   const { kind: k, id } = resolveEntry(entry, null, USER)
   if (!carriable(k)) throw new Error(`A ${k.label.toLowerCase()} can't be carried in a picture`)
@@ -126,7 +128,7 @@ export function carryPeek(sources: CarrySource[]): CarrySummary[] {
   })
 }
 
-export function carryOpen(source: CarrySource, mode: CarryMode): CarryOpened {
+export async function carryOpen(source: CarrySource, mode: CarryMode): Promise<CarryOpened> {
   const bytes = bytesOf(source)
   if (!bytes) throw new Error('This picture carries nothing')
   const decoded = decodeCardPng(bytes)
@@ -143,7 +145,7 @@ export function carryOpen(source: CarrySource, mode: CarryMode): CarryOpened {
   fileArrived(arrived)
   const made: { kind: string; old: string; id: string }[] = []
   const entry = (old: string, kindName?: string) => made.find((m) => m.old === old && (!kindName || m.kind === kindName))?.id ?? old
-  for (const e of body.entries) {
+  for (const e of await fromReleased(body.entries)) {
     const k = kind(e.kind)
     const replace = mode === 'replace' ? k.resolve(e.title, USER) : null
     made.push({ kind: e.kind, old: e.id, id: k.unpack(swapAssets(e.value, ids), { replace, parent: null, entry }) })

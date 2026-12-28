@@ -64,7 +64,7 @@ export const knowledge = new KnowledgeStore()
 export function worldsOfSheet(sheetId: string): string[] {
   const npc = splitNpcRef(sheetId)
   if (npc) return worlds.exists(npc.world) ? [npc.world] : []
-  const ids = new Set(worlds.list().filter((w) => w.player === sheetId || worlds.mapUses(w.id).some((u) => sheetId in u.stand)).map((w) => w.id))
+  const ids = new Set(worlds.list().filter((w) => w.player === sheetId || worlds.outlineUses(w.id).some((u) => sheetId in u.stand)).map((w) => w.id))
   for (const save of saves.all()) if (sheetId in save.characters) ids.add(save.world)
   for (const a of almanacs.list()) if (a.worldId && a.holds?.[sheetId]) ids.add(a.worldId)
   return [...ids].filter((id) => worlds.exists(id))

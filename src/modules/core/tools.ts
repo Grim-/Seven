@@ -600,6 +600,7 @@ const show: ToolDef = {
   category: 'Display & Media',
   always: true,
   maxRepeats: 1,
+  terminal: 'after_text',
   needsWorkspace: false,
   intent: 'Render one or more library entries, entry parts, or accessible files inline in the chat for the user to see.',
   params: {

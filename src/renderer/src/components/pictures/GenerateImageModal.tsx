@@ -39,7 +39,8 @@ import { useImageHost } from '../../store/image'
 import { useInstallHelper } from '../install/useInstallHelper'
 import { openHelperInstaller } from '../../lib/openServer'
 import { mergeImageContexts, useActiveImageContext } from '../../lib/imagePromptContext'
-import { chatSwapNotice, describeImageProgress } from '../../lib/imageHostProgress'
+import { chatSwapNotice } from '../../lib/chatSwapNotice'
+import { imageWorkStatus, useImageWork } from './imageWork'
 import { engine } from '../../lib/ipc'
 import { cn } from '../../lib/cn'
 import { copyText, failed } from '../../lib/notify'
@@ -93,7 +94,7 @@ function GenerateImageModal({ request }: { request: GenerateRequest }) {
   const { state: sdInstall } = useInstallHelper('sd-server')
   const sdReady = Boolean(sdInstall?.active || String(sdInstall?.settings?.customExecutable ?? '').trim())
   const swapNotice = chatSwapNotice(sdInstall?.settings?.autoSwapChatModel)
-  const progressInfo = describeImageProgress(host, undefined)
+  const progressInfo = imageWorkStatus(useImageWork(host))
 
   const activeContext = useActiveImageContext()
   const context = useMemo(() => mergeImageContexts(request.options.context, activeContext), [request.options.context, activeContext])
@@ -237,7 +238,7 @@ function GenerateImageModal({ request }: { request: GenerateRequest }) {
 
   const activeAssetId = viewedAssetId ?? result?.asset.id ?? null
   const activeAsset = useMemo(() => (activeAssetId ? assets.find((a) => a.id === activeAssetId) ?? null : null), [assets, activeAssetId])
-  const livePreviewUrl = busy ? (host.progress?.previewDataUrl ?? null) : null
+  const livePreviewUrl = busy ? (host.preview) : null
   const serverTone = host.status === 'error' ? 'error' : host.status === 'loading' || host.status === 'generating' ? 'busy' : host.status === 'ready' ? 'ok' : 'idle'
 
   return (
@@ -442,7 +443,7 @@ function GenerateImageModal({ request }: { request: GenerateRequest }) {
 
             {busy && (
               <div className="flex shrink-0 items-center gap-2.5 border-b border-accent/40 tone-panel-60 px-3 py-1.5 text-[11.5px] text-dim">
-                <StatusBadge tone="busy">{host.progress?.stage || host.status}</StatusBadge>
+                <StatusBadge tone="busy">{host.status}</StatusBadge>
                 <span className="min-w-0 flex-1 truncate font-ui text-ink">{progressInfo.text}</span>
                 <SegmentBar value={progressInfo.ratio} className="w-28 shrink-0" />
               </div>

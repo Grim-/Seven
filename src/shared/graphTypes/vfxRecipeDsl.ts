@@ -519,14 +519,17 @@ export function parseVfxRecipe(raw: string, registry: NodeLookup): VfxRecipePars
     }
   }
 
-  // Auto-inject `root: vfx_root` if missing
-  let rootNode = nodes.find((n) => n.kind === 'vfx_root')
+  // Auto-inject entry node if missing
+  let rootNode = nodes.find((n) => registry.get(n.kind)?.isEntry)
   if (!rootNode) {
-    rootNode = { id: 'root', kind: 'vfx_root', x: 60, y: 80, params: {} }
-    nodes.unshift(rootNode)
-    nodesById.set('root', rootNode)
+    const entryKind = registry.list?.().find((d) => d.isEntry)?.id
+    if (entryKind) {
+      rootNode = { id: 'root', kind: entryKind, x: 60, y: 80, params: {} }
+      nodes.unshift(rootNode)
+      nodesById.set('root', rootNode)
+    }
   }
-  if (customEvents.length) {
+  if (rootNode && customEvents.length) {
     const existing = typeof rootNode.params.events === 'string' && rootNode.params.events ? rootNode.params.events.split(/[\s,]+/).filter(Boolean) : []
     rootNode.params.events = [...new Set([...existing, ...customEvents])].join(', ')
   }
@@ -637,8 +640,8 @@ export function formatVfxRecipe(graph: VfxGraph, registry: NodeLookup, opts: For
   if (order !== undefined) lines.push(`order = ${order}`)
   if (description) lines.push(`description = ${description}`)
 
-  // Collect custom events from vfx_root
-  const root = graph.nodes.find((n) => n.kind === 'vfx_root')
+  // Collect custom events from entry node
+  const root = graph.nodes.find((n) => registry.get(n.kind)?.isEntry)
   const customEvents =
     root && typeof root.params.events === 'string' && root.params.events.trim()
       ? root.params.events.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean)
@@ -662,7 +665,7 @@ export function formatVfxRecipe(graph: VfxGraph, registry: NodeLookup, opts: For
     const inlinePrefix = inlineKey('')
     for (const [key, val] of Object.entries(node.params)) {
       if (val === undefined || val === null || val === '') continue
-      if (key === 'events' && node.kind === 'vfx_root') continue
+      if (key === 'events' && def?.isEntry) continue
       if (key.startsWith(inlinePrefix)) {
         const portId = key.slice(inlinePrefix.length)
         const inp = inputMap.get(portId)

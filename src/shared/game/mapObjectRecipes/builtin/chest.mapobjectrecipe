@@ -2,14 +2,18 @@
 id = chest
 name = "Chest"
 tags = container, lock, loot, starter
-description = "Holds things. Lock it if it should be earned."
+description = "Holds items and gold, seeded on first open. Flip Lockable on if it should be earned."
 order = 20
 
 [object]
-collision = solid
+collision = when_allowed
 width = 32
 height = 32
+footprint = 0.1, 0.45, 0.8, 0.5
+
+[states]
+opened name="Opened"
 
 [pieces]
-container
-lockable locked=false
+container capacity=16 openedFlag=opened
+lockable locked=false dc=13

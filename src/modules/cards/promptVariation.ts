@@ -1,4 +1,6 @@
-import { cardVariationDefs } from '../../engine/cards/variations'
+import { showName } from '@shared/ids'
+import { linkFor } from '@shared/text'
+import { cardVariationDefs, targetsPlayer } from '../../engine/cards/variations'
 import { rollText } from '../../engine/library/kinds'
 
 const s = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined)
@@ -17,7 +19,7 @@ cardVariationDefs.add({
       whatHappens: { type: 'string', description: 'on the card, told to the agent' },
       agentInstructions: { type: ['string', 'null'], description: 'only for the agent: how to play it out' },
       hideAgentInstructions: { type: ['boolean', 'null'] },
-      requiresPlayerResponse: { type: ['boolean', 'null'], description: 'whoever plays it says what they do' },
+      requiresPlayerResponse: { type: ['boolean', 'null'], description: 'the player is asked to write what they do when it is played' },
       playerHookHint: { type: ['string', 'null'], description: 'shown when asking what they do' }
     }
   }),
@@ -37,6 +39,10 @@ cardVariationDefs.add({
     const rawInstr = s(card.instructions) ?? ''
     const instr = rawInstr.trim() ? rollText(rawInstr).text : ''
     const lines = [happens, ...(instr ? [`Instructions: ${instr}`] : [])]
+    if (card.ask === true && targetsPlayer(ctx)) {
+      const said = await ctx.tool.ui.ask('card_ask', { question: `${showName(ctx.cardName)}: what do you do?`, hint: s(card.askHint)?.trim() || happens, card: linkFor('card', ctx.cardName) })
+      lines.push(typeof said === 'string' && said.trim() ? `What the player does: "${said.trim()}"` : 'The player has not said what they do.')
+    }
     return { mode: 'prompt', tone: 'cyan', label: 'Played', detail: ctx.target.name, lines, effects: [], view: [] }
   }
 })

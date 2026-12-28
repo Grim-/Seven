@@ -329,6 +329,11 @@ export class VfxEngine {
     if (inst) inst.intensity = Math.max(0.05, intensity)
   }
 
+  setInstanceScale(handleId: number, scale: number): void {
+    const inst = this.instances.find((x) => x.id === handleId)
+    if (inst) inst.scale = Math.max(0.05, scale)
+  }
+
   /**
    * Dispatches a named event (`'start'`, `'stop'`, `'impact'`, `'onHit'`, etc.) to matching
    * live VFX instances through their compiled event router.

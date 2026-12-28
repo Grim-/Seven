@@ -9,7 +9,8 @@ export function DataConversionHost() {
 
   if (!open || !pending.length) return null
 
-  const blocking = pending.some((p) => p.blocking)
+  // One that couldn't finish has said what it left as it was: nobody is kept out of the rest of Seven for it.
+  const blocking = !error && pending.some((p) => p.blocking)
   const anyEncrypted = pending.some((p) => p.vaultEncrypted)
   const missingRequired = pending.some((item) =>
     item.decisions?.some((d) => d.required && !(choices[item.id]?.[d.key]?.length))

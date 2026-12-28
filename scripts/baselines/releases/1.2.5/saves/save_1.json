@@ -1,0 +1,245 @@
+{
+  "id": "save_1",
+  "name": "First run",
+  "world": "vale",
+  "createdAt": 1798253242466,
+  "updatedAt": 1798253242474,
+  "clockId": "",
+  "clock": {
+    "time": 0
+  },
+  "npcs": {},
+  "flags": {
+    "door_open": true
+  },
+  "used": [
+    "gift"
+  ],
+  "voyageBeats": [
+    {
+      "id": "beat",
+      "vessel": "ship",
+      "name": "Gull",
+      "map": "town",
+      "at": {
+        "x": 650,
+        "y": 650
+      },
+      "port": "p",
+      "region": null,
+      "seconds": 1,
+      "remaining": 1,
+      "encounter": null,
+      "lines": [
+        "Wind"
+      ],
+      "boards": []
+    }
+  ],
+  "placeVisit": {
+    "map": "house",
+    "place": "inn",
+    "returns": [
+      {
+        "map": "town",
+        "place": null,
+        "object": "front-door",
+        "door": "front",
+        "at": {
+          "x": 330,
+          "y": 400
+        }
+      }
+    ]
+  },
+  "interior": {
+    "host": "ship",
+    "map": "house",
+    "entrance": {
+      "map": "town",
+      "at": {
+        "x": 700,
+        "y": 700
+      }
+    },
+    "members": [
+      "friend"
+    ]
+  },
+  "characters": {},
+  "stand": {
+    "town": {
+      "hero": {
+        "at": {
+          "x": 400,
+          "y": 500
+        },
+        "actions": "",
+        "decisions": ""
+      }
+    },
+    "house": {
+      "friend": {
+        "at": {
+          "x": 120,
+          "y": 130
+        },
+        "actions": "",
+        "decisions": ""
+      }
+    }
+  },
+  "records": {},
+  "journeys": {},
+  "board": [],
+  "thingFlags": {
+    "town": {
+      "lit": true
+    }
+  },
+  "placed": {},
+  "party": [
+    "hero",
+    "friend"
+  ],
+  "respawn": {
+    "map": "town",
+    "at": {
+      "x": 100,
+      "y": 110
+    },
+    "placeKey": "square",
+    "label": "Square",
+    "setAt": 5
+  },
+  "mapLayers": {
+    "town": {
+      "backdrop": {
+        "visible": false,
+        "solid": true
+      }
+    }
+  },
+  "spawnerStates": {
+    "town": {
+      "wolf-den": {
+        "disabled": true
+      }
+    }
+  },
+  "objects": {
+    "town": {
+      "chest": {
+        "locked": false,
+        "looted": false,
+        "gold": 12,
+        "items": [],
+        "initialized": true
+      }
+    }
+  },
+  "voyages": {
+    "ship": {
+      "vessel": "ship",
+      "name": "Gull",
+      "aboard": [
+        "friend"
+      ],
+      "region": null,
+      "log": [],
+      "course": {
+        "destinationMap": "house",
+        "port": "p",
+        "portLabel": "Port",
+        "map": "town",
+        "start": {
+          "x": 700,
+          "y": 700
+        },
+        "end": {
+          "x": 10,
+          "y": 10
+        },
+        "mode": "sail",
+        "total": 100,
+        "done": 10,
+        "departedAt": 1
+      }
+    }
+  },
+  "beings": {
+    "ship": {
+      "entity": {
+        "uid": "ship",
+        "name": "Gull",
+        "template": {
+          "kind": "creature_template",
+          "id": "wolf"
+        },
+        "comps": [
+          {
+            "type": "vessel",
+            "uid": "v",
+            "params": {
+              "interior": {
+                "map": "house",
+                "at": {
+                  "x": 50,
+                  "y": 60
+                }
+              }
+            },
+            "state": {},
+            "comps": [
+              {
+                "type": "vessel.port",
+                "uid": "p",
+                "params": {
+                  "label": "Port",
+                  "destination": {
+                    "map": "house",
+                    "at": {
+                      "x": 10,
+                      "y": 10
+                    }
+                  }
+                },
+                "state": {},
+                "comps": []
+              }
+            ]
+          }
+        ],
+        "tags": []
+      },
+      "presence": {
+        "type": "map",
+        "map": "town",
+        "at": {
+          "x": 700,
+          "y": 700
+        }
+      }
+    },
+    "mate": {
+      "entity": {
+        "uid": "mate",
+        "name": "Mate",
+        "template": {
+          "kind": "creature_template",
+          "id": "wolf"
+        },
+        "comps": [],
+        "tags": []
+      },
+      "presence": {
+        "type": "aboard",
+        "vessel": "ship",
+        "at": {
+          "x": 70,
+          "y": 80
+        }
+      }
+    }
+  }
+}

@@ -1,10 +1,11 @@
-import { checkConditionGating, resolveObjectState, showsAt, type ConditionGating, type MapData, type MapLayer } from '@shared/maps'
+import { checkConditionGating, resolveObjectState, showsAt, type ConditionGating, type MapLayer, type MapSpace } from '@shared/maps'
 import { useViewZoom } from '../space/viewZoom'
+import { OffsetViewArea } from '../space/OffsetViewArea'
 import { layerTypeOf } from './layerTypes'
 import './layers'
 
 interface Props {
-  map: MapData
+  map: MapSpace
   layers?: MapLayer[]
   gating?: Record<string, ConditionGating>
   propGating?: Record<string, ConditionGating>
@@ -52,7 +53,9 @@ export function LayerStack({ map, layers = map.layers, gating, propGating, flags
                 opacity: typeof effectiveLayer.opacity === 'number' && effectiveLayer.opacity > 0 ? effectiveLayer.opacity : 1
               }}
             >
-              <type.Layer layer={effectiveLayer as any} map={map} />
+              <OffsetViewArea offset={effectiveLayer.offset}>
+                <type.Layer layer={effectiveLayer as any} map={map} />
+              </OffsetViewArea>
             </div>
           )
         })}

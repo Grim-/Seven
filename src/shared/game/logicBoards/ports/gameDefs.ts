@@ -24,6 +24,7 @@ function syncDefPortTypes(): void {
         fieldable: false,
         widget: gameDefWidget(def.type),
         tone: 'accent',
+        family: 'Rules & Items',
         order: 85 + index / 100,
         ...(def.tagsOf ? { tagged: true } : {}),
         valueNode: {

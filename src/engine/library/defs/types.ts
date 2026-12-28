@@ -15,7 +15,7 @@ import type { KindWidget } from '../../data/widgetSources'
 import type { EntryCtx } from '../../exporting/entry'
 import type { ExportSection } from '../../exporting/registry'
 import type { Exported } from '../exporters'
-import type { BundleFile, BundleRead, EntryRef, Unpack } from '../packing'
+import type { BundleFile, BundleRead, EntryFiles, EntryRef, Packing, Unpack } from '../packing'
 import { agentAccess } from '../../agents/access'
 import { ToolError } from '../../tools/types'
 
@@ -152,8 +152,11 @@ export interface Kind {
   portability?: KindPortabilityMeta
   exportEntries?(): KindHit[]
   pack?(id: string, options?: Record<string, unknown>): unknown
+  /** The files the entry packed for `id` carries beside its value (`Packing.files`). */
+  files?(id: string, options?: Record<string, unknown>): EntryFiles | null
   uses?(id: string, options?: Record<string, unknown>): EntryRef[]
   unpack?(value: unknown, how: Unpack): string
+  relink?: Packing['relink']
   readBundle?(manifest: Record<string, unknown>, file: BundleFile): BundleRead
   placesOwnFiles?: boolean
   children?(id: string, ctx: KindContext, trail: TrailStep[]): KindChildInput[]

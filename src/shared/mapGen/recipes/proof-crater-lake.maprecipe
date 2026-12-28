@@ -6,21 +6,21 @@ category = Proof
 order = 111
 size = 64
 seed = crater-lake-7
-description = Runs Volcano as a Subgraph, overrides its exposed Fill with Fresh Water and widens its Crater, then grows the exposed Caldera mask minus itself to ring the lake with cracked earth.
+description = Runs Volcano as a Subgraph, sets its Fill property to Fresh Water and widens its Crater Radius, then grows the exposed Caldera mask minus itself to ring the lake with cracked earth.
 
 [nodes]
 n_root = root(size=[64, 64]) at=60,180
 n_radius = value_float(value=0.18) at=340,260
 n_water = value_tile(value=fresh_water) at=340,460
-n_volcano = subgraph(graph=builtin:proof:volcano) at=640,180
+n_volcano = subgraph(graph=builtin:proof:volcano, fillMap=true) at=640,180
 n_grow = shape_grow(radius=[3, 3]) at=940,420
 n_rimRing = math_subtract at=1240,420
 n_scorch = fill_map(fill=cracked_earth) at=1540,180
 n_out = map_output(layerName="Crater Lake") at=1840,180
 
 [wires]
-n_radius.value -> n_volcano.n_crater/radius
-n_water.value -> n_volcano.n_lava/fill
+n_radius.value -> n_volcano.crater_radius
+n_water.value -> n_volcano.fill
 n_volcano.n_rim/out -> n_grow.in
 n_grow.out -> n_rimRing.a
 n_volcano.n_rim/out -> n_rimRing.b

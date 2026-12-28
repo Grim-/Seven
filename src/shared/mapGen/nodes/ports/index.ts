@@ -20,3 +20,4 @@ export {
   type NumberPortOptions,
   type Vec2PortOptions
 } from './types'
+export * from './shared'

@@ -54,7 +54,7 @@ export function buildAlmanacWorldSnapshot(worldId: string, saveId?: string | nul
   })
 
   const standByActor = new Map<string, string>()
-  for (const use of worlds.mapUses(worldId)) {
+  for (const use of worlds.outlineUses(worldId)) {
     for (const actorId of Object.keys(use.stand ?? {})) {
       standByActor.set(actorId, use.map)
     }

@@ -1,16 +1,16 @@
-import { compOver, isGrid, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapInputSpec, type MapOutputSpec } from '@shared/graphTypes'
-import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { solveD8Drainage } from '../../hydrology'
+import type { GraphNodeIO, GraphNodeLook, GraphNodePasses, MapInputSpec, MapOutputSpec } from '@shared/graphTypes'
+import { MapPassesNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import { gatherDrainage, giveDrainage, type DrainSettings, type Drained } from '../drainage'
 import { fieldValue, numIn } from '../io'
 import { BoolPort, FloatPort, IntPort, PolyPort } from '../ports'
 
-export class FlowAccumulationNode extends MapNodeDef {
+export class FlowAccumulationNode extends MapPassesNodeDef {
   readonly id = 'flow_accumulation'
   readonly label = 'Flow & Drainage'
   readonly group = 'Terrain & Hydrology'
   readonly order = 132
   readonly description =
-    'D8 steepest-descent drainage pass over any Height field or Map: outputs log-normalized Flow, thresholded Rivers mask, and Watershed basin IDs (plugs straight into Randomize Biome or Fill Map).'
+    'D8 steepest-descent drainage pass over any Height field or Map: outputs log-normalized Flow, thresholded Rivers mask, and Watershed basin IDs (plugs straight into Fill Map).'
   readonly inputs: readonly MapInputSpec[] = [
     new PolyPort('in', 'Height / Map', { hint: 'A Float height field or a Map (reads its height and land channels).' }),
     new FloatPort('land', 'Land Mask', { hint: 'Optional: cells < 0.5 act as ocean outlets.', optional: true }),
@@ -25,48 +25,28 @@ export class FlowAccumulationNode extends MapNodeDef {
   ]
   readonly look: GraphNodeLook = { picture: 'flow' }
 
-  evaluate(io: GraphNodeIO): GraphNodeResult {
-    const src = io.input('in')
-    let height: Float32Array | null = null
-    let land: Float32Array | null = null
-    let w = io.width
-    let h = io.height
-
-    if (src?.kind === 'map') {
-      w = src.map.width
-      h = src.map.height
-      height = src.map.channels.height ?? null
-      land = src.map.channels.land ?? null
-      if (!height) {
-        io.issue('The map has no height channel; wire Elevation first or pass a Float height field.')
-        return {}
-      }
-    } else if (src?.kind === 'number' && src.lanes[0] !== undefined) {
-      if (isGrid(src.lanes[0])) {
-        w = src.lanes[0].width
-        h = src.lanes[0].height
-        height = src.lanes[0].values
-      } else {
-        height = compOver(src.lanes[0], w, h)
-      }
-    } else {
-      return {}
-    }
-
-    const landIn = io.input('land')
-    if (landIn?.kind === 'number' && landIn.lanes[0] !== undefined) {
-      land = compOver(landIn.lanes[0], w, h)
-    }
-
-    const fillPits = numIn(io, 'fillPits', 1) > 0
-    const riverThreshold = Math.max(0.05, Math.min(0.99, numIn(io, 'riverThreshold', 0.62)))
-    const maxRiverWidth = Math.max(1, Math.min(6, Math.round(numIn(io, 'maxRiverWidth', 2))))
-
-    const res = solveD8Drainage(height, w, h, { land, fillPits, riverThreshold, maxRiverWidth })
+  private settings(io: GraphNodeIO): DrainSettings {
     return {
-      flow: fieldValue(w, h, res.flow),
-      rivers: fieldValue(w, h, res.rivers),
-      watersheds: fieldValue(w, h, res.watersheds)
+      fillPits: numIn(io, 'fillPits', 1) > 0,
+      riverThreshold: Math.max(0.05, Math.min(0.99, numIn(io, 'riverThreshold', 0.62))),
+      maxRiverWidth: Math.max(1, Math.min(6, Math.round(numIn(io, 'maxRiverWidth', 2))))
+    }
+  }
+
+  /** Water gathers from everything uphill, however far: drainage settles over all of the map a chunk at a time. */
+  readonly passes: GraphNodePasses<GraphNodeIO, Drained | null> = {
+    gather: async (io, read) => {
+      const src = io.input('in')
+      if (src?.kind === 'map' && !src.map.channels.height) {
+        io.issue('The map has no height channel; wire Elevation first or pass a Float height field.')
+        return null
+      }
+      return src?.kind === 'map' || src?.kind === 'number' ? gatherDrainage(io, read, this.settings(io)) : null
+    },
+    give: async (io, drained, read) => {
+      if (!drained) return {}
+      const { flow, rivers, watersheds } = await giveDrainage(io, read, this.settings(io), drained)
+      return { flow: fieldValue(io.width, io.height, flow), rivers: fieldValue(io.width, io.height, rivers), watersheds: fieldValue(io.width, io.height, watersheds) }
     }
   }
 }

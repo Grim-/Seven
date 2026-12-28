@@ -1,0 +1,18 @@
+# Seven VFX Recipe v1
+[meta]
+id = weather_eclipse
+name = Eclipse Motes
+tags = weather, ambient, ominous
+category = weather
+space = screen
+warmupMs = 2400
+atmosphere = true
+order = 26
+description = Ominous drifting crimson and violet motes suspended in twilight.
+
+[nodes]
+root: vfx_root
+motes: particle_emitter name="Crimson Motes" playMode=looping blendMode=add sprite=soft_orb ratePerSec=26 maxParticles=120 life=2600..4400 size=5..13 velocity=0,-14 velocityRandom=16,14 turbulence=24,24 color=alert colorStops=0:alert@0,0.35:alert@0.75,0.75:purple@0.55,1:purple@0 shapeKind=viewport_fill
+
+[wires]
+root.start -> motes.start

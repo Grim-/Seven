@@ -1,3 +1,4 @@
+import { BUFF_TEMPLATES } from '../templateKinds'
 import type { BuffHolder } from '../interfaces/BuffHolder'
 import type { EffectGroup } from '../effectGroups'
 import { OnBuffApplied } from '../signals/buffs/OnBuffApplied'
@@ -6,17 +7,18 @@ import { OnBuffStacked } from '../signals/buffs/OnBuffStacked'
 import { BuffPayload } from '../signals/payloads/BuffPayload'
 import { BuffStackPayload } from '../signals/payloads/BuffStackPayload'
 import type { ReactionHost } from '../interfaces/ReactionHost'
+import type { Upheld, UpholdingCast } from '../interfaces/Upheld'
 import type { EffectBranch, EffectLane } from './Action'
 import { Component, createComponent, registerComponent, restoreComponent, type ComponentDef, type ComponentRecord, type GameEntity, type TooltipRow } from '../core'
 
-export class Buff extends Component implements ReactionHost {
+export class Buff extends Component implements ReactionHost, Upheld {
   static readonly type: string = 'buff'
   static readonly LABEL: string = 'Buff'
   static readonly ICON: string = 'Sparkle'
   static readonly LANES: EffectLane[] = [{ event: 'OnUse', label: 'While it lasts' }]
   static readonly DESCRIPTION: string = 'A buff or debuff: lasts its duration and holds the pieces that do its work. The same buff from the same source adds stacks.'
   static readonly PARAMS = {
-    id: { kind: 'text' as const, default: '', description: 'Which buff this is; with the source, decides when two applications stack.' },
+    id: { kind: 'template' as const, templateKind: BUFF_TEMPLATES, default: '', description: 'Which buff this is; with the source, decides when two applications stack.' },
     image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this buff or condition.', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'Short description of what this buff does.' },
     duration: { kind: 'duration' as const, default: 0, min: 0, description: 'How long it lasts. 0 lasts until removed.', section: 'Duration and stacking' },
@@ -27,6 +29,8 @@ export class Buff extends Component implements ReactionHost {
   }
   source: string | null = null
   key: string | null = null
+  /** The concentration cast keeping it, when a concentration spell left it. */
+  upheld: UpholdingCast | null = null
   stacks = 1
   elapsed = 0
   remaining = Infinity
@@ -60,6 +64,14 @@ export class Buff extends Component implements ReactionHost {
     return (!id || this.id === id) && (!tag || this.tags.includes(tag)) && Boolean(id || tag)
   }
 
+  upheldBy(): UpholdingCast | null {
+    return this.upheld
+  }
+
+  release(): void {
+    if (this.parent instanceof Buffs) this.parent.removeBuff(this)
+  }
+
   identity(): string {
     return `${this.id}/${this.key ?? this.source ?? ''}`
   }
@@ -87,12 +99,14 @@ export class Buff extends Component implements ReactionHost {
   }
 
   protected saveState(): Record<string, unknown> {
-    return { source: this.source, key: this.key, stacks: this.stacks, elapsed: this.elapsed, remaining: this.remaining === Infinity ? null : this.remaining }
+    return { source: this.source, key: this.key, upheld: this.upheld, stacks: this.stacks, elapsed: this.elapsed, remaining: this.remaining === Infinity ? null : this.remaining }
   }
 
   protected loadState(state: Record<string, unknown>): void {
     this.source = typeof state.source === 'string' ? state.source : null
     this.key = typeof state.key === 'string' ? state.key : null
+    const upheld = state.upheld as Partial<UpholdingCast> | null | undefined
+    this.upheld = upheld && typeof upheld.caster === 'string' && typeof upheld.cast === 'string' ? { caster: upheld.caster, cast: upheld.cast } : null
     this.stacks = Number(state.stacks) || 1
     this.elapsed = Number(state.elapsed) || 0
     this.remaining = typeof state.remaining === 'number' ? state.remaining : Infinity
@@ -170,14 +184,16 @@ export class Buffs extends Component implements BuffHolder {
     return this.comps.filter((c): c is Buff => c instanceof Buff)
   }
 
-  apply(def: ComponentDef, source: GameEntity | null, key: string | null = null): Buff | null {
+  apply(def: ComponentDef, source: GameEntity | null, key: string | null = null, upheld: UpholdingCast | null = null): Buff | null {
     const made = createComponent({ ...def, type: 'buff' })
     if (!(made instanceof Buff)) return null
     made.source = source?.uid ?? null
     made.key = key
+    made.upheld = upheld
     const same = this.held.find((b) => b.identity() === made.identity())
     if (same) {
       same.stacks = Math.min(Number(same.params.maxStacks), same.stacks + 1)
+      if (upheld) same.upheld = upheld
       if (Number(same.params.duration) > 0) same.remaining = Number(same.params.duration)
       this.entity?.emit(OnBuffStacked, BuffStackPayload.of({ buff: same.id, stacks: same.stacks }))
       return same
@@ -232,7 +248,11 @@ export class Buffs extends Component implements BuffHolder {
   }
 
   tooltipRows(): TooltipRow[] {
-    return this.held.map((b) => ({ label: b.stacks > 1 ? `${b.id} ×${b.stacks}` : b.id, value: b.remaining === Infinity ? 'until removed' : `${Math.ceil(b.remaining)} s` }))
+    return this.held.map((b) => {
+      const lasts = b.remaining === Infinity ? 'until removed' : `${Math.ceil(b.remaining)} s`
+      const own = b.comps.flatMap((c) => c.tooltipRows()).map((r) => `${r.label}: ${r.value}`)
+      return { label: b.stacks > 1 ? `${b.id} ×${b.stacks}` : b.id, value: [lasts, ...own].join('; ') }
+    })
   }
 }
 

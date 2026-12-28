@@ -1,0 +1,29 @@
+{
+  "square": {
+    "Name": "Square",
+    "~changed": {
+      "Name": {
+        "by": null,
+        "at": "2026-12-26T02:47:21Z"
+      }
+    }
+  },
+  "hall": {
+    "Name": "Hall",
+    "~changed": {
+      "Name": {
+        "by": null,
+        "at": "2026-12-26T02:47:21Z"
+      }
+    }
+  },
+  "inn": {
+    "Name": "The Inn",
+    "~changed": {
+      "Name": {
+        "by": null,
+        "at": "2026-12-26T02:47:21Z"
+      }
+    }
+  }
+}

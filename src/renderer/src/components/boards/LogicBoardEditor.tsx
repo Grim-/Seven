@@ -1,7 +1,9 @@
 import { useCallback, useMemo, useState } from 'react'
-import { AlertTriangle, ArrowLeft, Cpu, Plus, Trash2 } from 'lucide-react'
+import { AlertTriangle, ListTree } from 'lucide-react'
 import type { PlacedGraphDoc, PlacedNodeDoc } from '@shared/graphTypes'
+import { formatLogicRecipe } from '@shared/graphTypes/logicRecipeDsl'
 import type { Storyboard } from '@shared/game/storyboards'
+import { logicNodesAmong } from '@shared/extensions/logicBoards/nodes'
 import { logicNodeRegistry } from '@shared/game/logicBoards/nodes'
 import {
   applyLogicGraphDoc,
@@ -9,18 +11,27 @@ import {
 } from '@shared/game/logicBoards/graphDoc'
 import { useExtensions } from '../../lib/useExtensions'
 import { useCommandHistory } from '../../lib/commandHistory'
+import { failed } from '../../lib/notify'
+import { toast } from '../../store/toasts'
+import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
 import {
+  GRAPH_PROPERTY_DRAG,
   GraphCanvasSlate,
   GraphProblemsPanel,
+  GraphPropertiesPanel,
   GraphSlateStackProvider,
   NodeGraphEditor,
+  propertyTypeChoices,
+  SlateToggleButton,
   useGraphDocEditor
 } from '../nodeGraph'
 import { Button } from '../ui'
-import { StudioItemHeader } from '../studio/StudioItemHeader'
+import { StudioHeader } from '../studio/StudioHeader'
+import { saveBoardCopy } from '../worlds/boardCopy'
 import { tagSuggestions } from '../studio/tagCounts'
 import { StoryboardSwitcher } from '../worlds/storyboardEditor/StoryboardSwitcher'
 import { LogicBoardTools } from './LogicBoardTools'
+import { boardToneStyle } from './BoardBadge'
 
 interface Props {
   board: Storyboard
@@ -33,13 +44,6 @@ interface Props {
   onCreateNew: () => void
   onDelete?: () => void
 }
-
-const PORT_LEGEND = [
-  { label: 'Exec', dot: 'bg-alert' },
-  { label: 'Primitives', dot: 'bg-tint-cyan' },
-  { label: 'Entity', dot: 'bg-accent' },
-  { label: 'World / Map', dot: 'bg-ok' }
-] as const
 
 /**
  * Dedicated typed-port Logic Board Studio built directly on Seven's shared
@@ -72,31 +76,41 @@ export function LogicBoardEditor({
     [board, doc, onSave]
   )
 
-  const { editorProps, problems, applyFix } = useGraphDocEditor<PlacedNodeDoc, PlacedGraphDoc<PlacedNodeDoc>>({
-    nodes: logicNodeRegistry,
+  const nodes = useMemo(() => logicNodesAmong((id) => allBoards.find((b) => b.id === id) ?? null), [allBoards])
+  const [propertiesOpen, setPropertiesOpen] = useState(false)
+  const [revealedProperty, setRevealedProperty] = useState<string | null>(null)
+  const revealProperty = useCallback((id: string) => {
+    setRevealedProperty(id)
+    setPropertiesOpen(true)
+  }, [])
+
+  const { editorProps, problems, applyFix, placeProperty } = useGraphDocEditor<PlacedNodeDoc, PlacedGraphDoc<PlacedNodeDoc>>({
+    nodes,
     defs: nodeDefs,
     graph: doc,
     setGraph: setDoc,
     run: null,
     clipboardScope: 'logicBoard',
     selectedNodeId,
-    onSelectNode: setSelectedNodeId
+    onSelectNode: setSelectedNodeId,
+    onPropertyMade: revealProperty
   })
+  const propertyTypes = useMemo(() => propertyTypeChoices(nodeDefs), [nodeDefs])
+  const propertyDrops = useMemo(() => [{ type: GRAPH_PROPERTY_DRAG, drop: (id: string, at: { x: number; y: number }) => void placeProperty(id, at) }], [placeProperty])
+  const propertyCount = doc.properties?.length ?? 0
 
   const errorCount = problems.filter((p) => p.severity === 'error').length
   const tagSuggestionList = useMemo(() => tagSuggestions(allBoards), [allBoards])
 
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden bg-bg font-ui text-ink">
-      {/* Logic Board Top Bar (Blue-accented, zero Storyboard-only chrome) */}
+      {/* Unified Studio Header (Blue-accented for Logic Boards) */}
       {!hideBoardBar && (
-        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-tint-blue/40 tone-sidebar-80 px-3 py-1.5">
-          <div className="flex flex-wrap items-center gap-2">
-            {onBack && (
-              <Button size="sm" variant="ghost" icon={<ArrowLeft className="h-3.5 w-3.5" />} onClick={onBack} title="Return to Boards Studio">
-                Boards
-              </Button>
-            )}
+        <StudioHeader
+          className={boardToneStyle('logic').topBar}
+          onBack={onBack}
+          backLabel="Logic Board Studio"
+          lead={
             <StoryboardSwitcher
               activeBoard={board}
               boards={[...allBoards]}
@@ -104,70 +118,64 @@ export function LogicBoardEditor({
               onSelect={onSelectBoard}
               onCreateNew={onCreateNew}
             />
-            <Button size="sm" variant="ghost" icon={<Plus className="h-3.5 w-3.5" />} onClick={onCreateNew}>
-              New
-            </Button>
-            <span className="h-4 w-px bg-line/60" aria-hidden />
-            <StudioItemHeader
-              name={board.title}
-              onRename={(title) => onSave({ ...board, title })}
-              tags={board.tags ?? []}
-              onTags={(tags) => onSave({ ...board, tags })}
-              tagSuggestions={tagSuggestionList}
-              description={board.description}
-              onDescription={(description) => onSave({ ...board, description })}
-            />
-            <span className="h-4 w-px bg-line/60" aria-hidden />
+          }
+          name={board.title}
+          onRename={(title) => onSave({ ...board, title })}
+          tags={board.tags ?? []}
+          onTags={(tags) => onSave({ ...board, tags })}
+          tagSuggestions={tagSuggestionList}
+          description={board.description}
+          onDescription={(description) => onSave({ ...board, description })}
+          onNew={onCreateNew}
+          onSaveCopy={() => void saveBoardCopy(board).then((copy) => copy && onSelectBoard(copy.id))}
+          portability={{
+            onImport: () => openPortableImport({ targetKind: 'storyboard' }),
+            importLabel: 'Import Logic Board…',
+            onExport: () =>
+              openPortableExport({
+                items: [{ kind: 'storyboard', id: worldId ? `${worldId}/${board.id}` : board.id, title: board.title }]
+              }),
+            exportLabel: `Export "${board.title}"…`,
+            onCopyRecipe: () =>
+              void navigator.clipboard
+                .writeText(formatLogicRecipe(board))
+                .then(() => toast.success('Copied .logicrecipe', `"${board.title}" copied to clipboard`))
+                .catch(failed('Could not copy .logicrecipe')),
+            copyRecipeLabel: 'Copy .logicrecipe'
+          }}
+          onDelete={onDelete}
+          editorControls={
+            <>
+              <LogicBoardTools
+                board={board}
+                worldId={worldId}
+                allBoards={allBoards}
+                onToggleDmCallable={(dmCallable) => onSave({ ...board, dmCallable: dmCallable || undefined })}
+                onChangeSignals={(signals) =>
+                  onSave({
+                    ...board,
+                    trigger: {
+                      ...board.trigger,
+                      ...(signals.length ? { signals } : { signals: undefined })
+                    }
+                  })
+                }
+                onSelectBoard={onSelectBoard}
+              />
 
-            <LogicBoardTools
-              board={board}
-              worldId={worldId}
-              allBoards={allBoards}
-              onToggleDmCallable={(dmCallable) => onSave({ ...board, dmCallable: dmCallable || undefined })}
-              onChangeSignals={(signals) =>
-                onSave({
-                  ...board,
-                  trigger: {
-                    ...board.trigger,
-                    ...(signals.length ? { signals } : { signals: undefined })
-                  }
-                })
-              }
-              onSelectBoard={onSelectBoard}
-            />
-
-            {problems.length > 0 && (
-              <Button
-                size="sm"
-                variant={problemsOpen ? 'primary' : 'ghost'}
-                icon={<AlertTriangle className="h-3.5 w-3.5 text-warn" />}
-                onClick={() => setProblemsOpen((v) => !v)}
-              >
-                {errorCount > 0 ? `${errorCount} Error${errorCount === 1 ? '' : 's'}` : `${problems.length} Issue${problems.length === 1 ? '' : 's'}`}
-              </Button>
-            )}
-
-            {onDelete && (
-              <Button size="sm" variant="ghost" icon={<Trash2 className="h-3.5 w-3.5 text-alert" />} onClick={onDelete}>
-                Delete
-              </Button>
-            )}
-          </div>
-
-          {/* Semantic Port Color Legend */}
-          <div className="flex items-center gap-3 text-[10px] text-dim">
-            <span className="inline-flex items-center gap-1 font-label font-bold caps-8 text-tint-blue">
-              <Cpu className="h-3 w-3" />
-              Ports:
-            </span>
-            {PORT_LEGEND.map((item) => (
-              <span key={item.label} className="inline-flex items-center gap-1">
-                <span className={`inline-block h-2 w-2 rounded-full ${item.dot}`} />
-                <span>{item.label}</span>
-              </span>
-            ))}
-          </div>
-        </div>
+              {problems.length > 0 && (
+                <Button
+                  size="sm"
+                  variant={problemsOpen ? 'primary' : 'ghost'}
+                  icon={<AlertTriangle className="h-3.5 w-3.5 text-warn" />}
+                  onClick={() => setProblemsOpen((v) => !v)}
+                >
+                  {errorCount > 0 ? `${errorCount} Error${errorCount === 1 ? '' : 's'}` : `${problems.length} Issue${problems.length === 1 ? '' : 's'}`}
+                </Button>
+              )}
+            </>
+          }
+        />
       )}
 
       {/* Full-Viewport Shared NodeGraphEditor Canvas */}
@@ -177,7 +185,34 @@ export function LogicBoardEditor({
             {...editorProps}
             editorId="logic-board"
             history={cmdHistory.canvasHistory}
+            drops={propertyDrops}
+            toolbarExtra={
+              <SlateToggleButton
+                icon={<ListTree />}
+                label={propertyCount ? `Properties ${propertyCount}` : 'Properties'}
+                on={propertiesOpen}
+                onClick={() => setPropertiesOpen((v) => !v)}
+              />
+            }
           />
+
+          <GraphCanvasSlate
+            open={propertiesOpen}
+            storageKey="logic-properties"
+            title="Properties"
+            tag={`${propertyCount}`}
+            defaultCorner="top-left"
+            defaultWidth={380}
+            defaultHeight={520}
+            onClose={() => setPropertiesOpen(false)}
+          >
+            <GraphPropertiesPanel
+              graph={doc}
+              reveal={revealedProperty}
+              types={propertyTypes}
+              onChange={(properties) => setDoc((prev) => ({ ...prev, properties }))}
+            />
+          </GraphCanvasSlate>
 
           <GraphCanvasSlate
             open={problemsOpen}

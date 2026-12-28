@@ -29,13 +29,14 @@ export function TagEditButton({
       <button
         ref={anchor}
         type="button"
-        title="Edit tags"
+        title={tags.length ? `Tags: ${tags.join(', ')} (click to edit)` : 'Add tags'}
         onClick={(e) => {
           e.stopPropagation()
           setShown(!shown)
         }}
         className={cn(
-          'flex h-6 w-6 items-center justify-center border border-line/45 tone-well-70 text-dim transition-colors hover:border-accent/60 hover:text-accent cursor-pointer',
+          'flex h-6 w-6 items-center justify-center border border-line/45 tone-well-70 transition-colors hover:border-accent/60 hover:text-accent cursor-pointer',
+          tags.length ? 'text-accent' : 'text-dim',
           shown && 'border-accent/60 text-accent',
           className
         )}

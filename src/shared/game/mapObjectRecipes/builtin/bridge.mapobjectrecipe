@@ -1,0 +1,11 @@
+[meta]
+id = bridge
+name = "Wooden Bridge"
+tags = terrain, bridge, travel, starter
+description = "Always-passable span that lets anyone cross over water, lava, or chasms underneath."
+order = 48
+
+[object]
+collision = always
+width = 64
+height = 32

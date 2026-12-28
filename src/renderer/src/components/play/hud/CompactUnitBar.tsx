@@ -1,6 +1,6 @@
 import type { InteractionKey } from '@shared/game/components/InteractionPoint'
 import { useEffect, useMemo, useState, type CSSProperties, type MouseEvent } from 'react'
-import { Crosshair, Eye, Shield, Skull, UserRound, X } from 'lucide-react'
+import { Crosshair, Shield, Skull, UserRound, X } from 'lucide-react'
 import { Buffs, resourcesOf, type Buff, type ResourceView } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import { effectiveNpcRoles, isNpcAlive } from '@shared/game/npcRoles'
@@ -12,6 +12,8 @@ import { hideTip, showTip } from '../../ui/TooltipHost'
 import { engine } from '../../../lib/ipc'
 import { cn } from '../../../lib/cn'
 import { buffMeta } from '../screens/gameMeta'
+import { gameScreenKey, gameScreens } from '../screens/registry'
+import { keybindLabel } from '../../../store/keybinds'
 import { buffTip } from '../screens/itemTip'
 import { gameTime } from '../../game/character/panels/time'
 import type { UnitCardData } from './UnitCardStack'
@@ -64,12 +66,15 @@ export function MovablePartyHud({
   catalog,
   onSelect,
   onInspect,
+  onScreen,
   onFocus
 }: {
   party: PartyPlateEntry[]
   catalog: Catalog | null
   onSelect: (sheet: string) => void
   onInspect: (sheet: string) => void
+  /** Opens one of the character's Play windows (`gameScreens`) for them. */
+  onScreen: (sheet: string, screen: string) => void
   onFocus?: (sheet: string) => void
 }) {
   if (!party.length) return null
@@ -136,15 +141,18 @@ export function MovablePartyHud({
                 if (!unit.sheet) return
                 e.preventDefault()
                 e.stopPropagation()
+                const sheet = unit.sheet
+                const entity = game && catalog ? GameEntity.fromRecord(game, catalog) : null
                 const items: MenuItem[] = [
                   ...(onFocus
-                    ? [{ label: 'Focus Camera', icon: <Crosshair className="h-3.5 w-3.5" />, onSelect: () => onFocus(unit.sheet!) }]
+                    ? [{ label: 'Focus Camera', icon: <Crosshair className="h-3.5 w-3.5" />, onSelect: () => onFocus(sheet) }]
                     : []),
-                  {
-                    label: 'Open Character Sheet',
-                    icon: <Eye className="h-3.5 w-3.5" />,
-                    onSelect: () => onInspect(unit.sheet!)
-                  }
+                  ...(entity && catalog ? gameScreens(entity, catalog) : []).map((s): MenuItem => ({
+                    label: s.label,
+                    icon: s.icon,
+                    hint: keybindLabel(gameScreenKey(s.id)),
+                    onSelect: () => onScreen(sheet, s.id)
+                  }))
                 ]
                 openMenu(e, unit.name, items)
               }}

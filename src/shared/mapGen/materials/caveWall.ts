@@ -5,7 +5,7 @@ registerMapGenMaterial({
   label: 'Cave Wall',
   description: 'Solid rock wall. Blocks walking.',
   tags: ['solid'],
-  match: ['Rock_Gray', 'Rock_Dark'],
+  collision: 'when_allowed',
   code: 27,
   color: [0.15, 0.14, 0.14, 1],
   order: 510

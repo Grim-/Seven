@@ -1,5 +1,5 @@
 import { Zap } from 'lucide-react'
-import { formHas, shapeBounds } from '@shared/shapes'
+import { formHas, movedForm, shapeBounds } from '@shared/shapes'
 import { TRIGGER_THING } from '@shared/maps'
 import { registerMapThing, thingKey } from './registry'
 
@@ -9,6 +9,8 @@ registerMapThing({
   icon: Zap,
   linkable: true,
   rank: 20,
+  moveOnMap: (map, id, by) => ({ ...map, triggers: (map.triggers ?? []).map((t) => (t.id === id ? { ...t, shape: movedForm(t.shape, by.x, by.y) } : t)) }),
+  removeFromMap: (map, id) => ({ ...map, triggers: (map.triggers ?? []).filter((t) => t.id !== id) }),
   things: ({ props }) =>
     props.onPickTrigger || props.onTriggerMenu
       ? (props.triggers ?? []).map((t) => ({

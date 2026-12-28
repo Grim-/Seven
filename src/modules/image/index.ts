@@ -5,6 +5,7 @@ import { isVaultLocked } from '@shared/sealed'
 import type { ModuleFactory } from '../../engine/modules/sdk'
 import { getImageRuntime } from '../../engine/image/runtime'
 import { resolveFile } from '../../engine/library/files'
+import { knownIds } from '../../engine/tools/knownIds'
 import type { JsonObjectSchema, JsonSchema } from '../../engine/tools/schema'
 import { ToolError, optInt, optStr, str, type ToolDef } from '../../engine/tools/types'
 import { secure } from '../../engine/util/secure'
@@ -27,20 +28,13 @@ function availableModels(): { id: string; name: string; remoteModel?: string }[]
 function modelParamSchema(models: { id: string; name: string }[]): JsonSchema {
   const defaultId = getImageRuntime()?.models.getDefaultImageModel() ?? null
   const defaultName = defaultId ? models.find((m) => m.id === defaultId)?.name : null
-  if (models.length === 0) {
-    return {
-      type: 'string',
-      description: 'Image model name or id (optional; none are configured in Models yet)'
-    }
-  }
-  const names = [...new Set(models.map((m) => m.name))]
-  return {
-    type: 'string',
-    enum: names,
-    description: defaultName
-      ? `Optional. Omit to use the default image model (${defaultName}) unless the user explicitly asks for a different model.`
-      : 'Optional. Omit to use the default or active image model unless told to use a specific one.'
-  }
+  if (models.length === 0) return knownIds('Image model name or id (optional; none are configured in Models yet)', [])
+  return knownIds(
+    defaultName
+      ? `Optional. Omit to use the default image model (${defaultName}) unless the user explicitly asks for a different model`
+      : 'Optional. Omit to use the default or active image model unless told to use a specific one',
+    [...new Set(models.map((m) => m.name))]
+  )
 }
 
 function resolveModelId(requested: string | null): string | undefined {

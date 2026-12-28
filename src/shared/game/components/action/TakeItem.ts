@@ -2,7 +2,6 @@ import { ITEMS, type EffectGroup } from '../../effectGroups'
 import { entryLink, registerComponent, type TooltipRow } from '../../core'
 import { ActionPiece, type ActionEvent } from '../Action'
 import { Inventory } from '../Inventory'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 
 export class TakeItem extends ActionPiece {
   static readonly type: string = 'action.takeItem'
@@ -38,5 +37,3 @@ export class TakeItem extends ActionPiece {
 }
 
 registerComponent(TakeItem)
-const n = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
-registerLegacyTriggerAction('remove_item', (p) => [{ type: TakeItem.type, item: String(p.itemId ?? ''), count: String(n(p.count, 1)) }])

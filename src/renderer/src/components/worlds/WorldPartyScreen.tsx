@@ -12,7 +12,7 @@ import { SheetPortrait } from '../data/SheetPortrait'
 import { useGameCatalog } from '../game/useGameCatalog'
 import { EntryPicker } from '../library/EntryPicker'
 import { placeName } from '../maps/placeShapes'
-import { usePlaceRecords, useRegionRecords } from '../maps/usePlaceRecords'
+import { usePlaceRecords, useRegionRecords, useStandingRegions } from '../maps/usePlaceRecords'
 import { cn } from '../../lib/cn'
 import { useConversation } from '../../lib/conversation'
 import { engine } from '../../lib/ipc'
@@ -23,6 +23,7 @@ import { useAgents } from '../../store/agents'
 import { useApp } from '../../store/app'
 import { toast } from '../../store/toasts'
 import { entryMenuAt } from '../../views/data/entryMenu'
+import { cross } from '../play/cross'
 import { WorldPlacePick } from './WorldPlacePick'
 import { CastDossierPane } from './cast/CastDossierPane'
 import { buildWorldCast, type CastMember } from './cast/castTypes'
@@ -45,8 +46,9 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
   const dragStartRef = useRef<{ startX: number; startW: number } | null>(null)
 
   const uses =
-    useLive(() => engine('worlds.maps', { id: world.id }), ['worlds.changed', 'saves.changed'], [world.id]) ?? []
-  const places = usePlaceRecords(world.id, uses)
+    useLive(() => engine('worlds.outlineUses', { id: world.id }), ['worlds.changed', 'saves.changed'], [world.id]) ?? []
+  const standingRegions = useStandingRegions(world.id)
+  const places = usePlaceRecords(world.id, true)
   const regions = useRegionRecords(world.id)
   const save = useLive(() => engine('saves.current', { world: world.id }), 'saves.changed', [world.id]) ?? null
   const factions: StoredFaction[] =
@@ -101,12 +103,13 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
         playNpcs,
         visitors,
         standingMap,
+        standingRegions,
         places,
         save,
         layer: 'play',
         catalog
       }),
-    [world.id, world.player, templateNpcs, playNpcs, visitors, standingMap, places, save, catalog]
+    [world.id, world.player, templateNpcs, playNpcs, visitors, standingMap, standingRegions, places, save, catalog]
   )
 
   // Party is strictly the user's explicit save.party (+ active protagonist if set)
@@ -211,15 +214,13 @@ export function WorldPartyScreen({ world }: { world: WorldMeta }) {
     setTravelPlace(placeKey)
     if (!placeKey) return
     try {
-      const targetSave = await ensureSave()
-      const mapForPlace =
-        uses.find((u) => u.entrances?.[placeKey])?.map ?? uses[0]?.map ?? null
-      if (!mapForPlace) {
+      await ensureSave()
+      if (!uses.length) {
         toast.info('No Map Linked', 'Attach a map in Atlas before moving your party.')
         return
       }
-      await engine('saves.travelParty', { id: targetSave.id, map: mapForPlace, place: placeKey })
-      toast.success('Party Traveled', `Moved to ${placeName(places, placeKey)}.`)
+      const went = await cross(world.id, { to: { type: 'place', place: placeKey }, by: placeName(places, placeKey), seconds: 0 })
+      if (went.state === 'crossed') toast.success('Party Traveled', `Moved to ${placeName(places, placeKey)}.`)
       setTravelPlace(null)
     } catch (err) {
       failed('Could not move party')(err)

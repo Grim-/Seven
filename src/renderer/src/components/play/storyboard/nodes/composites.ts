@@ -3,9 +3,9 @@
   evaluateStoryCompare,
   interpolateStoryVars,
   nextNodeForPort,
+  nextNodesForPort,
   resolveSubGraphCallVars,
-  storyboardEntryNodeId,
-  type StoryNode
+  storyboardEntryNodeId
 } from '@shared/game/storyboards'
 import { engine } from '../../../../lib/ipc'
 import { noteFailure } from '../../../../store/problems'
@@ -13,24 +13,21 @@ import { toast } from '../../../../store/toasts'
 import { registerStoryNode } from '../registry'
 import type { BranchStatus, ExecutionContext, UnwindStep } from '../types'
 
-function pushIndexedComposite(
+function pushOrderedComposite(
   nodeId: string,
-  portPrefix: string,
+  orderedPort: string,
   exitPort: string,
   stopOnStatus: BranchStatus,
   nextIndex: number,
-  maxBranches: number,
   ctx: ExecutionContext
 ): void {
   ctx.stack.push({
     unwind(status: BranchStatus, uCtx: ExecutionContext, uStep: UnwindStep) {
       if (status === stopOnStatus) return uStep.passStatus(status)
-      for (let idx = nextIndex; idx <= maxBranches; idx += 1) {
-        const next = nextNodeForPort(uCtx.board, nodeId, `${portPrefix}_${idx}`)
-        if (next) {
-          pushIndexedComposite(nodeId, portPrefix, exitPort, stopOnStatus, idx + 1, maxBranches, uCtx)
-          return uStep.goto(next.id)
-        }
+      const targets = nextNodesForPort(uCtx.board, nodeId, orderedPort)
+      if (nextIndex < targets.length) {
+        pushOrderedComposite(nodeId, orderedPort, exitPort, stopOnStatus, nextIndex + 1, uCtx)
+        return uStep.goto(targets[nextIndex].id)
       }
       const exitNext = nextNodeForPort(uCtx.board, nodeId, exitPort)
       return exitNext ? uStep.goto(exitNext.id) : uStep.passStatus(status)
@@ -41,14 +38,11 @@ function pushIndexedComposite(
 registerStoryNode({
   kind: 'sequence',
   execute(node, ctx, step) {
-    const maxBranches = Math.max(1, Math.min(12, node.data.branchCount ?? 2))
-    for (let i = 1; i <= maxBranches; i += 1) {
-      const stepNode = nextNodeForPort(ctx.board, node.id, `step_${i}`)
-      if (stepNode) {
-        pushIndexedComposite(node.id, 'step', 'done', 'fail', i + 1, maxBranches, ctx)
-        step.goto(stepNode.id)
-        return
-      }
+    const targets = nextNodesForPort(ctx.board, node.id, 'then')
+    if (targets.length > 0) {
+      pushOrderedComposite(node.id, 'then', 'done', 'fail', 1, ctx)
+      step.goto(targets[0].id)
+      return
     }
     step.advance('done', 'pass')
   }
@@ -57,14 +51,11 @@ registerStoryNode({
 registerStoryNode({
   kind: 'selector',
   execute(node, ctx, step) {
-    const maxBranches = Math.max(1, Math.min(12, node.data.branchCount ?? 2))
-    for (let i = 1; i <= maxBranches; i += 1) {
-      const tryNode = nextNodeForPort(ctx.board, node.id, `try_${i}`)
-      if (tryNode) {
-        pushIndexedComposite(node.id, 'try', 'fallback', 'pass', i + 1, maxBranches, ctx)
-        step.goto(tryNode.id)
-        return
-      }
+    const targets = nextNodesForPort(ctx.board, node.id, 'try')
+    if (targets.length > 0) {
+      pushOrderedComposite(node.id, 'try', 'fallback', 'pass', 1, ctx)
+      step.goto(targets[0].id)
+      return
     }
     step.advance('fallback', 'fail')
   }
@@ -124,12 +115,7 @@ registerStoryNode({
 registerStoryNode({
   kind: 'parallel',
   async execute(node, ctx, step) {
-    const count = Math.max(1, Math.min(8, node.data.branchCount ?? 2))
-    const sideNodes: StoryNode[] = []
-    for (let i = 1; i <= count; i += 1) {
-      const target = nextNodeForPort(ctx.board, node.id, `branch_${i}`)
-      if (target) sideNodes.push(target)
-    }
+    const sideNodes = nextNodesForPort(ctx.board, node.id, 'branches')
     await Promise.all(sideNodes.map((sn) => ctx.runSideEffect(sn)))
     step.advance('next')
   }

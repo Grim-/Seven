@@ -183,7 +183,7 @@ export function CharacterCreationWalkthrough({
         values
       })
       if (portrait) {
-        await engine('sheets.setImage', { id: saved.id, image: portrait }).catch(() => undefined)
+        await engine('sheets.setImage', { id: saved.id, image: portrait }).catch(failed('Could not set the portrait'))
       }
       toast.success('Character Sheet Created', `Saved "${saved.title}" to Characters`)
       await onComplete({ id: saved.id, title: saved.title, image: portrait })

@@ -2,7 +2,10 @@ import { useState } from 'react'
 import { Pencil, Trash2, Zap } from 'lucide-react'
 import { describeTriggerSummary, triggerBadgeLabel, type TriggerDef } from '@shared/game/triggers'
 import type { WorldMeta } from '@shared/world'
+import { changeThingsHolding, thingsInSpaces } from '@shared/mapLayers/completeMap'
 import { engine } from '../../lib/ipc'
+import { changeWorldMapOutline } from '../maps/worldMapOutline'
+import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { toast } from '../../store/toasts'
 import { useStoryboardOptions } from '../game/StoryboardSelect'
@@ -38,15 +41,19 @@ export function WorldTriggers({ world }: Props) {
   const [filterMode, setFilterMode] = useState<TriggerFilter>('all')
   const [editingTrigger, setEditingTrigger] = useState<{ trigger: TriggerDef; mapId: string } | null>(null)
 
-  const uses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed', [world.id]) ?? []
+  const uses = useLive(() => engine('worlds.outlineUses', { id: world.id }), 'worlds.changed', [world.id]) ?? []
   const { boards } = useStoryboardOptions(world.id)
 
   const placedTriggers: { trigger: TriggerDef; mapId: string }[] = []
   for (const u of uses) {
-    for (const t of u.triggers ?? []) {
+    for (const t of thingsInSpaces(u.instance, 'triggers')) {
       placedTriggers.push({ trigger: t, mapId: u.map })
     }
   }
+
+  /** Changes the triggers of the map layer holding `trigger` on map `mapId`. */
+  const changeTriggers = (mapId: string, trigger: string, edit: (list: TriggerDef[]) => TriggerDef[]) =>
+    changeWorldMapOutline(world.id, mapId, (use) => ({ ...use, instance: changeThingsHolding(use.instance, 'triggers', trigger, edit) }))
 
   const mapOptions = [{ value: 'all', label: 'All Maps' }, ...uses.map((u) => ({ value: u.map, label: `Map: ${u.map}` }))]
   const filtered = placedTriggers.filter((item) => {
@@ -55,10 +62,7 @@ export function WorldTriggers({ world }: Props) {
   })
 
   const handleSaveTrigger = async (next: TriggerDef, mapId: string) => {
-    const targetUse = uses.find((u) => u.map === mapId)
-    if (!targetUse) return
-    const nextTriggers = (targetUse.triggers ?? []).map((t) => (t.id === next.id ? next : t))
-    await engine('worlds.saveMapUse', { id: world.id, use: { ...targetUse, triggers: nextTriggers } })
+    await changeTriggers(mapId, next.id, (list) => list.map((t) => (t.id === next.id ? next : t)))
     toast.success('Trigger Saved', next.name)
     setEditingTrigger(null)
   }
@@ -68,10 +72,7 @@ export function WorldTriggers({ world }: Props) {
       `Delete trigger "${trigger.name}"?`,
       `It will be removed from map "${mapId}".`,
       async () => {
-        const targetUse = uses.find((u) => u.map === mapId)
-        if (!targetUse) return
-        const nextTriggers = (targetUse.triggers ?? []).filter((t) => t.id !== trigger.id)
-        await engine('worlds.saveMapUse', { id: world.id, use: { ...targetUse, triggers: nextTriggers } })
+        await changeTriggers(mapId, trigger.id, (list) => list.filter((t) => t.id !== trigger.id))
         toast.success('Trigger Deleted', trigger.name)
       }
     )
@@ -176,7 +177,7 @@ export function WorldTriggers({ world }: Props) {
           <TriggerEditor
             start={editingTrigger.trigger}
             world={world.id}
-            onSave={(next) => handleSaveTrigger(next, editingTrigger.mapId)}
+            onSave={(next) => handleSaveTrigger(next, editingTrigger.mapId).catch(failed('Could not save the trigger'))}
           />
         </Modal>
       )}

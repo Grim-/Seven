@@ -1,337 +1,297 @@
-import type { MapData, MapLayer, TileLayerData } from '../maps'
-import type { Point } from '../shapes'
+import { childLayers, spaceArea, type MapData, type MapSpace, type MapLayer, type TileLayerData, type Tileset } from '../maps'
+import { mapLayerType } from '../mapLayers'
+import { GID_MASK, tileLayersIn } from '../mapLayers/tileLayers'
+import { tileAt } from '../mapLayers/tileGrid'
+import { areaShared, areaUnder, sameArea } from '../mapLayers/area'
+import { chunkKeysOver, chunkPart } from '../mapLayers/chunk'
+import type { TileArea } from '../mapLayers/collision'
+import { wholeCut } from '../mapLayers/chunkCut'
+import type { ChunkGrid } from '../mapLayers/chunkGrid'
+import { NUMBER_PARTS, numberGrid } from '../mapLayers/numberGrid'
+import { ChunkWriter } from '../mapLayers/sparseGrid'
+import { tileTerrainOf, type SpriteAtlasMeta } from '../spriteAtlas'
+import type { TerrainTypeDef } from './core/catalog'
 
-export type TerrainDomain = 'land' | 'water'
+/** A terrain type's group (land, water…): map cells never span two. Tiles with no terrain type are in group ''. */
+export type TerrainDomain = string
 
-export interface MapTerrainMask {
-  cols: number
-  rows: number
+/** Where a map's terrain comes from: each tileset picture's data, and the terrain type definitions. */
+export interface TerrainSource {
+  atlas(assetId: string): SpriteAtlasMeta | undefined
+  terrainType(id: string): TerrainTypeDef | null
+}
+
+/** Each ground tile's terrain type and group. */
+export interface MapTerrain {
+  /** The tiles it covers: its map layer's area. */
+  area: TileArea
   tileW: number
   tileH: number
-  /** `0` = land, `1` = water */
-  grid: Uint8Array
-  landCount: number
-  waterCount: number
+  /** Per tile, an index into `types` (0 is no terrain type), kept by chunk: a chunk with no terrain type is not kept. */
+  grid: ChunkGrid<number>
+  /** Terrain type ids by index; index 0 is '' (none). */
+  types: string[]
+  /** Each type's group, by the same index. */
+  groups: TerrainDomain[]
+}
+
+/** How much of a map each terrain group covers, largest first, as whole percentages. */
+export type TerrainShares = { group: TerrainDomain; percent: number }[]
+
+/** The map's ground layers only (what cells and terrain follow), keeping groups and map layers with their ground inside. */
+export function groundLayers(layers: readonly MapLayer[]): MapLayer[] {
+  return layers.filter((l) => mapLayerType(l).ground).map((l) => {
+    const kids = childLayers(l)
+    return kids ? ({ ...l, layers: groundLayers(kids) } as MapLayer) : l
+  })
+}
+
+/** The terrain types a map's tiles have, numbered as they are first met (0 is none). */
+export class TerrainTypes {
+  readonly types = ['']
+  readonly groups: TerrainDomain[] = ['']
+  private readonly indexOf = new Map<string, number>([['', 0]])
+  private readonly byGid = new Map<number, number>()
+  private readonly sets: Tileset[]
+
+  constructor(
+    map: MapData,
+    private readonly source: TerrainSource
+  ) {
+    this.sets = [...map.tilesets].sort((a, b) => b.first - a.first)
+  }
+
+  of(gid: number): number {
+    const known = this.byGid.get(gid)
+    if (known !== undefined) return known
+    const set = this.sets.find((s) => s.first <= gid)
+    const def = set ? this.source.terrainType(tileTerrainOf(this.source.atlas(set.image), gid - set.first)) : null
+    let index = def ? this.indexOf.get(def.id) : 0
+    if (def && index === undefined) {
+      index = this.types.length
+      this.types.push(def.id)
+      this.groups.push(def.group)
+      this.indexOf.set(def.id, index)
+    }
+    this.byGid.set(gid, index ?? 0)
+    return index ?? 0
+  }
+}
+
+/** The map's ground tile layers, topmost first: the topmost tile on a spot decides its terrain. */
+export const terrainLayers = (map: MapSpace) =>
+  tileLayersIn(groundLayers(map.layers)).reverse()
+
+/**
+ * The chunks a space has ground in: those its ground tile layers keep (`keys` says which), and those under its ground
+ * pictures. What is made for all of a space's ground (its cells) walks these, never its whole area.
+ */
+export function groundChunks(map: MapSpace, keys: (layer: string) => readonly string[]): string[] {
+  const area = spaceArea(map)
+  const out = new Set(terrainLayers(map).flatMap((l) => keys(l.id)).filter((key) => chunkPart(area, key)))
+  const walk = (layers: readonly MapLayer[], x: number, y: number) => {
+    for (const layer of layers) {
+      const at = { x: x + layer.offset.x, y: y + layer.offset.y }
+      const kids = childLayers(layer)
+      if (kids) {
+        walk(kids, at.x, at.y)
+        continue
+      }
+      const box = mapLayerType(layer).bounds(layer, map)
+      if (box) for (const key of chunkKeysOver(areaUnder({ ...box, x: at.x + box.x, y: at.y + box.y }, map.tile), area)) out.add(key)
+    }
+  }
+  walk(groundLayers(map.layers), 0, 0)
+  return [...out]
 }
 
 /**
- * Pure water tile IDs (0-based before `firstGid`) from `agent_map_gen`'s bundled Wang terrain tileset:
- * Water, Water_Deep, Water_Green, Water_Purple, Water_Shallows_Dirt, Water_Shallows_Sand, Water_Sea, Water_Bog.
+ * Each tile's terrain type number in the chunks `keys` of a map's `area`, `gidAt(key)` giving the gid on top
+ * at a tile of that chunk (0 for none): only those chunks are visited, each once, and a chunk with no terrain type is not kept.
  */
-const WANG_WATER_TILE_IDS = new Set<number>([
-  // Solid water variants
-  28, 15689, 15690, 15691, // Water
-  29, 15692, 15693, 15694, // Water_Deep
-  30, 15699, 15700, 15701, // Water_Green
-  31, 15696, 15697, 15698, // Water_Purple
-  32, 15686, 15687, 15688, // Water_Shallows_Dirt
-  33, 15705, 15706, 15707, // Water_Shallows_Sand
-  15748, 17443, 17444, 17445, // Water_Sea
-  19220, 20915, 20916, 20917 // Water_Bog
-])
-
-/** Dungeon rock wall / floor IDs (0-based before `firstGid`) so dungeon walls are never mistaken for ocean. */
-const WANG_DUNGEON_TILE_IDS = new Set<number>([
-  15653, 15646,
-  13264, 13256, 13254, 13216, 13214, 13206, 13204,
-  13024, 13022, 13014, 13012, 12978, 12976, 12970
-])
-
-function collectTileLayers(layers: MapLayer[]): TileLayerData[] {
-  const out: TileLayerData[] = []
-  for (const l of layers) {
-    if (l.kind === 'tiles') out.push(l)
-    else if (l.kind === 'group') out.push(...collectTileLayers(l.layers))
+function terrainChunks(area: TileArea, keys: Iterable<string>, typer: TerrainTypes, gidAt: (key: string) => (column: number, row: number) => number): ChunkGrid<number> {
+  const cut = wholeCut(area)
+  const writer = new ChunkWriter(cut, NUMBER_PARTS, {})
+  for (const key of keys) {
+    const chunk = chunkPart(area, key)
+    if (!chunk) continue
+    const gid = gidAt(key)
+    for (let row = chunk.row; row < chunk.row + chunk.rows; row++) {
+      for (let column = chunk.column; column < chunk.column + chunk.columns; column++) {
+        const top = gid(column, row) & GID_MASK
+        if (top) writer.set(column, row, typer.of(top))
+      }
+    }
   }
-  return out
+  return numberGrid(cut, writer.chunks())
 }
 
-function isCollisionLayer(layer: TileLayerData): boolean {
-  return layer.name.toLowerCase().includes('collision')
+/** The gid on top at a tile of these layers (topmost first), as `tile` reads each: 0 for none. */
+const topGid = (layers: readonly TileLayerData[], tile: (layer: TileLayerData, column: number, row: number) => number) => (column: number, row: number) => {
+  for (const layer of layers) {
+    const gid = tile(layer, column, row) & GID_MASK
+    if (gid) return gid
+  }
+  return 0
 }
 
 /**
- * Classifies every tile of `map` into `'land'` (`0`) or `'water'` (`1`).
- * Works seamlessly for:
- * - Procedurally generated Overworld maps (`agent_map_gen` Wang tiles + collision water mask)
- * - Manually painted tile maps (`STANDARD_TILES` GID 1 Deep Ocean / GID 2 Shallow Water)
- * - Dungeon maps (returns all-land so rooms/corridors aren't mistaken for ocean)
- * - Pure image-only maps without tile layers (returns `null`).
+ * Reads each ground tile's terrain type from its tileset picture; the topmost tile on a spot decides. Only the chunks its
+ * ground layers keep are read. Null when the map has no tiles.
  */
-export function classifyMapTerrain(map: MapData | null | undefined): MapTerrainMask | null {
-  if (!map) return null
-  const tileLayers = collectTileLayers(map.layers)
-  if (!tileLayers.length) return null
+export function mapTerrain(map: MapSpace, source: TerrainSource): MapTerrain | null {
+  const layers = terrainLayers(map)
+  if (!layers.length) return null
+  const area = spaceArea(map)
+  const typer = new TerrainTypes(map, source)
+  const keys = new Set(layers.flatMap((l) => Object.keys(l.chunks)))
+  const grid = terrainChunks(area, keys, typer, () => topGid(layers, tileAt))
+  return { area, tileW: Math.max(1, map.tile.w), tileH: Math.max(1, map.tile.h), grid, types: typer.types, groups: typer.groups }
+}
 
-  const groundLayer =
-    tileLayers.find((l) => !isCollisionLayer(l) && l.visible) ??
-    tileLayers.find((l) => !isCollisionLayer(l)) ??
-    null
-  if (!groundLayer || groundLayer.columns <= 0 || groundLayer.rows <= 0) return null
+const sharesOf = (counts: Map<TerrainDomain, number>, total: number): TerrainShares =>
+  [...counts].filter(([, n]) => n > 0).map(([group, n]) => ({ group, percent: Math.round((n / (total || 1)) * 100) })).sort((a, b) => b.percent - a.percent)
 
-  const collisionLayer =
-    tileLayers.find(
-      (l) => isCollisionLayer(l) && l.columns === groundLayer.columns && l.rows === groundLayer.rows
-    ) ?? null
-
-  const cols = groundLayer.columns
-  const rows = groundLayer.rows
-  const tileW = Math.max(1, map.tile.w || 32)
-  const tileH = Math.max(1, map.tile.h || 32)
-  const firstGid = map.tilesets[0]?.first ?? 1
-  const total = cols * rows
-  const grid = new Uint8Array(total)
-
-  // Inspect ground tile distribution to tell Wang overworld vs dungeon vs simple palette maps
-  let maxGid = 0
-  let wangWaterHits = 0
-  let dungeonHits = 0
-  for (let i = 0; i < total; i++) {
-    const gid = groundLayer.tiles[i] ?? 0
-    if (gid > maxGid) maxGid = gid
-    if (gid > 0) {
-      const tid = gid - firstGid
-      if (WANG_WATER_TILE_IDS.has(tid)) wangWaterHits++
-      if (WANG_DUNGEON_TILE_IDS.has(tid)) dungeonHits++
-    }
+/** Each group's tiles in a chunk of type numbers (`groups` by number), added to `counts`; how many tiles that was. Those with no type are left out: they may lie past the map's edge. */
+function countGroups(part: ArrayLike<number>, groups: readonly TerrainDomain[], counts: Map<TerrainDomain, number>): number {
+  let counted = 0
+  for (let i = 0; i < part.length; i++) {
+    if (!part[i]) continue
+    counts.set(groups[part[i]], (counts.get(groups[part[i]]) ?? 0) + 1)
+    counted++
   }
+  return counted
+}
 
-  const isSimplePalette = maxGid > 0 && maxGid <= 32
-  const isDungeon = dungeonHits > wangWaterHits * 4 && wangWaterHits === 0
-  const useCollisionAsWater = Boolean(collisionLayer) && !isDungeon && (wangWaterHits > 0 || !isSimplePalette)
+/** How much of the map each group covers, largest first, as whole percentages: added up chunk by chunk, every tile with no terrain type in group ''. */
+export function terrainShares(terrain: MapTerrain): TerrainShares {
+  const counts = new Map<TerrainDomain, number>()
+  let counted = 0
+  for (const key of terrain.grid.keys()) counted += countGroups(terrain.grid.chunk(key)!, terrain.groups, counts)
+  const total = terrain.area.columns * terrain.area.rows
+  counts.set('', (counts.get('') ?? 0) + total - counted)
+  return sharesOf(counts, total)
+}
 
-  let landCount = 0
-  let waterCount = 0
-
-  for (let i = 0; i < total; i++) {
-    const gid = groundLayer.tiles[i] ?? 0
-    let isWater = false
-
-    if (isSimplePalette) {
-      isWater = gid === 1 || gid === 2
-    } else if (!isDungeon) {
-      const tid = gid > 0 ? gid - firstGid : -1
-      const solidWater = tid >= 0 && WANG_WATER_TILE_IDS.has(tid)
-      const colBlocked = useCollisionAsWater && (collisionLayer?.tiles[i] ?? 0) > 0
-      isWater = solidWater || colBlocked
-    }
-
-    if (isWater) {
-      grid[i] = 1
-      waterCount++
-    } else {
-      grid[i] = 0
-      landCount++
-    }
-  }
-
-  return { cols, rows, tileW, tileH, grid, landCount, waterCount }
+/** A stored map's chunks, read on asking: which chunks each layer keeps, and some of them read (nothing for a chunk a layer doesn't keep). */
+export interface ChunkRead {
+  keys(layer: string): readonly string[]
+  read(want: Record<string, string[]>): Record<string, Record<string, unknown>>
 }
 
 /**
- * Returns whether `pt` (in map pixel coordinates) lies on `'land'` or `'water'`.
+ * `terrainShares` of a map read a chunk at a time: `outline` is the map without its tiles, and `read` gives its ground
+ * tile layers' chunks. Only the chunks they keep are read, one at a time. Null when the map has no tiles.
  */
-export function terrainDomainAt(mask: MapTerrainMask | null, pt: Point): TerrainDomain {
-  if (!mask || mask.waterCount === 0) return 'land'
-  const c = Math.max(0, Math.min(mask.cols - 1, Math.floor(pt.x / mask.tileW)))
-  const r = Math.max(0, Math.min(mask.rows - 1, Math.floor(pt.y / mask.tileH)))
-  return mask.grid[r * mask.cols + c] === 1 ? 'water' : 'land'
+export function chunkedTerrainShares(outline: MapSpace, source: TerrainSource, read: ChunkRead): TerrainShares | null {
+  const typer = new TerrainTypes(outline, source)
+  const counts = new Map<TerrainDomain, number>()
+  let counted = 0
+  if (!eachChunkedTerrain(outline, typer, read, (key, part) => (counted += countGroups(part.chunk(key) ?? [], typer.groups, counts)))) return null
+  const { columns, rows } = spaceArea(outline)
+  const total = columns * rows
+  counts.set('', (counts.get('') ?? 0) + total - counted)
+  return sharesOf(counts, total)
 }
 
 /**
- * Traces exact pixel-accurate closed SVG subpaths (`fillRule="evenodd"`) for all tiles
- * matching `domain` (`'land'` or `'water'`). Merges collinear segments along straight coastlines
- * so SVG rendering stays fast and crisp at 60 FPS.
+ * `mapTerrain` of a map read a chunk at a time: `outline` is the map without its tiles, and `read` gives its ground tile
+ * layers' chunks. Only the chunks they keep are read, one at a time; what is kept is the terrain of those chunks alone.
+ * Null when the map has no tiles.
  */
-export function traceTerrainDomainPath(mask: MapTerrainMask, domain: TerrainDomain): string {
-  const target = domain === 'water' ? 1 : 0
-  const { cols, rows, tileW, tileH, grid } = mask
-
-  const matches = (c: number, r: number): boolean => {
-    if (c < 0 || r < 0 || c >= cols || r >= rows) return false
-    return grid[r * cols + c] === target
-  }
-
-  // Directed boundary edges keyed by start vertex index `y * stride + x`
-  const stride = cols + 1
-  const outgoing = new Map<number, number[]>()
-  const addEdge = (x1: number, y1: number, x2: number, y2: number) => {
-    const k = y1 * stride + x1
-    const v = y2 * stride + x2
-    const list = outgoing.get(k)
-    if (list) list.push(v)
-    else outgoing.set(k, [v])
-  }
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (grid[r * cols + c] !== target) continue
-      // Clockwise around each matching tile so outer borders wind CW and holes wind CCW
-      if (!matches(c, r - 1)) addEdge(c, r, c + 1, r) // top
-      if (!matches(c + 1, r)) addEdge(c + 1, r, c + 1, r + 1) // right
-      if (!matches(c, r + 1)) addEdge(c + 1, r + 1, c, r + 1) // bottom
-      if (!matches(c - 1, r)) addEdge(c, r + 1, c, r) // left
-    }
-  }
-
-  const paths: string[] = []
-
-  // Pop and trace every closed loop
-  for (const [startKey, startList] of outgoing.entries()) {
-    while (startList.length > 0) {
-      const loop: { x: number; y: number }[] = []
-      const sx = startKey % stride
-      const sy = Math.floor(startKey / stride)
-      loop.push({ x: sx, y: sy })
-
-      let prevX = sx
-      let prevY = sy
-      let currKey = startList.pop()!
-
-      let safety = 0
-      const maxSteps = (cols + 1) * (rows + 1) * 4
-      while (currKey !== startKey && safety < maxSteps) {
-        safety++
-        const cx = currKey % stride
-        const cy = Math.floor(currKey / stride)
-        loop.push({ x: cx, y: cy })
-
-        const nextList = outgoing.get(currKey)
-        if (!nextList || nextList.length === 0) break
-
-        let pickedIdx = nextList.length - 1
-        if (nextList.length > 1) {
-          // Resolve saddle vertex (two diagonally touching tiles) by preferring a right turn
-          const dx = cx - prevX
-          const dy = cy - prevY
-          for (let i = 0; i < nextList.length; i++) {
-            const nx = nextList[i] % stride
-            const ny = Math.floor(nextList[i] / stride)
-            const ndx = nx - cx
-            const ndy = ny - cy
-            // Right turn in screen coords (y down): cross(d, nd) > 0
-            if (dx * ndy - dy * ndx > 0) {
-              pickedIdx = i
-              break
-            }
-          }
-        }
-        const [nextKey] = nextList.splice(pickedIdx, 1)
-        prevX = cx
-        prevY = cy
-        currKey = nextKey
-      }
-
-      if (loop.length < 3) continue
-
-      // Simplify collinear points along straight runs
-      const simplified: { x: number; y: number }[] = []
-      const n = loop.length
-      for (let i = 0; i < n; i++) {
-        const prev = loop[(i - 1 + n) % n]
-        const cur = loop[i]
-        const next = loop[(i + 1) % n]
-        const collinear =
-          (prev.x === cur.x && cur.x === next.x) ||
-          (prev.y === cur.y && cur.y === next.y)
-        if (!collinear) simplified.push(cur)
-      }
-
-      if (simplified.length < 3) continue
-      const first = simplified[0]
-      let d = `M${first.x * tileW} ${first.y * tileH}`
-      for (let i = 1; i < simplified.length; i++) {
-        d += `L${simplified[i].x * tileW} ${simplified[i].y * tileH}`
-      }
-      d += 'Z'
-      paths.push(d)
-    }
-  }
-
-  return paths.join(' ')
+export function chunkedMapTerrain(outline: MapSpace, source: TerrainSource, read: ChunkRead): MapTerrain | null {
+  const typer = new TerrainTypes(outline, source)
+  const kept: Record<string, ArrayLike<number>> = {}
+  const visited = eachChunkedTerrain(outline, typer, read, (key, part) => {
+    const types = part.chunk(key)
+    if (types) kept[key] = types
+  })
+  if (!visited) return null
+  const area = spaceArea(outline)
+  return { area, tileW: Math.max(1, outline.tile.w), tileH: Math.max(1, outline.tile.h), grid: numberGrid(wholeCut(area), kept), types: typer.types, groups: typer.groups }
 }
 
 /**
- * Picks `count` well-spaced seed points strictly inside tiles belonging to `domain` (`'land'` or `'water'`).
- * Prefers interior tiles away from shorelines and spreads seeds via deterministic farthest-point sampling.
+ * The terrain of each chunk a map's ground tile layers keep (`read`), one at a time: `visit` gets its key and a grid
+ * holding that chunk's type numbers (`typer`'s) alone. Returns the chunks visited, or null when the map has no tiles.
  */
-export function sampleDomainSeedPoints(
-  mask: MapTerrainMask,
-  domain: TerrainDomain,
-  count: number,
-  fixedPoints: Point[] = []
-): Point[] {
-  if (count <= 0) return []
-  const target = domain === 'water' ? 1 : 0
-  const { cols, rows, tileW, tileH, grid } = mask
+export function eachChunkedTerrain(outline: MapSpace, typer: TerrainTypes, read: ChunkRead, visit: (key: string, part: ChunkGrid<number>) => void): Set<string> | null {
+  const area = spaceArea(outline)
+  return eachChunkedTop(outline, read, null, (key, gidAt) => visit(key, terrainChunks(area, [key], typer, () => gidAt)))
+}
 
-  const isTarget = (c: number, r: number) =>
-    c >= 0 && r >= 0 && c < cols && r < rows && grid[r * cols + c] === target
-
-  const interior: Point[] = []
-  const allDomain: Point[] = []
-
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) {
-      if (grid[r * cols + c] !== target) continue
-      const pt = { x: Math.round((c + 0.5) * tileW), y: Math.round((r + 0.5) * tileH) }
-      allDomain.push(pt)
-      if (isTarget(c - 1, r) && isTarget(c + 1, r) && isTarget(c, r - 1) && isTarget(c, r + 1)) {
-        interior.push(pt)
-      }
-    }
+/**
+ * The gid on top at each tile (0 for none) of a map's ground tile layers, read a chunk at a time (`read`): `visit` gets
+ * each chunk's key with a reader of that chunk alone. Only the chunks `only` names (all those the layers keep, when
+ * null) are read, one at a time. Returns the chunks visited, or null when the map has no tiles.
+ */
+export function eachChunkedTop(
+  outline: MapSpace,
+  read: ChunkRead,
+  only: Iterable<string> | null,
+  visit: (key: string, gidAt: (column: number, row: number) => number) => void
+): Set<string> | null {
+  const layers = terrainLayers(outline)
+  if (!layers.length) return null
+  const keys = new Set(only ?? layers.flatMap((l) => read.keys(l.id)))
+  for (const key of keys) {
+    const got = read.read(Object.fromEntries(layers.map((l) => [l.id, [key]])))
+    const held = layers.map((l) => ({ ...l, chunks: Array.isArray(got[l.id]?.[key]) ? { [key]: got[l.id][key] as readonly number[] } : {} }))
+    visit(key, topGid(held, tileAt))
   }
+  return keys
+}
 
-  const pool = interior.length >= count ? interior : allDomain
-  if (!pool.length) return []
+/** Whether two terrains have the same type at every tile, chunk by chunk (only the chunks either keeps are read). */
+export function sameTerrainGrid(a: MapTerrain, b: MapTerrain): boolean {
+  if (!sameArea(a.area, b.area) || a.tileW !== b.tileW || a.tileH !== b.tileH) return false
+  for (const key of new Set([...a.grid.keys(), ...b.grid.keys()])) if (!sameTypes(a, b, a.grid.chunk(key), b.grid.chunk(key))) return false
+  return true
+}
 
-  // Subsample very large pools deterministically so farthest-point sampling stays sub-millisecond
-  const stride = Math.max(1, Math.floor(pool.length / 600))
-  const candidates = stride === 1 ? pool : pool.filter((_, idx) => idx % stride === 0)
+/** Whether one chunk has the same types in two terrains (`first` / `second`: its type numbers in each, null where it isn't kept). */
+export function sameTypes(a: Pick<MapTerrain, 'types'>, b: Pick<MapTerrain, 'types'>, first: ArrayLike<number> | null, second: ArrayLike<number> | null): boolean {
+  const length = Math.max(first?.length ?? 0, second?.length ?? 0)
+  for (let i = 0; i < length; i++) if (a.types[first?.[i] ?? 0] !== b.types[second?.[i] ?? 0]) return false
+  return true
+}
 
-  const chosen: Point[] = []
-  const anchors: Point[] = [...fixedPoints]
+/** The terrain over a tile area of a map: each group's share of it and, when asked for, each of its tiles' type (`rows`, row by row, numbers into `types`; 0 is none). */
+export interface AreaTerrain {
+  area: TileArea
+  shares: TerrainShares
+  types: string[]
+  rows: number[][] | null
+}
 
-  // If no anchors yet, pick the point closest to the centroid of the domain
-  if (anchors.length === 0) {
-    let sx = 0
-    let sy = 0
-    for (const p of candidates) {
-      sx += p.x
-      sy += p.y
-    }
-    const cx = sx / candidates.length
-    const cy = sy / candidates.length
-    let best = candidates[0]
-    let bestDist = Infinity
-    for (const p of candidates) {
-      const d = (p.x - cx) ** 2 + (p.y - cy) ** 2
-      if (d < bestDist) {
-        bestDist = d
-        best = p
+/**
+ * `AreaTerrain` of a tile area of a map read a chunk at a time (`read`; `outline` is the map without its tiles), kept to
+ * the map's edge. Only the chunks the area reaches are read, one at a time; `rows` is made only when `tiles` is asked
+ * for, so a caller asks for it only over a small area. Null when the map has no tiles or the area misses it.
+ */
+export function areaTerrain(outline: MapSpace, source: TerrainSource, read: ChunkRead, area: TileArea, tiles: boolean): AreaTerrain | null {
+  const layers = terrainLayers(outline)
+  if (!layers.length) return null
+  const inside = areaShared(spaceArea(outline), area)
+  if (!inside) return null
+  const typer = new TerrainTypes(outline, source)
+  const counts = new Map<TerrainDomain, number>()
+  const grid = tiles ? Array.from({ length: inside.rows }, () => new Array<number>(inside.columns).fill(0)) : null
+  let counted = 0
+  eachChunkedTop(outline, read, chunkKeysOver(inside), (key, gidAt) => {
+    const chunk = chunkPart(inside, key)
+    if (!chunk) return
+    for (let r = chunk.row; r < chunk.row + chunk.rows; r++) {
+      for (let c = chunk.column; c < chunk.column + chunk.columns; c++) {
+        const top = gidAt(c, r) & GID_MASK
+        const type = top ? typer.of(top) : 0
+        counts.set(typer.groups[type], (counts.get(typer.groups[type]) ?? 0) + 1)
+        counted++
+        if (grid) grid[r - inside.row][c - inside.column] = type
       }
     }
-    chosen.push(best)
-    anchors.push(best)
-  }
-
-  while (chosen.length < count) {
-    let farthest = candidates[0]
-    let bestMinDist = -1
-    for (const p of candidates) {
-      let minDist = Infinity
-      for (const a of anchors) {
-        const d = (p.x - a.x) ** 2 + (p.y - a.y) ** 2
-        if (d < minDist) minDist = d
-      }
-      if (minDist > bestMinDist) {
-        bestMinDist = minDist
-        farthest = p
-      }
-    }
-    chosen.push(farthest)
-    anchors.push(farthest)
-  }
-
-  return chosen
+  })
+  const total = inside.columns * inside.rows
+  counts.set('', (counts.get('') ?? 0) + total - counted)
+  return { area: inside, shares: sharesOf(counts, total), types: typer.types, rows: grid }
 }

@@ -21,6 +21,8 @@ import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StoryboardEngine } from '../../StoryboardEngine'
 import type { StageProps } from '../../types'
+import { STORY_STATE, useStoryKeys } from '../../../../../lib/storyKeys'
+import { pickerKeys } from '../../../../../store/keybinds'
 
 interface HeroChoice {
   id: string
@@ -77,7 +79,7 @@ export async function applyCharacterSelectionBinding({
         user: { sheet: sheetId },
         target: { sheet: sheetId },
         world: effectiveWorld
-      }).catch(() => undefined)
+      }).catch(failed('Could not add them to the party'))
     }
   }
 
@@ -389,37 +391,21 @@ function CharacterSetupStage({
     vm.advanceFromStage(node, 'next')
   }, [synthPrompt, synthName, assignTarget, vm, node])
 
-  useEffect(() => {
-    if (walkthroughOpen || inspectHero) return
-    const ids: string[] = [
-      ...(allowPresets ? heroSheets.map((h) => h.id) : []),
-      ...(allowWalkthrough ? ['__walkthrough__'] : []),
-      ...(allowSynthesis ? ['__custom__'] : [])
-    ]
-    if (!ids.length) return
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      const curIdx = effectiveFocus ? ids.indexOf(effectiveFocus) : 0
-      if (e.key === 'ArrowRight') {
-        e.preventDefault()
-        selectHero(ids[(Math.max(0, curIdx) + 1) % ids.length])
-      } else if (e.key === 'ArrowLeft') {
-        e.preventDefault()
-        selectHero(ids[(Math.max(0, curIdx) - 1 + ids.length) % ids.length])
-      } else if (e.key === 'Enter') {
-        if (focusedHero) {
-          e.preventDefault()
-          void confirmHero(focusedHero)
-        } else if (effectiveFocus === '__walkthrough__') {
-          e.preventDefault()
-          setWalkthroughOpen(true)
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [walkthroughOpen, inspectHero, allowPresets, allowWalkthrough, allowSynthesis, heroSheets, effectiveFocus, focusedHero, selectHero, confirmHero])
+  const heroIds: string[] = [
+    ...(allowPresets ? heroSheets.map((h) => h.id) : []),
+    ...(allowWalkthrough ? ['__walkthrough__'] : []),
+    ...(allowSynthesis ? ['__custom__'] : [])
+  ]
+  const heroAt = Math.max(0, effectiveFocus ? heroIds.indexOf(effectiveFocus) : 0)
+  useStoryKeys(
+    {
+      more: pickerKeys(STORY_STATE, {
+        move: (dx) => dx && selectHero(heroIds[(heroAt + dx + heroIds.length) % heroIds.length]),
+        choose: () => (focusedHero ? void confirmHero(focusedHero) : effectiveFocus === '__walkthrough__' && setWalkthroughOpen(true))
+      })
+    },
+    !walkthroughOpen && !inspectHero && heroIds.length > 0
+  )
 
   const focusedDisplayName = focusedHero ? showName(focusedEntry?.title || focusedHero.title) : ''
   const confirmButtonText = focusedHero

@@ -4,6 +4,7 @@ import { EditableBox } from '../space/EditableBox'
 import { EditableOutline } from '../space/EditableOutline'
 import { boxForm, shapeBounds, tooSmall, type Point, type Shape, type ShapeForm, type ShapeKind, type Size } from '@shared/shapes'
 import { cn } from '../../lib/cn'
+import { useEscapeLayer } from '../../lib/escape'
 import { boundsStyle } from './boundsStyle'
 import { OutlinePath } from './OutlinePath'
 
@@ -52,16 +53,10 @@ export function ShapeEditor({ size, shapes, onChange, selected, onSelect, drawin
     setPending(drawing === 'outline' && from ? [from] : [])
   }, [drawing, from])
 
-  useEffect(() => {
-    if (!drawing) return
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setPending([])
-      onDrawn(null)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [drawing, onDrawn])
+  useEscapeLayer(Boolean(drawing), () => {
+    setPending([])
+    onDrawn(null)
+  })
 
   const point = (e: PointerEvent): Point => {
     const r = box.current!.getBoundingClientRect()

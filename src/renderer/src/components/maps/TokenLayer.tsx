@@ -1,3 +1,4 @@
+import type { ReactNode, Ref } from 'react'
 import { interactionPoint, type InteractionKey } from '@shared/game/components/InteractionPoint'
 import type { ComponentDef } from '@shared/game/core'
 import type { MenuEvent } from '../ui/ContextMenu'
@@ -33,7 +34,7 @@ const SMALLEST = 40
 
 function Token({ token, handlers, mapSize }: { token: MapToken; handlers: TokenHandlers; mapSize: number }) {
   const zoom = useViewZoom()
-  const px = Math.max(SMALLEST, mapSize * zoom)
+  const px = tokenPx(mapSize, zoom)
   const drag = useSpaceDrag<'move'>(
     Boolean(handlers.onMove),
     (d) => handlers.onMove?.(token.visitor.token, { x: Math.round(token.at.x + d.delta.x / zoom), y: Math.round(token.at.y + d.delta.y / zoom) }),
@@ -60,12 +61,80 @@ function Token({ token, handlers, mapSize }: { token: MapToken; handlers: TokenH
         v.hidden && 'opacity-40'
       )}
     >
-      <span ref={vfxRef} style={{ width: px, height: px }}>
-        <SheetPortrait image={v.image} usedBy={`The map token ${showName(v.name)}`} className={cn('h-full w-full border-2 shadow-[0_4px_14px_color-mix(in_srgb,var(--color-shade)_70%,transparent)]', v.sheet === handlers.mine ? 'border-accent' : v.agent ? 'border-tint-purple' : 'border-secondary-ink')} />
-      </span>
-      {v.hp && <HpBar hp={v.hp} thin className="w-full" />}
-      <span className="max-w-[160px] truncate tone-panel-85 px-1.5 py-0.5 font-ui text-[11px] text-ink">{showName(v.name)}</span>
+      <TokenFace
+        image={v.image}
+        name={v.name}
+        px={px}
+        ring={
+          isMine
+            ? 'border-accent'
+            : v.disposition === 'hostile'
+              ? 'border-alert'
+              : v.disposition === 'friendly'
+                ? 'border-ok'
+                : v.agent
+                  ? 'border-tint-purple'
+                  : TOKEN_RING
+        }
+        badge={isMine ? 'YOU' : v.disposition === 'hostile' ? 'FOE' : undefined}
+        faceRef={vfxRef}
+      >
+        {v.hp && <HpBar hp={v.hp} thin className="w-full" />}
+      </TokenFace>
     </div>
+  )
+}
+
+/** A token's border when it is no one's in particular. */
+export const TOKEN_RING = 'border-secondary-ink'
+
+/** The size a map's tokens are drawn at, in map pixels. */
+export const tokenSizeOf = (map: { tile: { w: number } }): number => map.tile.w * 2
+
+/** A token's on-screen size: its map size at the zoom, never smaller than can be read. */
+export const tokenPx = (mapSize: number, zoom: number): number => Math.max(SMALLEST, mapSize * zoom)
+
+/** How a VTT token looks: circular portrait medallion with outer dark contrast halo, role ring, bars, and nameplate. */
+export function TokenFace({
+  image,
+  name,
+  px,
+  ring,
+  badge,
+  faceRef,
+  children
+}: {
+  image?: string | null
+  name: string
+  px: number
+  ring: string
+  badge?: string
+  faceRef?: Ref<HTMLSpanElement>
+  children?: ReactNode
+}) {
+  return (
+    <>
+      <span
+        ref={faceRef}
+        style={{ width: px, height: px }}
+        className="relative block rounded-full p-[2px] tone-bg-90 shadow-[0_6px_16px_color-mix(in_srgb,var(--color-shade)_80%,transparent)]"
+      >
+        <SheetPortrait
+          image={image ?? null}
+          usedBy={`The map token ${showName(name)}`}
+          className={cn('h-full w-full overflow-hidden rounded-full border-[2.5px] object-cover', ring)}
+        />
+        {badge && (
+          <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 border border-bg bg-accent px-1 font-label text-[8px] font-bold caps-8 text-on-accent">
+            {badge}
+          </span>
+        )}
+      </span>
+      {children}
+      <span className="max-w-[160px] truncate border border-line/60 tone-panel-90 px-1.5 py-0.5 font-ui text-[11px] font-semibold text-ink shadow-panel">
+        {showName(name)}
+      </span>
+    </>
   )
 }
 

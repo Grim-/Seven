@@ -1,3 +1,6 @@
+import { areaHolds } from '../../mapLayers/area'
+import { tileNumber } from '../../mapLayers/chunk'
+import type { TileArea } from '../../mapLayers/collision'
 import type { RegisteredExtension } from '../registry'
 
 export interface BrushSampleOptions {
@@ -39,15 +42,8 @@ export abstract class BrushShapeDef implements RegisteredExtension {
     return { borderRadius: '0px', clipPath: 'none' }
   }
 
-  sampleInto(
-    out: Set<number>,
-    cx: number,
-    cy: number,
-    brushSize: number,
-    columns: number,
-    rows: number,
-    opts: BrushSampleOptions
-  ): void {
+  /** Adds the tiles (`tileNumber`) the brush covers, centred on a tile, that lie in `area`. */
+  sampleInto(out: Set<number>, cx: number, cy: number, brushSize: number, area: TileArea, opts: BrushSampleOptions): void {
     const half = (brushSize - 1) / 2
     const radius = Math.max(0.5, brushSize / 2)
     const offset = Math.floor(brushSize / 2)
@@ -56,12 +52,10 @@ export abstract class BrushShapeDef implements RegisteredExtension {
 
     for (let dy = 0; dy < brushSize; dy++) {
       const r = cy - offset + dy
-      if (r < 0 || r >= rows) continue
       const ny = dy - half
-      const rowBase = r * columns
       for (let dx = 0; dx < brushSize; dx++) {
         const c = cx - offset + dx
-        if (c < 0 || c >= columns) continue
+        if (!areaHolds(area, c, r)) continue
         const nx = dx - half
         const distNorm = this.distanceAt(nx, ny, radius, c, r, opts.seed)
         if (distNorm > 1) continue
@@ -78,7 +72,7 @@ export abstract class BrushShapeDef implements RegisteredExtension {
             if (rnd > chance) continue
           }
         }
-        out.add(rowBase + c)
+        out.add(tileNumber(c, r))
       }
     }
   }

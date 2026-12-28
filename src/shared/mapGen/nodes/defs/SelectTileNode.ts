@@ -1,10 +1,11 @@
 import { blurField } from 'agent_map_gen'
-import { mapGenMaterialRegistry, type MapGenMaterialTag } from '@shared/extensions/mapGen/materials'
+import { mapGenMaterialRegistry, materialIs, type MapGenMaterialQuality } from '@shared/extensions/mapGen/materials'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { compAt, gridOf, isGrid, numberValue, type GraphNodeIO, type GraphNodeResult, type MapInputSpec, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { numIn } from '../io'
-import { BoolPort, FloatPort, IntPort, TilePort } from '../ports'
+import { blurReach, numIn } from '../io'
+import { blurPasses } from '../passes'
+import { BoolPort, TilePort, blurPort, selectionPort } from '../ports'
 
 const TAG_SET = new Set<string>(['walkable', 'liquid', 'hot', 'solid'])
 
@@ -19,7 +20,7 @@ export class SelectTileNode extends MapNodeDef {
     new TilePort('tiles', 'Tiles', { hint: 'The tiles to look in (a Map gives its own).' }),
     new TilePort('tile', 'Tile', { hint: 'The specific Tile to find (used when Match is Specific Tile).', optional: true }),
     new BoolPort('invert', 'Invert', { default: false, section: 'Selection', hint: 'Flip the selection (0 ↔ 1) before Blur.' }),
-    new IntPort('blur', 'Blur', { default: 0, span: { min: 0, max: 16, step: 1 }, section: 'Selection' })
+    blurPort({ section: 'Selection' })
   ]
   readonly params: readonly ExtensionParamField[] = [
     {
@@ -38,7 +39,10 @@ export class SelectTileNode extends MapNodeDef {
       ]
     }
   ]
-  readonly outputs: readonly MapOutputSpec[] = [new FloatPort('mask', 'Selection', { hint: '1 where matched, fading with Blur.' })]
+  /** Each cell reads as far as its Blur. */
+  readonly reach = blurReach
+  readonly passes = blurPasses((io) => this.evaluate(io))
+  readonly outputs: readonly MapOutputSpec[] = [selectionPort()]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const tiles = io.input('tiles')
@@ -52,12 +56,12 @@ export class SelectTileNode extends MapNodeDef {
     if (match === 'empty') {
       for (let i = 0; i < values.length; i++) sel[i] = (Math.round(values[i]) === 0) !== invert ? 1 : 0
     } else if (TAG_SET.has(match)) {
-      const tag = match as MapGenMaterialTag
+      const quality = match as MapGenMaterialQuality
       const materials = mapGenMaterialRegistry.list()
       let maxCode = 0
       for (const m of materials) if (m.code > maxCode) maxCode = m.code
       const lut = new Uint8Array(maxCode + 1)
-      for (const m of materials) if (m.tags.includes(tag)) lut[m.code] = 1
+      for (const m of materials) if (materialIs(m, quality)) lut[m.code] = 1
       for (let i = 0; i < values.length; i++) {
         const code = Math.round(values[i])
         const hit = code >= 0 && code <= maxCode && lut[code] === 1

@@ -25,7 +25,8 @@ import { writeUserFile } from '../util/fs'
 import { USER, kindNamed, type Kind } from '../library/kinds'
 import { decodeKindBundle } from './kindBundle'
 import { resolveIncludes } from '../library/includes'
-import { assetsIn, freeName, swapAssets } from '../library/packing'
+import { assetsIn, carriedFilesOf, freeName, swapAssets, withFilesInline, type EntryFiles } from '../library/packing'
+import { writeZipFile } from './archive'
 import { fileArrived, freshFiles } from '../data/filing'
 import { placeIn } from '../data/placement'
 import { isPng } from '../carry/png'
@@ -45,6 +46,7 @@ import {
   type PeekHeader
 } from './codec'
 import { buildCarryAbout, collectPortableBundle, estimatePortableBundle, isPortableKind } from './pack'
+import { fromReleased } from './released'
 import { readPortabilityPrefs } from './prefs'
 import { ImportPlace, folderName, usersOf } from './placement'
 import { looseFiles } from './loose'
@@ -54,6 +56,8 @@ import { looksLikeVfxRecipe, parseMapRecipeDsl, parseVfxRecipe } from '@shared/g
 import { vfxNodeRegistry } from '@shared/extensions/vfx/nodes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { fileKind, folderKind } from '../library/defs/content'
+import type { WorkHandle } from '@shared/work'
+import { engineWork } from '../util/work'
 
 export interface PortableKindSummary {
   kind: string
@@ -163,50 +167,72 @@ function uniqueOutputFile(dir: string, subDir: string, baseName: string, ext: st
   return candidate
 }
 
+/**
+ * Writes one export into `outPath` and gives its size. A bundle is written a file at a time, its entries' files (a
+ * map's chunks) read only as each is written; a card or a JSON export is one document, so their files go inside their
+ * entries (`withFilesInline`).
+ */
 function encodeOne(args: {
   format: PortableExportRequest['format']
   protection: PortableExportRequest['protection']
   password?: string
   about: CarryAbout
   entries: PortableEntryRecord[]
+  entryFiles: ReadonlyMap<number, EntryFiles>
   text: string | null
   files: { meta: { id: string; name: string; size: number }; data: Buffer }[]
   pictureId?: string | null
   framedBase64?: string | null
-}): Buffer {
-  if (args.format === 'card') {
-    const png = resolvePicturePng(args.pictureId, args.framedBase64)
-    return encodeCardPng({
-      png,
-      about: args.about,
-      entries: args.entries,
-      text: args.text,
-      files: args.files,
-      protection: args.protection,
-      password: args.password
-    })
+}, outPath: string, work: WorkHandle): number {
+  work.phase(path.basename(outPath))
+  if (args.format === 'bundle') {
+    return writeZipFile(outPath, (zip) =>
+      encodeBundleArchive(
+        {
+          about: args.about,
+          entries: args.entries,
+          text: args.text,
+          files: args.files,
+          protection: args.protection,
+          password: args.password,
+          entryFiles: args.entryFiles
+        },
+        zip
+      ),
+      () => work.step()
+    )
   }
-  if (args.format === 'json') {
-    return encodeJsonExport({
-      about: args.about,
-      entries: args.entries,
-      text: args.text,
-      files: args.files,
-      protection: args.protection,
-      password: args.password
-    })
-  }
-  return encodeBundleArchive({
-    about: args.about,
-    entries: args.entries,
-    text: args.text,
-    files: args.files,
-    protection: args.protection,
-    password: args.password
-  })
+  const entries = args.entries.map((e, i) => ({ ...e, value: withFilesInline(e.value, args.entryFiles.get(i) ?? null) }))
+  const buf =
+    args.format === 'card'
+      ? encodeCardPng({
+          png: resolvePicturePng(args.pictureId, args.framedBase64),
+          about: args.about,
+          entries,
+          text: args.text,
+          files: args.files,
+          protection: args.protection,
+          password: args.password
+        })
+      : encodeJsonExport({
+          about: args.about,
+          entries,
+          text: args.text,
+          files: args.files,
+          protection: args.protection,
+          password: args.password
+        })
+  writeUserFile(outPath, buf)
+  work.step()
+  return buf.length
 }
 
+/** Writes an export, reported as work in files (a bundle's counted as it goes); a failure is thrown on to the caller, which routes it. */
 export function portabilityExport(req: PortableExportRequest): PortableExportResult {
+  return engineWork.runNow({ label: 'Exporting', area: 'library', unit: 'files' }, (work) => exportWith(req, work), true)
+}
+
+function exportWith(req: PortableExportRequest, work: WorkHandle): PortableExportResult {
   const textOnly = !req.items.length
   if (textOnly && !req.text?.trim()) {
     throw new Error('Select at least one entry or enter text to export.')
@@ -235,6 +261,7 @@ export function portabilityExport(req: PortableExportRequest): PortableExportRes
       const buf = Buffer.from(rendered.markdown, 'utf8')
       const outPath = req.outputPath.toLowerCase().endsWith(ext) ? req.outputPath : `${req.outputPath}${ext}`
       writeUserFile(outPath, buf)
+      work.step()
       return {
         files: [outPath],
         entryCount: req.items.length,
@@ -247,25 +274,29 @@ export function portabilityExport(req: PortableExportRequest): PortableExportRes
     const entries = collected?.entries ?? []
     const files = collected?.files ?? []
     const about = collected?.about ?? buildCarryAbout([], req.text ?? '', 0)
-    const buf = encodeOne({
-      format: req.format,
-      protection: req.protection,
-      password: req.password,
-      about,
-      entries,
-      text: req.items.length ? null : (req.text ?? ''),
-      files,
-      pictureId: req.pictureId,
-      framedBase64: req.framedBase64
-    })
     const outPath = req.outputPath.toLowerCase().endsWith(ext) ? req.outputPath : `${req.outputPath}${ext}`
-    writeUserFile(outPath, buf)
+    const bytes = encodeOne(
+      {
+        format: req.format,
+        protection: req.protection,
+        password: req.password,
+        about,
+        entries,
+        entryFiles: collected?.entryFiles ?? new Map(),
+        text: req.items.length ? null : (req.text ?? ''),
+        files,
+        pictureId: req.pictureId,
+        framedBase64: req.framedBase64
+      },
+      outPath,
+      work
+    )
     return {
       files: [outPath],
       entryCount: collected?.roots.length ?? 0,
       dependencyCount: entries.filter((e) => e.isDependency).length,
       assetCount: files.length,
-      bytes: buf.length
+      bytes
     }
   }
 
@@ -309,6 +340,7 @@ export function portabilityExport(req: PortableExportRequest): PortableExportRes
       const buf = Buffer.from(rendered.markdown, 'utf8')
       const target = uniqueOutputFile(dir, g.subDir, g.fileBase, ext, usedPaths)
       writeUserFile(target, buf)
+      work.step()
       writtenFiles.push(target)
       totalBytes += buf.length
       depCount += Math.max(0, rendered.count - g.items.length)
@@ -317,21 +349,24 @@ export function portabilityExport(req: PortableExportRequest): PortableExportRes
     const collected = collectPortableBundle(g.items, req.includeDependencies)
     for (const f of collected.files) seenAssetIds.add(f.meta.id)
     depCount += collected.entries.filter((e) => e.isDependency).length
-    const buf = encodeOne({
-      format: req.format,
-      protection: req.protection,
-      password: req.password,
-      about: collected.about,
-      entries: collected.entries,
-      text: null,
-      files: collected.files,
-      pictureId: req.pictureId,
-      framedBase64: req.framedByKey?.[g.key] ?? req.framedBase64
-    })
     const target = uniqueOutputFile(dir, g.subDir, g.fileBase, ext, usedPaths)
-    writeUserFile(target, buf)
+    totalBytes += encodeOne(
+      {
+        format: req.format,
+        protection: req.protection,
+        password: req.password,
+        about: collected.about,
+        entries: collected.entries,
+        entryFiles: collected.entryFiles,
+        text: null,
+        files: collected.files,
+        pictureId: req.pictureId,
+        framedBase64: req.framedByKey?.[g.key] ?? req.framedBase64
+      },
+      target,
+      work
+    )
     writtenFiles.push(target)
-    totalBytes += buf.length
   }
 
   return {
@@ -364,6 +399,20 @@ function readSourceBytes(source: PortableSource, maxBytes: number): { bytes: Buf
 }
 
 const ZIP_MAGIC = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+
+/** A source that is a bundle on disk (by its name or its first bytes), opened where it is rather than read whole; null for any other. */
+function archiveOnDisk(source: PortableSource): string | null {
+  if (!('path' in source)) return null
+  const ext = path.extname(source.path).toLowerCase()
+  if (ext === '.sevenpack' || ext === '.zip') return source.path
+  const head = Buffer.alloc(4)
+  const fd = fs.openSync(source.path, 'r')
+  try {
+    return fs.readSync(fd, head, 0, 4, 0) === 4 && head.equals(ZIP_MAGIC) ? source.path : null
+  } finally {
+    fs.closeSync(fd)
+  }
+}
 
 function looksLikeZip(bytes: Buffer, ext: string): boolean {
   return ext === '.sevenpack' || ext === '.zip' || (bytes.length >= 4 && bytes.subarray(0, 4).equals(ZIP_MAGIC))
@@ -608,7 +657,8 @@ async function peekOneSource(
   const vaultUnlocked = Boolean(secure.keys?.privateKey)
 
   try {
-    const { bytes, ext, text } = readSourceBytes(source, maxBytes)
+    const archive = archiveOnDisk(source)
+    const { bytes, ext, text } = archive ? { bytes: Buffer.alloc(0), ext: path.extname(archive).toLowerCase(), text: null } : readSourceBytes(source, maxBytes)
 
     if (isPng(bytes)) {
       let header: PeekHeader | null
@@ -666,9 +716,11 @@ async function peekOneSource(
       }
     }
 
-    if (looksLikeZip(bytes, ext)) {
+    if (archive || looksLikeZip(bytes, ext)) {
       const header: PeekHeader = password
-        ? await decodeBundleArchive(bytes, maxBytes, password, decodeKindBundle).then((d) => ({
+        ? await decodeBundleArchive(archive ?? bytes, maxBytes, password, decodeKindBundle).then((d) => {
+            d.close?.()
+            return {
             version: d.version,
             protection: d.protection,
             savedAt: d.savedAt,
@@ -677,8 +729,9 @@ async function peekOneSource(
             wrongVaultKey: false,
             body: d.body,
             fileData: d.fileData
-          }))
-        : await peekBundleArchive(bytes, maxBytes, decodeKindBundle)
+            }
+          })
+        : await peekBundleArchive(archive ?? bytes, maxBytes, decodeKindBundle)
       const items = header.body ? buildPeekItems(header.body.entries) : []
       return {
         source,
@@ -897,10 +950,17 @@ export async function portabilityPeek(input: {
   return Promise.all(input.sources.map((s) => peekOneSource(s, input.targetKind, input.password)))
 }
 
-export async function portabilityImport(req: PortableImportRequest): Promise<PortableImportResult> {
+/** Imports an export, reported as work in entries; a failure is thrown on to the caller, which routes it. */
+export function portabilityImport(req: PortableImportRequest): Promise<PortableImportResult> {
+  return engineWork.run({ label: 'Importing', area: 'library', unit: 'entries', kept: true }, (work) => importWith(req, work), true)
+}
+
+async function importWith(req: PortableImportRequest, work: WorkHandle): Promise<PortableImportResult> {
   const prefs = readPortabilityPrefs()
   const maxBytes = prefs.maxUnpackMb * 1024 * 1024
-  const { bytes, ext, text } = readSourceBytes(req.source, maxBytes)
+  // A bundle on disk is opened where it is: only what is unpacked is read, a file at a time.
+  const archive = archiveOnDisk(req.source)
+  const { bytes, ext, text } = archive ? { bytes: Buffer.alloc(0), ext: path.extname(archive).toLowerCase(), text: null } : readSourceBytes(req.source, maxBytes)
 
   let pictureAssetId: string | null = null
   const keepPicture = (into: ImportPlace | null): string | null => {
@@ -929,8 +989,8 @@ export async function portabilityImport(req: PortableImportRequest): Promise<Por
   let decoded: DecodedPayload
   if (isPng(bytes)) {
     decoded = decodeCardPng(bytes, req.password)
-  } else if (looksLikeZip(bytes, ext)) {
-    decoded = await decodeBundleArchive(bytes, maxBytes, req.password, decodeKindBundle)
+  } else if (archive || looksLikeZip(bytes, ext)) {
+    decoded = await decodeBundleArchive(archive ?? bytes, maxBytes, req.password, decodeKindBundle)
   } else {
     const rawText = text ?? bytes.toString('utf8')
     const sourceLabel = 'path' in req.source ? path.basename(req.source.path, ext) : 'name' in req.source && req.source.name ? path.basename(req.source.name, ext) : 'Imported entry'
@@ -996,82 +1056,110 @@ export async function portabilityImport(req: PortableImportRequest): Promise<Por
     }
   }
 
-  if (decoded.body.text !== null && !decoded.body.entries.length) {
+  try {
+    if (decoded.body.text !== null && !decoded.body.entries.length) {
+      if (req.keepPicture && isPng(bytes)) pictureAssetId = keepPicture(null)
+      return { imported: [], skipped: [], text: decoded.body.text, pictureAssetId, folder: null }
+    }
+  
+    const place = new ImportPlace(req.folder, decoded.about?.title || sourceTitle(req.source, ext) || 'Import')
     if (req.keepPicture && isPng(bytes)) pictureAssetId = keepPicture(null)
-    return { imported: [], skipped: [], text: decoded.body.text, pictureAssetId, folder: null }
-  }
-
-  const place = new ImportPlace(req.folder, decoded.about?.title || sourceTitle(req.source, ext) || 'Import')
-  if (req.keepPicture && isPng(bytes)) pictureAssetId = keepPicture(null)
-  const assetIds = new Map<string, string>()
-  const fresh = freshFiles()
-  const arrived: { from: string; id: string; parent: string | null }[] = []
-  for (const f of decoded.body.files) {
-    const buf = decoded.fileData.get(f.id) ?? Buffer.alloc(0)
-    const added = data.assets.registerBytes(f.name, buf, { tool: 'portability', sessionId: null, original: f.name })
-    assetIds.set(f.id, added.id)
-    if (fresh(added)) arrived.push({ from: f.id, id: added.id, parent: added.parent ?? null })
-  }
-  for (const f of decoded.body.files) {
-    if (!f.atlas) continue
-    const newId = assetIds.get(f.id)
-    if (!newId) continue
-    const existing = data.assets.get(newId)
-    if (existing.kind !== 'image') continue
-    const swappedAtlas = f.atlas.wangAssetId
-      ? { ...f.atlas, wangAssetId: assetIds.get(f.atlas.wangAssetId) ?? f.atlas.wangAssetId }
-      : f.atlas
-    data.assets.setAtlas(newId, swappedAtlas)
-  }
-
-  const resolutionMap = new Map((req.resolutions ?? []).map((r) => [r.index, r.mode]))
-  const made: { kind: string; old: string; id: string }[] = []
-  const landed = new Map<number, { kind: Kind; id: string; title: string }>()
-  const values = decoded.body.entries.map((e) => e.value)
-  const imported: PortableImportEntryResult[] = []
-  const skipped: { title: string; reason: string }[] = []
-  const canonical = (name: string) => kindNamed(name)?.kind ?? name
-  const entryResolver = (old: string, kindName?: string) =>
-    made.find((m) => m.old === old && (!kindName || canonical(m.kind) === canonical(kindName)))?.id ?? old
-
-  decoded.body.entries.forEach((e, index) => {
-    const k = kindNamed(e.kind)
-    if (!isPortableKind(k)) {
-      skipped.push({ title: e.title, reason: k ? `${k.label} cannot be imported` : `Missing module for ${e.kind}` })
-      return
+    const assetIds = new Map<string, string>()
+    const fresh = freshFiles()
+    const arrived: { from: string; id: string; parent: string | null }[] = []
+    for (const f of decoded.body.files) {
+      const buf = decoded.fileData.get(f.id) ?? Buffer.alloc(0)
+      const added = data.assets.registerBytes(f.name, buf, { tool: 'portability', sessionId: null, original: f.name })
+      assetIds.set(f.id, added.id)
+      if (fresh(added)) arrived.push({ from: f.id, id: added.id, parent: added.parent ?? null })
     }
-    const existingId = k.resolve(e.title, USER)
-    const conflictMode: PortableConflictResolution = existingId
-      ? (e.isDependency ? 'skip' : (req.defaultMode ?? 'copy'))
-      : 'copy'
-    const mode = resolutionMap.get(index) ?? conflictMode
-    if (mode === 'skip') {
-      if (existingId) made.push({ kind: e.kind, old: e.id, id: existingId })
-      skipped.push({ title: e.title, reason: existingId ? 'Reused existing entry' : 'Skipped by user' })
-      return
+    for (const f of decoded.body.files) {
+      if (!f.atlas) continue
+      const newId = assetIds.get(f.id)
+      if (!newId) continue
+      const existing = data.assets.get(newId)
+      if (existing.kind !== 'image') continue
+      const swappedAtlas = f.atlas.wangAssetId
+        ? { ...f.atlas, wangAssetId: assetIds.get(f.atlas.wangAssetId) ?? f.atlas.wangAssetId }
+        : f.atlas
+      data.assets.setAtlas(newId, swappedAtlas)
     }
-    const replace = mode === 'replace' ? existingId : null
-    const swappedValue = swapAssets(e.value, assetIds)
-    const parent = replace || !k.pageTypes?.length || k.placesOwnFiles ? null : placeIn(k.kind, null)
-    const newId = k.unpack(swappedValue, { replace, parent, targetWorld: req.targetWorld ?? null, entry: entryResolver })
-    landed.set(index, { kind: k, id: newId, title: e.title })
-    made.push({ kind: e.kind, old: e.id, id: newId })
-    const effectiveMode = replace ? 'replace' : 'copy'
-    imported.push({ kind: e.kind, id: newId, title: k.title(newId), mode: effectiveMode })
-  })
+  
+    const resolutionMap = new Map((req.resolutions ?? []).map((r) => [r.index, r.mode]))
+    const made: { kind: string; old: string; id: string }[] = []
+    const landed = new Map<number, { kind: Kind; id: string; title: string }>()
+    const values = decoded.body.entries.map((e) => e.value)
+    const imported: PortableImportEntryResult[] = []
+    const skipped: { title: string; reason: string }[] = []
+    const canonical = (name: string) => kindNamed(name)?.kind ?? name
+    const madeAs = (old: string, kindName?: string) => made.find((m) => m.old === old && (!kindName || canonical(m.kind) === canonical(kindName)))
+    // What each entry named that hadn't landed yet, to re-point once it has.
+    const early = new Map<number, { old: string; kind?: string }[]>()
+    const resolverFor = (index: number) => (old: string, kind?: string) => {
+      const landed = madeAs(old, kind)
+      if (!landed) early.set(index, [...(early.get(index) ?? []), { old, kind }])
+      return landed?.id ?? old
+    }
 
-  placeArrived(arrived, values, landed, place, req.pictureFolder)
-  if (req.tags?.length) {
-    for (const { kind, id } of landed.values()) tagStore.change(kind.kind, id, req.tags, [])
-    for (const file of arrived) tagStore.change(fileKind.kind, file.id, req.tags, [])
-  }
+    const entries = await fromReleased(decoded.body.entries)
+    const entryFiles = decoded.entryFiles
+    const unpackEntry = (e: (typeof entries)[number], index: number): void => {
+      const k = kindNamed(e.kind)
+      if (!isPortableKind(k)) {
+        skipped.push({ title: e.title, reason: k ? `${k.label} cannot be imported` : `Missing module for ${e.kind}` })
+        return
+      }
+      const existingId = k.resolve(e.title, USER)
+      const conflictMode: PortableConflictResolution = existingId
+        ? (e.isDependency ? 'skip' : (req.defaultMode ?? 'copy'))
+        : 'copy'
+      const mode = resolutionMap.get(index) ?? conflictMode
+      if (mode === 'skip') {
+        if (existingId) made.push({ kind: e.kind, old: e.id, id: existingId })
+        skipped.push({ title: e.title, reason: existingId ? 'Reused existing entry' : 'Skipped by user' })
+        return
+      }
+      const replace = mode === 'replace' ? existingId : null
+      const swappedValue = swapAssets(e.value, assetIds)
+      const parent = replace || !k.pageTypes?.length || k.placesOwnFiles ? null : placeIn(k.kind, null)
+      const files = carriedFilesOf(swappedValue, entryFiles?.(index))
+      const newId = k.unpack(swappedValue, { replace, parent, targetWorld: req.targetWorld ?? null, entry: resolverFor(index), files })
+      landed.set(index, { kind: k, id: newId, title: e.title })
+      made.push({ kind: e.kind, old: e.id, id: newId })
+      const effectiveMode = replace ? 'replace' : 'copy'
+      imported.push({ kind: e.kind, id: newId, title: k.title(newId), mode: effectiveMode })
+    }
+    work.total(entries.length)
+    entries.forEach((e, index) => {
+      work.phase(e.title)
+      unpackEntry(e, index)
+      work.step()
+    })
+    for (const [index, named] of early) {
+      const entry = landed.get(index)
+      const late = named.flatMap((ref) => {
+        const id = madeAs(ref.old, ref.kind)?.id
+        return id && id !== ref.old ? [{ ...ref, id }] : []
+      })
+      if (entry && late.length) entry.kind.relink?.(entry.id, (old, kind) => late.find((ref) => ref.old === old && ref.kind === kind)?.id ?? old)
+    }
 
-  return {
-    imported,
-    skipped,
-    text: decoded.body.text,
-    pictureAssetId,
-    folder: madeFolder(place.made())
+    placeArrived(arrived, values, landed, place, req.pictureFolder)
+    if (req.tags?.length) {
+      for (const { kind, id } of landed.values()) tagStore.change(kind.kind, id, req.tags, [])
+      for (const file of arrived) tagStore.change(fileKind.kind, file.id, req.tags, [])
+    }
+  
+    return {
+      imported,
+      skipped,
+      text: decoded.body.text,
+      pictureAssetId,
+      folder: madeFolder(place.made())
+    }
+  } finally {
+    // The bundle the entries' files were read from is let go once they are unpacked.
+    decoded.close?.()
   }
 }
 

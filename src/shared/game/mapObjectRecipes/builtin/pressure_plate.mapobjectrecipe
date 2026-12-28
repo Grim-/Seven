@@ -1,0 +1,14 @@
+[meta]
+id = pressure_plate
+name = "Pressure Plate"
+tags = trap, trigger, wire, starter
+description = "Walkable floor plate that fires when stepped on, emitting SteppedOn or running a linked Logic Board / Storyboard."
+order = 105
+
+[object]
+collision =
+width = 32
+height = 32
+
+[pieces]
+world.triggerZone fires=enter once=false signal=SteppedOn

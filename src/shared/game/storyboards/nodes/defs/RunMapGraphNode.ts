@@ -13,7 +13,8 @@ const MAP_REF_CODEC: ExportCodec = {
     return ref?.kind === 'blueprint' ? { kind: 'map', id: ref.map } : null
   },
   write(value, id) {
-    return readMapRef(value)?.kind === 'blueprint' ? writeMapRef({ kind: 'blueprint', map: id }) : value
+    const ref = readMapRef(value)
+    return ref?.kind === 'blueprint' ? writeMapRef({ ...ref, map: id }) : value
   }
 }
 

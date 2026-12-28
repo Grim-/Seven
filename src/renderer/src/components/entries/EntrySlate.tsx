@@ -14,7 +14,7 @@ import { showInPanel, slateSurfaceMenuItems } from '../data/showInPanel'
 import { ErrorBoundary, openMenu, Popover } from '../ui'
 import { pinToChatTable, type SlateChromeMode } from '../chat/tabletopStore'
 import { useEscapeLayer } from '../../lib/escape'
-import { isTypingTarget, matchesKeybind, useKeybindLabel } from '../../store/keybinds'
+import { ANY_STATE, mountKeyActions, useKeybindLabel, type KeyAction } from '../../store/keybinds'
 import { cn } from '../../lib/cn'
 
 interface SlateRect {
@@ -47,40 +47,32 @@ function findHoveredSlateId(): string | null {
   return hovered?.dataset.slateFocusId ?? null
 }
 
-function onFocusKeyDown(e: KeyboardEvent): void {
-  if (e.defaultPrevented || e.repeat) return
-  if (isTypingTarget(e)) return
-  if (!matchesKeybind('tabletop.focusSlate', e)) return
-  if (document.querySelector('[role="dialog"], [data-seven-menu]')) return
-
-  for (const entry of slateFocusRegistry.values()) {
-    if (entry.maximized) {
-      e.preventDefault()
-      e.stopPropagation()
-      entry.toggle()
-      return
-    }
-  }
-
-  const targetId = findHoveredSlateId()
-  const target = targetId ? slateFocusRegistry.get(targetId) : undefined
-  if (!target) return
-  e.preventDefault()
-  e.stopPropagation()
-  target.toggle()
+/** The slate the focus key acts on: the maximized one, else the one under the pointer; none while a dialog or menu is open. */
+function focusKeyTarget(): RegisteredFocusSlate | undefined {
+  if (document.querySelector('[role="dialog"], [data-seven-menu]')) return undefined
+  const maximized = [...slateFocusRegistry.values()].find((entry) => entry.maximized)
+  if (maximized) return maximized
+  const id = findHoveredSlateId()
+  return id ? slateFocusRegistry.get(id) : undefined
 }
+
+const FOCUS_KEYS: KeyAction[] = [
+  { id: 'tabletop.focusSlate', state: ANY_STATE, once: true, first: true, when: () => Boolean(focusKeyTarget()), run: () => focusKeyTarget()?.toggle() }
+]
+let focusKeys: ReturnType<typeof mountKeyActions> | null = null
 
 function retainFocusListeners(): () => void {
   if (focusListenersCount === 0) {
     window.addEventListener('pointermove', onFocusPointerMove, { passive: true })
-    window.addEventListener('keydown', onFocusKeyDown, true)
+    focusKeys = mountKeyActions({ actions: FOCUS_KEYS })
   }
   focusListenersCount++
   return () => {
     focusListenersCount = Math.max(0, focusListenersCount - 1)
     if (focusListenersCount === 0) {
       window.removeEventListener('pointermove', onFocusPointerMove)
-      window.removeEventListener('keydown', onFocusKeyDown, true)
+      focusKeys?.unmount()
+      focusKeys = null
     }
   }
 }

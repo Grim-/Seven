@@ -56,40 +56,39 @@ export class ParticleEmitterNode extends VfxLayerNode {
     new EventOutPort('onParticleDeath', 'On Particle Death', 'Fires at the position where each particle expires')
   ]
   readonly fields: readonly ConfigField[] = [
-    // Most-used appearance, emission & core physics ports right at the top (always visible)
-    { input: new SpriteInPort('sprite', 'Sprite', 'soft_orb', { hint: 'Particle sprite, imported image, or Sprite Studio atlas slice' }), keys: ['sprite', 'customAssetId', 'customTileCrop'], spread: true },
-    { input: new RangeInPort('size', 'Size', [8, 18], { span: { min: 0, max: 120, step: 1 } }), keys: ['sizeMin', 'sizeMax'] },
-    { input: new ColorInPort('color', 'Color', 'accent'), keys: ['color'] },
-    { input: new GradientInPort('colorStops', 'Color over Life'), keys: ['colorStops'] },
-    { input: new CurveInPort('sizeCurve', 'Size over Life', { span: { min: 0, max: 2, step: 0.05 } }), keys: ['sizeCurve'] },
-    { input: new CurveInPort('alphaCurve', 'Alpha over Life'), keys: ['alphaCurve'] },
-    { input: new RangeInPort('life', 'Life (ms)', [450, 950], { span: { min: 0, max: 4000, step: 10 } }), keys: ['lifeMinMs', 'lifeMaxMs'] },
-    { input: new FloatInPort('ratePerSec', 'Rate / s', 0, { span: { min: 0, max: 400, step: 1 } }), keys: ['ratePerSec'] },
-    { input: new BurstsInPort('bursts', 'Bursts'), keys: ['bursts'] },
-    { input: new Vec2InPort('velocity', 'Velocity', [0, 0], { span: { min: -2000, max: 2000, step: 5 }, hint: 'Base directional velocity (px/s)' }), keys: ['velocity'] },
-    { input: new Vec2InPort('velocityRandom', 'Velocity ±', [0, 0], { span: { min: 0, max: 2000, step: 5 }, hint: 'Random ± velocity spread per axis (px/s)' }), keys: ['velocityRandom'] },
-    { input: new Vec2InPort('gravity', 'Gravity', [0, 0], { span: { min: -1200, max: 1200, step: 10 }, hint: 'Constant directional acceleration (px/s²)' }), keys: ['gravity'] },
-    { input: new FloatInPort('drag', 'Drag', 0, { span: { min: 0, max: 0.99, step: 0.01 }, hint: 'Air damping (0 = none, 0.99 = heavy)' }), keys: ['drag'] },
-    // Secondary forces & movement (cleanly grouped under folded sections)
-    { input: new Vec2InPort('wind', 'Wind', [0, 0], { section: 'Forces & Rotation', span: { min: -800, max: 800, step: 5 }, hint: 'Directional wind force with organic sway (px/s²)' }), keys: ['wind'] },
-    { input: new Vec2InPort('turbulence', 'Turbulence', [0, 0], { section: 'Forces & Rotation', span: { min: 0, max: 500, step: 5 }, hint: '2D chaotic swirl strength (px/s²)' }), keys: ['turbulence'] },
-    { input: new FloatInPort('spinDeg', 'Spin (°/s)', 0, { section: 'Forces & Rotation', span: { min: 0, max: 720, step: 10 }, hint: 'Particle spin speed in degrees/sec' }), keys: ['spinDeg'] },
-    { input: new BoolInPort('alignToVelocity', 'Align Velocity', false, { section: 'Forces & Rotation', hint: 'Rotate sprite along velocity vector' }), keys: ['alignToVelocity'] },
-    // Radial emission
-    { input: new RangeInPort('speed', 'Radial Speed', [40, 140], { section: 'Radial', span: { min: 0, max: 2000, step: 5 } }), keys: ['speedMin', 'speedMax'] },
-    { input: new RangeInPort('angle', 'Radial Angle (°)', [0, 360], { section: 'Radial', span: { min: 0, max: 360, step: 1 } }), keys: ['angleMinDeg', 'angleMaxDeg'] },
-    // Spatial Vortex
-    vec2Field('vortex', 'Vortex [Pull, Swirl]', [0, 0], { min: -900, max: 900, step: 15 }, { section: 'Vortex', partLabels: ['Pull', 'Swirl'], hint: 'Positive Pull = inward; negative = repel' }),
-    { input: new FloatInPort('vortexRadius', 'Vortex Radius', 220, { section: 'Vortex', span: { min: 20, max: 600, step: 10 } }), keys: ['vortexRadius'] },
-    { input: new FloatInPort('vortexKillRadius', 'Vortex Absorb', 0, { section: 'Vortex', span: { min: 0, max: 64, step: 2 } }), keys: ['vortexKillRadius'] },
-    // Bounce Plane
-    { input: new FloatInPort('bounceY', 'Bounce Floor Y', 0, { section: 'Bounce', span: { min: -400, max: 400, step: 4 } }), keys: ['bounceY'] },
-    { input: new FloatInPort('bounceRestitution', 'Bounciness', 0.55, { section: 'Bounce', span: { min: 0, max: 1.1, step: 0.05 } }), keys: ['bounceRestitution'] },
-    // Emitter bounds & lifecycle
+    // Common everyday particle controls (shown immediately on the open Common tab)
+    { input: new SpriteInPort('sprite', 'Sprite', 'soft_orb', { common: true, section: 'Look', hint: 'Particle sprite, imported image, or Sprite Studio atlas slice' }), keys: ['sprite', 'customAssetId', 'customTileCrop'], spread: true },
+    { input: new ColorInPort('color', 'Color', 'accent', { common: true, section: 'Look' }), keys: ['color'] },
+    { input: new RangeInPort('size', 'Size', [8, 18], { common: true, section: 'Look', span: { min: 0, max: 120, step: 1 } }), keys: ['sizeMin', 'sizeMax'] },
+    { input: new FloatInPort('ratePerSec', 'Rate / s', 0, { common: true, section: 'Emission', span: { min: 0, max: 400, step: 1 } }), keys: ['ratePerSec'] },
+    { input: new BurstsInPort('bursts', 'Bursts', { common: true, section: 'Emission' }), keys: ['bursts'] },
+    // Look & over-life curves
+    { input: new GradientInPort('colorStops', 'Color over Life', { section: 'Look' }), keys: ['colorStops'] },
+    { input: new CurveInPort('sizeCurve', 'Size over Life', { section: 'Look', span: { min: 0, max: 2, step: 0.05 } }), keys: ['sizeCurve'] },
+    { input: new CurveInPort('alphaCurve', 'Alpha over Life', { section: 'Look' }), keys: ['alphaCurve'] },
+    // Emission & lifecycle
+    { input: new RangeInPort('life', 'Life (ms)', [450, 950], { section: 'Emission', span: { min: 0, max: 4000, step: 10 } }), keys: ['lifeMinMs', 'lifeMaxMs'] },
     durationField(0),
     floatField('maxParticles', 'Max Particles', 240, { min: 1, max: 2000, step: 1 }),
     offsetField,
-    enabledField
+    enabledField,
+    // Motion & core physics
+    { input: new Vec2InPort('velocity', 'Velocity', [0, 0], { section: 'Motion', span: { min: -2000, max: 2000, step: 5 }, hint: 'Base directional velocity (px/s)' }), keys: ['velocity'] },
+    { input: new Vec2InPort('velocityRandom', 'Velocity ±', [0, 0], { section: 'Motion', span: { min: 0, max: 2000, step: 5 }, hint: 'Random ± velocity spread per axis (px/s)' }), keys: ['velocityRandom'] },
+    { input: new Vec2InPort('gravity', 'Gravity', [0, 0], { section: 'Motion', span: { min: -1200, max: 1200, step: 10 }, hint: 'Constant directional acceleration (px/s²)' }), keys: ['gravity'] },
+    { input: new FloatInPort('drag', 'Drag', 0, { section: 'Motion', span: { min: 0, max: 0.99, step: 0.01 }, hint: 'Air damping (0 = none, 0.99 = heavy)' }), keys: ['drag'] },
+    { input: new RangeInPort('speed', 'Radial Speed', [40, 140], { section: 'Motion', span: { min: 0, max: 2000, step: 5 } }), keys: ['speedMin', 'speedMax'] },
+    { input: new RangeInPort('angle', 'Radial Angle (°)', [0, 360], { section: 'Motion', span: { min: 0, max: 360, step: 1 } }), keys: ['angleMinDeg', 'angleMaxDeg'] },
+    // Secondary forces, vortex & bounce
+    { input: new Vec2InPort('wind', 'Wind', [0, 0], { section: 'Forces', span: { min: -800, max: 800, step: 5 }, hint: 'Directional wind force with organic sway (px/s²)' }), keys: ['wind'] },
+    { input: new Vec2InPort('turbulence', 'Turbulence', [0, 0], { section: 'Forces', span: { min: 0, max: 500, step: 5 }, hint: '2D chaotic swirl strength (px/s²)' }), keys: ['turbulence'] },
+    { input: new FloatInPort('spinDeg', 'Spin (°/s)', 0, { section: 'Forces', span: { min: 0, max: 720, step: 10 }, hint: 'Particle spin speed in degrees/sec' }), keys: ['spinDeg'] },
+    { input: new BoolInPort('alignToVelocity', 'Align Velocity', false, { section: 'Forces', hint: 'Rotate sprite along velocity vector' }), keys: ['alignToVelocity'] },
+    vec2Field('vortex', 'Vortex [Pull, Swirl]', [0, 0], { min: -900, max: 900, step: 15 }, { section: 'Forces', partLabels: ['Pull', 'Swirl'], hint: 'Positive Pull = inward; negative = repel' }),
+    { input: new FloatInPort('vortexRadius', 'Vortex Radius', 220, { section: 'Forces', span: { min: 20, max: 600, step: 10 } }), keys: ['vortexRadius'] },
+    { input: new FloatInPort('vortexKillRadius', 'Vortex Absorb', 0, { section: 'Forces', span: { min: 0, max: 64, step: 2 } }), keys: ['vortexKillRadius'] },
+    { input: new FloatInPort('bounceY', 'Bounce Floor Y', 0, { section: 'Forces', span: { min: -400, max: 400, step: 4 } }), keys: ['bounceY'] },
+    { input: new FloatInPort('bounceRestitution', 'Bounciness', 0.55, { section: 'Forces', span: { min: 0, max: 1.1, step: 0.05 } }), keys: ['bounceRestitution'] }
   ]
 
   get choices(): readonly ChoiceField[] {

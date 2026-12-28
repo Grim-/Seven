@@ -1,4 +1,6 @@
 import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
+import { graphTakes } from '@shared/graphTypes'
 import { mapGraphLibrary } from '@shared/mapGen/nodes/library'
 import { ensureMapGraphStoreLoaded } from '../../../../../store/mapGraphs'
 import { registerPortEditor, type PortEditorProps } from '../../registry'
@@ -11,8 +13,7 @@ function MapGraphPortEditor({ spec, value, onChange }: PortEditorProps) {
   useEffect(ensureMapGraphStoreLoaded, [])
   const entries = useSyncExternalStore(subscribeGraphs, listGraphs)
   const options = useMemo(() => {
-    const isMutation = (e: (typeof entries)[number]) =>
-      e.group === 'Mutations' || e.graph.nodes.some((n) => n.kind === 'get_map')
+    const isMutation = (e: (typeof entries)[number]) => Boolean(graphTakes(e.graph, mapNodeRegistry))
     return [...entries]
       .sort((a, b) => Number(isMutation(b)) - Number(isMutation(a)) || a.label.localeCompare(b.label))
       .map((e) => ({

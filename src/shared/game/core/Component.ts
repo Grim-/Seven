@@ -84,6 +84,11 @@ export abstract class Component implements SignalSource<LaneEvent> {
     return true
   }
 
+  /** Whether this, as a host, takes that piece (every piece, unless the host says otherwise). */
+  takesPiece(_piece: Component): boolean {
+    return true
+  }
+
   comp<T extends Component>(Type: abstract new (...args: never[]) => T): T | null {
     for (const c of this.comps) if (c instanceof Type) return c
     return null

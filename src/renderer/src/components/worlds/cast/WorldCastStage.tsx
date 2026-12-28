@@ -9,7 +9,7 @@ import { Button, EmptyState, SearchBox, Segmented, openMenu, useAddressPane } fr
 import { Chip, withReferences } from '../../chat/References'
 import { useGameCatalog } from '../../game/useGameCatalog'
 import { placeName } from '../../maps/placeShapes'
-import { usePlaceRecords, useRegionRecords } from '../../maps/usePlaceRecords'
+import { usePlaceRecords, useRegionRecords, useStandingRegions } from '../../maps/usePlaceRecords'
 import { openPortableExport } from '../../portability/portabilityStore'
 import { cn } from '../../../lib/cn'
 import { useCompactLayout } from '../../../lib/form'
@@ -113,8 +113,9 @@ export function WorldCastStage({
   }, [world.id, initialNpcKey])
 
   const uses =
-    useLive(() => engine('worlds.maps', { id: world.id }), ['worlds.changed', 'saves.changed'], [world.id]) ?? []
-  const places = usePlaceRecords(world.id, uses)
+    useLive(() => engine('worlds.outlineUses', { id: world.id }), ['worlds.changed', 'saves.changed'], [world.id]) ?? []
+  const standingRegions = useStandingRegions(world.id)
+  const places = usePlaceRecords(world.id, true)
   const regions = useRegionRecords(world.id)
   const save = useLive(() => engine('saves.current', { world: world.id }), 'saves.changed', [world.id]) ?? null
   const factions: StoredFaction[] =
@@ -170,6 +171,7 @@ export function WorldCastStage({
         playNpcs,
         visitors,
         standingMap,
+        standingRegions,
         places,
         save,
         layer: save ? effectiveLayer : 'template',
@@ -177,7 +179,7 @@ export function WorldCastStage({
       })
       return isPlayerMode ? built.filter((m) => !m.archetype) : built
     },
-    [world.id, world.player, templateNpcs, playNpcs, visitors, standingMap, places, save, effectiveLayer, catalog, isPlayerMode]
+    [world.id, world.player, templateNpcs, playNpcs, visitors, standingMap, standingRegions, places, save, effectiveLayer, catalog, isPlayerMode]
   )
 
   const filteredCast = useMemo(() => {

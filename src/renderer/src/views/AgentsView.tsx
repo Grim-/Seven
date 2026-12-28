@@ -593,7 +593,7 @@ function AgentEditor({ draft, onChange, onSaved }: { draft: AgentDraft; onChange
         </Field>
         <Field
           label={`Trim old tool output above ${Math.round(ctx.trimAt * 100)}%`}
-          hint="Tool results older than the kept turns are removed from the model's context (it can read them again with read_kind)."
+          hint="Tool results older than the kept turns are removed from the model's context (it can read them again with read_kind). Waits until that frees more than the model has to re-read, or until the summary limit."
         >
           <Slider value={Math.round(ctx.trimAt * 100)} min={30} max={95} step={5} onChange={(v) => setContext({ trimAt: v / 100 })} />
         </Field>

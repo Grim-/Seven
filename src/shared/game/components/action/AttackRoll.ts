@@ -30,13 +30,19 @@ export class AttackRoll extends ActionPiece {
       id: 'attack',
       label: 'Attack',
       group: 'combat',
-      dice: String(this.params.dice || '1d20'),
+      dice: String(this.params.dice ?? ''),
       bonus: String(this.params.bonus || '0')
     }
   }
 
+  canUse(ctx: UseContext): true | string {
+    const stat = String(this.params.defenseStat ?? '')
+    if (!ctx.user.catalog.stat(stat)) return `its defence stat "${stat}" is not defined`
+    return String(this.params.dice ?? '').trim() ? true : 'its attack has no dice'
+  }
+
   tooltipRows(): TooltipRow[] {
-    const statId = String(this.params.defenseStat || 'armour')
+    const statId = String(this.params.defenseStat ?? '')
     const statLabel = this.entity?.catalog.stat(statId)?.label ?? statId
     return [{ label: 'Attack', value: `${String(this.params.dice)} + ${String(this.params.bonus)} vs ${statLabel}` }]
   }
@@ -44,7 +50,7 @@ export class AttackRoll extends ActionPiece {
   handle(event: ActionEvent): void {
     const target = event.target
     const targetName = target?.named ?? 'the target'
-    const defenseStat = String(this.params.defenseStat || 'armour')
+    const defenseStat = String(this.params.defenseStat ?? '')
     const defenseLabel = event.user.catalog.stat(defenseStat)?.label ?? defenseStat
     const targetDefense = target?.comp(Body)?.value(defenseStat) ?? (event.user.catalog.stat(defenseStat)?.default ?? 0)
 
@@ -87,7 +93,7 @@ export class AttackRoll extends ActionPiece {
   score(ctx: UseContext): number {
     const down = chainScore(this.action, String(this.params.emit), ctx)
     if (!this.action || down <= 0) return 0
-    const defenseStat = String(this.params.defenseStat || 'armour')
+    const defenseStat = String(this.params.defenseStat ?? '')
     const def = ctx.target?.comp(Body)?.value(defenseStat) ?? (ctx.user.catalog.stat(defenseStat)?.default ?? 0)
     const bonus = expectedActionValue(String(this.params.bonus || '0'), { ...ctx, action: this.action })
     return down * chanceOf(bonus, def)

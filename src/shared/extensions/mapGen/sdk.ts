@@ -26,6 +26,7 @@ import { mapGenBiomeRegistry, mapGenMaterialRegistry, registerMapGenBiome, regis
 import { MapNodeDef, mapNodeRegistry, registerMapNode } from './nodes'
 import { mapRecipeRegistry, registerMapRecipe, type MapRecipeDef } from './recipes'
 import { mapGeneratorRegistry, registerMapGenerator, type MapGeneratorArchetype } from './registry'
+import { bakedLayer, bakeStepRegistry, changeBakedLayer, registerBakeStep, type BakeStep } from '@shared/mapBake/registry'
 
 /**
  * What an extension gets for the map generator, in the window and in the engine alike: the node and recipe
@@ -60,7 +61,11 @@ export function mapGenSdk(ownerId: string) {
     registerMapGenNode: (def: MapNodeSpec) => registerMapNode(def, ownerId),
     registerMapRecipe: (def: MapRecipeDef | string) => registerMapRecipe(def, ownerId),
     registerMapGenMaterial: (def: MapGenMaterialDef) => registerMapGenMaterial(def, ownerId),
-    registerMapGenBiome: (def: MapGenBiomeDef) => registerMapGenBiome(def, ownerId)
+    registerMapGenBiome: (def: MapGenBiomeDef) => registerMapGenBiome(def, ownerId),
+    /** A step of baking a map, run wherever maps are baked; its order comes from what it reads and makes. */
+    registerBakeStep: (step: BakeStep) => registerBakeStep(step, ownerId),
+    bakedLayer,
+    changeBakedLayer
   }
 }
 
@@ -73,4 +78,5 @@ export function clearMapGenOwner(ownerId: string): void {
   mapRecipeRegistry.unregisterByOwner(ownerId)
   mapGenMaterialRegistry.unregisterByOwner(ownerId)
   mapGenBiomeRegistry.unregisterByOwner(ownerId)
+  bakeStepRegistry.unregisterByOwner(ownerId)
 }

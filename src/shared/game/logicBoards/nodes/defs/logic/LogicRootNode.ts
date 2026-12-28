@@ -25,22 +25,22 @@ export class LogicRootNode extends LogicNodeDef {
   readonly label = 'On Trigger'
   readonly groupId = 'logic'
   readonly subgroupId = 'entry'
-  readonly badge = 'ROOT'
+  readonly badge = 'ENTRY'
   readonly icon = 'Play'
   readonly tone = 'alert' as const
   readonly description =
-    'Permanent entry point of every Logic Board. Outputs the triggering entity, source, map position, active map, world, signal, and custom board inputs.'
+    'Permanent starting point of every Logic Board. Outputs whoever triggered it, the trigger object, map coordinates, current map, world, signal, and custom board inputs.'
   readonly isEntry = true
   readonly order = 1
 
   readonly outputs: readonly MapOutputSpec[] = [
-    execOut('exec', 'Exec', 'Fires when this Logic Board is triggered or invoked'),
-    dataOut('triggerer', 'Triggerer', 'entity', 'Whoever or whatever triggered this board (NPC, creature, player, or prop)'),
-    dataOut('source', 'Source', 'entity', 'The TriggerZone, interactive prop, or caller that fired this board'),
-    dataOut('position', 'Position', 'vec2', 'Exact map coordinates where the event occurred'),
-    dataOut('activeMap', 'Active Map', 'mapRef', 'The live map this Logic Board fired on'),
-    dataOut('world', 'World', 'world', 'The running World ID'),
-    dataOut('signal', 'Signal', 'signal', 'The World Signal that invoked this board, if one did')
+    execOut('exec', 'When Triggered', 'Fires when this Logic Board is triggered or called'),
+    dataOut('triggerer', 'Triggered By', 'entity', 'Whoever or whatever set this off (player, NPC, creature, or object)'),
+    dataOut('source', 'Trigger Object', 'entity', 'The trigger zone, door, or object that ran this board'),
+    dataOut('position', 'Position', 'vec2', 'Map coordinates where this happened'),
+    dataOut('activeMap', 'Current Map', 'mapRef', 'The map where this Logic Board fired'),
+    dataOut('world', 'World', 'world', 'The world this board is running in'),
+    dataOut('signal', 'Signal', 'signal', 'The world signal that set this board off, if one did')
   ]
 
   outputsFor(params: Record<string, unknown>): readonly MapOutputSpec[] {

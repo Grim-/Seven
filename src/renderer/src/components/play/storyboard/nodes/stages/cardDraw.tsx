@@ -6,6 +6,7 @@ import { noteFailure } from '../../../../../store/problems'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather }: StageProps) {
   const [drawnCards, setDrawnCards] = useState<string[]>([])
@@ -48,16 +49,7 @@ function CardDrawStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScop
     if (!drawing) vm.advanceFromStage(node, 'next')
   }, [drawing, vm, node])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance])
+  useStoryKeys({ next: advance })
 
   return (
     <StageShell

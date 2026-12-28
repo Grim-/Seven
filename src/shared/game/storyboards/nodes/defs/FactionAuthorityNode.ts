@@ -12,7 +12,7 @@ export class FactionAuthorityNode extends StoryNodeDef {
   readonly tone = 'accent'
   readonly icon = 'Crown'
   readonly order = 4014
-  readonly defaultData = { factionId: '', authorityAction: 'grant', authorityTitle: 'Commander', authorityRank: 'officer', actorRef: '@player' }
+  readonly defaultData = { factionId: '', authorityAction: 'grant', authorityTitle: 'Commander', authorityRank: '', actorRef: '@player' }
   readonly exports: ExportFields = { factionId: 'faction', actorRef: SHEET_EXPORTS }
 }
 

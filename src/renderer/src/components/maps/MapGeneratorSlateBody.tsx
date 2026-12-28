@@ -1,36 +1,29 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from 'react'
 import {
   AlertTriangle,
-  ArrowLeft,
   BookMarked,
-  Copy,
-  Download,
+  Eraser,
   Eye,
-  Map as MapIcon,
+  ListTree,
   Maximize2,
   Pause,
   Pin,
   Play,
-  Save,
   Sliders,
   Sparkles,
   Square,
   Stamp,
-  Trash2,
-  Upload
+  Trash2
 } from 'lucide-react'
 import type { Tileset } from '@shared/maps'
 import {
-  WANG_TERRAIN_COLORS,
   binaryOf,
   isDungeonMap,
-  pickRoomAtCanvas,
-  type DungeonTerrainMapping,
-  type OverworldTerrainMapping,
-  type ParsedWangTileset
+  pickRoomAtCanvas
 } from 'agent_map_gen'
-import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
-import { blockingTileCodes, mapGenMaterialRegistry, materialTerrains } from '@shared/extensions/mapGen/materials'
+import { blockingTileCodes, mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
+import { drawnTerrains } from '@shared/mapGen/writeMap'
+import { pictureBlendTable } from '@shared/tilesetBlend'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import {
   formatMapRecipeDsl,
@@ -41,13 +34,16 @@ import {
   type GraphNodeRun,
   type GraphNodeSpec,
   type MapNodeSpec,
-  type GraphRun,
+  type GivenMap,
   type GraphValue,
+  type GridArea,
+  type GridSize,
   type MapValue,
-  type ShapeItem
+  type ShapeItem,
+  newSeed
 } from '@shared/graphTypes'
-import { draftDimensions, estimateGraphBytes } from '@shared/mapGen/boundedCache'
-import { MapGenRunner } from './generator/mapGenWorkerClient'
+import { draftDimensions } from '@shared/mapGen/boundedCache'
+import { useMapGenRun } from './generator/useMapGenRun'
 import { useMapGenPerfSettings } from './generator/mapGenPerfSettings'
 import { RecipeGallery } from './generator/RecipeGallery'
 import { cn } from '../../lib/cn'
@@ -56,17 +52,34 @@ import { useExtensions } from '../../lib/useExtensions'
 import { useViewPlace } from '../../lib/viewPlace'
 import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
+import { ANY_STATE, RUN_BOARD_KEY } from '../../store/keybinds'
 import { failed } from '../../lib/notify'
 import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
-import { Button, Input, Segmented } from '../ui'
+import { Button, Segmented, SplitButton, VectorField, confirmDelete, type MenuItem } from '../ui'
+import { MAP_SIDE_MAX, MAP_SIDE_MIN } from '@shared/mapLayers/mapSide'
+import { MAP_GRAPH_KINDS, recipeUseOf } from './generator/recipeUse'
+import { MapGraphKindBadge } from './generator/RecipeUseMark'
 import { ExtensionSchemaInspector } from '../canvasEditor'
-import { GraphCanvasSlate, GraphProblemsPanel, GraphSlateStackProvider, NodeGraphEditor, useGraphDocEditor } from '../nodeGraph'
-import type { GenerateConfig } from './GenerateMapModal'
-import type { ActiveTerrainStamp } from './MapInteractionOverlay'
+import {
+  GRAPH_PROPERTY_DRAG,
+  GraphCanvasSlate,
+  GraphProblemsPanel,
+  GraphPropertiesPanel,
+  GraphSlateStackProvider,
+  NodeGraphEditor,
+  propertyTypeChoices,
+  SlateToggleButton,
+  useGraphDocEditor
+} from '../nodeGraph'
+import { StudioHeader } from '../studio/StudioHeader'
+import { tagSuggestions } from '../studio/tagCounts'
+import type { ActiveTerrainStamp } from './tools/MapStudioTool'
 import { mapGenInspectorRegistry } from './generator/inspectors/registry'
 import { mapGenGraphCheckRegistry } from './generator/problems'
 import { MaterialTilesContext } from './generator/materials/MaterialTilesContext'
-import { drawMaterialTiles } from './generator/materials/drawMaterialTiles'
+import { drawMaterialTiles, materialCellPx } from './generator/materials/drawMaterialTiles'
+import { middleWindow, previewWindow, type PreviewCamera } from './generator/previewWindow'
+import { useElementSize } from '../../lib/useElementSize'
 import { loadImageCached } from './TilesetTileThumb'
 import { assetUrl, useAsset, useData } from '../../store/data'
 import { useApp } from '../../store/app'
@@ -74,9 +87,9 @@ import { engine } from '../../lib/ipc'
 import { renderValueToCanvas } from './generator/renderSignalToCanvas'
 import { FieldViewPicker } from './generator/FieldViewPicker'
 import { NODE_PICTURE_HEIGHT, NodeBackdrop, NodePicture, isSpatial } from './generator/NodeLook'
-import type { MapGraph, MapGraphNode } from '@shared/mapGen/nodes/graph'
+import { graphAtSize, type MapGraph, type MapGraphNode } from '@shared/mapGen/nodes/graph'
 import { ensureMapGraphStoreLoaded, useMapGraphStore } from '../../store/mapGraphs'
-import { mapGraphResult, outputNodeOf, type MapGraphResult } from '@shared/mapGen/nodes/result'
+import { outputNodeOf } from '@shared/mapGen/nodes/result'
 import { recipeOf, type MapGenRecipe } from '@shared/mapGen/recipeParts'
 import { mapRecipeRegistry } from '@shared/extensions/mapGen/recipes'
 import '@shared/mapGen'
@@ -84,26 +97,27 @@ import './generator/inspectors/builtins'
 import './generator/mapNodes/portEditors'
 import '../canvasEditor/PictureParamControl'
 
-export interface ExtendedGenerateConfig extends GenerateConfig {
-  archetype?: MapGeneratorArchetype
-  overworldMapping?: OverworldTerrainMapping
-  dungeonMapping?: DungeonTerrainMapping
-  extractAnchors?: boolean
-  /** Pre-evaluated output from the Node-Graph Map Generator Studio. */
-  prebuilt?: MapGraphResult
-  /** The graph it came from: kept on the Blueprint so the same Map can be made again from it. */
-  graph?: MapGraph
+/** What the generator hands over to put on a map: the graph, run there a batch of chunks at a time (and kept on the Blueprint so the same Map can be made again from it). */
+export interface GeneratedGraph {
+  graph: MapGraph
 }
 
-type StudioSlateId = 'preview' | 'inspector' | 'recipes' | 'problems'
-
-function makeSeed(): string {
-  return Math.random().toString(36).slice(2, 10)
-}
+type StudioSlateId = 'preview' | 'inspector' | 'recipes' | 'problems' | 'properties'
 
 /** A node that draws a picture of its output gets a taller body for it. */
 const mapNodeBody = (def: GraphNodeSpec, run: GraphNodeRun | undefined) =>
   def.look?.picture && isSpatial(run?.outputs[def.look.picture]) ? { bodyHeight: NODE_PICTURE_HEIGHT, bodyFlush: true } : { bodyHeight: 28 }
+
+/** The graph run at the size of the map it is for: its entry's Map Size and its own size (unchanged with no map, or a graph with no entry). */
+const sizedTo = (graph: MapGraph, size: { width: number; height: number } | undefined): MapGraph => (size ? graphAtSize(graph, size) : graph)
+
+/** How far the preview zooms: in, out (further for a map that needs it to fit), and in when fitting a small map. */
+const PREVIEW_MAX_ZOOM = 16
+const PREVIEW_MIN_ZOOM = 0.2
+const PREVIEW_FIT_MAX_ZOOM = 8
+
+/** A graph's own size. */
+const sizeOf = (graph: MapGraph) => ({ width: graph.width, height: graph.height })
 
 /** A map graph's entry Size is the graph's own size too. */
 function sizeFromEntry(graph: MapGraph, nodeId: string, portId: string, raw: unknown): MapGraph {
@@ -140,18 +154,39 @@ export function MapGeneratorSlateBody({
   activeTileset,
   initialRecipeId,
   initialGraph,
-  applyLabel = 'Apply to Map',
+  applyLabel = 'Place on map',
   onGenerate,
+  onGenerateClear,
   onArmStamp,
-  onClose
+  onStamp,
+  onRecipeSaved,
+  onClose,
+  given,
+  work,
+  subject,
+  mapSize
 }: {
   activeTileset?: Tileset | null
   initialRecipeId?: string
   initialGraph?: MapGraph
   applyLabel?: string
-  onGenerate: (config: ExtendedGenerateConfig) => Promise<void>
+  onGenerate: (config: GeneratedGraph) => Promise<void>
+  /** Given, Apply and clear puts the result on the map with everything else on it cleared. */
+  onGenerateClear?: (config: GeneratedGraph) => Promise<void>
   onArmStamp: (stamp: ActiveTerrainStamp) => void
+  /** Given, Stamp hands the result over to be stamped onto the map where you click. */
+  onStamp?: (config: GeneratedGraph) => Promise<void>
+  /** Fired whenever the graph is saved/updated as a vault recipe so host studios keep it across reopens. */
+  onRecipeSaved?: (saved: MapGraph) => void
   onClose?: () => void
+  /** What a graph that changes a map is given: the open map's made Map, read an area at a time. */
+  given?: GivenMap
+  /** The work on the map it generates for, shown in its bar (`StudioWork`). */
+  work?: ReactNode
+  /** The map it generates for, so its runs show as work on that map. */
+  subject?: string
+  /** The size of the land the map it generates for was made with: every graph it opens runs at it (change the Map Size to make other land). */
+  mapSize?: { width: number; height: number }
 }) {
   const registeredNodes = useExtensions(mapNodeRegistry)
   const registeredRecipes = useExtensions(mapRecipeRegistry)
@@ -182,15 +217,18 @@ export function MapGeneratorSlateBody({
   )
 
   const [activeRecipeId, setActiveRecipeId] = useState<string>(
-    () => initialRecipeId ?? builtinRecipes[0]?.id ?? 'builtin:overworld:stamped'
+    () => initialRecipeId ?? initialGraph?.id ?? builtinRecipes[0]?.id ?? 'builtin:overworld:stamped'
   )
   const [graph, setGraph, graphHistory] = useUndoableState<MapGraph>('map-generator', () => {
-    if (initialGraph) return cloneGraph(initialGraph)
+    if (initialGraph) return sizedTo(cloneGraph(initialGraph), mapSize)
     const first = builtinRecipes[0]
     return first
-      ? { ...cloneGraph(first.graph), seed: makeSeed() }
-      : { id: 'custom', name: 'Custom Graph', width: 200, height: 200, seed: makeSeed(), nodes: [], edges: [] }
+      ? sizedTo({ ...cloneGraph(first.graph), seed: newSeed() }, mapSize)
+      : { id: 'custom', name: 'Custom Graph', width: mapSize?.width ?? 200, height: mapSize?.height ?? 200, seed: newSeed(), nodes: [], edges: [] }
   })
+  // The size the recipe was made at: what Stamp makes, unless its Size was changed from the map's.
+  const [ownSize, setOwnSize] = useState(() => sizeOf(initialGraph ?? builtinRecipes[0]?.graph ?? graph))
+  const stampGraph = mapSize && graph.width === mapSize.width && graph.height === mapSize.height ? sizedTo(graph, ownSize) : graph
   const [selectedNodeId, setSelectedNodeId] = useState<string | null>(() => graph.nodes[1]?.id ?? graph.nodes[0]?.id ?? null)
   const [openSlates, setOpenSlates] = useState<StudioSlateId[]>(['preview', 'inspector'])
   const [previewMode, setPreviewMode] = useState<'selected' | 'output'>('output')
@@ -198,12 +236,11 @@ export function MapGeneratorSlateBody({
   /** Starts at 1 so the initial graph lays out cleanly by real node sizes, and increments on recipe load. */
   const [layoutKey, setLayoutKey] = useState(1)
   const layoutPendingRef = useRef(false)
-  const [recipeNameDraft, setRecipeNameDraft] = useState('')
   const [busy, setBusy] = useState(false)
 
-  // Derive canonical target dimensions from Map Root's `size` input (single source of truth)
+  // Derive canonical target dimensions from the entry node's `size` input (single source of truth)
   const rootSize = useMemo(() => {
-    const root = graph.nodes.find((n) => n.kind === 'root')
+    const root = graph.nodes.find((n) => mapNodeRegistry.get(n.kind)?.isEntry)
     const raw = root?.params[inlineKey('size')]
     if (Array.isArray(raw) && raw.length >= 2 && typeof raw[0] === 'number' && typeof raw[1] === 'number') {
       return { width: Math.max(16, Math.round(raw[0])), height: Math.max(16, Math.round(raw[1])) }
@@ -216,8 +253,6 @@ export function MapGeneratorSlateBody({
     setGraph((prev) => (prev.width === rootSize.width && prev.height === rootSize.height ? prev : { ...prev, width: rootSize.width, height: rootSize.height }))
   }, [rootSize.width, rootSize.height])
 
-  // Custom parsed .tsx Wangset for visual swatch preview in WangTerrainMapper
-  const [customWang, setCustomWang] = useState<ParsedWangTileset | null>(null)
 
   const isSlateOpen = (id: StudioSlateId) => openSlates.includes(id)
   const toggleSlate = (id: StudioSlateId) =>
@@ -225,124 +260,103 @@ export function MapGeneratorSlateBody({
 
   // Off-thread worker runner with bounded memory cache & zero-retention teardown on unmount
   const perf = useMapGenPerfSettings()
-  const runnerRef = useRef<MapGenRunner>(new MapGenRunner())
-  const [evalResult, setEvalResult] = useState<GraphRun | null>(null)
   const [previewQuality, setPreviewQuality] = useState<'draft' | 'full'>('full')
   const [liveEval, setLiveEval] = useState(true)
-  const [evaluating, setEvaluating] = useState(false)
-  const [stale, setStale] = useState(false)
-  const [cacheBytes, setCacheBytes] = useState(0)
-  const [runTrigger, setRunTrigger] = useState(0)
-  const lastManualTriggerRef = useRef(0)
+  const [cam, setCam] = useState<PreviewCamera>({ x: 0, y: 0, zoom: 1 })
+  // The preview's elements come and go with its slate: what is drawn and listened for follows them.
+  const [previewEl, setPreviewEl] = useState<HTMLDivElement | null>(null)
+  const [previewCanvas, setPreviewCanvas] = useState<HTMLCanvasElement | null>(null)
+  const viewport = useElementSize<HTMLDivElement>()
+  const setPreviewViewport = useCallback(
+    (el: HTMLDivElement | null) => {
+      setPreviewEl(el)
+      viewport.ref(el)
+    },
+    [viewport.ref]
+  )
+  // Only a graph that changes a map is given one, and runs at its size; one that makes a map runs at its own.
+  const changes = recipeUseOf(graph) === 'change'
+  const givenHere = changes ? given : undefined
+  // The map's frame in the preview, `cellPx` pixels a cell: the part on screen is what runs; zoomed out past the
+  // auto-pause size (or asked for), the whole map runs as a draft instead.
+  const mapFrame = givenHere ?? graph
+  // A node with a Size of its own is shown at that size, all of it.
+  const [ownFrame, setOwnFrame] = useState<GridSize | null>(null)
+  const frame = ownFrame ?? mapFrame
+  const cellPx = materialCellPx(frame.width, frame.height)
+  const onScreen = ownFrame ? null : previewWindow(viewport, cam, cellPx, frame.width, frame.height)
+  const lastShown = useRef<GridArea | null>(null)
+  if (onScreen) lastShown.current = onScreen
+  const shown = onScreen ?? lastShown.current ?? middleWindow(mapFrame.width, mapFrame.height, perf.draftMaxSide)
+  const draft = previewQuality === 'draft' || (ownFrame ? ownFrame.width * ownFrame.height : shown.columns * shown.rows) > perf.autoPauseCells
+  const preview = useMapGenRun(graph, {
+    maxSide: draft ? perf.draftMaxSide : undefined,
+    ...(draft ? {} : { window: shown }),
+    ...(givenHere ? { givenMap: givenHere } : {}),
+    live: liveEval,
+    keepIds: selectedNodeId ? [selectedNodeId] : [],
+    runKey: { id: RUN_BOARD_KEY, state: ANY_STATE },
+    ...(subject ? { subject } : {})
+  })
+  const { run: evalResult, ranOver, running: evaluating, stale, cacheBytes } = preview
+  /** Where the latest run sits in the map's frame: its window, or all of it. */
+  const placed = ranOver && !ownFrame
+    ? { left: ranOver.column * cellPx, top: ranOver.row * cellPx, width: ranOver.columns * cellPx, height: ranOver.rows * cellPx }
+    : { left: 0, top: 0, width: frame.width * cellPx, height: frame.height * cellPx }
+
+  useEffect(() => {
+    if (!evalResult || !layoutPendingRef.current) return
+    layoutPendingRef.current = false
+    setLayoutKey((k) => k + 1)
+  }, [evalResult])
 
   const effectiveDraft = useMemo(
-    () => (previewQuality === 'draft' ? draftDimensions(graph.width, graph.height, perf.draftMaxSide) : { width: graph.width, height: graph.height, scaled: false }),
-    [previewQuality, graph.width, graph.height, perf.draftMaxSide]
+    () => (draft ? draftDimensions(frame.width, frame.height, perf.draftMaxSide) : { width: frame.width, height: frame.height, scaled: false }),
+    [draft, frame.width, frame.height, perf.draftMaxSide]
   )
 
-  useEffect(() => {
-    const runner = runnerRef.current
-    return () => {
-      runner.dispose()
-      if (previewCanvasRef.current) {
-        previewCanvasRef.current.width = 0
-        previewCanvasRef.current.height = 0
-      }
-    }
-  }, [])
+  // A canvas gone from the screen gives its memory back.
+  useEffect(
+    () => () => {
+      if (previewCanvas) previewCanvas.width = previewCanvas.height = 0
+    },
+    [previewCanvas]
+  )
 
-  const triggerManualRun = useCallback(() => {
-    setRunTrigger((n) => n + 1)
-  }, [])
+  const triggerManualRun = preview.runNow
 
   const handleStopRun = useCallback(() => {
-    runnerRef.current.cancel()
-    setEvaluating(false)
-    setStale(true)
-    setCacheBytes(0)
+    preview.stop()
     toast.info('Stopped map evaluation and freed worker memory')
-  }, [])
+  }, [preview])
 
   const handleClearCache = useCallback(() => {
-    runnerRef.current.clearCache()
-    setCacheBytes(0)
+    preview.clearCache()
     toast.info('Cleared map generator cache')
-  }, [])
-
-  useEffect(() => {
-    const onKeyDown = (e: globalThis.KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault()
-        triggerManualRun()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [triggerManualRun])
-
-  useEffect(() => {
-    const isManual = runTrigger !== lastManualTriggerRef.current
-    if (!liveEval && !isManual) {
-      setStale(true)
-      return
-    }
-    lastManualTriggerRef.current = runTrigger
-    let cancelled = false
-    const delay = isManual ? 0 : 110
-    const timer = window.setTimeout(() => {
-      const outId = outputNodeOf(graph)?.id
-      const keepIds = [outId, selectedNodeId].filter((id): id is string => Boolean(id))
-      const maxSide = previewQuality === 'draft' ? perf.draftMaxSide : undefined
-      setEvaluating(true)
-      setStale(false)
-      void runnerRef.current
-        .run(graph, { maxSide, budgetMb: perf.cacheBudgetMb, keepIds })
-        .then((res) => {
-          if (cancelled || res.cancelled) return
-          setEvalResult(res.run)
-          setCacheBytes(res.cacheBytes)
-          setEvaluating(false)
-          if (layoutPendingRef.current) {
-            layoutPendingRef.current = false
-            setLayoutKey((k) => k + 1)
-          }
-        })
-        .catch((err) => {
-          if (cancelled) return
-          setEvaluating(false)
-          noteFailure('Map generator graph evaluation failed', err)
-        })
-    }, delay)
-    return () => {
-      cancelled = true
-      window.clearTimeout(timer)
-    }
-  }, [graph, previewQuality, liveEval, runTrigger, perf.draftMaxSide, perf.cacheBudgetMb])
+  }, [preview])
 
   // Pan & zoom live preview canvas state
   const stageRef = useRef<HTMLDivElement>(null)
-  const previewViewportRef = useRef<HTMLDivElement>(null)
-  const previewCanvasRef = useRef<HTMLCanvasElement>(null)
   const previewMapRef = useRef<MapValue | null>(null)
   const [hoveredRoom, setHoveredRoom] = useState<ShapeItem | null>(null)
   const [previewSummary, setPreviewSummary] = useState('')
-  const [cam, setCam] = useState<{ x: number; y: number; zoom: number }>({ x: 0, y: 0, zoom: 1 })
   const [panning, setPanning] = useState(false)
   const panDragRef = useRef<{ x: number; y: number; startX: number; startY: number } | null>(null)
-  const hasAutoFitRef = useRef(false)
+  const onStage = viewport.width > 0 && viewport.height > 0
+  /** The zoom the whole map fits the preview at. */
+  const fitZoom = Math.min(PREVIEW_FIT_MAX_ZOOM, Math.max(120, viewport.width - 28) / (frame.width * cellPx), Math.max(120, viewport.height - 28) / (frame.height * cellPx))
+  /** The furthest out the preview goes: far enough to see all of a map of any size. */
+  const minZoom = Math.min(PREVIEW_MIN_ZOOM, fitZoom)
+  const fitPreview = () => setCam({ x: 0, y: 0, zoom: fitZoom })
 
-  const fitPreview = useCallback(() => {
-    const vp = previewViewportRef.current
-    const canvas = previewCanvasRef.current
-    if (!vp || !canvas || canvas.width === 0 || canvas.height === 0) return
-    const availW = Math.max(120, vp.clientWidth - 28)
-    const availH = Math.max(120, vp.clientHeight - 28)
-    const nextZoom = Math.min(8, Math.max(0.25, Math.min(availW / canvas.width, availH / canvas.height)))
-    setCam({ x: 0, y: 0, zoom: Number(nextZoom.toFixed(2)) })
-  }, [])
+  // All of the map is shown when the preview opens and whenever the map becomes another size.
+  useEffect(() => {
+    if (onStage) fitPreview()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- resizing the preview's slate keeps the camera
+  }, [onStage, frame.width, frame.height])
 
   useEffect(() => {
-    const vp = previewViewportRef.current
+    const vp = previewEl
     if (!vp) return
     const onWheel = (e: WheelEvent) => {
       e.preventDefault()
@@ -351,18 +365,18 @@ export function MapGeneratorSlateBody({
       const cy = e.clientY - (rect.top + rect.height / 2)
       const factor = e.deltaY < 0 ? 1.15 : 1 / 1.15
       setCam((prev) => {
-        const nextZoom = Math.min(16, Math.max(0.2, prev.zoom * factor))
+        const nextZoom = Math.min(PREVIEW_MAX_ZOOM, Math.max(minZoom, prev.zoom * factor))
         const ratio = nextZoom / prev.zoom
         return {
           x: cx - (cx - prev.x) * ratio,
           y: cy - (cy - prev.y) * ratio,
-          zoom: Number(nextZoom.toFixed(3))
+          zoom: nextZoom
         }
       })
     }
     vp.addEventListener('wheel', onWheel, { passive: false })
     return () => vp.removeEventListener('wheel', onWheel)
-  }, [openSlates])
+  }, [previewEl, minZoom])
 
   const outputNodeId = outputNodeOf(graph)?.id ?? null
   /** The value a node shows: its first output that gave one. */
@@ -381,7 +395,15 @@ export function MapGeneratorSlateBody({
   }, [previewMode, outputNodeId, selectedNodeId, nodeValue])
 
   const previewValue = useMemo(() => nodeValue(previewNodeId), [nodeValue, previewNodeId])
+  const own = previewNodeId ? evalResult?.nodes.get(previewNodeId)?.own : undefined
+  const ownWidth = own?.full?.width ?? own?.width ?? 0
+  const ownHeight = own?.full?.height ?? own?.height ?? 0
+  useEffect(() => {
+    if (evalResult) setOwnFrame(ownWidth && ownHeight ? { width: ownWidth, height: ownHeight } : null)
+  }, [evalResult, ownWidth, ownHeight])
   const previewMap = previewValue?.kind === 'map' ? previewValue.map : null
+  /** Why the preview shows nothing: the first thing a node of the latest run said was wrong. */
+  const previewIssue = useMemo(() => (evalResult && !previewValue ? [...evalResult.nodes.values()].flatMap((n) => n.issues)[0] : undefined), [evalResult, previewValue])
 
   const previewNodeLabel = useMemo(() => {
     if (!previewNodeId) return 'Output'
@@ -396,9 +418,8 @@ export function MapGeneratorSlateBody({
   const recipeTilesetId = (outputNode?.params.tilesetAssetId as string | undefined) || null
   const globalDefaultTilesetId = useApp((s) => s.settings?.defaultTilesetAssetId ?? null)
   const overrideTilesetId = recipeTilesetId ?? globalDefaultTilesetId
-  const terrainNames = customWang ? customWang.colors : WANG_TERRAIN_COLORS
-  const terrainOf = useMemo(() => materialTerrains(materials, terrainNames, wangTerrains), [materials, terrainNames, wangTerrains])
   const blockingMaterials = useMemo(() => blockingTileCodes(materials), [materials])
+  const goBetween = outputNode?.params.goBetween !== false
   const [defaultTileset, setDefaultTileset] = useState<Tileset | null>(null)
   useEffect(() => {
     if (activeTileset && !recipeTilesetId) return
@@ -429,35 +450,36 @@ export function MapGeneratorSlateBody({
   }, [activeTileset, recipeTilesetId, overrideTilesetId])
 
   const effectiveTileset = (recipeTilesetId ? defaultTileset ?? activeTileset : activeTileset ?? defaultTileset) ?? null
-  const materialTiles = useMemo(
-    () => ({ tileset: effectiveTileset, customWang, setCustomWang, terrainOf, terrains: terrainNames }),
-    [effectiveTileset, customWang, terrainOf, terrainNames]
-  )
   const tilesetAsset = useAsset(effectiveTileset?.image ?? '')
+  const tilesetAtlas = tilesetAsset?.atlas
+  const terrainOf = useMemo(() => drawnTerrains(materials, tilesetAtlas, wangTerrains), [materials, tilesetAtlas, wangTerrains])
+  const blendTableOf = useMemo(() => pictureBlendTable(tilesetAtlas), [tilesetAtlas])
+  const materialTiles = useMemo(
+    () => ({ tileset: effectiveTileset, blend: tilesetAtlas?.blend ?? null, terrainOf }),
+    [effectiveTileset, tilesetAtlas, terrainOf]
+  )
   const tilesetUrl = tilesetAsset ? assetUrl(tilesetAsset) : ''
 
   useEffect(() => {
-    const canvas = previewCanvasRef.current
+    const canvas = previewCanvas
     if (!canvas) return
-    setPreviewSummary(renderValueToCanvas(canvas, previewValue, previewField))
+    const runPx = ranOver ? cellPx : undefined
+    const summary = renderValueToCanvas(canvas, previewValue, previewField, undefined, runPx)
+    setPreviewSummary(previewValue ? summary : (previewIssue ?? summary))
     previewMapRef.current = previewMap && !previewField && isDungeonMap(previewMap) ? previewMap : null
     setHoveredRoom(null)
-    if (!hasAutoFitRef.current && previewValue) {
-      hasAutoFitRef.current = true
-      requestAnimationFrame(() => fitPreview())
-    }
     const tileset = effectiveTileset
     if (!previewMap || !previewMap.tiles.some((c) => c !== 0) || previewField || !tileset || !tilesetUrl) return
     let alive = true
     const release = loadImageCached(tilesetUrl, (img) => {
       if (!alive) return
-      setPreviewSummary(drawMaterialTiles(canvas, previewMap, tileset, img, terrainOf, blockingMaterials))
+      setPreviewSummary(drawMaterialTiles(canvas, previewMap, tileset, img, blendTableOf, terrainOf, blockingMaterials, goBetween, runPx))
     })
     return () => {
       alive = false
       release()
     }
-  }, [previewValue, previewMap, previewField, fitPreview, effectiveTileset, tilesetUrl, terrainOf, blockingMaterials])
+  }, [previewCanvas, previewValue, previewIssue, previewMap, previewField, ranOver, cellPx, effectiveTileset, tilesetUrl, blendTableOf, terrainOf, blockingMaterials, goBetween])
 
   const handlePreviewPointerDown = (e: PointerEvent<HTMLDivElement>) => {
     if (e.button !== 0 && e.button !== 1) return
@@ -480,16 +502,12 @@ export function MapGeneratorSlateBody({
     if (!panDragRef.current) return
     panDragRef.current = null
     setPanning(false)
-    try {
-      e.currentTarget.releasePointerCapture(e.pointerId)
-    } catch {
-      // ignore if already released
-    }
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId)
   }
 
   const handlePreviewHover = (e: MouseEvent<HTMLCanvasElement>) => {
     if (panDragRef.current) return
-    const canvas = previewCanvasRef.current
+    const canvas = previewCanvas
     const res = previewMapRef.current
     if (!canvas || !res) {
       if (hoveredRoom) setHoveredRoom(null)
@@ -504,19 +522,23 @@ export function MapGeneratorSlateBody({
     const rec = allRecipes.find((r) => r.id === recipeId)
     if (!rec) return
     setActiveRecipeId(rec.id)
-    runnerRef.current.clearCache()
-    setCacheBytes(0)
-    hasAutoFitRef.current = false
-    const cloned = cloneGraph(rec.graph)
-    cloned.seed = graph.seed || makeSeed()
+    preview.clearCache()
+    fitPreview()
+    setOwnSize(sizeOf(rec.graph))
+    const cloned = sizedTo({ ...cloneGraph(rec.graph), seed: graph.seed || newSeed() }, mapSize)
     setGraph(cloned)
     layoutPendingRef.current = rec.builtin === true
-    const pickId = cloned.nodes.find((n) => n.kind !== 'root')?.id ?? cloned.nodes[0]?.id ?? null
+    const pickId = cloned.nodes.find((n) => !mapNodeRegistry.get(n.kind)?.isEntry)?.id ?? cloned.nodes[0]?.id ?? null
     setSelectedNodeId(pickId)
   }
 
   const graphChecks = useExtensions(mapGenGraphCheckRegistry)
-  const { editorProps, problems, applyFix, typesLine, selected } = useGraphDocEditor<MapGraphNode, MapGraph>({
+  const [revealedProperty, setRevealedProperty] = useState<string | null>(null)
+  const revealProperty = useCallback((id: string) => {
+    setRevealedProperty(id)
+    setOpenSlates((prev) => (prev.includes('properties') ? prev : [...prev, 'properties']))
+  }, [])
+  const { editorProps, problems, applyFix, typesLine, selected, placeProperty } = useGraphDocEditor<MapGraphNode, MapGraph>({
     nodes: mapNodeRegistry,
     defs: registeredNodes,
     graph,
@@ -528,9 +550,11 @@ export function MapGeneratorSlateBody({
     onSelectNode: setSelectedNodeId,
     nodeDefaults: savedNodeDefaults,
     afterInline: sizeFromEntry,
-    bodyOf: mapNodeBody
+    bodyOf: mapNodeBody,
+    onPropertyMade: revealProperty
   })
   const problemErrors = problems.filter((p) => p.severity === 'error').length
+  const propertyDrops = useMemo(() => [{ type: GRAPH_PROPERTY_DRAG, drop: (id: string, at: { x: number; y: number }) => void placeProperty(id, at) }], [placeProperty])
 
   const selectedNode = selected?.node ?? null
   const selectedDef = selected?.def ?? null
@@ -545,12 +569,55 @@ export function MapGeneratorSlateBody({
     toast.success(`Saved defaults for ${selectedDef.label}`)
   }
 
-  const handleSaveRecipe = async () => {
-    const name = recipeNameDraft.trim() || `${graph.name} (Copy)`
-    const saved = await saveMapGraph({ ...cloneGraph(graph), id: '', name })
+  const savedActive = savedGraphs.find((g) => g.id === activeRecipeId) ?? (graph.id ? savedGraphs.find((g) => g.id === graph.id) ?? null : null)
+  const builtinActive = builtinRecipes.find((r) => r.id === activeRecipeId) ?? null
+  const recipeTagSuggestions = useMemo(() => tagSuggestions(allRecipes), [allRecipes])
+  const [savingRecipe, setSavingRecipe] = useState(false)
+
+  const syncSavedGraph = (saved: MapGraph, label: string) => {
     setActiveRecipeId(saved.id)
-    setRecipeNameDraft('')
-    toast.success(`Saved recipe "${name}" to vault`)
+    setOwnSize(sizeOf(saved))
+    setGraph(
+      (prev) => ({
+        ...prev,
+        id: saved.id,
+        name: saved.name,
+        description: saved.description,
+        tags: saved.tags,
+        updatedAt: saved.updatedAt
+      }),
+      label
+    )
+    onRecipeSaved?.(saved)
+  }
+
+  const handleSaveRecipeCopy = async (rawName: string) => {
+    const name = rawName.trim() || `${graph.name || 'Recipe'} (Copy)`
+    setSavingRecipe(true)
+    try {
+      const saved = await saveMapGraph({ ...cloneGraph(graph), id: '', name })
+      syncSavedGraph(saved, `Save recipe "${saved.name}"`)
+      toast.success('Saved New Recipe', `"${saved.name}" saved to vault`)
+    } catch (err) {
+      failed('Could not save the map recipe')(err)
+    } finally {
+      setSavingRecipe(false)
+    }
+  }
+
+  const handleUpdateRecipe = async () => {
+    if (!savedActive) return
+    const nextName = graph.name.trim() || savedActive.name
+    setSavingRecipe(true)
+    try {
+      const saved = await saveMapGraph({ ...cloneGraph(graph), id: savedActive.id, name: nextName })
+      syncSavedGraph(saved, `Overwrite recipe "${saved.name}"`)
+      toast.success('Recipe Updated', `Overwrote "${saved.name}" in vault`)
+    } catch (err) {
+      failed('Could not update the map recipe')(err)
+    } finally {
+      setSavingRecipe(false)
+    }
   }
 
   const handleDeleteRecipe = async (id: string) => {
@@ -560,9 +627,11 @@ export function MapGeneratorSlateBody({
 
   const handleExportRecipe = async () => {
     try {
-      const existing = savedGraphs.find((g) => g.id === activeRecipeId)
-      const target = existing ? await saveMapGraph({ ...cloneGraph(graph), id: existing.id }) : await saveMapGraph({ ...cloneGraph(graph), id: '', name: recipeNameDraft.trim() || graph.name })
-      setActiveRecipeId(target.id)
+      const nextName = graph.name.trim() || savedActive?.name || 'Map Recipe'
+      const target = savedActive
+        ? await saveMapGraph({ ...cloneGraph(graph), id: savedActive.id, name: nextName })
+        : await saveMapGraph({ ...cloneGraph(graph), id: '', name: nextName })
+      syncSavedGraph(target, `Save recipe "${target.name}"`)
       openPortableExport({ items: [{ kind: 'mapgraph', id: target.id, title: target.name }] })
     } catch (err) {
       failed('Could not export map recipe')(err)
@@ -591,10 +660,9 @@ export function MapGeneratorSlateBody({
           .then(() => {
             const loaded = useMapGraphStore.getState().graphs.find((g) => g.id === hit.id)
             if (!loaded) return
-            runnerRef.current.clearCache()
-            setCacheBytes(0)
-            hasAutoFitRef.current = false
+            preview.clearCache()
             setGraph(cloneGraph(loaded))
+            setOwnSize(sizeOf(loaded))
             setActiveRecipeId(loaded.id)
             setSelectedNodeId(loaded.nodes[0]?.id ?? null)
           })
@@ -620,45 +688,25 @@ export function MapGeneratorSlateBody({
     toast.success(`Armed ${width}×${height} stamp — click map to place`)
   }
 
-  // Apply final Map Output signal to MapScreen (always runs at true full target resolution, then releases cache)
-  const handleApplyToMap = async () => {
-    const estMb = Math.round(estimateGraphBytes(graph.width, graph.height, graph.nodes.length) / (1024 * 1024))
-    if (estMb > perf.cacheBudgetMb) {
-      toast.info(`Baking full ${graph.width}×${graph.height} map (~${estMb} MB working set)…`)
-    }
+  /** The ways to put the result on the map: the first is the button, all of them its menu. */
+  const applyItems: MenuItem[] = [
+    { label: busy ? 'Applying…' : applyLabel, icon: <Sparkles className="h-3.5 w-3.5" />, hint: 'Put it on the map, keeping what is already there', onSelect: () => void runAndSend(onGenerate) },
+    ...(onGenerateClear
+      ? [{ label: 'Apply and clear', icon: <Eraser className="h-3.5 w-3.5" />, hint: 'Put it on this map layer with everything else on the layer cleared', onSelect: () => void runAndSend(onGenerateClear) }]
+      : []),
+    ...(onStamp
+      ? [{ label: `Stamp ${stampGraph.width}×${stampGraph.height}`, icon: <Stamp className="h-3.5 w-3.5" />, hint: 'Stamp it onto the map at its own size: click where it goes', onSelect: () => void runAndSend(onStamp, stampGraph) }]
+      : [])
+  ]
+
+  // The graph goes to the map, where it runs into the stored map a batch of chunks at a time.
+  const runAndSend = async (send: (config: GeneratedGraph) => Promise<void>, sent: MapGraph = graph) => {
     setBusy(true)
-    setEvaluating(true)
     try {
-      const outId = outputNodeOf(graph)?.id
-      const res = await runnerRef.current.run(graph, {
-        budgetMb: perf.cacheBudgetMb,
-        keepIds: outId ? [outId] : []
-      })
-      if (res.cancelled) return
-      setEvalResult(res.run)
-      setCacheBytes(res.cacheBytes)
-      const out = mapGraphResult(graph, res.run)
-      if (!out) {
-        toast.info('Map Output needs a Map: wire one into it first')
-        return
-      }
-      await onGenerate({
-        type: isDungeonMap(out.map) ? 'dungeon' : 'overworld',
-        kind: 'graph',
-        width: out.map.width,
-        height: out.map.height,
-        seed: graph.seed,
-        config: {},
-        prebuilt: out,
-        graph: cloneGraph(graph)
-      })
-      // Release intermediate buffers immediately after baking
-      runnerRef.current.clearCache()
-      setCacheBytes(0)
+      await send({ graph: cloneGraph(sent) })
     } catch (err) {
       failed('Could not apply map')(err)
     } finally {
-      setEvaluating(false)
       setBusy(false)
     }
   }
@@ -679,92 +727,155 @@ export function MapGeneratorSlateBody({
   return (
     <MaterialTilesContext.Provider value={materialTiles}>
     <div ref={stageRef} className="flex h-full w-full flex-col overflow-hidden bg-bg select-none">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/50 tone-panel-90 px-3 py-1.5">
-        <div className="flex items-center gap-2">
-          {onClose && (
-            <Button size="sm" variant="ghost" icon={<ArrowLeft className="h-3.5 w-3.5" />} onClick={onClose} title="Return to Map Editor">
-              Map
-            </Button>
-          )}
-          <MapIcon className="h-4 w-4 text-accent" />
-          <span className="font-display text-[13px] font-bold text-ink">Map Generator</span>
-          <span className="font-ui text-[11px] text-dim">— {graph.name}</span>
-          <span className="border border-line/45 tone-well-70 px-1.5 py-0.5 font-data text-[10px] text-dim" title="Target size set on Map Root">
-            {rootSize.width}×{rootSize.height}
-          </span>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-1.5">
-          <Button
-            size="sm"
-            variant={previewQuality === 'draft' ? 'secondary' : 'ghost'}
-            onClick={() => setPreviewQuality((q) => (q === 'draft' ? 'full' : 'draft'))}
+      <StudioHeader
+        className={MAP_GRAPH_KINDS[changes ? 'change' : 'make'].topBar}
+        onBack={onClose}
+        backLabel="Map"
+        backTitle="Return to Map Editor"
+        lead={<MapGraphKindBadge use={changes ? 'change' : 'make'} />}
+        name={graph.name}
+        onRename={(name) => setGraph((prev) => ({ ...prev, name }), 'Rename recipe')}
+        tags={graph.tags ?? []}
+        onTags={(tags) => setGraph((prev) => ({ ...prev, tags: tags.length ? tags : undefined }), 'Tag recipe')}
+        tagSuggestions={recipeTagSuggestions}
+        description={graph.description}
+        onDescription={(description) => setGraph((prev) => ({ ...prev, description: description || undefined }), 'Describe recipe', 'mapgen:description')}
+        status={
+          <span
+            className={cn(
+              'border px-1.5 py-0.5 font-label text-[9.5px] caps-8',
+              savedActive ? 'border-accent/45 bg-accent/12 text-accent' : 'border-line/45 tone-well-70 text-dim'
+            )}
             title={
-              previewQuality === 'draft'
-                ? `Draft preview (${effectiveDraft.width}×${effectiveDraft.height} of ${rootSize.width}×${rootSize.height}) — click for Full resolution`
-                : `Full preview (${rootSize.width}×${rootSize.height}) — click for fast Draft (≤${perf.draftMaxSide}px)`
+              savedActive
+                ? `Editing saved recipe "${savedActive.name}" — open Save to overwrite it or save as a new recipe`
+                : builtinActive
+                  ? 'Built-in preset — open Save As to save your own recipe'
+                  : 'Unsaved graph — open Save As to save it as a recipe'
             }
           >
-            {previewQuality === 'draft' ? (effectiveDraft.scaled ? `Draft ${effectiveDraft.width}×${effectiveDraft.height}` : 'Draft') : 'Full'}
-          </Button>
+            {savedActive ? 'Saved' : builtinActive ? 'Built-in' : 'Unsaved'}
+          </span>
+        }
+        save={{
+          current: savedActive?.name ?? builtinActive?.name ?? graph.name,
+          suggestedNewName: savedActive
+            ? graph.name.trim() && graph.name.trim() !== savedActive.name
+              ? graph.name.trim()
+              : `${savedActive.name} (Copy)`
+            : builtinActive
+              ? graph.name.trim() && graph.name.trim() !== builtinActive.name
+                ? graph.name.trim()
+                : `${builtinActive.name} (Copy)`
+              : graph.name.trim() || 'New Recipe',
+          canUpdate: savedActive !== null,
+          isBuiltin: savedActive === null && builtinActive !== null,
+          busy: savingRecipe,
+          onUpdate: () => void handleUpdateRecipe(),
+          onSaveCopy: (name) => void handleSaveRecipeCopy(name)
+        }}
+        portability={{
+          onImport: handleOpenImport,
+          importLabel: 'Import Map Recipe…',
+          onExport: () => void handleExportRecipe(),
+          exportLabel: 'Export Map Recipe…',
+          onCopyRecipe: () => void handleCopyDsl(),
+          copyRecipeLabel: 'Copy .maprecipe'
+        }}
+        onDelete={
+          savedActive
+            ? () =>
+                confirmDelete(`Delete saved recipe "${savedActive.name}"?`, 'This saved map recipe will be removed from your vault.', async () => {
+                  await handleDeleteRecipe(savedActive.id)
+                })
+            : undefined
+        }
+        deleteTitle={savedActive ? `Delete saved recipe "${savedActive.name}"` : undefined}
+        editorControls={
+          <>
+            {changes ? (
+              <span className="border border-tint-cyan/35 tone-well-70 px-1.5 py-0.5 font-data text-[10px] text-tint-cyan" title="Modifies an existing map of this size">
+                Modifies {mapFrame.width}×{mapFrame.height}
+              </span>
+            ) : (
+              <div title="Map size in tiles: Apply makes the map this size">
+                <VectorField
+                  dense
+                  proportional
+                  commitOnRelease
+                  labels={['W', 'H']}
+                  min={MAP_SIDE_MIN}
+                  max={MAP_SIDE_MAX}
+                  step={8}
+                  value={[rootSize.width, rootSize.height]}
+                  onChange={([w, h]) => setGraph((prev) => graphAtSize(prev, { width: Math.max(MAP_SIDE_MIN, Math.round(w)), height: Math.max(MAP_SIDE_MIN, Math.round(h)) }), 'Map size', 'map-size')}
+                  className="w-48"
+                />
+              </div>
+            )}
 
-          <Button
-            size="sm"
-            variant={liveEval ? 'secondary' : 'ghost'}
-            icon={liveEval ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-            onClick={() => setLiveEval((v) => !v)}
-            title={liveEval ? 'Live auto-evaluation ON — click to pause (manual Run)' : 'Live auto-evaluation PAUSED — click to resume'}
-          >
-            {liveEval ? 'Live' : 'Paused'}
-          </Button>
+            {work}
 
-          {evaluating ? (
-            <Button size="sm" variant="danger" icon={<Square className="h-3 w-3" />} onClick={handleStopRun} title="Stop evaluation immediately and free worker memory">
-              Stop
-            </Button>
-          ) : (
-            (!liveEval || stale) && (
-              <Button size="sm" variant={stale ? 'primary' : 'secondary'} icon={<Play className="h-3 w-3" />} onClick={triggerManualRun} title="Run graph now (Ctrl+Enter)">
-                Run
-              </Button>
-            )
-          )}
-
-          {cacheBytes >= 16 * 1024 * 1024 && (
             <Button
               size="sm"
-              variant="ghost"
-              icon={<Trash2 className="h-3 w-3" />}
-              onClick={handleClearCache}
-              title={`Cached node buffers: ${(cacheBytes / (1024 * 1024)).toFixed(0)} MB — click to clear`}
+              variant={draft ? 'secondary' : 'ghost'}
+              onClick={() => setPreviewQuality((q) => (q === 'draft' ? 'full' : 'draft'))}
+              title={
+                previewQuality === 'full' && draft
+                  ? `Zoomed out past ${perf.autoPauseCells} cells: a draft of all ${rootSize.width}×${rootSize.height} — zoom in for full detail`
+                  : draft
+                  ? `Draft preview (${effectiveDraft.width}×${effectiveDraft.height} of ${rootSize.width}×${rootSize.height}) — click for Full resolution`
+                  : `Full preview (${rootSize.width}×${rootSize.height}) — click for fast Draft (≤${perf.draftMaxSide}px)`
+              }
             >
-              {Math.round(cacheBytes / (1024 * 1024))}MB
+              {draft ? (effectiveDraft.scaled ? `Draft ${effectiveDraft.width}×${effectiveDraft.height}` : 'Draft') : 'Full'}
             </Button>
-          )}
 
-          <span className="h-4 w-px bg-line/40" />
+            <Button
+              size="sm"
+              variant={liveEval ? 'secondary' : 'ghost'}
+              icon={liveEval ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+              onClick={() => setLiveEval((v) => !v)}
+              title={liveEval ? 'Live auto-evaluation ON — click to pause (manual Run)' : 'Live auto-evaluation PAUSED — click to resume'}
+            >
+              {liveEval ? 'Live' : 'Paused'}
+            </Button>
 
-          <Button size="sm" variant="ghost" icon={<Upload className="h-3.5 w-3.5" />} onClick={handleOpenImport} title="Import Map Recipe (paste .maprecipe / JSON, or choose a file)">
-            Import
-          </Button>
+            {evaluating ? (
+              <Button size="sm" variant="danger" icon={<Square className="h-3 w-3" />} onClick={handleStopRun} title="Stop evaluation immediately and free worker memory">
+                Stop
+              </Button>
+            ) : (
+              (!liveEval || stale) && (
+                <Button size="sm" variant={stale ? 'primary' : 'secondary'} icon={<Play className="h-3 w-3" />} onClick={triggerManualRun} title="Run graph now (Ctrl+Enter)">
+                  Run
+                </Button>
+              )
+            )}
 
-          <Button size="sm" variant="ghost" icon={<Download className="h-3.5 w-3.5" />} onClick={() => void handleExportRecipe()} title="Export Map Recipe (PNG card, JSON, or .sevenpack bundle)">
-            Export
-          </Button>
+            {cacheBytes >= 16 * 1024 * 1024 && (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<Trash2 className="h-3 w-3" />}
+                onClick={handleClearCache}
+                title={`Cached node buffers: ${(cacheBytes / (1024 * 1024)).toFixed(0)} MB — click to clear`}
+              >
+                {Math.round(cacheBytes / (1024 * 1024))}MB
+              </Button>
+            )}
 
-          <Button size="sm" variant="ghost" icon={<Copy className="h-3.5 w-3.5" />} onClick={() => void handleCopyDsl()} title="Copy .maprecipe text for an agent" />
-
-          <Button size="sm" variant="primary" icon={<Sparkles className="h-3.5 w-3.5" />} onClick={() => void handleApplyToMap()} disabled={busy}>
-            {busy ? 'Applying…' : applyLabel}
-          </Button>
-        </div>
-      </header>
+            <SplitButton title="Put it on the map" disabled={busy} items={applyItems} />
+          </>
+        }
+      />
 
       <div className="relative min-h-0 flex-1">
       <GraphSlateStackProvider>
         <NodeGraphEditor
           editorId="map-generator-graph"
           {...editorProps}
+          drops={propertyDrops}
           layoutKey={layoutKey}
           layoutFlow="data"
           history={graphHistory}
@@ -798,64 +909,18 @@ export function MapGeneratorSlateBody({
           }}
           toolbarExtra={
             <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => toggleSlate('preview')}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1 border px-2 font-label text-[10px] font-semibold cursor-pointer',
-                  isSlateOpen('preview')
-                    ? 'border-accent bg-accent/20 text-accent'
-                    : 'border-line/55 tone-well-70 text-dim hover:text-ink'
-                )}
-              >
-                <Eye className="h-3 w-3" />
-                <span>Preview</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleSlate('inspector')}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1 border px-2 font-label text-[10px] font-semibold cursor-pointer',
-                  isSlateOpen('inspector')
-                    ? 'border-accent bg-accent/20 text-accent'
-                    : 'border-line/55 tone-well-70 text-dim hover:text-ink'
-                )}
-              >
-                <Sliders className="h-3 w-3" />
-                <span>Inspector</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleSlate('recipes')}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1 border px-2 font-label text-[10px] font-semibold cursor-pointer',
-                  isSlateOpen('recipes')
-                    ? 'border-accent bg-accent/20 text-accent'
-                    : 'border-line/55 tone-well-70 text-dim hover:text-ink'
-                )}
-              >
-                <BookMarked className="h-3 w-3" />
-                <span>Recipes</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => toggleSlate('problems')}
+              <SlateToggleButton icon={<Eye />} label="Preview" on={isSlateOpen('preview')} onClick={() => toggleSlate('preview')} />
+              <SlateToggleButton icon={<Sliders />} label="Inspector" on={isSlateOpen('inspector')} onClick={() => toggleSlate('inspector')} />
+              <SlateToggleButton icon={<ListTree />} label={`Properties${graph.properties?.length ? ` ${graph.properties.length}` : ''}`} on={isSlateOpen('properties')} onClick={() => toggleSlate('properties')} />
+              <SlateToggleButton icon={<BookMarked />} label="Recipes" on={isSlateOpen('recipes')} onClick={() => toggleSlate('recipes')} />
+              <SlateToggleButton
+                icon={<AlertTriangle />}
+                label={problems.length}
+                on={isSlateOpen('problems')}
+                warn={problemErrors > 0}
                 title={problems.length ? `${problems.length} problem${problems.length === 1 ? '' : 's'} in this graph` : 'No problems'}
-                className={cn(
-                  'inline-flex h-7 items-center gap-1 border px-2 font-label text-[10px] font-semibold cursor-pointer',
-                  isSlateOpen('problems')
-                    ? 'border-accent bg-accent/20 text-accent'
-                    : problemErrors
-                      ? 'border-alert/60 tone-well-70 text-alert'
-                      : 'border-line/55 tone-well-70 text-dim hover:text-ink'
-                )}
-              >
-                <AlertTriangle className="h-3 w-3" />
-                <span>{problems.length}</span>
-              </button>
+                onClick={() => toggleSlate('problems')}
+              />
 
               {selectedMaskSignal && (
                 <Button variant="ghost" size="sm" onClick={handleArmSelectedStamp}>
@@ -906,7 +971,7 @@ export function MapGeneratorSlateBody({
               >
                   <div className="flex h-full min-h-[220px] flex-col">
                     <div
-                      ref={previewViewportRef}
+                      ref={setPreviewViewport}
                       onPointerDown={handlePreviewPointerDown}
                       onPointerMove={handlePreviewPointerMove}
                       onPointerUp={handlePreviewPointerUp}
@@ -923,13 +988,15 @@ export function MapGeneratorSlateBody({
                           transformOrigin: 'center center'
                         }}
                       >
-                        <canvas
-                          ref={previewCanvasRef}
-                          onMouseMove={handlePreviewHover}
-                          onMouseLeave={() => setHoveredRoom(null)}
-                          className="pointer-events-auto border border-line/50 shadow-lg"
-                          style={{ imageRendering: 'pixelated' }}
-                        />
+                        <div className="relative shrink-0 border border-line/50 shadow-lg" style={{ width: frame.width * cellPx, height: frame.height * cellPx }}>
+                          <canvas
+                            ref={setPreviewCanvas}
+                            onMouseMove={handlePreviewHover}
+                            onMouseLeave={() => setHoveredRoom(null)}
+                            className="pointer-events-auto absolute [image-rendering:pixelated]"
+                            style={placed}
+                          />
+                        </div>
                       </div>
 
                       <div className="pointer-events-none absolute bottom-1.5 left-1.5 right-1.5 flex items-center justify-between gap-2 text-[9.5px] font-mono text-dim">
@@ -997,6 +1064,19 @@ export function MapGeneratorSlateBody({
                   )}
                 </GraphCanvasSlate>
 
+              <GraphCanvasSlate
+                open={isSlateOpen('properties')}
+                storageKey="mapGen.properties.v1"
+                title="Properties"
+                tag={`${graph.properties?.length ?? 0}`}
+                defaultCorner="top-left"
+                defaultWidth={380}
+                defaultHeight={520}
+                onClose={() => toggleSlate('properties')}
+              >
+                <GraphPropertiesPanel graph={graph} reveal={revealedProperty} types={propertyTypeChoices(registeredNodes)} onChange={(properties) => setGraph((prev) => ({ ...prev, properties }), 'Change properties')} />
+              </GraphCanvasSlate>
+
               {/* 3. Visual Recipes Gallery Slate */}
               <GraphCanvasSlate
                 open={isSlateOpen('recipes')}
@@ -1009,28 +1089,14 @@ export function MapGeneratorSlateBody({
                 defaultHeight={520}
                 onClose={() => toggleSlate('recipes')}
               >
-                  <div className="flex flex-col gap-3">
-                    <div className="flex items-center gap-1.5">
-                      <Input
-                        value={recipeNameDraft}
-                        onChange={(e) => setRecipeNameDraft(e.target.value)}
-                        placeholder="Save current graph as…"
-                        className="h-7 flex-1 text-[11px]"
-                      />
-                      <Button variant="primary" size="sm" onClick={handleSaveRecipe} title="Save recipe to vault">
-                        <Save className="h-3.5 w-3.5" />
-                      </Button>
-                    </div>
-
-                    <RecipeGallery
-                      recipes={allRecipes}
-                      activeId={activeRecipeId}
-                      onPick={loadRecipe}
-                      onCopyDsl={(rec) => void handleCopyRecipe(rec)}
-                      onDelete={(id) => void handleDeleteRecipe(id)}
-                    />
-                  </div>
-                </GraphCanvasSlate>
+                <RecipeGallery
+                  recipes={allRecipes}
+                  activeId={activeRecipeId}
+                  onPick={loadRecipe}
+                  onCopyDsl={(rec) => void handleCopyRecipe(rec)}
+                  onDelete={(id) => void handleDeleteRecipe(id)}
+                />
+              </GraphCanvasSlate>
 
               {/* 4. Graph Problems Slate */}
               <GraphCanvasSlate

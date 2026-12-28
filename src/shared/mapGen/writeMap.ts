@@ -1,12 +1,13 @@
-import { WANG_TERRAIN_COLORS, resolveMaterialTiles } from 'agent_map_gen'
-import type { MapValue } from '../graphTypes'
-import { blockingTileCodes, mapGenMaterialRegistry, materialTerrains } from '../extensions/mapGen/materials'
-import { ANY_ZOOM, type CreatureSpawner, type MapData, type TileLayerData, type Tileset } from '../maps'
-import type { MapGraph } from '../mapGraphs'
+import { resolveMaterialTiles } from 'agent_map_gen'
+import { blockingTileCodes, mapGenMaterialRegistry, materialTerrains, unlinkedMaterials, type MapGenMaterialDef } from '../extensions/mapGen/materials'
+import type { MapData, Tileset } from '../maps'
+import type { TileArea } from '../mapLayers/collision'
+import type { SpriteAtlasMeta } from '../spriteAtlas'
+import { pictureBlendTable } from '../tilesetBlend'
 import type { MapGraphResult } from './nodes/result'
-import { regionCentroids } from './nodes/io'
 
-const CELL = 32
+/** The tile size, in pixels, every generated map is made at. */
+export const GENERATED_CELL = 32
 
 /** The bundled terrain tileset every generated map paints with (`maps.ensureDefaultTileset`). */
 export interface BundledTileset {
@@ -43,70 +44,39 @@ export function terrainTilesetFor(map: MapData, bundled: BundledTileset | null):
   )
 }
 
-/** A graph's Map as ground and collision tiles of the bundled tileset (materials → Wang terrains). */
-export function graphResultTiles(out: MapGraphResult) {
+/**
+ * Tile code → blend terrain each material is drawn with on a tileset picture: the terrain the picture links it to
+ * (its `materialTerrains`) or `chosen` (Map Output's pick), when the picture has that terrain.
+ */
+export function drawnTerrains(materials: readonly MapGenMaterialDef[], atlas: SpriteAtlasMeta | null | undefined, chosen: Record<string, string> | undefined): Record<number, string> {
+  const has = new Set(pictureBlendTable(atlas).colors)
+  return Object.fromEntries(Object.entries(materialTerrains(materials, atlas?.materialTerrains, chosen)).filter(([, name]) => has.has(name)))
+}
+
+/**
+ * A graph's Map as ground tiles of the tileset picture's own blend table (`drawnTerrains`). `unlinked` lists
+ * materials the map uses that draw with no terrain; their tiles are drawn as the map edge's terrain.
+ */
+export function graphResultTiles(out: MapGraphResult, atlas: SpriteAtlasMeta | null | undefined) {
   const materials = mapGenMaterialRegistry.list()
-  return resolveMaterialTiles(out.map, {
-    firstGid: 1,
-    terrainOf: materialTerrains(materials, WANG_TERRAIN_COLORS, out.terrains),
-    blocking: blockingTileCodes(materials)
-  })
+  const terrainOf = drawnTerrains(materials, atlas, out.terrains)
+  return { ...groundTilesIn(out, atlas)({ column: 0, row: 0, columns: out.map.width, rows: out.map.height }), unlinked: unlinkedMaterials(materials, out.map.tiles, terrainOf) }
 }
 
-/** Spawner markers at a graph's landmarks (each distinct non-zero region ID in `anchors`). */
-export function anchorSpawners(out: MapGraphResult): CreatureSpawner[] {
-  if (!out.anchors) return []
-  return regionCentroids(out.anchors).map((p) => ({
-    id: crypto.randomUUID(),
-    name: `Landmark ${p.id}`,
-    monsterId: '',
-    at: {
-      x: Math.round(p.x * CELL + CELL / 2),
-      y: Math.round(p.y * CELL + CELL / 2)
-    },
-    count: 1,
-    radius: 96,
-    disposition: 'hostile',
-    spawnWhen: 'map_load',
-    resetWhen: 'never'
-  }))
+/**
+ * A graph's Map drawn as ground tiles an area at a time (`resolveMaterialTiles` over the area): each area's tiles, row by
+ * row, come out as drawing the whole map gives them there, reading the Map only as far past the area as blends reach
+ * (`TILE_READ_REACH`). `out` may be part of a bigger result (`origin`: where its top-left cell lies in it): its tiles are
+ * then drawn as over the whole, given it reaches that far past each area asked (or to the whole's edge).
+ */
+export function groundTilesIn(
+  out: Pick<MapGraphResult, 'map' | 'terrains' | 'goBetween'>,
+  atlas: SpriteAtlasMeta | null | undefined,
+  origin: { column: number; row: number } = { column: 0, row: 0 }
+): (area: TileArea) => ReturnType<typeof resolveMaterialTiles> {
+  const materials = mapGenMaterialRegistry.list()
+  const options = { firstGid: 1, terrainOf: drawnTerrains(materials, atlas, out.terrains), blocking: blockingTileCodes(materials), goBetween: out.goBetween, wangData: pictureBlendTable(atlas), origin: { x: origin.column, y: origin.row } }
+  return (area) => resolveMaterialTiles(out.map, { ...options, area: { x: area.column, y: area.row, width: area.columns, height: area.rows } })
 }
 
-export interface GeneratedWrite {
-  /** Names the layers: `<label> Ground` / `<label> Collision`. */
-  label: string
-  map: MapValue
-  tiles: { groundTiles: number[]; collisionTiles: number[] }
-  tileset?: Tileset
-  spawners?: CreatureSpawner[]
-  generator?: MapGraph
-  /** Overwrite this map's layers of the same names instead of adding new ones on top. */
-  replace?: boolean
-}
 
-/** The map with a generated Map painted on: its ground and collision layers, tileset, size, spawners and the graph it came from. */
-export function writeGeneratedMap(draft: MapData, w: GeneratedWrite): { map: MapData; groundId: string } {
-  const { width, height } = w.map
-  const layer = (suffix: string, tiles: number[], visible: boolean, opacity: number): TileLayerData => {
-    const name = `${w.label} ${suffix}`
-    const old = w.replace ? draft.layers.find((l): l is TileLayerData => l.kind === 'tiles' && l.name === name) : undefined
-    return { id: old?.id ?? crypto.randomUUID(), kind: 'tiles', name, visible: old?.visible ?? visible, opacity: old?.opacity ?? opacity, offset: { x: 0, y: 0 }, zoom: ANY_ZOOM, columns: width, rows: height, tiles }
-  }
-  const ground = layer('Ground', w.tiles.groundTiles, true, 1)
-  const collision = layer('Collision', w.tiles.collisionTiles, false, 0.5)
-  const replaced = new Set([ground.id, collision.id])
-  const rest = draft.layers.filter((l) => !replaced.has(l.id) && !(l.kind === 'tiles' && l.name.startsWith('Tile Layer') && l.tiles.every((t) => t === 0)))
-  const tileset = w.tileset
-  return {
-    groundId: ground.id,
-    map: {
-      ...draft,
-      size: { w: width * CELL, h: height * CELL },
-      tile: { w: CELL, h: CELL },
-      tilesets: tileset && !draft.tilesets.some((t) => t.id === tileset.id) ? [...draft.tilesets, tileset] : draft.tilesets,
-      layers: [ground, collision, ...rest],
-      spawners: [...(draft.spawners ?? []), ...(w.spawners ?? [])],
-      ...(w.generator ? { generator: w.generator } : {})
-    }
-  }
-}

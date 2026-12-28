@@ -2,14 +2,14 @@
 id = signpost
 name = "Signpost"
 tags = sign, text, starter
-description = "Shows its text when read."
+description = "Shows its message when read. Edit the message in Pieces."
 order = 80
 
 [object]
-collision = solid
+collision = when_allowed
 width = 32
 height = 48
 footprint = 0.35, 0.8, 0.3, 0.2
 
 [pieces]
-world.cue
+world.cue message="A weathered signpost. Edit this text in Pieces."

@@ -10,7 +10,7 @@ import type {
 } from '@shared/portability'
 import { data } from '../data/hub'
 import { USER, kindNamed, type Kind } from '../library/kinds'
-import { assetsIn } from '../library/packing'
+import { assetsIn, type EntryFiles } from '../library/packing'
 import { readPortabilityPrefs } from './prefs'
 
 export type PortableKind = Kind & Required<Pick<Kind, 'pack' | 'unpack'>>
@@ -22,12 +22,15 @@ export function isPortableKind(k: Kind | undefined): k is PortableKind {
 export interface CollectedBundle {
   roots: { kind: string; id: string; title: string }[]
   entries: PortableEntryRecord[]
+  /** The files an entry carries beside it, by its place in `entries` (each read only when written). */
+  entryFiles: Map<number, EntryFiles>
   files: { meta: PortableFileMeta; data: Buffer }[]
   about: CarryAbout
 }
 
 export function collectPortableBundle(specs: PortableExportItemSpec[], includeDependencies: boolean): CollectedBundle {
   const entries: PortableEntryRecord[] = []
+  const entryFiles = new Map<number, EntryFiles>()
   const roots: { kind: string; id: string; title: string }[] = []
   const seen = new Set<string>()
   const rootKeys = new Set(specs.map((s) => `${s.kind}/${s.id}`))
@@ -54,6 +57,8 @@ export function collectPortableBundle(specs: PortableExportItemSpec[], includeDe
         return
       }
       const title = k.title(id)
+      const files = k.files?.(id, options) ?? null
+      if (files) entryFiles.set(entries.length, files)
       entries.push({ kind: k.kind, id, title, value, isDependency: !rootKeys.has(key) })
       if (isRoot) roots.push({ kind: k.kind, id, title })
     } else if (k.export && isRoot) {
@@ -90,6 +95,7 @@ export function collectPortableBundle(specs: PortableExportItemSpec[], includeDe
   return {
     roots,
     entries,
+    entryFiles,
     files,
     about: buildCarryAbout(entries, null, roots.length)
   }
@@ -159,11 +165,15 @@ export function estimatePortableBundle(args: {
   const estimateItems: PortableEstimateItem[] = []
   const dependencies: PortabilityEstimate['dependencies'] = []
   let entryRawTotal = 0
+  let entryFileBytes = 0
 
   const assetSizeById = new Map(bundle.files.map((f) => [f.meta.id, f.meta.size]))
 
-  for (const e of bundle.entries) {
-    const jsonBytes = Buffer.byteLength(JSON.stringify(e.value ?? null), 'utf8')
+  for (const [index, e] of bundle.entries.entries()) {
+    // An entry's files (a map's chunks) count by their stored size: none is read for an estimate.
+    const fileBytes = bundle.entryFiles.get(index)?.bytes() ?? 0
+    entryFileBytes += fileBytes
+    const jsonBytes = Buffer.byteLength(JSON.stringify(e.value ?? null), 'utf8') + fileBytes
     entryRawTotal += jsonBytes
     const k = kindNamed(e.kind)
     const label = k?.label ?? e.kind
@@ -189,7 +199,7 @@ export function estimatePortableBundle(args: {
   const totalAssetBytes = bundle.files.reduce((sum, f) => sum + f.meta.size, 0)
   const rawBytes = entryRawTotal + totalAssetBytes
   const estimatedJsonBytes = entryRawTotal + Math.ceil(totalAssetBytes * 1.34)
-  const compressedBytes = zlib.deflateSync(Buffer.from(JSON.stringify(bundle.entries), 'utf8')).length + totalAssetBytes
+  const compressedBytes = zlib.deflateSync(Buffer.from(JSON.stringify(bundle.entries), 'utf8')).length + totalAssetBytes + entryFileBytes
 
   const exceedsJsonWarn = prefs.warnJsonMb > 0 && estimatedJsonBytes > prefs.warnJsonMb * mb
   const exceedsCardWarn = prefs.warnCardMb > 0 && compressedBytes > prefs.warnCardMb * mb

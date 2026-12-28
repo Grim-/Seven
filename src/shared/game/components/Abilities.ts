@@ -1,5 +1,9 @@
+import { ABILITY_TEMPLATES } from '../templateKinds'
+import type { UpholdingCast } from '../interfaces/Upheld'
 import type { AbilityUser } from '../interfaces/AbilityUser'
-import { Component, createComponent, registerComponent, type ComponentDef, type GameEntity, type TooltipRow } from '../core'
+import { Component, createComponent, evaluate, registerComponent, rollInt, type ComponentDef, type GameEntity, type TooltipRow } from '../core'
+import { contest, rollCheck } from '../rules/check'
+import { OnHurt } from '../signals/body/OnHurt'
 import { OnCast } from '../signals/abilities/OnCast'
 import { OnUse } from '../signals/actions/OnUse'
 import { UsePayload } from '../signals/payloads/UsePayload'
@@ -66,12 +70,15 @@ export class Ability extends Action {
   static readonly ICON: string = 'Wand2'
   static readonly DESCRIPTION: string = 'An ability or spell. Using it pays its cost and sends OnUse to its pieces, which chain by sending further events.'
   static readonly PARAMS = {
-    id: { kind: 'text' as const, default: '', description: 'Which ability this is.' },
+    id: { kind: 'template' as const, templateKind: ABILITY_TEMPLATES, default: '', description: 'Which ability this is.' },
     label: { kind: 'text' as const, default: '', description: 'Its name.' },
     image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this ability or spell.', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'Short description or rules summary.' },
     cost: { kind: 'values' as const, templateKind: 'stat', default: {}, description: 'Resource stat id to amount spent on use.', section: 'Costs' },
     range: { kind: 'number' as const, default: 5, min: 0, description: 'Reach in feet. 0 is self only.', section: 'Timing and reach' },
+    concentration: { kind: 'flag' as const, default: false, description: 'Lasts only while its caster keeps concentrating: one at a time, casting another ends it, and a failed save after taking damage ends everything it keeps going.', section: 'Timing and reach' },
+    concentrationCheck: { kind: 'template' as const, templateKind: 'check', default: 'con', description: 'The check the caster rolls to keep concentrating after taking damage.', section: 'Timing and reach' },
+    concentrationDc: { kind: 'formula' as const, default: 'max(10, floor(damage / 2))', description: 'DC of that save; damage is the damage taken.', section: 'Timing and reach' },
     weaponRange: { kind: 'flag' as const, default: false, description: 'Use the reach of the weapon it is inside instead of Range.', section: 'Timing and reach' },
     unarmedOnly: { kind: 'flag' as const, default: false, description: 'Only available when no weapon is equipped (e.g. fists). Natural weapons like claws leave this off.', section: 'Timing and reach' },
     itemCost: { kind: 'values' as const, default: {}, description: 'Item resource id (charges, a magazine) to amount spent, from the item it is inside.', section: 'Costs' },
@@ -178,6 +185,7 @@ export class Ability extends Action {
       return this.params.unarmedOnly && hasWieldedWeapon(this.entity) ? 'unavailable while wielding a weapon' : 'it is not known'
     }
     if (ctx.distance > this.reach() && ctx.target !== ctx.user) return 'out of range'
+    if (this.params.concentration && !ctx.user.catalog.check(String(this.params.concentrationCheck))) return `its concentration check "${String(this.params.concentrationCheck)}" is not defined`
     for (const [stat, amount] of Object.entries(this.cost)) if ((Resource.of(ctx.user, stat)?.get() ?? 0) < amount) return `not enough ${ctx.user.catalog.stat(stat)?.label ?? stat}`
     for (const [id, amount] of Object.entries(this.itemCost)) {
       const pool = this.item ? ItemResource.of(this.item, id) : null
@@ -191,14 +199,24 @@ export class Ability extends Action {
     return true
   }
 
+  /** A concentration spell's cast: its caster's spell book now holds it, and whatever this use leaves behind is kept going by it. */
+  private startConcentration(user: GameEntity): UpholdingCast | null {
+    const book = user.comp(Abilities)
+    if (!this.params.concentration || !book) return null
+    const cast = crypto.randomUUID()
+    book.concentrate(cast, String(this.params.concentrationCheck), String(this.params.concentrationDc))
+    return { caster: user.uid, cast }
+  }
+
   use(ctx: UseContext): true | string {
     const check = this.canUse(ctx)
     if (check !== true) return check
     this.spendCosts(ctx.user)
+    const upheld = this.startConcentration(ctx.user)
     const used = { action: this.id, target: ctx.target?.uid ?? null }
     ctx.user.emit(OnCast, UsePayload.of(used), contextOf(ctx))
     ctx.user.emit(OnUse, UsePayload.of(used), contextOf(ctx))
-    this.fire('OnUse', ctx)
+    this.fire('OnUse', { ...ctx, upheld })
     return true
   }
 
@@ -213,6 +231,7 @@ export class Ability extends Action {
     const check = this.canUse({ ...base, user, target: list[0] })
     if (check !== true) return check
     this.spendCosts(user)
+    const upheld = this.startConcentration(user)
     const used = { action: this.id, target: list[0]?.uid ?? null }
     const context = contextOf({ ...base, user, target: list[0] })
     user.emit(OnCast, UsePayload.of(used), context)
@@ -224,6 +243,7 @@ export class Ability extends Action {
         ...base,
         user,
         target,
+        upheld,
         collect: (r) => {
           targetResults.push(r)
           base.collect?.(r)
@@ -247,6 +267,9 @@ export class Abilities extends Component implements AbilityUser {
   static readonly ICON: string = 'BookOpen'
   static readonly DESCRIPTION: string = 'The abilities and spells an entity knows: its spell book.'
   static readonly PARAMS = {}
+  /** The cast it is concentrating on, with the check and DC formula of its save; one at a time. */
+  private concentration: { cast: string; check: string; dc: string } | null = null
+  private rolls = 0
 
   canApply(host: Component | GameEntity): true | string {
     return 'catalog' in host ? true : 'abilities belong on an entity'
@@ -258,6 +281,52 @@ export class Abilities extends Component implements AbilityUser {
 
   find(id: string): Ability | null {
     return this.known.find((a) => a.id === id) ?? null
+  }
+
+  /** The cast it is concentrating on ('' when none). */
+  get concentratingOn(): string {
+    return this.concentration?.cast ?? ''
+  }
+
+  /** Starts concentrating on a new cast, dropping the one it held before. */
+  concentrate(cast: string, check: string, dc: string): void {
+    this.concentration = { cast, check, dc }
+  }
+
+  onApplied(): void {
+    super.onApplied()
+    const entity = this.entity
+    if (entity) this.listen(entity, OnHurt, (payload) => this.keepConcentration(entity, payload.amount))
+  }
+
+  /** After a hit: the spell's check against its DC formula, or the concentration ends. A check no longer defined can't be passed. */
+  private keepConcentration(entity: GameEntity, amount: number): void {
+    if (!this.concentration) return
+    const check = entity.catalog.check(this.concentration.check)
+    if (!check) {
+      this.concentration = null
+      return
+    }
+    const roll = rollCheck(entity, check, (sides) => rollInt(entity.uid, `${this.uid}:${entity.at ?? 0}:${this.rolls++}`, 1, sides))
+    const dc = evaluate(this.concentration.dc, {
+      value: (name) => {
+        if (name === 'damage') return amount
+        const [who, stat] = name.split('.')
+        return who === 'user' && stat ? (entity.stat(stat) ?? undefined) : undefined
+      }
+    })
+    if (!contest(roll, { dc }).passed) this.concentration = null
+  }
+
+  protected saveState(): Record<string, unknown> {
+    return { ...super.saveState(), concentration: this.concentration }
+  }
+
+  protected loadState(state: Record<string, unknown>): void {
+    super.loadState(state)
+    const held = state.concentration as { cast?: unknown; check?: unknown; dc?: unknown } | null | undefined
+    this.concentration =
+      held && typeof held.cast === 'string' && held.cast && typeof held.check === 'string' && typeof held.dc === 'string' ? { cast: held.cast, check: held.check, dc: held.dc } : null
   }
 
   grant(def: ComponentDef, grantedBy: { id: string; label: string }): Ability | null {

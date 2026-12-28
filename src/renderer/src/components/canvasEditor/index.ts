@@ -11,14 +11,15 @@ export { CanvasEditorShell, type CanvasEditorShellProps } from './CanvasEditorSh
 export {
   CanvasStudio,
   StudioSlateButtonRow,
-  StudioToolRail,
   type CanvasStudioProps,
   type CanvasStudioSlateContext,
   type CanvasStudioSlateDef,
   type CanvasStudioSubView,
   type StudioButtonTone,
-  type StudioSlateButtonItem,
-  type StudioToolRailItem
+  type StudioSlateButtonItem
 } from './CanvasStudio'
 export { ExtensionSchemaInspector } from './ExtensionSchemaInspector'
 export * from './paramControls'
+export * from './ToolFamilyButton'
+export { StudioToolRail, type StudioToolRailItem } from './StudioToolRail'
+export { ToolOptionsSlate } from './ToolOptionsSlate'

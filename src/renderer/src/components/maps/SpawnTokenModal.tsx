@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from 'react'
 import { Skull, Users } from 'lucide-react'
-import type { Point } from '@shared/shapes'
+import type { MapSpot } from '@shared/maps'
 import { EntryPicker } from '../library/EntryPicker'
 import { cn } from '../../lib/cn'
 import { BestiaryPicker } from './BestiaryPicker'
@@ -12,7 +12,7 @@ const TABS: { id: SpawnTab; label: string; icon: ReactNode }[] = [
   { id: 'bestiary', label: 'Bestiary & NPCs', icon: <Skull className="h-3.5 w-3.5" /> }
 ]
 
-export function SpawnTokenModal({ world, map, at, start, onPickSheet, onClose }: { world: string; map: string; at: Point; start: SpawnTab; onPickSheet: (sheet: string) => void; onClose: () => void }) {
+export function SpawnTokenModal({ world, map, at, start, onPickSheet, onClose }: { world: string; map: string; at: MapSpot; start: SpawnTab; onPickSheet: (sheet: string) => void; onClose: () => void }) {
   const [tab, setTab] = useState<SpawnTab>(start)
   return (
     <div className="flex w-[560px] max-w-full flex-col gap-3 p-3 font-ui text-[12px]">

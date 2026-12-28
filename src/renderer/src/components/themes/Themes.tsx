@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Copy, PictureInPicture2, Plus, Star, Trash2 } from 'lucide-react'
+import { Copy, FileText, PictureInPicture2, Plus, Star, Trash2 } from 'lucide-react'
 import { SEVEN_THEME, cleanTheme, type Theme, type ThemeDraft } from '@shared/theme'
 import type { SkinColour } from '@shared/themeLook'
 import { engine } from '../../lib/ipc'
@@ -10,8 +10,9 @@ import { useAgents } from '../../store/agents'
 import { applyTheme, useThemes } from '../../store/themes'
 import { useReportActiveEntry } from '../../store/activeKindEntry'
 import { useScreenSlates } from '../../store/screenSlates'
+import { useThemeStudioHud } from '../../store/themeStudioHud'
 import { useHasForm } from '../../lib/form'
-import { BrowsePick, Button, EmptyState, Panel, Select, askText, MakeOrSaved, useAutosavedState, confirmDelete, type BrowseOption } from '../ui'
+import { BrowsePick, Button, EmptyState, InlineEdit, Input, Panel, Popover, Select, askText, MakeOrSaved, useAutosavedState, confirmDelete, type BrowseOption } from '../ui'
 import { mainColour } from '../../lib/skins/mainColour'
 import { rowMenu } from '../../views/data/entryMenu'
 import { failed } from '../../lib/notify'
@@ -19,7 +20,6 @@ import { noteFailure } from '../../store/problems'
 import { ThemeEditor } from './editor/ThemeEditor'
 
 const NEW = '_new'
-const STUDIO_SLATE_KIND = 'theme-studio'
 
 const SWATCHES: SkinColour[] = ['bg', 'accent', 'accent-soft', 'secondary']
 
@@ -39,13 +39,11 @@ export function Swatches({ theme }: { theme: Theme }) {
 }
 
 export function openThemeStudioSlate(themeId?: string | null): void {
-  const store = useScreenSlates.getState()
-  const existing = store.slates.find((s) => s.body.kind === STUDIO_SLATE_KIND)
-  if (existing) {
-    store.activate(existing.id)
-    return
+  const slates = useScreenSlates.getState()
+  for (const s of slates.slates) {
+    if (s.body.kind === 'theme-studio' && s.open) slates.close(s.id)
   }
-  store.add({ kind: STUDIO_SLATE_KIND, themeId: themeId ?? null }, 'Theme Studio')
+  useThemeStudioHud.getState().openHud(themeId ?? null)
 }
 
 export function ThemeStudioContent({ initial = null, floating = false }: { initial?: string | null; floating?: boolean }) {
@@ -165,6 +163,40 @@ export function ThemeStudioContent({ initial = null, floating = false }: { initi
               Delete
             </Button>
           )}
+          {draft && !readOnly && (
+            <Popover
+              title="Theme details"
+              align="end"
+              trigger={
+                <Button size="sm" variant="ghost" icon={<FileText />} title="Edit theme name and description">
+                  Details
+                </Button>
+              }
+            >
+              {() => (
+                <div className="flex w-72 flex-col gap-2 p-2.5">
+                  <div className="flex flex-col gap-1">
+                    <span className="font-label text-[10px] caps-12 text-dim">Name</span>
+                    <Input
+                      value={draft.name}
+                      placeholder="Theme name"
+                      onChange={(e) => set({ name: e.target.value })}
+                      className="h-7 text-[12px]"
+                    />
+                  </div>
+                  <div className="flex flex-col gap-1">
+                    <span className="font-label text-[10px] caps-12 text-dim">Description</span>
+                    <Input
+                      value={draft.description}
+                      placeholder="Read by agents when picking a theme"
+                      onChange={(e) => set({ description: e.target.value })}
+                      className="h-7 text-[12px]"
+                    />
+                  </div>
+                </div>
+              )}
+            </Popover>
+          )}
           {!floating && !hasForm && (
             <Button
               size="sm"
@@ -173,17 +205,35 @@ export function ThemeStudioContent({ initial = null, floating = false }: { initi
               title="Float Theme Studio over Chat, Files, or Play so you edit on the real app"
               onClick={() => openThemeStudioSlate(selected)}
             >
-              Float over app
+              Float
             </Button>
           )}
         </div>
       </div>
-      {(readOnly || maker || users.length > 0) && (
-        <div className="font-ui text-[10.5px] text-faint">
-          {readOnly ? 'Built-in theme: click Copy to make an editable version.' : maker ? `Made by ${maker}.` : ''}
-          {users.length ? ` Used by ${users.join(', ')}.` : ''}
+      {draft && selected === NEW && (
+        <div className="flex items-center gap-2 border-b border-line/25 pb-2">
+          <span className="font-label text-[10px] caps-12 text-dim">Name</span>
+          <InlineEdit
+            value={draft.name}
+            placeholder="Name your new theme…"
+            onSave={(name) => set({ name })}
+            className="flex-1 text-[12px]"
+          />
         </div>
       )}
+      {readOnly && theme ? (
+        <div className="flex items-center justify-between gap-2 border border-line/40 tone-panel-50 px-2.5 py-1.5">
+          <span className="font-ui text-[11px] text-dim">Built-in theme · browse freely or copy to edit.</span>
+          <Button size="sm" variant="primary" icon={<Copy />} onClick={() => copy(theme)}>
+            Copy & edit
+          </Button>
+        </div>
+      ) : (maker || users.length > 0) ? (
+        <div className="font-ui text-[10.5px] text-faint">
+          {maker ? `Made by ${maker}.` : ''}
+          {users.length ? ` Used by ${users.join(', ')}.` : ''}
+        </div>
+      ) : null}
       {!draft ? (
         <EmptyState title="No theme selected">Pick a theme above, or make a new one.</EmptyState>
       ) : (
@@ -195,7 +245,7 @@ export function ThemeStudioContent({ initial = null, floating = false }: { initi
 
 export function ThemesPanel({ initial = null }: { initial?: string | null }) {
   const list = useThemes((s) => s.list)
-  const floatingSlate = useScreenSlates((s) => s.slates.find((sl) => sl.body.kind === STUDIO_SLATE_KIND && sl.open))
+  const hudOpen = useThemeStudioHud((s) => s.open)
 
   return (
     <Panel
@@ -204,18 +254,13 @@ export function ThemesPanel({ initial = null }: { initial?: string | null }) {
       meta={`${list.length}`}
       bodyClassName="flex min-h-0 flex-col p-3"
     >
-      {floatingSlate ? (
-        <EmptyState title="Theme Studio is floating">
+      {hudOpen ? (
+        <EmptyState title="Theme Studio HUD is live">
           <div className="flex flex-col items-center gap-3">
-            <span>You can switch to Chat, Files, or Play and inspect elements live.</span>
-            <div className="flex items-center gap-2">
-              <Button size="sm" variant="primary" onClick={() => useScreenSlates.getState().activate(floatingSlate.id)}>
-                Focus floating studio
-              </Button>
-              <Button size="sm" variant="secondary" onClick={() => useScreenSlates.getState().close(floatingSlate.id)}>
-                Dock back here
-              </Button>
-            </div>
+            <span>Switch to Chat, Files, or Play and click directly on elements to style them live.</span>
+            <Button size="sm" variant="secondary" onClick={() => useThemeStudioHud.getState().closeHud()}>
+              Dock back here
+            </Button>
           </div>
         </EmptyState>
       ) : (

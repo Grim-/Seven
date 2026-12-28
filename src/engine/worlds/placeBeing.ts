@@ -1,24 +1,27 @@
-import { aboard, onMap, putBeing } from '@shared/game/beings'
+import { allBeings, aboard, onMap, putBeing } from '@shared/game/beings'
 import { Vessel } from '@shared/game/components'
 import { interactionDefs } from '@shared/game/components/InteractionPoint'
 import { spawn, type GameEntity, type Template } from '@shared/game/core'
 import type { MapPoint } from '@shared/game/core/params'
 import { CHARACTER_TEMPLATES } from '@shared/game/templateKinds'
-import { mapArea, type ObjectLayerData } from '@shared/maps'
-import type { Point } from '@shared/shapes'
+import { isBeingMapObject, mapBounds, mapObjects, objectSpot, type MapData, type MapSpace, type MapSpot, type ObjectLayerData } from '@shared/maps'
+import { boundsHold } from '@shared/shapes'
+import { mapSpace, mapSpaces } from '@shared/mapLayers/completeMap'
 import { gameCatalog } from '../../modules/game/characters'
-import { maps } from '../maps/store'
+import { noteFailure } from '../util/report'
 import { formation } from './interiors'
 import type { GameSave } from '@shared/game/save'
+import { saves } from './saves'
 import { WorldError, worlds } from './store'
 
-export function validatePoint(world: string, point: MapPoint) {
-  const data = maps.get(point.map)
-  if (!data || !worlds.mapUses(world).some(use => use.map === point.map)) throw new WorldError('Attach the selected map to this world first.')
-  const { w, h } = mapArea(data)
-  const { x, y } = point.at
-  if (!(x >= 0 && x < w && y >= 0 && y < h)) throw new WorldError('The selected position is outside the map.')
-  return data
+/** The map layer a point is in, once it is checked to lie inside it. */
+export function validatePoint(world: string, point: MapPoint): MapSpace {
+  const data = worlds.outlineUse(world, point.map)?.instance
+  if (!data) throw new WorldError('Attach the selected map to this world first.')
+  if (!mapSpaces(data).some((l) => l.id === point.layer)) throw new WorldError('The selected map layer is not on ' + data.name + '.')
+  const space = mapSpace(data, point.layer)
+  if (!boundsHold(mapBounds(space), point.at)) throw new WorldError('The selected position is outside the map layer.')
+  return space
 }
 
 function registerBeingBody(
@@ -49,7 +52,7 @@ function registerBeingBody(
   })
   let next = putBeing(save, {
     entity: body.toRecord(),
-    presence: onMap(spot.map, spot.at),
+    presence: onMap(spot),
     image: image || String(vessel?.params.hullImage || '') || null
   })
   if (deck && vessel) {
@@ -58,17 +61,17 @@ function registerBeingBody(
     if (staff.length >= vessel.capacity || staff.length < vessel.crewRequired) throw new WorldError('Check assigned crew, minimum crew and passenger capacity.')
     for (const [i, { member, person }] of staff.entries()) {
       const station = member.station
-      if (station && station.map !== deck.map) throw new WorldError('Crew stations must be on the deck map.')
+      if (station && (station.map !== deck.map || station.layer !== deck.layer)) throw new WorldError('Crew stations must be on the map layer of the deck.')
       if (station) validatePoint(save.world, station)
       const at = station?.at ?? formation(data, deck.at, vessel.capacity - 1 - i)
-      next = putBeing(next, { entity: person.toRecord(), presence: aboard(body.uid, at) })
+      next = putBeing(next, { entity: person.toRecord(), presence: aboard(body.uid, { layer: deck.layer, at }) })
     }
   }
   return next
 }
 
-export function placeBeingFromObject(save: GameSave, mapId: string, obj: ObjectLayerData, at: Point): GameSave {
-  const spot: MapPoint = { map: mapId, at }
+export function placeBeingFromObject(save: GameSave, mapId: string, obj: ObjectLayerData, at: MapSpot): GameSave {
+  const spot: MapPoint = { map: mapId, ...at }
   validatePoint(save.world, spot)
   const catalog = gameCatalog()
   const template: Template = {
@@ -79,4 +82,31 @@ export function placeBeingFromObject(save: GameSave, mapId: string, obj: ObjectL
   }
   const body = spawn(template, catalog)
   return registerBeingBody(save, body, spot, obj.image || null, obj.crew, false)
+}
+
+/** Seeds any newly placed Animate map objects on `afterMap` into existing saves of `worldId` that don't already have them. */
+export function syncMapObjectBeings(worldId: string, mapId: string, previousObjectIds: ReadonlySet<string>, afterMap: MapData): void {
+  const added = mapObjects(afterMap.layers).filter((o) => o.visible && isBeingMapObject(o) && !previousObjectIds.has(o.id))
+  if (!added.length) return
+  for (const meta of saves.list(worldId)) {
+    const current = saves.read(meta.id)
+    if (!current) continue
+    const existingObjIds = new Set(
+      allBeings(current)
+        .filter((b) => b.entity.template.kind === 'map_object')
+        .map((b) => b.entity.template.id)
+    )
+    let next = current
+    let changed = false
+    for (const obj of added) {
+      if (existingObjIds.has(obj.id)) continue
+      try {
+        next = placeBeingFromObject(next, mapId, obj, objectSpot(afterMap, obj))
+        changed = true
+      } catch (err) {
+        noteFailure(err, 'worlds', `Could not spawn "${obj.name}" as a being in save "${current.name}"`)
+      }
+    }
+    if (changed) saves.write(next)
+  }
 }

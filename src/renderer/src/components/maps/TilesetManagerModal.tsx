@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { Globe, Grid, ImagePlus, Plus, RefreshCw, RotateCcw, Scissors, Trash2 } from 'lucide-react'
-import type { MapLayer, Tileset } from '@shared/maps'
+import { childLayers, type MapLayer, type Tileset } from '@shared/maps'
+import { eachTile } from '@shared/mapLayers/tileGrid'
+import { GID_MASK } from '@shared/mapLayers/tileLayers'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { openSpriteEditor } from '../../lib/openDataStudio'
@@ -10,22 +12,19 @@ import { toast } from '../../store/toasts'
 import { Button, Field, Input, Modal, ScrubNumber, VectorField, confirmDelete } from '../ui'
 import { pickMapPicture } from './addImageLayer'
 
-const GID_MASK = 0x1fffffff
-
 function countOutOfRangeTiles(layers: MapLayer[] | undefined, ts: Tileset, newCount: number): number {
   if (!layers?.length) return 0
   let count = 0
   const walk = (list: MapLayer[]) => {
     for (const l of list) {
       if (l.kind === 'tiles') {
-        for (const raw of l.tiles) {
-          if (!raw) continue
-          const gid = raw & GID_MASK
-          const local = gid - ts.first
+        eachTile(l, (_c, _r, raw) => {
+          const local = (raw & GID_MASK) - ts.first
           if (local >= 0 && local < ts.count && local >= newCount) count++
-        }
-      } else if (l.kind === 'group') {
-        walk(l.layers)
+        })
+      } else {
+        const kids = childLayers(l)
+        if (kids) walk(kids)
       }
     }
   }
@@ -71,8 +70,8 @@ export function TilesetManagerPanel({
   onChange: (next: Tileset[]) => void
 }) {
   const [name, setName] = useState('')
-  const [tileW, setTileW] = useState(defaultTileSize.w || 32)
-  const [tileH, setTileH] = useState(defaultTileSize.h || 32)
+  const [tileW, setTileW] = useState(defaultTileSize.w)
+  const [tileH, setTileH] = useState(defaultTileSize.h)
   const [margin, setMargin] = useState(0)
   const [spacing, setSpacing] = useState(0)
   const defaultTilesetAssetId = useApp((s) => s.settings?.defaultTilesetAssetId ?? null)
@@ -91,8 +90,8 @@ export function TilesetManagerPanel({
     const picked = await pickMapPicture('tilesheet image (PNG / WebP)')
     if (!picked) return
     const atlas = picked.asset.atlas
-    const tw = Math.max(8, Math.round(atlas?.tileSize?.w || tileW || defaultTileSize.w || 32))
-    const th = Math.max(8, Math.round(atlas?.tileSize?.h || tileH || defaultTileSize.h || 32))
+    const tw = Math.max(8, Math.round(atlas?.tileSize?.w || tileW))
+    const th = Math.max(8, Math.round(atlas?.tileSize?.h || tileH))
     const m = Math.max(0, Math.round(atlas?.margin ?? margin ?? 0))
     const s = Math.max(0, Math.round(atlas?.spacing ?? spacing ?? 0))
     const cols = Math.max(1, Math.floor((picked.sheetSize.w - m * 2 + s) / (tw + s)))
@@ -121,8 +120,8 @@ export function TilesetManagerPanel({
     const picked = await pickMapPicture(`replacement tilesheet for "${ts.name}"`)
     if (!picked) return null
     const atlas = picked.asset.atlas
-    const tw = Math.max(8, Math.round(atlas?.tileSize?.w || ts.tile.w || 32))
-    const th = Math.max(8, Math.round(atlas?.tileSize?.h || ts.tile.h || 32))
+    const tw = Math.max(8, Math.round(atlas?.tileSize?.w || ts.tile.w))
+    const th = Math.max(8, Math.round(atlas?.tileSize?.h || ts.tile.h))
     const m = Math.max(0, Math.round(atlas?.margin ?? ts.margin ?? 0))
     const s = Math.max(0, Math.round(atlas?.spacing ?? ts.spacing ?? 0))
     const cols = Math.max(1, Math.floor((picked.sheetSize.w - m * 2 + s) / (tw + s)))

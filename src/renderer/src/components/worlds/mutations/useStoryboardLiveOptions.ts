@@ -29,7 +29,6 @@ export interface StoryboardLiveOptions {
   components: BrowseOption[]
   places: BrowseOption[]
   regions: BrowseOption[]
-  maps: BrowseOption[]
   worlds: BrowseOption[]
   npcs: BrowseOption[]
   actors: BrowseOption[]
@@ -95,7 +94,7 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
 
   const worldMaps =
     useLive(
-      () => (worldId ? loadOr(engine('worlds.maps', { id: worldId }), 'Could not load world maps', []) : Promise.resolve([])),
+      () => (worldId ? loadOr(engine('worlds.outlineUses', { id: worldId }), 'Could not load world maps', []) : Promise.resolve([])),
       'worlds.changed',
       [worldId]
     ) ?? []
@@ -232,12 +231,6 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       note: key
     }))
 
-    const maps: BrowseOption[] = worldMaps.map((m) => ({
-      value: m.map,
-      label: showName(m.map),
-      group: 'World Maps'
-    }))
-
     const worldsOpts: BrowseOption[] = allWorlds.map((w) => ({
       value: w.id,
       label: w.name,
@@ -353,7 +346,6 @@ export function useStoryboardLiveOptions(worldId: string, board: Storyboard): St
       components,
       places,
       regions,
-      maps,
       worlds: worldsOpts,
       npcs,
       actors,

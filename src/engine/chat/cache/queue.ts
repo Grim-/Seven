@@ -101,6 +101,14 @@ export class CacheSaveQueue {
     }
   }
 
+  /** Waits until this chat's save, if it has one, is stored. */
+  async finishFor(sessionId: string): Promise<void> {
+    while (this.jobFor(sessionId)) {
+      this.kick()
+      await this.chain
+    }
+  }
+
   /** Runs everything still queued and waits for it. For an unload, where nothing may be left unwritten. */
   async finishAll(): Promise<void> {
     while (this.running || this.waiting.length) {

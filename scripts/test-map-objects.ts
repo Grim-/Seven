@@ -14,11 +14,9 @@ const full = {
   collision: 'bridge',
   collisionBox: { x: 0.1, y: 0.5, w: 0.8, h: 0.5 },
   interactionPoints: [{ type: 'interactionPoint', action: 'interact', x: 4, y: 40 }],
-  states: [{ id: 'open', name: 'Open', priority: 10, flag: 'opened', match: 'is_set', collision: 'passable', image: 'sheet#door_open' }],
-  entry: 'lore:oak_door',
+  states: [{ id: 'open', name: 'Open', priority: 10, flag: 'opened', match: 'is_set', collision: '', image: 'sheet#door_open' }],
   comps: [{ type: 'lockable', dc: 12 }],
   owner: 'bandits',
-  storyboardId: 'door_board',
   description: 'A heavy oak door.',
   tags: ['door'],
   updatedAt: 1
@@ -32,13 +30,13 @@ describe('A stored map object holds everything a placed one does', () => {
     assert.deepEqual(o.collisionBox, full.collisionBox)
     assert.equal(o.interactionPoints?.length, 1)
     assert.equal(o.states?.[0]?.flag, 'opened')
-    assert.equal(o.states?.[0]?.collision, 'passable')
+    assert.equal(o.states?.[0]?.collision, '')
     assert.equal(o.owner, 'bandits')
     assert.deepEqual(cleanStoredMapObject(o), o)
   })
 
-  it('keeps all four collisions', () => {
-    for (const collision of ['solid', 'passable', 'bridge', 'water']) assert.equal(cleanStoredMapObject({ name: 'x', collision })!.collision, collision)
+  it('keeps whatever collision type it names, or none', () => {
+    for (const collision of ['wall', '', 'bridge', 'water', 'quicksand']) assert.equal(cleanStoredMapObject({ name: 'x', collision })!.collision, collision)
   })
 
   it('missing new fields mean not set', () => {
@@ -77,10 +75,8 @@ describe('Placing a stored object copies all of it', () => {
     assert.deepEqual(placed.collisionBox, o.collisionBox)
     assert.deepEqual(placed.interactionPoints, o.interactionPoints)
     assert.deepEqual(placed.states, o.states)
-    assert.equal(placed.entry, 'lore:oak_door')
     assert.deepEqual(placed.comps, o.comps)
     assert.equal(placed.owner, 'bandits')
-    assert.equal(placed.storyboardId, 'door_board')
     assert.notEqual(placed.comps, o.comps)
     assert.notEqual(placed.states, o.states)
   })
@@ -153,5 +149,29 @@ describe('Footprint on the stage', async () => {
   it('points are offsets from the centre, in whole pixels', () => {
     assert.deepEqual(offsetFromCentre({ x: 20.4, y: 60 }, size), { x: 4, y: 28 })
     assert.deepEqual(pointOnPicture({ x: 4, y: 28 }, size), { x: 20, y: 60 })
+  })
+})
+
+describe('State look resolution', async () => {
+  const { objectLook, resolveObjectState } = await import('../src/shared/maps')
+
+  it('applies state picture, collision, opacity and hidden visibility overrides', () => {
+    const base = {
+      ...objectLayerFrom(cleanStoredMapObject(full)!, { x: 10, y: 20 }),
+      states: [
+        { id: 'hidden', name: 'Collapsed', priority: 20, flag: 'collapsed', match: 'is_set' as const, visible: false, collision: '' },
+        { id: 'open', name: 'Open', priority: 10, flag: 'opened', match: 'is_set' as const, image: 'sheet#door_open', opacity: 0.65, collision: 'passable' }
+      ]
+    }
+    const openLook = objectLook(base, base.states[1])
+    assert.equal(openLook.image, 'sheet#door_open')
+    assert.equal(openLook.collision, 'passable')
+    assert.equal(openLook.opacity, 0.65)
+    assert.equal(openLook.visible, true)
+
+    const collapsedLook = resolveObjectState(base, { opened: true, collapsed: true })
+    assert.equal(collapsedLook.activeRuleId, 'hidden')
+    assert.equal(collapsedLook.visible, false)
+    assert.equal(collapsedLook.collision, '')
   })
 })

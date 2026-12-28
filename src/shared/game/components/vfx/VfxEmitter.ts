@@ -2,6 +2,18 @@ import { Component, registerComponent, type TooltipRow } from '../../core'
 
 export type VfxTriggerMode = 'loop' | 'on_use' | 'on_hit' | 'on_equip' | 'on_apply'
 
+export const MAX_MAP_VFX_EMITTERS = 32
+
+export interface MapVfxEmitterEntry {
+  key: string
+  objectId: string
+  prefabId: string
+  x: number
+  y: number
+  scale: number
+  intensity: number
+}
+
 /**
  * Pure data-defined ECS component binding any `VfxPrefab` to an Item, Ability, Buff,
  * Character/Creature, or Map Object (`ObjectLayerData.comps`).
@@ -11,25 +23,26 @@ export class VfxEmitter extends Component {
   static readonly type: string = 'vfx.emitter'
   static readonly LABEL: string = 'VFX Emitter'
   static readonly ICON: string = 'Sparkles'
-  static readonly NOT_BUILT: string = 'Nothing in play spawns its effect yet.'
   static readonly DESCRIPTION: string =
-    'Attaches a reusable GPU VFX Prefab (particles, ribbon trail, dynamic light, SFX, camera impact) to an item, ability, buff, character, or map prop.'
+    'Plays a visual effect (particles, trails, light, sound, camera shake) from whatever it is on: an item, ability, buff, character or map object.'
   static readonly PARAMS = {
     vfxPrefabId: {
-      kind: 'text' as const,
+      kind: 'entry' as const,
+      entryKind: 'vfx',
       default: 'torch_flame',
-      description: 'VFX Prefab ID (e.g. torch_flame, fireball, heal_motes, arcane_pulse, or any custom prefab).'
+      description: 'Visual effect to play.'
     },
     impactVfxId: {
-      kind: 'text' as const,
+      kind: 'entry' as const,
+      entryKind: 'vfx',
       default: '',
-      description: 'Optional secondary VFX Prefab played on target impact.'
+      description: 'Visual effect played where it hits.'
     },
     trigger: {
       kind: 'choice' as const,
       default: 'loop',
       choices: ['loop', 'on_use', 'on_hit', 'on_equip', 'on_apply'],
-      description: 'When this VFX prefab triggers.'
+      description: 'When it plays.'
     },
     scale: {
       kind: 'number' as const,

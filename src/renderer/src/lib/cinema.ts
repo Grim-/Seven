@@ -1,6 +1,5 @@
-import { useEffect } from 'react'
 import { setViewPlace, useViewPlace } from './viewPlace'
-import { matchesKeybind } from '../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../store/keybinds'
 
 const KEY = 'chat.cinema'
 
@@ -13,14 +12,5 @@ export function useCinema(): [boolean, (on: boolean) => void] {
 }
 
 export function useCinemaKey(enabled: boolean, on: boolean): void {
-  useEffect(() => {
-    if (!enabled) return
-    const key = (e: KeyboardEvent) => {
-      if (!matchesKeybind('chat.cinema', e)) return
-      e.preventDefault()
-      setViewPlace(KEY, !on)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [enabled, on])
+  useKeyActions([{ id: 'chat.cinema', state: ANY_STATE, inFields: true, run: () => setViewPlace(KEY, !on) }], [], enabled)
 }

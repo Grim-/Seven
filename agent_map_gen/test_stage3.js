@@ -1,19 +1,21 @@
 import {
   discoverAnchors,
-  generateDungeon,
-  generateMap,
+  ChunkGrid,
+  planDungeon,
+  planMap,
+  wholeArea,
   toAgentMarkdown,
 } from './index.js';
 
 async function run() {
   console.log('--- Testing Stage 3: Semantic Anchor Discovery ---');
 
-  const dungeon = await generateDungeon({
+  const dungeon = (await planDungeon({
     kind: 'crypt',
     seed: 'stage3-dungeon-seed',
     width: 60,
     height: 60,
-  });
+  })).over(wholeArea(60, 60));
 
   const dungeonAnchors = discoverAnchors(dungeon, { name: 'The Sunken Crypt' });
 
@@ -82,12 +84,13 @@ async function run() {
 
   console.log('Dungeon Semantic Anchors verified successfully.');
 
-  const overworld = await generateMap({
+  const overworld = (await planMap({
     shaper: 'stamped',
     seed: 'stage3-overworld-seed',
     width: 64,
     height: 64,
-  });
+    grid: new ChunkGrid(64, 64, 64),
+  })).over(wholeArea(64, 64));
 
   const overworldAnchors = discoverAnchors(overworld, { name: 'Emos Domain' });
 

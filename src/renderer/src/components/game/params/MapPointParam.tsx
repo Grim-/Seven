@@ -1,37 +1,68 @@
 import { mapPoint } from '@shared/game/core/params'
-import { mapArea } from '@shared/maps'
+import { areaBounds } from '@shared/mapLayers/area'
+import { mapSpace, mapSpaces } from '@shared/mapLayers/completeMap'
+import { mapCenter, type MapData } from '@shared/maps'
 import { engine } from '../../../lib/ipc'
+import { failed } from '../../../lib/notify'
 import { useLive } from '../../../lib/useLive'
-import { Input, Select } from '../../ui'
+import { BrowsePick, VectorField } from '../../ui'
+import { MapSpacePick } from '../../maps/MapSpacePick'
+import { readMapIn, useMapIn } from '../../maps/useMap'
+import { WorldMapPick } from '../../worlds/WorldMapPick'
+import { useWorldScope } from '../worldScope'
 import { registerParamEditor, type ParamEditorProps } from './registry'
 
+/** The centre of one of a map's map layers, as a map point. */
+function centreOf(map: MapData, layer: string) {
+  return { map: map.id, layer, at: mapCenter(mapSpace(map, layer)) }
+}
+
 function MapPointParam({ value, onChange }: ParamEditorProps) {
-  const maps = useLive(() => engine('maps.list'), 'maps.changed') ?? []
+  const world = useWorldScope()
   const point = mapPoint(value)
   const id = point?.map ?? ''
-  const map = maps.find(m => m.id === id)
-  const data = useLive(() => id ? engine('maps.get', { id }) : Promise.resolve(null), 'maps.changed', [id])
-  const area = data?.id === id ? mapArea(data) : map?.size
-  const spawns = useLive(() => id ? engine('maps.spawns', { id }) : Promise.resolve([]), ['worlds.changed', 'maps.changed'], [id])
-  return <div className="flex flex-wrap items-center gap-2">
-    <Select className="w-48" value={id} options={[{ value: '', label: 'Choose map…' }, ...maps.map(m => ({ value: m.id, label: m.name }))]}
-      onChange={key => {
-        const selected = maps.find(m => m.id === key)
-        onChange(selected ? { map: key, at: { x: selected.size.w / 2, y: selected.size.h / 2 } } : null)
-      }} />
-    {point && area && <>
-      <Select className="w-48" value={String(spawns?.findIndex(s => s.place === point.place && s.at.x === point.at.x && s.at.y === point.at.y) ?? -1)}
-        options={[{ value: '-1', label: 'Custom point' }, ...(spawns ?? []).map((s, i) => ({ value: String(i), label: s.place + ' · ' + s.world }))]}
-        onChange={key => {
-          const spawn = spawns?.[Number(key)]
-          onChange({ map: id, at: spawn?.at ?? point.at, place: spawn?.place })
-        }} />
-      {(['x', 'y'] as const).map(axis => <label key={axis} className="flex items-center gap-1 text-dim">{axis}
-        <Input className="w-20" type="number" min={0} max={axis === 'x' ? area.w : area.h} value={point.at[axis]}
-          onChange={e => onChange({ map: id, at: { ...point.at, [axis]: Number(e.target.value) } })} />
-      </label>)}
-    </>}
-  </div>
+  const map = useMapIn(world, id)
+  const spawns = useLive(() => (id ? engine('maps.spawns', { id, world }) : Promise.resolve([])), ['worlds.changed', 'maps.changed'], [world, id]) ?? []
+  // A picked map starts at the centre of its first map layer.
+  const pickMap = (key: string) =>
+    readMapIn(world, key)
+      .then((picked) => {
+        const first = picked ? mapSpaces(picked)[0] : undefined
+        if (!picked || !first) throw new Error('That map has no map layer to stand on.')
+        onChange(centreOf(picked, first.id))
+      })
+      .catch(failed('Could not pick that map'))
+  const spawnKey = (s: (typeof spawns)[number]) => `${s.world}:${s.place}`
+  const chosen = point ? spawns.find((s) => s.place === point.place && s.spot.layer === point.layer && s.spot.at.x === point.at.x && s.spot.at.y === point.at.y) : undefined
+  const space = map && point ? mapSpaces(map).find((l) => l.id === point.layer) : undefined
+  const box = map && space ? areaBounds(space.area, map.tile) : null
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <WorldMapPick className="w-56" value={id} onChange={(key) => (key ? pickMap(key) : onChange(null))} />
+      {map && <MapSpacePick map={map} value={point?.layer ?? ''} onChange={(layer) => layer && onChange(centreOf(map, layer))} />}
+      {point && box && (
+        <>
+          <BrowsePick
+            className="w-48"
+            value={chosen ? spawnKey(chosen) : null}
+            options={spawns.map((s) => ({ value: spawnKey(s), label: s.place, group: s.world }))}
+            placeholder="Custom point"
+            onChange={(key) => {
+              const spawn = spawns.find((s) => spawnKey(s) === key)
+              onChange(spawn ? { map: id, layer: spawn.spot.layer, at: spawn.spot.at, place: spawn.place } : { map: id, layer: point.layer, at: point.at })
+            }}
+          />
+          <VectorField
+            value={[point.at.x, point.at.y]}
+            min={Math.min(box.x, box.y)}
+            max={Math.max(box.x + box.w, box.y + box.h)}
+            linkable={false}
+            onChange={([x, y]) => onChange({ map: id, layer: point.layer, at: { x, y } })}
+          />
+        </>
+      )}
+    </div>
+  )
 }
 
 registerParamEditor('mapPoint', { Editor: MapPointParam, wide: true })

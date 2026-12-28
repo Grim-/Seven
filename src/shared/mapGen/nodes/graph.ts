@@ -3,6 +3,7 @@ import {
   freeSpotRightOf,
   removeEdge,
   removeNode,
+  inlineKey,
   inputType as inputTypeIn,
   makePlacedNode,
   newEdge,
@@ -20,6 +21,14 @@ import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import type { MapGraph, MapGraphNode } from '@shared/mapGraphs'
 export type { MapGraph, MapGraphNode }
 export { addNode, freeSpotRightOf, newEdge, removeEdge, removeNode }
+
+/** `graph` making a map of `size`: its starting node's Map Size and its own size (unchanged when it has no starting node). */
+export function graphAtSize(graph: MapGraph, size: { width: number; height: number }): MapGraph {
+  const entry = graph.nodes.find((n) => mapNodeRegistry.get(n.kind)?.isEntry)
+  if (!entry) return graph
+  const nodes = graph.nodes.map((n) => (n === entry ? { ...n, params: { ...n.params, [inlineKey('size')]: [size.width, size.height] } } : n))
+  return { ...graph, nodes, width: size.width, height: size.height }
+}
 
 /** A new map node of `kind` with its default settings (plus `params`) at `at`. */
 export const makeNode = (kind: string, at: { x: number; y: number }, params: Record<string, unknown> = {}): MapGraphNode => makePlacedNode(mapNodeRegistry, kind, at, params)

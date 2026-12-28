@@ -2,7 +2,8 @@ import type { Component, ComponentRecord } from './Component'
 import type { ParamSchema } from './params'
 
 export interface ComponentClass {
-  readonly AUTHORING?: 'interactionPoints'
+  /** Components edited through their own dedicated UI (not offered in the generic Add Piece picker). */
+  readonly AUTHORING?: string
   /** Set while nothing in play reads this piece yet: why, in a few words. It is offered under Not built yet. */
   readonly NOT_BUILT?: string
   readonly type: string
@@ -68,4 +69,9 @@ const humanize = (type: string): string => {
 export function pieceName(type: string): string {
   const label = (componentClass(type) as { LABEL?: string } | null)?.LABEL
   return label ?? humanize(type)
+}
+
+/** A piece list's names for people, comma separated ('' when empty). */
+export function pieceNames(comps: readonly ComponentDef[] = []): string {
+  return comps.map((c) => pieceName(c.type)).join(', ')
 }

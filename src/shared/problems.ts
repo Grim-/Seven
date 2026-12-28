@@ -1,10 +1,18 @@
 export type ProblemSeverity = 'error' | 'warning'
 
+/** Something the app can do about a problem: a registered problem fix, and what it is given. */
+export interface ProblemFix {
+  id: string
+  args: Record<string, string>
+}
+
 export interface ProblemReport {
   severity: ProblemSeverity
   area: string
   message: string
   detail?: string
+  /** Offered beside the problem. Only the engine's own reports carry one: `cleanProblemReport` leaves it out of what windows and devices send. */
+  fix?: ProblemFix
   request?: string
   sessionId?: string | null
   shown?: boolean

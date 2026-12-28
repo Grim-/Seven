@@ -1,19 +1,24 @@
-import { regionsOf } from 'agent_map_gen/LandShape.js'
-import { binaryOf } from 'agent_map_gen'
 import { registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { ShapeOpNodeDef } from '../kinds/ShapeOpNodeDef'
+import type { Pieces } from 'agent_map_gen'
+import { WholeShapeNodeDef } from '../kinds/WholeShapeNodeDef'
 
-export class KeepLargestNode extends ShapeOpNodeDef {
+/** Per gathered pieces, its biggest one. */
+const largestOf = new WeakMap<Pieces, number>()
+
+export class KeepLargestNode extends WholeShapeNodeDef {
   readonly id = 'shape_keep_largest'
   readonly label = 'Keep Largest'
   readonly order = 164
   readonly does = 'Keeps only the biggest connected piece of the shape (0.5 or more counts as inside).'
 
-  run(v: Float32Array, w: number, h: number): Float32Array {
-    const largest = regionsOf(binaryOf(v), w, h).sort((a, b) => b.length - a.length)[0]
-    const out = new Float32Array(w * h)
-    for (const idx of largest ?? []) out[idx] = v[idx]
-    return out
+  inside(value: number): boolean {
+    return value >= 0.5
+  }
+
+  cell(value: number, piece: number, pieces: Pieces): number {
+    let largest = largestOf.get(pieces)
+    if (largest === undefined) largestOf.set(pieces, (largest = pieces.largest()))
+    return piece >= 0 && piece === largest ? value : 0
   }
 }
 

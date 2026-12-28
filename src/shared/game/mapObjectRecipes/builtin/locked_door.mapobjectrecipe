@@ -2,14 +2,17 @@
 id = locked_door
 name = "Locked Door"
 tags = door, lock, starter
-description = "A door that starts locked. Pick it, force it, or bring the key."
+description = "A door that starts locked and blocks the way until unlocked with a key, picked, or forced open."
 order = 10
 
 [object]
-collision = solid
+collision = when_allowed
 width = 32
 height = 48
 footprint = 0, 0.6, 1, 0.4
 
+[states]
+unlocked name="Unlocked" collision=""
+
 [pieces]
-lockable locked=true dc=13
+lockable locked=true dc=13 unlockedFlag=unlocked

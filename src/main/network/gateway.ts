@@ -30,7 +30,7 @@ interface Stored {
 }
 
 const FILE = path.join(dataDir, 'network.json')
-const DEFAULTS: NetworkSettings = { port: 8443, privateOnly: true, maxFailures: 5, lockMinutes: 15, maxRequestMb: 64, pingSeconds: 30, idleMinutes: 10, maxMessageMb: 8, maxClients: 8, bufferSoftMb: 4, bufferHardMb: 32, reconnectMinSeconds: 1, reconnectMaxSeconds: 30, pairCodeSeconds: 120, pairCodeUses: 1, maxUploadMb: 512, uploadKeepMinutes: 60, uploadFolder: '', announce: true, announceType: 'seven', announceName: '' }
+const DEFAULTS: NetworkSettings = { port: 8443, privateOnly: true, maxFailures: 5, lockMinutes: 15, maxRequestMb: 64, pingSeconds: 30, idleMinutes: 10, maxMessageMb: 8, maxClients: 8, bufferSoftMb: 4, bufferHardMb: 32, reconnectMinSeconds: 1, reconnectMaxSeconds: 30, pairCodeSeconds: 120, pairCodeUses: 1, maxUploadMb: 512, uploadKeepMinutes: 60, maxChunksPerRequest: 256, uploadFolder: '', announce: true, announceType: 'seven', announceName: '' }
 const LOCKED = "Seven's vault is locked. Unlock Seven to change network access."
 const ROUTES = new Set(['/v1/models', '/v1/chat/completions', '/v1/completions'])
 const MIME: Record<string, string> = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', png: 'image/png', jpg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', woff2: 'font/woff2', woff: 'font/woff', json: 'application/json', map: 'application/json', ico: 'image/x-icon', txt: 'text/plain', wasm: 'application/wasm' }
@@ -96,6 +96,7 @@ function clean(s: NetworkSettings): NetworkSettings {
     idleMinutes: whole(s.idleMinutes, 0, 525600, DEFAULTS.idleMinutes),
     maxMessageMb: whole(s.maxMessageMb, 1, 256, DEFAULTS.maxMessageMb),
     maxClients: whole(s.maxClients, 1, 100, DEFAULTS.maxClients),
+    maxChunksPerRequest: whole(s.maxChunksPerRequest, 1, 65536, DEFAULTS.maxChunksPerRequest),
     bufferSoftMb: whole(s.bufferSoftMb, 1, 256, DEFAULTS.bufferSoftMb),
     bufferHardMb: whole(s.bufferHardMb, 1, 1024, DEFAULTS.bufferHardMb),
     reconnectMinSeconds: whole(s.reconnectMinSeconds, 1, 600, DEFAULTS.reconnectMinSeconds),

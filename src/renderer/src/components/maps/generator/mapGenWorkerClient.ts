@@ -1,8 +1,11 @@
-import { evaluateGraph, MAP_GRAPH_KIND, seedNumber, type GraphRun } from '@shared/graphTypes'
+import { evaluateGraph, graphNeedsHost, MAP_GRAPH_KIND, seedNumber, type GivenMap, type GivenReader, type GraphEnv, type GraphProgress, type GraphRun, type GridArea } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
-import { BoundedGraphCache } from '@shared/mapGen/boundedCache'
-import { SUBGRAPH_KIND, SUBGRAPH_PARAM, type MapGraph } from '@shared/mapGraphs'
+import { BoundedGraphCache, KeptGathered } from '@shared/mapGen/boundedCache'
+import type { MapGraph } from '@shared/mapGraphs'
+import { generatingWork } from '@shared/mapGen/generatingWork'
 import type { WorkerRequest, WorkerResponse } from './mapGenWorker'
+import { countOn } from '@shared/work'
+import { windowWork } from '../../../store/work'
 
 export interface MapGenRunResult {
   run: GraphRun
@@ -12,25 +15,25 @@ export interface MapGenRunResult {
 
 export interface MapGenRunOptions {
   maxSide?: number
+  /** What a graph that changes a map is given (`graphTakes`). */
+  given?: GraphEnv['given']
+  /** A map a graph that changes a map is given, too big to give whole: read an area at a time, the graph run at its size. */
+  givenMap?: GivenMap
+  /** Works out only this part of the map (the part on screen). */
+  window?: GridArea
   budgetMb: number
   keepIds: string[]
+  /** The map it runs for, so its run shows as work on that map. */
+  subject?: string
 }
 
-const MAIN_THREAD_ONLY_KINDS = new Set(['image_field', 'get_map'])
-
-/** True when every node in `graph` can run purely inside the Web Worker without host IPC/DOM. */
+/** True when every node in `graph` can run inside the Web Worker: none needs the window, and none comes from a Module (not loaded there). */
 function canRunInWorker(graph: MapGraph): boolean {
-  if (typeof Worker === 'undefined') return false
-  for (const n of graph.nodes) {
-    if (MAIN_THREAD_ONLY_KINDS.has(n.kind)) return false
+  if (typeof Worker === 'undefined' || graphNeedsHost(graph, mapNodeRegistry)) return false
+  return graph.nodes.every((n) => {
     const owner = mapNodeRegistry.ownerOf(n.kind)
-    if (owner && owner !== 'builtin') return false
-    if (n.kind === SUBGRAPH_KIND) {
-      const subId = String(n.params[SUBGRAPH_PARAM] ?? '')
-      if (subId && !subId.startsWith('builtin:')) return false
-    }
-  }
-  return true
+    return !owner || owner === 'builtin'
+  })
 }
 
 /**
@@ -41,10 +44,15 @@ function canRunInWorker(graph: MapGraph): boolean {
 export class MapGenRunner {
   private worker: Worker | null = null
   private fallbackCache = new BoundedGraphCache(128)
+  private fallbackGathered = new KeptGathered()
   private nextRunId = 1
   private activeRunId = 0
   private pendingReject: ((err: Error) => void) | null = null
   private pendingResolve: ((res: MapGenRunResult) => void) | null = null
+  /** What the run in the worker is given to read, an area at a time, as it asks. */
+  private givenFor: { runId: number; reader: GivenReader } | null = null
+  /** Hears how far the run in the worker has got. */
+  private progress: GraphProgress | null = null
 
   private ensureWorker(): Worker {
     if (this.worker) return this.worker
@@ -52,7 +60,15 @@ export class MapGenRunner {
     w.onmessage = (event: MessageEvent<WorkerResponse>) => {
       const msg = event.data
       if (msg.kind === 'cacheCleared') return
+      if (msg.kind === 'readGiven') {
+        this.answerRead(w, msg.runId, msg.readId, msg.area)
+        return
+      }
       if (msg.runId !== this.activeRunId) return
+      if (msg.kind === 'progress') {
+        this.progress?.(msg.ran, msg.of)
+        return
+      }
       const resolve = this.pendingResolve
       const reject = this.pendingReject
       this.pendingResolve = null
@@ -78,6 +94,19 @@ export class MapGenRunner {
     return w
   }
 
+  /** Reads an area of the map the worker's run is given and sends it back; a run since stopped is told so. */
+  private answerRead(w: Worker, runId: number, readId: number, area: GridArea): void {
+    const given = this.givenFor
+    if (!given || given.runId !== runId || runId !== this.activeRunId) {
+      w.postMessage({ kind: 'given', readId, message: 'The run was stopped' } satisfies WorkerRequest)
+      return
+    }
+    given.reader
+      .read(area)
+      .then((value) => w.postMessage({ kind: 'given', readId, value } satisfies WorkerRequest))
+      .catch((err: unknown) => w.postMessage({ kind: 'given', readId, message: err instanceof Error ? err.message : String(err) } satisfies WorkerRequest))
+  }
+
   private killWorker(): void {
     if (this.worker) {
       this.worker.terminate()
@@ -98,6 +127,7 @@ export class MapGenRunner {
   /** Clears both worker and fallback caches without terminating an idle worker. */
   clearCache(): void {
     this.fallbackCache.clear()
+    this.fallbackGathered.clear()
     if (this.worker) this.worker.postMessage({ kind: 'clearCache' } satisfies WorkerRequest)
   }
 
@@ -105,12 +135,29 @@ export class MapGenRunner {
   dispose(): void {
     this.cancel()
     this.fallbackCache.clear()
+    this.fallbackGathered.clear()
   }
 
-  async run(graph: MapGraph, opts: MapGenRunOptions): Promise<MapGenRunResult> {
+  /**
+   * Runs `graph`, reported as work (on `opts.subject`'s map), in nodes, which can be stopped; a failure is thrown on to
+   * the caller, which routes it.
+   */
+  run(graph: MapGraph, opts: MapGenRunOptions): Promise<MapGenRunResult> {
+    return windowWork.run(
+      { ...generatingWork(graph, opts.subject), cancel: () => this.cancel() },
+      (work) => this.runCounted(graph, opts, countOn(work)),
+      true
+    )
+  }
+
+  private async runCounted(graph: MapGraph, opts: MapGenRunOptions, progress: GraphProgress): Promise<MapGenRunResult> {
     const runId = ++this.nextRunId
+    this.progress = progress
     this.activeRunId = runId
     const seed = seedNumber(graph.seed)
+    // A graph given a map runs at that map's size.
+    const size = opts.givenMap ?? graph
+    this.givenFor = opts.givenMap ? { runId, reader: opts.givenMap.reader } : null
 
     if (canRunInWorker(graph)) {
       // Cancel any prior in-flight worker promise cleanly
@@ -128,10 +175,13 @@ export class MapGenRunner {
           kind: 'run',
           runId,
           graph,
-          width: graph.width,
-          height: graph.height,
+          width: size.width,
+          height: size.height,
           seed,
           ...(opts.maxSide ? { maxSide: opts.maxSide } : {}),
+          ...(opts.given ? { given: opts.given } : {}),
+          ...(opts.givenMap ? { givenKey: opts.givenMap.reader.key } : {}),
+          ...(opts.window ? { window: opts.window } : {}),
           budgetMb: opts.budgetMb,
           keepIds: opts.keepIds
         } satisfies WorkerRequest)
@@ -146,14 +196,21 @@ export class MapGenRunner {
       mapNodeRegistry,
       MAP_GRAPH_KIND,
       {
-        width: graph.width,
-        height: graph.height,
+        width: size.width,
+        height: size.height,
         seed,
-        ...(opts.maxSide ? { maxSide: opts.maxSide } : {})
+        ...(opts.maxSide ? { maxSide: opts.maxSide } : {}),
+        ...(opts.given ? { given: opts.given } : {}),
+        ...(opts.givenMap ? { givenReader: opts.givenMap.reader } : {}),
+        ...(opts.window ? { window: opts.window } : {})
       },
-      this.fallbackCache
+      this.fallbackCache,
+      this.fallbackGathered,
+      undefined,
+      progress
     )
     this.fallbackCache.enforceBudget(new Set(opts.keepIds))
+    this.fallbackGathered.settle()
     if (runId !== this.activeRunId) {
       return { run: { nodes: new Map(), totalMs: 0 }, cacheBytes: this.fallbackCache.totalBytes, cancelled: true }
     }

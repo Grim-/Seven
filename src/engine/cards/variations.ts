@@ -33,6 +33,10 @@ export interface CardPlayContext {
   tool: ToolContext
 }
 
+export function targetsPlayer(ctx: CardPlayContext): boolean {
+  return ctx.target.id === 'user' || Boolean(ctx.playerSheet && ctx.target.sheetId === ctx.playerSheet)
+}
+
 export interface CardVariationDef extends ModuleEntry {
   data: (check: CheckSchema) => JsonSchema
   apply: (card: CardRaw, data: Record<string, unknown>) => CardRaw

@@ -6,7 +6,7 @@ import { useVoyage } from './useVoyage'
 const SLATE_BUTTON = 'shell-slate flex items-center gap-1.5 px-2.5 py-1 font-ui text-[12px] text-dim hover:text-ink cursor-pointer'
 const AUTO_MS = 2500
 
-export function VoyageBar({ world, mapId, deckWalk, offsetRight = false }: { deckWalk: number; world: string | null; mapId: string | null; offsetRight?: boolean }) {
+export function VoyageBar({ world, mapId, deckWalk }: { deckWalk: number; world: string | null; mapId: string | null }) {
   const { view, sail, advance, disembark } = useVoyage(world, mapId)
   const [auto, setAuto] = useState(false)
   const underWay = Boolean(view?.hours)
@@ -36,7 +36,7 @@ export function VoyageBar({ world, mapId, deckWalk, offsetRight = false }: { dec
   return (
     <div
       data-canvas-ui
-      className={cn('pointer-events-auto absolute top-16 z-20 flex w-[19rem] flex-col gap-2 p-2.5 shell-slate select-none', offsetRight ? 'right-[360px]' : 'right-3')}
+      className="shell-slate pointer-events-auto flex w-[19rem] flex-col gap-2 p-2.5 select-none"
     >
       <div className="flex items-center gap-2">
         <Sailboat className="h-4 w-4 text-accent" />

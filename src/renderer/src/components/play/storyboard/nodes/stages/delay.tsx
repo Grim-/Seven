@@ -3,6 +3,7 @@ import { interpolateStoryVars } from '@shared/game/storyboards'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 function DelayStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather }: StageProps) {
   const caption = interpolateStoryVars(node.data.caption ?? '', mergedFlags)
@@ -17,16 +18,7 @@ function DelayStage({ node, engine: vm, mergedFlags, dayPhase, activeMoodScope, 
     return () => window.clearTimeout(timer)
   }, [node.data.durationMs, advance])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance])
+  useStoryKeys({ next: advance })
 
   return (
     <StageShell

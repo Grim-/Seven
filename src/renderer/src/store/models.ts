@@ -23,7 +23,7 @@ interface ModelsState {
 export const useModels = create<ModelsState>((set) => ({
   list: [],
   params: [],
-  host: { status: 'unloaded', modelId: null, progress: 0, contextSize: null, error: null, restartNeeded: false },
+  host: { status: 'unloaded', modelId: null, contextSize: null, error: null, restartNeeded: false },
   focus: null,
   setFocus: (focus) => set({ focus }),
   refresh: async () => {

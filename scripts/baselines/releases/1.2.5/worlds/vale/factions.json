@@ -1,0 +1,82 @@
+[
+  {
+    "id": "player_party",
+    "name": "Player & Companions",
+    "description": "The active player character and their party members. Seeks allies, answers, and glory.",
+    "defaultStance": "neutral",
+    "relations": {
+      "town_guard": "friendly",
+      "bandits": "hostile",
+      "undead": "hostile",
+      "monsters": "hostile"
+    },
+    "tags": [
+      "player",
+      "party"
+    ],
+    "updatedAt": 1700000000000
+  },
+  {
+    "id": "town_guard",
+    "name": "Town Guard & Law",
+    "description": "Guards, militia, and magistrates. Enforces the local laws and protects peaceful citizens from raiders and beasts.",
+    "defaultStance": "neutral",
+    "relations": {
+      "player_party": "friendly",
+      "bandits": "hostile",
+      "undead": "hostile",
+      "monsters": "hostile"
+    },
+    "tags": [
+      "law",
+      "settlement"
+    ],
+    "updatedAt": 1700000000000
+  },
+  {
+    "id": "undead",
+    "name": "Undead Legion",
+    "description": "Skeletons, zombies, and revenants driven by necromantic hunger. Sworn to extinguish the living unless magically dominated or commanded.",
+    "defaultStance": "hostile",
+    "relations": {
+      "player_party": "hostile",
+      "town_guard": "hostile",
+      "monsters": "hostile"
+    },
+    "tags": [
+      "undead",
+      "monstrous"
+    ],
+    "updatedAt": 1700000000000
+  },
+  {
+    "id": "bandits",
+    "name": "Outlaws & Bandits",
+    "description": "Highwaymen, brigands, and deserters. Motivated by greed, ransom, and survival; may parley for gold or retreat when outmatched.",
+    "defaultStance": "unfriendly",
+    "relations": {
+      "player_party": "hostile",
+      "town_guard": "hostile"
+    },
+    "tags": [
+      "outlaws",
+      "humanoid"
+    ],
+    "updatedAt": 1700000000000
+  },
+  {
+    "id": "monsters",
+    "name": "Wild Monsters & Beasts",
+    "description": "Ogres, wolves, trolls, and primal creatures. Fiercely territorial and hungry, but creatures like ogres can sometimes be bribed or swayed by charismatic heroes.",
+    "defaultStance": "hostile",
+    "relations": {
+      "player_party": "hostile",
+      "town_guard": "hostile"
+    },
+    "tags": [
+      "monstrous",
+      "wild"
+    ],
+    "updatedAt": 1700000000000
+  }
+]

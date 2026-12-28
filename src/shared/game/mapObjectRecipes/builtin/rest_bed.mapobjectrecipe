@@ -1,0 +1,15 @@
+[meta]
+id = rest_bed
+name = "Inn Bed"
+tags = rest, inn, respawn, starter
+description = "A paid, safe indoor rest point that binds the party's respawn point and grants Well Rested."
+order = 54
+
+[object]
+collision = when_allowed
+width = 32
+height = 48
+footprint = 0.05, 0.2, 0.9, 0.75
+
+[pieces]
+world.restPoint label="Inn Bed" allowShort=true allowLong=true costGold=10 setsRespawn=true wellRestedBuff=well_rested safe=true

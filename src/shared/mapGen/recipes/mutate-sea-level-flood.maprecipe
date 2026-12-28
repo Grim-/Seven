@@ -1,0 +1,32 @@
+[meta]
+id = builtin:mutate:sea-level-flood
+name = Rising Seas (Great Deluge)
+tags = mutation, flood, ocean, geology
+category = Mutations
+order = 13
+size = 200
+seed = rising-seas
+description = Lowers terrain elevation relative to sea level and raises moisture, submerging coastal plains into bays and archipelagos while leaving highlands above water.
+
+[properties]
+sea_rise = float(value=0.14, span={ min: 0, max: 0.6, step: 0.01 }) name="Sea Rise" section="Hydrology" exposed=true
+wetness = float(value=0.2, span={ min: 0, max: 0.6, step: 0.01 }) name="Humidity" section="Hydrology" exposed=true
+
+[nodes]
+n_map = map_in at=60,180
+n_rise = value_unit property=sea_rise at=60,380
+n_wet = value_unit property=wetness at=60,520
+n_sub_h = math_subtract at=380,340
+n_add_m = math_add at=380,500
+n_fill = fill_map(fill=temperate, invert=false) at=720,180
+n_out = map_output(layerName="Rising Seas", goBetween=true) at=1040,180
+
+[wires]
+n_map.out -> n_fill.in
+n_map.out.height -> n_sub_h.a
+n_rise.value -> n_sub_h.b
+n_sub_h.out -> n_fill.in.height
+n_map.out.moisture -> n_add_m.a
+n_wet.value -> n_add_m.b
+n_add_m.out -> n_fill.in.moisture
+n_fill.out -> n_out.map

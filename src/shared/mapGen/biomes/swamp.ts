@@ -15,7 +15,9 @@ registerMapGenBiome({
     { id: 'river', label: 'Channel', material: 'shallows_mud', when: [{ field: 'water', gte: 65 }] },
     { id: 'river_edge', label: 'Channel edge', material: 'bog', when: [{ field: 'water', gt: 0 }] },
     { id: 'rises', label: 'Dry rises', material: 'dark_earth', when: [{ field: 'height', gt: 9 }] },
+    { id: 'mossy_rises', label: 'Mossy rises', material: 'forest_grass', when: [{ field: 'height', gt: 5 }, { field: 'moisture', gte: 0.5 }] },
     { id: 'path', label: 'Boardwalks', material: 'dirt', when: [{ field: 'road', gte: 0.5 }] },
+    { id: 'toxic_pools', label: 'Toxic pools', material: 'toxic_water', when: [{ field: 'moisture', gte: 0.8 }, { field: 'height', lt: 5 }] },
     { id: 'pools', label: 'Pools', material: 'bog', when: [{ field: 'moisture', gte: 0.65 }] },
     { id: 'ground', label: 'Mire', material: 'mud', when: [] }
   ]

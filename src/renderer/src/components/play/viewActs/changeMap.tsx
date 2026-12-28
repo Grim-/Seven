@@ -1,41 +1,48 @@
-import { GameEntity } from '@shared/game/core'
-import { planTravel, transitDistance } from '@shared/game/components'
+import { createComponent } from '@shared/game/core'
+import { ChangeMap } from '@shared/game/components/world/ChangeMap'
+import { PassagePiece } from '@shared/game/components/world/Passage'
+import type { DestinationRecord } from '@shared/game/crossing'
+import { partyMembers } from '@shared/game/save'
 import { DoorOpen } from 'lucide-react'
 import { Button } from '../../ui'
-import { engine } from '../../../lib/ipc'
-import { useLive } from '../../../lib/useLive'
+import { useMapIn } from '../../maps/useMap'
 import { useBusy } from '../../../lib/useBusy'
+import { cross } from '../cross'
 import { closePlay, showPlay } from '../playStore'
 import { registerViewAct } from './registry'
-import { passTime } from '../time'
 
-function GoButton({ map, go }: { map: string; go: () => Promise<unknown> }) {
-  const names = useLive(() => engine('maps.list'), 'maps.changed')
+function GoButton({ world, map, label, go }: { world: string; map: string; label?: string; go: () => Promise<unknown> }) {
   const [busy, run] = useBusy()
-  const name = names?.find((m) => m.id === map)?.name ?? map
+  const name = useMapIn(world, map)?.name ?? map
   return (
     <Button variant="primary" icon={<DoorOpen />} className="self-start" disabled={busy} onClick={() => void run(() => go().then(closePlay), 'Could not go there')}>
-      Go to {name}
+      {label || `Go to ${name}`}
     </Button>
   )
 }
 
+// Only a Change Map left for them to choose comes here; one that sends them straight away is carried out where it happens.
 registerViewAct('change_map', (data, { host, title, token }) => {
-  const map = String(data.map ?? '')
-  if (!map || !token) return undefined
-  const def = host.catalog?.time(host.save?.clockId ?? '') ?? host.catalog?.times()[0] ?? null
-  const authored = Number(data.seconds) > 0 ? Number(data.seconds) : (def?.defaultExitSeconds ?? 0)
-  const members = (host.save?.party ?? [token.visitor.sheet]).flatMap(id => {
-    const game = host.tokens.find(t => t.visitor.sheet === id)?.visitor.game
-    return game && host.catalog ? [GameEntity.fromRecord(game, host.catalog)] : []
-  })
-  const plan = planTravel(members, transitDistance(authored), null, host.save?.flags)
-  if (typeof plan === 'string') throw new Error(plan)
-  const go = () =>
-    host.goTo(token.visitor.token, map, String(data.place ?? '')).then(() => {
-      if (host.save && plan.seconds > 0) passTime(host.save.id, host.tokens, plan.seconds, 'travel')
-    })
-  if (data.button !== true) return go()
-  showPlay(title, <GoButton map={map} go={go} />)
+  const piece = createComponent({ ...data, type: ChangeMap.type })
+  const to: DestinationRecord | null = piece instanceof ChangeMap ? piece.destination() : null
+  if (!token || !to || !(piece instanceof ChangeMap)) return undefined
+  const clock = host.catalog?.time(host.save?.clockId ?? '') ?? host.catalog?.times()[0] ?? null
+  const go = () => cross(host.world, { who: [token.visitor.token], to, by: title, seconds: piece.seconds || (clock?.defaultExitSeconds ?? 0) })
+  showPlay(title, <GoButton world={host.world} map={String(data.map || data.place || '')} go={go} />)
+  return undefined
+})
+
+registerViewAct('passage', (data, { host, title, token }) => {
+  const piece = createComponent({ ...data, type: PassagePiece.type })
+  if (!token || !(piece instanceof PassagePiece)) return undefined
+  const currentMap = String(data.currentMap ?? '')
+  const to = piece.destination(undefined, currentMap)
+  if (!to) return undefined
+  const party = host.save ? partyMembers(host.save) : []
+  const who = party.includes(token.visitor.token) ? party : [token.visitor.token]
+  const clock = host.catalog?.time(host.save?.clockId ?? '') ?? host.catalog?.times()[0] ?? null
+  const seconds = piece.mode === 'layer' ? piece.seconds : (piece.seconds || (clock?.defaultExitSeconds ?? 0))
+  const go = () => cross(host.world, { who, to, by: piece.actionLabel || title, seconds })
+  showPlay(title, <GoButton world={host.world} map={piece.targetMapId || currentMap} label={piece.actionLabel || undefined} go={go} />)
   return undefined
 })

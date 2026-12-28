@@ -2,7 +2,7 @@ import type { ViewEvent } from '@shared/effects'
 import type { Catalog } from '@shared/game/core'
 import type { TriggerDef } from '@shared/game/triggers'
 import type { GameSave } from '@shared/game/save'
-import { mapArea, type MapData } from '@shared/maps'
+import { mapCenter, type MapSpace } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import type { MapToken } from '../../maps/TokenLayer'
 import { failed } from '../../../lib/notify'
@@ -14,11 +14,11 @@ export interface WorldViewHost {
   player: string | null
   onOpenScreen: (screen: string) => void
   world: string
-  map: MapData
+  /** The space in play (the party's map layer); points here are in it. */
+  map: MapSpace
   save: GameSave | null
   catalog: Catalog | null
   tokens: MapToken[]
-  goTo: (token: string, map: string, place: string) => Promise<unknown>
   stand: (token: string, at: Point) => Promise<unknown>
 }
 
@@ -51,8 +51,7 @@ export function setWorldViewHost(get: (() => WorldViewHost) | null): void {
 
 export function spotBeside(host: WorldViewHost, token: MapToken | null): Point {
   if (token) return { x: token.at.x + host.map.tile.w, y: token.at.y }
-  const area = mapArea(host.map)
-  return { x: Math.round(area.w / 2), y: Math.round(area.h / 2) }
+  return mapCenter(host.map)
 }
 
 const tokenOf = (host: WorldViewHost, id: string | null | undefined): MapToken | null => (id ? (host.tokens.find((t) => t.visitor.token === id || t.visitor.sheet === id) ?? null) : null)

@@ -16,7 +16,7 @@ import { Conversation } from './chat/Conversation'
 import { CinemaChat } from './chat/CinemaChat'
 import { ChatViewSwitcherModal } from './chat/ChatViewSwitcherModal'
 import { useCinema } from '../lib/cinema'
-import { isTypingTarget, matchesKeybind } from '../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../store/keybinds'
 
 export function ChatView() {
   const conv = useConversation()
@@ -70,22 +70,17 @@ export function ChatView() {
     else exitStoryboard()
   }, [closeStoryboard, exitStoryboard])
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat) return
-      if (!matchesKeybind('chat.cycleMode', e)) return
-      const open = useChatViewSwitcher.getState().open
-      if (!open && isTypingTarget(e)) return
-      if (document.querySelector('[role="dialog"]')) return
-      e.preventDefault()
-      toggleViewSwitcher()
+  useKeyActions([
+    {
+      id: 'chat.cycleMode',
+      state: ANY_STATE,
+      once: true,
+      inFields: () => useChatViewSwitcher.getState().open,
+      when: () => !document.querySelector('[role="dialog"]'),
+      run: toggleViewSwitcher
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => {
-      window.removeEventListener('keydown', onKeyDown)
-      setViewSwitcherOpen(false)
-    }
-  }, [toggleViewSwitcher, setViewSwitcherOpen])
+  ])
+  useEffect(() => () => setViewSwitcherOpen(false), [setViewSwitcherOpen])
 
   if (activeStoryboardId) {
     return (

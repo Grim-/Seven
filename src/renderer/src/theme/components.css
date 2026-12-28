@@ -429,10 +429,11 @@
     color: var(--color-ink);
   }
 
+  /* Over the whole window: above every slate, below dialogs and menus. */
   .play-veil {
     position: absolute;
     inset: 0;
-    z-index: 40;
+    z-index: 98;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -640,6 +641,64 @@
     from {
       opacity: 0;
       transform: translateY(40px) scale(0.92);
+    }
+  }
+
+  /* Play stage work (its note and veil): fades in for work that runs on. */
+  .stage-fade-in {
+    animation: play-veil-in 0.6s ease-out both;
+  }
+
+  /* Stage lettering lifted off the scene behind it: a title, or a smaller storybook line. */
+  .stage-title-shadow {
+    filter: drop-shadow(0 2px 12px color-mix(in srgb, var(--color-shade) 98%, transparent));
+  }
+
+  .stage-line-shadow {
+    filter: drop-shadow(0 2px 8px color-mix(in srgb, var(--color-shade) 95%, transparent));
+  }
+
+  /* A drawn ink stroke of how far stage work got: inked to --done (0–1), or a stroke wandering along while it can't count. */
+  .ink-stroke {
+    position: relative;
+    height: 2px;
+    overflow: hidden;
+    background: color-mix(in srgb, var(--color-ink) 14%, transparent);
+    mask-image: linear-gradient(90deg, transparent, var(--color-ink) 12%, var(--color-ink) 88%, transparent);
+  }
+
+  .ink-stroke > i {
+    position: absolute;
+    inset-block: 0;
+    left: 0;
+    width: calc(var(--done, 0) * 100%);
+    background: var(--color-accent);
+    box-shadow: 0 0 8px color-mix(in srgb, var(--color-accent) calc(45% * var(--glow)), transparent);
+    transition: width 0.4s ease-out;
+  }
+
+  .ink-stroke[data-loop='true'] > i {
+    width: 30%;
+    animation: ink-stroke-wander 2.2s ease-in-out infinite;
+  }
+
+  @keyframes ink-stroke-wander {
+    from {
+      left: -30%;
+    }
+    to {
+      left: 100%;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .stage-fade-in {
+      animation: none;
+    }
+
+    .ink-stroke[data-loop='true'] > i {
+      animation: none;
+      left: 35%;
     }
   }
 
@@ -2613,6 +2672,13 @@
       transform: rotate(calc(var(--r) * -1)) translateY(calc(-100% - 170px)) scale(1.6);
       filter: brightness(4) blur(6px);
     }
+  }
+
+  /* A map's tile grid: one ink line a tile apart. Set `--tile-w` / `--tile-h` (lengths) and `--grid-alpha` (0–1) inline. */
+  .tile-grid {
+    --grid-ink: color-mix(in srgb, var(--color-ink) calc(var(--grid-alpha, 0.2) * 100%), transparent);
+    background-size: var(--tile-w) var(--tile-h);
+    background-image: linear-gradient(to right, var(--grid-ink) 1px, transparent 1px), linear-gradient(to bottom, var(--grid-ink) 1px, transparent 1px);
   }
 }
 

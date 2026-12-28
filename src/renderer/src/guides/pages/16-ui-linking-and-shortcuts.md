@@ -14,6 +14,7 @@ Seven keeps everything one click or keystroke away. Here is how to move around t
 - **Your workspaces (left):** Switch between [Chat](seven-view:chat), [Play](seven-view:play), [Dashboards](seven-view:dashboards), [Data](seven-view:data), [Files](seven-view:pages), [Agents](seven-view:agents), [Tools](seven-view:tools), [Models](seven-view:models), and [Settings](seven-view:settings). If your window is narrow, extra tabs tuck neatly into the overflow menu on the left.
 - **Search (`keybind:app.search`):** Press `keybind:app.search` from anywhere to jump straight to a chat, character, world, file, note, or remembered fact.
 - **Quick controls (right):** Adjust music and voices, switch themes (or click **Edit theme live…** to tweak your theme while looking at the real app), check or switch your loaded model, open floating windows, approve agent requests from Notifications, or lock your vault.
+- **Work:** The pulse mark beside the floating-windows button lights up while Seven is busy (loading map chunks, finding the way, filling, painting large areas, saving, generating, baking, making cells, importing, exporting, converting, downloading content packs and models, installing helpers, loading models, making pictures, benchmarking), with how many things are running and a bar of how far along they are. Click or right-click it to see each one: what it is, how far it got, what it is doing now, how long it has run, and **Cancel** for work that can stop. Map Studio, World Studio and the generator show the work on their own map in their top bar. Finished bakes, generated maps, made cells and imports stay in the list until you **Dismiss** them, with **Open** to go to the map or world they changed. Work that failed stays too, with **Show in Problems**. Anything else (loading, saving, finding the way) leaves the list a few seconds after it ends, and running the same work again replaces its old line.
 
 ### Chat Modes & Floating Windows
 - **Switch chat layouts:** Press `keybind:chat.cycleMode` (or hover the **Chat** tab) to switch between **Default**, **Tabletop** (floating windows over a scene), and **Cinema** (`keybind:chat.cinema` jumps straight into Cinema).
@@ -37,6 +38,9 @@ These show your current keys from [Settings](seven-view:settings) — if you reb
 | `keybind:files.selectAll` | Select everything in the current folder |
 | `keybind:tactical.targetTalk` / `keybind:tactical.targetApproach` / `keybind:tactical.targetAttack` | Play view: **Talk** / **Move to** / **Attack** your selected target |
 | `keybind:tactical.dodge` / `keybind:tactical.disengage` / `keybind:tactical.parley` | Play view combat: **Dodge** / **Disengage** / **Parley** |
+| `keybind:play.endTurn` / `keybind:play.nextTarget` | Play view combat: **End turn** / **Next target** |
+| `keybind:story.next` / `keybind:story.back` | Stories and visual novels: **Next** / **Back** a line |
+| `keybind:story.hideUi` / `keybind:story.log` | Visual novels: **Hide the text box** / **Story log** |
 
 ## Giving an Agent a Character Sheet
 

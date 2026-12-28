@@ -9,6 +9,8 @@ import { cleanStartColors } from '@shared/startColors'
 import { SEVEN_THEME, cleanTheme, type Theme } from '@shared/theme'
 import { cleanWidgetLook } from '@shared/widgetLook'
 import { dataDir } from './paths'
+import { FILL_CHUNKS_DEFAULT, FILL_CHUNKS_MAX, FILL_CHUNKS_MIN } from '@shared/mapLayers/tileFlood'
+import { BAKE_BATCH_DEFAULT, bakeBatch } from '@shared/mapBake/batch'
 
 
 const DEFAULT_MODELS_DIR = path.join(dataDir, 'models')
@@ -42,7 +44,10 @@ const DEFAULTS: Settings = {
   widgetLook: null,
   lockTheme: null,
   atlasTextureBudgetMb: 192,
-  defaultTilesetAssetId: null
+  fillChunkLimit: FILL_CHUNKS_DEFAULT,
+  bakeChunkBatch: BAKE_BATCH_DEFAULT,
+  defaultTilesetAssetId: null,
+  quickReplies: false
 }
 
 const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
@@ -74,7 +79,10 @@ const REMOTE_SETTINGS: Record<keyof Settings, boolean> = {
   widgetLook: false,
   lockTheme: false,
   atlasTextureBudgetMb: false,
-  defaultTilesetAssetId: false
+  fillChunkLimit: false,
+  bakeChunkBatch: false,
+  defaultTilesetAssetId: false,
+  quickReplies: true
 }
 
 export function remoteSettingsOut(value: Settings): Settings {
@@ -197,10 +205,16 @@ function sanitize(input: Partial<Settings>): Settings {
       typeof input.atlasTextureBudgetMb === 'number' && Number.isFinite(input.atlasTextureBudgetMb)
         ? Math.round(Math.max(32, Math.min(2048, input.atlasTextureBudgetMb)))
         : DEFAULTS.atlasTextureBudgetMb,
+    fillChunkLimit:
+      typeof input.fillChunkLimit === 'number' && Number.isFinite(input.fillChunkLimit)
+        ? Math.round(Math.max(FILL_CHUNKS_MIN, Math.min(FILL_CHUNKS_MAX, input.fillChunkLimit)))
+        : DEFAULTS.fillChunkLimit,
+    bakeChunkBatch: bakeBatch(input.bakeChunkBatch),
     defaultTilesetAssetId:
       typeof input.defaultTilesetAssetId === 'string' && input.defaultTilesetAssetId.trim()
         ? input.defaultTilesetAssetId.trim()
-        : null
+        : null,
+    quickReplies: typeof input.quickReplies === 'boolean' ? input.quickReplies : DEFAULTS.quickReplies
   }
 }
 

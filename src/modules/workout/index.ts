@@ -269,6 +269,7 @@ const show: ToolDef = {
   group: 'workout',
   needsWorkspace: false,
   maxRepeats: 1,
+  terminal: 'after_text',
   description: 'Show a workout, or the history, in the chat.',
   params: { type: 'object', properties: { workout: { type: ['string', 'null'], description: 'A workout id; null with view history' }, view: { enum: ['workout', 'history'] } } },
   async execute(params) {

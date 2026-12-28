@@ -8,6 +8,9 @@ import { useApp } from '../../../../../store/app'
 import { isRunnable, modelName, sortModels, useModels } from '../../../../../store/models'
 import { useSessions } from '../../../../../store/sessions'
 import { Button } from '../../../../ui'
+import { loadingLabel, useModelLoad } from '../../../../models/modelLoad'
+import { itemProgress, workAmount } from '../../../../work/shownWork'
+import { InkStroke } from '../../../../play/hud/InkStroke'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
@@ -125,7 +128,7 @@ function EnsureModelStage({
     d.caption?.trim() || 'Preparing the AI model before continuing…',
     mergedFlags
   )
-  const pct = Math.max(0, Math.min(100, Math.round((host.progress ?? 0) * 100)))
+  const load = useModelLoad(host.modelId)
 
   return (
     <StageShell
@@ -174,7 +177,7 @@ function EnsureModelStage({
                   : 'border-line/60 tone-well-70 text-dim'
             )}
           >
-            {ready ? 'READY' : loading ? `LOADING ${pct}%` : 'UNLOADED'}
+            {ready ? 'READY' : loading ? loadingLabel(load).toUpperCase() : 'UNLOADED'}
           </span>
         </div>
 
@@ -184,14 +187,9 @@ function EnsureModelStage({
           <div className="flex flex-col gap-1.5">
             <div className="flex items-center justify-between text-[11px]">
               <span className="text-ink">Loading {modelName(useModels.getState().list, host.modelId || selectedId)}…</span>
-              <span className="font-data text-tint-cyan">{pct}%</span>
+              {load && workAmount(load) && <span className="font-data text-tint-cyan">{workAmount(load)}</span>}
             </div>
-            <div className="h-2 w-full overflow-hidden border border-line/50 tone-well-80">
-              <div
-                className="h-full bg-tint-cyan transition-all duration-200"
-                style={{ width: `${Math.max(4, pct)}%` }}
-              />
-            </div>
+            <InkStroke value={load ? itemProgress(load) : null} className="w-full" />
           </div>
         )}
 
@@ -257,7 +255,7 @@ function EnsureModelStage({
                 icon={loading ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Play className="h-3.5 w-3.5" />}
                 onClick={() => void loadModel(selectedId).catch(failed('Could not load model'))}
               >
-                {loading ? `Loading ${pct}%` : 'Load Model'}
+                {loading ? loadingLabel(load) : 'Load Model'}
               </Button>
             )}
             {ready && (

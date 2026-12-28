@@ -1,4 +1,5 @@
-import { dayPhaseFromSeconds, test as testCondition } from '@shared/game/core'
+import { dayPartsOf, dayPhaseFromSeconds, test as testCondition } from '@shared/game/core'
+import { findClock } from '../../worlds/time'
 import { conditionLeafMetas, makeConditionContext } from '@shared/game/rules/conditions'
 import {
   evaluateStoryCompare,
@@ -88,7 +89,8 @@ registerRunNode('location_check', {
 registerRunNode('time_weather_check', {
   step(node, rt) {
     const save = rt.save()
-    const phaseOk = !node.data.dayPhase || node.data.dayPhase === dayPhaseFromSeconds(save?.clock?.time ?? 0)
+    const clock = save ? findClock(save) : null
+    const phaseOk = !node.data.dayPhase || (save && clock ? node.data.dayPhase === dayPhaseFromSeconds(save.clock.time, dayPartsOf(clock)) : false)
     const want = node.data.weather?.trim()
     const weatherOk = !want || (save?.atmosphere?.weather ?? 'clear').toLowerCase() === want.toLowerCase()
     return bool(phaseOk && weatherOk)

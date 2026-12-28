@@ -1,9 +1,9 @@
 import { Body, recordHealth } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
+import { visitOf } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
 import type { PlaceVisitor, Standing, WorldMapUse } from '@shared/maps'
 import { placesIn } from '@shared/maps'
-import { resolveRegionAt } from '@shared/game/zones'
 import type { WorldEntity } from '@shared/world'
 import { actorEntry, actorLink, npcActorId, splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 
@@ -100,6 +100,8 @@ export function buildWorldCast(opts: {
   playNpcs: WorldNpc[]
   visitors: PlaceVisitor[]
   standingMap: Map<string, { mapId: string; use: WorldMapUse; standing: Standing }>
+  /** The Region each standing actor is in (`worlds.standingRegions`). */
+  standingRegions: Record<string, string | null>
   places: Record<string, WorldEntity>
   save: GameSave | null
   layer: 'play' | 'template'
@@ -112,6 +114,7 @@ export function buildWorldCast(opts: {
     playNpcs,
     visitors,
     standingMap,
+    standingRegions,
     places,
     save,
     layer,
@@ -125,16 +128,14 @@ export function buildWorldCast(opts: {
 
   const resolveLoc = (actorId: string, where: string | undefined): { placeKey: string | null; regionKey: string | null; mapId: string | null } => {
     const stood = standingMap.get(actorId)
-    const visit = layer === 'play' ? save?.placeVisit : undefined
-    const placeKey = visit && visit.map === stood?.mapId && partySet.has(actorId)
+    const visit = layer === 'play' ? visitOf(save, actorId) : null
+    const placeKey = visit && visit.map === stood?.mapId
       ? visit.place
       : placesIn(where ?? '', worldId, places)[0] ?? null
     const region = placeKey ? places[placeKey]?.Region : null
     return {
       placeKey,
-      regionKey: typeof region === 'string' ? region : (!placeKey && stood
-        ? resolveRegionAt(stood.standing.at, stood.use, undefined, undefined, null, stood.use.instance)
-        : null),
+      regionKey: typeof region === 'string' ? region : (!placeKey && stood ? (standingRegions[actorId] ?? null) : null),
       mapId: stood?.mapId ?? null
     }
   }

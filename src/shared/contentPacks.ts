@@ -26,15 +26,8 @@ export interface ContentPackCatalog {
   packs: ContentPackStatus[]
 }
 
-export interface ContentPackProgress {
-  packId: string
-  phase: 'downloading' | 'extracting' | 'importing' | 'done' | 'error'
-  receivedBytes?: number
-  totalBytes?: number
-  current?: number
-  total?: number
-  error?: string
-}
+/** Where installing a content pack is reported (`/work`), on the pack's id. */
+export const CONTENT_PACKS_WORK_AREA = 'content packs'
 
 export const DEFAULT_CONTENT_PACKS: ContentPackEntry[] = [
   {

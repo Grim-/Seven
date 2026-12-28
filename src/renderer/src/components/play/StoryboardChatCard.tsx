@@ -16,7 +16,7 @@ import { useChatStoryboards } from '../../store/chatStoryboards'
  */
 export function StoryboardChatCard({ id }: { id: string }) {
   const board = useLive<Storyboard | null>(
-    () => engine('storyboards.get', { world: '', id }).catch(() => null),
+    () => engine('storyboards.get', { world: '', id }),
     'storyboards.changed',
     [id]
   )

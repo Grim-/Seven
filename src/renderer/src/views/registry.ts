@@ -6,7 +6,7 @@ import { useApp } from '../store/app'
 import { useTools } from '../store/tools'
 import { setChatViewMode } from '../lib/chatViewMode'
 import { openHelperInstaller, openInstalledModels, openModelDownloads, openServerView } from '../lib/openServer'
-import { openStoryboardEditor } from '../lib/openStoryboard'
+import { openLogicBoardEditor, openStoryboardEditor } from '../lib/openStoryboard'
 import { ChatView } from './ChatView'
 import { PlayView } from './PlayView'
 import { AgentsView } from './AgentsView'
@@ -108,6 +108,7 @@ export const MAIN_VIEWS: MainView[] = [
       { label: 'VFX Studio', icon: icon(Sparkles), onSelect: () => openDataStudio('vfx'), module: 'vfx' },
       { label: 'Sprite Studio', icon: icon(Images), onSelect: () => openDataStudio('sprites'), module: 'vfx' },
       { label: 'Storyboard Studio', icon: icon(Clapperboard), onSelect: () => openStoryboardEditor() },
+      { label: 'Logic Board Studio', icon: icon(Cpu), onSelect: () => openLogicBoardEditor() },
       { label: 'Import SillyTavern presets', icon: icon(FileJson), view: 'st_import' }
     ]
   },

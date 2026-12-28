@@ -14,6 +14,52 @@ interface SpawnerLayerProps {
   onMenu?: (spawner: CreatureSpawner, e: MouseEvent) => void
 }
 
+/** How a spawner looks on the map: its disposition-coloured pin and name. Placed and held spawners both use it. */
+export function SpawnerPinFace({ spawner, selected = false }: { spawner: Pick<CreatureSpawner, 'name' | 'disposition' | 'facing' | 'spawnWhen'>; selected?: boolean }) {
+  const borderClass =
+    spawner.disposition === 'friendly'
+      ? 'border-tint-green shadow-[0_0_12px_color-mix(in_srgb,var(--color-tint-green)_calc(40%*var(--glow)),transparent)]'
+      : spawner.disposition === 'neutral'
+      ? 'border-tint-amber-ink shadow-[0_0_12px_color-mix(in_srgb,var(--color-tint-amber-ink)_calc(40%*var(--glow)),transparent)]'
+      : 'border-alert shadow-[0_0_12px_color-mix(in_srgb,var(--color-alert)_calc(50%*var(--glow)),transparent)]'
+
+  return (
+    <>
+      {/* TOKEN CIRCLE */}
+        <div
+          className={cn(
+            'relative h-11 w-11 rounded-full border-2 tone-well-90 flex items-center justify-center transition-all',
+            borderClass,
+            selected && 'ring-2 ring-ink ring-offset-1 ring-offset-shade scale-105'
+          )}
+        >
+          <Skull
+            className={cn(
+              'h-5 w-5',
+              spawner.disposition === 'friendly'
+                ? 'text-tint-green-ink'
+                : spawner.disposition === 'neutral'
+                ? 'text-tint-amber-ink'
+                : 'text-alert'
+            )}
+          />
+          {spawner.facing !== undefined && spawner.facing !== 0 && (
+            <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-ink rounded-full shadow-[0_0_4px_var(--color-ink)]" />
+          )}
+        </div>
+    
+        {/* LABEL PILL */}
+        <div
+          style={{ transform: `rotate(-${spawner.facing ?? 0}deg)` }}
+          className="mt-1 flex items-center gap-1 tone-panel-90 border border-line px-1.5 py-0.5 font-ui text-[10px] text-ink whitespace-nowrap shadow-md pointer-events-none"
+        >
+          <span className="font-bold truncate max-w-[120px]">{spawner.name}</span>
+          {spawner.spawnWhen === 'proximity' && <Compass className="h-2.5 w-2.5 text-secondary-ink" />}
+        </div>
+    </>
+  )
+}
+
 function SpawnerToken({
   spawner,
   selected,
@@ -46,13 +92,6 @@ function SpawnerToken({
   const posX = spawner.at.x + shift.x
   const posY = spawner.at.y + shift.y
   const radius = spawner.triggerRadius ?? 128
-
-  const borderClass =
-    spawner.disposition === 'friendly'
-      ? 'border-tint-green shadow-[0_0_12px_color-mix(in_srgb,var(--color-tint-green)_calc(40%*var(--glow)),transparent)]'
-      : spawner.disposition === 'neutral'
-      ? 'border-tint-amber-ink shadow-[0_0_12px_color-mix(in_srgb,var(--color-tint-amber-ink)_calc(40%*var(--glow)),transparent)]'
-      : 'border-alert shadow-[0_0_12px_color-mix(in_srgb,var(--color-alert)_calc(50%*var(--glow)),transparent)]'
 
   return (
     <>
@@ -99,37 +138,7 @@ function SpawnerToken({
         )}
         title={`${spawner.name} (${spawner.monsterId}) · ${spawner.disposition} · Spawn: ${spawner.spawnWhen}`}
       >
-        {/* TOKEN CIRCLE */}
-        <div
-          className={cn(
-            'relative h-11 w-11 rounded-full border-2 tone-well-90 flex items-center justify-center transition-all',
-            borderClass,
-            selected && 'ring-2 ring-ink ring-offset-1 ring-offset-shade scale-105'
-          )}
-        >
-          <Skull
-            className={cn(
-              'h-5 w-5',
-              spawner.disposition === 'friendly'
-                ? 'text-tint-green-ink'
-                : spawner.disposition === 'neutral'
-                ? 'text-tint-amber-ink'
-                : 'text-alert'
-            )}
-          />
-          {spawner.facing !== undefined && spawner.facing !== 0 && (
-            <div className="absolute -top-1 left-1/2 -translate-x-1/2 w-1.5 h-1.5 bg-ink rounded-full shadow-[0_0_4px_var(--color-ink)]" />
-          )}
-        </div>
-
-        {/* LABEL PILL */}
-        <div
-          style={{ transform: `rotate(-${spawner.facing ?? 0}deg)` }}
-          className="mt-1 flex items-center gap-1 tone-panel-90 border border-line px-1.5 py-0.5 font-ui text-[10px] text-ink whitespace-nowrap shadow-md pointer-events-none"
-        >
-          <span className="font-bold truncate max-w-[120px]">{spawner.name}</span>
-          {spawner.spawnWhen === 'proximity' && <Compass className="h-2.5 w-2.5 text-secondary-ink" />}
-        </div>
+        <SpawnerPinFace spawner={spawner} selected={selected} />
       </div>
     </>
   )

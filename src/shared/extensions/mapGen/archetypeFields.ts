@@ -71,6 +71,7 @@ export function archetypeNodeFields(archetype: NodeFieldSet): { inputs: MapInput
         new Vec2Port(minField.id, entry.label, {
           hint: `${minField.description || maxField.description || ''} X = low, Y = high.`.trim(),
           section: minField.group,
+          common: minField.common,
           default: [lo, Math.max(lo, numberDefault(defaults, maxField))],
           span: { min: minField.min ?? 0, max: maxField.max ?? 100, step: minField.step ?? 1 }
         })
@@ -96,11 +97,11 @@ export function archetypeNodeFields(archetype: NodeFieldSet): { inputs: MapInput
     const whole = Number.isInteger(f.step ?? 1)
     const span = { min: f.min ?? 0, max: f.max ?? 100, step: f.step ?? 1 }
     if (toggle) {
-      inputs.push(new BoolPort(f.id, f.label, { hint: f.description, section: f.group, default: defaults[f.id] !== false }))
+      inputs.push(new BoolPort(f.id, f.label, { hint: f.description, section: f.group, common: f.common, default: defaults[f.id] !== false }))
     } else if (whole) {
-      inputs.push(new IntPort(f.id, f.label, { hint: f.description, section: f.group, default: numberDefault(defaults, f), span }))
+      inputs.push(new IntPort(f.id, f.label, { hint: f.description, section: f.group, common: f.common, default: numberDefault(defaults, f), span }))
     } else {
-      inputs.push(new FloatPort(f.id, f.label, { hint: f.description, section: f.group, default: numberDefault(defaults, f), span }))
+      inputs.push(new FloatPort(f.id, f.label, { hint: f.description, section: f.group, common: f.common, default: numberDefault(defaults, f), span }))
     }
   }
   return { inputs, params }

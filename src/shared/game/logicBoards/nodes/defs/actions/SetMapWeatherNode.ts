@@ -14,10 +14,10 @@ class SetMapWeatherNode extends LogicNodeDef {
   readonly inputs = [
     execIn(),
     dataIn('targetMap', 'Target Map', 'mapRef'),
-    dataIn('weather', 'Weather', 'weather', { default: { kind: 'ref', refType: 'weather', id: 'snow' } }),
-    dataIn('mood', 'Mood', 'mood', { optional: true, default: { kind: 'ref', refType: 'mood', id: 'none' } }),
-    dataIn('vfx', 'VFX Effect', 'vfxPrefab', { optional: true }),
-    dataIn('intensity', 'Intensity', 'float', { default: numberValue('float', [1]), span: { min: 0, max: 2, step: 0.1 } })
+    dataIn('weather', 'Weather', 'weather', { common: true, section: 'Common', default: { kind: 'ref', refType: 'weather', id: 'snow' } }),
+    dataIn('mood', 'Mood Light', 'mood', { optional: true, common: true, section: 'Common', default: { kind: 'ref', refType: 'mood', id: 'none' } }),
+    dataIn('vfx', 'Visual Effect', 'vfxPrefab', { optional: true, section: 'Effect' }),
+    dataIn('intensity', 'Intensity', 'float', { section: 'Effect', default: numberValue('float', [1]), span: { min: 0, max: 2, step: 0.1 } })
   ]
   readonly outputs = [execOut()]
 

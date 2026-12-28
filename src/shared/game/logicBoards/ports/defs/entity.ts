@@ -2,21 +2,24 @@ import { registerGraphType } from '../../../../graphTypes'
 
 registerGraphType({
   id: 'entity',
-  label: 'Entity',
+  label: 'Character or Object',
   domain: 'entity',
   discrete: true,
   fieldable: false,
   widget: 'entity',
-  tone: 'accent',
+  tone: 'orange',
+  family: 'Characters & Objects',
   order: 82,
   tagged: true,
-  valueNode: { id: 'logic_entity_ref', subgroup: 'characters', icon: 'User' },
+  valueNode: { id: 'logic_entity_ref', label: 'Character or Object', subgroup: 'characters', icon: 'User' },
   unfolds: [
-    { id: 'id', type: 'string' },
-    { id: 'position', type: 'vec2' },
-    { id: 'hp', type: 'float' },
-    { id: 'maxHp', type: 'float' }
+    { id: 'id', label: 'ID', type: 'string' },
+    { id: 'position', label: 'Position', type: 'vec2' },
+    { id: 'hp', label: 'Health', type: 'float' },
+    { id: 'maxHp', label: 'Max Health', type: 'float' }
   ],
+  partLabels: { id: 'ID', position: 'Position', hp: 'Health', maxHp: 'Max Health' },
+  partHints: { id: 'The character or creature’s id', position: 'Where it stands on the map', hp: 'Its health now', maxHp: 'Its health when full' },
   inline: (raw) => (typeof raw === 'string' ? { kind: 'entity', id: raw } : null),
   stored: (value) => (value.kind === 'entity' ? value.id : null)
 })

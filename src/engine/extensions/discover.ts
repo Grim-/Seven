@@ -11,9 +11,9 @@ import { registerRunNode, unregisterRunNodesByOwner, type RunNodeDef } from '../
 import { paths } from '../util/paths'
 import { reportError } from '../util/report'
 import { clearMapGenOwner, mapGenSdk } from '@shared/extensions/mapGen/sdk'
-import { isScriptExtensionKind } from '@shared/extensions/manifest'
-import { contributionKinds, recipeFileId, recipeFileKinds } from '@shared/extensions/recipeFiles'
-import './recipeFormats'
+import { contributionKinds } from '@shared/extensions/contributions'
+import { recipeFileId, recipeFileKinds } from '@shared/extensions/recipeFiles'
+import { isScriptFile, scriptFileKinds } from '@shared/extensions/scriptFiles'
 
 const loadedNodeOwners = new Set<string>()
 
@@ -114,7 +114,7 @@ function syncEngineRecipeFiles(discovered: DiscoveredEditorExtension[]): void {
 function isSafeRelativeFile(kind: EditorExtensionContributionKind, rel: string): boolean {
   if (!rel || path.isAbsolute(rel)) return false
   const suffix = recipeFileKinds.get(kind)?.suffix
-  if (suffix ? !rel.toLowerCase().endsWith(suffix) : !isScriptExtensionKind(kind) || !(rel.endsWith('.mjs') || rel.endsWith('.js'))) return false
+  if (suffix ? !rel.toLowerCase().endsWith(suffix) : !scriptFileKinds.has(kind) || !isScriptFile(rel)) return false
   const norm = path.posix.normalize(rel.replace(/\\/g, '/'))
   return !norm.startsWith('..') && !norm.includes('/../')
 }

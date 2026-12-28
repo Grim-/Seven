@@ -1,6 +1,5 @@
 import { entryLink, registerComponent, type Verb } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 import { CREATURE_KIND, CREATURE_TEMPLATES, GAME_BESTIARY } from '../../templateKinds'
 
@@ -27,4 +26,3 @@ export class StartCombat extends WorldPiece {
 }
 
 registerComponent(StartCombat)
-registerLegacyTriggerAction('start_combat', () => [{ type: StartCombat.type, creature: '' }])

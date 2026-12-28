@@ -39,7 +39,7 @@ export function evaluateWorldSimulation(
   }
 
   if (!opts.skipSpawners && !save.battle) {
-    const uses = opts.mapId ? worlds.mapUses(worldId).filter((u) => u.map === opts.mapId) : worlds.mapUses(worldId)
+    const uses = opts.mapId ? worlds.outlineUses(worldId).filter((u) => u.map === opts.mapId) : worlds.outlineUses(worldId)
     for (const u of uses) {
       try {
         wakeMapSpawners(worldId, u.map, false)

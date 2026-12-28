@@ -1,5 +1,7 @@
-import { biomeOfCode, mapGenBiomeRegistry, materialOfCode, type MapGenMaterialDef } from '../extensions/mapGen/materials'
+import type { MapInputSpec } from './graph'
+import { biomeOfCode, mapGenBiomeRegistry, materialIs, materialOfCode, type MapGenMaterialDef } from '../extensions/mapGen/materials'
 import { tileCodeOf } from './biomes'
+import { shapeNumbers } from './mapArea'
 import { graphTypeRegistry, type PortType } from './types'
 import { codesComp, gridOf, isGrid, mapComp, numberValue, type Comp, type GraphValue, type MapValue } from './values'
 
@@ -14,7 +16,7 @@ export const CLASS_PART = 'class:'
 
 const TILE_PROPS: Record<string, (m: MapGenMaterialDef | undefined) => number> = {
   id: (m) => m?.code ?? 0,
-  walkable: (m) => (m?.tags.includes('walkable') ? 1 : 0),
+  walkable: (m) => (m && materialIs(m, 'walkable') ? 1 : 0),
   liquid: (m) => (m?.tags.includes('liquid') ? 1 : 0),
   solid: (m) => (m?.tags.includes('solid') ? 1 : 0),
   empty: (m) => ((m?.code ?? 0) === 0 ? 1 : 0),
@@ -122,7 +124,8 @@ function mapPart(map: MapValue, part: string): GraphValue | null {
   const channel = map.channels[part]
   if (channel) return numberValue('float', [gridOf(width, height, channel)])
   const col = map.collections[part]
-  return col ? numberValue('float', [gridOf(col.width, col.height, Float32Array.from(col.index))]) : null
+  if (col) return numberValue('float', [gridOf(col.width, col.height, shapeNumbers(col))])
+  return mapChannelIds(map).includes(part) ? numberValue('float', [0]) : null
 }
 
 /** One part of a value (`x`, `length`, `walkable`, `rule:sea`, `temperature`, `rooms`…), else null. */
@@ -139,4 +142,52 @@ export function valuePart(value: GraphValue, part: string): GraphValue | null {
     return null
   }
   return null
+}
+
+function titleWords(raw: string): string {
+  return raw
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+}
+
+/**
+ * Human-readable display label for a part of a `typeId` value (used identically on input and output sub-ports).
+ */
+export function partLabel(typeId: string, part: string, _value?: GraphValue | null, spec?: Pick<MapInputSpec, 'partLabels'>): string {
+  const def = graphTypeRegistry.get(typeId)
+  if (spec?.partLabels && def?.parts) {
+    const idx = def.parts.indexOf(part)
+    if (idx >= 0 && spec.partLabels[idx]) return spec.partLabels[idx]
+  }
+  const own = def?.partLabels?.[part] ?? def?.unfolds?.find((u) => u.id === part)?.label
+  if (own) return own
+  if (part.startsWith('rule:')) {
+    const id = part.slice('rule:'.length)
+    const rule = mapGenBiomeRegistry.list().flatMap((b) => b.rules).find((r) => r.id === id)
+    return `${rule?.label ?? titleWords(id)} Tile`
+  }
+  if (part.startsWith(CLASS_PART)) {
+    return titleWords(part.slice(CLASS_PART.length))
+  }
+  if (part.length === 1) return part.toUpperCase()
+  return titleWords(part)
+}
+
+/**
+ * A short line saying what a part of a `typeId` value is, for its socket's tooltip: its type's own hint, else what
+ * the part is made from (a Biome rule, a map category, a map's region grid or channel).
+ */
+export function partHint(typeId: string, part: string, value?: GraphValue | null): string {
+  const own = graphTypeRegistry.get(typeId)?.partHints?.[part]
+  if (own) return own
+  if (part.startsWith('rule:')) {
+    const id = part.slice('rule:'.length)
+    const rule = mapGenBiomeRegistry.list().flatMap((b) => b.rules).find((r) => r.id === id)
+    return `The Tile its “${rule?.label ?? id}” rule paints, where that rule applies`
+  }
+  if (part.startsWith(CLASS_PART)) return `1 on cells in the “${part.slice(CLASS_PART.length)}” category, 0 elsewhere`
+  if (value?.kind === 'map' && value.map.collections[part]) return `Which of its ${part} each cell is in, by number; 0 outside them`
+  return `The map’s ${part} on each cell`
 }

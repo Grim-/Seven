@@ -6,6 +6,7 @@ import { ValueNodeDef } from '../kinds/ValueNodeDef'
 export class BiomeValueNode extends ValueNodeDef {
   readonly id = 'value_biome'
   readonly label = 'Biome'
+  readonly icon = 'Trees'
   readonly order = 11
   readonly does = 'One Biome: what a generator, stamp, path or shape is, or read its code and main Tile.'
   readonly valueType = 'biome'

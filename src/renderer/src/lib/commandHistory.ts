@@ -11,8 +11,15 @@ export interface EditorCommand {
   readonly label: string
   /** Consecutive commands sharing a non-empty `mergeKey` within `mergeWindowMs` coalesce into one undo step. */
   readonly mergeKey?: string
-  execute(): void
-  undo(): void
+  /**
+   * Does (or does again) what it does. One that takes a while gives a promise, and the history takes no other step until
+   * it settles; it reports its own failure and its promise never rejects.
+   */
+  execute(): void | Promise<void>
+  /** Takes it back; a promise as for `execute`. */
+  undo(): void | Promise<void>
+  /** It leaves the history for good (pushed out, or what could be redone is replaced or cleared): let go of what it keeps. */
+  dispose?(): void
   /** Optional custom coalescing strategy. Defaults to preserving original `undo()` and taking latest `execute()`. */
   mergeWith?(next: EditorCommand): EditorCommand
 }
@@ -40,7 +47,11 @@ function coalesceCommands(prev: EditorCommand, next: EditorCommand): EditorComma
     label: next.label,
     mergeKey: next.mergeKey,
     execute: () => next.execute(),
-    undo: () => prev.undo()
+    undo: () => prev.undo(),
+    dispose: () => {
+      prev.dispose?.()
+      next.dispose?.()
+    }
   }
 }
 
@@ -55,6 +66,8 @@ export class CommandHistory {
   private readonly maxDepth: number
   private readonly mergeWindowMs: number
   private cachedSnapshot: CommandHistorySnapshot
+  /** A step that takes a while is under way: no other is taken until it settles. */
+  private settling = false
 
   constructor(options?: { maxDepth?: number; mergeWindowMs?: number }) {
     this.maxDepth = Math.max(1, options?.maxDepth ?? DEFAULT_MAX_DEPTH)
@@ -66,8 +79,8 @@ export class CommandHistory {
     const topUndo = this.undoStack[this.undoStack.length - 1]?.command
     const topRedo = this.redoStack[this.redoStack.length - 1]?.command
     return {
-      canUndo: this.undoStack.length > 0,
-      canRedo: this.redoStack.length > 0,
+      canUndo: !this.settling && this.undoStack.length > 0,
+      canRedo: !this.settling && this.redoStack.length > 0,
       undoLabel: topUndo?.label ?? null,
       redoLabel: topRedo?.label ?? null,
       undoCount: this.undoStack.length,
@@ -88,7 +101,12 @@ export class CommandHistory {
   getSnapshot = (): CommandHistorySnapshot => this.cachedSnapshot
 
   execute(command: EditorCommand): void {
-    command.execute()
+    this.settle(command.execute())
+    this.record(command)
+  }
+
+  /** Puts a command already done on the history as the newest step (what could be redone goes). */
+  record(command: EditorCommand): void {
     const now = Date.now()
     const top = this.undoStack[this.undoStack.length - 1]
     if (
@@ -102,26 +120,43 @@ export class CommandHistory {
     } else {
       this.undoStack.push({ command, timestamp: now })
       if (this.undoStack.length > this.maxDepth) {
-        this.undoStack.splice(0, this.undoStack.length - this.maxDepth)
+        for (const gone of this.undoStack.splice(0, this.undoStack.length - this.maxDepth)) gone.command.dispose?.()
       }
     }
-    this.redoStack.length = 0
+    this.dropRedo()
     this.notify()
   }
 
+  private dropRedo(): void {
+    for (const gone of this.redoStack) gone.command.dispose?.()
+    this.redoStack.length = 0
+  }
+
+  /** A step that gives a promise holds the history until it settles. */
+  private settle(result: void | Promise<void>): void {
+    if (!result) return
+    this.settling = true
+    void result.finally(() => {
+      this.settling = false
+      this.notify()
+    })
+  }
+
   undo(): boolean {
+    if (this.settling) return false
     const entry = this.undoStack.pop()
     if (!entry) return false
-    entry.command.undo()
+    this.settle(entry.command.undo())
     this.redoStack.push({ command: entry.command, timestamp: Date.now() })
     this.notify()
     return true
   }
 
   redo(): boolean {
+    if (this.settling) return false
     const entry = this.redoStack.pop()
     if (!entry) return false
-    entry.command.execute()
+    this.settle(entry.command.execute())
     this.undoStack.push({ command: entry.command, timestamp: Date.now() })
     this.notify()
     return true
@@ -129,13 +164,14 @@ export class CommandHistory {
 
   clear(): void {
     if (!this.undoStack.length && !this.redoStack.length) return
+    for (const gone of this.undoStack) gone.command.dispose?.()
     this.undoStack.length = 0
-    this.redoStack.length = 0
+    this.dropRedo()
     this.notify()
   }
 }
 
-/** True when keyboard focus is inside a text/rich input where native text undo should win. */
+/** True when keyboard focus is inside a text box (a field, an editor, or anything marked as a text box) where typing must win over shortcuts. */
 export function isEditableKeyboardTarget(el: EventTarget | null): boolean {
   const node = el as HTMLElement | null
   if (!node) return false
@@ -147,7 +183,7 @@ export function isEditableKeyboardTarget(el: EventTarget | null): boolean {
   ) {
     return true
   }
-  return Boolean(node.closest?.('[contenteditable="true"], .cm-editor, .ProseMirror'))
+  return Boolean(node.closest?.('[contenteditable="true"], [role="textbox"], [role="searchbox"], .cm-editor, .ProseMirror'))
 }
 
 /**
@@ -165,6 +201,9 @@ export function useCommandHistory(
     historyRef.current = new CommandHistory(options)
   }
 
+  // What the steps keep is let go when the editor closes.
+  useEffect(() => () => historyRef.current?.clear(), [])
+
   useEffect(() => {
     if (scopeRef.current !== scopeKey) {
       scopeRef.current = scopeKey
@@ -176,6 +215,7 @@ export function useCommandHistory(
   const snap = useSyncExternalStore(history.subscribe, history.getSnapshot, history.getSnapshot)
 
   const execute = useCallback((cmd: EditorCommand) => history.execute(cmd), [history])
+  const record = useCallback((cmd: EditorCommand) => history.record(cmd), [history])
   const undo = useCallback(() => history.undo(), [history])
   const redo = useCallback(() => history.redo(), [history])
   const clear = useCallback(() => history.clear(), [history])
@@ -199,6 +239,7 @@ export function useCommandHistory(
   return {
     history,
     execute,
+    record,
     undo,
     redo,
     clear,
@@ -240,31 +281,3 @@ export function useUndoableState<T>(scopeKey: string, initial: T | (() => T)): r
   return [state, set, canvasHistory] as const
 }
 
-/**
- * Runs Ctrl+Z (undo), Ctrl+Shift+Z or Ctrl+Y (redo) against `history`. True when the key was one of them,
- * so a caller's own key handling stops there.
- */
-export function undoKey(e: KeyboardEvent, history: Pick<CanvasHistory, 'canUndo' | 'canRedo' | 'undo' | 'redo'> | undefined): boolean {
-  if (!(e.ctrlKey || e.metaKey)) return false
-  const key = e.key.toLowerCase()
-  const redo = key === 'y' || (key === 'z' && e.shiftKey)
-  if (!redo && key !== 'z') return false
-  if (redo ? history?.canRedo : history?.canUndo) {
-    e.preventDefault()
-    if (redo) history?.redo()
-    else history?.undo()
-  }
-  return true
-}
-
-/** Undo and redo keys for a screen, ignored while typing in a field. */
-export function useUndoKeys(history: CanvasHistory | undefined): void {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
-      undoKey(e, history)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [history])
-}

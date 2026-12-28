@@ -1,0 +1,32 @@
+[meta]
+id = builtin:mutate:drought-scorch
+name = Drought & Desertification
+tags = mutation, weather, drought, desert, climate
+category = Mutations
+order = 12
+size = 200
+seed = drought-scorch
+description = Raises temperature and drains moisture across the map, turning lush meadows into arid scrub, sand dunes, and cracked lowlands.
+
+[properties]
+heat = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Heat Spike" section="Climate" exposed=true
+aridity = float(value=0.5, span={ min: 0, max: 1, step: 0.01 }) name="Moisture Loss" section="Climate" exposed=true
+
+[nodes]
+n_map = map_in at=60,180
+n_heat = value_unit property=heat at=60,380
+n_arid = value_unit property=aridity at=60,520
+n_add_t = math_add at=380,340
+n_sub_m = math_subtract at=380,500
+n_fill = fill_map(fill=temperate, invert=false) at=720,180
+n_out = map_output(layerName="Drought", goBetween=true) at=1040,180
+
+[wires]
+n_map.out -> n_fill.in
+n_map.out.temperature -> n_add_t.a
+n_heat.value -> n_add_t.b
+n_add_t.out -> n_fill.in.temperature
+n_map.out.moisture -> n_sub_m.a
+n_arid.value -> n_sub_m.b
+n_sub_m.out -> n_fill.in.moisture
+n_fill.out -> n_out.map

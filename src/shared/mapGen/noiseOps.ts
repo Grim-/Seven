@@ -48,7 +48,8 @@ export function warpedNoise(seed: number, x: number, y: number, octaves: number,
 }
 
 /** Deterministic integer cell hash returning [0, 1). */
-function cellHash(ix: number, iy: number, seed: number): number {
+/** A number in [0, 1) worked out from a cell (or any whole-number point) and a seed alone: the same however a map is cut or walked. */
+export function cellHash(ix: number, iy: number, seed: number): number {
   let h = (Math.imul(ix, 374761393) + Math.imul(iy, 668265263) + Math.imul(seed, 1442695041)) | 0
   h = Math.imul(h ^ (h >>> 13), 1274126177)
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296
@@ -69,12 +70,19 @@ export interface WorleyResult {
   cellId: Float32Array
 }
 
+/** How many Voronoi cell IDs there are: each is a whole number a Float holds exactly. */
+const WORLEY_IDS = (1 << 24) - 2
+
 /**
  * Fast 3×3 neighborhood Worley / Voronoi cellular field.
- * `f1`, `f2`, and `edge` (`f2 - f1`) are normalized to [0, 1]; `cellId` holds compact positive IDs (1..K).
+ * `f1`, `f2`, and `edge` (`f2 - f1`) are normalized to [0, 1]; `cellId` holds each Voronoi cell's positive ID, worked out
+ * from the cell alone, so it is the same whichever part of the map is worked out. The field covers `w` × `h` cells from
+ * (`column`, `row`) of the map.
  */
 export function worleyField(
   seed: number,
+  column: number,
+  row: number,
   w: number,
   h: number,
   opts: { scale: number; jitter: number; metric: WorleyMetric }
@@ -88,18 +96,16 @@ export function worleyField(
 
   const maxF1 = metric === 'manhattan' ? 2 : metric === 'chebyshev' ? 1 : Math.SQRT2
   const maxF2 = metric === 'manhattan' ? 3 : metric === 'chebyshev' ? 1.5 : 2.1
-  const idMap = new Map<number, number>()
-  let nextId = 1
-
   for (let y = 0; y < h; y++) {
-    const sy = y * scale
+    const sy = (row + y) * scale
     const cy = Math.floor(sy)
     for (let x = 0; x < w; x++) {
-      const sx = x * scale
+      const sx = (column + x) * scale
       const cx = Math.floor(sx)
       let d1 = 1e9
       let d2 = 1e9
-      let bestKey = 0
+      let bestX = 0
+      let bestY = 0
 
       for (let oy = -1; oy <= 1; oy++) {
         const ny = cy + oy
@@ -111,7 +117,8 @@ export function worleyField(
           if (d < d1) {
             d2 = d1
             d1 = d
-            bestKey = (ny + 32768) * 65536 + (nx + 32768)
+            bestX = nx
+            bestY = ny
           } else if (d < d2) {
             d2 = d
           }
@@ -122,12 +129,7 @@ export function worleyField(
       f1[idx] = Math.min(1, d1 / maxF1)
       f2[idx] = Math.min(1, d2 / maxF2)
       edge[idx] = Math.min(1, (d2 - d1) / maxF1)
-      let id = idMap.get(bestKey)
-      if (id === undefined) {
-        id = nextId++
-        idMap.set(bestKey, id)
-      }
-      cellId[idx] = id
+      cellId[idx] = 1 + Math.floor(cellHash(bestX, bestY, seed + 4099) * WORLEY_IDS)
     }
   }
 

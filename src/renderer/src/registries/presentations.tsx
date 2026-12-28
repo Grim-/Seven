@@ -1,5 +1,5 @@
 import { PRESENT_PREFIX, presentationTypeOf } from '@shared/toolnames'
-import { useEffect, type ComponentType } from 'react'
+import type { ComponentType } from 'react'
 import { create } from 'zustand'
 import { LayoutDashboard, PanelRight, Play, X } from 'lucide-react'
 import type { PresentData, PresentWhere, ToolPart } from '@shared/types'
@@ -7,6 +7,7 @@ import { Markdown } from '../components/chat/Markdown'
 import { useApp } from '../store/app'
 import { useDashboards } from '../store/dashboards'
 import { cn } from '../lib/cn'
+import { useEscapeLayer } from '../lib/escape'
 import { openSidePanelTab } from '../lib/listPrefs'
 import { copyText } from '../lib/notify'
 import { AlertBox } from '../components/ui'
@@ -75,12 +76,7 @@ export const useStage = create<StageState>((set) => ({
 export function StageOverlay() {
   const playing = useStage((s) => s.playing)
   const close = useStage((s) => s.close)
-  useEffect(() => {
-    if (!playing) return
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && close()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [playing, close])
+  useEscapeLayer(Boolean(playing), close)
   if (!playing) return null
   return (
     <div className="fixed inset-0 z-[195] flex items-center justify-center overflow-hidden bg-scrim/85 p-6 backdrop-blur-[var(--panel-blur)]" onClick={close}>

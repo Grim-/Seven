@@ -10,6 +10,8 @@ import { actorLink } from '@shared/worldNpcs'
 import { worldLink } from '@shared/text'
 import { formatRelationshipsMarkdown } from '@shared/relationships'
 import { worldEventRumours } from '@shared/game/worldEvents'
+import { visitOf } from '@shared/game/crossing/cameFrom'
+import { partyMembers, standingIn } from '@shared/game/save'
 import { identity } from '../user/identity'
 import { sessionPlayerSheet } from '@shared/types'
 import { effectCatalog } from '../effects/catalog'
@@ -17,7 +19,7 @@ import { findSheet } from '../library/sheets'
 import { sheetIn } from '../library/holds'
 import { noteFailure } from '../util/report'
 import { worlds } from '../worlds/store'
-import { maps } from '../maps/store'
+import { WorldMapsInPlay } from '../worlds/heldMaps'
 import { saves } from '../worlds/saves'
 import { whoIsHere } from '../worlds/presence'
 import { worldEvents } from '../worlds/events'
@@ -92,8 +94,9 @@ export function buildGameplaySceneDelta(
   const playerSheet = sessionPlayerSheet(null, scene, worlds.meta(worldId).player ?? null, identity.get().playerSheet)
   const places = worlds.entities(worldId, PLACE_TYPE_KEY, false)
   const regions = worlds.entities(worldId, REGION_TYPE_KEY, false)
-  const uses = worlds.mapUses(worldId)
-  const presenceMap = whoIsHere(worldId)
+  const inPlay = new WorldMapsInPlay(worldId)
+  const uses = inPlay.uses
+  const presenceMap = whoIsHere(worldId, uses)
 
   let currentKey = scene.placeKey ?? ''
   if (playerSheet) {
@@ -110,23 +113,18 @@ export function buildGameplaySceneDelta(
 
   // Resolve full Voronoi Region -> Place ECS ZoneStack from live map coordinates
   let activeUse = scene.mapId ? (uses.find((u) => u.map === scene.mapId) ?? null) : null
-  let playerPoint = playerSheet && activeUse ? (save?.stand[activeUse.map]?.[playerSheet]?.at ?? activeUse.stand[playerSheet]?.at ?? null) : null
-  if (!playerPoint && playerSheet) {
-    for (const u of uses) {
-      const pt = save?.stand[u.map]?.[playerSheet]?.at ?? u.stand[playerSheet]?.at ?? null
-      if (pt) {
-        activeUse = u
-        playerPoint = pt
-        break
-      }
-    }
+  let playerSpot = playerSheet && activeUse ? (save?.stand[activeUse.map]?.[playerSheet] ?? activeUse.stand[playerSheet] ?? null) : null
+  const standing = !playerSpot && playerSheet ? standingIn(save, uses, playerSheet) : null
+  if (standing) {
+    activeUse = uses.find((u) => u.map === standing.map) ?? null
+    playerSpot = { layer: standing.layer, at: standing.at }
   }
   const zoneStack = resolveZoneStack({
-    point: playerPoint,
+    spot: playerSpot,
     use: activeUse,
     regions,
     places,
-    map: activeUse ? (maps.get(activeUse.map) ?? null) : null,
+    map: activeUse ? inPlay.look(activeUse.map) : null,
     ...(currentKey ? { placeKey: currentKey } : {})
   })
   const zoneConditions = summarizeZoneConditions(zoneStack)
@@ -232,7 +230,7 @@ export function buildWorldPulseTurnDelta(
     ]
     const digest = renderWorldPulseDigest(beats, config, {
       viewerAgentId,
-      currentPlaceKey: scene.placeKey ?? save.placeVisit?.place ?? null,
+      currentPlaceKey: scene.placeKey ?? visitOf(save, scene.playerSheet ?? partyMembers(save)[0])?.place ?? null,
       relevantActors
     })
     if (!digest) return { block: '', nextBeatSeq: latestSeq }

@@ -39,6 +39,8 @@ import {
 } from '../../StagePropsLayer'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
+import { STORY_HIDE_UI_KEY, STORY_LOG_KEY, storyKey, useStoryKeys } from '../../../../../lib/storyKeys'
+import { useEscapeLayer } from '../../../../../lib/escape'
 
 const STANDEE_POSITIONS = new Map<StageSlotSide, string>([
   ['right', 'right-6 bottom-10 w-[38%] max-w-[440px]'],
@@ -307,40 +309,28 @@ function SceneLineStage(stageProps: StageProps) {
       : 0
   useAutoAdvance(effectiveAutoMs, advance, !hideUi && !historyOpen && typed.done && !showCustomResponse, idx)
 
-  // Real VN keyboard ergonomics: Space/Enter advance, ArrowLeft/Backspace back, H hide UI, L history log
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      if (e.code === 'Space' || e.key === 'Enter') {
-        if (historyOpen) return
-        e.preventDefault()
-        advance()
-      } else if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
-        if (historyOpen) {
-          e.preventDefault()
-          setHistoryOpen(false)
-          return
-        }
-        e.preventDefault()
-        stepBack()
-      } else if (e.key === 'h' || e.key === 'H') {
-        e.preventDefault()
+  useStoryKeys({
+    next: advance,
+    when: () => !historyOpen,
+    more: [
+      storyKey('story.back', () => setHistoryOpen(false), () => historyOpen),
+      storyKey('story.backErase', () => setHistoryOpen(false), () => historyOpen),
+      storyKey('story.back', stepBack, () => !historyOpen),
+      storyKey('story.backErase', stepBack, () => !historyOpen),
+      storyKey(STORY_HIDE_UI_KEY, () => {
         setHistoryOpen(false)
         setHideUi((v) => !v)
-      } else if (e.key === 'l' || e.key === 'L') {
-        e.preventDefault()
+      }),
+      storyKey(STORY_LOG_KEY, () => {
         setHideUi(false)
         setHistoryOpen((v) => !v)
-      } else if (e.key === 'Escape' && (historyOpen || hideUi)) {
-        e.preventDefault()
-        setHistoryOpen(false)
-        setHideUi(false)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [advance, stepBack, historyOpen, hideUi])
+      })
+    ]
+  })
+  useEscapeLayer(historyOpen || hideUi, () => {
+    setHistoryOpen(false)
+    setHideUi(false)
+  })
 
   const historyLines = useMemo(() => {
     return lines.slice(0, idx + 1).map((l, li) => {

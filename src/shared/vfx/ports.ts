@@ -11,6 +11,7 @@ export interface VfxInputOptions {
   optional?: boolean
   wireOnly?: boolean
   section?: string
+  common?: boolean
   hint?: string
   span?: MapInputSpec['span']
   partLabels?: readonly string[]
@@ -28,6 +29,7 @@ export class VfxInputPort implements MapInputSpec {
   readonly optional?: boolean
   readonly wireOnly?: boolean
   readonly section?: string
+  readonly common?: boolean
   readonly hint?: string
   readonly span?: MapInputSpec['span']
   readonly partLabels?: readonly string[]
@@ -40,6 +42,7 @@ export class VfxInputPort implements MapInputSpec {
     if (opts.optional !== undefined) this.optional = opts.optional
     if (opts.wireOnly !== undefined) this.wireOnly = opts.wireOnly
     if (opts.section !== undefined) this.section = opts.section
+    if (opts.common !== undefined) this.common = opts.common
     if (opts.hint !== undefined) this.hint = opts.hint
     if (opts.span !== undefined) this.span = opts.span
     if (opts.partLabels !== undefined) this.partLabels = opts.partLabels
@@ -47,17 +50,26 @@ export class VfxInputPort implements MapInputSpec {
   }
 }
 
+export interface VfxOutputOptions {
+  ordered?: boolean
+  addStepLabel?: string
+}
+
 export class VfxOutputPort implements MapOutputSpec {
   readonly id: string
   readonly label: string
   readonly type: PortType
   readonly hint?: string
+  readonly ordered?: boolean
+  readonly addStepLabel?: string
 
-  constructor(id: string, label: string, typeId: string, hint?: string) {
+  constructor(id: string, label: string, typeId: string, hint?: string, opts?: VfxOutputOptions) {
     this.id = id
     this.label = label
     this.type = portType(typeId)
     if (hint !== undefined) this.hint = hint
+    if (opts?.ordered) this.ordered = true
+    if (opts?.addStepLabel) this.addStepLabel = opts.addStepLabel
   }
 }
 
@@ -68,8 +80,8 @@ export class EventInPort extends VfxInputPort {
 }
 
 export class EventOutPort extends VfxOutputPort {
-  constructor(id: string, label: string, hint?: string) {
-    super(id, label, 'trigger', hint)
+  constructor(id: string, label: string, hint?: string, opts?: VfxOutputOptions) {
+    super(id, label, 'trigger', hint, opts)
   }
 }
 

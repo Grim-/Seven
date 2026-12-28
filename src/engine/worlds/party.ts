@@ -1,6 +1,8 @@
 import { placeBeingFromObject } from './placeBeing'
 import { noteFailure } from '../util/report'
-import { isBeingMapObject, layerOn, mapArea, mapObjects, mapThingKey, objectCenter, offMaps, PLACE_THING, placesIn, placeSpot, standOn } from '@shared/maps'
+import { isBeingMapObject, layerOn, mapObjects, mapThingKey, objectSpot, offMaps, PLACE_THING, placesIn, placeSpot, standOn, type MapSpot, type Standing } from '@shared/maps'
+import { arrivalSpot } from './arrivals'
+import { mapSpawnSpot } from '@shared/mapLayers/completeMap'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import type { GameSave, SaveCreateOptions, SaveLoadoutOverride } from '@shared/game/save'
@@ -184,7 +186,7 @@ function applyLoadoutOverride(saveId: string, sheetId: string, override: SaveLoa
 
 export function createNewWorldSave(world: string, name: string, options?: SaveCreateOptions): GameSave {
   if (!worlds.exists(world)) return saves.create(world, name, false)
-  const uses = worlds.mapUses(world)
+  const uses = worlds.outlineUses(world)
   const save = saves.create(world, name, false, blank => {
     let next = blank
     for (const use of uses) {
@@ -192,7 +194,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
       if (!map) continue
       for (const obj of mapObjects(map.layers)) {
         if (!obj.visible || !isBeingMapObject(obj)) continue
-        next = placeBeingFromObject(next, use.map, obj, objectCenter(obj, map.layers))
+        next = placeBeingFromObject(next, use.map, obj, objectSpot(map, obj))
       }
     }
     return next
@@ -256,17 +258,21 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
   if (player) standingSheets.add(player)
   for (const c of companions) standingSheets.add(c)
 
-  const spawnPointFor = (mapId: string, placeKey: string | null, indexOffset: number): { x: number; y: number } => {
-    if (options?.startingAt && Number.isFinite(options.startingAt.x) && Number.isFinite(options.startingAt.y)) {
-      return { x: Math.round(options.startingAt.x) + indexOffset * 28, y: Math.round(options.startingAt.y) }
-    }
+  /** Where arrivals stand on each map, worked out once. */
+  const arrivals = new Map<string, MapSpot>()
+  const spawnPointFor = (mapId: string, placeKey: string | null, indexOffset: number): Standing => {
+    const beside = (spot: MapSpot): Standing => ({ layer: spot.layer, at: { x: Math.round(spot.at.x) + indexOffset * 28, y: Math.round(spot.at.y) } })
+    if (options?.startingAt) return beside(options.startingAt)
     const spot = placeSpot(uses.find((u) => u.map === mapId), placeKey ?? '')
-    if (spot) return { x: spot.x + indexOffset * 28, y: spot.y }
+    if (spot) return beside(spot)
     const m = uses.find(u => u.map === mapId)?.instance
-    const defaultSpawn = m?.spawnPoints?.find((sp) => sp.isDefault) ?? m?.spawnPoints?.[0]
-    if (defaultSpawn) return { x: Math.round(defaultSpawn.at.x) + indexOffset * 28, y: Math.round(defaultSpawn.at.y) }
-    const area = m ? mapArea(m) : { w: 800, h: 600 }
-    return { x: Math.round(area.w / 2) + indexOffset * 28, y: Math.round(area.h / 2) }
+    if (!m) throw new WorldError(`${mapId} is not one of this world's maps.`)
+    const known = arrivals.get(mapId)
+    if (known) return beside(known)
+    if (!mapSpawnSpot(m)) noteFailure(new Error(`${m.name} has no spawn point, so arrivals stand on the open ground nearest the middle of its first map layer. Add one in Map Studio.`), 'Worlds', 'Arriving on a map')
+    const arrival = arrivalSpot(world, mapId, null)
+    arrivals.set(mapId, arrival)
+    return beside(arrival)
   }
 
   const partyList = [player, ...companions].filter((id): id is string => Boolean(id))
@@ -276,7 +282,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
       if (!alreadyPlaced || startingPlace || options?.startingAt) {
         stood[startingMap] = {
           ...(stood[startingMap] ?? {}),
-          [sheetId]: { at: spawnPointFor(startingMap, startingPlace, idx) }
+          [sheetId]: spawnPointFor(startingMap, startingPlace, idx)
         }
       }
     })
@@ -293,7 +299,7 @@ export function createNewWorldSave(world: string, name: string, options?: SaveCr
     if (!mapUse) continue
     stood[mapUse.map] = {
       ...(stood[mapUse.map] ?? {}),
-      [npcId]: { at: spawnPointFor(mapUse.map, placeKey, 0) }
+      [npcId]: spawnPointFor(mapUse.map, placeKey, 0)
     }
   }
 
@@ -499,7 +505,7 @@ export function addPartyMember(saveId: string, sheet: string, place?: string | n
   const latest = saves.get(saveId)
   const alreadyStanding = Object.values(latest.stand).some((m) => actorId in m)
   if (!alreadyStanding && (place || map)) {
-    const uses = worlds.mapUses(save.world)
+    const uses = worlds.outlineUses(save.world)
     const targetMap =
       map ||
       (place ? uses.find((u) => Boolean(u.entrances?.[place]))?.map : null) ||
@@ -524,17 +530,6 @@ export function removePartyMember(saveId: string, sheet: string): GameSave {
   }))
 }
 
-export function travelParty(saveId: string, map: string, place: string): GameSave {
-  const save = saves.get(saveId)
-  assertOutOfCombat(save, 'travel as a party')
-  const members = save.party?.length ? save.party : worlds.exists(save.world) && worlds.meta(save.world).player ? [worlds.meta(save.world).player!] : []
-  let latest = save
-  for (const member of members) {
-    latest = standAt(member, saveId, map, place)
-  }
-  return latest
-}
-
 export function travel(sheet: string, id: string, map: string, place: string): GameSave {
   assertOutOfCombat(saves.get(id), 'travel between locations')
   return standAt(sheet, id, map, place)
@@ -542,12 +537,11 @@ export function travel(sheet: string, id: string, map: string, place: string): G
 
 export function standAt(sheet: string, id: string, map: string, place: string): GameSave {
   const save = saves.get(id)
-  const uses = worlds.mapUses(save.world)
+  const uses = worlds.outlineUses(save.world)
   const use = uses.find((u) => u.map === map) ?? uses[0]
   if (!use) throw new WorldError(`${worlds.meta(save.world).name} has no map to arrive on.`)
   if (place && !layerOn(use, mapThingKey(PLACE_THING, place), save.flags)) throw new WorldError(`${String(worlds.entities(save.world, PLACE_TYPE_KEY, false, 'template')[place]?.Name || place)} is closed right now.`)
-  const size = use.instance.size
-  const at = placeSpot(use, place) ?? { x: Math.round(size.w / 2), y: Math.round(size.h / 2) }
+  const at = placeSpot(use, place) ?? arrivalSpot(save.world, use.map, save)
   const npc = splitNpcRef(sheet)
   if (npc) {
     const actorId = npcActorId(save.world, npc.id)

@@ -5,6 +5,7 @@ import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { Select, Button, Input } from '../ui'
 import { cn } from '../../lib/cn'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 
 interface FlagSelectProps {
   world?: string
@@ -22,7 +23,7 @@ export function FlagSelect({
   className
 }: FlagSelectProps) {
   const flags = useLive(() => (world ? engine('worlds.flags', { id: world }) : Promise.resolve({})), 'worlds.changed') ?? {}
-  const uses = useLive(() => (world ? engine('worlds.maps', { id: world }) : Promise.resolve([])), 'worlds.changed') ?? []
+  const uses = useLive(() => (world ? engine('worlds.outlineUses', { id: world }) : Promise.resolve([])), 'worlds.changed') ?? []
 
   const [isTypingNew, setIsTypingNew] = useState(false)
   const [newFlagText, setNewFlagText] = useState('')
@@ -31,7 +32,7 @@ export function FlagSelect({
   const knownFlags = useMemo(() => {
     const set = new Set<string>(Object.keys(flags))
     for (const u of uses) {
-      for (const t of u.triggers ?? []) {
+      for (const t of thingsInSpaces(u.instance, 'triggers')) {
         for (const f of triggerFlagsIn(t)) set.add(f)
       }
       for (const gating of Object.values(u.layerGating ?? {})) {

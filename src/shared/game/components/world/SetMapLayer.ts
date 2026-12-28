@@ -4,14 +4,14 @@ import { WorldPiece } from './WorldPiece'
 
 export class SetMapLayer extends WorldPiece {
   static readonly type: string = 'world.setMapLayer'
-  static readonly DESCRIPTION: string = 'Shows, hides, opens, or blocks a map layer in the active save.'
+  static readonly DESCRIPTION: string = 'Shows or hides a map layer in the active save, or opens an object (walk over it) or blocks it again (its own collision).'
   static readonly PARAMS = {
     ...WorldPiece.PARAMS_BASE,
     layer: { kind: 'mapLayer' as const, default: '', description: 'Which map layer.' },
     mode: {
       kind: 'choice' as const,
       choices: ['show', 'hide', 'open', 'block'],
-      labels: { show: 'show', hide: 'hide', open: 'open (passable)', block: 'block (solid)' },
+      labels: { show: 'show', hide: 'hide', open: 'open (walk over it)', block: 'block (its own collision)' },
       default: 'open',
       description: 'How the layer changes in this save.'
     }

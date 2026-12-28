@@ -33,6 +33,7 @@ import { fetchImage } from './web/image'
 import { agentPreset, agentPresets } from './agents/presets'
 import { SessionStore, sliceOwner } from './sessions/store'
 import { ChatRunner } from './chat/runner'
+import { generateQuickReplies } from './chat/quickReplies'
 import { UiRequests } from './ui/requests'
 import { DEFAULT_RULES, PermissionStore } from './permissions/rules'
 import { CheckpointStore } from './checkpoints/store'
@@ -85,6 +86,9 @@ import { setupProbe } from './probe/probe'
 import { player } from './player'
 import { setSessionAccess } from './sessions/access'
 import { ChatSearch } from './search'
+import { mapObjects } from '@shared/maps'
+import { ejectFromMapLayer } from './worlds/ejectFromLayer'
+import { syncMapObjectBeings } from './worlds/placeBeing'
 import { linkedFolders } from './folders/store'
 import { reminders } from './reminders/store'
 import { exportToFolder } from './library/folderExport'
@@ -102,14 +106,24 @@ import { boardView } from './present/places'
 import { backdrops } from './backdrops'
 import { clearStats, summarize } from './turnstats'
 import { worlds } from './worlds/store'
+import { addWorldMap, leadingTo, mapsBrought, refreshWorldMap, removeWorldMap } from './worlds/worldMaps'
+import { WorldMapsInPlay } from './worlds/heldMaps'
+import { WorldMapReading } from './worldMap/WorldMapReading'
 import { createCrucibleSpireWorld } from './worlds/presets/crucibleSpire'
 import { runLogicBoardLive } from './logicBoards/runner'
 import { copyWorldItems, listWorldTransferables } from './worlds/transfer'
+import { writtenVersions } from './maps/chunkFiles'
 import { importMap, previewImport } from './maps/importMap'
+import { terrainSource } from './maps/terrainSource'
+import { chunkedTerrainShares } from '@shared/game/mapTerrain'
+import { mapSpace } from '@shared/mapLayers/completeMap'
 import { ensureDefaultMapTileset } from './maps/defaultTileset'
 import { discoverEditorExtensions, installEditorExtension } from './extensions/discover'
 import { maps } from './maps/store'
-import { applyMapGraph, runMapGraph } from './mapGraphs/run'
+import { applyGraph, applyMapGraph, changedChunks, dropChange, undoChange } from './mapGraphs/applyGraph'
+import { checkedMapRef } from '@shared/mapGen/mapRef'
+import { checkedWant } from './maps/chunkFiles'
+import { checkedKeys } from './maps/overviews'
 import { mapSpawns, mapWithPlace } from './maps/usage'
 import { rollDecision, rollFor } from './actions'
 import { cleanAction } from '@shared/actions'
@@ -122,6 +136,7 @@ import { visitorsOf, whoIsHere } from './worlds/presence'
 import { worldEvents } from './worlds/events'
 import './worlds/eventPart'
 import './worlds/placePart'
+import './worlds/mapPart'
 import './worlds/placedSpawn'
 import './worlds/factionPart'
 import './worlds/knowledgePart'
@@ -129,7 +144,10 @@ import './worlds/npcPart'
 import { npcs } from './worlds/npcs'
 import { stampNpcs } from './worlds/npcStamp'
 import { navigatePlace } from './worlds/placeNav'
+import { crossings, dropCrossings, takeBackCrossing, type CrossingEnded } from './worlds/crossing'
+import { crossAsAsked } from './worlds/crossing/request'
 import { performOnObject } from './worlds/objects'
+import { previewObject } from './worlds/objectPreview'
 import { promoteToSheet, voiceThing } from './worlds/voicing'
 import { applyWorldMutations } from './worlds/mutations'
 import { rollStoryScrollCheck, storyboards } from './worlds/storyboards'
@@ -142,7 +160,7 @@ import { storyboardRuns } from './storyboards/runs'
 import { artPresets, dialoguePresets, lightRigs } from './worlds/artPresets'
 import { vfxStore } from './vfx/store'
 import { mapGraphStore } from './mapGraphs/store'
-import './mapGraphs/host'
+import { checkedArea, plainMadeWindow, storedMadeWindow } from './mapGraphs/host'
 import { conveneDiplomaticSummit, decrees, enactCouncilDecree } from './worlds/commandTable'
 import {
   copyNpcToSheet,
@@ -199,10 +217,11 @@ import { useAbilityInWorld, useItemInWorld } from './worlds/battleUse'
 import './worlds/sheetTokens'
 import { resolveTokens } from './worlds/tokenSources'
 import { spawnCreature, updateCreature } from './worlds/creatures'
+import { reportStranded, standAtArrival } from './worlds/arrivals'
 import { wakeMapSpawners } from './worlds/spawners'
 import { blueprintSources, searchBlueprints, spawnBlueprint } from './worlds/blueprints'
 import { saveInPlay } from './worlds/playLayer'
-import { addPartyMember, adoptOldPlay, bring, copyWorldSave, createNewWorldSave, removePartyMember, removeSave, removeWorldSaves, setParty, takeOut, travel, travelParty } from './worlds/party'
+import { addPartyMember, adoptOldPlay, bring, copyWorldSave, createNewWorldSave, removePartyMember, removeSave, removeWorldSaves, setParty, takeOut, travel } from './worlds/party'
 import { factions } from './factions/store'
 import { grantKnowledge, knowledge, worldsOfSheet } from './worlds/knowledge'
 import { campaignHold, saveHold } from './library/holds'
@@ -223,6 +242,8 @@ import './cards/drawerWidget'
 import './present/widget'
 import './library/partWidget'
 import { ifMissing, noteFailure, report, reportError, setProblemSink } from './util/report'
+import { engineWork, setWorkSink } from './util/work'
+import { engineBakeBatch, setEngineBakeBatch } from './maps/bakeBatch'
 import { forgetMachineFacts, machineFacts } from './machineFacts'
 import { BenchRunner } from './bench/run'
 import { clearRuns, listRuns, removeRun } from './bench/store'
@@ -254,6 +275,7 @@ function emit<K extends keyof Events>(event: K, payload: Events[K]): void {
 }
 
 setProblemSink((problem) => emit('engine.problem', problem))
+setWorkSink((items) => emit('work.changed', [...items]))
 process.on('unhandledRejection', (err) => reportError('error', 'engine', err))
 process.on('uncaughtException', (err) => {
   reportError('error', 'engine', err, 'The engine hit an error it could not recover from and is restarting')
@@ -303,7 +325,6 @@ const packsChanged = (): void => {
   if (id) host.checkRestart(models.getConfig(id))
 }
 installEvents.onHelper(LLAMA_SERVER, packsChanged)
-installEvents.on('progress', (progress) => emit('install.progress', progress))
 /** What the speed stats are read against: the model loaded right now, if any. */
 function statsHost(): StatsSummary['host'] {
   const id = host.loadedId
@@ -528,6 +549,7 @@ vfxStore.on('changed', () => emit('vfx.changed', {}))
 mapGraphStore.on('changed', () => emit('mapGraphs.changed', {}))
 decrees.on('changed', () => emit('decrees.changed', {}))
 npcs.on('changed', (world: string) => emit('npcs.changed', { world }))
+crossings.on('ended', (ended: CrossingEnded) => emit('play.crossingEnded', ended))
 knowledge.on('changed', (world: string) => emit('knowledge.changed', { world }))
 worldEvents.on('changed', () => emit('worldEvents.changed', {}))
 mapObjectsStore.on('changed', () => emit('mapObjects.changed', {}))
@@ -793,6 +815,7 @@ const handlers: Handlers = {
       mode === 'prompt' ? 'Expand the positive prompt.' : 'Write or refine the negative prompt.'
     ].filter(Boolean)
     const chat = new ApiChat(target, system)
+    if (chat.local) await host.lendSlot()
     const raw = await chat.prompt(lines.join('\n'), { maxTokens: 320, temperature: 0.7, maxRounds: 1 })
     return raw
       .replace(/^```[\w-]*\s*|\s*```$/g, '')
@@ -943,38 +966,88 @@ const handlers: Handlers = {
   'worlds.pulse.record': ({ saveId, beat }) => recordWorldBeat(saveId, beat),
   'worlds.pulse.get': ({ saveId, seq }) => getWorldBeat(saveId, seq),
   'worlds.pulse.query': ({ saveId, ...query }) => queryWorldBeats(saveId, query),
-  'maps.spawns': ({ id }) => mapSpawns(id),
+  'maps.spawns': ({ id, world }) => mapSpawns(id, world ? String(world) : null),
   'maps.list': () => maps.list(),
   'worlds.usingMap': ({ id }) => worlds.usingMap(id).map(w => w.name),
-  'maps.get': ({ id }) => maps.get(id),
   'maps.withPlace': ({ world, place }) => mapWithPlace(world, place),
   'places.here': ({ world }) => {
-    const { uses, errors } = worlds.atlasMaps(world)
+    const { outlines, errors } = worlds.mapOutlines(world, false)
     if (errors.length) noteFailure(new Error(errors.join('\n')), 'maps', 'Incomplete map presence for ' + world)
-    return whoIsHere(world, uses)
+    return whoIsHere(world, outlines.map((o) => o.use))
   },
   'maps.create': ({ name, init }) => maps.create(name, init),
   'maps.remove': ({ id }) => maps.remove(id),
-  'maps.previewCells': ({ map, spacing, file }) => worlds.previewCells(file ? previewImport(file, map) : map, spacing),
-  'maps.save': ({ map }) => maps.save(map),
-  'mapGraphs.applyToMap': async ({ graphId, target, width, height, seed }) => {
-    const run = await runMapGraph(graphId, { width, height, seed })
-    return applyMapGraph(target, run)
+  'maps.previewCells': async ({ map, file }) => worlds.previewCells(file ? await previewImport(file, map) : map),
+  'maps.cellLosses': ({ map, removed }) => worlds.cellLosses(map, removed),
+  'maps.setBakeBatch': ({ batch }) => setEngineBakeBatch(batch),
+  'maps.outline': ({ id }) => maps.outline(id),
+  'maps.made': ({ id, layer, area }) => plainMadeWindow(storedMadeWindow({ kind: 'blueprint', map: String(id) }, String(layer), checkedArea(area))),
+  'maps.duplicate': ({ id, name }) => maps.duplicate(id, name),
+  'work.list': () => engineWork.list(),
+  'work.cancel': ({ id }) => typeof id === 'string' && engineWork.cancel(id),
+  'work.dismiss': ({ id }) => typeof id === 'string' && engineWork.dismiss(id),
+  'maps.terrainShares': ({ id, layer }) => {
+    const outline = maps.outline(id)
+    return outline ? chunkedTerrainShares(mapSpace(outline.map, String(layer)), terrainSource(), { keys: (stored) => outline.layers[stored]?.chunks ?? [], read: (want) => maps.chunks(id, want) }) : null
   },
-  'maps.import': ({ path: file, map, spacing }) => importMap(file, map, spacing),
+  'maps.chunks': ({ id, want }) => maps.chunks(id, want),
+  'maps.overview': ({ id, layer, level, keys }) => maps.overview(id, String(layer), level, checkedKeys(keys)),
+  'maps.applyGraph': (req) => applyGraph({ ...req, target: checkedMapRef(req.target) }),
+  'maps.undoChange': ({ target, id }) => undoChange(checkedMapRef(target), String(id)),
+  'maps.dropChange': ({ id }) => dropChange(String(id)),
+  'maps.changedChunks': ({ id, want }) => changedChunks(String(id), checkedWant(want)),
+  'maps.saveParts': ({ edit }) => {
+    const map = maps.saveParts(edit)
+    return { map, versions: writtenVersions(maps.chunkDir(map.id), edit.parts) }
+  },
+  'mapGraphs.applyToMap': async ({ graphId, target, width, height, seed }) => (await applyMapGraph(graphId, checkedMapRef(target), { width, height, seed })).map,
+  'maps.import': ({ path: file, map, subdivision }) => importMap(file, map, subdivision),
   'maps.ensureDefaultTileset': (req) => ensureDefaultMapTileset(req?.overrideAssetId ?? null),
   'maps.swapTileset': ({ oldImageId, replacement }) => maps.swapTileset(oldImageId, replacement),
   'extensions.list': () => discoverEditorExtensions(),
   'extensions.install': ({ folder }) => installEditorExtension(folder),
-  'worlds.atlasMaps': ({ id }) => worlds.atlasMaps(id),
-  'worlds.maps': ({ id }) => worlds.mapUses(id),
-  'worlds.useMap': ({ id, map }) => worlds.useMap(id, map),
-  'worlds.dropMap': ({ id, map }) => worlds.dropMap(id, map),
-  'worlds.refreshMap': ({ id, map, reset }) => worlds.refreshMap(id, map, reset),
-  'worlds.saveMapUse': ({ id, use, create }) => worlds.saveMapUse(id, use, create),
-  'worlds.wakeSpawners': ({ world, map, entering }) => wakeMapSpawners(world, map, Boolean(entering)),
+  'worlds.outlineUses': ({ id }) => worlds.outlineUses(id),
+  'worlds.standingRegions': ({ id }) => new WorldMapsInPlay(id).standingRegions(),
+  'worldMap.read': ({ world, reader, save, placed }) =>
+    new WorldMapReading(String(world)).read(
+      String(reader),
+      save ? String(save) : null,
+      placed && typeof placed.map === 'string' && typeof placed.id === 'string' ? { map: placed.map, id: placed.id } : null
+    ),
+  'worlds.placeRegions': ({ id, layer }) => WorldMapsInPlay.geography(id).placeRegions(layer ?? 'play'),
+  'worlds.mapOutline': ({ id, map }) => worlds.mapOutline(id, map),
+  'worlds.mapMade': ({ id, map, layer, area }) => plainMadeWindow(storedMadeWindow({ kind: 'world', world: String(id), map: String(map) }, String(layer), checkedArea(area))),
+  'worlds.mapOutlines': ({ id }) => worlds.mapOutlines(id),
+  'worlds.mapChunks': ({ id, map, want }) => worlds.mapChunks(id, map, want),
+  'worlds.mapOverview': ({ id, map, layer, level, keys }) => worlds.mapOverview(id, map, String(layer), level, checkedKeys(keys)),
+  'worlds.addMap': ({ id, template, name }) => addWorldMap(id, String(template), name ? String(name) : null),
+  'maps.brings': ({ id }) => mapsBrought(String(id)),
+  'worlds.renameMap': ({ id, map, name }) => worlds.renameMap(id, map, String(name)),
+  'worlds.leadingTo': ({ id, map }) => leadingTo(id, map),
+  'worlds.dropMap': ({ id, map }) => removeWorldMap(id, map),
+  'worlds.refreshMap': ({ id, map, reset }) => refreshWorldMap(id, map, reset),
+  'worlds.saveStand': ({ id, map, stand }) => worlds.saveStand(id, map, stand),
+  'worlds.saveUseOnly': ({ id, use }) => worlds.saveUseOnly(id, use),
+  'worlds.saveMapParts': ({ id, use, edit, create }) => {
+    const prevIds = new Set(mapObjects(worlds.outlineUse(id, use.map)?.instance.layers ?? []).map((o) => o.id))
+    const saved = worlds.saveMapParts(id, use, edit, create)
+    syncMapObjectBeings(id, saved.map, prevIds, saved.instance)
+    return { use: saved, versions: writtenVersions(worlds.mapChunkDir(id, saved.map), edit.parts) }
+  },
+  'worlds.ejectFromMapLayer': ({ world, map, layer }) => ejectFromMapLayer(world, map, layer),
+  'worlds.makeMapCells': ({ id, map }) => worlds.makeMapCells(id, map, engineBakeBatch()),
+  'worlds.worldLayers': ({ id }) => worlds.worldLayers(id),
+  'worlds.saveWorldLayers': ({ id, layers }) => worlds.saveWorldLayers(id, layers),
+  'worlds.wakeSpawners': ({ world, map, entering }) => {
+    if (entering) reportStranded(world, map)
+    return wakeMapSpawners(world, map, Boolean(entering))
+  },
   'worlds.navigatePlace': (req) => navigatePlace(req),
+  'worlds.cross': (req) => crossAsAsked(req),
+  'worlds.takeBackCrossing': ({ world, id }) => takeBackCrossing(world, id),
+  'worlds.dropCrossings': ({ world }) => dropCrossings(world),
   'objects.perform': (req) => performOnObject(req),
+  'objects.preview': (req) => previewObject(req),
   'objects.voice': (req) => voiceThing(req),
   'storyboards.list': ({ world }) => storyboards.list(world),
   'storyboards.get': ({ world, id }) => storyboards.get(world, id),
@@ -1422,6 +1495,7 @@ const handlers: Handlers = {
     return updated
   },
   'sessions.saveCache': ({ id }) => runner.saveCache(id),
+  'sessions.startedWriting': ({ id }) => runner.startedWriting(id),
   'sessions.warmCache': ({ id, save }) => runner.warmCache(id, save === true),
   'sessions.restoreCache': ({ id }) => runner.restoreCache(id),
   'sessions.cacheStatus': ({ id }) => runner.cacheStatus(id),
@@ -1457,6 +1531,7 @@ const handlers: Handlers = {
   'sessions.regenerate': ({ id, messageId }) => runner.regenerate(id, messageId),
   'sessions.pickVersion': ({ id, messageId, version }) => runner.pickVersion(id, messageId, version),
   'sessions.fork': ({ id, messageId, cacheMode }) => runner.fork(id, messageId, cacheMode),
+  'sessions.quickReplies': ({ id }) => generateQuickReplies(id, { sessions, agents, models, host }),
   'permissions.get': () => permissions.get(),
   'permissions.set': (rules) => permissions.set(rules),
   'permissions.defaults': () => DEFAULT_RULES,
@@ -1484,6 +1559,7 @@ const handlers: Handlers = {
   'saves.rest': ({ id, ...opts }) => performRest(id, opts),
   'saves.list': ({ world }) => saves.worldSaves(world),
   'saves.all': () => saves.list(),
+  'saves.partyMarks': ({ world, map, layer }) => saves.partyMarks(world, map, layer),
   'saves.get': ({ id }) => saves.get(id),
   'saves.current': ({ world }) => saves.current(world),
   'saves.create': ({ world, name, copy, options }) => (copy ? copyWorldSave(world, name) : createNewWorldSave(world, name, options)),
@@ -1495,9 +1571,9 @@ const handlers: Handlers = {
   'saves.setParty': ({ id, members }) => setParty(id, members),
   'saves.addPartyMember': ({ id, sheet, place, map }) => addPartyMember(id, sheet, place, map),
   'saves.removePartyMember': ({ id, sheet }) => removePartyMember(id, sheet),
-  'saves.travelParty': ({ id, map, place }) => travelParty(id, map, place),
   'saves.adopt': ({ world }) => adoptOldPlay(world),
   'saves.travel': ({ sheet, id, map, place }) => travel(sheet, id, map, place),
+  'saves.standAtArrival': ({ id, map, token }) => standAtArrival(id, map, token),
   'saves.spawnCreature': ({ world, map, creature, faction, at }) => spawnCreature(world, map, creature, faction, at),
   'saves.updateCreature': ({ world, creature, faction }) => updateCreature(world, creature, faction),
   'saves.spawnBlueprint': ({ world, map, source, id, name, faction, at }) => spawnBlueprint(world, map, source, id, name, faction, at),
@@ -1534,6 +1610,7 @@ const handlers: Handlers = {
   'game.storyTrigger': ({ sheet, tag, summary, detail, flags }) => triggerStoryMoment(sheet, { tag, summary, detail, flags }),
   'saves.markUsed': ({ id, trigger, flag }) => saves.markUsed(id, trigger, flag),
   'saves.setFlag': ({ id, flag }) => saves.setFlag(id, flag),
+  'saves.findRegion': ({ id, sheets, region }) => saves.findRegion(id, sheets, region),
   'beings.list': ({ save }) => saves.beings(save),
   'beings.get': ({ save, uid }) => saves.being(save, uid),
   'beings.put': ({ save, being }) => saves.putBeing(save, being),
@@ -1632,8 +1709,7 @@ const handlers: Handlers = {
   'portability.peek': (input) => portabilityPeek(input),
   'portability.import': (input) => portabilityImport(input),
   'contentPacks.catalog': () => fetchContentPackCatalog(),
-  'contentPacks.install': ({ packIds }) =>
-    installContentPacks(packIds, (progress) => emit('contentPacks.progress', progress)),
+  'contentPacks.install': ({ packIds }) => installContentPacks(packIds),
   'sheets.list': () => sheetIds().map((s) => getSheet(s.id)),
   'sheets.get': ({ id }) => getSheet(id),
   'repos.list': () => allRepos(),

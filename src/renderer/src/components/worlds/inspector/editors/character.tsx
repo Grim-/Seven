@@ -1,4 +1,5 @@
-import { Compass, MapPin, Shield } from 'lucide-react'
+import { MapPin, Shield } from 'lucide-react'
+import { WorldMapPick } from '../../WorldMapPick'
 import { BUFF_TEMPLATES } from '@shared/game/defs'
 import { storyActorDisplayLabel } from '@shared/game/storyboards'
 import { Segmented, SliderNumber } from '../../../ui'
@@ -453,15 +454,7 @@ registerNodeInspector('move_actor', function MoveActorEditor({ node, opts, onPat
         />
       </Field>
       <Field label="Destination Map" hint="optional">
-        <VisualEntityPicker
-          value={d.mapId || null}
-          options={opts.maps}
-          refPrefix="map"
-          icon={<Compass className="h-3.5 w-3.5 text-tint-cyan" />}
-          allowCustom
-          placeholder="Auto from Place"
-          onChange={(v) => onPatchData({ mapId: v })}
-        />
+        <WorldMapPick value={d.mapId} placeholder="Auto from Place" onChange={(mapId) => onPatchData({ mapId })} />
       </Field>
     </div>
   )

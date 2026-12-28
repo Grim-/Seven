@@ -60,7 +60,7 @@ function sampleComp(comp: Comp, px: number, py: number, width: number, height: n
   return 0
 }
 
-import { FloatPort, IntPort } from '../ports'
+import { FloatPort, IntPort, radiusPort, seedOffsetPort } from '../ports'
 
 export class StarCitadelNode extends MapNodeDef {
   readonly id = 'gen_star_citadel'
@@ -71,15 +71,15 @@ export class StarCitadelNode extends MapNodeDef {
 
   readonly inputs: readonly MapInputSpec[] = [
     new IntPort('points', 'Bastions', { default: 6, span: { min: 3, max: 12, step: 1 }, hint: 'Number of star bastions or fortress sides.' }),
-    new FloatPort('radius', 'Radius', { default: 0.32, hint: 'Base fortress radius as a fraction of the shortest map side.' }),
+    radiusPort({ default: 0.32 }),
     new FloatPort('bastionDepth', 'Star Depth', { default: 0.24, hint: 'How sharply bastions protrude (0 = flat polygon, 0.5 = deep star).' }),
     new FloatPort('wallWidth', 'Wall Width', { default: 0.045, hint: 'Thickness of the perimeter curtain walls.' }),
     new FloatPort('moatWidth', 'Moat Width', { default: 0.075, hint: 'Width of the defensive trench outside the walls.' }),
     new IntPort('gates', 'Gates', { default: 4, span: { min: 0, max: 8, step: 1 }, hint: 'Number of evenly spaced gateways and moat bridges.' }),
     new FloatPort('gateWidth', 'Gate Width', { default: 0.055, section: 'Settings', hint: 'Width of each gateway opening and causeway.' }),
-    new FloatPort('rotation', 'Rotation', { default: 0, section: 'Settings', hint: 'Rotates the fortress layout in degrees.' }),
+    new FloatPort('rotation', 'Rotation', { default: 0, span: { min: -180, max: 180, step: 1 }, section: 'Settings', hint: 'Rotates the fortress layout in degrees.' }),
     new FloatPort('warp', 'Ruins Warp', { default: 0, section: 'Settings', hint: 'Adds organic weathering to edges for ancient ruins; accepts a mask.' }),
-    new IntPort('seedOffset', 'Seed Offset', { default: 0, span: { min: -9999, max: 9999, step: 1 }, section: 'Settings', hint: 'Shifts ruins weathering independently of the map seed.' }),
+    seedOffsetPort(),
   ]
 
   readonly outputs: readonly MapOutputSpec[] = [
@@ -120,9 +120,10 @@ export class StarCitadelNode extends MapNodeDef {
     const outMoat = new Float32Array(total)
     const outGates = new Float32Array(total)
 
-    const cx = width * 0.5
-    const cy = height * 0.5
-    const minDim = Math.min(width, height)
+    // The citadel stands in the middle of the whole map; each cell of the part worked out is placed by where it is in it.
+    const cx = io.extent.width * 0.5 - io.column
+    const cy = io.extent.height * 0.5 - io.row
+    const minDim = Math.min(io.extent.width, io.extent.height)
     const invMinDim = 1 / minDim
     const aa = 1.2 * invMinDim
     const sector = TAU / points

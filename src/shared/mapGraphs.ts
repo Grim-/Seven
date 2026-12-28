@@ -1,4 +1,4 @@
-import { cleanEdges, cleanPlacedNodes, type GraphEdgeDoc, type PlacedNodeDoc } from './graphTypes'
+import { cleanEdges, cleanGraphProperties, cleanPlacedNodes, type GraphEdgeDoc, type GraphProperty, type PlacedNodeDoc } from './graphTypes'
 import { cleanTagList } from './tags'
 
 export type MapGraphNode = PlacedNodeDoc
@@ -15,6 +15,8 @@ export interface MapGraph {
   seed: string
   nodes: MapGraphNode[]
   edges: GraphEdgeDoc[]
+  /** Its settings: what a Subgraph node running it, or a recipe runner, shows and sets. */
+  properties?: GraphProperty[]
   updatedAt?: number
 }
 
@@ -30,6 +32,7 @@ const num = (v: unknown, d: number) => (typeof v === 'number' && Number.isFinite
 export function cleanMapGraph(raw: unknown, fallbackId?: string): MapGraph | null {
   if (!isObj(raw) || !Array.isArray(raw.nodes) || !Array.isArray(raw.edges)) return null
   const tags = cleanTagList(raw.tags)
+  const properties = cleanGraphProperties(raw.properties)
   return {
     id: str(raw.id, fallbackId ?? ''),
     name: str(raw.name, 'Map Graph'),
@@ -40,6 +43,7 @@ export function cleanMapGraph(raw: unknown, fallbackId?: string): MapGraph | nul
     seed: str(raw.seed, String(raw.seed ?? '')),
     nodes: cleanPlacedNodes(raw.nodes),
     edges: cleanEdges(raw.edges),
+    ...(properties.length ? { properties } : {}),
     updatedAt: num(raw.updatedAt, 0)
   }
 }

@@ -3,8 +3,9 @@ import { describeTriggerSummary, type TriggerDef, type TriggerTarget } from '@sh
 import { mapThingKey, PROP_THING, type ObjectLayerData } from '@shared/maps'
 import { cn } from '../../lib/cn'
 import { BoardBadge, boardToneStyle } from '../boards/BoardBadge'
-import { StoryboardSelect, useStoryboardOptions } from '../game/StoryboardSelect'
-import { BrowsePick, Button, Field, Input } from '../ui'
+import { BoardBindingEditor } from '../boards/BoardBindingEditor'
+import { useStoryboardOptions } from '../game/StoryboardSelect'
+import { BrowsePick, Button, Input } from '../ui'
 
 interface Props {
   trigger: TriggerDef
@@ -204,9 +205,8 @@ export function TriggerTargetsSection({
             const isLogic = target.boardKind === 'logic'
             const boardKind = isLogic ? 'logic' : 'storyboard'
             const tone = boardToneStyle(boardKind)
-            const linkedBoard = target.boardId ? boardById.get(target.boardId) ?? null : null
-            const isMissing = Boolean(target.boardId && boards.length > 0 && !linkedBoard)
-            const boardInputs = linkedBoard?.inputs ?? []
+            const linkedBoard = !target.inlineBoard && target.boardId ? boardById.get(target.boardId) ?? null : null
+            const isMissing = Boolean(!target.inlineBoard && target.boardId && boards.length > 0 && !linkedBoard)
 
             return (
               <div
@@ -216,69 +216,73 @@ export function TriggerTargetsSection({
                   isMissing ? 'border-alert/60 border-l-alert bg-alert/5' : cn('border-line/50 tone-panel-40', tone.rail)
                 )}
               >
-                <div className="flex items-center gap-1.5">
+                <div className="flex items-center justify-between gap-1.5">
                   <BoardBadge kind={boardKind} short />
-                  <div className="min-w-0 flex-1">
-                    <StoryboardSelect
-                      worldId={world}
-                      value={target.boardId || null}
-                      onChange={(boardId) =>
-                        updateTarget(target.id, (t) =>
-                          t.kind === 'board' ? { ...t, boardId: boardId ?? '' } : t
-                        )
-                      }
-                      placeholder={isLogic ? 'Pick a Logic Board…' : 'Pick a Storyboard…'}
-                    />
+                  <div className="flex items-center gap-1">
+                    <Button size="sm" variant="ghost" disabled={idx === 0} onClick={() => move(idx, -1)} title="Move up">
+                      <ArrowUp className="h-3 w-3" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      disabled={idx === trigger.targets.length - 1}
+                      onClick={() => move(idx, 1)}
+                      title="Move down"
+                    >
+                      <ArrowDown className="h-3 w-3" />
+                    </Button>
+                    <Button
+                      size="sm"
+                      variant="ghost"
+                      onClick={() => setTargets(trigger.targets.filter((t) => t.id !== target.id))}
+                      title="Remove target"
+                    >
+                      <Trash2 className="h-3 w-3 text-alert" />
+                    </Button>
                   </div>
-                  <Button size="sm" variant="ghost" disabled={idx === 0} onClick={() => move(idx, -1)} title="Move up">
-                    <ArrowUp className="h-3 w-3" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    disabled={idx === trigger.targets.length - 1}
-                    onClick={() => move(idx, 1)}
-                    title="Move down"
-                  >
-                    <ArrowDown className="h-3 w-3" />
-                  </Button>
-                  <Button
-                    size="sm"
-                    variant="ghost"
-                    onClick={() => setTargets(trigger.targets.filter((t) => t.id !== target.id))}
-                    title="Remove target"
-                  >
-                    <Trash2 className="h-3 w-3 text-alert" />
-                  </Button>
                 </div>
 
                 {isMissing && (
                   <div className="flex items-center gap-1.5 text-[10.5px] text-alert">
                     <AlertTriangle className="h-3 w-3 shrink-0" />
-                    <span>Missing board &ldquo;{target.boardId}&rdquo; — click the picker above to re-link.</span>
+                    <span>Missing board &ldquo;{target.boardId}&rdquo; — click the picker below to re-link.</span>
                   </div>
                 )}
 
-                {boardInputs.length > 0 && (
-                  <div className="grid grid-cols-1 gap-1.5 border-t border-line/35 pt-1.5 sm:grid-cols-2">
-                    {boardInputs.map((inp) => (
-                      <Field key={inp.key} label={inp.label || inp.key}>
-                        <Input
-                          value={target.subInputs?.[inp.key] ?? ''}
-                          onChange={(e) =>
-                            updateTarget(target.id, (t) =>
-                              t.kind === 'board'
-                                ? { ...t, subInputs: { ...(t.subInputs ?? {}), [inp.key]: e.target.value } }
-                                : t
-                            )
+                <BoardBindingEditor
+                  worldId={world}
+                  allowInline
+                  defaultInlineTitle={trigger.name || 'Trigger Board'}
+                  placeholder={isLogic ? 'Pick a Logic Board…' : 'Pick a Storyboard…'}
+                  value={{
+                    boardId: target.boardId,
+                    boardKind,
+                    ...(target.propertyOverrides ? { propertyOverrides: target.propertyOverrides } : {}),
+                    ...(target.inlineBoard ? { inlineBoard: target.inlineBoard } : {})
+                  }}
+                  onChange={(next) => {
+                    if (!next) {
+                      updateTarget(target.id, (t) =>
+                        t.kind === 'board'
+                          ? { id: t.id, kind: 'board', boardId: '', boardKind: t.boardKind }
+                          : t
+                      )
+                      return
+                    }
+                    updateTarget(target.id, (t) =>
+                      t.kind === 'board'
+                        ? {
+                            id: t.id,
+                            kind: 'board',
+                            boardId: next.boardId,
+                            boardKind: next.boardKind ?? t.boardKind,
+                            ...(next.propertyOverrides ? { propertyOverrides: next.propertyOverrides } : {}),
+                            ...(next.inlineBoard ? { inlineBoard: next.inlineBoard } : {})
                           }
-                          placeholder={inp.defaultValue || `Override ${inp.key}…`}
-                          className="h-7 text-[11px]"
-                        />
-                      </Field>
-                    ))}
-                  </div>
-                )}
+                        : t
+                    )
+                  }}
+                />
               </div>
             )
           })}

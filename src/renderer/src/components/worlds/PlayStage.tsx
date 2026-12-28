@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import type { MapData, PlaceVisitor } from '@shared/maps'
+import type { MapSpace, PlaceVisitor } from '@shared/maps'
+import type { HeldMap } from '@shared/mapLayers'
 import type { Point } from '@shared/shapes'
 import type { WorldEntity } from '@shared/world'
 import type { TriggerDef } from '@shared/game/triggers'
@@ -13,8 +14,11 @@ import type { MapToken, TokenHandlers } from '../maps/TokenLayer'
 import { GameCanvas } from '../../game/react/GameCanvas'
 import { useLatest } from '../../game/react/useLatest'
 import { ExploreScene, type ExploreData } from '../../game/explore/ExploreScene'
+import type { InsideChunks } from '../../game/explore/PlaceInsideViews'
+import type { InsideSpot, PlaceInside } from '@shared/game/placeInsides'
 import type { ClockView } from '../../game/explore/WorldClock'
 import type { View } from '../../game/engine/Camera'
+import type { SteeredCamera } from '../space/ViewCamera'
 import { passTime, restLong, restShort } from '../play/time'
 import { useGameCatalog } from '../game/useGameCatalog'
 import { describeObject, describePlace, describeToken, ThingHoverCard, type ThingCard } from '../play/describe'
@@ -26,17 +30,31 @@ export interface ClockControls {
 }
 
 export interface StageNavigation {
-  walkTo: (target: Point, onArrive?: () => void) => boolean
+  /** Walks the player there; `onNoWay` hears when no route reaches it. */
+  walkTo: (target: Point, onArrive?: () => void, onNoWay?: () => void) => boolean
+  /** Whether the player could stand at a point (its chunk read first). */
+  canStand: (point: Point) => Promise<boolean>
   smartApproach: (target: Point, onReach: () => void, reachDistance?: number) => boolean
   stopWalk: () => void
   centerOn?: (point: Point, zoom?: number) => void
   focusEncounter?: (points: Point[], minZoom?: number, maxZoom?: number) => void
   resetCamera?: () => void
+  /** Where the camera looks (map pixels) and its zoom; null before the stage is up. */
+  lookingAt?: () => { at: Point; zoom: number } | null
+  /** The stage's camera, to watch and steer (the overview map). */
+  camera?: SteeredCamera
 }
 
 interface Props {
   world: string
-  map: MapData
+  /** The space played: the map layer the party is in (or one looked at), at its own 0,0. */
+  map: MapSpace
+  /** The map's chunks, read as they come into use. */
+  held: HeldMap
+  /** Which region owns each cell, drawn on the stage as soft edges. */
+  cellRegions?: Readonly<Record<string, string>>
+  /** The region the player is in. */
+  hereRegion?: string | null
   entrances: Record<string, Point>
   placeObjects: Record<string, string>
   places: Record<string, WorldEntity>
@@ -51,6 +69,8 @@ interface Props {
   save: GameSave | null
   triggers: TriggerDef[]
   onTrigger: (trigger: TriggerDef, sheet: string) => void
+  /** Someone walked off one collision patch onto another (types left and entered, '' for none). */
+  onGround?: (sheet: string, left: string, entered: string) => void
   onTime?: (view: ClockView | null) => void
   onClock?: (controls: ClockControls | null) => void
   planWalk?: ExploreData['planWalk']
@@ -59,6 +79,8 @@ interface Props {
   onTarget?: (target: { sheet: string | null; token?: string; objectId?: string; at: Point; label: string }) => boolean
   onTokenHover?: (token: MapToken | null) => void
   onCamera?: (camera: View) => void
+  /** Whether the map in view is drawn yet, as that changes (false until its chunks on screen are read and painted). */
+  onShown?: (shown: boolean) => void
   aiming?: boolean
   aimRange?: number
   splashCenter?: Point | null
@@ -68,8 +90,13 @@ interface Props {
   partyIds?: readonly string[]
   partyTravelMode?: 'crest' | 'group'
   cameraFollow?: boolean
+  chunkRing?: number
   walkSpeedMultiplier?: number
   onPartyFollow?: (positions: Record<string, Point>) => void
+  /** The maps inside places entered from here, drawn over their entrances when zoomed in. */
+  insides?: readonly PlaceInside[]
+  /** A spot on one of those maps was clicked. */
+  onInside?: (spot: InsideSpot) => void
   className?: string
 }
 
@@ -78,7 +105,11 @@ export function PlayStage({
   save,
   triggers,
   onTrigger,
+  onGround,
   map,
+  held,
+  cellRegions,
+  hereRegion,
   entrances, placeObjects,
   places,
   here,
@@ -96,6 +127,7 @@ export function PlayStage({
   onTarget,
   onTokenHover,
   onCamera,
+  onShown,
   aiming = false,
   aimRange = 0,
   splashCenter = null,
@@ -105,12 +137,19 @@ export function PlayStage({
   partyIds,
   partyTravelMode = 'crest',
   cameraFollow = false,
+  chunkRing,
   planWalk,
   walkSpeedMultiplier = 1,
   onPartyFollow,
+  insides,
+  onInside,
   className
 }: Props) {
   const catalog = useGameCatalog()
+  const insideChunks = useMemo<InsideChunks>(
+    () => (outline) => (want) => engine('worlds.mapChunks', { id: world, map: outline.use.map, want }),
+    [world]
+  )
   const factions: StoredFaction[] =
     useLive(() => engine('factions.list', { world, layer: 'play' }), ['factions.changed', 'saves.changed'], [world]) ?? []
   const timeDef = catalog ? (catalog.time(save?.clockId ?? '') ?? catalog.times()[0] ?? null) : null
@@ -121,6 +160,9 @@ export function PlayStage({
   const data = useMemo<ExploreData>(
     () => ({
       map,
+      held,
+      cellRegions,
+      hereRegion,
       entrances,
       tokens,
       markers: here,
@@ -142,11 +184,19 @@ export function PlayStage({
       partyIds,
       partyTravelMode,
       cameraFollow,
+      chunkRing,
       planWalk,
-      walkSpeedMultiplier
+      walkSpeedMultiplier,
+      insides,
+      insideChunks
     }),
     [
+      insides,
+      insideChunks,
       map,
+      held,
+      cellRegions,
+      hereRegion,
       entrances,
       tokens,
       here,
@@ -171,6 +221,7 @@ export function PlayStage({
       partyIds,
       partyTravelMode,
       cameraFollow,
+      chunkRing,
       planWalk,
       walkSpeedMultiplier
     ]
@@ -192,6 +243,7 @@ export function PlayStage({
     catalog,
     world,
     onTrigger,
+    onGround,
     onPlace,
     onBlankMenu,
     tokenHandlers,
@@ -203,7 +255,9 @@ export function PlayStage({
     onTarget,
     onTokenHover,
     onCamera,
-    onPartyFollow
+    onShown,
+    onPartyFollow,
+    onInside
   })
   const scene = useRef<ExploreScene | null>(null)
 
@@ -256,16 +310,19 @@ export function PlayStage({
           latest.current.onPlace(place)
         })
         on.on('object', ({ object, hit }) => latest.current.onTarget?.({ sheet: null, objectId: object.id, at: hit.world, label: object.name }) || latest.current.objects.onPick?.(object, hit.native))
+        on.on('inside', ({ spot }) => latest.current.onInside?.(spot))
         on.on('objectMenu', ({ object, hit }) => {
           hideCards()
           latest.current.objects.onMenu?.(object, hit.native)
         })
         on.on('time', (view) => latest.current.onTime?.(view))
         on.on('camera', (cam) => latest.current.onCamera?.(cam))
+        on.on('shown', (shown) => latest.current.onShown?.(shown))
         on.on('trigger', ({ id, sheet }) => {
           const found = latest.current.data.triggers.find((t) => t.id === id)
           if (found) latest.current.onTrigger(found, sheet)
         })
+        on.on('ground', ({ sheet, left, entered }) => latest.current.onGround?.(sheet, left, entered))
         engine.scenes.replace(s)
         scene.current = s
         latest.current.onClock?.({
@@ -283,12 +340,15 @@ export function PlayStage({
           }
         })
         latest.current.onNavigation?.({
-          walkTo: (t, cb) => s.walkTo(t, cb),
+          walkTo: (t, cb, noWay) => s.walkTo(t, cb, noWay),
+          canStand: (p) => s.canStand(p),
           smartApproach: (t, cb, d) => s.smartApproach(t, cb, d),
           stopWalk: () => s.stopWalk(),
           centerOn: (pt, zoom) => s.centerOn(pt, zoom),
           focusEncounter: (points, minZoom, maxZoom) => s.focusEncounter(points, minZoom, maxZoom),
-          resetCamera: () => s.resetCamera()
+          resetCamera: () => s.resetCamera(),
+          lookingAt: () => s.lookingAt(),
+          camera: engine.camera
         })
         return () => {
           latest.current.onClock?.(null)

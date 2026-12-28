@@ -1,16 +1,20 @@
 import { useState, type MouseEvent, type PointerEvent } from 'react'
 import { Crosshair, X } from 'lucide-react'
-import type { Point, Size } from '@shared/shapes'
+import type { Bounds, Point } from '@shared/shapes'
 import { useEscapeLayer } from '../../lib/escape'
+import { boxPlace, boxSvg, spotOver } from '../space/boxFrame'
+import { useViewArea } from '../space/viewZoom'
 import { Button } from '../ui'
 import { useMapPointPick } from './mapPointPick'
 
 /**
- * Full-map click-to-pick overlay rendered inside map viewports whenever
- * `useMapPointPick` is armed. Lets users click directly on the map to place
+ * Click-to-pick overlay over all that is on screen, rendered inside map viewports whenever
+ * `useMapPointPick` is armed. Lets users click directly on the map (or past its edge) to place
  * interaction points, spawners, or zone positions instead of typing coordinates.
+ * `mapArea` is the map's own box, covered when it is drawn outside a view.
  */
-export function MapPointPickCanvasLayer({ size }: { size: Size }) {
+export function MapPointPickCanvasLayer({ mapArea }: { mapArea: Bounds }) {
+  const area = useViewArea() ?? mapArea
   const request = useMapPointPick((s) => s.request)
   const cancel = useMapPointPick((s) => s.cancel)
   const [cursor, setCursor] = useState<Point | null>(null)
@@ -20,21 +24,16 @@ export function MapPointPickCanvasLayer({ size }: { size: Size }) {
   if (!request) return null
 
   const pointFromEvent = (e: PointerEvent<HTMLDivElement> | MouseEvent<HTMLDivElement>): Point => {
-    const rect = e.currentTarget.getBoundingClientRect()
-    const scaleX = rect.width > 0 ? size.w / rect.width : 1
-    const scaleY = rect.height > 0 ? size.h / rect.height : 1
-    return {
-      x: Math.max(0, Math.min(size.w, Math.round((e.clientX - rect.left) * scaleX))),
-      y: Math.max(0, Math.min(size.h, Math.round((e.clientY - rect.top) * scaleY)))
-    }
+    const at = spotOver(e.currentTarget, area, e)
+    return { x: Math.round(at.x), y: Math.round(at.y) }
   }
 
   return (
     <div
       data-hit
       data-keep
-      style={{ width: size.w, height: size.h }}
-      className="pointer-events-auto absolute inset-0 z-[60] cursor-crosshair select-none"
+      style={boxPlace(area)}
+      className="pointer-events-auto absolute z-[60] cursor-crosshair select-none"
       onPointerMove={(e) => setCursor(pointFromEvent(e))}
       onPointerLeave={() => setCursor(null)}
       onPointerDown={(e) => {
@@ -58,7 +57,7 @@ export function MapPointPickCanvasLayer({ size }: { size: Size }) {
         cancel()
       }}
     >
-      <svg width={size.w} height={size.h} className="pointer-events-none absolute inset-0 overflow-visible">
+      <svg viewBox={boxSvg(area).viewBox} className="pointer-events-none absolute inset-0 h-full w-full overflow-visible">
         {request.origin && cursor && (
           <line
             x1={request.origin.x}

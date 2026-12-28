@@ -6,9 +6,12 @@ import {
   CONTENT_PACKS_MANIFEST_URL,
   DEFAULT_CONTENT_PACKS,
   type ContentPackCatalog,
-  type ContentPackEntry,
-  type ContentPackProgress
+  CONTENT_PACKS_WORK_AREA,
+  type ContentPackEntry
 } from '@shared/contentPacks'
+import { errorReport } from '@shared/problems'
+import { countOn, MEGABYTES, megabytes, type WorkHandle } from '@shared/work'
+import { engineWork } from '../util/work'
 import { dataRoot } from '../util/paths'
 import { readJson, writeJson } from '../util/fs'
 import { noteFailure } from '../util/report'
@@ -217,10 +220,31 @@ async function importArtZip(
   })
 }
 
-export async function installContentPacks(
-  packIds: string[],
-  onProgress: (p: ContentPackProgress) => void
-): Promise<{ installed: string[]; importedFiles: number; failed: { id: string; error: string }[] }> {
+/** Downloads one pack into `tmpPath` and imports it, reported on `work` (megabytes downloaded, then files imported); gives how many it imported. */
+async function installPack(pack: ContentPackEntry, tmpPath: string, work: WorkHandle): Promise<number> {
+  work.phase('Downloading')
+  const downloaded = countOn(work)
+  await downloadToFile(pack.url, tmpPath, (receivedBytes, totalBytes) => downloaded(megabytes(receivedBytes), megabytes(totalBytes ?? pack.bytes ?? 0)))
+  if (pack.kind === 'sevenpack') {
+    work.recount(null, null)
+    work.phase('Importing')
+    const res = await portabilityImport({ source: { path: tmpPath }, defaultMode: 'skip', keepPicture: false, folder: pack.folder || 'Starter Packs' })
+    return res.imported.length
+  }
+  work.recount('files', null)
+  work.phase('Extracting')
+  const imported = countOn(work)
+  return importArtZip(tmpPath, pack.folder || `Starter Art/${pack.name}`, (current, total) => {
+    work.phase('Importing')
+    imported(current, total)
+  })
+}
+
+/**
+ * Installs these packs in turn, each reported as work on the pack (`CONTENT_PACKS_WORK_AREA`); a pack that fails is
+ * routed to Problems by its work and listed in `failed`, and the rest go on.
+ */
+export async function installContentPacks(packIds: string[]): Promise<{ installed: string[]; importedFiles: number; failed: { id: string; error: string }[] }> {
   const catalog = await fetchContentPackCatalog()
   const byId = new Map(catalog.packs.map((p) => [p.id, p]))
   const installed: string[] = []
@@ -236,36 +260,15 @@ export async function installContentPacks(
     const ext = pack.kind === 'sevenpack' ? '.sevenpack' : '.zip'
     const tmpPath = path.join(os.tmpdir(), `seven-pack-${pack.id}-${Date.now()}${ext}`)
     try {
-      onProgress({ packId: pack.id, phase: 'downloading', receivedBytes: 0, totalBytes: pack.bytes })
-      await downloadToFile(pack.url, tmpPath, (receivedBytes, totalBytes) => {
-        onProgress({ packId: pack.id, phase: 'downloading', receivedBytes, totalBytes: totalBytes ?? pack.bytes })
-      })
-
-      if (pack.kind === 'sevenpack') {
-        onProgress({ packId: pack.id, phase: 'importing' })
-        const res = await portabilityImport({
-          source: { path: tmpPath },
-          defaultMode: 'skip',
-          keepPicture: false,
-          folder: pack.folder || 'Starter Packs'
-        })
-        importedFiles += res.imported.length
-      } else {
-        onProgress({ packId: pack.id, phase: 'extracting' })
-        const count = await importArtZip(tmpPath, pack.folder || `Starter Art/${pack.name}`, (current, total) => {
-          onProgress({ packId: pack.id, phase: 'importing', current, total })
-        })
-        importedFiles += count
-      }
-
+      importedFiles += await engineWork.run(
+        { label: `Installing ${pack.name}`, area: CONTENT_PACKS_WORK_AREA, unit: MEGABYTES, ...(pack.bytes ? { total: megabytes(pack.bytes) } : {}), subject: pack.id },
+        (work) => installPack(pack, tmpPath, work)
+      )
       recordInstalled(pack.id)
       installed.push(pack.id)
-      onProgress({ packId: pack.id, phase: 'done' })
     } catch (err) {
-      const msg = err instanceof Error ? err.message : String(err)
-      failedList.push({ id: pack.id, error: msg })
-      onProgress({ packId: pack.id, phase: 'error', error: msg })
-      noteFailure(err, 'contentPacks', `Could not install content pack "${pack.name}"`)
+      // Its work has routed it to Problems; the caller is told which packs failed.
+      failedList.push({ id: pack.id, error: errorReport(err).message })
     } finally {
       if (fs.existsSync(tmpPath)) {
         try {

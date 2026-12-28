@@ -6,9 +6,11 @@ import { toast } from '../../store/toasts'
 import { formatBytes } from '../../lib/format'
 import { cn } from '../../lib/cn'
 import { failed } from '../../lib/notify'
+import { loadingLabel, useModelLoad } from '../models/modelLoad'
 
 export function ModelPicker({ agentModelId }: { agentModelId: string | null }) {
   const host = useModels((s) => s.host)
+  const modelLoad = useModelLoad(host.modelId)
   const list = useModels((s) => s.list)
   const load = useModels((s) => s.load)
   const unload = useModels((s) => s.unload)
@@ -17,7 +19,7 @@ export function ModelPicker({ agentModelId }: { agentModelId: string | null }) {
   const effective = agentModelId ?? host.modelId
   const remote = Boolean(effective && list.find((m) => m.id === effective)?.remote)
   const tone: Tone = remote ? 'ok' : host.status === 'loading' ? 'busy' : effective && (agentModelId ? true : host.status === 'ready') ? 'ok' : 'warn'
-  const label = remote ? `${modelName(list, effective!)} · remote` : host.status === 'loading' ? `Loading ${Math.round(host.progress * 100)}%` : effective ? modelName(list, effective) : 'No model loaded'
+  const label = remote ? `${modelName(list, effective!)} · remote` : host.status === 'loading' ? loadingLabel(modelLoad) : effective ? modelName(list, effective) : 'No model loaded'
   const loadedId = host.status === 'ready' ? host.modelId : null
 
   const pick = (id: string) => {

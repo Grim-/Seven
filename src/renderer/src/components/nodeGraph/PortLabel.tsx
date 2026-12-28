@@ -2,6 +2,25 @@ import { ChevronDown, ChevronRight, Minus, Pin } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import type { GraphPort } from './types'
 
+/** Builds a clear, plain-English tooltip explaining a port's name, expected type, description, and unwired fallback. */
+export function formatPortTooltip(port: GraphPort, side: 'in' | 'out'): string {
+  const head = port.typeLabel && port.typeLabel.toLowerCase() !== port.label.toLowerCase() ? `${port.label} (${port.typeLabel})` : port.label
+  const lines = [head]
+  if (port.hint) lines.push(port.hint)
+  else if (port.typeLabel) lines.push(side === 'in' ? `Takes: ${port.typeLabel}` : `Outputs: ${port.typeLabel}`)
+  if (side === 'in' && port.defaultNote) lines.push(port.defaultNote)
+  return lines.join('\n')
+}
+
+/** True when showing a quiet inline type cue clarifies a wire-only port without repeating its own label. */
+function showTypeCue(port: GraphPort, side: 'in' | 'out'): boolean {
+  if (port.child || port.flow === 'event' || port.shape === 'flow' || !port.typeLabel) return false
+  if (side === 'in' && port.editor) return false
+  const a = port.label.trim().toLowerCase()
+  const b = port.typeLabel.trim().toLowerCase()
+  return a !== b && !a.includes(b) && !b.includes(a)
+}
+
 /** A port row's label: indented when a sub-port, a chevron when it unfolds, a remove button when dynamic, a pin when it can be exposed. */
 export function PortLabel({
   port,
@@ -66,17 +85,21 @@ export function PortLabel({
       <Chevron className="h-3 w-3" />
     </button>
   )
+  const tooltip = formatPortTooltip(port, side)
+  const cue = showTypeCue(port, side)
   return (
     <div className={cn('flex min-w-0 items-center gap-1', side === 'out' && 'shrink-0', port.child && (side === 'in' ? 'pl-3' : 'pr-3'))}>
       {side === 'out' && remove}
       {side === 'out' && pin}
       {side === 'out' && toggle}
+      {side === 'out' && cue && <span className="truncate font-ui text-[9px] text-faint">{port.typeLabel}</span>}
       <span
-        title={port.hint ?? port.label}
-        className={cn('truncate font-ui font-semibold', port.child ? 'text-[9.5px] text-dim' : 'text-[10.5px] text-ink/90', faded && 'opacity-50')}
+        title={tooltip}
+        className={cn('truncate font-ui font-semibold', port.child ? 'text-[9.5px] text-dim' : 'text-[10.5px] text-ink/90', faded && 'opacity-55')}
       >
         {port.label}
       </span>
+      {side === 'in' && cue && <span className="truncate font-ui text-[9px] text-faint">{port.typeLabel}</span>}
       {side === 'in' && toggle}
       {side === 'in' && pin}
       {side === 'in' && remove}

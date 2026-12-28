@@ -7,8 +7,10 @@ export class LowestNode extends ReduceNodeDef {
   readonly order = 241
   readonly does = 'The lowest value of any cell.'
 
-  reduce(v: Float32Array): number {
-    return v.reduce((m, x) => Math.min(m, x), Infinity)
+  readonly start = Infinity
+
+  add(value: number, cell: number): number {
+    return Math.min(value, cell)
   }
 }
 

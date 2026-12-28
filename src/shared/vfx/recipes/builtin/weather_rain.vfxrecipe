@@ -1,0 +1,18 @@
+# Seven VFX Recipe v1
+[meta]
+id = weather_rain
+name = Rain
+tags = weather, rain, ambient
+category = weather
+space = screen
+warmupMs = 1800
+atmosphere = true
+order = 20
+description = Steady diagonal rainfall across the viewport.
+
+[nodes]
+root: vfx_root
+drops: particle_emitter name="Rain Streaks" playMode=looping blendMode=screen sprite=rain_streak ratePerSec=125 maxParticles=320 life=850..1450 size=10..18 velocity=-110,620 velocityRandom=25,85 alignToVelocity=true color=cyan colorStops=0:ink@0.45,0.6:cyan@0.42,1:cyan@0 shapeKind=screen_edge edge=top
+
+[wires]
+root.start -> drops.start

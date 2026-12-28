@@ -1,7 +1,7 @@
 import { generateTerrainStamp } from 'agent_map_gen'
 import type { MapInputSpec, GraphNodeIO, GraphNodeLook, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
-import { fieldValue, numIn, pickIn, rangeIn, vec2In } from '../io'
+import { fieldValue, notPlaced, numIn, pickIn, rangeIn, vec2In } from '../io'
 import { FloatPort } from '../ports'
 
 /**
@@ -22,6 +22,8 @@ export abstract class StampNodeDef extends MapNodeDef {
     rangeIn('scale', 'Noise Freq', [0.1, 0.2], { min: 0.02, max: 0.5, step: 0.01 }, 'Noise')
   ]
   readonly outputs: readonly MapOutputSpec[] = [new FloatPort('mask', 'Stamp', { hint: 'The shape at its own size, 1 inside.' })]
+  /** A stamp is a shape at its own size, not laid over the map. */
+  readonly placed = notPlaced
   readonly look: GraphNodeLook = { picture: 'mask' }
 
   get description(): string {

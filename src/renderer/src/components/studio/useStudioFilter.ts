@@ -10,13 +10,27 @@ interface Filterable {
   tags: readonly string[]
 }
 
-const NO_TYPES: string[] = []
-const ignoreTypes = (): void => undefined
+/** One search's text and picked `#tag`s, shareable by several filters on a page. */
+export interface StudioQuery {
+  text: string
+  setText: (text: string) => void
+  tags: string[]
+  setTags: (tags: string[]) => void
+}
 
-/** Search text plus `#tag` filters over studio recipes or items; `inputProps` feed `TokenFilterInput`. */
-export function useStudioFilter<T extends Filterable>(items: readonly T[]) {
+export function useStudioQuery(): StudioQuery {
   const [text, setText] = useState('')
   const [tags, setTags] = useState<string[]>([])
+  return { text, setText, tags, setTags }
+}
+
+const NO_TYPES: string[] = []
+const NO_OTHERS: readonly Pick<Filterable, 'tags'>[] = []
+const ignoreTypes = (): void => undefined
+
+/** `query`'s text plus `#tag` filters over studio recipes or items; `inputProps` feed `TokenFilterInput`, suggesting tags from `items` and `alsoTagged` (what else the same search filters). */
+export function useStudioFilter<T extends Filterable>(items: readonly T[], query: StudioQuery, alsoTagged: readonly Pick<Filterable, 'tags'>[] = NO_OTHERS) {
+  const { text, setText, tags, setTags } = query
   const parsed = useMemo(() => parseTokenFilter(text), [text])
   const active = useMemo(() => [...new Set([...tags, ...parsed.tags].map(normalizeTag))], [tags, parsed.tags])
 
@@ -30,14 +44,15 @@ export function useStudioFilter<T extends Filterable>(items: readonly T[]) {
     })
   }, [items, active, parsed.text])
 
-  const tagOptions = useMemo<FilterOption[]>(() => tagCounts(items), [items])
+  const tagOptions = useMemo<FilterOption[]>(() => tagCounts([...items, ...alsoTagged]), [items, alsoTagged])
 
-  const addTag = (tag: string) => setTags((prev) => [...new Set([...prev, normalizeTag(tag)])])
+  const addTag = (tag: string) => setTags([...new Set([...tags, normalizeTag(tag)])])
 
   return {
     shown,
     tagOptions,
     addTag,
+    filtering: parsed.text !== '' || active.length > 0,
     inputProps: {
       value: text,
       onChange: setText,

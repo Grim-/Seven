@@ -7,6 +7,8 @@ import {
   ImagePlus,
   Layers,
   Maximize2,
+  FileUp,
+  Mountain,
   RefreshCw,
   Save,
   Scissors,
@@ -23,12 +25,18 @@ import {
   mergePreservingMetadata,
   sliceAutoDetect,
   sliceGrid,
+  tileAt,
+  tileGrid,
+  tileTerrainOf,
   type SpriteAtlasMeta,
   type SpritePivot,
   type SpriteSlice,
   type SpriteSliceMode
 } from '@shared/spriteAtlas'
 import type { AssetMeta } from '@shared/types'
+import { blendStatus, tsxBlend } from '@shared/tilesetBlend'
+import { parseWangTileset } from 'agent_map_gen'
+import { pickFiles } from '../../lib/uploads'
 import { cn } from '../../lib/cn'
 import {
   acquireAtlasImage,
@@ -46,15 +54,21 @@ import { useRoleColours } from '../../lib/skins/useRoleColours'
 import { useApp } from '../../store/app'
 import { assetUrl } from '../../store/data'
 import { toast } from '../../store/toasts'
+import { ANY_STATE, deleteKeys, SAVE_KEY, useKeyActions } from '../../store/keybinds'
 import { pickPicture } from '../data/PicturePicker'
 import { SpriteSliceCanvas } from '../pictures/AssetMedia'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import { Button, InlineEdit, Popover, ScrubNumber, Segmented, Toggle, VectorField, openMenu } from '../ui'
+import { terrainTypeOf } from '@shared/game/terrainTypes'
+import { regionTint } from '../maps/cells/cellPaths'
+import { TilePaintLayer } from './TilePaintLayer'
+import { TileTerrainBar } from './TileTerrainBar'
+import { BlendCoastPicker } from './BlendCoastPicker'
 
-type EditorTool = 'select' | 'draw' | 'pivot'
+type EditorTool = 'select' | 'draw' | 'pivot' | 'terrain'
 
 interface DragAction {
-  kind: 'pan' | 'move' | 'resize' | 'draw' | 'pivot'
+  kind: 'pan' | 'move' | 'resize' | 'draw' | 'pivot' | 'paint'
   startClientX: number
   startClientY: number
   startCamX: number
@@ -243,6 +257,28 @@ export function SpriteAtlasEditor({
     [atlas.sprites, selectedId]
   )
 
+  // Tile terrain: painted tile by tile on the sheet's grid, for its use as a map tileset.
+  const [terrainBrush, setTerrainBrush] = useState('')
+  const grid = useMemo(
+    () => (img ? tileGrid(img.naturalWidth, img.naturalHeight, { tileW: atlas.tileSize?.w ?? 32, tileH: atlas.tileSize?.h ?? 32, margin: atlas.margin, spacing: atlas.spacing }) : null),
+    [img, atlas.tileSize?.w, atlas.tileSize?.h, atlas.margin, atlas.spacing]
+  )
+  const terrainOf = useCallback((index: number) => tileTerrainOf(atlas, index), [atlas])
+  const terrainTint = useCallback((type: string) => regionTint(terrainTypeOf(type)?.group ?? type), [])
+  const paintTerrain = useCallback(
+    (x: number, y: number) => {
+      const index = grid && tileAt(grid, x, y)
+      if (index === null || index === undefined || (atlas.tileTerrain?.[index] ?? '') === terrainBrush) return
+      patchAtlas((prev) => {
+        const tiles = { ...prev.tileTerrain }
+        if (terrainBrush) tiles[index] = terrainBrush
+        else delete tiles[index]
+        return { ...prev, tileTerrain: tiles }
+      })
+    },
+    [grid, atlas.tileTerrain, terrainBrush, patchAtlas]
+  )
+
   const readPixels = useCallback(async (): Promise<{ data: Uint8ClampedArray; w: number; h: number } | null> => {
     if (!asset) return null
     const bmp = await readImage(asset.id)
@@ -303,13 +339,20 @@ export function SpriteAtlasEditor({
     toast.info('Auto-Detected', `${merged.length} sprite${merged.length === 1 ? '' : 's'}`)
   }, [readPixels, alphaThreshold, minSize, mergeGap, defaultPivot, asset?.name, atlas.sprites, patchAtlas])
 
+  const loadTsx = useCallback(async () => {
+    const [file] = await pickFiles(false, '.tsx,.xml')
+    if (!file) return
+    const blend = tsxBlend(parseWangTileset(await file.text()))
+    if (!blend) throw new Error(`${file.name} has no corner wangset`)
+    patchAtlas((prev) => ({ ...prev, blend }))
+  }, [patchAtlas])
   const handleSave = useCallback(async () => {
     if (!asset) return
     setSaving(true)
     try {
       const updated = await engine('data.assets.setAtlas', {
         id: asset.id,
-        atlas: atlas.sprites.length > 0 ? atlas : null
+        atlas: atlas.sprites.length > 0 || Object.keys(atlas.tileTerrain ?? {}).length > 0 || atlas.terrainDefault || atlas.materialTerrains || atlas.blend ? atlas : null
       })
       setDirty(false)
       onSaved?.(updated)
@@ -372,20 +415,7 @@ export function SpriteAtlasEditor({
     [patchAtlas, selectedId]
   )
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedId && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
-        e.preventDefault()
-        deleteSlice(selectedId)
-      }
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
-        e.preventDefault()
-        void handleSave()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [selectedId, deleteSlice, handleSave])
+  useKeyActions([...deleteKeys(selectedId ? () => deleteSlice(selectedId) : null), { id: SAVE_KEY, state: ANY_STATE, run: () => void handleSave() }])
 
   const clientToImg = useCallback(
     (clientX: number, clientY: number): { x: number; y: number } => {
@@ -408,6 +438,12 @@ export function SpriteAtlasEditor({
     }
     if (e.button !== 0 || !img) return
     const pt = clientToImg(e.clientX, e.clientY)
+    if (tool === 'terrain') {
+      e.currentTarget.setPointerCapture(e.pointerId)
+      dragRef.current = { kind: 'paint', startClientX: e.clientX, startClientY: e.clientY, startCamX: cam.x, startCamY: cam.y }
+      paintTerrain(pt.x, pt.y)
+      return
+    }
     if (tool === 'draw') {
       e.currentTarget.setPointerCapture(e.pointerId)
       const ix = Math.max(0, Math.min(img.naturalWidth - 1, Math.floor(pt.x)))
@@ -429,6 +465,10 @@ export function SpriteAtlasEditor({
     }
     if (!img) return
     const pt = clientToImg(e.clientX, e.clientY)
+    if (d.kind === 'paint') {
+      paintTerrain(pt.x, pt.y)
+      return
+    }
     if (d.kind === 'draw' && d.startImgX !== undefined && d.startImgY !== undefined) {
       const cx = Math.max(0, Math.min(img.naturalWidth, Math.round(pt.x)))
       const cy = Math.max(0, Math.min(img.naturalHeight, Math.round(pt.y)))
@@ -535,7 +575,7 @@ export function SpriteAtlasEditor({
               const mode = v as SpriteSliceMode
               patchAtlas((prev) => ({ ...prev, mode }))
               if (mode === 'manual') setTool('draw')
-              else if (tool === 'draw') setTool('select')
+              else if (tool === 'draw' || tool === 'terrain') setTool('select')
             }}
           />
 
@@ -574,6 +614,47 @@ export function SpriteAtlasEditor({
               <Button size="sm" variant="primary" icon={<Grid />} onClick={() => void runGridSlice()}>
                 Slice
               </Button>
+              <Button
+                size="sm"
+                variant={tool === 'terrain' ? 'secondary' : 'ghost'}
+                icon={<Mountain />}
+                onClick={() => setTool(tool === 'terrain' ? 'select' : 'terrain')}
+                title="Paint each tile's terrain type, for cells on maps that use this tileset"
+              >
+                Terrain
+              </Button>
+              <Button
+                size="sm"
+                variant="ghost"
+                icon={<FileUp />}
+                onClick={() => void loadTsx().catch(failed('Could not load the .tsx blend data'))}
+                title="Load a Tiled .tsx wangset: how this sheet's tiles blend when it is a map tileset"
+              >
+                Load .tsx
+              </Button>
+              <span className={cn('font-ui text-[10.5px]', atlas.blend ? 'text-dim' : 'text-warn')}>{blendStatus(atlas)}</span>
+              {atlas.blend && asset && (
+                <BlendCoastPicker
+                  asset={asset}
+                  blend={atlas.blend}
+                  grid={grid}
+                  onChange={(coast) =>
+                    patchAtlas((prev) => {
+                      if (!prev.blend) return prev
+                      const { coast: _old, ...blend } = prev.blend
+                      return { ...prev, blend: coast ? { ...blend, coast } : blend }
+                    })
+                  }
+                />
+              )}
+              {tool === 'terrain' && (
+                <TileTerrainBar
+                  brush={terrainBrush}
+                  onBrush={setTerrainBrush}
+                  fallback={atlas.terrainDefault ?? ''}
+                  onFallback={(type) => patchAtlas(({ terrainDefault: _, ...prev }) => (type ? { ...prev, terrainDefault: type } : prev))}
+                />
+              )}
             </div>
           )}
 
@@ -687,7 +768,7 @@ export function SpriteAtlasEditor({
           onWheel={onStageWheel}
           className={cn(
             'relative min-h-0 flex-1 overflow-hidden select-none',
-            tool === 'draw' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
+            tool === 'draw' || tool === 'terrain' ? 'cursor-crosshair' : 'cursor-grab active:cursor-grabbing'
           )}
           style={{
             backgroundImage: 'radial-gradient(circle, var(--color-line) 1px, transparent 1px)',
@@ -709,8 +790,11 @@ export function SpriteAtlasEditor({
                 }}
               >
                 <img src={url} alt={asset.name} draggable={false} className="block h-full w-full [image-rendering:pixelated]" />
+                {tool === 'terrain' && grid && (
+                  <TilePaintLayer grid={grid} valueOf={terrainOf} tintOf={terrainTint} width={img.naturalWidth} height={img.naturalHeight} />
+                )}
 
-                {atlas.sprites.map((s) => {
+                {(tool === 'terrain' ? [] : atlas.sprites).map((s) => {
                   const active = s.id === selectedId
                   const px = s.x + s.pivot.x * s.w
                   const py = s.y + s.pivot.y * s.h

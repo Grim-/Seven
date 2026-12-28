@@ -13,6 +13,7 @@ export function paintPicture(layer: LayerBase & PictureLayer, ctx: PaintContext)
   sprite.width = w
   sprite.height = h
   sprite.position.set(w * resolved.pivot.x, h * resolved.pivot.y)
+  if (layer.flip) sprite.scale.x = -sprite.scale.x
   sprite.angle = layer.rotation
   sprite.cullable = true
   root.addChild(sprite)

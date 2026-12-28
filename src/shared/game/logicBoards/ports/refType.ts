@@ -1,3 +1,4 @@
+import type { PortShape, PortTone } from '../../../extensions/nodes/nodeDef'
 import { registerGraphType, type GraphValue, type GraphValueNodeSpec } from '../../../graphTypes'
 
 /** A stored reference value of `refType` (a Faction id, a Map ref…). */
@@ -10,7 +11,9 @@ export const refValue = (refType: string, id: string): GraphValue => ({ kind: 'r
 export function registerRefType(spec: {
   id: string
   label: string
-  tone: 'accent' | 'ok' | 'cyan'
+  tone: PortTone
+  family?: string
+  shape?: PortShape
   order: number
   valueNode?: GraphValueNodeSpec
   widget?: string

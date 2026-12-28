@@ -1,5 +1,5 @@
 import { LandShaper } from './LandShaper.js';
-import { MAX_EDGE_RINGS, clearEdge, edgeRings, fillEnclosed, keepLargest } from './LandShape.js';
+import { MAX_EDGE_RINGS, landMassPlan } from './LandShape.js';
 import { randomRange } from './Rng.js';
 import { DEFAULT_SHAPER_CONFIGS } from './defaults.js';
 
@@ -12,11 +12,11 @@ export default class EnclosedLandShaper extends LandShaper {
 
   static FIELDS = [
     ...LandShaper.FIELDS,
-    { id: 'falloff', group: 'Shape', label: 'Falloff', step: 0.05, min: 0, max: 4, description: 'How hard the shape is pulled in toward its centre. Higher gives a smaller, rounder landmass.' },
+    { id: 'falloff', group: 'Shape', common: true, label: 'Falloff', step: 0.05, min: 0, max: 4, description: 'How hard the shape is pulled in toward its centre. Higher gives a smaller, rounder landmass.' },
     { id: 'offset', group: 'Shape', label: 'Offset', step: 0.05, min: 0, max: 1, description: 'Furthest the centre can wander from the middle of the map, as a share of half its size.' },
-    { id: 'stretch', group: 'Shape', label: 'Stretch', step: 0.05, min: 0, max: 4, description: 'Most the shape is squashed along a random angle, making it long or lopsided.' },
-    { id: 'edgemargin', group: 'Edge', label: 'Edge margin', step: 1, min: 1, max: 48, description: 'Cells at the map edge that are always barrier.' },
-    { id: 'rings', group: 'Edge', label: 'Edge rings', step: 1, min: 0, max: MAX_EDGE_RINGS, description: 'Rings between the barrier and the land.' },
+    { id: 'stretch', group: 'Shape', common: true, label: 'Stretch', step: 0.05, min: 0, max: 4, description: 'Most the shape is squashed along a random angle, making it long or lopsided.' },
+    { id: 'edgemargin', group: 'Coast', label: 'Edge margin', step: 1, min: 1, max: 48, description: 'Cells at the map edge that are always barrier.' },
+    { id: 'rings', group: 'Coast', common: true, label: 'Edge rings', step: 1, min: 0, max: MAX_EDGE_RINGS, description: 'Rings between the barrier and the land.' },
   ];
 
   constructor(cfg = {}, reg = null, context = {}) {
@@ -40,7 +40,7 @@ export default class EnclosedLandShaper extends LandShaper {
     };
   }
 
-  value(seed, x, y, origin = { x: 0, y: 0 }) {
+  value(seed, x, y) {
     const { cx, cy, cos, sin, stretch, width, height } = this.shape;
     if (this.inEdge(x, y, width, height)) return -Infinity;
 
@@ -51,21 +51,24 @@ export default class EnclosedLandShaper extends LandShaper {
     const distance = along * along + across * across;
     const falloff = this.cfg.falloff ?? 0.4;
 
-    return super.value(seed, x, y, origin) - falloff * distance;
+    return super.value(seed, x, y) - falloff * distance;
   }
 
   inEdge(x, y, width, height) {
-    const margin = this.cfg.edgemargin ?? 4;
+    const margin = this.edgeOf(width, height, this.cfg.edgemargin ?? 4);
     return x < margin || y < margin || x >= width - margin || y >= height - margin;
   }
 
-  async finish(grid, loading = null) {
+  /** One land mass: its largest piece, the seas it encloses filled in. */
+  async planned(map, loading = null) {
     loading?.progress?.('Land mass');
-    clearEdge(grid, (x, y) => this.inEdge(x, y, grid.width, grid.height));
-    keepLargest(grid);
-    fillEnclosed(grid);
-
-    loading?.progress?.('Land edge rings');
-    return edgeRings(grid, this.cfg.rings ?? 2, this.interior);
+    return landMassPlan(this, map, {
+      inEdge: (x, y) => this.inEdge(x, y, map.width, map.height),
+      keep: (pieces) => {
+        const largest = pieces.largest();
+        return (piece) => piece === largest;
+      },
+      rings: this.cfg.rings ?? 2,
+    });
   }
 }

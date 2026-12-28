@@ -1,13 +1,15 @@
 import { useState, type MouseEvent } from 'react'
 import { LogOut, MousePointerClick, Zap } from 'lucide-react'
-import { shapeBounds, type Bounds, type Point, type Size } from '@shared/shapes'
+import { shapeBounds, type Bounds, type Point } from '@shared/shapes'
 import { describeTriggerSummary, type TriggerDef } from '@shared/game/triggers'
 import { OutlinePath } from '../shapes/OutlinePath'
+import { boxPlace, boxSvg } from '../space/boxFrame'
 import { EditableBox } from '../space/EditableBox'
 import { cn } from '../../lib/cn'
 
 interface Props {
-  size: Size
+  /** The map's box (`mapBounds`), which it covers. */
+  area: Bounds
   triggers: TriggerDef[]
   objectCenters?: Map<string, Point>
   selected?: string | null
@@ -23,7 +25,7 @@ interface Props {
 function TriggerZone({
   trigger: t,
   index,
-  size,
+  area,
   selected,
   routed,
   onHover,
@@ -34,7 +36,7 @@ function TriggerZone({
 }: {
   trigger: TriggerDef
   index: number
-  size: Size
+  area: Bounds
   selected: boolean
   routed: boolean
   onHover: (id: string | null) => void
@@ -57,11 +59,12 @@ function TriggerZone({
   return (
     <EditableBox
       box={baseBounds}
-      extent={size}
+      extent={area}
+      origin={area}
       selected={selected && canResize}
       movable={canDrag}
       handles={canResize ? undefined : []}
-      options={{ within: { x: 0, y: 0, ...size }, min: 16 }}
+      options={{ min: 16 }}
       onSelect={() => onPick?.(t)}
       onCommit={(b, grip) => {
         onPick?.(t)
@@ -120,7 +123,7 @@ function TriggerZone({
 }
 
 export function TriggerOverlay({
-  size,
+  area,
   triggers,
   objectCenters,
   selected,
@@ -150,9 +153,9 @@ export function TriggerOverlay({
   }
 
   return (
-    <div style={{ width: size.w, height: size.h }} className={cn('pointer-events-none absolute inset-0 z-10', className)}>
+    <div style={boxPlace(area)} className={cn('pointer-events-none absolute z-10', className)}>
       {wires.length > 0 && (
-        <svg width={size.w} height={size.h} className="pointer-events-none absolute inset-0 z-[17] overflow-visible">
+        <svg viewBox={boxSvg(area).viewBox} className="pointer-events-none absolute inset-0 z-[17] h-full w-full overflow-visible">
           <defs>
             <marker id="tz-wire-arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
               <path d="M 0 1.5 L 10 5 L 0 8.5 z" className="fill-tint-cyan" />
@@ -184,7 +187,7 @@ export function TriggerOverlay({
           routed={routed}
           onHover={setHoveredId}
           onPick={onPick}
-          size={size}
+          area={area}
           onMove={onMove}
           onReshape={onReshape}
           onMenu={onMenu}

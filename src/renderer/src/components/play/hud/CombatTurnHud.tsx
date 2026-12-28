@@ -7,6 +7,8 @@ import {
 } from 'lucide-react'
 import { useGameState } from '../state/gameStateStore'
 import { useGameplaySettings } from '../settings/gameplaySettingsStore'
+import { ANY_STATE, useKeyActions } from '../../../store/keybinds'
+import { PLAY_END_TURN_KEY } from '../playKeybinds'
 
 export function CombatTurnHud() {
   const battle = useGameState((s) => s.battle)
@@ -17,23 +19,11 @@ export function CombatTurnHud() {
   const aiTurnRef = useRef<string | null>(null)
 
   // Hotkey: Space ends active party member turn
-  useEffect(() => {
-    if (!battle || battle.status !== 'active') return
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target
-      if (t instanceof HTMLElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName)) return
-
-      const activeActor = battle.queue[battle.activeTurnIndex]
-      if (!activeActor?.isPlayer) return
-      const endTurnCode = useGameplaySettings.getState().settings.keybinds.endTurn?.code ?? 'Space'
-      if (e.code === endTurnCode && !e.repeat) {
-        e.preventDefault()
-        void endTurn()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [battle, endTurn])
+  useKeyActions(
+    [{ id: PLAY_END_TURN_KEY, state: ANY_STATE, once: true, when: () => Boolean(battle?.queue[battle.activeTurnIndex]?.isPlayer), run: () => void endTurn() }],
+    [],
+    battle?.status === 'active'
+  )
 
   // Engine-driven AI turn execution (deduplicated per encounter round + turn index)
   useEffect(() => {

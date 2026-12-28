@@ -18,7 +18,7 @@ registerMapGenGraphCheck({
           {
             key: `no-tiles:${out.id}`,
             severity: 'error' as const,
-            message: 'Map Output gets a map with no tiles: no shape on it has a Biome or Tile. Give the generator, stamp or path that makes the shape its Biome / Fill.',
+            message: 'Map Output gets no tiles in the part worked out: no shape there has a Biome or Tile. Give the generator, stamp or path that makes the shape its Biome / Fill.',
             nodeId: out.id,
             fixes: []
           }

@@ -9,16 +9,16 @@ class RepeatNode extends LogicNodeDef {
   readonly subgroupId = 'loops'
   readonly icon = 'Repeat'
   readonly tone = 'alert' as const
-  readonly description = 'Runs Loop Body Count times (capped at 64), outputting Index each iteration, then fires Done.'
+  readonly description = 'Runs Each Step a set number of times (up to 64), then fires After All.'
   readonly order = 404
   readonly inputs = [
     execIn(),
-    dataIn('count', 'Count', 'int', { default: numberValue('int', [3]), span: { min: 0, max: 64, step: 1 } })
+    dataIn('count', 'Times', 'int', { default: numberValue('int', [3]), span: { min: 0, max: 64, step: 1 }, hint: 'How many times to repeat' })
   ]
   readonly outputs = [
-    execOut('loop', 'Loop Body'),
-    dataOut('index', 'Index', 'int'),
-    execOut('done', 'Done')
+    execOut('loop', 'Each Step', 'Runs on every repetition'),
+    dataOut('index', 'Step Number', 'int', '0 on the first run, 1 on the second, and so on'),
+    execOut('done', 'After All', 'Runs after all repetitions complete')
   ]
 
   execute(io: LogicNodeIO): void {

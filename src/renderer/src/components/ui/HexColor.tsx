@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react'
-import { Pipette } from 'lucide-react'
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react'
+import { Pipette, RotateCcw } from 'lucide-react'
 import { Input } from './inputs'
 import { Popover } from './Popover'
 import { ScrubNumber } from './ScrubNumber'
@@ -249,7 +249,14 @@ export function HexColor({
   alpha = false,
   disabled = false,
   placeholder,
-  inline = false
+  inline = false,
+  compact = false,
+  trigger,
+  onReset,
+  changed,
+  title,
+  triggerClassName,
+  rootClassName
 }: {
   value: string | null
   onChange: (v: string) => void
@@ -258,6 +265,17 @@ export function HexColor({
   placeholder?: string
   /** The picker itself shown open, with the hex below it, instead of behind a swatch (inside a popover that is already the picker). */
   inline?: boolean
+  /** Render only the swatch trigger; hex input, alpha scrub, and optional reset live inside the Popover. */
+  compact?: boolean
+  /** Custom visual trigger (e.g. a live text specimen, surface layer, or tint badge); opens the full picker Popover. */
+  trigger?: (state: { hex: string; opacity: number; changed: boolean }) => ReactNode
+  /** Optional reset handler shown inside the Popover (and used when compact/trigger is active). */
+  onReset?: () => void
+  /** Marks the value as customised from its default. Defaults to `value !== null`. */
+  changed?: boolean
+  title?: string
+  triggerClassName?: string
+  rootClassName?: string
 }) {
   const shownProp = value ?? placeholder ?? '#000000'
   const [liveHsva, setLiveHsva] = useState<Hsva>(() => hexToHsva(shownProp))
@@ -310,37 +328,15 @@ export function HexColor({
   const valid = alpha ? HEX_ALPHA : HEX
   const shown = hsvaToHex(liveHsva, alpha)
   const opacity = Math.round(liveHsva.a * 100)
+  const isChanged = changed ?? value !== null
 
   const setOpacity = (pct: number) => {
     const next = { ...liveHsva, a: clamp(pct / 100, 0, 1) }
     handleLive(next)
   }
 
-  return (
-    <span className={cn('flex min-w-0 gap-1.5', inline ? 'flex-col' : 'items-center')}>
-      {inline ? (
-        <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />
-      ) : disabled ? (
-        <span className="relative h-7 w-7 shrink-0 overflow-hidden border border-line opacity-50" style={CHECKER_BG}>
-          <span className="absolute inset-0" style={{ background: shown }} />
-        </span>
-      ) : (
-        <Popover
-          title="Colour"
-          trigger={
-            <span
-              title="Pick a colour"
-              className="relative block h-7 w-7 shrink-0 cursor-pointer overflow-hidden border border-line hover:border-accent"
-              style={CHECKER_BG}
-            >
-              <span className="absolute inset-0" style={{ background: shown }} />
-            </span>
-          }
-        >
-          {() => <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />}
-        </Popover>
-      )}
-      <span className="flex min-w-0 items-center gap-1.5">
+  const hexAndAlphaFields = (
+    <span className="flex min-w-0 items-center gap-1.5">
       <Input
         value={text}
         placeholder={placeholder}
@@ -372,7 +368,107 @@ export function HexColor({
           className="w-20 shrink-0"
         />
       )}
+    </span>
+  )
+
+  if (!inline && (compact || trigger)) {
+    const triggerNode = trigger ? (
+      trigger({ hex: shown, opacity, changed: isChanged })
+    ) : (
+      <span
+        title={title ?? 'Pick a colour'}
+        className={cn(
+          'relative block h-6 w-6 shrink-0 overflow-hidden border transition-colors',
+          isChanged ? 'border-accent' : 'border-line hover:border-accent',
+          disabled ? 'opacity-50' : 'cursor-pointer'
+        )}
+        style={CHECKER_BG}
+      >
+        <span className="absolute inset-0" style={{ background: shown }} />
       </span>
+    )
+
+    if (disabled) {
+      return <span className={cn('inline-flex min-w-0', rootClassName)}>{triggerNode}</span>
+    }
+
+    return (
+      <Popover
+        title={title ?? 'Colour'}
+        align="start"
+        rootClassName={rootClassName}
+        triggerClassName={triggerClassName}
+        trigger={triggerNode}
+      >
+        {(close) => (
+          <div className="flex flex-col">
+            {title && (
+              <div className="flex items-center justify-between gap-2 border-b border-line/30 px-2.5 py-1.5">
+                <span className="font-label text-[10px] font-semibold caps-12 text-dim">{title}</span>
+                {isChanged && onReset && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onReset()
+                      close()
+                    }}
+                    className="inline-flex items-center gap-1 font-ui text-[10.5px] text-dim hover:text-accent cursor-pointer"
+                    title={`Reset ${title}`}
+                  >
+                    <RotateCcw className="h-3 w-3" />
+                    Reset
+                  </button>
+                )}
+              </div>
+            )}
+            <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />
+            <div className="flex items-center justify-between gap-1.5 border-t border-line/30 px-2.5 py-2">
+              {hexAndAlphaFields}
+              {!title && isChanged && onReset && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    onReset()
+                    close()
+                  }}
+                  className="flex h-7 w-7 shrink-0 items-center justify-center border border-line/50 text-dim hover:border-accent hover:text-accent cursor-pointer"
+                  title="Reset colour"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+      </Popover>
+    )
+  }
+
+  return (
+    <span className={cn('flex min-w-0 gap-1.5', inline ? 'flex-col' : 'items-center', rootClassName)}>
+      {inline ? (
+        <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />
+      ) : disabled ? (
+        <span className="relative h-7 w-7 shrink-0 overflow-hidden border border-line opacity-50" style={CHECKER_BG}>
+          <span className="absolute inset-0" style={{ background: shown }} />
+        </span>
+      ) : (
+        <Popover
+          title={title ?? 'Colour'}
+          trigger={
+            <span
+              title={title ?? 'Pick a colour'}
+              className="relative block h-7 w-7 shrink-0 cursor-pointer overflow-hidden border border-line hover:border-accent"
+              style={CHECKER_BG}
+            >
+              <span className="absolute inset-0" style={{ background: shown }} />
+            </span>
+          }
+        >
+          {() => <RichColorPanel hsva={liveHsva} alpha={alpha} onLive={handleLive} onCommit={handleCommit} />}
+        </Popover>
+      )}
+      {hexAndAlphaFields}
     </span>
   )
 }

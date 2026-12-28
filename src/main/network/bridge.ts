@@ -4,7 +4,7 @@ import type { Duplex } from 'node:stream'
 import { WebSocketServer, type WebSocket } from 'ws'
 import { ERROR_MARKER, type BridgeClientMessage, type BridgeServerMessage, type EventMessage, type EventName } from '@shared/protocol'
 import { REMOTE_DENIED } from '@shared/errors'
-import { REMOTE_ENGINE, REMOTE_EVENTS, REMOTE_MAIN, REMOTE_PATHS, remoteAllows } from '@shared/remote'
+import { REMOTE_CHUNKS, REMOTE_ENGINE, REMOTE_EVENTS, REMOTE_MAIN, REMOTE_PATHS, remoteAllows } from '@shared/remote'
 import type { DeviceLevelId } from '@shared/types'
 import { coded, type MainDispatch } from '../ipc'
 import type { NetworkSettings } from '@shared/types'
@@ -148,6 +148,11 @@ export class Bridge {
     }
     if (kind !== 'engine') {
       settle(this.main.call(name, params))
+      return
+    }
+    const asked = REMOTE_CHUNKS[name]?.(params as never) ?? 0
+    if (asked > this.settings().maxChunksPerRequest) {
+      this.send(conn, { id, result: { [ERROR_MARKER]: { code: REMOTE_DENIED, message: `Ask for at most ${this.settings().maxChunksPerRequest} map chunks at once.` } } })
       return
     }
     const paths = REMOTE_PATHS[name]?.(params as never)

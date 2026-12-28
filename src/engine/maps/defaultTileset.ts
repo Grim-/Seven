@@ -1,21 +1,33 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import type { BundledTileset } from '@shared/types'
+import type { AssetMeta, BundledTileset } from '@shared/types'
+import type { SpriteAtlasMeta } from '@shared/spriteAtlas'
+import { bundledAtlas, type TilesetMetaFile } from './bundledAtlas'
 import { data } from '../data/hub'
 import { appFolder } from '../install/paths'
 import { registerAttribution } from '../credits'
 
 const DEFAULT_TILESET_META = 'terrain-map-v7.tileset.json'
 
-interface TilesetMetaFile {
-  name: string
-  image: string
-  tileWidth: number
-  tileHeight: number
-  columns?: number
-  tileCount?: number
-  margin?: number
-  spacing?: number
+/**
+ * The bundled sheet's picture in Seven's files: the one its data marks as the bundled sheet (`atlas.bundledSheet`),
+ * or null when there is none. `unmarked` lists pictures with the very same file but no mark, added before pictures
+ * were marked; the `bundled-tileset-terrain-v2` conversion marks them. `atlas` is what the sheet's data gives it.
+ */
+export function bundledTilesetPicture(): { asset: AssetMeta | null; unmarked: AssetMeta[]; atlas: SpriteAtlasMeta; imagePath: string } {
+  const found = findBundledTileset()
+  if (!found) throw new Error(`Bundled map tileset "${DEFAULT_TILESET_META}" could not be found.`)
+  const images = data.assets.list().filter((a) => a.kind === 'image')
+  const asset = images.find((a) => a.atlas?.bundledSheet === found.meta.name) ?? null
+  const size = fs.statSync(found.imagePath).size
+  let bundledBytes: Buffer | undefined
+  const sameFile = (a: AssetMeta): boolean => {
+    const file = data.assets.filePath(a)
+    if (fs.statSync(file, { throwIfNoEntry: false })?.size !== size) return false
+    return fs.readFileSync(file).equals((bundledBytes ??= fs.readFileSync(found.imagePath)))
+  }
+  const unmarked = asset ? [] : images.filter((a) => !a.atlas?.bundledSheet && sameFile(a))
+  return { asset, unmarked, atlas: bundledAtlas(found.meta), imagePath: found.imagePath }
 }
 
 registerAttribution({
@@ -74,8 +86,9 @@ export function ensureDefaultMapTileset(overrideAssetId?: string | null): Bundle
     const custom = data.assets.list().find((a) => a.id === overrideAssetId)
     if (custom && custom.kind === 'image') {
       const atlas = custom.atlas
-      const tw = Math.max(8, Math.round(atlas?.tileSize?.w || 32))
-      const th = Math.max(8, Math.round(atlas?.tileSize?.h || 32))
+      if (!atlas?.tileSize) throw new Error(`The default tileset picture ${custom.name} has no tile size: slice it as a grid first.`)
+      const tw = Math.max(8, Math.round(atlas.tileSize.w))
+      const th = Math.max(8, Math.round(atlas.tileSize.h))
       const margin = Math.max(0, Math.round(atlas?.margin ?? 0))
       const spacing = Math.max(0, Math.round(atlas?.spacing ?? 0))
       const dims = pngDimensions(data.assets.filePath(custom))
@@ -119,9 +132,12 @@ export function ensureDefaultMapTileset(overrideAssetId?: string | null): Bundle
       }
     }
   }
-  const stem = path.parse(meta.image).name
-  const existing = data.assets.list().find((a) => a.name.includes(stem))
-  const asset = existing ?? data.assets.register(imagePath, { tool: null, sessionId: null, original: imagePath })
+  const picture = bundledTilesetPicture()
+  if (!picture.asset && picture.unmarked.length) {
+    throw new Error('The bundled map tileset in your files needs its data conversion first: run "The bundled tileset says what it is" from the data conversions.')
+  }
+  const asset =
+    picture.asset ?? data.assets.setAtlas(data.assets.register(imagePath, { tool: null, sessionId: null, original: imagePath }).id, picture.atlas)
   return {
     asset,
     name: meta.name,

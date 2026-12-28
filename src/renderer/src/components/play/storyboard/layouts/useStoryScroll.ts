@@ -1,9 +1,11 @@
 import { useState } from 'react'
-import { Equipment, Inventory } from '@shared/game/components'
+import { heldItems } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
 import type { StoryNode, StoryScrollChoice } from '@shared/game/storyboards'
 import { engine } from '../../../../lib/ipc'
 import { failed } from '../../../../lib/notify'
+import { STORY_STATE, useStoryKeys } from '../../../../lib/storyKeys'
+import { pickerKeys } from '../../../../store/keybinds'
 import type { StageDayPhase } from '../../stageVisuals'
 import type { MoodScopeState } from '../types'
 
@@ -40,9 +42,7 @@ function actorHasComponentType(game: EntityRecord | null, catalog: Catalog | nul
   if (game.comps.some((c) => c.type === compType)) return true
   if (!catalog) return false
   const ent = GameEntity.fromRecord(game, catalog)
-  const bag = ent.comp(Inventory)?.items ?? []
-  const worn = ent.comp(Equipment)?.comps ?? []
-  return [...bag, ...worn].some((item) => item.comps.some((c) => c.type === compType))
+  return heldItems(ent).some((item) => item.comps.some((c) => c.type === compType))
 }
 
 /** Picking, rolling and page-turning for a Story Scroll, shared by every layout that draws one. */
@@ -135,5 +135,12 @@ export function useStoryScroll({
     }
   }
 
+  useStoryKeys(
+    {
+      next: pendingPort ? () => void commitPending() : undefined,
+      more: pendingPort ? [] : pickerKeys(STORY_STATE, { pick: (n) => n >= 1 && n <= visibleChoices.length && void handleChoice(visibleChoices[n - 1]) })
+    },
+    !busy
+  )
   return { busy, rollBanner, outcomeNote, pendingPort, visibleChoices, handleChoice, commitPending }
 }

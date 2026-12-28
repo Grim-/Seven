@@ -6,7 +6,7 @@ import type { ArchiveFileInput } from '../../portability/archive'
 import { readBytes, readJson, removePath } from '../../util/fs'
 import { dataRoot } from '../../util/paths'
 import { factions } from '../../factions/store'
-import { maps } from '../../maps/store'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 import { worldEvents } from '../../worlds/events'
 import { saves } from '../../worlds/saves'
 import { worlds } from '../../worlds/store'
@@ -39,9 +39,8 @@ function detectFactionWorlds(factionIds: string[]): Map<string, Set<string>> {
         for (const f of o.factors) mark(f.factionId, w.id)
       }
     }
-    for (const u of worlds.mapUses(w.id)) {
-      const m = maps.get(u.map)
-      for (const sp of m?.spawners ?? []) mark(sp.faction, w.id)
+    for (const u of worlds.outlineUses(w.id)) {
+      for (const sp of thingsInSpaces(u.instance, 'spawners')) mark(sp.faction, w.id)
     }
   }
 

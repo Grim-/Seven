@@ -12,13 +12,14 @@ import { MovePayload } from '@shared/game/signals/payloads/MovePayload'
 import { RoundPayload } from '@shared/game/signals/payloads/RoundPayload'
 import { StoryPayload } from '@shared/game/signals/payloads/StoryPayload'
 import { TimePayload } from '@shared/game/signals/payloads/TimePayload'
-import { Buffs, Concentrating, Concentration, CharacterClass, Equipment, Body, Inventory, Progression, Resource, Tags, Traits, allEntityTags, ensureCharacterDefaults, resourcesOf, usableAbilities, type ClassGrantCost, type PendingClassUnlock } from '@shared/game/components'
+import { Abilities, Buffs, CharacterClass, Equipment, Body, Inventory, Progression, Resource, Tags, Traits, allEntityTags, ensureCharacterDefaults, resourcesOf, usableAbilities, type ClassGrantCost, type PendingClassUnlock } from '@shared/game/components'
 import { DND_POOL_STATS } from '@shared/dnd'
 import type { Point } from '@shared/shapes'
 import type { EffectTargetRef } from '@shared/effects'
 import type { StoryMemory } from '@shared/story'
 import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
-import { GameEntity, spawn, type Catalog, type ConditionScope, type EntityRecord } from '@shared/game/core'
+import { GameEntity, spawn, type Catalog, type Component, type ConditionScope, type EntityRecord } from '@shared/game/core'
+import { isUpheld } from '@shared/game/interfaces'
 import { pieceLines } from '@shared/game/whatYouAre'
 import { campaignOfActor, findSheet, getSheet, registerSheetSection, setDnd, setGame, setMind } from '../../engine/library/sheets'
 import { editHold } from '../../engine/library/holds'
@@ -249,12 +250,17 @@ export function signalCharacters(sheets: string[], signal: SignalDef): void {
   }
 }
 
+/** Ends whatever a caster no longer concentrating keeps going, across the things loaded together. */
 export function dropLostConcentration(live: GameEntity[]): void {
-  const held = new Map(live.map((e) => [e.uid, e.comp(Concentrating)?.buff ?? '']))
+  const held = new Map(live.flatMap((e) => {
+    const book = e.comp(Abilities)
+    return book ? [[e.uid, book.concentratingOn] as const] : []
+  }))
+  const everyPiece = (list: Component[]): Component[] => list.flatMap((c) => [c, ...everyPiece(c.comps)])
   for (const e of live) {
-    const buffs = e.comp(Buffs)
-    for (const b of buffs?.held ?? []) {
-      if (b.comp(Concentration) && b.source && held.has(b.source) && held.get(b.source) !== b.id) buffs?.removeBuff(b)
+    for (const piece of everyPiece(e.comps)) {
+      const by = isUpheld(piece) ? piece.upheldBy() : null
+      if (by && isUpheld(piece) && held.has(by.caster) && held.get(by.caster) !== by.cast) piece.release()
     }
   }
 }

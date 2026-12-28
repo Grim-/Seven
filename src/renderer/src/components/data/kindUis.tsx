@@ -44,6 +44,7 @@ import { useAgents } from '../../store/agents'
 import { useSessions } from '../../store/sessions'
 import { useTools } from '../../store/tools'
 import { useApp } from '../../store/app'
+import { ANY_STATE, useKeyActions } from '../../store/keybinds'
 import { MindView } from '../mind/Mind'
 import { StylesPanel } from '../mind/Styles'
 import { CommandsPanel } from './CommandsPanel'
@@ -53,8 +54,9 @@ import { NEW_ROUTINE, RoutineScreen } from './RoutineScreen'
 import { ReminderList } from '../reminders/Reminders'
 import { WebLog } from '../web/WebLog'
 import { WorldsPanel } from '../worlds/Worlds'
+import { WorldMapPick } from '../worlds/WorldMapPick'
 import { StoryboardGraphEditor } from '../worlds/StoryboardGraphEditor'
-import { StoryboardHome } from '../worlds/StoryboardHome'
+import { LogicBoardHome, StoryboardHome } from '../worlds/StoryboardHome'
 import { StoryboardChatCard } from '../play/StoryboardChatCard'
 import { StoryboardUiRequestCard } from '../play/StoryboardUiRequestCard'
 import { AffordanceRequestCard } from '../play/AffordanceRequestCard'
@@ -63,7 +65,7 @@ import { MapScreen } from '../maps/MapScreen'
 import { MapHome } from '../maps/MapHome'
 import { mapNewSource } from '../maps/mapNewSource'
 import { openStudioNew } from '../studio/NewFromRecipePicker'
-import { boardNewSources } from '../worlds/boardNewSources'
+import { logicNewSource, storyNewSource } from '../worlds/boardNewSources'
 import { MapImporter } from '../maps/MapImporter'
 import { MapChat, MapStage, MapThumb, MapWidget } from '../maps/MapSurfaces'
 import { SkillsPanel } from '../skills/Skills'
@@ -88,6 +90,7 @@ import { addToQueue, playNow } from '../../store/player'
 import { SETUP_GROUP, registerKindUi, type EntrySurfaceProps, type KindMenuContext, type KindScreenProps, type KindUi } from '../../registries/kinds'
 import { registerStoryteller } from '../storyteller/register'
 import { registerCards } from '../cards/register'
+import { CardAskCard } from '../cards/CardAskCard'
 import './sheet/mind/facet'
 import './sheet/relations/facet'
 import './sheet/knowledge/facet'
@@ -241,21 +244,10 @@ function AssetScreen({ id, select }: KindScreenProps) {
     })
   }
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target?.tagName === 'INPUT' || target?.tagName === 'TEXTAREA' || target?.isContentEditable) return
-      if (e.key === 'ArrowLeft' && prevAsset) {
-        e.preventDefault()
-        onNavigate(prevAsset)
-      } else if (e.key === 'ArrowRight' && nextAsset) {
-        e.preventDefault()
-        onNavigate(nextAsset)
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [prevAsset, nextAsset])
+  useKeyActions([
+    { id: 'viewer.prev', state: ANY_STATE, when: () => Boolean(prevAsset), run: () => onNavigate(prevAsset) },
+    { id: 'viewer.next', state: ANY_STATE, when: () => Boolean(nextAsset), run: () => onNavigate(nextAsset) }
+  ])
 
   const open = (reveal: boolean) => void main('asset.open', { id: asset.id, reveal }).catch(failed('Could not open'))
 
@@ -431,7 +423,7 @@ function ChatScreen({ id }: KindScreenProps) {
 
 registerKindUi('workout', { present: { Screen: WorkoutEntryScreen, Chat: WorkoutChat, Stage: WorkoutChat, Widget: entryWidget(WorkoutWidget) }, home: WorkoutHome, addLabel: 'New workout', add: () => () => newWorkoutEntry('workout', 'workout', { items: [] }), importer: ({ onClose }) => <JsonImporter initial="workouts" onClose={onClose} /> })
 registerKindUi('exercise', { present: { Screen: ExerciseScreen, Chat: ExerciseChat, Stage: ExerciseChat, Widget: entryWidget(ExerciseChat) }, addLabel: 'New exercise', add: () => () => newWorkoutEntry('exercise', 'exercise', {}), importer: ({ onClose }) => <JsonImporter initial="exercises" onClose={onClose} /> })
-registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, home: MapHome, addLabel: 'New map', add: (_k, select) => () => openStudioNew([mapNewSource({ open: (m) => select({ kind: 'map', id: m.id }) })]), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
+registerKindUi('map', { present: { Screen: MapScreen, Chat: MapChat, Stage: MapStage, Widget: entryWidget(MapWidget), Thumb: MapThumb }, Choose: WorldMapPick, home: MapHome, addLabel: 'New map', add: (_k, select) => () => openStudioNew([mapNewSource({ open: (m) => select({ kind: 'map', id: m.id }) })]), importer: MapImporter, importLabel: 'Import a map made in Tiled' })
 registerKindUi('world', {
   present: { Screen: panelScreen(WorldsPanel), Chat: WorldChat, Stage: WorldChat, Widget: entryWidget(WorldWidget) },
   whole: true,
@@ -520,6 +512,21 @@ function StoryboardScreen({ id, select }: KindScreenProps) {
   )
 }
 
+function LogicBoardScreen({ id, select }: KindScreenProps) {
+  const slash = id ? id.indexOf('/') : -1
+  const worldId = slash > 0 && id ? id.slice(0, slash) : ''
+  const boardId = slash > 0 && id ? id.slice(slash + 1) : id
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden border border-line">
+      <StoryboardGraphEditor
+        worldId={worldId}
+        initialBoardId={boardId}
+        onBack={!worldId ? () => select({ kind: 'logic_board', id: 'all' }) : undefined}
+      />
+    </div>
+  )
+}
+
 registerKindUi('storyboard', {
   present: {
     Screen: StoryboardScreen,
@@ -529,11 +536,24 @@ registerKindUi('storyboard', {
   },
   home: StoryboardHome,
   addLabel: 'New storyboard',
-  add: (_k, select) => () => openStudioNew(boardNewSources({ open: (b) => select({ kind: 'storyboard', id: b.id }) }))
+  add: (_k, select) => () => openStudioNew([storyNewSource({ open: (b) => select({ kind: 'storyboard', id: b.id }) })])
+})
+
+registerKindUi('logic_board', {
+  present: {
+    Screen: LogicBoardScreen,
+    Chat: StoryboardChatCard,
+    Stage: StoryboardChatCard,
+    Widget: entryWidget(StoryboardChatCard)
+  },
+  home: LogicBoardHome,
+  addLabel: 'New logic board',
+  add: (_k, select) => () => openStudioNew([logicNewSource({ open: (b) => select({ kind: 'logic_board', id: b.id }) })])
 })
 
 registerStoryteller()
 registerCards()
+registerUiRequest('card_ask', CardAskCard)
 registerUiRequest('affordances', AffordanceRequestCard)
 registerUiRequest('storyboard', StoryboardUiRequestCard)
 registerUiRequest('decide', DecideCard)

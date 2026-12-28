@@ -1,6 +1,5 @@
 import { registerComponent } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 import type { Invertible } from '../../interfaces/Invertible'
 
@@ -32,4 +31,3 @@ export class SetFlag extends WorldPiece implements Invertible {
 }
 
 registerComponent(SetFlag)
-registerLegacyTriggerAction('set_flag', (p) => [{ type: SetFlag.type, flag: String(p.flag ?? ''), value: p.operation === 'clear' ? '' : String(p.value ?? 'true'), scope: 'world' }])

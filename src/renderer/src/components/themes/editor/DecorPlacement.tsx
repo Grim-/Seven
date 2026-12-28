@@ -66,13 +66,15 @@ export function DecorPlacement({
   onChange,
   part,
   label,
-  surface
+  surface,
+  disabled = false
 }: {
   style: SurfaceStyle
   onChange: (next: SurfaceStyle) => void
   part: SurfacePart
   label: string
   surface: string
+  disabled?: boolean
 }) {
   const now = read(style, part)
   const write = (next: Partial<Decor>) => {
@@ -106,7 +108,14 @@ export function DecorPlacement({
         changed={Boolean(now.image)}
         onReset={() => write({ image: undefined })}
       >
-        <PictureField value={now.image ?? null} options={{ what: 'a decoration' }} onChange={(id) => write({ image: id ?? undefined })} />
+        <PictureField
+          compact
+          label={label}
+          disabled={disabled}
+          value={now.image ?? null}
+          options={{ what: 'a decoration' }}
+          onChange={(id) => write({ image: id ?? undefined })}
+        />
       </PropRow>
       {now.image && (
         <div className="flex items-start gap-2.5 border-l border-line/30 pl-2">

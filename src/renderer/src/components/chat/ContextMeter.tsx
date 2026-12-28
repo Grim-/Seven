@@ -406,7 +406,7 @@ function Inspector({ sessionId, usage, cacheState, saveJob, restored, restoreTot
                 </span>
                 {status.live.cacheRamMb > 0 && (
                   <span>
-                    <strong className="text-ink">RAM tier:</strong> llama-server keeps up to {status.live.cacheRamMb.toLocaleString()} MB of prompt cache in RAM during this session. On a fresh start or model reload, saved cache files restore immediately; when returning to a chat already seen this run, RAM is checked first.
+                    <strong className="text-ink">RAM tier:</strong> llama-server keeps up to {status.live.cacheRamMb.toLocaleString()} MB of prompt cache in RAM during this session. A chat's saved cache file is restored first; RAM is used when there isn't one.
                   </span>
                 )}
                 <div className="flex items-center justify-between gap-2">

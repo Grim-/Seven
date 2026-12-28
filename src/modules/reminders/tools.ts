@@ -111,6 +111,7 @@ const timer = presentationTool({
   type: 'timer',
   group: 'reminders',
   fixed: true,
+  terminal: 'after_text',
   description: 'Start a countdown the user can see in the chat, e.g. a 90 second rest. They get an alert when it ends. Does not wait.',
   fields: {
     label: { type: 'string', description: 'What it is for, a few words' },

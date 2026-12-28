@@ -7,7 +7,10 @@ import { addToSlideshowMenu } from '../slideshow/slideshowActions'
 import { closePictures, usePictureViewer, type PictureRequest } from './pictureStore'
 import { useStepper } from './useStepper'
 import { useEscapeLayer } from '../../lib/escape'
-import { matchesKeybind } from '../../store/keybinds'
+import { useKeyActions } from '../../store/keybinds'
+
+/** The fullscreen picture viewer is open over everything; its keys come ahead of the page's. */
+const PICTURES_STATE = 'overlay:pictures'
 import { ZoomableImageViewport } from './ZoomableImageViewport'
 
 export function PictureViewerHost() {
@@ -28,18 +31,14 @@ function PictureViewer({ request }: { request: PictureRequest }) {
     setDims(null)
   }, [asset?.id])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (matchesKeybind('viewer.prev', e)) step(-1)
-      else if (matchesKeybind('viewer.next', e)) step(1)
-      else if (matchesKeybind('viewer.playPause', e) && request.seconds !== null) {
-        e.preventDefault()
-        setPlaying((p) => !p)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [count, request.seconds])
+  useKeyActions(
+    [
+      { id: 'viewer.prev', state: PICTURES_STATE, overridesAny: true, run: () => step(-1) },
+      { id: 'viewer.next', state: PICTURES_STATE, overridesAny: true, run: () => step(1) },
+      { id: 'viewer.playPause', state: PICTURES_STATE, overridesAny: true, when: () => request.seconds !== null, run: () => setPlaying((p) => !p) }
+    ],
+    [PICTURES_STATE]
+  )
   useEscapeLayer(true, closePictures)
 
   return (

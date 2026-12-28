@@ -1,8 +1,9 @@
 import { blurField } from 'agent_map_gen'
 import { isGrid, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { fieldValue, numIn } from '../io'
-import { FloatPort, IntPort } from '../ports'
+import { blurReach, fieldValue, numIn } from '../io'
+import { blurPasses } from '../passes'
+import { IntPort, blurPort, regionsPort, selectionPort } from '../ports'
 
 export class SelectShapesNode extends MapNodeDef {
   readonly id = 'select_shapes'
@@ -11,11 +12,14 @@ export class SelectShapesNode extends MapNodeDef {
   readonly order = 320
   readonly description = 'Turns an ID grid (rooms, corridors, plates, landmarks) into a 0–1 mask: pick one region ID, or −1 for every non-zero region.'
   readonly inputs: readonly MapInputSpec[] = [
-    new FloatPort('shapes', 'Regions', { hint: 'ID grid (0 = empty, non-zero = region ID).' }),
+    regionsPort(),
     new IntPort('index', 'Region ID', { hint: 'Region ID to isolate (1+); −1 = all non-zero', default: -1, span: { min: -1, max: 99, step: 1 } }),
-    new IntPort('blur', 'Blur', { default: 0, span: { min: 0, max: 16, step: 1 } })
+    blurPort()
   ]
-  readonly outputs: readonly MapOutputSpec[] = [new FloatPort('mask', 'Selection', { hint: '1 inside the chosen region(s), else 0.' })]
+  /** Each cell reads as far as its Blur. */
+  readonly reach = blurReach
+  readonly passes = blurPasses((io) => this.evaluate(io))
+  readonly outputs: readonly MapOutputSpec[] = [selectionPort()]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const v = io.input('shapes')

@@ -1,0 +1,16 @@
+[meta]
+id = sealing_vessel
+name = "Soul Jar / Sealing Vessel"
+tags = containment, seal, vessel, starter
+description = "A binding vessel that can seal nearby beings inside it, travel with them, and release them later."
+order = 155
+
+[object]
+collision = when_allowed
+width = 32
+height = 32
+footprint = 0.2, 0.5, 0.6, 0.45
+description = "A stoppered vessel etched with tight binding sigils."
+
+[pieces]
+containment capacity=1 reach=160 sealDc=12 whileSealed=frozen onVesselDestroyed=release

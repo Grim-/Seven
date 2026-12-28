@@ -24,6 +24,12 @@ export type GraphInputRow =
   | { kind: 'add' }
   | { kind: 'fold' }
 
+/** One row of a node's right column (including inline draggable step rows beneath `ordered` output ports). */
+export type GraphOutputRow =
+  | { kind: 'port'; port: GraphPort }
+  | { kind: 'step'; port: GraphPort; edge: GraphEdgeItem; stepIndex: number; stepCount: number }
+  | { kind: 'addOutput' }
+
 /**
  * A node's left column, top to bottom: its inputs above `foldAt`, the add-input row, the fold row,
  * then the rest of its inputs — each group (`GraphPort.section`) under its own heading row.
@@ -47,18 +53,37 @@ export function inputRows(node: GraphNodeItem): GraphInputRow[] {
   ]
 }
 
+/**
+ * A node's right column, top to bottom: each output port, followed immediately by its ordered step rows
+ * when `port.ordered` is true, and finally the optional dynamic `addOutputLabel` row.
+ */
+export function outputRows(node: GraphNodeItem, edges?: readonly GraphEdgeItem[]): GraphOutputRow[] {
+  const rows: GraphOutputRow[] = []
+  for (const port of node.outputs) {
+    rows.push({ kind: 'port', port })
+    if (port.ordered && edges?.length) {
+      const steps = edges.filter((e) => e.fromNodeId === node.id && e.fromPort === port.id)
+      steps.forEach((edge, stepIndex) => {
+        rows.push({ kind: 'step', port, edge, stepIndex, stepCount: steps.length })
+      })
+    }
+  }
+  if (node.addOutputLabel) rows.push({ kind: 'addOutput' })
+  return rows
+}
+
 /** Centre Y (from the node's top) of row `idx` of the port rows. */
 export function portRowCenter(node: GraphNodeItem, idx: number): number {
   return NODE_HEADER_HEIGHT + measureBodyHeight(node) + 5 + idx * NODE_PORT_ROW_HEIGHT + Math.round(NODE_PORT_ROW_HEIGHT / 2)
 }
 
-export function measureNodeHeight(node: GraphNodeItem): number {
+export function measureNodeHeight(node: GraphNodeItem, edges?: readonly GraphEdgeItem[]): number {
   if (node.collapsed) return NODE_HEADER_HEIGHT
   if (node.height && node.height > 0) return node.height
-  const extraAddRow = node.addOutputLabel ? 1 : 0
   const inRows = inputRows(node).length
-  const outRows = node.outputs.length + extraAddRow
-  const ports = Math.max(1, inRows, outRows)
+  const outRowsWithoutAdd = outputRows(node, edges).filter((r) => r.kind !== 'addOutput').length
+  const extraAddRow = node.addOutputLabel ? 1 : 0
+  const ports = Math.max(1, Math.max(inRows, outRowsWithoutAdd) + extraAddRow)
   return NODE_HEADER_HEIGHT + measureBodyHeight(node) + ports * NODE_PORT_ROW_HEIGHT + 10 + measureFooterHeight(node)
 }
 
@@ -71,11 +96,12 @@ export function inputPortPoint(
   offset: Point2D = { x: 0, y: 0 },
   portId?: string
 ): Point2D {
-  if (node.inputs && node.inputs.length > 0 && !node.collapsed) {
+  const wireable = node.inputs?.filter((p) => p.wireable !== false) ?? []
+  if (wireable.length > 0 && !node.collapsed && (!node.headerInput || portId)) {
     const rows = inputRows(node)
-    const wanted = portId ?? node.inputs[0].id
+    const wanted = portId ?? wireable[0].id
     const rawIdx = rows.findIndex((r) => r.kind === 'port' && r.port.id === wanted)
-    const idx = rawIdx >= 0 ? rawIdx : rows.findIndex((r) => r.kind === 'port')
+    const idx = rawIdx >= 0 ? rawIdx : rows.findIndex((r) => r.kind === 'port' && r.port.wireable !== false)
     return { x: node.x + offset.x, y: node.y + offset.y + portRowCenter(node, Math.max(0, idx)) }
   }
   return {
@@ -94,37 +120,56 @@ export function foldRowPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0
   return { x: node.x + offset.x, y: node.y + offset.y + portRowCenter(node, idx) }
 }
 
-export function outputPortPoint(node: GraphNodeItem, portId: string, offset: Point2D = { x: 0, y: 0 }): Point2D {
-  const idx = Math.max(0, node.outputs.findIndex((p) => p.id === portId))
+export function outputPortPoint(
+  node: GraphNodeItem,
+  portId: string,
+  offset: Point2D = { x: 0, y: 0 },
+  edges?: readonly GraphEdgeItem[]
+): Point2D {
+  const rows = outputRows(node, edges)
+  const idx = Math.max(0, rows.findIndex((r) => r.kind === 'port' && r.port.id === portId))
   const w = measureNodeWidth(node)
   if (node.collapsed) return { x: node.x + offset.x + w, y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2) }
   return {
     x: node.x + offset.x + w,
-    y:
-      node.y +
-      offset.y +
-      NODE_HEADER_HEIGHT +
-      measureBodyHeight(node) +
-      5 +
-      idx * NODE_PORT_ROW_HEIGHT +
-      Math.round(NODE_PORT_ROW_HEIGHT / 2)
+    y: node.y + offset.y + portRowCenter(node, idx)
   }
 }
 
-export function addOutputPortPoint(node: GraphNodeItem, offset: Point2D = { x: 0, y: 0 }): Point2D {
-  const idx = node.outputs.length
+/**
+ * Exact right-edge wire anchor for a specific outgoing `edge`:
+ * - On an `ordered` port, anchors directly at that edge's own step row (`1`, `2`, `3`…) so wires never overlap.
+ * - On a regular port, anchors at the output port's socket.
+ */
+export function outputEdgePoint(
+  node: GraphNodeItem,
+  edge: GraphEdgeItem,
+  edges: readonly GraphEdgeItem[],
+  offset: Point2D = { x: 0, y: 0 }
+): Point2D {
+  const w = measureNodeWidth(node)
+  if (node.collapsed) return { x: node.x + offset.x + w, y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2) }
+  const rows = outputRows(node, edges)
+  const stepIdx = rows.findIndex((r) => r.kind === 'step' && r.edge.id === edge.id)
+  if (stepIdx >= 0) {
+    return { x: node.x + offset.x + w, y: node.y + offset.y + portRowCenter(node, stepIdx) }
+  }
+  return outputPortPoint(node, edge.fromPort, offset, edges)
+}
+
+export function addOutputPortPoint(
+  node: GraphNodeItem,
+  offset: Point2D = { x: 0, y: 0 },
+  edges?: readonly GraphEdgeItem[]
+): Point2D {
+  const inCount = inputRows(node).length
+  const outCount = outputRows(node, edges).filter((r) => r.kind !== 'addOutput').length
+  const idx = Math.max(inCount, outCount)
   const w = measureNodeWidth(node)
   if (node.collapsed) return { x: node.x + offset.x + w, y: node.y + offset.y + Math.round(NODE_HEADER_HEIGHT / 2) }
   return {
     x: node.x + offset.x + w,
-    y:
-      node.y +
-      offset.y +
-      NODE_HEADER_HEIGHT +
-      measureBodyHeight(node) +
-      5 +
-      idx * NODE_PORT_ROW_HEIGHT +
-      Math.round(NODE_PORT_ROW_HEIGHT / 2)
+    y: node.y + offset.y + portRowCenter(node, idx)
   }
 }
 
@@ -158,7 +203,7 @@ export const wireSamples = (from: Point2D, to: Point2D, count: number): Point2D[
  */
 export const bezierWireMidpoint = (from: Point2D, to: Point2D): Point2D => wirePointAt(from, to, 0.5)
 
-export function graphContentBounds(nodes: readonly GraphNodeItem[]): Rect2D {
+export function graphContentBounds(nodes: readonly GraphNodeItem[], edges?: readonly GraphEdgeItem[]): Rect2D {
   if (!nodes.length) return { x: 0, y: 0, w: 1200, h: 720 }
   let minX = Infinity
   let minY = Infinity
@@ -166,7 +211,7 @@ export function graphContentBounds(nodes: readonly GraphNodeItem[]): Rect2D {
   let maxY = -Infinity
   for (const n of nodes) {
     const w = measureNodeWidth(n)
-    const h = measureNodeHeight(n)
+    const h = measureNodeHeight(n, edges)
     if (n.x < minX) minX = n.x
     if (n.y < minY) minY = n.y
     if (n.x + w > maxX) maxX = n.x + w
@@ -244,6 +289,20 @@ function layoutControlFlow<T>(
     children.get(e.fromNodeId)!.push(e.toNodeId)
   }
 
+  // Record fixed step index for direct targets of `ordered` ports so Auto Layout never scrambles step order
+  const orderedStepRank = new Map<string, { parentId: string; stepIndex: number }>()
+  for (const n of nodes) {
+    for (const port of n.outputs) {
+      if (!port.ordered) continue
+      const steps = edges.filter((e) => e.fromNodeId === n.id && e.fromPort === port.id)
+      steps.forEach((e, idx) => {
+        if (!orderedStepRank.has(e.toNodeId)) {
+          orderedStepRank.set(e.toNodeId, { parentId: n.id, stepIndex: idx })
+        }
+      })
+    }
+  }
+
   // Order within columns by the mean place of linked nodes (down, then up, a few sweeps) to keep wires from crossing.
   const rank = new Map<string, number>()
   const reRank = (col: string[]) => col.forEach((id, i) => rank.set(id, i))
@@ -253,7 +312,12 @@ function layoutControlFlow<T>(
       const linked = (links.get(id) ?? []).map((l) => rank.get(l)).filter((r): r is number => r !== undefined)
       return linked.length ? linked.reduce((s, r) => s + r, 0) / linked.length : (rank.get(id) ?? 0)
     }
-    col.sort((a, b) => key(a) - key(b))
+    col.sort((a, b) => {
+      const oa = orderedStepRank.get(a)
+      const ob = orderedStepRank.get(b)
+      if (oa && ob && oa.parentId === ob.parentId) return oa.stepIndex - ob.stepIndex
+      return key(a) - key(b)
+    })
     reRank(col)
   }
   for (let sweep = 0; sweep < 4; sweep++) {
@@ -274,11 +338,11 @@ function layoutControlFlow<T>(
 
   // Y: each node centred on its parents where room allows, never overlapping the one above it.
   const positions: Record<string, Point2D> = {}
-  const centerY = (id: string) => positions[id].y + measureNodeHeight(byId.get(id)!) / 2
+  const centerY = (id: string) => positions[id].y + measureNodeHeight(byId.get(id)!, edges) / 2
   columns.forEach((col, c) => {
     let cursor = origin
     for (const id of col) {
-      const h = measureNodeHeight(byId.get(id)!)
+      const h = measureNodeHeight(byId.get(id)!, edges)
       const placed = (parents.get(id) ?? []).filter((p) => positions[p])
       const wanted = placed.length ? placed.reduce((s, p) => s + centerY(p), 0) / placed.length - h / 2 : cursor
       positions[id] = { x: colX[c], y: Math.round(Math.max(cursor, wanted)) }

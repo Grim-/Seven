@@ -3,22 +3,22 @@ import { numberValue } from '../../../../../graphTypes'
 
 class ForEachEntityNode extends LogicNodeDef {
   readonly id = 'logic_for_each_entity'
-  readonly label = 'For Each Entity'
+  readonly label = 'For Each Character'
   readonly groupId = 'logic'
   readonly subgroupId = 'loops'
   readonly icon = 'Repeat'
   readonly tone = 'alert' as const
-  readonly description = 'Runs Loop Body once for every Entity in an Entity List, then fires Done.'
+  readonly description = 'Runs For Each once for every member of a Character Group, then fires After All.'
   readonly order = 403
   readonly inputs = [
     execIn(),
-    dataIn('list', 'Entities', 'entityList', { wireOnly: true })
+    dataIn('list', 'Group', 'entityList', { wireOnly: true, hint: 'Wire a Character Group (such as Get Party or Characters in Radius)' })
   ]
   readonly outputs = [
-    execOut('loop', 'Loop Body'),
-    dataOut('item', 'Entity', 'entity'),
-    dataOut('index', 'Index', 'int'),
-    execOut('done', 'Done')
+    execOut('loop', 'For Each', 'Runs once per member in the group'),
+    dataOut('item', 'Current', 'entity', 'The current member on this step of the loop'),
+    dataOut('index', 'Step Number', 'int', '0 for the first member, 1 for the second, and so on'),
+    execOut('done', 'After All', 'Runs after every member has finished')
   ]
 
   execute(io: LogicNodeIO): void {

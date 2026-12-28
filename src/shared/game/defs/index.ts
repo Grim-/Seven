@@ -1,5 +1,7 @@
 import './stat'
 import './damageType'
+import '../collisionTypes'
+import '../terrainTypes'
 import './formula'
 import './ruleset'
 import './time'

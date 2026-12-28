@@ -1,0 +1,14 @@
+[meta]
+id = stairs
+name = "Stairs / Ladder"
+tags = travel, floor, passage, starter
+description = "Moves the party to another layer or floor on the same map. Supports 2-way return placement in Travel & Passage."
+order = 42
+
+[object]
+collision =
+width = 32
+height = 32
+
+[pieces]
+world.passage mode=layer label="Use Stairs"

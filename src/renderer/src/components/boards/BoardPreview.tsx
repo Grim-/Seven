@@ -1,7 +1,7 @@
 import { memo, useId, useMemo } from 'react'
 import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
 import { cn } from '../../lib/cn'
-import { boardToneStyle } from './BoardBadge'
+import { BoardBadge, boardToneStyle } from './BoardBadge'
 
 const NODE_W = 220
 const NODE_H = 84
@@ -33,35 +33,46 @@ export const BoardPreview = memo(function BoardPreview({ board, className }: { b
     return { viewBox: `${minX} ${minY} ${w} ${h}`, wires, gridSize: Math.max(w, h) / 24 }
   }, [board.nodes, board.edges])
 
-  const tone = boardToneStyle(isLogicBoard(board) ? 'logic' : 'storyboard')
-  if (board.nodes.length === 0) return <div className={cn('h-full w-full bg-bg', className)} />
+  const kind = isLogicBoard(board) ? 'logic' : 'storyboard'
+  const tone = boardToneStyle(kind)
+  if (board.nodes.length === 0) {
+    return (
+      <div className={cn('relative h-full w-full bg-bg', className)}>
+        <BoardBadge kind={kind} short className="pointer-events-none absolute bottom-1 right-1" />
+      </div>
+    )
+  }
   const titles = board.nodes.length <= TITLES_UP_TO
 
   return (
-    <svg viewBox={layout.viewBox} preserveAspectRatio="xMidYMid meet" className={cn('h-full w-full bg-bg', tone.text, className)} aria-hidden>
-      <defs>
-        <pattern id={grid} width={layout.gridSize} height={layout.gridSize} patternUnits="userSpaceOnUse">
-          <circle cx={1} cy={1} r={layout.gridSize / 14} className="fill-line" fillOpacity={0.5} />
-        </pattern>
-      </defs>
-      <rect x="-100000" y="-100000" width="200000" height="200000" fill={`url(#${grid})`} />
-      {layout.wires.map((w) => (
-        <path key={w.id} d={w.d} fill="none" stroke="currentColor" strokeOpacity={0.55} strokeWidth={5} />
-      ))}
-      {board.nodes.map((n) => {
-        const entry = n.id === board.entryNodeId
-        return (
-          <g key={n.id}>
-            <rect x={n.x} y={n.y} width={NODE_W} height={NODE_H} className="fill-panel" stroke="currentColor" strokeOpacity={entry ? 1 : 0.6} strokeWidth={entry ? 6 : 3} />
-            <rect x={n.x} y={n.y} width={NODE_W} height={18} fill="currentColor" fillOpacity={entry ? 0.85 : 0.4} />
-            {titles && (
-              <text x={n.x + 14} y={n.y + 58} className="fill-ink font-ui" fontSize={26}>
-                {n.title.length > 14 ? `${n.title.slice(0, 13)}…` : n.title}
-              </text>
-            )}
-          </g>
-        )
-      })}
-    </svg>
+    <div className={cn('relative h-full w-full overflow-hidden bg-bg', className)}>
+      <div className={cn('pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5', tone.dot)} aria-hidden />
+      <svg viewBox={layout.viewBox} preserveAspectRatio="xMidYMid meet" className={cn('h-full w-full bg-bg', tone.text)} aria-hidden>
+        <defs>
+          <pattern id={grid} width={layout.gridSize} height={layout.gridSize} patternUnits="userSpaceOnUse">
+            <circle cx={1} cy={1} r={layout.gridSize / 14} className="fill-line" fillOpacity={0.5} />
+          </pattern>
+        </defs>
+        <rect x="-100000" y="-100000" width="200000" height="200000" fill={`url(#${grid})`} />
+        {layout.wires.map((w) => (
+          <path key={w.id} d={w.d} fill="none" stroke="currentColor" strokeOpacity={0.55} strokeWidth={5} />
+        ))}
+        {board.nodes.map((n) => {
+          const entry = n.id === board.entryNodeId
+          return (
+            <g key={n.id}>
+              <rect x={n.x} y={n.y} width={NODE_W} height={NODE_H} className="fill-panel" stroke="currentColor" strokeOpacity={entry ? 1 : 0.6} strokeWidth={entry ? 6 : 3} />
+              <rect x={n.x} y={n.y} width={NODE_W} height={18} fill="currentColor" fillOpacity={entry ? 0.85 : 0.4} />
+              {titles && (
+                <text x={n.x + 14} y={n.y + 58} className="fill-ink font-ui" fontSize={26}>
+                  {n.title.length > 14 ? `${n.title.slice(0, 13)}…` : n.title}
+                </text>
+              )}
+            </g>
+          )
+        })}
+      </svg>
+      <BoardBadge kind={kind} short className="pointer-events-none absolute bottom-1 right-1 tone-panel-90" />
+    </div>
   )
 })

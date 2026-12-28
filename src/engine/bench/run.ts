@@ -2,7 +2,7 @@ import path from 'node:path'
 import { spawn, type ChildProcess } from 'node:child_process'
 import type { BenchAxes, BenchResult, BenchRun, BenchState, ModelEntry } from '@shared/types'
 import type { Events } from '@shared/protocol'
-import { BENCH_AXES, BENCH_FIT_OVERRIDES, benchFits, benchValues } from '@shared/bench'
+import { BENCH_AXES, BENCH_FIT_OVERRIDES, BENCH_WORK_AREA, benchFits, benchValues } from '@shared/bench'
 import { newId } from '../util/fs'
 import { helpFlags } from '../install/serverBinary'
 import { benchExe, serverBuild, serverLease, serverVersion } from '../model/server/install'
@@ -11,8 +11,15 @@ import { LLAMA_SERVER } from '../install/helpers/llamaServer'
 import { machineFacts } from '../machineFacts'
 import { machineKeyOf } from './machine'
 import { addRun } from './store'
+import { countOn, type WorkHandle } from '@shared/work'
+import { engineWork } from '../util/work'
+import { errorReport } from '@shared/problems'
+import { noteFailure } from '../util/report'
 
 const LOG_LINES = 400
+
+/** llama-bench's --progress lines carry "benchmark <i>/<n>" as each test starts. */
+const STEP = /benchmark (\d+)\/(\d+)/
 
 type BenchEvent = 'bench.state' | 'bench.log'
 type Emit = <K extends BenchEvent>(event: K, payload: Events[K]) => void
@@ -91,19 +98,26 @@ export function resultOf(raw: Record<string, unknown>): BenchResult {
   }
 }
 
-/** The JSON array llama-bench writes to stdout, which may be preceded by lines that are not JSON. */
+/**
+ * The JSON array llama-bench writes to stdout, which may be preceded by lines that are not JSON; none when it wrote no
+ * array (no test finished). Throws when the array it wrote can't be read.
+ */
 export function resultsIn(out: string): BenchResult[] {
   const start = out.indexOf('[')
   const end = out.lastIndexOf(']')
   if (start === -1 || end <= start) return []
-  let parsed: unknown
-  try {
-    parsed = JSON.parse(out.slice(start, end + 1))
-  } catch {
-    return []
-  }
-  if (!Array.isArray(parsed)) return []
+  const parsed: unknown = JSON.parse(out.slice(start, end + 1))
+  if (!Array.isArray(parsed)) throw new Error('llama-bench wrote results that are not a list.')
   return parsed.filter((r): r is Record<string, unknown> => Boolean(r) && typeof r === 'object').map(resultOf)
+}
+
+/** A run's results, or why its output could not be read (none then). */
+function readResults(out: string): { results: BenchResult[]; error: string | null } {
+  try {
+    return { results: resultsIn(out), error: null }
+  } catch (err) {
+    return { results: [], error: `Could not read llama-bench's results: ${errorReport(err).message}` }
+  }
 }
 
 /**
@@ -119,6 +133,8 @@ export class BenchRunner {
   private flags: string[] | null = null
   private asked = false
   private stopped = false
+  /** The running run's work (tests done of tests), and how it counts what llama-bench says. */
+  private work: { handle: WorkHandle; count: (done: number, total: number) => void } | null = null
 
   constructor(
     private emit: Emit,
@@ -135,7 +151,11 @@ export class BenchRunner {
       let out = ''
       child.stdout?.on('data', (d: Buffer) => (out += d.toString()))
       child.stderr?.on('data', (d: Buffer) => (out += d.toString()))
-      child.once('error', () => resolve(null))
+      // Without its flags every flag is passed, as for a build that can't say; the failure goes to Problems.
+      child.once('error', (err) => {
+        noteFailure(err, 'bench', "Could not read llama-bench's flags")
+        resolve(null)
+      })
       child.once('close', () => resolve(out.trim() ? helpFlags(out) : null))
     })
     return this.flags
@@ -163,6 +183,10 @@ export class BenchRunner {
     const lines = chunk.split(/\r?\n|\r/).map((l) => l.trim()).filter(Boolean)
     if (!lines.length) return
     this.lines = [...this.lines, ...lines].slice(-LOG_LINES)
+    for (const line of lines) {
+      const step = STEP.exec(line)
+      if (step) this.work?.count(Number(step[1]) - 1, Number(step[2]))
+    }
     this.emit('bench.log', { lines })
   }
 
@@ -203,6 +227,9 @@ export class BenchRunner {
 
     const child = spawn(exe, args, { cwd: path.dirname(exe), stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     this.child = child
+    // Reported as work in tests (from llama-bench's own progress lines) that stopping ends.
+    const handle = engineWork.start({ label: `Measuring ${model.name}`, area: BENCH_WORK_AREA, unit: 'tests', subject: run.id, cancel: () => this.kill() })
+    this.work = { handle, count: countOn(handle) }
     let out = ''
     child.stdout?.on('data', (d: Buffer) => {
       out += d.toString()
@@ -222,22 +249,37 @@ export class BenchRunner {
     this.release = null
     const wasStopped = this.stopped
     this.stopped = false
+    const read = readResults(out)
+    // A stopped run's output may end part way; its unreadable results are only noted in its log.
+    const failure = error ?? (wasStopped ? null : read.error)
+    const work = this.work
+    this.work = null
+    if (failure && !wasStopped) work?.handle.fail(new Error(failure))
+    else work?.handle.end()
     if (!run) return
-    run.results = resultsIn(out)
+    run.results = read.results
     run.finishedAt = Date.now()
-    run.phase = wasStopped ? 'stopped' : error ? 'failed' : 'done'
-    run.error = error
-    if (error) this.note(error)
+    run.phase = wasStopped ? 'stopped' : failure ? 'failed' : 'done'
+    run.error = failure
+    if (failure) this.note(failure)
+    else if (read.error) this.note(read.error)
     // A stopped or failed run is still recorded: what it measured before it ended is worth seeing, and its
     // phase says plainly that it is not a complete result.
     addRun(run)
     this.changed()
   }
 
+  /** Stops the run through its work (finished tests are kept). */
   stop(): boolean {
     if (!this.child) return false
+    if (this.work) return engineWork.cancel(this.work.handle.id)
+    this.kill()
+    return true
+  }
+
+  private kill(): void {
+    if (!this.child) return
     this.stopped = true
     this.child.kill()
-    return true
   }
 }

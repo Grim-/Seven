@@ -2,9 +2,9 @@ import type { ChatElement } from '@shared/chatElements'
 import { useSessions } from '../../store/sessions'
 import { useConversation } from '../../lib/conversation'
 import { chatElementType, type TextCover } from '../../registries/chatElements'
+import { RetiredChatCard } from '../../registries/retired'
 import '../play/EffectLogElement'
 import './Roleplay'
-import './VnBeatElement'
 
 const NONE: ChatElement[] = []
 
@@ -25,7 +25,16 @@ export function MessageElements({ messageId }: { messageId: string }) {
     <div className="chat-elements">
       {elements.map((element, i) => {
         const type = chatElementType(element)
-        return type ? <type.View key={i} data={element.data} messageId={messageId} /> : null
+        return type ? (
+          <type.View key={i} data={element.data} messageId={messageId} />
+        ) : (
+          <RetiredChatCard
+            key={i}
+            label={element.type}
+            reason="This chat element is no longer available in this version of Seven."
+            data={element.data}
+          />
+        )
       })}
     </div>
   )

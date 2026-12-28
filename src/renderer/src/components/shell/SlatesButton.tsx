@@ -4,7 +4,7 @@ import { showName } from '@shared/ids'
 import { cn } from '../../lib/cn'
 import { useScreenSlates } from '../../store/screenSlates'
 import { KindExplorer } from '../library/KindExplorer'
-import { FloatLayer, Modal } from '../ui'
+import { FLOAT_PANEL, FloatLayer, Modal } from '../ui'
 import { SlateLauncher } from './slateLauncher/SlateLauncher'
 
 /**
@@ -44,7 +44,7 @@ export function SlatesButton() {
           onClose={() => setOpen(false)}
           side="top"
           align="end"
-          className="overflow-hidden border border-line/60 tone-bg-95 shadow-[0_0_32px_color-mix(in_srgb,var(--color-shade)_70%,transparent)] backdrop-blur-[var(--panel-blur)]"
+          className={cn(FLOAT_PANEL, 'overflow-hidden')}
         >
           <SlateLauncher onPickLibrary={() => setPicking(true)} onDone={() => setOpen(false)} />
         </FloatLayer>

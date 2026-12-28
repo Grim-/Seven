@@ -1,7 +1,6 @@
 import { cleanStoredMapObject, type StoredMapObject } from '../../game/mapObjects'
 import { parseMapObjectRecipe, type MapObjectRecipe } from '../../graphTypes/mapObjectRecipeDsl'
 import { ExtensionRegistry } from '../registry'
-import { declareRecipeFiles } from '../recipeFiles'
 
 /** A ready-made map object, from a `.mapobjectrecipe` file or a Module. */
 export class MapObjectRecipeDef {
@@ -25,8 +24,18 @@ export class MapObjectRecipeDef {
 
   /** A new stored map object made from this recipe, with no picture yet. */
   build(name: string = this.name): StoredMapObject {
-    const { collision, size, collisionBox, comps } = this.recipe
-    const built = cleanStoredMapObject({ name, image: '', size, collision, collisionBox, comps: structuredClone(comps), description: this.description, tags: this.tags })
+    const { collision, size, collisionBox, description, states, comps } = this.recipe
+    const built = cleanStoredMapObject({
+      name,
+      image: '',
+      size,
+      collision,
+      collisionBox,
+      ...(states?.length ? { states: structuredClone(states) } : {}),
+      comps: structuredClone(comps),
+      description: description ?? '',
+      tags: this.tags
+    })
     if (!built) throw new Error(`Map object recipe "${this.id}" has no name.`)
     return built
   }
@@ -37,5 +46,3 @@ export const mapObjectRecipeRegistry = new ExtensionRegistry<MapObjectRecipeDef>
 export function registerMapObjectRecipe(def: MapObjectRecipeDef, owner?: string): () => void {
   return mapObjectRecipeRegistry.register(def, owner)
 }
-
-declareRecipeFiles({ kind: 'mapObjectRecipes', suffix: '.mapobjectrecipe', what: 'Map object recipe', registry: mapObjectRecipeRegistry, read: (code, id) => new MapObjectRecipeDef(code, id) })

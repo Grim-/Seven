@@ -57,17 +57,17 @@ export class VfxMathNode extends VfxNodeDef {
 
 export class VfxLerpNode extends VfxNodeDef {
   readonly id = 'vfx_lerp'
-  readonly label = 'Lerp'
+  readonly label = 'Blend (Lerp)'
   readonly group = 'Values & Math'
   readonly subgroup = 'Math'
   readonly icon = 'SlidersHorizontal'
   readonly tone = 'default' as const
   readonly order = 32
-  readonly description = 'Linearly blends between A and B by T (0..1)'
+  readonly description = 'Smoothly blends between From and To by Mix (0 = From, 1 = To)'
   readonly inputs: readonly MapInputSpec[] = [
-    new FloatInPort('a', 'A', 0),
-    new FloatInPort('b', 'B', 100),
-    new FloatInPort('t', 'T', 0.5, { span: { min: 0, max: 1, step: 0.01 } })
+    new FloatInPort('a', 'From', 0),
+    new FloatInPort('b', 'To', 100),
+    new FloatInPort('t', 'Mix', 0.5, { span: { min: 0, max: 1, step: 0.01 }, hint: '0 gives From, 1 gives To, 0.5 gives halfway' })
   ]
   readonly outputs: readonly MapOutputSpec[] = [new FloatOutPort('result', 'Result')]
 
@@ -138,15 +138,15 @@ export class VfxClampNode extends VfxNodeDef {
 
 export class VfxVec2ComposeNode extends VfxNodeDef {
   readonly id = 'vfx_vec2_compose'
-  readonly label = 'Make Vector2'
+  readonly label = 'Make 2D Point'
   readonly group = 'Values & Math'
-  readonly subgroup = 'Vector2'
+  readonly subgroup = '2D Points'
   readonly icon = 'Move'
   readonly tone = 'cyan' as const
   readonly order = 40
-  readonly description = 'Combines X and Y floats into a Vector2'
+  readonly description = 'Combines X and Y numbers into a 2D Point'
   readonly inputs: readonly MapInputSpec[] = [new FloatInPort('x', 'X', 0), new FloatInPort('y', 'Y', 0)]
-  readonly outputs: readonly MapOutputSpec[] = [new Vec2OutPort('vec', 'Vector2')]
+  readonly outputs: readonly MapOutputSpec[] = [new Vec2OutPort('vec', 'Point')]
 
   evaluate(io: VfxNodeIO): GraphNodeResult {
     return { vec: numberValue('vec2', [numAt(io, 'x', 0, 0), numAt(io, 'y', 0, 0)]) }
@@ -155,14 +155,14 @@ export class VfxVec2ComposeNode extends VfxNodeDef {
 
 export class VfxVec2SplitNode extends VfxNodeDef {
   readonly id = 'vfx_vec2_split'
-  readonly label = 'Split Vector2'
+  readonly label = 'Split 2D Point'
   readonly group = 'Values & Math'
-  readonly subgroup = 'Vector2'
+  readonly subgroup = '2D Points'
   readonly icon = 'Split'
   readonly tone = 'cyan' as const
   readonly order = 42
-  readonly description = 'Splits a Vector2 into X, Y, Length, and Angle (°)'
-  readonly inputs: readonly MapInputSpec[] = [new Vec2InPort('vec', 'Vector2', [0, 0])]
+  readonly description = 'Splits a 2D Point into X, Y, Length, and Angle (°)'
+  readonly inputs: readonly MapInputSpec[] = [new Vec2InPort('vec', 'Point', [0, 0])]
   readonly outputs: readonly MapOutputSpec[] = [
     new FloatOutPort('x', 'X'),
     new FloatOutPort('y', 'Y'),

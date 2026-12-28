@@ -181,6 +181,9 @@ export interface ImageProgress {
   previewDataUrl?: string | null
 }
 
+/** Where image jobs are reported (`@shared/work`). */
+export const IMAGE_WORK_AREA = 'pictures'
+
 export interface ImageHostState {
   status: ImageHostStatus
   residency: 'ephemeral' | 'resident'
@@ -191,7 +194,8 @@ export interface ImageHostState {
   version: string | null
   args: string[]
   busyCount: number
-  progress: ImageProgress | null
+  /** The picture as it forms while one is generated (a data URL), when sd-server sends it; how far along it is, is its work (`IMAGE_WORK_AREA`). */
+  preview: string | null
   error: string | null
   log: string[]
 }
@@ -320,6 +324,9 @@ export interface DownloadBundleFile {
   role?: CompanionRole
 }
 
+/** Where model downloads are reported (`@shared/work`), on the download's id. */
+export const DOWNLOADS_WORK_AREA = 'downloads'
+
 export interface DownloadItem {
   id: string
   repo: string
@@ -329,8 +336,6 @@ export interface DownloadItem {
   state: DownloadState
   received: number
   total: number
-  speed: number
-  secondsLeft: number | null
   error: string | null
   path: string | null
   startedAt: number
@@ -383,6 +388,8 @@ export interface NetworkSettings {
   pairCodeUses: number
   maxUploadMb: number
   uploadKeepMinutes: number
+  /** The most map chunks (or overview pictures) one request from a device may ask for. */
+  maxChunksPerRequest: number
   uploadFolder: string
   announce: boolean
   announceType: string
@@ -488,10 +495,12 @@ export interface ParamDef {
 export type ParamValue = number | boolean | string
 export type ModelConfig = Record<string, ParamValue>
 
+/** Where model loads are reported (`@shared/work`), chat and image alike, on the model's id. */
+export const MODEL_WORK_AREA = 'models'
+
 export interface ModelHostState {
   status: ModelStatus
   modelId: string | null
-  progress: number
   contextSize: number | null
   error: string | null
   restartNeeded: boolean
@@ -722,14 +731,27 @@ export function installRunning(p: { stage: InstallStage } | null): boolean {
   return p !== null && !INSTALL_ENDS.includes(p.stage)
 }
 
+/** What each stage of an install says, on its badge and as its work's phase. */
+export const INSTALL_STAGE_LABEL: Record<InstallStage, string> = {
+  resolve: 'Reading the release',
+  download: 'Downloading',
+  checksum: 'Checking checksums',
+  unpack: 'Unpacking',
+  verify: 'Running it to check it works',
+  done: 'Installed',
+  failed: 'Failed',
+  cancelled: 'Cancelled'
+}
+
+/** Where an install is reported (`@shared/work`), on the helper's id; how far it got is its work, what it came to is its `InstallProgress`. */
+export const INSTALL_WORK_AREA = 'helpers'
+
+/** An install's stage and what it came to (its error, the version it made); how far along it is, is its work. */
 export interface InstallProgress {
   helper: string
   tag: string
   build: string
   stage: InstallStage
-  received: number
-  total: number
-  file: string | null
   error: string | null
   version: string | null
 }
@@ -1599,7 +1621,14 @@ export interface TerminalData {
 
 export interface AffordanceRequest { world: string; thing: string; verb?: string }
 
-export type UiRequestKind = 'affordances' | 'question' | 'confirm' | 'approval' | 'form' | 'unlock' | 'gather' | 'decide' | 'rolled' | 'opposed' | 'storyboard'
+/** An agent played a card that asks the player what they do. The answer is what they wrote. */
+export interface CardAskProps {
+  question: string
+  hint: string
+  card: string
+}
+
+export type UiRequestKind = 'affordances' | 'card_ask' | 'question' | 'confirm' | 'approval' | 'form' | 'unlock' | 'gather' | 'decide' | 'rolled' | 'opposed' | 'storyboard'
 export type UiRequestStatus = 'pending' | 'answered' | 'cancelled' | 'expired'
 
 export interface StoryboardRequestProps {
@@ -1727,7 +1756,7 @@ export interface ApprovalAnswer {
 export interface UiRequestState {
   id: string
   kind: UiRequestKind
-  props: AffordanceRequest | QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps | PickDecisionProps | RolledDecisionProps | OpposedProps | StoryboardRequestProps
+  props: AffordanceRequest | CardAskProps | QuestionProps | ConfirmProps | ApprovalProps | FormProps | UnlockProps | GatherProps | PickDecisionProps | RolledDecisionProps | OpposedProps | StoryboardRequestProps
   status: UiRequestStatus
   answer?: unknown
 }
@@ -2069,8 +2098,14 @@ export interface Settings {
   lockTheme: Theme | null
   /** Decoded RGBA memory ceiling (MB) for the sprite/tileset LRU texture pool (default 192). */
   atlasTextureBudgetMb: number
+  /** The most chunks (`COLLISION_CHUNK` tiles a side) one Fill in a map editor may load before it stops and asks to go on. */
+  fillChunkLimit: number
+  /** How many chunks (`COLLISION_CHUNK` tiles a side) a bake holds at once: each batch is made, saved and let go before the next. */
+  bakeChunkBatch: number
   /** Optional global default terrain/map tileset asset ID (null = bundled LPC terrain sheet). */
   defaultTilesetAssetId: string | null
+  /** Optional post-turn quick-reply suggestions generated after assistant replies (off by default). */
+  quickReplies: boolean
 }
 
 export interface AppInfo {

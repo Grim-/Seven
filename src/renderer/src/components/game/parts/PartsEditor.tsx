@@ -2,13 +2,15 @@ import { componentClass, resolveParams, type ComponentDef } from '@shared/game/c
 import { PartCard } from './PartCard'
 import { PartPicker } from './PartPicker'
 
-export function PartsEditor({ host, value, onChange }: { host: string; value: ComponentDef[]; onChange: (next: ComponentDef[]) => void }) {
+export function PartsEditor({ host, value, onChange, focus = null }: { host: string; value: ComponentDef[]; onChange: (next: ComponentDef[]) => void; focus?: number | null }) {
+  const shown = value.map((def, rawIndex) => ({ def, rawIndex })).filter(({ def }) => !componentClass(def.type)?.AUTHORING)
   const at = (i: number, def: ComponentDef) => onChange(value.map((d, j) => (j === i ? def : d)))
-  const move = (i: number, by: number) => {
-    const to = i + by
-    if (to < 0 || to >= value.length) return
+  const move = (shownIndex: number, by: number) => {
+    const from = shown[shownIndex]
+    const target = shown[shownIndex + by]
+    if (!from || !target) return
     const next = [...value]
-    ;[next[i], next[to]] = [next[to], next[i]]
+    ;[next[from.rawIndex], next[target.rawIndex]] = [next[target.rawIndex], next[from.rawIndex]]
     onChange(next)
   }
   const add = (type: string) => {
@@ -17,17 +19,18 @@ export function PartsEditor({ host, value, onChange }: { host: string; value: Co
   }
   return (
     <div className="flex flex-col gap-2">
-      {value.map((def, i) => (
+      {shown.map(({ def, rawIndex }, shownIndex) => (
         <PartCard
-          key={i}
+          key={rawIndex}
           def={def}
-          index={i}
-          size={value.length}
-          onChange={(next) => at(i, next)}
+          index={shownIndex}
+          size={shown.length}
+          focused={focus === rawIndex}
+          onChange={(next) => at(rawIndex, next)}
           handlers={{
-            duplicate: () => onChange([...value.slice(0, i + 1), structuredClone(def), ...value.slice(i + 1)]),
-            move: (by) => move(i, by),
-            remove: () => onChange(value.filter((_, j) => j !== i))
+            duplicate: () => onChange([...value.slice(0, rawIndex + 1), structuredClone(def), ...value.slice(rawIndex + 1)]),
+            move: (by) => move(shownIndex, by),
+            remove: () => onChange(value.filter((_, j) => j !== rawIndex))
           }}
         />
       ))}

@@ -16,7 +16,7 @@ function defaultIdentity(spec: MapInputSpec): string {
 
 /** Tile / Biome picker: Tiles always; Biomes too on a Biome port (a Tile there is a constant Biome). */
 function identityEditor(withBiomes: boolean) {
-  return function IdentityEditor({ spec, value, onChange }: PortEditorProps) {
+  return function IdentityEditor({ spec, value, onChange, wide }: PortEditorProps) {
     const biomes = useExtensions(mapGenBiomeRegistry)
     const tiles = useExtensions(mapGenMaterialRegistry)
     const cards = [
@@ -24,8 +24,8 @@ function identityEditor(withBiomes: boolean) {
       ...tiles.map((m) => ({ id: m.id, label: m.label, description: m.description, group: withBiomes ? 'Tiles' : undefined, materials: [m.id] }))
     ]
     return (
-      <span className="block w-44">
-        <PresetCardPicker dense cards={cards} value={typeof value === 'string' ? value : defaultIdentity(spec)} title={`Pick ${spec.label.toLowerCase()}`} onChange={onChange} />
+      <span className={wide ? 'block w-full' : 'block w-44'}>
+        <PresetCardPicker dense={!wide} cards={cards} value={typeof value === 'string' ? value : defaultIdentity(spec)} title={`Pick ${spec.label.toLowerCase()}`} onChange={onChange} />
       </span>
     )
   }

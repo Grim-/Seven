@@ -126,3 +126,32 @@ export class BoundedGraphCache extends Map<string, GraphNodeRun> implements Grap
     return evicted
   }
 }
+
+/**
+ * What nodes with passes gathered from all of a map (`GatheredCache`), kept across runs of windows of it: after each run
+ * only what that run used is kept, so what a changed graph no longer needs is let go.
+ */
+export class KeptGathered extends Map<string, unknown> {
+  private readonly used = new Set<string>()
+
+  override get(key: string): unknown {
+    this.used.add(key)
+    return super.get(key)
+  }
+
+  override has(key: string): boolean {
+    this.used.add(key)
+    return super.has(key)
+  }
+
+  override set(key: string, value: unknown): this {
+    this.used.add(key)
+    return super.set(key, value)
+  }
+
+  /** Lets go of what the run just finished did not use. */
+  settle(): void {
+    for (const key of [...this.keys()]) if (!this.used.has(key)) this.delete(key)
+    this.used.clear()
+  }
+}

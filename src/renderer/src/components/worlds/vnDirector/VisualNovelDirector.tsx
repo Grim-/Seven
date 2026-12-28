@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
   ChevronRight,
@@ -35,7 +35,8 @@ import {
 import { isDefaultStageCamera, resolveStageCamera } from '@shared/stageCamera'
 import { resolveActiveEffects, visualEffectGroupOf, type VisualEffectGroup } from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
-import { isEditableKeyboardTarget } from '../../../lib/commandHistory'
+import { ANY_STATE, keybindLabel, undoKeys, useKeyActions, type KeyAction } from '../../../store/keybinds'
+import { useStoryKeys } from '../../../lib/storyKeys'
 import { useEscapeLayer } from '../../../lib/escape'
 import { useData } from '../../../store/data'
 import { useKindEntries } from '../../../views/data/useKindEntries'
@@ -59,7 +60,7 @@ import { SceneTimelineScrubber } from './SceneTimelineScrubber'
 import { sceneLineChanges } from './lineChanges'
 import { GraphCanvasSlate, GraphSlateStackProvider, type GraphSlateCorner } from '../../nodeGraph'
 import { VnDirectorDock, type DirectorCharacterChoice } from './VnDirectorDock'
-import { VN_DIRECTOR_TOOLS, vnDirectorTool, vnDirectorToolForKey, type VnDirectorToolModal } from './directorTools'
+import { VN_DIRECTOR_TOOLS, vnDirectorTool, vnToolKey, type VnDirectorToolModal } from './directorTools'
 import { NamedIcon } from '../../ui'
 import { toast } from '../../../store/toasts'
 
@@ -235,49 +236,9 @@ export function VisualNovelDirector({
     else onBack()
   })
 
-  // Guarded Undo/Redo keyboard shortcuts (Ctrl+Z / Ctrl+Shift+Z / Ctrl+Y)
-  useEffect(() => {
-    if (!history) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
-      const keyLower = e.key.toLowerCase()
-      if ((e.ctrlKey || e.metaKey) && keyLower === 'z') {
-        if (e.shiftKey) {
-          if (history.canRedo) {
-            e.preventDefault()
-            history.redo()
-          }
-        } else if (history.canUndo) {
-          e.preventDefault()
-          history.undo()
-        }
-        return
-      }
-      if ((e.ctrlKey || e.metaKey) && keyLower === 'y' && history.canRedo) {
-        e.preventDefault()
-        history.redo()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [history])
-
-  // Keyboard navigation during live playback
-  useEffect(() => {
-    if (!playing) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight') {
-        e.preventDefault()
-        if (safeFocus < rawLines.length - 1) setFocusIndex(safeFocus + 1)
-        else setPlaying(false)
-      } else if (e.key === 'ArrowLeft' || e.key === 'Backspace') {
-        e.preventDefault()
-        if (safeFocus > 0) setFocusIndex(safeFocus - 1)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [playing, safeFocus, rawLines.length])
+  useKeyActions(undoKeys(history))
+  const playNext = () => (safeFocus < rawLines.length - 1 ? setFocusIndex(safeFocus + 1) : setPlaying(false))
+  useStoryKeys({ next: playNext, forward: playNext, back: () => safeFocus > 0 && setFocusIndex(safeFocus - 1) }, playing)
 
   const lineCastMember = (line: StoryDialogueLine): SceneCastMember | null => {
     if (line.castId && castById.has(line.castId)) return castById.get(line.castId)!
@@ -661,67 +622,35 @@ export function VisualNovelDirector({
     setFocusIndex(Math.min(startIdx, Math.max(0, nextLines.length - 1)))
   }
 
-  // Director productivity keyboard shortcuts (when not typing in a field or playing)
-  useEffect(() => {
-    if (playing) return
-    const onShortcut = (e: KeyboardEvent) => {
-      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
-      const key = e.key.toLowerCase()
-      if (e.altKey && !e.ctrlKey && !e.metaKey && key === 'n') {
-        e.preventDefault()
-        insertLineAt(safeFocus + 1, activeMember)
-        return
-      }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'b') {
-        e.preventDefault()
-        insertNewBeatAt(safeFocus + 1)
-        return
-      }
-      if ((e.ctrlKey || e.metaKey) && e.shiftKey && key === 'v') {
-        e.preventDefault()
-        insertVisualBeatAt(safeFocus + 1)
-        return
-      }
-      if (e.altKey && e.key === 'ArrowUp') {
-        e.preventDefault()
-        setFocusIndex((i) => Math.max(0, (i ?? 0) - 1))
-        return
-      }
-      if (e.altKey && e.key === 'ArrowDown') {
-        e.preventDefault()
-        setFocusIndex((i) => Math.min(rawLines.length - 1, (i ?? -1) + 1))
-        return
-      }
-      if (e.altKey || e.ctrlKey || e.metaKey) return
-      const last = rawLines.length - 1
-      const here = focusIndex === null && selectedBeat === null ? null : safeFocus
-      const step = (to: number) => {
-        e.preventDefault()
-        handleSelectLine(Math.max(0, Math.min(last, to)))
-      }
-      const back = e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-      if (back || e.key === 'ArrowRight' || e.key === 'ArrowDown') {
-        if (e.shiftKey) {
-          const beatPos = beatGroups.findIndex((g) => g.lineIndices.includes(safeFocus))
-          const target = beatGroups[Math.max(0, Math.min(beatGroups.length - 1, beatPos + (back ? -1 : 1)))]
-          if (target) step(back && here !== null && safeFocus > beatGroups[beatPos].startIndex ? beatGroups[beatPos].startIndex : target.startIndex)
-          return
-        }
-        step(here === null ? (back ? last : 0) : here + (back ? -1 : 1))
-        return
-      }
-      if (e.key === 'Home') return step(0)
-      if (e.key === 'End') return step(last)
-      if (e.shiftKey || e.repeat) return
-      const tool = vnDirectorToolForKey(e.key)
-      if (tool && (tool.id !== 'cue' || activeLine?.cueOnly)) {
-        e.preventDefault()
-        toggleToolSlate(tool.id)
-      }
-    }
-    window.addEventListener('keydown', onShortcut)
-    return () => window.removeEventListener('keydown', onShortcut)
-  })
+  // Director keys, while not playing
+  const lastLine = rawLines.length - 1
+  const here = focusIndex === null && selectedBeat === null ? null : safeFocus
+  const stepTo = (to: number) => handleSelectLine(Math.max(0, Math.min(lastLine, to)))
+  const stepLine = (back: boolean) => stepTo(here === null ? (back ? lastLine : 0) : here + (back ? -1 : 1))
+  const stepBeat = (back: boolean) => {
+    const beatPos = beatGroups.findIndex((g) => g.lineIndices.includes(safeFocus))
+    const target = beatGroups[Math.max(0, Math.min(beatGroups.length - 1, beatPos + (back ? -1 : 1)))]
+    if (target) stepTo(back && here !== null && safeFocus > beatGroups[beatPos].startIndex ? beatGroups[beatPos].startIndex : target.startIndex)
+  }
+  const directorKey = (id: string, run: () => void): KeyAction => ({ id, state: ANY_STATE, run })
+  useKeyActions(
+    [
+      directorKey('vn.newLine', () => insertLineAt(safeFocus + 1, activeMember)),
+      directorKey('vn.newBeat', () => insertNewBeatAt(safeFocus + 1)),
+      directorKey('vn.newVisualBeat', () => insertVisualBeatAt(safeFocus + 1)),
+      directorKey('vn.focusUp', () => setFocusIndex((i) => Math.max(0, (i ?? 0) - 1))),
+      directorKey('vn.focusDown', () => setFocusIndex((i) => Math.min(lastLine, (i ?? -1) + 1))),
+      ...['vn.prevLine', 'vn.prevLineLeft'].map((id) => directorKey(id, () => stepLine(true))),
+      ...['vn.nextLine', 'vn.nextLineRight'].map((id) => directorKey(id, () => stepLine(false))),
+      ...['vn.prevBeat', 'vn.prevBeatLeft'].map((id) => directorKey(id, () => stepBeat(true))),
+      ...['vn.nextBeat', 'vn.nextBeatRight'].map((id) => directorKey(id, () => stepBeat(false))),
+      directorKey('vn.firstLine', () => stepTo(0)),
+      directorKey('vn.lastLine', () => stepTo(lastLine)),
+      ...VN_DIRECTOR_TOOLS.map((t) => ({ ...directorKey(vnToolKey(t.id), () => toggleToolSlate(t.id)), once: true, when: () => t.id !== 'cue' || Boolean(activeLine?.cueOnly) }))
+    ],
+    [],
+    !playing
+  )
 
   const splitLineIntoBeat = (idx: number) => {
     if (idx <= 0) return
@@ -921,7 +850,7 @@ export function VisualNovelDirector({
           <button
             key={t.id}
             type="button"
-            title={`${t.label} (${t.hotkey}): ${t.tip}`}
+            title={`${t.label}${keybindLabel(vnToolKey(t.id)) ? ` (${keybindLabel(vnToolKey(t.id))})` : ''}: ${t.tip}`}
             onClick={(e) => toggleToolSlate(t.id, e)}
             className={cn(
               'inline-flex h-6 items-center gap-1 border px-2 font-ui text-[10px] font-semibold cursor-pointer',

@@ -1,5 +1,5 @@
 import { Box } from 'lucide-react'
-import { checkConditionGating, childLayers, PLACE_THING, PROP_THING, resolveObjectState, showsAt, type MapLayer, type ObjectLayerData } from '@shared/maps'
+import { changeLayer, checkConditionGating, childLayers, PLACE_THING, PROP_THING, resolveObjectState, showsAt, type MapLayer, type ObjectLayerData } from '@shared/maps'
 import type { Bounds, Point } from '@shared/shapes'
 import type { MapCanvasProps } from '../MapCanvas'
 import { registerMapThing, thingKey, type MapThing } from './registry'
@@ -43,6 +43,8 @@ registerMapThing({
   icon: Box,
   linkable: true,
   rank: 30,
+  moveOnMap: (map, id, by) => ({ ...map, layers: changeLayer(map.layers, id, (l) => ({ ...l, offset: { x: l.offset.x + by.x, y: l.offset.y + by.y } })) }),
+  removeFromMap: (map, id) => ({ ...map, layers: changeLayer(map.layers, id, () => null) }),
   things: ({ props, zoom }) => {
     const handlers = props.objects ?? {}
     if (!handlers.onPick && !handlers.onMenu) return []

@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { Plus } from 'lucide-react'
 import { componentsFor, pieceName } from '@shared/game/core'
 import { CascadingPickerMenu, NamedIcon, Popover, type CascadingPickerItem } from '../../ui'
-import { capabilitiesOf } from '@shared/game/capabilities'
+import { primaryCapabilityOf } from '@shared/game/capabilities'
 import { partIcon } from './partInfo'
 
 export function PartPicker({ host, onPick }: { host: string; onPick: (type: string) => void }) {
@@ -10,9 +10,10 @@ export function PartPicker({ host, onPick }: { host: string; onPick: (type: stri
 
   const items = useMemo<CascadingPickerItem[]>(
     () =>
-      fits.flatMap((Class) =>
-        capabilitiesOf(Class).map((group) => ({
-          id: `${Class.type}@${group.id}`,
+      fits.map((Class) => {
+        const group = primaryCapabilityOf(Class)
+        return {
+          id: Class.type,
           value: Class.type,
           label: pieceName(Class.type),
           description: Class.NOT_BUILT ? `${Class.DESCRIPTION} Not built yet: ${Class.NOT_BUILT}` : Class.DESCRIPTION,
@@ -20,8 +21,8 @@ export function PartPicker({ host, onPick }: { host: string; onPick: (type: stri
           groupOrder: group.order,
           tone: group.tone,
           icon: <NamedIcon name={partIcon(Class)} className="h-3.5 w-3.5" />
-        }))
-      ),
+        }
+      }),
     [fits]
   )
 

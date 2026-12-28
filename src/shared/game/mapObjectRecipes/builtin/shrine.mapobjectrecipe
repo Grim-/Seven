@@ -1,0 +1,16 @@
+[meta]
+id = shrine
+name = "Arcane Shrine"
+tags = board, shrine, vfx, starter
+description = "Runs a saved or inline Storyboard / Logic Board when prayed at, pulsing with arcane motes."
+order = 110
+
+[object]
+collision = when_allowed
+width = 64
+height = 48
+footprint = 0.1, 0.5, 0.8, 0.45
+
+[pieces]
+world.openStoryboard verb="Pray at {name}"
+vfx.emitter vfxPrefabId=arcane_pulse trigger=on_use scale=0.8 intensity=0.85

@@ -1,6 +1,6 @@
 import type { CellPreview } from './game/subdivision'
 import type { DiscoveredEditorExtension } from './extensions/manifest'
-import type { ContentPackCatalog, ContentPackProgress } from './contentPacks'
+import type { ContentPackCatalog } from './contentPacks'
 import type { SaveFolder, SaveFolderAnswer, SaveFolderRow } from './saveFolders'
 import type { StCardImport, StPresetImport, StPresetImported } from './sillytavern'
 import type { ConversionBackupResult, ConversionChoices, ConversionRunResult, PendingConversion } from './conversions'
@@ -27,7 +27,7 @@ import type { Routine, RoutineDraft } from './routines'
 import type { TimelineRow } from './timeline'
 import type { WorldChanges, WorldEntity, WorldLaunch, WorldMeta, WorldPost, WorldSchema } from './world'
 import type { ResolvedWorldEvent, WorldEvent, WorldEventStatus } from './game/worldEvents'
-import type { CreatureDisposition, JourneyEntry, JourneyKind, MapData, MapMeta, PlaceVisitor, TokenVisitor, WorldMapUse, AtlasCreationRecord } from './maps'
+import type { CreatureDisposition, JourneyEntry, JourneyKind, MapData, MapMeta, PlaceVisitor, TokenVisitor, WorldMapUse } from './maps'
 import type { Action, ActionResult } from './actions'
 import type { ChatElement } from './chatElements'
 import type { EffectOutcome, EffectRun, EffectTargetRef, PlacedRef, ViewEvent, VoicedThing } from './effects'
@@ -38,6 +38,8 @@ import type { Avatar, AvatarInput } from './avatars'
 import type { StoredFaction } from './game/factions'
 import type { WorldKnowledge } from './worldKnowledge'
 import type { PerformOutcome, PerformTarget } from './game/lootView'
+import type { ObjectPreview, ObjectPreviewRequest } from './game/objectPreview'
+import type { Crossed, CrossingEnd, DestinationRecord, Held } from './game/crossing'
 import type { WorldMutation } from './game/mutations'
 import type { Storyboard } from './game/storyboards'
 import type {
@@ -122,7 +124,6 @@ import type {
   ServerBuild,
   InstallHelperState,
   InstallChoice,
-  InstallProgress,
   PackListing,
   DeviceLevelId,
   NetworkSettings,
@@ -197,7 +198,6 @@ import type {
 import type { CompendiumEntry, CompendiumKind, CompendiumRef } from './compendium'
 import type { CatalogData, GameDef } from './game/defs/defs'
 import type { EntityRecord } from './game/core/GameEntity'
-import type { Point } from './shapes'
 import type { BlueprintRow, BlueprintSource } from './game/blueprints'
 import type { ClockState } from './game/core/clock'
 import type { GameSave, SaveCreateOptions, SaveMeta, VoyageStep, VoyageView, WorldSaves } from './game/save'
@@ -322,6 +322,7 @@ export interface EngineRequests {
   'styles.delete': Req<{ id: string }, boolean>
   'sessions.refreshInstructions': Req<{ id: string }, boolean>
   'sessions.saveCache': Req<{ id: string }, { ok: boolean; tokens: number | null; sizeBytes: number; filePath: string | null }>
+  'sessions.startedWriting': Req<{ id: string }, void>
   'sessions.warmCache': Req<{ id: string; save?: boolean }, { ok: boolean; cachedTokens: number; evaluatedTokens: number; saved: boolean; sizeBytes: number | null }>
   'sessions.restoreCache': Req<{ id: string }, { ok: boolean; match: string; tokens: number | null }>
   'sessions.cacheStatus': Req<{ id: string }, SessionCacheStatus>
@@ -361,7 +362,8 @@ export interface EngineRequests {
   'worlds.pulse.record': Req<{ saveId: string; beat: WorldBeatInput }, WorldBeat | null>
   'worlds.pulse.get': Req<{ saveId: string; seq: number }, WorldBeat | null>
   'worlds.pulse.query': Req<{ saveId: string; placeKey?: string; actorId?: string; originKind?: WorldBeat['origin']['kind']; category?: WorldBeatCategory; sinceSeq?: number; limit?: number }, WorldBeat[]>
-  'maps.spawns': Req<{ id: string }, { place: string; at: Point; world: string }[]>
+  /** Where the Places are on every world's copies of a Map Studio map, or, with a world, on that one of its own maps. */
+  'maps.spawns': Req<{ id: string; world?: string | null },{ place: string; spot: import('./maps').MapSpot; world: string }[]>
   'maps.list': Req<void, MapMeta[]>
   'worlds.usingMap': Req<{ id: string }, string[]>
   'worlds.setPlayer': Req<{ id: string; sheet: string | null }, WorldMeta>
@@ -396,28 +398,72 @@ export interface EngineRequests {
   'worlds.addJourney': Req<{ id: string; sheet: string; kind: JourneyKind; text: string }, JourneyEntry>
   'places.visitors': Req<{ sheets: string[] }, PlaceVisitor[]>
   'places.tokens': Req<{ world: string; tokens: string[] }, TokenVisitor[]>
-  'maps.get': Req<{ id: string }, MapData | null>
-  'maps.withPlace': Req<{ world: string; place: string }, { map: MapData; use: WorldMapUse } | null>
+  'maps.withPlace': Req<{ world: string; place: string }, import('./mapLayers').WorldMapOutline | null>
   'places.here': Req<{ world: string }, Record<string, PlaceVisitor[]>>
   'maps.create': Req<{ name: string; init?: Partial<Omit<MapData, 'id' | 'name' | 'updatedAt'>> }, MapData>
   'maps.remove': Req<{ id: string }, boolean>
-  'maps.previewCells': Req<{ map: MapData; spacing?: number; file?: string }, CellPreview>
-  'maps.save': Req<{ map: MapData }, MapData>
+  'maps.previewCells': Req<{ map: MapData; file?: string }, CellPreview>
+  'maps.cellLosses': Req<{ map: string; removed: string[] }, import('./game/cellLosses').CellLoss[]>
+  /** How many chunks a bake holds at once (the `bakeChunkBatch` setting), from main. */
+  'maps.setBakeBatch': Req<{ batch: number }, void>
+  'maps.outline': Req<{ id: string }, import('./mapLayers').MapOutline | null>
+  'maps.made': Req<{ id: string; layer: string; area: import('./graphTypes').GridArea }, import('./mapGen/storedMap').StoredMadeWindow | null>
+  'maps.chunks': Req<{ id: string; want: Record<string, string[]> }, Record<string, Record<string, unknown>>>
+  /** Pictures of one overview level of one map layer of a map, by key (base64 RGBA, `OVERVIEW_PIXELS` a side; null for none). */
+  'maps.overview': Req<{ id: string; layer: string; level: number; keys: string[] }, Record<string, string | null>>
+  /** Applies a graph to a stored map a batch of chunks at a time, keeping what it replaces so it can be taken back. */
+  'maps.applyGraph': Req<import('./mapGen/graphApply').GraphApply, import('./mapGen/graphApply').AppliedChange>
+  /** Takes a change back (keeping a record of what it puts back, for redo). */
+  'maps.undoChange': Req<{ target: import('./mapGen/mapRef').MapRef; id: string }, import('./mapGen/graphApply').AppliedChange>
+  /** Lets go of a change's record. */
+  'maps.dropChange': Req<{ id: string }, void>
+  /** Chunks of a map as they were before a change, of those it replaced. */
+  'maps.changedChunks': Req<{ id: string; want: Record<string, string[]> }, Record<string, Record<string, unknown>>>
+  /** Saves an edit to a map; `versions` is what each chunk it wrote is now saved as (`HeldMap.saved`). */
+  'maps.saveParts': Req<{ edit: import('./mapLayers').MapEdit }, { map: MapData; versions: import('./mapLayers').ChunkVersions }>
+  'maps.duplicate': Req<{ id: string; name: string }, MapData>
+  'work.list': Req<Record<string, never>, import('./work').WorkItem[]>
+  'work.cancel': Req<{ id: string }, boolean>
+  /** Takes ended work off the list. */
+  'work.dismiss': Req<{ id: string }, boolean>
+  'maps.terrainShares': Req<{ id: string; layer: string }, { group: import('./game/mapTerrain').TerrainDomain; percent: number }[] | null>
   'mapGraphs.applyToMap': Req<
     { graphId: string; target: import('./mapGen/mapRef').MapRef; width?: number; height?: number; seed?: string | number },
     string
   >
-  'maps.import': Req<{ path: string; map: string | null; spacing?: number }, MapData>
+  'maps.import': Req<{ path: string; map: string | null; subdivision?: import('./game/geography').MapSubdivision }, MapData>
   'maps.ensureDefaultTileset': Req<{ overrideAssetId?: string | null } | void, BundledTileset | null>
   'maps.swapTileset': Req<{ oldImageId: string; replacement: Omit<import('./maps').Tileset, 'id' | 'first'> }, { updatedMaps: number }>
   'extensions.list': Req<void, DiscoveredEditorExtension[]>
   'extensions.install': Req<{ folder: string }, { id: string; name: string }>
-  'worlds.atlasMaps': Req<{ id: string }, import('./maps').WorldMapRead>
-  'worlds.maps': Req<{ id: string }, WorldMapUse[]>
-  'worlds.useMap': Req<{ id: string; map: string }, WorldMapUse[]>
+  'worlds.mapOutline': Req<{ id: string; map: string }, import('./mapLayers').WorldMapOutline | null>
+  'worlds.mapMade': Req<{ id: string; map: string; layer: string; area: import('./graphTypes').GridArea }, import('./mapGen/storedMap').StoredMadeWindow | null>
+  'worlds.mapOutlines': Req<{ id: string }, { outlines: import('./mapLayers').WorldMapOutline[]; errors: string[] }>
+  'worlds.mapChunks': Req<{ id: string; map: string; want: Record<string, string[]> }, Record<string, Record<string, unknown>>>
+  /** Pictures of one overview level of a world's map, by key, as `maps.overview`. */
+  'worlds.mapOverview': Req<{ id: string; map: string; layer: string; level: number; keys: string[] }, Record<string, string | null>>
+  /** Gives the world its own copy of a Map Studio map, and of each map it leads to (`maps.brings`); the copy's id, or null when it was stopped. */
+  'worlds.addMap': Req<{ id: string; template: string; name?: string | null }, string | null>
+  /** The maps adding one to a world brings with it, itself first. */
+  'maps.brings': Req<{ id: string }, { id: string; name: string }[]>
+  'worlds.renameMap': Req<{ id: string; map: string; name: string }, WorldMapUse>
+  /** What on the world's other maps leads to one of its maps. */
+  'worlds.leadingTo': Req<{ id: string; map: string }, { map: string; mapName: string; name: string }[]>
   'worlds.dropMap': Req<{ id: string; map: string }, WorldMapUse[]>
   'worlds.refreshMap': Req<{ id: string; map: string; reset: boolean }, WorldMapUse>
-  'worlds.saveMapUse': Req<{ id: string; use: WorldMapUse; create?: AtlasCreationRecord }, WorldMapUse>
+  'worlds.outlineUses': Req<{ id: string }, WorldMapUse[]>
+  'worlds.standingRegions': Req<{ id: string }, Record<string, string | null>>
+  /** What `reader` knows of `world`'s maps in the game `save` (plus any `placed` chart object currently being read). */
+  'worldMap.read': Req<{ world: string; reader: string; save?: string | null; placed?: { map: string; id: string } | null }, import('./worldMap/WorldMapRead').WorldMapRead>
+  'worlds.placeRegions': Req<{ id: string; layer?: 'template' | 'play' }, Record<string, string | null>>
+  'worlds.saveUseOnly': Req<{ id: string; use: WorldMapUse }, WorldMapUse>
+  /** Saves an edit to a world's map; `versions` as `maps.saveParts` gives them. */
+  'worlds.saveMapParts': Req<{ id: string; use: WorldMapUse; edit: import('./mapLayers').MapEdit; create?: import('./maps').AtlasCreationRecord }, { use: WorldMapUse; versions: import('./mapLayers').ChunkVersions }>
+  'worlds.ejectFromMapLayer': Req<{ world: string; map: string; layer: string }, { ejected: number; targetMap: string; targetLayer: string; targetMapName: string }>
+  'worlds.makeMapCells': Req<{ id: string; map: string }, WorldMapUse>
+  'worlds.worldLayers': Req<{ id: string }, import('./worldLayers').WorldLayerDef[]>
+  'worlds.saveWorldLayers': Req<{ id: string; layers: import('./worldLayers').WorldLayerDef[] }, import('./worldLayers').WorldLayerDef[]>
+  'worlds.saveStand': Req<{ id: string; map: string; stand: Record<string, import('./maps').Standing> }, void>
   'maps.readers': Req<void, { label: string; extensions: string[] }[]>
   'worlds.put': Req<{ id: string; type: string; key: string; entity: WorldEntity }, boolean>
   'worlds.remove': Req<{ id: string; type: string; key: string }, boolean>
@@ -574,6 +620,7 @@ export interface EngineRequests {
   'sessions.regenerate': Req<{ id: string; messageId: string }, { assistantMessageId: string }>
   'sessions.pickVersion': Req<{ id: string; messageId: string; version: number }, void>
   'sessions.fork': Req<{ id: string; messageId: string; cacheMode?: 'reuse' | 'copy' }, { session: SessionMeta; text: string; cacheHandled: 'copied' | 'reused' | 'none' }>
+  'sessions.quickReplies': Req<{ id: string }, { messageId: string; replies: string[] }>
   'sessions.setStyle': Req<{ id: string; style: string | null }, SessionMeta>
   'sessions.setThinking': Req<{ id: string; thinking: ThinkingLevel | null }, SessionMeta>
   'sessions.setToolChoice': Req<{ id: string; toolChoice: ToolChoiceMode | null }, SessionMeta>
@@ -610,7 +657,7 @@ export interface EngineRequests {
     label?: string
     map?: string
     placeKey?: string | null
-    at?: Point
+    spot?: import('./maps').WorldSpot
     costGold?: number
     wellRestedBuff?: string
     ambushChance?: number
@@ -627,6 +674,8 @@ export interface EngineRequests {
   }>
   'saves.list': Req<{ world: string }, WorldSaves>
   'saves.all': Req<void, SaveMeta[]>
+  /** Where the parties of a world's saves stand on one map layer. */
+  'saves.partyMarks': Req<{ world: string; map: string; layer: string }, import('./mapLayers/trim').MapMark[]>
   'saves.get': Req<{ id: string }, GameSave>
   'saves.current': Req<{ world: string }, GameSave | null>
   'saves.create': Req<{ world: string; name: string; copy: boolean; options?: SaveCreateOptions }, GameSave>
@@ -638,18 +687,26 @@ export interface EngineRequests {
   'saves.setParty': Req<{ id: string; members: string[] }, GameSave>
   'saves.addPartyMember': Req<{ id: string; sheet: string; place?: string | null; map?: string | null }, GameSave>
   'saves.removePartyMember': Req<{ id: string; sheet: string }, GameSave>
-  'saves.travelParty': Req<{ id: string; map: string; place: string }, GameSave>
   'saves.adopt': Req<{ world: string }, GameSave>
   'saves.travel': Req<{ sheet: string; id: string; map: string; place: string }, GameSave>
-  'saves.spawnCreature': Req<{ world: string; map: string; creature: EntityRecord; faction: string; at: Point }, GameSave>
+  /** Stands someone (a map token) at a map's spawn point, else on the open ground nearest its middle. */
+  'saves.standAtArrival': Req<{ id: string; map: string; token: string }, GameSave>
+  'saves.spawnCreature': Req<{ world: string; map: string; creature: EntityRecord; faction: string; at: import('./maps').MapSpot }, GameSave>
   'saves.updateCreature': Req<{ world: string; creature: EntityRecord; faction?: string }, GameSave>
-  'saves.spawnBlueprint': Req<{ world: string; map: string; source: string; id: string; name: string; faction: string; at: Point }, GameSave>
+  'saves.spawnBlueprint': Req<{ world: string; map: string; source: string; id: string; name: string; faction: string; at: import('./maps').MapSpot }, GameSave>
   'worlds.wakeSpawners': Req<{ world: string; map: string; entering?: boolean }, GameSave | null>
   'worlds.navigatePlace': Req<
-    { world: string; placeKey: string; doorId?: string; leave?: boolean; travelMinutes?: number },
-    { mode: 'map' | 'scene'; placeKey: string; placeName: string; mapId: string | null; travelMinutes: number; message: string | null }
+    { world: string; placeKey: string; doorId?: string; leave?: boolean; travelMinutes?: number; direct?: boolean },
+    { mode: 'map' | 'scene' | 'held'; placeKey: string; placeName: string; mapId: string | null; travelMinutes: number; message: string | null; view: ViewEvent[] }
   >
+  /** Moves people (left out: the party in play) to a destination without walking there. Fails, moving nobody, when they can't go. */
+  'worlds.cross': Req<{ world: string; who?: string[]; to: DestinationRecord; by?: string; seconds?: number }, Crossed | Held>
+  /** Puts everyone a crossing moved back where they were; the time it took stays spent. */
+  'worlds.takeBackCrossing': Req<{ world: string; id: string }, Pick<Crossed, 'people' | 'map' | 'place'>>
+  /** Lets go of every crossing something is holding up in a world: nobody has moved, so they stay where they are. */
+  'worlds.dropCrossings': Req<{ world: string }, void>
   'objects.perform': Req<{ world: string; target: PerformTarget; actorSheet: string; verb: string; args?: Record<string, unknown> }, PerformOutcome>
+  'objects.preview': Req<ObjectPreviewRequest, ObjectPreview>
   /** This chat speaks as a placed thing (at null: as nobody in particular). Returns its "What you are" and the sheet that voices it. */
   'objects.voice': Req<{ session: string; world: string; at: PlacedRef | null; speakerSheet: string | null }, VoicedThing>
   'storyboards.list': Req<{ world: string }, Storyboard[]>
@@ -685,6 +742,7 @@ export interface EngineRequests {
       activeMapRef?: string
       signal?: string
       seed?: number
+      propertyOverrides?: Record<string, unknown>
     },
     {
       steps: { nodeId: string; kind: string; title: string; status: 'pass' | 'fail' | 'info'; summary: string; outPort?: string }[]
@@ -871,6 +929,7 @@ export interface EngineRequests {
   'game.storyTrigger': Req<{ sheet: string; tag?: string; summary: string; detail?: string; flags?: Record<string, unknown> }, { logged: number }>
   'saves.markUsed': Req<{ id: string; trigger: string; flag: string }, GameSave>
   'saves.setFlag': Req<{ id: string; flag: string }, GameSave>
+  'saves.findRegion': Req<{ id: string; sheets: string[]; region: string }, GameSave>
   'saves.writeClock': Req<{ id: string; clockId: string; clock: ClockState }, GameSave>
   'beings.list': Req<{ save: string }, BeingRecord[]>
   'beings.get': Req<{ save: string; uid: string }, BeingRecord | null>
@@ -990,7 +1049,7 @@ export interface EngineRequests {
       disposition?: CreatureDisposition
       lootTableId?: string | null
       map?: string | null
-      at?: Point | null
+      at?: import('./maps').MapSpot | null
       place?: string | null
       actions?: string
       decisions?: string
@@ -1131,7 +1190,13 @@ export const LONG_REQUESTS: ReadonlySet<EngineRequestName> = new Set<EngineReque
   'tools.installZip',
   'tools.prefs.set',
   'tools.action',
-  'tools.customize'
+  'tools.customize',
+  'maps.applyGraph',
+  'maps.undoChange',
+  'maps.import',
+  'maps.previewCells',
+  'mapGraphs.applyToMap',
+  'worlds.makeMapCells'
 ])
 
 export interface MainRequests {
@@ -1209,9 +1274,9 @@ export interface Events {
   'module.view': { id: string }
   'toolsets.changed': { list: Toolset[] }
   'worlds.changed': { id: string }
-  'contentPacks.progress': ContentPackProgress
   'user.changed': UserIdentity
   'maps.changed': { id: string }
+  'work.changed': import('./work').WorkItem[]
   'backdrop.changed': { sessionId: string; state: ChatBackdrops }
   'backdrop.app': { backdrop: Backdrop | null }
   'panel.changed': { sessionId: string; items: PanelItem[] }
@@ -1224,7 +1289,6 @@ export interface Events {
   'browser.status': { text: string }
   'model.state': ModelHostState
   'install.changed': { helper: string }
-  'install.progress': InstallProgress
   'packs.changed': Record<string, never>
   'network.changed': NetworkStatus
   'engine.children': { pids: number[] }
@@ -1271,6 +1335,8 @@ export interface Events {
   'play.storyboard': { worldId: string; storyboardId: string }
   'play.shop': { worldId: string; title: string; shopKey: string; tableId: string; buyRate: number; sellRate: number }
   'play.rest': { worldId: string; title: string; mode: 'short' | 'long' }
+  /** People were sent somewhere by a board or an agent, or something that had them wait let them on or turned them back. */
+  'play.crossingEnded': { world: string; by: string; end: CrossingEnd }
   'artPresets.changed': Record<string, never>
   'dialoguePresets.changed': Record<string, never>
   'lightRigs.changed': Record<string, never>

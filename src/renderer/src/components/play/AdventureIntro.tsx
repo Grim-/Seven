@@ -1,7 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
 import { ArrowLeft, ChevronDown, ChevronRight, MapPin, Play, Plus, Sparkles, UserPlus, X } from 'lucide-react'
-import { MapThumb } from '../maps/MapSurfaces'
-import { placePath } from '@shared/maps'
+import { useWorldMapOutlines } from '../maps/useMap'
+import { WorldMapThumb } from '../worlds/WorldMapPick'
+import { placePath, type MapSpot } from '@shared/maps'
+import { areaBounds } from '@shared/mapLayers/area'
+import { mapSpaces } from '@shared/mapLayers/completeMap'
 import { PLACE_TYPE_KEY, cleanWorldLaunch, type WorldMeta } from '@shared/world'
 import type { SaveCreateOptions, SaveLoadoutOverride, SaveMeta } from '@shared/game/save'
 import { ABILITY_TEMPLATES, BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES } from '@shared/game/defs'
@@ -52,7 +55,8 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
   const catalog = useGameCatalog()
   const sheets = useKindEntries('sheet') ?? []
   const places = useLive(() => engine('worlds.records', { id: world.id, type: PLACE_TYPE_KEY }), 'worlds.changed') ?? {}
-  const mapUses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed') ?? []
+  const atlas = useWorldMapOutlines(world.id)
+  const mapUses = useMemo(() => atlas?.uses ?? [], [atlas])
   const worldStoryboards = useLive(() => engine('storyboards.list', { world: world.id }), 'storyboards.changed', [world.id]) ?? []
   const globalStoryboards = useLive(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? []
   const storyboardsList = useMemo(() => {
@@ -82,14 +86,19 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
   const [companions, setCompanions] = useState<string[]>([])
   const [startingPlace, setStartingPlace] = useState<string | null>(launch.startingPlace)
   const [startingMap, setStartingMap] = useState<string | null>(launch.startingMap ?? mapUses[0]?.map ?? null)
-  const [startingAt, setStartingAt] = useState<{ x: number; y: number } | null>(null)
+  const [startingAt, setStartingAt] = useState<MapSpot | null>(null)
   const [startingTime, setStartingTime] = useState<number>(launch.startingTime)
 
   const activeMapUse = useMemo(
     () => mapUses.find((u) => u.map === startingMap) ?? mapUses[0] ?? null,
     [mapUses, startingMap]
   )
-  const mapSpawnPoints = activeMapUse?.instance?.spawnPoints ?? []
+  const startSpaces = useMemo(() => (activeMapUse ? mapSpaces(activeMapUse.instance) : []), [activeMapUse])
+  const mapSpawnPoints = startSpaces.flatMap((layer) => (layer.spawnPoints ?? []).map((point) => ({ layer: layer.id, point })))
+  // The map's picture shows its first map layer: a click on it starts there.
+  const thumbSpace = startSpaces[0] ?? null
+  const thumbBox = activeMapUse && thumbSpace ? areaBounds(thumbSpace.area, activeMapUse.instance.tile) : null
+  const startOnThumb = startingAt && thumbBox && startingAt.layer === thumbSpace?.id ? startingAt.at : null
   const [premise, setPremise] = useState<string>(initialPremise || launch.incitingIncident || launch.premise)
   const [openingStoryboardIds, setOpeningStoryboardIds] = useState<string[]>(launch.openingStoryboardIds)
   const [loadout, setLoadout] = useState<Record<string, SaveLoadoutOverride>>({})
@@ -390,7 +399,7 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
               MAP
               <Select
                 value={startingMap ?? ''}
-                options={[{ value: '', label: 'auto' }, ...mapUses.map((u) => ({ value: u.map, label: u.map }))]}
+                options={[{ value: '', label: 'auto' }, ...mapUses.map((u) => ({ value: u.map, label: u.instance.name }))]}
                 onChange={(v) => setStartingMap(v || null)}
                 className="h-6 w-36 text-[11px]"
               />
@@ -595,13 +604,13 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
 
                 {mapSpawnPoints.length > 0 && (
                   <div className="flex flex-wrap gap-1">
-                    {mapSpawnPoints.map((sp) => {
-                      const active = startingAt && Math.round(startingAt.x) === Math.round(sp.at.x) && Math.round(startingAt.y) === Math.round(sp.at.y)
+                    {mapSpawnPoints.map(({ layer, point: sp }) => {
+                      const active = startingAt && startingAt.layer === layer && Math.round(startingAt.at.x) === Math.round(sp.at.x) && Math.round(startingAt.at.y) === Math.round(sp.at.y)
                       return (
                         <button
                           key={sp.id}
                           type="button"
-                          onClick={() => setStartingAt({ x: sp.at.x, y: sp.at.y })}
+                          onClick={() => setStartingAt({ layer, at: { x: sp.at.x, y: sp.at.y } })}
                           className={cn(
                             'border px-1.5 py-0.5 font-ui text-[10px] transition-colors cursor-pointer',
                             active ? 'border-ok bg-ok/15 text-ok' : 'border-line/50 tone-panel-60 text-dim hover:text-ink'
@@ -620,29 +629,27 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
                   title="Click anywhere on this map to pick your exact starting coordinates"
                   onClick={(e) => {
                     const rect = e.currentTarget.getBoundingClientRect()
-                    if (!rect.width || !rect.height) return
+                    if (!rect.width || !rect.height || !thumbSpace || !thumbBox) return
                     const nx = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width))
                     const ny = Math.max(0, Math.min(1, (e.clientY - rect.top) / rect.height))
-                    const mw = activeMapUse.instance.size.w || 800
-                    const mh = activeMapUse.instance.size.h || 600
-                    setStartingAt({ x: Math.round(nx * mw), y: Math.round(ny * mh) })
+                    setStartingAt({ layer: thumbSpace.id, at: { x: Math.round(thumbBox.x + nx * thumbBox.w), y: Math.round(thumbBox.y + ny * thumbBox.h) } })
                   }}
                   className="relative h-36 w-full cursor-crosshair overflow-hidden border border-line/50 bg-bg"
                 >
-                  <MapThumb id={activeMapUse.map} />
-                  {startingAt && (
+                  <WorldMapThumb world={world.id} outline={atlas!.outlines.find((o) => o.use === activeMapUse)!} />
+                  {startOnThumb && thumbBox && (
                     <span
                       className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 flex h-4 w-4 items-center justify-center rounded-full border-2 border-ok bg-ok/30 shadow"
                       style={{
-                        left: `${Math.max(2, Math.min(98, (startingAt.x / (activeMapUse.instance.size.w || 800)) * 100))}%`,
-                        top: `${Math.max(2, Math.min(98, (startingAt.y / (activeMapUse.instance.size.h || 600)) * 100))}%`
+                        left: `${Math.max(2, Math.min(98, ((startOnThumb.x - thumbBox.x) / Math.max(1, thumbBox.w)) * 100))}%`,
+                        top: `${Math.max(2, Math.min(98, ((startOnThumb.y - thumbBox.y) / Math.max(1, thumbBox.h)) * 100))}%`
                       }}
                     >
                       <span className="h-1.5 w-1.5 rounded-full bg-ok" />
                     </span>
                   )}
                   <span className="pointer-events-none absolute bottom-1 right-1.5 border border-line/50 tone-panel-90 px-1.5 py-0.5 font-data text-[9px] text-dim">
-                    {startingAt ? `Start @ ${startingAt.x}, ${startingAt.y}` : 'World / Storyboard Default'}
+                    {startingAt ? `Start @ ${startSpaces.length > 1 ? `${startSpaces.find((s) => s.id === startingAt.layer)?.name ?? startingAt.layer} · ` : ''}${startingAt.at.x}, ${startingAt.at.y}` : 'World / Storyboard Default'}
                   </span>
                 </div>
               </div>
@@ -660,7 +667,7 @@ export function AdventureIntro({ world, latestSave, saveCount, initialPlayerId, 
                 {startingMap ? (
                   <>
                     {' '}
-                    on <strong className="text-ink">{startingMap}</strong>
+                    on <strong className="text-ink">{mapUses.find((u) => u.map === startingMap)?.instance.name ?? startingMap}</strong>
                   </>
                 ) : null}
                 .

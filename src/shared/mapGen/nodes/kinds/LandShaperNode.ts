@@ -1,13 +1,14 @@
-import { bindBiome, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
+import { bindBiome, type GraphNodeIO, type GraphNodeLook, type GraphNodePasses, type MapInputSpec, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import { archetypeNodeConfig, archetypeNodeFields } from '@shared/extensions/mapGen/archetypeFields'
-import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
+import { MapPassesNodeDef } from '@shared/extensions/mapGen/nodes'
 import type { MapGeneratorArchetype } from '@shared/extensions/mapGen/registry'
-import { MAP_INPUT, SIZE_INPUT, identityIn, identityOf, numIn, sizeIn } from '../io'
+import { MAP_INPUT, SIZE_INPUT, placedUnlessSized, identityIn, identityOf, numIn } from '../io'
 import { MapPort } from '../ports'
+import { archetypePasses, type ArchetypePlan } from './archetypePasses'
 
 /** The node of one overworld land shaper archetype: its fields as inputs, the land it shapes as a Map. */
-export class LandShaperNode extends MapNodeDef {
+export class LandShaperNode extends MapPassesNodeDef {
   readonly id: string
   readonly label: string
   readonly description: string
@@ -17,6 +18,7 @@ export class LandShaperNode extends MapNodeDef {
   readonly inputs: readonly MapInputSpec[]
   readonly params: readonly ExtensionParamField[]
   readonly outputs: readonly MapOutputSpec[] = [new MapPort('terrain', 'Map', { hint: 'A world map.' })]
+  readonly placed = placedUnlessSized
   readonly look: GraphNodeLook = { picture: 'terrain' }
   private readonly fields: ReturnType<typeof archetypeNodeFields>
 
@@ -34,12 +36,16 @@ export class LandShaperNode extends MapNodeDef {
     this.params = this.fields.params
   }
 
-  async evaluate(io: GraphNodeIO): Promise<GraphNodeResult> {
-    const { width, height } = sizeIn(io)
-    const settings = Object.fromEntries(this.fields.params.map((p) => [p.id, io.param(p.id)]))
-    const config = archetypeNodeConfig(this.archetype, settings, (id, lane) => (io.input(id) ? numIn(io, id, 0, lane) : null))
-    const map = await this.archetype.generate({ width, height, seed: io.seed, config })
-    const biome = identityOf(io, 'biome')
-    return { terrain: { kind: 'map', map: biome ? bindBiome(map, biome) : map } }
-  }
+  /** Shapes the land once over all of the map, a chunk at a time, then draws each part from it. */
+  readonly passes: GraphNodePasses<GraphNodeIO, ArchetypePlan> = archetypePasses(
+    () => this.archetype,
+    (io) => {
+      const settings = Object.fromEntries(this.fields.params.map((p) => [p.id, io.param(p.id)]))
+      return archetypeNodeConfig(this.archetype, settings, (id, lane) => (io.input(id) ? numIn(io, id, 0, lane) : null))
+    },
+    (io, map) => {
+      const biome = identityOf(io, 'biome')
+      return { terrain: { kind: 'map', map: biome ? bindBiome(map, biome) : map } }
+    }
+  )
 }

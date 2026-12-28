@@ -16,11 +16,10 @@ import {
   X
 } from 'lucide-react'
 import {
-  Equipment,
-  Inventory,
   Item,
   usableAbilities,
-  type Ability
+  type Ability,
+  heldItems
 } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
@@ -28,7 +27,8 @@ import { cn } from '../../../lib/cn'
 import { GameArtTile } from '../../../game/ui'
 import { useViewPlace } from '../../../lib/viewPlace'
 import { useLatest } from '../../../game/react/useLatest'
-import { isTypingTarget } from '../../../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../../../store/keybinds'
+import { playPageKey, playSlotKeys } from '../playKeybinds'
 import { toast } from '../../../store/toasts'
 import { noteFailure } from '../../../store/problems'
 import { CanvasDockBar, type ToolbarDock } from '../../canvasEditor'
@@ -37,7 +37,6 @@ import { hideTip, showTip } from '../../ui/TooltipHost'
 import { useGameAct } from '../screens/useGameAct'
 import { abilityMeta, itemMeta } from '../screens/gameMeta'
 import { abilityTip, itemName, itemTip } from '../screens/itemTip'
-import { useGameplaySettings } from '../settings/gameplaySettingsStore'
 import {
   abilityBlockReason,
   canSpendTurnCost,
@@ -212,9 +211,7 @@ export function CanvasActionBar({
   const abilities = useMemo(() => (entity ? usableAbilities(entity) : []), [entity])
   const items = useMemo(() => {
     if (!entity) return []
-    const bag = entity.comp(Inventory)?.items ?? []
-    const worn = entity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
-    return [...bag, ...worn].filter((i) => i.usable())
+    return heldItems(entity).filter((i) => i.usable())
   }, [entity])
 
   const slots = useActionSlots(sheet || null, abilities, DEFAULT_TOTAL_SLOTS)
@@ -248,36 +245,12 @@ export function CanvasActionBar({
 
   const latest = useLatest({ slots, fireSlot, disabled, config, updateConfig })
 
-  // Hotkeys 1–9 fire Abilities section slots on the active page; Shift+1..4 switches page
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || isTypingTarget(e)) return
-      if (e.shiftKey && /^Digit[1-4]$/.test(e.code)) {
-        const nextPage = Number(e.code.slice(5))
-        if (nextPage >= 1 && nextPage <= ACTION_BAR_PAGES) {
-          e.preventDefault()
-          latest.current.updateConfig({ page: nextPage })
-        }
-        return
-      }
-      if (e.shiftKey || latest.current.disabled) return
-      const kb = useGameplaySettings.getState().settings.keybinds
-      for (let i = 1; i <= 9; i++) {
-        const code = kb[`slot${i}`]?.code ?? `Digit${i}`
-        if (e.code === code) {
-          const idx = slotIndexFor(latest.current.config.page, 'abilities', i - 1)
-          const slot = latest.current.slots[idx]
-          if (slot) {
-            e.preventDefault()
-            latest.current.fireSlot(slot)
-          }
-          break
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [latest])
+  // The slot keys fire the Abilities slots of the shown page; the page keys show a page
+  const pageSlot = (n: number) => latest.current.slots[slotIndexFor(latest.current.config.page, 'abilities', n - 1)]
+  useKeyActions([
+    ...playSlotKeys(pageSlot, (n) => latest.current.fireSlot(pageSlot(n)), () => !latest.current.disabled),
+    ...Array.from({ length: ACTION_BAR_PAGES }, (_, i) => ({ id: playPageKey(i + 1), state: ANY_STATE, once: true, run: () => latest.current.updateConfig({ page: i + 1 }) }))
+  ])
 
   const changePage = (delta: number) => {
     const next = ((config.page - 1 + delta + ACTION_BAR_PAGES) % ACTION_BAR_PAGES) + 1

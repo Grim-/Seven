@@ -1,3 +1,4 @@
+import { TRAIT_TEMPLATES } from '../templateKinds'
 import type { Resettable } from '../interfaces/Resettable'
 import { Component, registerComponent, signalLabel, test, type ConditionDef, type GameEntity, type TooltipRow } from '../core'
 import { isClassHolder } from '../interfaces/ClassHolder'
@@ -24,9 +25,10 @@ export class Trait extends Component implements PassiveHost, Reversible, Reactio
   static readonly type: string = 'trait'
   static readonly LABEL: string = 'Trait'
   static readonly ICON: string = 'Sparkles'
+  static readonly AUTHORING = 'trait' as const
   static readonly DESCRIPTION: string = 'Something it is: passive parts, and reactions that each answer a signal with their own conditions and effects.'
   static readonly PARAMS = {
-    id: { kind: 'text' as const, default: '', description: 'Identifier of this trait.' },
+    id: { kind: 'template' as const, templateKind: TRAIT_TEMPLATES, default: '', description: 'Which trait this is.' },
     label: { kind: 'text' as const, default: '', description: 'Display name shown on sheets.' },
     image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this trait.', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'Short summary of what this trait does.' },
@@ -100,7 +102,7 @@ export class Trait extends Component implements PassiveHost, Reversible, Reactio
   }
 
   canApply(host: Component | GameEntity): true | string {
-    return host instanceof Traits || 'catalog' in host ? true : 'a trait belongs in Traits or on an entity'
+    return host instanceof Traits ? true : 'a trait belongs in Traits'
   }
 
   isActive(): boolean {

@@ -7,4 +7,18 @@ export { useGraphClipboardProps, type GraphClipboardProps } from './useGraphClip
 export { useGraphDocEditor, toneOf, type GraphDocEditorOptions, type GraphDocEditorProps, type GraphDocSelection } from './useGraphDocEditor'
 export * from './problems'
 export { RecipeList, type RecipeListItem } from './RecipeList'
+export { GraphPropertiesPanel } from './GraphPropertiesPanel'
+export { GraphPropertyRow, GRAPH_PROPERTY_DRAG } from './GraphPropertyRow'
+export { propertyTypeChoices, typeColor } from './propertyTypeChoices'
+export { SlateToggleButton } from './SlateToggleButton'
+export { GraphSaveBar } from './GraphSaveBar'
+export { GraphPortLegend, buildPortLegend, type PortLegendEntry } from './GraphPortLegend'
+export {
+  arrangeOrderedPortTargets,
+  insertOrderedEdgeByY,
+  nextOrderedStepSpawnPoint,
+  reorderPortEdges,
+  syncOrderedEdgesFromCanvasMove
+} from './orderedPorts'
+export { PortSocket, PortSocketGlyph } from './PortSocket'
 export { useGraphClipboard, copyGraphNodes, buildGraphPaste, type ClipboardNode, type ClipboardEdge } from './graphClipboard'

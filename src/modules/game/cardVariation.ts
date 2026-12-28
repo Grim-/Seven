@@ -47,7 +47,7 @@ cardVariationDefs.add({
       miss: { type: ['string', 'null'], description: 'storyboard id to run on miss' },
       effects: {
         oneOf: [{ type: 'null' }, { type: 'array', items: effectItemSchema() }],
-        description: 'Inline effects (same piece shape as set_trigger_action.effects)'
+        description: 'Inline effect pieces.'
       }
     }
   }),

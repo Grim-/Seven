@@ -19,8 +19,9 @@ export interface ShopModePayload {
 export interface CommandTablePayload {
   title: string
   subtitle?: string
-  factionId?: string
-  requiredRank?: 'envoy' | 'officer' | 'steward' | 'leader'
+  factionId: string
+  /** Lowest rank on the faction's ladder that can command; empty for any. */
+  requiredRank: string
   backdropImage?: string | null
   returnTo?: 'explore' | 'place'
   returnPlaceKey?: string | null
@@ -67,6 +68,7 @@ export interface RestModalPayload {
   safe: boolean
   map?: string
   placeKey?: string | null
+  /** Where the rest is made, in the space on the stage; unset, where the leader stands. */
   at?: Point
 }
 

@@ -1,12 +1,13 @@
 import { placedKey, type EffectResult, type EffectTargetRef, type PlacedRef } from '@shared/effects'
-import { Ability, Action, actionHasGroup, Equipment, Body, Inventory, Item, usableAbilities, type UseContext } from '@shared/game/components'
+import { heldItems, Ability, Action, actionHasGroup, Body, usableAbilities, type UseContext } from '@shared/game/components'
 import type { GameEntity } from '@shared/game/core'
 import { HARM } from '@shared/game/effectGroups'
-import { buildNavGrid, pointsDistanceFeet } from '@shared/game/nav'
+import { pointsDistanceFeet } from '@shared/game/nav'
 import type { BattleActionImpact } from '@shared/game/state/battle'
 import type { Point } from '@shared/shapes'
 import { useAbility } from '../../modules/game/characters'
-import { maps } from '../maps/store'
+import { EngineHeldMap } from './heldMaps'
+import { worlds } from './store'
 import { ToolError } from '../tools/types'
 import { activeBattleOf, assertActionCost, assertTurnActor, consumeTurnCost, type CombatCost } from './battleGate'
 import { saveInPlay } from './playLayer'
@@ -87,7 +88,7 @@ function runWorldAction(
   const refList = targets.length ? targets : [{ sheet }]
   const targetIds = refList.map((r) => targetIdOf(r)).filter((x): x is string => Boolean(x))
   const mapId = mapOfToken(initial, sheet)
-  const mapData = mapId ? maps.get(mapId) : null
+  const outline = mapId ? worlds.mapOutline(world, mapId) : null
 
   let message = ''
   let autoEngage: { map: string; targetIds: string[]; cost: CombatCost } | null = null
@@ -122,12 +123,15 @@ function runWorldAction(
       const primary = resolvedPairs[0]
       const primaryIsSelf = primary.id === sheet
       const stand = mapId ? (ctx.save.stand[mapId] ?? {}) : {}
-      const userPos = stand[sheet]?.at ?? null
-      const targetPos = stand[primary.id]?.at ?? at
+      const userStand = stand[sheet] ?? null
+      const userPos = userStand?.at ?? null
+      const targetStand = stand[primary.id]
+      if (userStand && targetStand && targetStand.layer !== userStand.layer) throw new ToolError('Target is on another map layer.')
+      const targetPos = targetStand?.at ?? at
       let dist = activeBattle ? 0 : clientDistance
-      if (!activeBattle && mapData && userPos && targetPos && !primaryIsSelf) {
-        dist = Math.round(pointsDistanceFeet(userPos, targetPos, mapData.tile.w, ctx.timeDef.tileFeet))
-        if (resolved.reach > ctx.timeDef.tileFeet && !buildNavGrid(mapData, ctx.save.thingFlags).clear(userPos, targetPos)) {
+      if (!activeBattle && outline && userPos && targetPos && !primaryIsSelf) {
+        dist = Math.round(pointsDistanceFeet(userPos, targetPos, outline.use.instance.tile.w, ctx.timeDef.tileFeet))
+        if (resolved.reach > ctx.timeDef.tileFeet && userStand && !new EngineHeldMap(world, outline).inSight(ctx.save.thingFlags, userStand.layer, userPos, targetPos)) {
           throw new ToolError('Target is behind an obstacle (no line of sight).')
         }
       } else if (primaryIsSelf) {
@@ -266,9 +270,7 @@ export function useItemInWorld(
   if (!world) throw new ToolError('A world save is required to use items.')
 
   return runWorldAction(world, sheet, target ? [target] : [], at, 0, (_ctx, user) => {
-    const bag = user.comp(Inventory)?.items ?? []
-    const worn = user.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
-    const item = [...bag, ...worn].find((i) => i.uid === itemKey || i.id === itemKey)
+    const item = heldItems(user).find((i) => i.uid === itemKey || i.id === itemKey)
     if (!item) throw new ToolError('Item not found.')
     if (!item.usable()) throw new ToolError(`${actionTitle(item)} cannot be used.`)
     return {

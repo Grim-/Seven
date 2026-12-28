@@ -1,0 +1,74 @@
+{
+  "id": "save_1",
+  "name": "First run",
+  "world": "vale",
+  "createdAt": 1798253240846,
+  "updatedAt": 1798253241199,
+  "clockId": "",
+  "clock": {
+    "time": 0
+  },
+  "creatures": [
+    {
+      "uid": "wolf_1",
+      "name": "Grey wolf",
+      "template": {
+        "kind": "creature_template",
+        "id": "wolf"
+      },
+      "comps": [],
+      "tags": [],
+      "faction": "wild"
+    }
+  ],
+  "flags": {
+    "door_open": true
+  },
+  "used": [
+    "gift"
+  ],
+  "characters": {},
+  "stand": {
+    "town": {
+      "wolf_1": {
+        "at": {
+          "x": 210,
+          "y": 220
+        },
+        "actions": "",
+        "decisions": ""
+      },
+      "hero": {
+        "at": {
+          "x": 400,
+          "y": 500
+        },
+        "actions": "",
+        "decisions": ""
+      }
+    },
+    "house": {
+      "friend": {
+        "at": {
+          "x": 120,
+          "y": 130
+        },
+        "actions": "",
+        "decisions": ""
+      }
+    }
+  },
+  "records": {},
+  "journeys": {},
+  "board": [],
+  "thingFlags": {
+    "town": {
+      "lit": true
+    }
+  },
+  "placed": {},
+  "party": [
+    "hero",
+    "friend"
+  ]
+}

@@ -1,6 +1,7 @@
-import { Compass, Flame, Globe, Layers, MapPin } from 'lucide-react'
+import { Flame, Globe, MapPin } from 'lucide-react'
 import type { ZoneMoodPreset } from '@shared/game/components'
 import { Segmented } from '../../../ui'
+import { WorldMapPick } from '../../WorldMapPick'
 import { VarKeyPicker, VisualChipPicker, VisualEntityPicker } from '../../inspector/pickers'
 import { StoryLinkInput } from '../../inspector/StoryLinkInput'
 import { registerMutationEditor } from '../registry'
@@ -49,18 +50,10 @@ registerMutationEditor({
 registerMutationEditor({
   kind: 'set_object_flag',
   createDefault: () => ({ kind: 'set_object_flag', mapId: '', objectId: '', flag: 'opened', value: true }),
-  Component: ({ mut, options, onChange }) => (
+  Component: ({ mut, onChange }) => (
     <div className="flex flex-col gap-1.5">
       <MutField label="Map">
-        <VisualEntityPicker
-          value={mut.mapId || null}
-          options={options.maps}
-          refPrefix="map"
-          icon={<Compass className="h-3.5 w-3.5 text-accent" />}
-          allowCustom
-          placeholder="Map ID"
-          onChange={(v) => onChange({ ...mut, mapId: v })}
-        />
+        <WorldMapPick value={mut.mapId} onChange={(mapId) => onChange({ ...mut, mapId })} />
       </MutField>
       <div className="grid grid-cols-2 gap-1.5">
         <MutField label="Object ID">
@@ -95,18 +88,10 @@ registerMutationEditor({
 registerMutationEditor({
   kind: 'toggle_map_layer',
   createDefault: () => ({ kind: 'toggle_map_layer', mapId: '', layerId: '', visible: true }),
-  Component: ({ mut, options, onChange }) => (
+  Component: ({ mut, onChange }) => (
     <div className="flex flex-col gap-1.5">
       <MutField label="Map">
-        <VisualEntityPicker
-          value={mut.mapId || null}
-          options={options.maps}
-          refPrefix="map"
-          icon={<Layers className="h-3.5 w-3.5 text-accent" />}
-          allowCustom
-          placeholder="Map"
-          onChange={(v) => onChange({ ...mut, mapId: v })}
-        />
+        <WorldMapPick value={mut.mapId} onChange={(mapId) => onChange({ ...mut, mapId })} />
       </MutField>
       <div className="grid grid-cols-[1fr_auto] items-end gap-1.5">
         <MutField label="Layer ID">

@@ -1,3 +1,4 @@
+import { STATS } from '../templateKinds'
 import { registerDefType, type StarterDef } from './defs'
 import { refillRule, REFILL_PARAMS } from '../components/refill'
 
@@ -26,7 +27,7 @@ export const DAMAGE_STARTER: [string, string][] = [
 ]
 
 registerDefType({
-  type: 'stat',
+  type: STATS,
   order: 10,
   label: 'Stat',
   plural: 'Stats',

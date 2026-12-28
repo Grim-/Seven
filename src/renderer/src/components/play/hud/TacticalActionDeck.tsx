@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
+import { useMemo, useState, type MouseEvent } from 'react'
 import {
   Flame,
   Zap,
@@ -16,7 +16,7 @@ import {
   Radio,
   Layers
 } from 'lucide-react'
-import { actionHasGroup, Progression, Equipment, Inventory, Item, Body, Traits, Weapon, usableAbilities, type Ability, type Trait } from '@shared/game/components'
+import { heldItems, actionHasGroup, Progression, Body, Traits, Weapon, usableAbilities, type Ability, type Trait } from '@shared/game/components'
 import { HARM } from '@shared/game/effectGroups'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
@@ -30,8 +30,8 @@ import {
 import { useGameState } from '../state/gameStateStore'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { defaultDialogueTree, combatParleyDialogueTree } from '@shared/game/dialogue'
-import { useGameplaySettings } from '../settings/gameplaySettingsStore'
-import { isTypingTarget, matchesKeybind } from '../../../store/keybinds'
+import { ANY_STATE, useKeyActions, useKeybindLabel } from '../../../store/keybinds'
+import { DODGE_SLOT_KEY, PLAY_END_TURN_KEY, STRIKE_SLOT_KEY } from '../playKeybinds'
 import { useLatest } from '../../../game/react/useLatest'
 import { hideTip, showTip } from '../../ui/TooltipHost'
 import { openMenu } from '../../ui'
@@ -115,7 +115,7 @@ export function TacticalActionDeck({
   const tileFeet = useGameState((s) => s.tileFeet)
   const dodgeAction = useGameState((s) => s.dodgeAction)
   const endTurn = useGameState((s) => s.endTurn)
-  const endTurnDisplay = useGameplaySettings((s) => s.settings.keybinds.endTurn?.display ?? 'Space')
+  const endTurnDisplay = useKeybindLabel(PLAY_END_TURN_KEY)
 
   const inCombat = Boolean(battle && battle.status === 'active')
   const activeActor = battle ? battle.queue[battle.activeTurnIndex] : null
@@ -155,13 +155,7 @@ export function TacticalActionDeck({
   const classTitleOf = (classId: string) =>
     heldClasses.find((c) => c.id === classId)?.title || String(catalog?.template('game_class', classId)?.label || classId)
 
-  const allItems = useMemo(() => {
-    if (!entity) return []
-    return [
-      ...(entity.comp(Inventory)?.items ?? []),
-      ...(entity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? [])
-    ]
-  }, [entity])
+  const allItems = useMemo(() => (entity ? heldItems(entity) : []), [entity])
 
   // Derive class label dynamically from held Game classes only (never D&D sheet text)
   const dynamicClassName = useMemo(() => {
@@ -281,31 +275,12 @@ export function TacticalActionDeck({
     endTurn
   })
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || isTypingTarget(e)) return
-      const k = e.key.toLowerCase()
-
-      if (k === '1' || matchesKeybind('tactical.targetAttack', e)) {
-        if (latestRef.current.inCombat && latestRef.current.isPlayerTurn) {
-          e.preventDefault()
-          latestRef.current.executeStrike()
-        }
-      } else if (k === '3' || matchesKeybind('tactical.dodge', e)) {
-        if (latestRef.current.inCombat && latestRef.current.isPlayerTurn) {
-          e.preventDefault()
-          latestRef.current.executeDodge()
-        }
-      } else if (matchesKeybind('tactical.parley', e)) {
-        if (latestRef.current.targetCombatant) {
-          e.preventDefault()
-          latestRef.current.executeParley()
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [latestRef])
+  const myTurn = () => latestRef.current.inCombat && latestRef.current.isPlayerTurn
+  useKeyActions([
+    ...[STRIKE_SLOT_KEY, 'tactical.targetAttack'].map((id) => ({ id, state: ANY_STATE, once: true, when: myTurn, run: () => latestRef.current.executeStrike() })),
+    ...[DODGE_SLOT_KEY, 'tactical.dodge'].map((id) => ({ id, state: ANY_STATE, once: true, when: myTurn, run: () => latestRef.current.executeDodge() })),
+    { id: 'tactical.parley', state: ANY_STATE, once: true, when: () => Boolean(latestRef.current.targetCombatant), run: () => latestRef.current.executeParley() }
+  ])
 
   // Drag and drop handlers
   const handleMenu = (e: MouseEvent, index: number, slot: ActionSlotDef) => {
@@ -526,7 +501,7 @@ export function TacticalActionDeck({
 
         {/* RIGHT: CONCENTRATION & ACTIVE BUFF STATUS SHELF */}
         <div className="flex items-center gap-2">
-          {activeConditions.length > 0 ? (
+          {activeConditions.length > 0 && (
             <div className="flex items-center gap-1">
               {activeConditions.map((cond) => (
                 <span
@@ -538,10 +513,6 @@ export function TacticalActionDeck({
                 </span>
               ))}
             </div>
-          ) : (
-            <span className="text-[8px] caps-5 text-faint">
-              STABLE CONCENTRATION
-            </span>
           )}
 
           <div className="flex items-center gap-1 border-l border-line/50 pl-2 text-tint-cyan">

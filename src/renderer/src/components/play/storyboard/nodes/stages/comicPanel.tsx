@@ -14,6 +14,7 @@ import { useAutoAdvance } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import { useStagePropHandler } from '../../StagePropsLayer'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 const GRID_CLASS = new Map<ComicLayoutKind, string>([
   ['split_2', 'grid-cols-1 sm:grid-cols-2 grid-rows-1'],
@@ -146,19 +147,7 @@ function ComicPanelStage(stageProps: StageProps) {
 
   useAutoAdvance(d.autoAdvanceMs, advance)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      } else if ((e.key === 'ArrowLeft' || e.key === 'Backspace') && sequential && shownCount > 1) {
-        e.preventDefault()
-        setRevealedCount((c) => Math.max(1, c - 1))
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance, sequential, shownCount])
+  useStoryKeys({ next: advance, back: sequential && shownCount > 1 ? () => setRevealedCount((c) => Math.max(1, c - 1)) : undefined })
 
   const pageHeader = interpolateStoryVars(d.caption ?? '', mergedFlags).trim()
   const gridClass = GRID_CLASS.get(layout) ?? GRID_CLASS.get('strip_3')!

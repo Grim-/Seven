@@ -1,29 +1,27 @@
 import {
   BookOpen,
   Check,
-  Compass,
   Crown,
   Flame,
   Globe,
   KeyRound,
-  Layers,
   MapPin,
   Package,
   Radio,
   Shield,
   Skull,
-  Zap
 } from 'lucide-react'
 import { affordancesOf, createComponents, verbLabel } from '@shared/game/core'
 import { Effects } from '@shared/game/components'
+import { FactionRankPick } from '../../../factions/FactionRankPick'
 import { mapObjects } from '@shared/maps'
-import { engine } from '../../../../lib/ipc'
-import { useLive } from '../../../../lib/useLive'
+import { useMapIn } from '../../../maps/useMap'
+import { WorldMapPick } from '../../WorldMapPick'
 import { Pieces } from '../../../game/parts/Pieces'
+import { CollisionTypeSelect } from '../../../game/CollisionTypeSelect'
 import { BrowsePick } from '../../../ui/BrowsePick'
 import type { StoryNodeData } from '@shared/game/storyboards'
 import { cn } from '../../../../lib/cn'
-import { useKindEntries } from '../../../../views/data/useKindEntries'
 import { Segmented, SliderNumber } from '../../../ui'
 import { StoryboardSelect } from '../../../game/StoryboardSelect'
 import { WorldMutationListEditor } from '../../StoryNodeMutationEditor'
@@ -187,15 +185,7 @@ registerNodeInspector('travel_map', function TravelMapEditor({ node, opts, onPat
         />
       </Field>
       <Field label="Destination Map" hint="optional">
-        <VisualEntityPicker
-          value={d.mapId || null}
-          options={opts.maps}
-          refPrefix="map"
-          icon={<Compass className="h-3.5 w-3.5 text-tint-cyan" />}
-          allowCustom
-          placeholder="Auto from Place"
-          onChange={(v) => onPatchData({ mapId: v })}
-        />
+        <WorldMapPick world={d.targetWorldId || undefined} value={d.mapId} placeholder="Auto from Place" onChange={(mapId) => onPatchData({ mapId })} />
       </Field>
       <div className="w-28">
         <Field label="Travel Time (min)">
@@ -325,7 +315,7 @@ registerNodeInspector('faction_shift', function FactionShiftEditor({ node, opts,
   )
 })
 
-registerNodeInspector('faction_authority', function FactionAuthorityEditor({ node, opts, onPatchData }) {
+registerNodeInspector('faction_authority', function FactionAuthorityEditor({ node, opts, worldId, onPatchData }) {
   const d = node.data
   const action = d.authorityAction ?? 'grant'
   return (
@@ -362,22 +352,13 @@ registerNodeInspector('faction_authority', function FactionAuthorityEditor({ nod
         <>
           <Field label="Authority Title">
             <StoryLinkInput
-              value={d.authorityTitle ?? 'Commander'}
+              value={d.authorityTitle ?? ''}
               onValue={(authorityTitle) => onPatchData({ authorityTitle })}
               placeholder="Commander / Steward / Envoy…"
             />
           </Field>
           <Field label="Rank">
-            <Segmented
-              value={d.authorityRank ?? 'officer'}
-              options={[
-                { value: 'envoy', label: 'Envoy' },
-                { value: 'officer', label: 'Officer' },
-                { value: 'steward', label: 'Steward' },
-                { value: 'leader', label: 'Leader' }
-              ]}
-              onChange={(authorityRank) => onPatchData({ authorityRank })}
-            />
+            <FactionRankPick factionId={d.factionId ?? ''} value={d.authorityRank ?? ''} worldId={worldId} onChange={(authorityRank) => onPatchData({ authorityRank })} />
           </Field>
         </>
       )}
@@ -490,20 +471,12 @@ registerNodeInspector('update_region', function UpdateRegionEditor({ node, opts,
   )
 })
 
-registerNodeInspector('set_object_flag', function SetObjectFlagEditor({ node, opts, onPatchData }) {
+registerNodeInspector('set_object_flag', function SetObjectFlagEditor({ node, onPatchData }) {
   const d = node.data
   return (
     <div className="flex flex-col gap-2">
       <Field label="Map">
-        <VisualEntityPicker
-          value={d.mapId || null}
-          options={opts.maps}
-          refPrefix="map"
-          icon={<Compass className="h-3.5 w-3.5 text-accent" />}
-          allowCustom
-          placeholder="Pick Map…"
-          onChange={(v) => onPatchData({ mapId: v })}
-        />
+        <WorldMapPick value={d.mapId} onChange={(mapId) => onPatchData({ mapId })} />
       </Field>
       <div className="grid grid-cols-2 gap-1.5">
         <Field label="Object ID">
@@ -532,20 +505,12 @@ registerNodeInspector('set_object_flag', function SetObjectFlagEditor({ node, op
   )
 })
 
-registerNodeInspector('toggle_map_layer', function ToggleMapLayerEditor({ node, opts, onPatchData }) {
+registerNodeInspector('toggle_map_layer', function ToggleMapLayerEditor({ node, onPatchData }) {
   const d = node.data
   return (
     <div className="flex flex-col gap-2.5">
       <Field label="Map">
-        <VisualEntityPicker
-          value={d.mapId || null}
-          options={opts.maps}
-          refPrefix="map"
-          icon={<Layers className="h-3.5 w-3.5 text-accent" />}
-          allowCustom
-          placeholder="Pick Map…"
-          onChange={(v) => onPatchData({ mapId: v })}
-        />
+        <WorldMapPick value={d.mapId} onChange={(mapId) => onPatchData({ mapId })} />
       </Field>
       <Field label="Layer ID / Name">
         <StoryLinkInput
@@ -566,46 +531,9 @@ registerNodeInspector('toggle_map_layer', function ToggleMapLayerEditor({ node, 
           />
         </Field>
         <Field label="Collision">
-          <Segmented
-            value={d.layerSolid === undefined ? 'keep' : d.layerSolid ? 'solid' : 'pass'}
-            options={[
-              { value: 'keep', label: 'Keep' },
-              { value: 'solid', label: 'Solid' },
-              { value: 'pass', label: 'Passable' }
-            ]}
-            onChange={(v) => onPatchData({ layerSolid: v === 'keep' ? undefined : v === 'solid' })}
-          />
+          <CollisionTypeSelect keep value={d.layerCollision ?? null} onChange={(v) => onPatchData({ layerCollision: v ?? undefined })} />
         </Field>
       </div>
-    </div>
-  )
-})
-
-registerNodeInspector('run_trigger_action', function RunTriggerActionEditor({ node, opts, onPatchData }) {
-  const d = node.data
-  const actions = useKindEntries('trigger_action') ?? []
-  const actionOptions = actions.map((a) => ({ value: a.id, label: a.title, group: 'Trigger Actions' }))
-  return (
-    <div className="flex flex-col gap-2.5">
-      <Field label="Stored Trigger Action">
-        <VisualEntityPicker
-          value={d.triggerActionId || null}
-          options={actionOptions}
-          icon={<Zap className="h-3.5 w-3.5 text-accent" />}
-          allowCustom
-          placeholder="Pick Trigger Action…"
-          onChange={(v) => onPatchData({ triggerActionId: v })}
-        />
-      </Field>
-      <Field label="Target Actor">
-        <VisualActorPicker
-          value={d.actorRef || '@player'}
-          options={opts.actors}
-          allowMultiParty
-          placeholder="Player"
-          onChange={(v) => onPatchData({ actorRef: v || '@player' })}
-        />
-      </Field>
     </div>
   )
 })
@@ -647,7 +575,7 @@ registerNodeInspector('emit_event', function EmitEventEditor({ node, onPatchData
   )
 })
 
-registerNodeInspector('control_spawner', function ControlSpawnerEditor({ node, opts, onPatchData }) {
+registerNodeInspector('control_spawner', function ControlSpawnerEditor({ node, onPatchData }) {
   const d = node.data
   return (
     <div className="flex flex-col gap-2.5">
@@ -664,15 +592,7 @@ registerNodeInspector('control_spawner', function ControlSpawnerEditor({ node, o
         />
       </Field>
       <Field label="Map" hint="optional">
-        <VisualEntityPicker
-          value={d.mapId || null}
-          options={opts.maps}
-          refPrefix="map"
-          icon={<Compass className="h-3.5 w-3.5 text-dim" />}
-          allowCustom
-          placeholder="Active Map"
-          onChange={(v) => onPatchData({ mapId: v })}
-        />
+        <WorldMapPick value={d.mapId} placeholder="Active Map" onChange={(mapId) => onPatchData({ mapId })} />
       </Field>
       <Field label="Spawner ID">
         <StoryLinkInput
@@ -820,15 +740,15 @@ registerNodeInspector('run_pieces', function RunPiecesEditor({ node, opts, onPat
   </div>
 })
 
-registerNodeInspector('do_verb', function DoVerbEditor({ node, opts, onPatchData }) {
+registerNodeInspector('do_verb', function DoVerbEditor({ node, worldId, onPatchData }) {
   const { mapId, objectId, verb } = node.data
-  const map = useLive(() => mapId ? engine('maps.get', { id: mapId }) : Promise.resolve(null), 'maps.changed', [mapId])
+  const map = useMapIn(worldId || null, mapId ?? '')
   const objects = map ? mapObjects(map.layers) : []
   const object = objects.find(o => o.id === objectId)
   const verbs = affordancesOf(createComponents(object?.comps))
   return <div className="flex flex-col gap-2">
     <Field label="Map">
-      <VisualEntityPicker value={mapId || null} options={opts.maps} refPrefix="map" icon={<Compass />} placeholder="Choose map" onChange={id => onPatchData({ mapId: id, objectId: '', verb: '' })} />
+      <WorldMapPick value={mapId} onChange={id => onPatchData({ mapId: id, objectId: '', verb: '' })} />
     </Field>
     <Field label="Object">
       <BrowsePick value={objectId ?? null} options={objects.map(o => ({ value: o.id, label: o.name, group: 'Objects' }))} placeholder="Choose object" onChange={id => onPatchData({ objectId: id ?? '', verb: '' })} />

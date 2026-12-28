@@ -1,5 +1,6 @@
 import { ArrowUpRight, Plus, Trash2 } from 'lucide-react'
-import { DraftInput, SliderNumber } from '../../../ui'
+import { nextNodesForPort } from '@shared/game/storyboards'
+import { ScrubNumber } from '../../../ui'
 import { SubGraphCallInspector } from '../../SubGraphCallInspector'
 import { VarKeyPicker } from '../pickers'
 import { registerNodeCard, type NodeCardBodyProps, type NodeCardFooterProps } from '../cardRegistry'
@@ -7,43 +8,31 @@ import { registerNodeInspector } from '../registry'
 import { CompareOpBar, Field, type NodeInspectorProps } from '../shared'
 import { StoryLinkInput } from '../StoryLinkInput'
 
-function makeBranchCountEditor(maxN: number) {
-  return function BranchCountEditor({ node, onPatchData }: NodeInspectorProps) {
-    const cur = Math.max(1, Math.min(maxN, node.data.branchCount ?? 2))
+function makeOrderedStepsInspector(portId: string, heading: string) {
+  return function OrderedStepsInspector({ board, node }: NodeInspectorProps) {
+    const targets = nextNodesForPort(board, node.id, portId)
     return (
-      <div className="flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="font-label text-[9.5px] font-bold caps-8 text-dim">Outputs (1–{maxN})</span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              disabled={cur <= 1}
-              onClick={() => onPatchData({ branchCount: Math.max(1, cur - 1) })}
-              className="flex h-7 w-7 items-center justify-center border border-line/55 tone-well-70 text-dim hover:text-ink disabled:opacity-30 cursor-pointer"
-            >
-              −
-            </button>
-            <DraftInput
-              value={cur != null ? String(cur) : ''}
-              onValue={(next) => onPatchData({ branchCount: Math.max(1, Math.min(maxN, Number(next) || 2)) })}
-              type="number"
-              min={1}
-              max={maxN}
-              className="h-7 w-14 border border-line/55 tone-well-70 px-1.5 text-center font-data text-[11px] text-ink focus:border-accent focus:outline-none"
-            />
-            <button
-              type="button"
-              disabled={cur >= maxN}
-              onClick={() => onPatchData({ branchCount: Math.min(maxN, cur + 1) })}
-              className="flex h-7 w-7 items-center justify-center border border-line/55 tone-well-70 text-dim hover:text-accent disabled:opacity-30 cursor-pointer"
-            >
-              +
-            </button>
+      <div className="flex flex-col gap-1.5">
+        <span className="font-label text-[9.5px] font-bold caps-8 text-dim">
+          {heading} ({targets.length})
+        </span>
+        {targets.length === 0 ? (
+          <p className="text-[10.5px] leading-snug text-faint">
+            Click <span className="font-semibold text-accent">+ Add</span> on the node or drag a wire from its output socket to add steps.
+          </p>
+        ) : (
+          <div className="flex flex-col gap-1">
+            {targets.map((target, idx) => (
+              <div key={`${target.id}_${idx}`} className="flex items-center gap-2 border border-line/40 tone-well-60 px-2 py-1">
+                <span className="inline-flex h-4 min-w-4 items-center justify-center bg-accent/15 px-1 font-data text-[9.5px] font-bold text-accent">
+                  {idx + 1}
+                </span>
+                <span className="truncate font-ui text-[11px] font-semibold text-ink">{target.title}</span>
+              </div>
+            ))}
+            <p className="pt-0.5 text-[10px] text-faint">Drag steps directly on the node card or on the canvas to change their run order.</p>
           </div>
-        </div>
-        <p className="text-[10.5px] leading-snug text-faint">
-          Tip: click or drag the <span className="font-semibold text-tint-cyan">+</span> socket at the bottom of the node to add an output and spawn a connected node in one step.
-        </p>
+        )}
       </div>
     )
   }
@@ -149,9 +138,9 @@ registerNodeCard('sub_storyboard', {
         ]
 })
 
-registerNodeInspector('sequence', makeBranchCountEditor(12))
-registerNodeInspector('selector', makeBranchCountEditor(12))
-registerNodeInspector('parallel', makeBranchCountEditor(8))
+registerNodeInspector('sequence', makeOrderedStepsInspector('then', 'Steps in Order'))
+registerNodeInspector('selector', makeOrderedStepsInspector('try', 'Options Tried in Order'))
+registerNodeInspector('parallel', makeOrderedStepsInspector('branches', 'Branches Fired Together'))
 
 registerNodeInspector('switch_var', function SwitchVarEditor({ node, opts, onPatchData }) {
   const d = node.data
@@ -261,18 +250,18 @@ function makePathOptionsEditor({
               />
               {weighted && (
                 <>
-                  <div className="w-16 shrink-0">
-                    <SliderNumber
+                  <div className="w-20 shrink-0">
+                    <ScrubNumber
                       value={o.weight}
                       min={1}
                       max={100}
-                      openMax
+                      step={1}
                       onChange={(v) =>
                         onPatchData({
-                          options: optsList.map((x, i) => (i === idx ? { ...x, weight: Math.max(1, v) } : x))
+                          options: optsList.map((x, i) => (i === idx ? { ...x, weight: Math.max(1, Math.round(v)) } : x))
                         })
                       }
-                      className="w-full"
+                      className="h-6 w-full"
                     />
                   </div>
                   <span className="w-8 shrink-0 text-right font-data text-[10px] text-faint">{pct}%</span>

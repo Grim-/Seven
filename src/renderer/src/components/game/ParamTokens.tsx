@@ -1,6 +1,6 @@
 import type { ParamSchema, ParamSpec } from '@shared/game/core/params'
 import { EffectTokenButton } from './effects/EffectTokenButton'
-import { paramEditor, paramLabel, paramWide } from './params'
+import { paramEditor, paramLabel, paramWide, shownParams } from './params'
 import { effectToken } from './effects/tokens'
 
 export function shownInline(spec: ParamSpec): boolean {
@@ -12,7 +12,7 @@ const same = (a: string, b?: string): boolean => !!b && a.toLowerCase() === b.to
 
 export function ParamTokens({ schema, values, onChange, title }: { schema: ParamSchema; values: Record<string, unknown>; onChange: (next: Record<string, unknown>) => void; title?: string }) {
   const set = (key: string) => (v: unknown) => onChange({ ...values, [key]: v })
-  const entries = Object.entries(schema)
+  const entries = shownParams(schema)
   const chips = entries.filter(([, spec]) => !shownInline(spec))
   const blocks = entries.filter(([, spec]) => shownInline(spec))
   const label = (key: string, spec: ParamSpec) =>
@@ -28,7 +28,7 @@ export function ParamTokens({ schema, values, onChange, title }: { schema: Param
           {chips.map(([key, spec]) => (
             <span key={key} className="inline-flex items-center gap-1.5">
               {label(key, spec)}
-              <EffectTokenButton name={key} spec={spec} value={values[key] ?? spec.default} onChange={set(key)} />
+              <EffectTokenButton name={key} spec={spec} value={values[key] ?? spec.default} values={values} onChange={set(key)} />
             </span>
           ))}
         </div>
@@ -38,7 +38,7 @@ export function ParamTokens({ schema, values, onChange, title }: { schema: Param
         return editor ? (
           <div key={key} className="flex min-w-0 flex-col gap-1.5">
             {label(key, spec)}
-            <editor.Editor spec={spec} values={values} value={values[key]} onChange={set(key)} />
+            <editor.Editor spec={spec} values={values} value={values[key]} onChange={set(key)} onValues={(patch) => onChange({ ...values, ...patch })} />
           </div>
         ) : null
       })}

@@ -1,5 +1,6 @@
 import { bindBiome, blankMap, compOver, mixSeed, rederiveTiles, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import { MAP_SIDE_MAX, MAP_SIDE_MIN } from '../../../mapLayers/mapSide'
 import { identityOf, numIn } from '../io'
 import { draftDimensions } from '../../boundedCache'
 import { BiomePort, FloatPort, IntPort, MapPort, Vec2Port } from '../ports'
@@ -13,7 +14,7 @@ export class MapRootNode extends MapNodeDef {
   readonly description =
     'The map size, seed, and optional initial conditions (starting Biome/Tile, base height, temperature, moisture, land) every node after it starts from. Runs before everything else.'
   readonly inputs: readonly MapInputSpec[] = [
-    new Vec2Port('size', 'Map Size', { hint: 'Width and height in tiles.', default: [200, 200], span: { min: 16, max: 512, step: 8 } }),
+    new Vec2Port('size', 'Map Size', { hint: 'Width and height in tiles.', default: [200, 200], span: { min: MAP_SIDE_MIN, max: MAP_SIDE_MAX, step: 8 } }),
     new IntPort('seed', 'Seed', { hint: "Another seed gives another map. 0 keeps the graph's own seed.", default: 0, span: { min: 0, max: 9999, step: 1 } }),
     new BiomePort('biome', 'Base Biome', { hint: 'Optional starting Biome or Tile filling the map.', optional: true, section: 'Initial Conditions' }),
     new FloatPort('land', 'Base Land', { hint: 'Optional starting land mask (0 = sea, 1 = land).', optional: true, span: { min: 0, max: 1, step: 0.05 }, section: 'Initial Conditions' }),
@@ -23,10 +24,16 @@ export class MapRootNode extends MapNodeDef {
   ]
   readonly outputs: readonly MapOutputSpec[] = [new MapPort('out', 'Initial Map', { hint: 'Starting map with size, seed, and initial conditions' })]
 
-  evaluate(io: GraphNodeIO): GraphNodeResult {
+  /** The whole map's size: its Map Size, scaled down to a Draft's longest side when the run asks for one. */
+  extent(io: GraphNodeIO): { width: number; height: number } {
     const rawW = Math.max(1, Math.round(numIn(io, 'size', 200, 0)))
     const rawH = Math.max(1, Math.round(numIn(io, 'size', rawW, 1)))
-    const { width, height } = io.env.maxSide ? draftDimensions(rawW, rawH, io.env.maxSide) : { width: rawW, height: rawH }
+    return io.env.maxSide ? draftDimensions(rawW, rawH, io.env.maxSide) : { width: rawW, height: rawH }
+  }
+
+  evaluate(io: GraphNodeIO): GraphNodeResult {
+    const whole = this.extent(io)
+    const { columns: width, rows: height } = io.area(whole.width, whole.height)
     let map = blankMap(width, height, mixSeed(io.seed, Math.round(numIn(io, 'seed', 0))))
 
     for (const ch of ['land', 'height', 'temperature', 'moisture'] as const) {

@@ -27,18 +27,23 @@ const buildStory: BuildRecipe = (id) => storyRecipeRegistry.get(id)?.build('', `
 const buildLogic: BuildRecipe = (id) => logicRecipeRegistry.get(id)?.build('', `preview_${id}`)
 
 function useBoardEntries(kind: EditableBoardKind, recipes: BoardRecipeItem[], build: BuildRecipe, opts: BoardNewOptions): StudioNewEntries {
+  const cards = useMemo(
+    () =>
+      recipes.map((r) => ({
+        id: r.id,
+        name: r.label,
+        description: r.hint,
+        category: r.category,
+        tags: r.tags,
+        icon: <BoardIcon kind={kind} />,
+        thumb: () => <RecipeBoardPreview id={r.id} build={build} />,
+        badge: kind === 'logic' ? undefined : PRESENTATION_LABEL[r.presentation]
+      })),
+    [recipes, kind, build]
+  )
   return {
     starts: [],
-    recipes: recipes.map((r) => ({
-      id: r.id,
-      name: r.label,
-      description: r.hint,
-      category: r.category,
-      tags: r.tags,
-      icon: <BoardIcon kind={kind} />,
-      thumb: () => <RecipeBoardPreview id={r.id} build={build} />,
-      badge: kind === 'logic' ? undefined : PRESENTATION_LABEL[r.presentation]
-    })),
+    recipes: cards,
     create: async (id) => {
       const recipe = recipes.find((r) => r.id === id)
       const created = await engine('storyboards.createStarter', {

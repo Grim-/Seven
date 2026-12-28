@@ -3,10 +3,10 @@ import { OnLongRest } from '@shared/game/signals/time/OnLongRest'
 import { OnShortRest } from '@shared/game/signals/time/OnShortRest'
 import { Buffs, Body, Inventory } from '@shared/game/components'
 import { BUFF_TEMPLATES, catalogFrom } from '@shared/game/defs'
-import { dawnsBetween, GameEntity, type TimeDef } from '@shared/game/core'
+import { dawnsBetween, GameEntity, roll, type TimeDef } from '@shared/game/core'
 import { longRest as dndLongRest, spendHitDice } from '@shared/dnd'
 import type { GameSave, SaveRespawnPoint } from '@shared/game/save'
-import type { Point } from '@shared/shapes'
+import type { WorldSpot } from '@shared/maps'
 import { advanceCharacters, signalCharacters } from '../../modules/game/characters'
 import { gameDefs } from '../../modules/game/store'
 import { almanacs } from '../almanac/store'
@@ -28,9 +28,10 @@ export interface RestOptions {
   safe?: boolean
   setRespawn?: boolean
   label?: string
+  /** The map to rest on (where the leader stands on it), when no spot is given. */
   map?: string
   placeKey?: string | null
-  at?: Point
+  spot?: WorldSpot
   costGold?: number
   wellRestedBuff?: string
   ambushChance?: number
@@ -116,16 +117,13 @@ function resolveRestLocation(
   save: GameSave,
   sheets: string[],
   opts: RestOptions
-): { map: string; at: Point; placeKey: string | null } | null {
+): (WorldSpot & { placeKey: string | null }) | null {
+  const placeKey = opts.placeKey ?? null
+  if (opts.spot) return { ...opts.spot, placeKey }
   const leader = sheets[0] ?? save.party?.[0] ?? Object.keys(save.characters)[0]
-  if (opts.map && opts.at) {
-    return { map: opts.map, at: opts.at, placeKey: opts.placeKey ?? null }
-  }
-  const targetMap = opts.map || Object.keys(save.stand).find((m) => leader && save.stand[m]?.[leader]) || worlds.mapUses(save.world)[0]?.map || ''
-  if (!targetMap) return null
-  const standAt = leader ? save.stand[targetMap]?.[leader]?.at : undefined
-  const at = opts.at ?? standAt ?? { x: 400, y: 300 }
-  return { map: targetMap, at, placeKey: opts.placeKey ?? null }
+  const map = opts.map || Object.keys(save.stand).find((m) => leader && save.stand[m]?.[leader])
+  const standing = map && leader ? save.stand[map]?.[leader] : undefined
+  return map && standing ? { map, ...standing, placeKey } : null
 }
 
 function spendPartyGold(save: GameSave, sheets: string[], costGold: number): void {
@@ -231,7 +229,7 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   const loc = resolveRestLocation(initial, sheets, opts)
   const leaderSheet = sheets[0] ?? initial.party?.[0] ?? Object.keys(initial.characters)[0] ?? ''
   const zoneStack = leaderSheet
-    ? resolveActorZoneStack(initial, leaderSheet, loc ? { map: loc.map, at: loc.at, placeKey: loc.placeKey } : undefined)
+    ? resolveActorZoneStack(initial, leaderSheet, loc ?? undefined)
     : null
   const zoneTerms = zoneStack?.safety?.restTerms() ?? null
   const effectiveSafe = opts.safe === true || (opts.safe === undefined && Boolean(zoneTerms?.safe))
@@ -255,13 +253,13 @@ export function performRest(id: string, opts: RestOptions): RestResult {
       null
     const baseChance =
       opts.ambushChance ??
-      (zoneCampPct !== null ? zoneCampPct / 100 : (opts.kind === 'long' ? 0.35 : 0.15))
+      (zoneCampPct !== null ? zoneCampPct / 100 : 0)
     const modifier = Math.max(0, opts.ambushModifier ?? 1)
     const effectiveChance = Math.max(0, Math.min(1, baseChance * modifier))
-    if (effectiveChance > 0 && Math.random() < effectiveChance) {
+    if (effectiveChance > 0 && roll(initial.id, `ambush:${initial.clock.time}:${opts.kind}`) < effectiveChance) {
       const partialSeconds = Math.max(
-        timeDef.roundSeconds || 6,
-        Math.round((opts.kind === 'long' ? timeDef.longRestSeconds : timeDef.shortRestSeconds) * 0.4)
+        timeDef.roundSeconds,
+        Math.round((opts.kind === 'long' ? timeDef.longRestSeconds : timeDef.shortRestSeconds) * timeDef.ambushAt)
       )
       const interrupted = restTime(id, partialSeconds, 'camp_ambush', sheets)
       if (interrupted) return interrupted
@@ -318,7 +316,7 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   const wellRestedBuff =
     opts.wellRestedBuff !== undefined
       ? opts.wellRestedBuff
-      : (zoneTerms?.wellRestedBuff || (effectiveSafe ? 'well_rested' : ''))
+      : (zoneTerms?.wellRestedBuff || '')
   const interrupted = restTime(id, timeDef.longRestSeconds, 'long_rest', sheets)
   if (interrupted) return interrupted
   const wellRestedApplied = reviveAndBuffOnRest(saves.get(id), sheets, 'long', wellRestedBuff)
@@ -333,10 +331,12 @@ export function performRest(id: string, opts: RestOptions): RestResult {
     effectiveSetRespawn && loc
       ? {
           map: loc.map,
+          layer: loc.layer,
           at: loc.at,
           placeKey: loc.placeKey,
           label: opts.label?.trim() || loc.placeKey || loc.map,
-          setAt: saves.get(id).clock.time
+          setAt: saves.get(id).clock.time,
+          ...(saves.get(id).cameFrom ? { cameFrom: saves.get(id).cameFrom } : {})
         }
       : null
 
@@ -347,7 +347,7 @@ export function performRest(id: string, opts: RestOptions): RestResult {
   }))
   if (respawn) respawnSet = true
 
-  for (const use of worlds.mapUses(rested.world)) {
+  for (const use of worlds.outlineUses(rested.world)) {
     try {
       wakeMapSpawners(rested.world, use.map, false)
     } catch (err) {

@@ -1,0 +1,90 @@
+{
+  "id": "save_1",
+  "name": "First run",
+  "world": "vale",
+  "createdAt": 1798253241158,
+  "updatedAt": 1798253241165,
+  "clockId": "",
+  "clock": {
+    "time": 0
+  },
+  "npcs": {},
+  "flags": {
+    "door_open": true
+  },
+  "used": [
+    "gift"
+  ],
+  "characters": {},
+  "stand": {
+    "town": {
+      "hero": {
+        "at": {
+          "x": 400,
+          "y": 500
+        },
+        "actions": "",
+        "decisions": ""
+      }
+    },
+    "house": {
+      "friend": {
+        "at": {
+          "x": 120,
+          "y": 130
+        },
+        "actions": "",
+        "decisions": ""
+      }
+    }
+  },
+  "records": {},
+  "journeys": {},
+  "board": [],
+  "thingFlags": {
+    "town": {
+      "lit": true
+    }
+  },
+  "placed": {},
+  "party": [
+    "hero",
+    "friend"
+  ],
+  "respawn": {
+    "map": "town",
+    "at": {
+      "x": 100,
+      "y": 110
+    },
+    "placeKey": "square",
+    "label": "Square",
+    "setAt": 5
+  },
+  "mapLayers": {
+    "town": {
+      "backdrop": {
+        "visible": false,
+        "solid": true
+      }
+    }
+  },
+  "spawnerStates": {
+    "town": {
+      "wolf-den": {
+        "disabled": true
+      }
+    }
+  },
+  "objects": {
+    "town": {
+      "chest": {
+        "locked": false,
+        "looted": false,
+        "gold": 12,
+        "items": [],
+        "initialized": true
+      }
+    }
+  }
+}

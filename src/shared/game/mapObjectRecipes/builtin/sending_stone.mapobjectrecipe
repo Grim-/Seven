@@ -1,0 +1,16 @@
+[meta]
+id = sending_stone
+name = "Sending Stone"
+tags = communicator, talk, view, starter
+description = "An arcane relay or scrying stone that opens the diegetic Communicator window to reach distant contacts across the world."
+order = 135
+
+[object]
+collision = when_allowed
+width = 32
+height = 48
+footprint = 0.15, 0.6, 0.7, 0.35
+description = "A rune-carved stone humming softly with distant voices across the ether."
+
+[pieces]
+communicator deviceTitle="Sending Stone" channel=arcane range=world canContactDead=false

@@ -71,6 +71,7 @@ const notify: ToolDef = {
   name: 'notify_user',
   group: 'ui',
   needsWorkspace: false,
+  terminal: 'after_text',
   description: 'Show the user a short notification without waiting for a reply.',
   params: {
     type: 'object',
@@ -130,23 +131,6 @@ const gather: ToolDef = {
     return `${head}${problems}\n\n${parts.join('\n\n')}`.trim()
   }
 }
-
-const suggest = presentationTool({
-  type: 'suggest',
-  group: 'ui',
-  fixed: true,
-  terminal: true,
-  description: 'Replies the user can send with one tap, offered as jumping off points once your reply ends.',
-  fields: {
-    replies: {
-      type: 'array',
-      items: { type: 'string' },
-      description: 'short and varied plain-text suggestions.'
-    }
-  },
-  title: () => 'Suggestions',
-  result: (f) => `The ${(Array.isArray(f.replies) ? f.replies : []).length} replies will be shown to the user as buttons when your reply ends. Don't call suggest again in this reply.`
-})
 
 const runStoryboard: ToolDef = {
   name: 'run_storyboard',
@@ -267,4 +251,4 @@ const runStoryboard: ToolDef = {
   }
 }
 
-export const UI_TOOLS: ToolDef[] = [choices, notify, gather, suggest, runStoryboard]
+export const UI_TOOLS: ToolDef[] = [choices, notify, gather, runStoryboard]

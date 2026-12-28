@@ -19,11 +19,11 @@ describe('TriggerZone spatial-glue model & conditions', () => {
       once: true,
       conditions: [
         { type: 'storyFlag', key: 'gate_unlocked' },
-        { type: 'not', of: { type: 'storyFlag', key: 'alarm_active' } }
+        { type: 'not', condition: { type: 'storyFlag', key: 'alarm_active' } }
       ],
       targets: [
         { id: 't1', kind: 'object', targetKey: 'prop:door_1' },
-        { id: 't2', kind: 'board', boardId: 'ambush_logic', boardKind: 'logic', subInputs: { dc: '14' } },
+        { id: 't2', kind: 'board', boardId: 'ambush_logic', boardKind: 'logic', propertyOverrides: { dc: 14 } },
         { id: 't3', kind: 'signal', signal: 'gate_opened' }
       ]
     })
@@ -41,7 +41,7 @@ describe('TriggerZone spatial-glue model & conditions', () => {
   it('evaluates composable conditions via firstBlockingCondition', () => {
     const conds = [
       { type: 'storyFlag', key: 'has_key' },
-      { type: 'not', of: { type: 'storyFlag', key: 'cursed' } }
+      { type: 'not', condition: { type: 'storyFlag', key: 'cursed' } }
     ]
     const blocked1 = firstBlockingCondition(conds, { flags: { has_key: false, cursed: false } } as never)
     assert.equal(blocked1?.key, 'has_key')

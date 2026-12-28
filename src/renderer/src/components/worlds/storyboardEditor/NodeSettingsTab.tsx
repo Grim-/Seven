@@ -23,6 +23,7 @@ import { ExtensionSchemaInspector } from '../../canvasEditor/ExtensionSchemaInsp
 import { openArtMenu } from '../../play/stageVisuals'
 import { Button, DraftInput, NamedIcon } from '../../ui'
 import { StoryNodeInspectorFields } from '../StoryNodeInspectorFields'
+import { getNodeCard } from '../inspector/cardRegistry'
 import { isVisualDisplayNode, StoryNodeVisualPreview } from '../StoryNodeVisualPreview'
 import { nodeIcon } from './icons'
 
@@ -88,7 +89,7 @@ export function NodeSettingsTab({
               placeholder={selectedMeta.label}
               className="h-7 w-56 max-w-[45vw] border border-line/50 tone-well-70 px-2 font-display text-[12px] font-bold text-ink focus:border-accent focus:outline-none"
             />
-            {selectedNode.kind === 'scene_line' && openSceneDirector && (
+            {Boolean(getNodeCard(selectedNode.kind)?.Director) && openSceneDirector && (
               <Button
                 size="sm"
                 variant="primary"
@@ -98,7 +99,7 @@ export function NodeSettingsTab({
                 Scene Director ↗
               </Button>
             )}
-            {selectedNode.kind === 'sub_storyboard' && (
+            {Boolean(boardNodeRegistry.get(selectedNode.kind)?.subGraph) && (
               selectedNode.data.storyboardId && boardById.has(selectedNode.data.storyboardId) ? (
                 <Button
                   size="sm"
@@ -200,7 +201,7 @@ export function NodeSettingsTab({
               boardTitle={activeBoard.title}
               allBoardOptions={allBoardOptions.filter((o) => o.value !== activeBoard.id)}
               targetSubBoard={
-                selectedNode.kind === 'sub_storyboard' && selectedNode.data.storyboardId
+                boardNodeRegistry.get(selectedNode.kind)?.subGraph && selectedNode.data.storyboardId
                   ? (boardById.get(selectedNode.data.storyboardId) ?? null)
                   : null
               }
@@ -210,7 +211,7 @@ export function NodeSettingsTab({
         </div>
 
         {/* Compact Collapsible Sub-Graph Field Exposure Fold (collapsed by default unless pinned!) */}
-        {selectedNode.kind !== 'sub_storyboard' && (() => {
+        {!boardNodeRegistry.get(selectedNode.kind)?.subGraph && (() => {
           const fields = exposableFieldsForNode(selectedNode)
           if (!fields.length) return null
           const pinnedCount = (selectedNode.exposedFields ?? []).length

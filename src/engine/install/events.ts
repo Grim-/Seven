@@ -1,5 +1,4 @@
 import { EventEmitter } from 'node:events'
-import type { InstallProgress } from '@shared/types'
 
 class InstallEvents extends EventEmitter {
   changed(helper: string): void {
@@ -9,10 +8,6 @@ class InstallEvents extends EventEmitter {
 
   onHelper(helper: string, fn: () => void): void {
     this.on(`changed:${helper}`, fn)
-  }
-
-  progress(p: InstallProgress): void {
-    this.emit('progress', p)
   }
 }
 

@@ -73,7 +73,7 @@ function sampleComp(comp: Comp, px: number, py: number, width: number, height: n
   return 0
 }
 
-import { FloatPort, IntPort } from '../ports'
+import { FloatPort, IntPort, heightOutPort, seedOffsetPort, warpPort } from '../ports'
 
 export class TerracedMesaNode extends MapNodeDef {
   readonly id = 'gen_terraced_mesa'
@@ -83,16 +83,16 @@ export class TerracedMesaNode extends MapNodeDef {
   readonly description = 'Generates stepped canyon mesas with terraced elevation, steep cliff bands, and flat plateau masks.'
 
   readonly inputs: readonly MapInputSpec[] = [
-    new FloatPort('scale', 'Scale', { default: 3.5, hint: 'Number of major mesa formations across the map.' }),
+    new FloatPort('scale', 'Scale', { default: 3.5, span: { min: 0.5, max: 32, step: 0.5 }, hint: 'Number of major mesa formations across the map.' }),
     new IntPort('steps', 'Terraces', { default: 5, span: { min: 2, max: 16, step: 1 }, hint: 'Number of stepped elevation tiers from canyon floor to summit.' }),
     new FloatPort('sharpness', 'Cliff Sharpness', { default: 0.75, hint: 'Controls cliff steepness from rolling slopes (0) to sheer walls (1).' }),
-    new FloatPort('warp', 'Warp', { default: 0.35, hint: 'Bends terrace contours organically; accepts a mask.' }),
+    warpPort({ default: 0.35 }),
     new IntPort('octaves', 'Detail Octaves', { default: 4, span: { min: 1, max: 6, step: 1 }, section: 'Settings', hint: 'Layers of noise detail shaping the plateau edges.' }),
-    new IntPort('seedOffset', 'Seed Offset', { default: 0, span: { min: -9999, max: 9999, step: 1 }, section: 'Settings', hint: 'Shifts the mesa pattern independently of the map seed.' }),
+    seedOffsetPort(),
   ]
 
   readonly outputs: readonly MapOutputSpec[] = [
-    new FloatPort('height', 'Height', { hint: 'Stepped elevation field from 0 to 1.' }),
+    heightOutPort(),
     new FloatPort('cliffs', 'Cliffs', { hint: 'Mask highlighting steep drop-offs between terraces.' }),
     new FloatPort('plateaus', 'Plateaus', { hint: 'Mask of flat walkable terrace surfaces.' }),
     new FloatPort('tier', 'Tier Index', { hint: 'Flat 0–1 value per elevation step for biome layering.' }),
@@ -130,15 +130,16 @@ export class TerracedMesaNode extends MapNodeDef {
     const outPlateaus = new Float32Array(total)
     const outTier = new Float32Array(total)
 
-    const invMaxDim = scale / Math.max(width, height)
+    // Mesas are laid over the whole map; each cell of the part worked out is placed by where it is in it.
+    const invMaxDim = scale / Math.max(io.extent.width, io.extent.height)
     const band = 0.04 + (1 - sharpness) * 0.46
 
     for (let py = 0; py < height; py++) {
       const rowOffset = py * width
       for (let px = 0; px < width; px++) {
         const idx = rowOffset + px
-        let ux = (px + 0.5) * invMaxDim
-        let uy = (py + 0.5) * invMaxDim
+        let ux = (io.column + px + 0.5) * invMaxDim
+        let uy = (io.row + py + 0.5) * invMaxDim
 
         const w = clamp(sampleComp(warpIn.comp, px, py, width, height), 0, 3)
         if (w > 0) {

@@ -1,20 +1,23 @@
 import { binaryOf, fieldFromBinary } from 'agent_map_gen'
 import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec, PortType } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
-import { eachField, intPickIn, pickIn, rangeIn } from '../io'
+import { cellHash } from '../../noiseOps'
+import { eachField, intPickIn, pickIn, placeOf, rangeIn, reachOf } from '../io'
+import { measuredReach } from '../passes'
 import { sameAsIn } from '../polyIn'
 import { PolyPort } from '../ports'
 
-function runAutomataPass(grid: Uint8Array, w: number, h: number, worker: string, chance: number, seed: number): Uint8Array {
+/**
+ * One pass over a `w` × `h` grid lying at `place` (`placeOf`): each cell's chance is worked out from its place in the
+ * whole map, and the two cells along the whole map's edge are left as they are, so any part of the map comes out the same.
+ */
+function runAutomataPass(grid: Uint8Array, w: number, h: number, place: ReturnType<typeof placeOf>, worker: string, chance: number, seed: number): Uint8Array {
   const next = new Uint8Array(grid)
-  let rng = (seed ^ 0x517cc1b7) >>> 0
-  const rand = () => {
-    rng = (Math.imul(rng, 1664525) + 1013904223) >>> 0
-    return rng / 4294967296
-  }
-  for (let y = 2; y < h - 2; y++) {
-    for (let x = 2; x < w - 2; x++) {
+  const { column, row, whole } = place
+  for (let y = Math.max(1, 2 - row); y < Math.min(h - 1, whole.height - 2 - row); y++) {
+    for (let x = Math.max(1, 2 - column); x < Math.min(w - 1, whole.width - 2 - column); x++) {
       const idx = y * w + x
+      const rand = () => cellHash(column + x, row + y, seed ^ 0x517cc1b7)
       const on = grid[idx] > 0
       let walls8 = 0
       let walls4 = 0
@@ -49,9 +52,10 @@ export class AutomataNode extends MapNodeDef {
   readonly order: number
   readonly group = 'Mask & Shape Ops'
   readonly seeded = true
+  readonly iterations = rangeIn('iterations', 'Iterations', [1, 3], { min: 1, max: 8, step: 1 }, 'Automata')
   readonly inputs: readonly MapInputSpec[] = [
     new PolyPort('in', 'Shape', { hint: '0.5 or more is solid.' }),
-    rangeIn('iterations', 'Iterations', [1, 3], { min: 1, max: 8, step: 1 }, 'Automata'),
+    this.iterations,
     rangeIn('chance', 'Apply Chance', [0.55, 0.85], { min: 0, max: 1, step: 0.05 }, 'Automata')
   ]
   readonly outputs: readonly MapOutputSpec[] = [new PolyPort('out', 'Shape', { hint: 'The reworked shape: 1 solid, 0 open.' })]
@@ -68,6 +72,12 @@ export class AutomataNode extends MapNodeDef {
     this.description = `Cellular automata, ${label.toLowerCase()}: reworks a shape cell by cell from its neighbours (0.5 or more counts as solid). Each lane of a number, or each continuous channel of a Map, is reworked on its own.`
   }
 
+  /** Each pass reads a cell's eight neighbours, so it reads as many cells away as it makes passes. */
+  reach(params: Record<string, unknown>, wired: (port: string) => boolean): number {
+    return reachOf(params, wired, this.iterations)
+  }
+  readonly passes = measuredReach('iterations', (largest) => largest, (io) => this.evaluate(io))
+
   outputTypes(inputs: Readonly<Record<string, PortType | null>>): Partial<Record<string, PortType>> {
     return sameAsIn(inputs, 'out')
   }
@@ -78,7 +88,7 @@ export class AutomataNode extends MapNodeDef {
     const chance = pickIn(io, 'chance', 0.7)
     const out = eachField(io, io.input('in'), (values, w, h) => {
       let grid = binaryOf(values)
-      for (let i = 0; i < iterations; i++) grid = runAutomataPass(grid, w, h, worker, chance, io.seed + i * 97)
+      for (let i = 0; i < iterations; i++) grid = runAutomataPass(grid, w, h, placeOf(io, w, h), worker, chance, io.seed + i * 97)
       return fieldFromBinary(grid)
     })
     return out ? { out } : {}

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type RefObject } from 'react'
+import { pushEscapeLayer } from '../../../lib/escape'
 
 export type BeatPointerDragPayload =
   | { kind: 'line'; fromIdx: number; label: string }
@@ -197,20 +198,16 @@ export function useBeatPointerDrag({
 
       const onUp = (ev: PointerEvent) => finish(ev, false)
       const onCancel = (ev: PointerEvent) => finish(ev, true)
-      const onKey = (ev: KeyboardEvent) => {
-        if (ev.key === 'Escape') clearAll()
-      }
-
       window.addEventListener('pointermove', onMove, { passive: false })
       window.addEventListener('pointerup', onUp)
       window.addEventListener('pointercancel', onCancel)
-      window.addEventListener('keydown', onKey)
+      const dropEscape = pushEscapeLayer(clearAll)
 
       cleanupRef.current = () => {
         window.removeEventListener('pointermove', onMove)
         window.removeEventListener('pointerup', onUp)
         window.removeEventListener('pointercancel', onCancel)
-        window.removeEventListener('keydown', onKey)
+        dropEscape()
       }
     },
     [clearAll, computeBeatDrop, computeLineDrop]

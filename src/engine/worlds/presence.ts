@@ -7,6 +7,8 @@ import { npcActorId, npcToSheet } from '@shared/worldNpcs'
 import { gameDefs } from '../../modules/game/store'
 import { getSheet, sheetIds, sheetLine } from '../library/sheets'
 import type { CharacterSheet } from '@shared/types'
+import { visitOf } from '@shared/game/crossing/cameFrom'
+import { standingIn, type GameSave } from '@shared/game/save'
 import { agentAccess } from '../agents/access'
 import { npcs } from './npcs'
 import { worlds } from './store'
@@ -50,6 +52,16 @@ export function visitorsOf(ids: string[]): PlaceVisitor[] {
   })
 }
 
+/** The places an actor is at: from where the save (else `where`) says they are, kept to the map they stand on. */
+export function placesOfActor(world: string, save: GameSave | null, uses: WorldMapUse[], places: Record<string, unknown>, actor: string, where: string): string[] {
+  const map = standingIn(save, uses, actor)?.map
+  const keys = placesIn(save?.characters[actor]?.where ?? where, world, places)
+  if (!map) return keys
+  const visit = visitOf(save, actor)
+  if (visit?.map === map) return [visit.place]
+  return placesOnMap(uses, map, keys)
+}
+
 export function whoIsHere(world: string, mapUses?: WorldMapUse[]): Record<string, PlaceVisitor[]> {
   if (!worlds.exists(world)) return {}
   const places = worlds.entities(world, PLACE_TYPE_KEY, false)
@@ -58,14 +70,8 @@ export function whoIsHere(world: string, mapUses?: WorldMapUse[]): Record<string
   const save = saveInPlay(world, false)
   const seen = new Set<string>()
 
-  const uses = mapUses ?? worlds.mapUses(world)
-  const resolvedPlacesFor = (actorId: string, where: string): string[] => {
-    const map = uses.find(use => save?.stand[use.map]?.[actorId] || use.stand[actorId])?.map
-    const keys = placesIn(save?.characters[actorId]?.where ?? where, world, places)
-    if (!map) return keys
-    if (save?.placeVisit?.map === map && save.party?.includes(actorId)) return [save.placeVisit.place]
-    return placesOnMap(uses, map, keys)
-  }
+  const uses = mapUses ?? worlds.outlineUses(world)
+  const resolvedPlacesFor = (actorId: string, where: string): string[] => placesOfActor(world, save, uses, places, actorId, where)
 
   const pushSheet = (id: string, requireUnbound: boolean) => {
     if (seen.has(id)) return

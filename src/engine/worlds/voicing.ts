@@ -36,7 +36,7 @@ export function placedWhatYouAre(world: string, at: PlacedRef, speakerSheet: str
   const entity = sideOf(world, { placed: at }).entity
   return whatYouAre(entity, {
     sort: 'a map object',
-    place: worlds.mapUses(world).find((u) => u.map === at.map)?.instance.name,
+    place: worlds.outlineUse(world, at.map)?.instance.name,
     owner: ownerFacts(world, entity.ownedBy(), speakerSheet)
   })
 }

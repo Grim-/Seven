@@ -1,4 +1,5 @@
 import { useContext } from 'react'
+import { Image as ImageIcon } from 'lucide-react'
 import type { ImageLayerData } from '@shared/maps'
 import { registerLayerType } from '../layerTypes'
 import { paintPicture } from '../../../game/map/paintPicture'
@@ -11,4 +12,10 @@ export function ImageLayer({ layer }: { layer: ImageLayerData }) {
   return <PictureBox layer={layer} editing={editing} selected={editing} hit={editing} onChange={(patch) => handlers.onChange?.(layer.id, patch)} />
 }
 
-registerLayerType('image', { tag: 'Image', Layer: ImageLayer, paint: paintPicture })
+registerLayerType('image', {
+  tag: 'Image',
+  label: () => 'Image Layer',
+  Icon: () => <ImageIcon className="h-3.5 w-3.5 text-tint-cyan" />,
+  Layer: ImageLayer,
+  paint: paintPicture
+})

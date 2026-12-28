@@ -1,21 +1,31 @@
 [meta]
 id = builtin:mutate:water-to-lava
-name = Volcanic Flood (Water to Lava)
-tags = mutation, lava, fire
+name = Volcanic Cataclysm (Magma Seas)
+tags = mutation, lava, fire, cataclysm
 category = Mutations
-order = 12
-size = 64
+order = 17
+size = 200
 seed = water-to-lava
-description = Reads the active map in place and turns all liquid/water tiles into lava without altering the landmasses or coastline.
+description = Turns seas and rivers into molten lava while radiating a heatwave across nearby coastlines to scorch surrounding biomes.
+
+[properties]
+heat = float(value=0.55, span={ min: 0, max: 1, step: 0.01 }) name="Heat Wave" section="Volcanic" exposed=true
 
 [nodes]
-n_map = get_map(map="@active") at=60,180
-n_liquid = select_tile(match=liquid) at=360,380
-n_lava = fill_map(fill=lava) at=680,180
-n_out = map_output(layerName="Volcanic Flood") at=1000,180
+n_map = map_in at=60,180
+n_heat = value_unit property=heat at=60,360
+n_add_t = math_add at=360,340
+n_scorch = fill_map(fill=temperate, invert=false) at=660,180
+n_liquid = select_tile(match=liquid) at=660,420
+n_lava = fill_map(fill=magma_water, invert=false) at=980,180
+n_out = map_output(layerName="Magma Seas", goBetween=true) at=1300,180
 
 [wires]
+n_map.out -> n_scorch.in
+n_map.out.temperature -> n_add_t.a
+n_heat.value -> n_add_t.b
+n_add_t.out -> n_scorch.in.temperature
 n_map.out.tiles -> n_liquid.tiles
-n_map.out -> n_lava.in
+n_scorch.out -> n_lava.in
 n_liquid.mask -> n_lava.mask
 n_lava.out -> n_out.map

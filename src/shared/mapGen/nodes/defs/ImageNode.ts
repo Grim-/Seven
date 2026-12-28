@@ -1,10 +1,10 @@
 import { gridOf, numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
-import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import { MapNodeDef, registerMapNode, type MapRefIssue } from '@shared/extensions/mapGen/nodes'
 import { PICTURE_CONTROL } from '../../controls'
 import { mapGenHost } from '../../host'
-import { fieldValue, numIn } from '../io'
-import { ColorPort, FloatPort, IntPort, Vec2Port } from '../ports'
+import { fieldValue, notPlaced, numIn } from '../io'
+import { FloatPort, IntPort, Vec2Port, colorFieldPort } from '../ports'
 
 export class ImageNode extends MapNodeDef {
   readonly id = 'image_field'
@@ -18,11 +18,26 @@ export class ImageNode extends MapNodeDef {
     new IntPort('repeat', 'Tile', { hint: 'How many times the picture repeats within Size', default: 1, span: { min: 1, max: 16, step: 1 } })
   ]
   readonly outputs: readonly MapOutputSpec[] = [
-    new ColorPort('color', 'Color', { hint: 'The picture: R, G, B, A per cell, each 0–1.' }),
+    colorFieldPort(),
     new FloatPort('brightness', 'Brightness', { hint: '0 black – 1 white' })
   ]
   readonly params: readonly ExtensionParamField[] = [{ kind: 'text', id: 'image', label: 'Picture', control: { id: PICTURE_CONTROL }, default: '', group: 'Image' }]
   readonly look: GraphNodeLook = { picture: 'color' }
+  /** A picture is a grid of its own size, not laid over the map. */
+  readonly placed = notPlaced
+  /** Reads its picture's pixels from the window. */
+  readonly needsHost = () => true
+
+  validateRefs(nodeId: string, params: Record<string, unknown>, hasAsset?: (id: string) => boolean): MapRefIssue[] {
+    const img = String(params.image ?? '').trim()
+    if (!img) {
+      return [{ key: `ref:image:${nodeId}`, nodeId, severity: 'warning', kind: 'image', ref: '', message: 'Pick a picture on this Image node.' }]
+    }
+    if (hasAsset && !hasAsset(img)) {
+      return [{ key: `ref:image:${nodeId}`, nodeId, severity: 'warning', kind: 'image', ref: img, message: `Picture "${img}" is not in this vault — pick a replacement.` }]
+    }
+    return []
+  }
 
   async evaluate(io: GraphNodeIO): Promise<GraphNodeResult> {
     const image = String(io.param('image') ?? '')

@@ -22,6 +22,7 @@ import type { WidgetChoice, WidgetProviderInfo } from '@shared/types'
 import { glanceView, registerGlanceView } from '../../registries/glances'
 import { MissingWidget, registerWidgetUi, type WidgetBodyProps, type WidgetEditorProps } from '../../registries/widgets'
 import { noteFailure } from '../../store/problems'
+import { loadingLabel, useModelLoad } from '../models/modelLoad'
 
 function Label({ children }: { children: ReactNode }) {
   return <div className="font-label text-[10px] font-semibold caps-22 text-accent-soft">{children}</div>
@@ -137,9 +138,10 @@ function RecentGlance() {
 function SystemGlance() {
   const stats = useSystemStats()
   const host = useModels((s) => s.host)
+  const load = useModelLoad(host.modelId)
   const models = useModels((s) => s.list)
   const vault = useVault((s) => s.status)
-  const model = host.status === 'ready' ? modelName(models, host.modelId) : host.status === 'loading' ? `loading ${Math.round(host.progress * 100)}%` : host.status === 'error' ? 'error' : 'none loaded'
+  const model = host.status === 'ready' ? modelName(models, host.modelId) : host.status === 'loading' ? loadingLabel(load).toLowerCase() : host.status === 'error' ? 'error' : 'none loaded'
   return (
     <div className="flex h-full flex-col gap-2.5 overflow-hidden">
       <div className="flex items-center justify-between gap-2 font-ui text-[11px]">

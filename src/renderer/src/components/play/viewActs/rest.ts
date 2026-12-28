@@ -7,7 +7,7 @@ import { registerViewAct } from './registry'
 function runCampRest(
   kind: 'short' | 'long',
   data: Record<string, unknown>,
-  host: { save: { id: string } | null; map: { id: string }; tokens: { visitor: { sheet: string; game?: unknown }; at: { x: number; y: number } }[] }
+  host: { save: { id: string } | null; map: { id: string; space: string }; tokens: { visitor: { sheet: string; game?: unknown }; at: { x: number; y: number } }[] }
 ): void {
   if (!host.save) return
   const sheets = host.tokens.filter((t) => Boolean(t.visitor.game)).map((t) => t.visitor.sheet)
@@ -22,7 +22,7 @@ function runCampRest(
     wellRestedBuff: typeof data.wellRestedBuff === 'string' ? data.wellRestedBuff : '',
     label: typeof data.label === 'string' && data.label ? data.label : 'Field Camp',
     map: host.map.id,
-    at: leaderAt
+    spot: leaderAt ? { map: host.map.id, layer: host.map.space, at: leaderAt } : undefined
   })
     .then((res) => {
       if (res.ambushed) {
@@ -52,12 +52,12 @@ registerViewAct('long_rest', (data, { host }) => {
 
 registerViewAct('open_rest_point', (data, { host }) => {
   usePlayMode.getState().openRestModal({
-    label: typeof data.label === 'string' && data.label ? data.label : 'Safe Rest Point',
+    label: typeof data.label === 'string' ? data.label : '',
     allowShort: data.allowShort !== false,
     allowLong: data.allowLong !== false,
     costGold: typeof data.costGold === 'number' ? Math.max(0, data.costGold) : 0,
     setsRespawn: data.setsRespawn !== false,
-    wellRestedBuff: typeof data.wellRestedBuff === 'string' ? data.wellRestedBuff : 'well_rested',
+    wellRestedBuff: typeof data.wellRestedBuff === 'string' ? data.wellRestedBuff : '',
     safe: data.safe !== false,
     map: host.map.id
   })

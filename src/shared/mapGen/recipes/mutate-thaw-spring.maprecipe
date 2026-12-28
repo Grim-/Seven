@@ -1,30 +1,32 @@
 [meta]
 id = builtin:mutate:thaw-spring
-name = Spring Thaw (Melt Snow & Ice)
-tags = mutation, weather, thaw
+name = Spring Thaw & Bloom
+tags = mutation, weather, thaw, climate
 category = Mutations
 order = 11
-size = 64
+size = 200
 seed = spring-thaw
-description = Reads the active map in place and melts snow back to grass and ice back to fresh water, preserving coastlines and terrain shape.
+description = Warms the map's temperature and boosts rainfall so snow and ice melt naturally by elevation while lowlands bloom into lush grass and forests.
+
+[properties]
+warmth = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Warmth" section="Climate" exposed=true
+rainfall = float(value=0.25, span={ min: 0, max: 1, step: 0.01 }) name="Rainfall" section="Climate" exposed=true
 
 [nodes]
-n_map = get_map(map="@active") at=60,180
-n_snow_tile = value_tile(value=snow) at=60,400
-n_snow_sel = select_tile(match=tile) at=360,380
-n_ice_tile = value_tile(value=ice) at=60,580
-n_ice_sel = select_tile(match=tile) at=360,560
-n_thaw_ground = fill_map(fill=grass) at=680,180
-n_thaw_water = fill_map(fill=fresh_water) at=1000,180
-n_out = map_output(layerName="Spring Thaw") at=1320,180
+n_map = map_in at=60,180
+n_warm = value_unit property=warmth at=60,380
+n_rain = value_unit property=rainfall at=60,520
+n_add_t = math_add at=380,340
+n_add_m = math_add at=380,500
+n_fill = fill_map(fill=temperate, invert=false) at=720,180
+n_out = map_output(layerName="Spring Thaw", goBetween=true) at=1040,180
 
 [wires]
-n_map.out.tiles -> n_snow_sel.tiles
-n_snow_tile.value -> n_snow_sel.tile
-n_map.out.tiles -> n_ice_sel.tiles
-n_ice_tile.value -> n_ice_sel.tile
-n_map.out -> n_thaw_ground.in
-n_snow_sel.mask -> n_thaw_ground.mask
-n_thaw_ground.out -> n_thaw_water.in
-n_ice_sel.mask -> n_thaw_water.mask
-n_thaw_water.out -> n_out.map
+n_map.out -> n_fill.in
+n_map.out.temperature -> n_add_t.a
+n_warm.value -> n_add_t.b
+n_add_t.out -> n_fill.in.temperature
+n_map.out.moisture -> n_add_m.a
+n_rain.value -> n_add_m.b
+n_add_m.out -> n_fill.in.moisture
+n_fill.out -> n_out.map

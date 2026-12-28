@@ -195,7 +195,7 @@ export function ScrubNumber({
             e.stopPropagation()
             commit(liveRef.current - step * (e.shiftKey ? 0.1 : 1))
           }}
-          className="relative z-[1] hidden h-full w-4 shrink-0 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent group-hover:flex cursor-pointer"
+          className="absolute inset-y-0 left-0 z-[2] flex w-4 items-center justify-center tone-well-90 text-dim opacity-0 pointer-events-none transition-opacity hover:bg-accent/20 hover:text-accent group-hover:pointer-events-auto group-hover:opacity-100 cursor-pointer"
         >
           <ChevronLeft className="h-3 w-3" />
         </button>
@@ -223,35 +223,37 @@ export function ScrubNumber({
           {unit && <span className="text-[9.5px] text-faint">{unit}</span>}
         </span>
       )}
-      {canReset && !editing && (
-        <button
-          type="button"
-          tabIndex={-1}
-          title={`Reset to ${defaultValue}`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation()
-            commit(defaultValue as number)
-          }}
-          className="relative z-[1] hidden h-full w-4 shrink-0 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent group-hover:flex cursor-pointer"
-        >
-          <RotateCcw className="h-3 w-3" />
-        </button>
-      )}
       {!editing && (
-        <button
-          type="button"
-          tabIndex={-1}
-          title={`Increase by ${step} (Shift = fine)`}
-          onPointerDown={(e) => e.stopPropagation()}
-          onClick={(e) => {
-            e.stopPropagation()
-            commit(liveRef.current + step * (e.shiftKey ? 0.1 : 1))
-          }}
-          className="relative z-[1] hidden h-full w-4 shrink-0 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent group-hover:flex cursor-pointer"
-        >
-          <ChevronRight className="h-3 w-3" />
-        </button>
+        <span className="absolute inset-y-0 right-0 z-[2] flex items-center tone-well-90 opacity-0 pointer-events-none transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
+          {canReset && (
+            <button
+              type="button"
+              tabIndex={-1}
+              title={`Reset to ${defaultValue}`}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={(e) => {
+                e.stopPropagation()
+                commit(defaultValue as number)
+              }}
+              className="flex h-full w-4 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent cursor-pointer"
+            >
+              <RotateCcw className="h-3 w-3" />
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            title={`Increase by ${step} (Shift = fine)`}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={(e) => {
+              e.stopPropagation()
+              commit(liveRef.current + step * (e.shiftKey ? 0.1 : 1))
+            }}
+            className="flex h-full w-4 items-center justify-center text-dim hover:bg-accent/20 hover:text-accent cursor-pointer"
+          >
+            <ChevronRight className="h-3 w-3" />
+          </button>
+        </span>
       )}
     </div>
   )

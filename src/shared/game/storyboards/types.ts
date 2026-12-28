@@ -4,6 +4,7 @@ import type { ConditionLeafKind } from '../rules/conditions'
 import type { ZoneMoodPreset } from '../components/zone/ZoneAtmosphere'
 import type { WorldMutation } from '../mutations'
 import type { SfxCue, StageAudioPatch } from '../../audio'
+import type { GraphProperty } from '../../graphTypes/properties'
 import type { StageCamera } from '../../stageCamera'
 import type { Backdrop, PermissionMode, ThinkingLevel, ToolChoiceMode } from '../../types'
 import type { VisualEffectInstance } from '../../visualEffects/types'
@@ -482,7 +483,6 @@ export type StoryNodeKind =
   | 'set_object_flag'
   | 'toggle_map_layer'
   | 'log_almanac'
-  | 'run_trigger_action'
   | 'fire_event'
   | 'emit_event'
   | 'control_spawner'
@@ -678,16 +678,16 @@ export interface StoryNodeData {
   partyAction?: 'recruit' | 'dismiss'
   verb?: string
   pieces?: import('../core').ComponentDef[]
-  triggerActionId?: string
   spawnerId?: string
   spawnerAction?: 'enable' | 'disable' | 'trigger' | 'reset'
   objectId?: string
   layerId?: string
   layerVisible?: boolean
-  layerSolid?: boolean
+  /** Toggle Map Layer: the object's collision type to set ('' walks over it); unset keeps it. */
+  layerCollision?: string
   authorityAction?: 'grant' | 'revoke'
   authorityTitle?: string
-  authorityRank?: 'envoy' | 'officer' | 'steward' | 'leader'
+  authorityRank?: string
   placeNow?: string
   placeLooks?: string
   regionSummary?: string
@@ -710,6 +710,8 @@ export interface StoryNodeData {
   actorRef?: string
   placeKey?: string
   mapId?: string
+  /** The map layer of `mapId` that `targetX`/`targetY` are in (by default, the party's). */
+  targetLayer?: string
   targetX?: number
   targetY?: number
   travelMinutes?: number
@@ -831,6 +833,8 @@ export interface Storyboard {
   viewport?: StoryboardViewport
   /** Explicit typed input parameters exposed when this board is reused as a Sub-Graph or called by an agent. */
   inputs?: StoryboardInputParam[]
+  /** A Logic Board's graph properties (`GraphDoc.properties`). */
+  properties?: GraphProperty[]
   trigger: StoryboardTrigger
   entryNodeId: string
   nodes: StoryNode[]
@@ -842,6 +846,9 @@ export interface StoryPortSpec {
   id: string
   label: string
   tone: 'default' | 'ok' | 'alert' | 'accent' | 'cyan'
+  hint?: string
+  ordered?: boolean
+  addStepLabel?: string
 }
 
 export interface StoryNodeCatalogEntry {

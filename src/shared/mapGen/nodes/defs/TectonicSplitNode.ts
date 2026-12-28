@@ -1,6 +1,6 @@
 ﻿import type { GraphNodeIO, GraphNodeResult, MapInputSpec, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { numIn } from '../io'
+import { numIn, placeOf } from '../io'
 
 type Grid = { width: number; height: number; values: Float32Array }
 type Comp = number | Grid
@@ -102,7 +102,7 @@ function lowerMapHeight<T extends object>(map: T, carve: Float32Array): T {
   return clone as T
 }
 
-import { FloatPort, IntPort, MapPort } from '../ports'
+import { FloatPort, IntPort, mapInPort, mapOutPort, seedOffsetPort } from '../ports'
 
 export class TectonicSplitNode extends MapNodeDef {
   readonly id = 'mod_tectonic_split'
@@ -112,21 +112,21 @@ export class TectonicSplitNode extends MapNodeDef {
   readonly description = 'Splits an existing map in two by lowering height along an organic rift, with optional land bridges.'
 
   readonly inputs: readonly MapInputSpec[] = [
-    new MapPort('in', 'Map', { hint: 'The map to split in two.' }),
-    new FloatPort('angle', 'Angle', { default: 15, hint: 'Direction of the split in degrees (0 = vertical, 90 = horizontal).' }),
+    mapInPort(),
+    new FloatPort('angle', 'Angle', { default: 15, span: { min: -180, max: 180, step: 1 }, hint: 'Direction of the split in degrees (0 = vertical, 90 = horizontal).' }),
     new FloatPort('width', 'Width', { default: 0.14, hint: 'Rift width as a fraction of the map; accepts a mask to pinch or widen.' }),
     new FloatPort('depth', 'Depth', { default: 0.65, hint: 'How much height to subtract along the split floor.' }),
     new FloatPort('meander', 'Meander', { default: 0.28, hint: 'Large-scale winding bends along the split line.' }),
     new IntPort('bridges', 'Land Bridges', { default: 0, span: { min: 0, max: 4, step: 1 }, hint: 'Number of raised chokepoint crossings left intact across the split.' }),
-    new FloatPort('offset', 'Offset', { default: 0, section: 'Settings', hint: 'Shifts the split off-center (-0.5 to 0.5).' }),
+    new FloatPort('offset', 'Offset', { default: 0, span: { min: -0.5, max: 0.5, step: 0.01 }, section: 'Settings', hint: 'Shifts the split off-center (-0.5 to 0.5).' }),
     new FloatPort('slope', 'Bank Slope', { default: 0.45, section: 'Settings', hint: 'Wall steepness from sheer chasm cliffs (0) to wide valleys (1).' }),
     new FloatPort('roughness', 'Edge Roughness', { default: 0.35, section: 'Settings', hint: 'Jagged cliff and shoreline detail along both sides of the rift.' }),
     new FloatPort('bridgeWidth', 'Bridge Width', { default: 0.08, section: 'Settings', hint: 'Width of each land-bridge crossing.' }),
-    new IntPort('seedOffset', 'Seed Offset', { default: 0, span: { min: -9999, max: 9999, step: 1 }, section: 'Settings', hint: 'Shifts the rift bends and bridge spots independently of the map seed.' }),
+    seedOffsetPort(),
   ]
 
   readonly outputs: readonly MapOutputSpec[] = [
-    new MapPort('out', 'Map', { hint: 'Input map with height lowered along the split.' }),
+    mapOutPort(),
     new FloatPort('rift', 'Rift Mask', { hint: 'Mask of the lowered channel or strait floor.' }),
     new FloatPort('banks', 'Banks & Cliffs', { hint: 'Sloped cliff or shore bands flanking both sides of the split.' }),
     new FloatPort('sideA', 'Side A', { hint: 'Mask of the first half of the map.' }),
@@ -172,9 +172,11 @@ export class TectonicSplitNode extends MapNodeDef {
     const outSideA = new Float32Array(total)
     const outSideB = new Float32Array(total)
 
-    const cx = width * 0.5
-    const cy = height * 0.5
-    const invMinDim = 1 / Math.min(width, height)
+    // The rift crosses the whole map; each cell of the part worked out is placed by where it is in it.
+    const { column, row, whole } = placeOf(io, width, height)
+    const cx = whole.width * 0.5 - column
+    const cy = whole.height * 0.5 - row
+    const invMinDim = 1 / Math.min(whole.width, whole.height)
     const cosA = Math.cos(angleRad)
     const sinA = Math.sin(angleRad)
 

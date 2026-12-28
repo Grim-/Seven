@@ -1,4 +1,4 @@
-import { ArchiveRestore, Brain, Command, Download, FolderOpen, Info, Keyboard, Lock, Package, Palette, Scale, ShieldCheck, UserRound, Volume2 } from 'lucide-react'
+import { ArchiveRestore, Brain, Command, Download, FolderOpen, Info, Keyboard, Lock, Map, Package, Palette, Scale, ShieldCheck, UserRound, Volume2 } from 'lucide-react'
 import { registerSettings } from '../../registries/settings'
 import { MemoryPanel } from '../MemoryPanel'
 import { PermissionsPanel } from '../PermissionsPanel'
@@ -11,6 +11,7 @@ import { Keybinds } from './Keybinds'
 import { Startup } from './Startup'
 import { FilesFolders } from './FilesFolders'
 import { Upkeep } from './Upkeep'
+import { MapsWork } from './MapsWork'
 import { Helpers } from './Helpers'
 import { ContentPacks } from './ContentPacks'
 import { Credits } from './Credits'
@@ -57,6 +58,7 @@ export function registerCoreSettings(): void {
   registerSettings({ id: 'startup', group: 'Look and feel', label: 'Startup and overlay', hint: 'Start with Windows, overlay', icon: <Command />, words: ['start with windows', 'overlay', 'hotkey', 'button position', 'tray'], Page: Startup })
   registerSettings({ id: 'files', group: 'Storage', label: 'Files and folders', hint: 'Data, caches, tools, models, linked', icon: <FolderOpen />, words: ['data folder', 'cache folder', 'context cache', 'tools folder', 'skills folder', 'model folders', 'linked folders', 'dropped pictures', 'off limits'], Page: FilesFolders })
   registerSettings({ id: 'upkeep', group: 'Storage', label: 'Backup and upkeep', hint: 'Backup, restore, clear, index, problems', icon: <ArchiveRestore />, words: ['back up', 'backup', 'export', 'obsidian', 'restore', 'clear everything', 'search index', 'check files', 'problems', 'errors', 'crash'], Page: Upkeep })
+  registerSettings({ id: 'maps', group: 'Storage', label: 'Maps', hint: 'Fill reach, bake batch', icon: <Map />, words: ['fill reach', 'bake batch', 'chunks', 'cells', 'generator', 'baking'], Page: MapsWork })
   registerSettings({ id: 'memory', group: 'Agents', label: 'Memory and context', hint: 'Memory limits, context cache, storage, search', icon: <Brain />, words: ['pinned memories', 'model state', 'context cache', 'kv cache', 'prompt cache', 'cache folder', 'cache hits', 'memory search model', 'embedding'], Page: MemoryPanel })
   registerSettings({ id: 'permissions', group: 'Agents', label: 'Permissions', hint: 'Allow, deny, protect', icon: <ShieldCheck />, words: ['allowed commands', 'denied commands', 'protected paths', 'shell'], Page: PermissionsPanel })
   registerSettings({ id: 'vault', group: 'Security', label: 'Vault', hint: 'Encryption, keys, vaults', icon: <Lock />, words: ['passphrase', 'lock', 'keys', 'api keys', 'vaults', 'switch vault', 'encryption'], Page: Vault })

@@ -13,11 +13,11 @@ class OpenShopNode extends LogicNodeDef {
   readonly order = 630
   readonly inputs = [
     execIn(),
-    dataIn('title', 'Shop Title', 'string', { default: { kind: 'string', value: 'Merchant Shop' } }),
-    dataIn('shopKey', 'Shop Key', 'string', { optional: true, default: { kind: 'string', value: 'shop_default' } }),
-    dataIn('tableId', 'Loot Table', 'lootTable', { optional: true }),
-    dataIn('buyRate', 'Buy Multiplier', 'float', { optional: true, default: numberValue('float', [1]), span: { min: 0.1, max: 5, step: 0.1 } }),
-    dataIn('sellRate', 'Sell Multiplier', 'float', { optional: true, default: numberValue('float', [0.6]), span: { min: 0.1, max: 2, step: 0.1 } })
+    dataIn('title', 'Shop Title', 'string', { common: true, section: 'Common', default: { kind: 'string', value: 'Merchant Shop' } }),
+    dataIn('tableId', 'Loot Table', 'lootTable', { optional: true, common: true, section: 'Common' }),
+    dataIn('buyRate', 'Buy Multiplier', 'float', { optional: true, section: 'Pricing', default: numberValue('float', [1]), span: { min: 0.1, max: 5, step: 0.1 } }),
+    dataIn('sellRate', 'Sell Multiplier', 'float', { optional: true, section: 'Pricing', default: numberValue('float', [0.6]), span: { min: 0.1, max: 2, step: 0.1 } }),
+    dataIn('shopKey', 'Save Key', 'string', { optional: true, section: 'Pricing', default: { kind: 'string', value: 'shop_default' }, hint: 'Unique key remembering this shop’s stock' })
   ]
   readonly outputs = [execOut()]
 

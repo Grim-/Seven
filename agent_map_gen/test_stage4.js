@@ -1,19 +1,22 @@
 import {
   exportToTmj,
   exportToTmjString,
-  generateDungeon,
-  generateMap,
+  ChunkGrid,
+  planDungeon,
+  planMap,
+  wholeArea,
 } from './index.js';
 
 async function run() {
   console.log('--- Testing Stage 4: Tiled TMJ Export ---');
 
-  const overworld = await generateMap({
+  const overworld = (await planMap({
     shaper: 'stamped',
     seed: 'tmj-test-1',
     width: 64,
     height: 64,
-  });
+    grid: new ChunkGrid(64, 64, 64),
+  })).over(wholeArea(64, 64));
 
   const overworldTmj = exportToTmj(overworld, {
     tileWidth: 32,
@@ -33,12 +36,12 @@ async function run() {
 
   console.log(`Overworld TMJ exported successfully: ${overworldTmj.width}x${overworldTmj.height}, ${overworldTmj.layers.length} layers`);
 
-  const dungeon = await generateDungeon({
+  const dungeon = (await planDungeon({
     kind: 'cavern',
     seed: 'tmj-test-2',
     width: 64,
     height: 64,
-  });
+  })).over(wholeArea(64, 64));
 
   const dungeonTmj = exportToTmj(dungeon, {
     tileWidth: 32,

@@ -1,5 +1,6 @@
 import { readMapRef } from '@shared/mapGen/mapRef'
-import { applyMapGraph, runMapGraph } from '../../../mapGraphs/run'
+import { applyMapGraph } from '../../../mapGraphs/applyGraph'
+import { runMapGraph } from '../../../mapGraphs/run'
 import { noteFailure } from '../../../util/report'
 import { registerRunNode } from '../../registry'
 import { resumeRun, updateRun } from '../../runner'
@@ -17,14 +18,14 @@ registerRunNode('run_map_graph', {
       let port = 'failed'
       let line = ''
       try {
-        const run = await runMapGraph(graphId)
-        if (!run.out) line = `**Map Graph:** ${run.graph.name} gave no Map${run.issues[0] ? ` (${run.issues[0]})` : ''}`
-        else if (!target || standalone) {
+        if (target && !standalone) {
+          const applied = await applyMapGraph(graphId, target)
+          line = `**Map Changed:** ${applied.map} (${applied.graph})`
           port = 'next'
-          line = `**Map Graph:** ran ${run.graph.name}`
         } else {
-          line = `**Map Changed:** ${applyMapGraph(target, run)} (${run.graph.name})`
-          port = 'next'
+          const run = await runMapGraph(graphId, { targetMap: target })
+          line = run.source ? `**Map Graph:** ran ${run.graph.name}` : `**Map Graph:** ${run.graph.name} gave no Map${run.issues[0] ? ` (${run.issues[0]})` : ''}`
+          if (run.source) port = 'next'
         }
       } catch (err) {
         noteFailure(err, 'storyboard', 'Could not run a map graph')

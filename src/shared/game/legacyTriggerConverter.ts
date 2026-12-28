@@ -1,6 +1,5 @@
 import { toId } from '../ids'
 import { cleanComponents } from './core/params'
-import { effectToStoryNode } from './storyboardConverters'
 import type { Storyboard, StoryEdge, StoryNode, StoryScrollChoice } from './storyboards'
 
 export interface LegacyRawTrigger {
@@ -261,18 +260,9 @@ function mapShop(raw: LegacyRawTrigger, worldId: string): Storyboard {
 }
 
 function mapEffects(raw: LegacyRawTrigger, worldId: string): Storyboard {
-  const defs = cleanComponents(raw.values.effects)
-  const nodes: StoryNode[] = []
-  const edges: StoryEdge[] = []
-  defs.forEach((def, idx) => {
-    const id = `eff_${idx + 1}`
-    nodes.push(effectToStoryNode(def, id, 80 + idx * 320, 140))
-    if (idx > 0) edges.push(edge(`eff_${idx}`, 'next', id, edges.length + 1))
-  })
-  if (!nodes.length) {
-    nodes.push({ id: 'eff_1', kind: 'chronicle_note', title: raw.name || 'Trigger', x: 120, y: 140, data: { text: raw.name || 'Trigger fired.' } })
-  }
-  return makeBoard(raw, worldId, nodes, edges)
+  // Its pieces run together on whoever set it off, exactly as they did: whatever they are, none is turned into something else.
+  const pieces = cleanComponents(raw.values.effects)
+  return makeBoard(raw, worldId, [{ id: 'eff_1', kind: 'run_pieces', title: raw.name || 'Trigger', x: 120, y: 140, data: { pieces, actorRef: '@player' } }], [])
 }
 
 function parsePlayLines(text: string): string[] {

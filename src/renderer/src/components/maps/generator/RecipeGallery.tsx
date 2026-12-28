@@ -1,12 +1,15 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Copy, Map as MapIcon, Trash2 } from 'lucide-react'
-import { evaluateGraph, MAP_GRAPH_KIND, seedNumber } from '@shared/graphTypes'
+import { Copy, Map as MapIcon, Trash2, Wand2 } from 'lucide-react'
+import { evaluateGraph, graphNeedsHost, graphTakes, MAP_GRAPH_KIND, seedNumber } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { mapGraphResult } from '@shared/mapGen/nodes/result'
 import type { MapGenRecipe } from '@shared/mapGen/recipeParts'
 import { cn } from '../../../lib/cn'
-import { openMenu, SearchBox, ToggleChips, type MenuItem } from '../../ui'
+import { noteFailure } from '../../../store/problems'
+import { openMenu, SearchBox, Segmented, ToggleChips, type MenuItem } from '../../ui'
 import { renderValueToCanvas } from './renderSignalToCanvas'
+import { MAP_GRAPH_KINDS, recipeUseOf } from './recipeUse'
+import { RecipeUseMark } from './RecipeUseMark'
 
 /** Cached 48×48 preview data URLs per recipe ID (tiny ~2 KB PNGs, zero Float32Arrays retained). */
 const thumbCache = new Map<string, string>()
@@ -30,8 +33,7 @@ function renderRecipeThumb(recipe: MapGenRecipe): Promise<string | null> {
 
   const promise = new Promise<string | null>((resolve) => {
     queue.push(() => {
-      // Skip host-dependent image_field / get_map recipes when rendering static gallery thumbs
-      if (recipe.graph.nodes.some((n) => n.kind === 'image_field' || n.kind === 'get_map')) {
+      if (graphNeedsHost(recipe.graph, mapNodeRegistry) || graphTakes(recipe.graph, mapNodeRegistry)) {
         running = false
         drainQueue()
         resolve(null)
@@ -54,7 +56,7 @@ function renderRecipeThumb(recipe: MapGenRecipe): Promise<string | null> {
           if (url) thumbCache.set(key, url)
           return url
         })
-        .catch(() => null)
+        .catch(noteFailure('maps', `Could not draw the "${recipe.name}" recipe's picture`, () => null))
         .finally(() => {
           inflight.delete(key)
           running = false
@@ -112,15 +114,25 @@ export function MapRecipeThumb({
     }
   }, [key, recipe])
 
+  const use = recipeUseOf(recipe.graph)
+  const meta = MAP_GRAPH_KINDS[use]
+
   return (
     <div ref={ref} className={cn('relative overflow-hidden bg-bg', className)}>
+      <div className={cn('pointer-events-none absolute inset-x-0 top-0 z-10 h-0.5', meta.dot)} aria-hidden />
       {thumb ? (
         <img src={thumb} alt={recipe.name} draggable={false} className="h-full w-full object-cover [image-rendering:pixelated]" />
+      ) : use === 'change' ? (
+        <div className="flex h-full w-full flex-col items-center justify-center gap-1.5 bg-tint-cyan/5 px-3 text-center">
+          <Wand2 className="h-5 w-5 text-tint-cyan/80" />
+          <span className="font-label text-[9px] font-semibold caps-8 text-tint-cyan">Modifies Existing Map</span>
+        </div>
       ) : (
         <div className="flex h-full w-full items-center justify-center text-faint">
           <MapIcon className="h-5 w-5 opacity-45" />
         </div>
       )}
+      <RecipeUseMark graph={recipe.graph} />
     </div>
   )
 }
@@ -181,21 +193,30 @@ function RecipeCard({
       : [])
   ]
 
+  const use = recipeUseOf(recipe.graph)
+  const meta = MAP_GRAPH_KINDS[use]
+
   return (
     <button
       ref={ref}
       type="button"
       onClick={() => onPick(recipe.id)}
       onContextMenu={(e) => openMenu(e, recipe.name, menu())}
-      title={recipe.description}
+      title={`${meta.label}: ${recipe.description}`}
       className={cn(
-        'group flex flex-col overflow-hidden border text-left transition-colors cursor-pointer',
+        'group flex flex-col overflow-hidden border border-l-2 text-left transition-colors cursor-pointer',
+        meta.rail,
         active ? 'border-accent bg-accent/12' : 'border-line/45 tone-well-70 hover:border-line hover:tone-panel-80'
       )}
     >
       <div className="relative aspect-square w-full overflow-hidden border-b border-line/35 bg-bg">
         {thumb ? (
           <img src={thumb} alt={recipe.name} className="h-full w-full object-cover [image-rendering:pixelated]" />
+        ) : use === 'change' ? (
+          <div className="flex h-full w-full flex-col items-center justify-center gap-1 bg-tint-cyan/5 px-2 text-center">
+            <Wand2 className="h-5 w-5 text-tint-cyan/80" />
+            <span className="font-label text-[8.5px] font-semibold caps-8 text-tint-cyan">Modifies Map</span>
+          </div>
         ) : (
           <div className="flex h-full w-full items-center justify-center text-faint">
             <MapIcon className="h-5 w-5 opacity-45" />
@@ -204,6 +225,7 @@ function RecipeCard({
         <span className="absolute left-1 top-1 border border-line/40 tone-panel-85 px-1 py-0.5 font-label text-[8.5px] caps-8 text-dim">
           {recipe.category}
         </span>
+        <RecipeUseMark graph={recipe.graph} />
       </div>
       <div className="flex items-center justify-between gap-1 px-1.5 py-1">
         <span className={cn('truncate font-ui text-[10.5px] font-medium', active ? 'text-accent' : 'text-ink')}>{recipe.name}</span>
@@ -211,6 +233,12 @@ function RecipeCard({
     </button>
   )
 }
+
+const USE_TABS = [
+  { value: 'all', label: 'All' },
+  { value: 'make', label: 'Generators' },
+  { value: 'change', label: 'Mutators' }
+] as const
 
 export function RecipeGallery({
   recipes,
@@ -227,6 +255,7 @@ export function RecipeGallery({
 }) {
   const [query, setQuery] = useState('')
   const [categories, setCategories] = useState<string[]>([])
+  const [useTab, setUseTab] = useState<'all' | 'make' | 'change'>('all')
 
   const allCategories = useMemo(
     () => [...new Set(recipes.map((r) => r.category))].map((c) => ({ value: c, label: c })),
@@ -237,21 +266,23 @@ export function RecipeGallery({
     const q = query.trim().toLowerCase()
     return recipes.filter((r) => {
       if (categories.length && !categories.includes(r.category)) return false
+      if (useTab !== 'all' && recipeUseOf(r.graph) !== useTab) return false
       if (!q) return true
       return r.name.toLowerCase().includes(q) || r.category.toLowerCase().includes(q) || r.description.toLowerCase().includes(q)
     })
-  }, [recipes, query, categories])
+  }, [recipes, query, categories, useTab])
 
   return (
     <div className="flex flex-col gap-2">
-      <SearchBox value={query} onChange={setQuery} placeholder="Filter recipes…" />
+      <SearchBox value={query} onChange={setQuery} placeholder="Filter generators & mutators…" />
+      <Segmented options={[...USE_TABS]} value={useTab} onChange={(v) => setUseTab(v as 'all' | 'make' | 'change')} />
       {allCategories.length > 1 && <ToggleChips options={allCategories} value={categories} onChange={setCategories} />}
       <div className="grid grid-cols-2 gap-2">
         {filtered.map((rec) => (
           <RecipeCard key={rec.id} recipe={rec} active={rec.id === activeId} onPick={onPick} onCopyDsl={onCopyDsl} onDelete={onDelete} />
         ))}
       </div>
-      {!filtered.length && <div className="py-6 text-center text-[11px] text-dim">No matching recipes.</div>}
+      {!filtered.length && <div className="py-6 text-center text-[11px] text-dim">No matching map graphs.</div>}
     </div>
   )
 }

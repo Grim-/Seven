@@ -32,7 +32,10 @@ import { useFileDrop } from '../../lib/useFileDrop'
 import { importPaths } from '../../lib/importFiles'
 import { useEscapeLayer } from '../../lib/escape'
 import { entryLink } from '../../store/data'
-import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
+import { ANY_STATE, pickerKeys, useKeyActions, useKeybindLabel } from '../../store/keybinds'
+
+/** The SurfaceTop switcher is open over the tabletop. */
+const SURFACES_STATE = 'overlay:surfaces'
 import { useChatViewSwitcher } from '../../lib/chatViewMode'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
@@ -953,43 +956,22 @@ function SurfaceSwitcherModal({
     return { occupied, openNeighbors: [...openMap.values()] }
   }, [state.slots])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
-      if (e.key >= '0' && e.key <= '9' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        const idx = Number(e.key)
-        const match = state.slots.find((s) => s.index === idx)
-        if (match) {
-          e.preventDefault()
-          setActiveSurface(match.id)
-          onClose()
-        }
-        return
-      }
-      const delta =
-        e.key === 'ArrowRight'
-          ? { dx: 1, dy: 0 }
-          : e.key === 'ArrowLeft'
-            ? { dx: -1, dy: 0 }
-            : e.key === 'ArrowUp'
-              ? { dx: 0, dy: -1 }
-              : e.key === 'ArrowDown'
-                ? { dx: 0, dy: 1 }
-                : null
-      if (delta) {
-        const neighbor = occupied.get(`${activeSlot.gx + delta.dx},${activeSlot.gy + delta.dy}`)
-        if (neighbor) {
-          e.preventDefault()
-          setActiveSurface(neighbor.id)
-        }
-      } else if (e.key === 'Enter') {
-        e.preventDefault()
+  useKeyActions(
+    pickerKeys(SURFACES_STATE, {
+      move: (dx, dy) => {
+        const neighbor = occupied.get(`${activeSlot.gx + dx},${activeSlot.gy + dy}`)
+        if (neighbor) setActiveSurface(neighbor.id)
+      },
+      choose: onClose,
+      pick: (n) => {
+        const match = state.slots.find((s) => s.index === n)
+        if (!match) return
+        setActiveSurface(match.id)
         onClose()
       }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [state.slots, activeSlot, occupied])
+    }),
+    [SURFACES_STATE]
+  )
 
   const widgetsBySurface = useMemo(() => {
     const map = new Map<string, Widget[]>()
@@ -1208,16 +1190,7 @@ export function BoardTabletop({
   }, [])
 
   // Ctrl + Space shortcut to open/close the SurfaceTop Switcher
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (matchesKeybind('tabletop.surfaceSwitcher', e)) {
-        e.preventDefault()
-        toggleSwitcher()
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [toggleSwitcher])
+  useKeyActions([{ id: 'tabletop.surfaceSwitcher', state: ANY_STATE, inFields: true, run: toggleSwitcher }])
 
   const validSurfaceIds = useMemo(() => new Set(surfaces.slots.map((s) => s.id)), [surfaces.slots])
 

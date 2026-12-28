@@ -1,6 +1,8 @@
 import { useState } from 'react'
 import { placePath, regionPath, type WorldMapUse } from '@shared/maps'
 import { recordKey, type WorldEntity } from '@shared/world'
+import { MapCells } from '@shared/game/cells/MapCells'
+import { mapSpaces } from '@shared/mapLayers/completeMap'
 import { WorldMapView, type AtlasCreation } from '../maps/WorldMapView'
 import { BrowsePick, Button, EmptyState, Field, Modal } from '../ui'
 import { LinkTextarea } from '../data/LinkTextarea'
@@ -75,7 +77,9 @@ export function CreateZonePane({
     eligible.find(u => Object.values(u.cellRegions ?? {}).includes(preferred)) ?? eligible[0]
   const key = recordKey(name.trim())
   const duplicate = Object.hasOwn(records, key)
-  const unavailable = !name.trim() || !key || duplicate || (territory && !use?.instance.subdivision)
+  // A region is painted on cells: the map needs them in at least one of its map layers.
+  const painted = Boolean(use && mapSpaces(use.instance).some((l) => MapCells.of({ layers: use.instance.layers, space: l.id }).any))
+  const unavailable = !name.trim() || !key || duplicate || (territory && !painted)
   const begin = () => {
     if (!use || unavailable) return
     const record = { key, name: name.trim() }
@@ -96,7 +100,7 @@ export function CreateZonePane({
         onChange={id => { setParent(id ?? ''); setMapId('') }} />
       {use ? <WorldMapPick uses={eligible} mapNameOf={mapNameOf} value={use.map} onChange={setMapId} /> :
         <EmptyState title="No available map">{inside ? 'Bind an entrance on the parent Place first.' : 'Attach a map to this world first.'}</EmptyState>}
-      {territory && use && !use.instance.subdivision && <span className="text-warn">This world map has no cells to paint.</span>}
+      {territory && use && !painted && <span className="text-warn">This world map has no cells to paint.</span>}
       <div className="flex gap-2">
         <Button disabled={!use || unavailable}
           onClick={begin}>{territory ? 'Paint cells' : 'Place object'}</Button>

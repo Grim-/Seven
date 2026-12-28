@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback } from 'react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
 import { activeStageLayoutId, stageLayout } from '../../layouts'
 import '../../layouts/all'
@@ -8,6 +8,7 @@ import { useAutoAdvance } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import { useStagePropHandler } from '../../StagePropsLayer'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 function TitleCardStage(stageProps: StageProps) {
   const { node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather } = stageProps
@@ -24,16 +25,7 @@ function TitleCardStage(stageProps: StageProps) {
 
   useAutoAdvance(node.data.autoAdvanceMs, advance)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance])
+  useStoryKeys({ next: advance })
 
   return (
     <StageShell

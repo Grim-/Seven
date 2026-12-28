@@ -19,7 +19,7 @@ const kinds = new Map<string, ConditionKind>()
 
 export function registerConditionKind(kind: ConditionKind): void {
   kinds.set(kind.kind, kind)
-  registerCondition(kind.kind, kind.check)
+  registerCondition(kind.kind, kind.check, () => Object.fromEntries(kind.sentence().flatMap((part) => (typeof part === 'string' ? [] : [[part.key, part.spec]]))))
 }
 
 export function registeredConditionKinds(): ConditionKind[] {

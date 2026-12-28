@@ -7,8 +7,10 @@ export class HighestNode extends ReduceNodeDef {
   readonly order = 242
   readonly does = 'The highest value of any cell.'
 
-  reduce(v: Float32Array): number {
-    return v.reduce((m, x) => Math.max(m, x), -Infinity)
+  readonly start = -Infinity
+
+  add(value: number, cell: number): number {
+    return Math.max(value, cell)
   }
 }
 

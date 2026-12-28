@@ -1,0 +1,16 @@
+[meta]
+id = world_map
+name = "World Map"
+tags = map, chart, view, starter
+description = "A wall chart or cartographer's table that opens the diegetic World Map window and reveals every map of the world while consulted."
+order = 130
+
+[object]
+collision = when_allowed
+width = 48
+height = 48
+footprint = 0.1, 0.55, 0.8, 0.4
+description = "A weathered parchment chart pinned across the surface, inked with roads, coastlines, and borders."
+
+[pieces]
+world_map title="World Map" revealsAll=true

@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import type { ChatHistoryItem } from './items'
 import type { ChatMessage, ContextSummary, ToolPart } from '@shared/types'
-import { NEXT_TURN, groupTurns, pairCalls, toolParts, turnItems, type FitResult, type TurnGroup } from './history'
+import { NEXT_TURN, groupTurns, pairCalls, rebuildHistory, toolParts, turnItems, type FitResult, type TurnGroup } from './history'
 import { outputFile } from '../tools/budget'
 import { writeText } from '../util/fs'
 
@@ -10,6 +10,10 @@ export const MIN_TRIM_TOKENS = 150
 export interface TrimPlan {
   parts: { part: ToolPart; tokens: number; text: string }[]
   messages: ChatMessage[]
+  /** What the trim takes out of the context. */
+  freed: number
+  /** What the model must read again because it comes after the first output trimmed. */
+  reread: number
 }
 
 export function turnsInView(messages: ChatMessage[], summary: ContextSummary | null): TurnGroup[] {
@@ -41,7 +45,10 @@ export function planTrim(
   }
   const changed = new Set(parts.map((p) => p.part.id))
   const touched = messages.filter((m) => m.parts.some((p) => p.type === 'tool' && changed.has(p.id)))
-  return { parts, messages: touched }
+  const freed = parts.reduce((sum, p) => sum + p.tokens, 0)
+  const first = turns.findIndex((t) => toolParts(t).some((p) => changed.has(p.id)))
+  const after = first < 0 ? 0 : rebuildHistory({ systemPrompt: '', messages: turns.slice(first).flatMap((t) => [t.user, ...t.replies]), slices, summary: null, fit }).reduce((sum, item) => sum + count(JSON.stringify(item)), 0)
+  return { parts, messages: touched, freed, reread: Math.max(0, after - freed) }
 }
 
 export function applyTrim(plan: TrimPlan, outputsDir: string): ChatMessage[] {

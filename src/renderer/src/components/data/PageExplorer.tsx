@@ -17,7 +17,7 @@ import { chooseFiles } from '../../lib/importFiles'
 import { FavouriteButton } from '../../lib/favourites'
 import { CopyLinkButton } from './CopyLinkButton'
 import { VIEWABLE_MEDIA_KINDS } from '../pictures/FileEditor'
-import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
+import { ANY_STATE, getKeybind, useKeyActions } from '../../store/keybinds'
 
 const VIEWABLE = VIEWABLE_MEDIA_KINDS
 const INDEX_ID = 'all:wiki-index'
@@ -116,18 +116,15 @@ export function PageExplorer({
   const up = folder ? (currentFolder?.parent ?? null) : undefined
   const parent = up && byId.has(up) ? up : null
 
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (matchesKeybind('files.parentFolder', e) && (!isTypingTarget(e) || e.altKey || e.ctrlKey || e.metaKey)) {
-        if (folder !== null) {
-          e.preventDefault()
-          onOpen(parent)
-        }
-      }
+  useKeyActions([
+    {
+      id: 'files.parentFolder',
+      state: ANY_STATE,
+      inFields: () => Boolean(getKeybind('files.parentFolder').alt || getKeybind('files.parentFolder').ctrl),
+      when: () => folder !== null,
+      run: () => onOpen(parent)
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [folder, parent, onOpen])
+  ])
 
   const fileToShellItem = (a: AssetMeta, withPath: boolean): ShellItem => {
     const ext = (/\.([A-Za-z0-9]{1,5})$/.exec(a.name)?.[1] ?? a.kind).toUpperCase()

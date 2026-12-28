@@ -10,7 +10,7 @@ export function setProblemSink(fn: (report: ProblemReport) => void): void {
   for (const report of early.splice(0)) fn(report)
 }
 
-export function report(severity: ProblemSeverity, area: string, message: string, extra: Pick<ProblemReport, 'detail' | 'sessionId'> = {}): void {
+export function report(severity: ProblemSeverity, area: string, message: string, extra: Pick<ProblemReport, 'detail' | 'sessionId' | 'fix'> = {}): void {
   const problem: ProblemReport = { severity, area, message, ...extra }
   if (sink) sink(problem)
   else early.push(problem)

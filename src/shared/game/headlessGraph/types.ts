@@ -36,8 +36,8 @@ export interface HeadlessGraphResult {
 export type BranchStatus = 'pass' | 'fail'
 
 export type Frame =
-  | { kind: 'sequence'; nodeId: string; nextIndex: number; maxBranches: number }
-  | { kind: 'selector'; nodeId: string; nextIndex: number; maxBranches: number }
+  | { kind: 'sequence'; nodeId: string; nextIndex: number }
+  | { kind: 'selector'; nodeId: string; nextIndex: number }
   | { kind: 'repeater'; nodeId: string; remaining: number; whileFlag: string }
   | { kind: 'inverter' }
   | { kind: 'force_result'; status: BranchStatus }

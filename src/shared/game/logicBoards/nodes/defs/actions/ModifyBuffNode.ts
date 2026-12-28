@@ -14,16 +14,18 @@ class ModifyBuffNode extends LogicNodeDef {
   readonly inputs = [
     execIn(),
     dataIn('target', 'Target', 'entity', { wireOnly: true }),
-    dataIn('buff', 'Buff', 'buff'),
+    dataIn('buff', 'Buff', 'buff', { common: true, section: 'Common' }),
     dataIn('action', 'Action', 'string', {
+      common: true,
+      section: 'Common',
       default: { kind: 'string', value: 'apply' },
       choices: [
         { value: 'apply', label: 'Apply' },
         { value: 'remove', label: 'Remove' }
       ]
     }),
-    dataIn('stacks', 'Stacks', 'int', { default: numberValue('int', [1]), span: { min: 1, max: 99, step: 1 } }),
-    dataIn('rounds', 'Rounds', 'int', { default: numberValue('int', [3]), span: { min: 0, max: 99, step: 1 } })
+    dataIn('stacks', 'Stacks', 'int', { section: 'Duration', default: numberValue('int', [1]), span: { min: 1, max: 99, step: 1 } }),
+    dataIn('rounds', 'Rounds', 'int', { section: 'Duration', default: numberValue('int', [3]), span: { min: 0, max: 99, step: 1 } })
   ]
   readonly outputs = [execOut()]
 

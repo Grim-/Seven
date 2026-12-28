@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ChevronDown, ChevronRight, ClipboardPaste, Copy, LayoutGrid, Play, Plus, Redo2, SlidersHorizontal, Trash2, Undo2, Unlink, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { openMenu, type MenuItem } from '../ui'
+import { ANY_STATE, registerKeybinds, useKeyActions } from '../../store/keybinds'
 import {
   CanvasEditorShell,
   CanvasStage2D,
@@ -33,14 +34,22 @@ import {
   measureNodeWidth,
   NODE_HEADER_HEIGHT,
   NODE_PORT_ROW_HEIGHT,
-  outputPortPoint
+  outputEdgePoint,
+  outputPortPoint,
+  outputRows
 } from './layout'
+import { GraphPortLegend } from './GraphPortLegend'
 import { NodeSpawnMenu, type QuickSpawnMenuState } from './NodeSpawnMenu'
-import { PortLabel } from './PortLabel'
-import type { GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone } from './types'
+import { arrangeOrderedPortTargets, nextOrderedStepSpawnPoint, reorderPortEdges } from './orderedPorts'
+import { OrderedStepRow } from './OrderedStepRow'
+import { formatPortTooltip, PortLabel } from './PortLabel'
+import { PortSocket } from './PortSocket'
+import type { GraphCanvasDrop, GraphEdgeItem, GraphNodeItem, GraphNodeTemplate, GraphPort, GraphPortTone } from './types'
+import { NodeSettingTabs } from './NodeSettingTabs'
 import type { GraphClipboardProps } from './useGraphClipboardProps'
 
-import { TONE_BORDER, TONE_COLOR as TONE_STROKE, TONE_SOCKET_EMPTY, TONE_SOCKET_FILLED } from './portTones'
+import type { GraphNodeSpec } from '@shared/graphTypes'
+import { TONE_BORDER, TONE_COLOR as TONE_STROKE } from './portTones'
 
 interface WireDraft {
   fromNodeId: string
@@ -64,9 +73,13 @@ export interface NodeGraphEditorProps<TData = unknown> {
   onConnect: (fromNodeId: string, fromPort: string, toNodeId: string, toPort?: string) => void
   /** When set, a dragged wire only targets inputs this accepts (others are skipped; folded ones are left out of the pick list). */
   canConnect?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => boolean
+  /** Optional plain-English conversion note shown while hovering a compatible target socket that converts types. */
+  describeConnection?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => string | null
   onDisconnect: (edgeId: string) => void
   /** Spawn a new node; optionally returns the newly created node ID so wire-drop spawning can auto-connect immediately! */
-  onAddNode: (kind: string, at: Point2D, autoConnectFrom?: { fromNodeId: string; fromPort: string }) => string | void
+  onAddNode: (kind: string, at: Point2D, autoConnectFrom?: { fromNodeId: string; fromPort: string }, params?: Record<string, unknown>) => string | void
+  /** Things dragged in from outside the canvas (a graph's property), each by its drag data type: dropped at a canvas point. */
+  drops?: readonly GraphCanvasDrop[]
   /**
    * Called when the user clicks or drops a wire from a node's ghost `+` dynamic output socket.
    * When `spawnAndConnect` is supplied, atomically adds the new output port, creates that node, and connects them.
@@ -80,6 +93,8 @@ export interface NodeGraphEditorProps<TData = unknown> {
   onAddInput?: (nodeId: string) => void
   /** Called when the user clicks a node's fold row (`GraphNodeItem.foldLabel`). */
   onToggleFold?: (nodeId: string) => void
+  /** Called when the user picks one of a node's settings tabs (`GraphNodeItem.foldTabs`). */
+  onPickFoldTab?: (nodeId: string, tab: string) => void
   /** Folds nodes to their headers or opens them (`GraphNodeItem.collapsed`): header chevron, node menu, Collapse All. */
   onSetCollapsed?: (nodeIds: readonly string[], collapsed: boolean) => void
   /** Each new value lays the graph out again (Auto Layout), e.g. when a preset is loaded. */
@@ -92,6 +107,13 @@ export interface NodeGraphEditorProps<TData = unknown> {
   onRemoveInput?: (nodeId: string, portId: string) => void
   /** Called when the user clicks the chevron of an expandable port. */
   onTogglePortExpand?: (nodeId: string, portId: string, side: 'in' | 'out') => void
+  /** Called when the user drags steps in an `ordered` output port's vertical grid to change execution order. */
+  onReorderPortEdges?: (
+    fromNodeId: string,
+    fromPort: string,
+    orderedEdgeIds: readonly string[],
+    arrangedPositions?: Record<string, Point2D>
+  ) => void
   onDeleteNodes: (ids: readonly string[]) => void
   /** Initial saved camera viewport restored when opening this graph. */
   initialCamera?: Camera2D | null
@@ -114,12 +136,21 @@ export interface NodeGraphEditorProps<TData = unknown> {
   rightTitle?: string
   rightPanel?: ReactNode
   rightHeaderExtra?: ReactNode
+  /** Optional registered node definitions used to auto-generate the live socket shape & colour legend. */
+  legendDefs?: readonly GraphNodeSpec[]
   toolbarExtra?: ReactNode
   canvasOverlayExtra?: ReactNode
   /** Undo / redo (Ctrl+Z / Ctrl+Y, toolbar): every node editor has one (`useUndoableState` or `useCommandHistory`). */
   history: CanvasHistory
   className?: string
 }
+
+registerKeybinds([
+  { id: 'graph.addNode', group: 'editors', label: 'Add a node at the cursor', hint: 'Opens the node list where the pointer is, in a node board.', defaultSpec: { code: 'Space', display: 'Space' } },
+  { id: 'graph.copy', group: 'editors', label: 'Copy nodes', hint: 'Copies the picked nodes and groups of a node board.', defaultSpec: { code: 'KeyC', ctrl: true, display: 'Ctrl+C' } },
+  { id: 'graph.paste', group: 'editors', label: 'Paste nodes', hint: 'Pastes copied nodes at the cursor in a node board.', defaultSpec: { code: 'KeyV', ctrl: true, display: 'Ctrl+V' } },
+  { id: 'graph.duplicate', group: 'editors', label: 'Duplicate nodes', hint: 'Duplicates the picked nodes and groups of a node board.', defaultSpec: { code: 'KeyD', ctrl: true, display: 'Ctrl+D' } }
+])
 
 /**
  * Reusable 2D Visual Node Graph Editor built directly on Seven's `CanvasEditorShell`
@@ -155,19 +186,23 @@ function NodeGraphEditorInner<TData>({
   onMoveNodes,
   onConnect,
   canConnect,
+  describeConnection,
   onDisconnect,
   onAddNode,
+  drops,
   onAddDynamicOutput,
   onConnectNewDynamicOutput,
   onRemoveDynamicOutput,
   onAddInput,
   onToggleFold,
+  onPickFoldTab,
   onSetCollapsed,
   layoutKey,
   layoutFlow,
   onTogglePortExposed,
   onRemoveInput,
   onTogglePortExpand,
+  onReorderPortEdges,
   onDeleteNodes,
   initialCamera,
   onCameraChange,
@@ -186,6 +221,7 @@ function NodeGraphEditorInner<TData>({
   rightTitle = 'Inspector',
   rightPanel,
   rightHeaderExtra,
+  legendDefs,
   toolbarExtra,
   canvasOverlayExtra,
   history,
@@ -283,12 +319,12 @@ function NodeGraphEditorInner<TData>({
         layerId: 'nodes',
         zBand: 'prop',
         zOrder: idx + (selectedNodeId === n.id ? 500 : 0),
-        bounds: { x: n.x, y: n.y, w: measureNodeWidth(n), h: measureNodeHeight(n) },
+        bounds: { x: n.x, y: n.y, w: measureNodeWidth(n), h: measureNodeHeight(n, edges) },
         selectable: true,
         draggable: true,
         resizable: false
       })),
-    [nodes, selectedNodeId]
+    [nodes, edges, selectedNodeId]
   )
 
   const picker = useMemo<CanvasPicker>(
@@ -299,7 +335,7 @@ function NodeGraphEditorInner<TData>({
     [entities]
   )
 
-  const contentBounds = useMemo(() => graphContentBounds(nodes), [nodes])
+  const contentBounds = useMemo(() => graphContentBounds(nodes, edges), [nodes, edges])
   const nodeMap = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes])
 
   const offsetOf = (id: string): Point2D =>
@@ -316,15 +352,18 @@ function NodeGraphEditorInner<TData>({
     e.preventDefault()
     e.stopPropagation()
 
-    // Alt+Click output socket immediately severs its wire!
-    const existingEdge = edges.find((ed) => ed.fromNodeId === node.id && ed.fromPort === portId)
+    // Alt+Click output socket immediately severs its wire(s)!
+    const portSpec = node.outputs.find((p) => p.id === portId)
+    const isOrderedSource = Boolean(portSpec?.ordered)
+    const portEdges = edges.filter((ed) => ed.fromNodeId === node.id && ed.fromPort === portId)
+    const existingEdge = portEdges[0]
     if (e.altKey) {
-      if (existingEdge) onDisconnect(existingEdge.id)
+      for (const ed of portEdges) onDisconnect(ed.id)
       return
     }
 
     setSpawnMenu(null)
-    const fromWorld = outputPortPoint(node, portId, offsetOf(node.id))
+    const fromWorld = outputPortPoint(node, portId, offsetOf(node.id), edges)
     const startClientX = e.clientX
     const startClientY = e.clientY
 
@@ -347,53 +386,58 @@ function NodeGraphEditorInner<TData>({
         const foldOffers = candidate.foldLabel ? foldChoicesOf(candidate).length > 0 : false
         const cw = measureNodeWidth(candidate)
         const overCard =
-          wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + cw && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + measureNodeHeight(candidate)
+          wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + cw && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + measureNodeHeight(candidate, edges)
         // 0. The fold row: pick one of the folded inputs this wire can feed
         if (foldOffers && overCard && Math.abs(wPt.y - foldRowPoint(candidate).y) <= NODE_PORT_ROW_HEIGHT / 2) {
           return { nodeId: candidate.id, portId: FOLD_DROP_PORT }
         }
-        // Pure source nodes (`inputs: []`) accept no incoming wires
-        if (candidate.inputs && candidate.inputs.length === 0) {
+        // Pure source nodes (`inputs: []` and no `headerInput`) accept no incoming wires
+        if (candidate.inputs && candidate.inputs.length === 0 && !candidate.headerInput) {
           if (foldOffers && overCard) return { nodeId: candidate.id, portId: FOLD_DROP_PORT }
           continue
         }
 
-        if (candidate.inputs && candidate.inputs.length > 0) {
-          const viableInputs = candidate.inputs.filter((p) => viable(candidate, p.id))
+        const wireableCandidateInputs = candidate.inputs?.filter((p) => p.wireable !== false)
+        if (wireableCandidateInputs && wireableCandidateInputs.length > 0) {
+          const viableInputs = wireableCandidateInputs.filter((p) => viable(candidate, p.id))
           if (!viableInputs.length) {
             if (foldOffers && overCard) return { nodeId: candidate.id, portId: FOLD_DROP_PORT }
-            continue
-          }
-          // 1. Direct socket proximity match on any named input channel
-          for (const inPort of viableInputs) {
-            const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id)
-            if (Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 24) {
-              return { nodeId: candidate.id, portId: inPort.id }
-            }
-          }
-          // 2. Card drop fallback: pick closest input channel vertically
-          const w = measureNodeWidth(candidate)
-          const h = measureNodeHeight(candidate)
-          const insideCard =
-            wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + w && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + h
-          if (insideCard) {
-            let bestPort = viableInputs[0].id
-            let bestDy = Infinity
+            if (!candidate.headerInput) continue
+          } else {
+            // 1. Direct socket proximity match on any named input channel
             for (const inPort of viableInputs) {
               const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id)
-              const dy = Math.abs(wPt.y - inPt.y)
-              if (dy < bestDy) {
-                bestDy = dy
-                bestPort = inPort.id
+              if (Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 24) {
+                return { nodeId: candidate.id, portId: inPort.id }
               }
             }
-            return { nodeId: candidate.id, portId: bestPort }
+            // 2. Card drop fallback: pick closest input channel vertically
+            const w = measureNodeWidth(candidate)
+            const h = measureNodeHeight(candidate, edges)
+            const insideCard =
+              wPt.x >= candidate.x - 10 && wPt.x <= candidate.x + w && wPt.y >= candidate.y - 6 && wPt.y <= candidate.y + h
+            if (insideCard) {
+              let bestPort = viableInputs[0].id
+              let bestDy = Infinity
+              for (const inPort of viableInputs) {
+                const inPt = inputPortPoint(candidate, { x: 0, y: 0 }, inPort.id)
+                const dy = Math.abs(wPt.y - inPt.y)
+                if (dy < bestDy) {
+                  bestDy = dy
+                  bestPort = inPort.id
+                }
+              }
+              return { nodeId: candidate.id, portId: bestPort }
+            }
+            continue
           }
+        } else if (candidate.inputs && !candidate.headerInput) {
+          if (foldOffers && overCard) return { nodeId: candidate.id, portId: FOLD_DROP_PORT }
           continue
         }
 
         const w = measureNodeWidth(candidate)
-        const h = measureNodeHeight(candidate)
+        const h = measureNodeHeight(candidate, edges)
         const inPt = inputPortPoint(candidate)
         const nearSocket = Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 28
         const insideCard =
@@ -424,6 +468,10 @@ function NodeGraphEditorInner<TData>({
       if (target && target.nodeId !== node.id && target.portId === FOLD_DROP_PORT) {
         const candidate = nodes.find((n) => n.id === target.nodeId)
         const choices = candidate ? foldChoicesOf(candidate) : []
+        if (choices.length === 1) {
+          onConnect(node.id, portId, target.nodeId, choices[0].id)
+          return
+        }
         openMenu(
           ev,
           `Wire into ${candidate?.title ?? 'node'}`,
@@ -443,7 +491,7 @@ function NodeGraphEditorInner<TData>({
             screenX: ev.clientX - rect.left,
             screenY: ev.clientY - rect.top,
             worldPt: { x: Math.round(pt.x), y: Math.round(pt.y - 18) },
-            connectFrom: { nodeId: node.id, portId, existingEdgeId: existingEdge?.id }
+            connectFrom: { nodeId: node.id, portId, existingEdgeId: isOrderedSource ? undefined : existingEdge?.id }
           })
         }
       }
@@ -464,7 +512,7 @@ function NodeGraphEditorInner<TData>({
     e.stopPropagation()
 
     setSpawnMenu(null)
-    const fromWorld = addOutputPortPoint(node, offsetOf(node.id))
+    const fromWorld = addOutputPortPoint(node, offsetOf(node.id), edges)
     const startClientX = e.clientX
     const startClientY = e.clientY
 
@@ -482,7 +530,7 @@ function NodeGraphEditorInner<TData>({
       for (const candidate of nodes) {
         if (candidate.id === node.id) continue
         const cw = measureNodeWidth(candidate)
-        const ch = measureNodeHeight(candidate)
+        const ch = measureNodeHeight(candidate, edges)
         const inPt = inputPortPoint(candidate)
         const nearSocket = Math.hypot(wPt.x - inPt.x, wPt.y - inPt.y) <= 28
         const insideCard =
@@ -543,7 +591,7 @@ function NodeGraphEditorInner<TData>({
       {
         id: 'delete_selected',
         label: 'Delete selected',
-        shortcut: 'Delete',
+        keybind: 'editor.delete',
         when: () => Boolean(selectedEdgeId || store.getState().selection.length),
         run: () => {
           if (selectedEdgeId) {
@@ -561,7 +609,7 @@ function NodeGraphEditorInner<TData>({
       {
         id: 'delete_selected_backspace',
         label: 'Delete selected',
-        shortcut: 'Backspace',
+        keybind: 'editor.deleteBack',
         when: () => Boolean(selectedEdgeId || store.getState().selection.length),
         run: () => {
           if (selectedEdgeId) {
@@ -696,92 +744,65 @@ function NodeGraphEditorInner<TData>({
     })
   }
 
-  // Space opens the node list at the cursor; Ctrl+C / Ctrl+V / Ctrl+D handle node & group copy/paste/duplicate.
-  useEffect(() => {
-    const isEditableTarget = (el: HTMLElement | null): boolean =>
-      Boolean(
-        el &&
-          (el.isContentEditable ||
-            el.tagName === 'INPUT' ||
-            el.tagName === 'TEXTAREA' ||
-            el.tagName === 'SELECT' ||
-            el.closest('.cm-editor'))
-      )
-
-    const onKeyDown = (e: KeyboardEvent) => {
-      const focused = document.activeElement as HTMLElement | null
-      if (isEditableTarget(focused)) return
-
-      const mod = e.ctrlKey || e.metaKey
-      if (mod && !e.altKey && !e.repeat) {
-        const key = e.key.toLowerCase()
-        if (key === 'c' && onCopyNodesRef.current) {
-          const sel = store.getState().selection
-          if (sel.length > 0) {
-            e.preventDefault()
-            onCopyNodesRef.current(sel)
-          }
-          return
-        }
-        if (key === 'v' && onPasteNodesRef.current) {
-          const rect = stageWrapRef.current?.getBoundingClientRect()
-          const cursor = cursorRef.current
-          let atWorld: Point2D | null = null
-          if (
-            rect &&
-            cursor &&
-            cursor.x >= rect.left &&
-            cursor.x <= rect.right &&
-            cursor.y >= rect.top &&
-            cursor.y <= rect.bottom
-          ) {
-            const cam = store.getState().camera
-            const zoom = Math.max(0.05, cam.zoom)
-            atWorld = {
-              x: Math.round((cursor.x - rect.left - cam.x) / zoom),
-              y: Math.round((cursor.y - rect.top - cam.y) / zoom)
-            }
-          }
-          const created = onPasteNodesRef.current(atWorld)
-          if (created && created.length > 0) {
-            e.preventDefault()
-            store.getState().setSelection([...created])
-          }
-          return
-        }
-        if (key === 'd' && onDuplicateNodesRef.current) {
-          const sel = store.getState().selection
-          if (sel.length > 0) {
-            e.preventDefault()
-            const created = onDuplicateNodesRef.current(sel)
-            if (created && created.length > 0) store.getState().setSelection([...created])
-          }
-          return
-        }
+  // Space opens the node list at the cursor; Ctrl+C / Ctrl+V / Ctrl+D copy, paste and duplicate nodes and groups.
+  /** The cursor on the stage (its centre when the cursor has not been over it, if `orCentre`), in screen and world. */
+  const cursorOnStage = (orCentre = false): { rect: DOMRect; client: Point2D; world: Point2D } | null => {
+    const rect = stageWrapRef.current?.getBoundingClientRect()
+    if (!rect) return null
+    const cursor = cursorRef.current ?? (orCentre ? { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 } : null)
+    if (!cursor || cursor.x < rect.left || cursor.x > rect.right || cursor.y < rect.top || cursor.y > rect.bottom) return null
+    const cam = store.getState().camera
+    const zoom = Math.max(0.05, cam.zoom)
+    return { rect, client: cursor, world: { x: Math.round((cursor.x - rect.left - cam.x) / zoom), y: Math.round((cursor.y - rect.top - cam.y) / zoom) } }
+  }
+  const selected = () => store.getState().selection
+  useKeyActions([
+    { id: 'graph.copy', state: ANY_STATE, once: true, when: () => selected().length > 0, run: () => onCopyNodesRef.current(selected()) },
+    {
+      id: 'graph.paste',
+      state: ANY_STATE,
+      once: true,
+      when: () => Boolean(onPasteNodesRef.current),
+      run: () => {
+        const created = onPasteNodesRef.current?.(cursorOnStage()?.world ?? null)
+        if (created?.length) store.getState().setSelection([...created])
       }
-
-      if (e.code !== 'Space' || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      const rect = stageWrapRef.current?.getBoundingClientRect()
-      if (!rect) return
-      const cursor = cursorRef.current
-      const clientX = cursor ? cursor.x : rect.left + rect.width / 2
-      const clientY = cursor ? cursor.y : rect.top + rect.height / 2
-      if (clientX < rect.left || clientX > rect.right || clientY < rect.top || clientY > rect.bottom) return
-      e.preventDefault()
-      const cam = store.getState().camera
-      const zoom = Math.max(0.05, cam.zoom)
-      setSpawnMenu({
-        screenX: clientX - rect.left,
-        screenY: clientY - rect.top,
-        worldPt: {
-          x: Math.round((clientX - rect.left - cam.x) / zoom),
-          y: Math.round((clientY - rect.top - cam.y) / zoom)
-        }
-      })
+    },
+    {
+      id: 'graph.duplicate',
+      state: ANY_STATE,
+      once: true,
+      when: () => selected().length > 0,
+      run: () => {
+        const created = onDuplicateNodesRef.current(selected())
+        if (created?.length) store.getState().setSelection([...created])
+      }
+    },
+    {
+      id: 'graph.addNode',
+      state: ANY_STATE,
+      once: true,
+      when: () => Boolean(cursorOnStage(true)),
+      run: () => {
+        const at = cursorOnStage(true)
+        if (at) setSpawnMenu({ screenX: at.client.x - at.rect.left, screenY: at.client.y - at.rect.top, worldPt: at.world })
+      }
     }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [store])
+  ])
+
+  const openAddOrderedStepMenu = (e: React.PointerEvent, node: GraphNodeItem<TData>, portId: string) => {
+    e.preventDefault()
+    e.stopPropagation()
+    const rect = stageWrapRef.current?.getBoundingClientRect()
+    if (!rect) return
+    const worldPt = nextOrderedStepSpawnPoint(nodes, edges, node.id, portId)
+    setSpawnMenu({
+      screenX: e.clientX - rect.left,
+      screenY: e.clientY - rect.top,
+      worldPt,
+      connectFrom: { nodeId: node.id, portId }
+    })
+  }
 
   const openAddMenuNearToolbar = () => {
     const cam = store.getState().camera
@@ -820,6 +841,20 @@ function NodeGraphEditorInner<TData>({
         }}
         onPointerDown={() => {
           if (spawnMenu) setSpawnMenu(null)
+        }}
+        onDragOver={(e) => {
+          if (!drops?.some((d) => e.dataTransfer.types.includes(d.type))) return
+          e.preventDefault()
+          e.dataTransfer.dropEffect = 'copy'
+        }}
+        onDrop={(e) => {
+          const target = drops?.find((d) => e.dataTransfer.types.includes(d.type))
+          const rect = stageWrapRef.current?.getBoundingClientRect()
+          if (!target || !rect) return
+          e.preventDefault()
+          const cam = store.getState().camera
+          const zoom = Math.max(0.05, cam.zoom)
+          target.drop(e.dataTransfer.getData(target.type), { x: (e.clientX - rect.left - cam.x) / zoom, y: (e.clientY - rect.top - cam.y) / zoom })
         }}
       >
         <CanvasStage2D
@@ -920,6 +955,9 @@ function NodeGraphEditorInner<TData>({
                 )}
                 {toolbarExtra}
               </div>
+              <div data-canvas-ui data-slate-avoid="bottom" className="pointer-events-auto absolute bottom-3 left-3 z-10 flex phone:hidden">
+                <GraphPortLegend defs={legendDefs} nodes={nodes} className="shell-slate px-2.5 py-1 shadow-md" />
+              </div>
               {canvasOverlayExtra}
             </>
           }
@@ -944,15 +982,22 @@ function NodeGraphEditorInner<TData>({
             }}
             hoveredTarget={hoveredTarget}
             wireDraft={wireDraft}
+            canConnect={canConnect}
+            describeConnection={describeConnection}
             onStartWire={startWireDrag}
             onStartAddOutput={onAddDynamicOutput ? startAddOutputWire : undefined}
             onRemoveDynamicOutput={onRemoveDynamicOutput}
             onAddInput={onAddInput}
             onToggleFold={onToggleFold}
+            onPickFoldTab={onPickFoldTab}
             onSetCollapsed={onSetCollapsed}
             onTogglePortExposed={onTogglePortExposed}
             onRemoveInput={onRemoveInput}
             onTogglePortExpand={onTogglePortExpand}
+            onReorderPortEdges={onReorderPortEdges}
+            onAddOrderedStep={openAddOrderedStepMenu}
+            onSelectTargetNode={(targetId) => store.getState().setSelection([targetId])}
+            getCameraZoom={() => Math.max(0.1, store.getState().camera.zoom)}
             onNodeDoubleClick={onNodeDoubleClick}
             onEditNode={onEditNode}
             extraPortMenuItems={extraPortMenuItems}
@@ -985,7 +1030,7 @@ function NodeGraphEditorInner<TData>({
                   }
                 : undefined
             }
-            onPick={(kind) => {
+            onPick={({ kind, params }) => {
               if (spawnMenu.addDynamicFrom && onAddDynamicOutput) {
                 onAddDynamicOutput(spawnMenu.addDynamicFrom.nodeId, { kind, at: spawnMenu.worldPt })
                 setSpawnMenu(null)
@@ -994,10 +1039,7 @@ function NodeGraphEditorInner<TData>({
               const autoFrom = spawnMenu.connectFrom
                 ? { fromNodeId: spawnMenu.connectFrom.nodeId, fromPort: spawnMenu.connectFrom.portId }
                 : undefined
-              const createdId = onAddNode(kind, spawnMenu.worldPt, autoFrom)
-              if (createdId && autoFrom) {
-                onConnect(autoFrom.fromNodeId, autoFrom.fromPort, createdId)
-              }
+              onAddNode(kind, spawnMenu.worldPt, autoFrom, params)
               setSpawnMenu(null)
             }}
             onClose={() => setSpawnMenu(null)}
@@ -1021,15 +1063,22 @@ function NodeGraphCanvasLayers<TData>({
   onDisconnectEdge,
   hoveredTarget,
   wireDraft,
+  canConnect,
+  describeConnection,
   onStartWire,
   onStartAddOutput,
   onRemoveDynamicOutput,
   onAddInput,
   onToggleFold,
+  onPickFoldTab,
   onSetCollapsed,
   onTogglePortExposed,
   onRemoveInput,
   onTogglePortExpand,
+  onReorderPortEdges,
+  onAddOrderedStep,
+  onSelectTargetNode,
+  getCameraZoom,
   onNodeDoubleClick,
   onEditNode,
   extraPortMenuItems,
@@ -1050,16 +1099,29 @@ function NodeGraphCanvasLayers<TData>({
   onDisconnectEdge: (id: string) => void
   hoveredTarget: { nodeId: string; portId?: string } | null
   wireDraft: WireDraft | null
+  canConnect?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => boolean
+  describeConnection?: (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => string | null
   onStartWire: (e: React.PointerEvent, node: GraphNodeItem<TData>, portId: string, tone: GraphPortTone) => void
   onStartAddOutput?: (e: React.PointerEvent, node: GraphNodeItem<TData>) => void
   onRemoveDynamicOutput?: (nodeId: string, portId: string) => void
   onAddInput?: (nodeId: string) => void
   /** Called when the user clicks a node's fold row (`GraphNodeItem.foldLabel`). */
   onToggleFold?: (nodeId: string) => void
+  /** Called when the user picks one of a node's settings tabs (`GraphNodeItem.foldTabs`). */
+  onPickFoldTab?: (nodeId: string, tab: string) => void
   onSetCollapsed?: (nodeIds: readonly string[], collapsed: boolean) => void
   onTogglePortExposed?: (nodeId: string, portId: string) => void
   onRemoveInput?: (nodeId: string, portId: string) => void
   onTogglePortExpand?: (nodeId: string, portId: string, side: 'in' | 'out') => void
+  onReorderPortEdges?: (
+    fromNodeId: string,
+    fromPort: string,
+    orderedEdgeIds: readonly string[],
+    arrangedPositions?: Record<string, Point2D>
+  ) => void
+  onAddOrderedStep?: (e: React.PointerEvent, node: GraphNodeItem<TData>, portId: string) => void
+  onSelectTargetNode: (nodeId: string) => void
+  getCameraZoom: () => number
   onNodeDoubleClick?: (node: GraphNodeItem<TData>) => void
   onEditNode?: (node: GraphNodeItem<TData>) => void
   extraPortMenuItems?: (node: GraphNodeItem<TData>, port: GraphPort, side: 'in' | 'out', selection: readonly string[]) => MenuItem[]
@@ -1070,12 +1132,80 @@ function NodeGraphCanvasLayers<TData>({
 }) {
   const selection = useCanvasEditor((s) => s.selection)
   const selectedSet = useMemo(() => new Set(selection), [selection])
+  const [stepDrag, setStepDrag] = useState<{
+    nodeId: string
+    portId: string
+    edgeId: string
+    fromIdx: number
+    overIdx: number
+  } | null>(null)
 
-  // Pre-index edges for O(1) connected-socket & target-name lookups
-  const outgoingEdgeMap = useMemo(() => {
-    const map = new Map<string, GraphEdgeItem>()
+  const commitPortReorder = (fromNodeId: string, fromPort: string, nextEdgeIds: readonly string[]) => {
+    if (!onReorderPortEdges) return
+    const reordered = reorderPortEdges(edges, fromNodeId, fromPort, nextEdgeIds)
+    const arranged = arrangeOrderedPortTargets(nodes, reordered, fromNodeId, fromPort)
+    onReorderPortEdges(fromNodeId, fromPort, nextEdgeIds, Object.keys(arranged).length ? arranged : undefined)
+  }
+
+  const startStepReorderDrag = (
+    e: React.PointerEvent,
+    fromNodeId: string,
+    fromPort: string,
+    edgeId: string,
+    fromIdx: number,
+    portSteps: readonly GraphEdgeItem[],
+    targetNodeId: string
+  ) => {
+    if (e.button !== 0) return
+    e.preventDefault()
+    e.stopPropagation()
+
+    const startX = e.clientX
+    const startY = e.clientY
+    let moved = false
+    let latestOverIdx = fromIdx
+
+    const onMove = (ev: PointerEvent) => {
+      const dist = Math.hypot(ev.clientX - startX, ev.clientY - startY)
+      if (!moved && dist < 4) return
+      moved = true
+      const zoom = getCameraZoom()
+      const deltaRows = (ev.clientY - startY) / (NODE_PORT_ROW_HEIGHT * zoom)
+      latestOverIdx = Math.max(0, Math.min(portSteps.length - 1, Math.round(fromIdx + deltaRows)))
+      setStepDrag({ nodeId: fromNodeId, portId: fromPort, edgeId, fromIdx, overIdx: latestOverIdx })
+    }
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+      setStepDrag(null)
+
+      if (!moved) {
+        onSelectTargetNode(targetNodeId)
+        return
+      }
+      if (latestOverIdx !== fromIdx && portSteps.length > 1) {
+        const nextIds = portSteps.map((s) => s.id)
+        const [picked] = nextIds.splice(fromIdx, 1)
+        nextIds.splice(latestOverIdx, 0, picked)
+        commitPortReorder(fromNodeId, fromPort, nextIds)
+      }
+    }
+
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
+
+  // Pre-index outgoing edges as arrays per `nodeId::portId` so multi-wire & ordered ports preserve every edge in order
+  const outgoingEdgesByPort = useMemo(() => {
+    const map = new Map<string, GraphEdgeItem[]>()
     for (const ed of edges) {
-      map.set(`${ed.fromNodeId}::${ed.fromPort}`, ed)
+      const key = `${ed.fromNodeId}::${ed.fromPort}`
+      const list = map.get(key)
+      if (list) list.push(ed)
+      else map.set(key, [ed])
     }
     return map
   }, [edges])
@@ -1108,7 +1238,7 @@ function NodeGraphCanvasLayers<TData>({
           const toNode = nodeMap.get(edge.toNodeId)
           if (!fromNode || !toNode) return null
           const portSpec = fromNode.outputs.find((p) => p.id === edge.fromPort)
-          const fromPt = outputPortPoint(fromNode, edge.fromPort, offsetOf(fromNode.id))
+          const fromPt = outputEdgePoint(fromNode, edge, edges, offsetOf(fromNode.id))
           const toPt = inputPortPoint(toNode, offsetOf(toNode.id), edge.toPort)
           const d = bezierWirePath(fromPt, toPt)
           const mid = bezierWireMidpoint(fromPt, toPt)
@@ -1196,22 +1326,45 @@ function NodeGraphCanvasLayers<TData>({
         )}
       </svg>
 
+      {/* Live Wire-Conversion Note Pill */}
+      {wireDraft &&
+        hoveredTarget &&
+        hoveredTarget.portId &&
+        hoveredTarget.portId !== FOLD_DROP_PORT &&
+        describeConnection &&
+        (() => {
+          const note = describeConnection(wireDraft.fromNodeId, wireDraft.fromPort, hoveredTarget.nodeId, hoveredTarget.portId)
+          if (!note) return null
+          return (
+            <div
+              style={{ left: wireDraft.currentWorld.x + 14, top: wireDraft.currentWorld.y - 26 }}
+              className="shell-slate pointer-events-none absolute z-50 border-l-2 border-l-ok px-2 py-0.5 font-ui text-[10px] font-semibold text-ink shadow-lg whitespace-nowrap"
+            >
+              Converts: {note}
+            </div>
+          )
+        })()}
+
       {/* Visual Node Cards Layer */}
       {nodes.map((node) => {
         const off = offsetOf(node.id)
         const w = measureNodeWidth(node)
         const bodyH = measureBodyHeight(node)
         const footerH = measureFooterHeight(node)
-        const h = measureNodeHeight(node)
+        const h = measureNodeHeight(node, edges)
         const isSelected = selectedSet.has(node.id)
         const isDropTarget = hoveredTarget?.nodeId === node.id
         const isEntry = node.isEntry || node.id === entryNodeId
         const incoming = incomingEdgesMap.get(node.id) ?? []
         const namedInputs = node.inputs
-        const hasNamedInputs = Boolean(namedInputs && namedInputs.length > 0)
+        const wireableInputs = namedInputs?.filter((p) => p.wireable !== false) ?? []
+        const hasNamedInputs = wireableInputs.length > 0
+        const hasHeaderInput = namedInputs === undefined || Boolean(node.headerInput)
         const leftRows = inputRows(node)
+        const rightRows = outputRows(node, edges).filter((r) => r.kind !== 'addOutput')
         const portRow = new Map(leftRows.flatMap((r, i) => (r.kind === 'port' ? [[r.port.id, i] as const] : [])))
-        const rowCount = node.collapsed ? 0 : Math.max(leftRows.length, node.outputs.length)
+        const outPortRow = new Map(rightRows.flatMap((r, i) => (r.kind === 'port' ? [[r.port.id, i] as const] : [])))
+        const rowCount = node.collapsed ? 0 : Math.max(leftRows.length, rightRows.length)
         const FoldChevron = node.foldOpen ? ChevronDown : ChevronRight
 
         return (
@@ -1310,23 +1463,31 @@ function NodeGraphCanvasLayers<TData>({
               <div className={cn('pointer-events-auto flex flex-col py-1', bodyH > 0 && 'border-t border-line/25', node.collapsed && 'hidden')}>
                 {Array.from({ length: rowCount }, (_, rowIdx) => {
                   const left = leftRows[rowIdx]
+                  const right = rightRows[rowIdx]
                   const inPort = left?.kind === 'port' ? left.port : undefined
-                  const outPort = node.outputs[rowIdx]
+                  const outPort = right?.kind === 'port' ? right.port : undefined
+                  const stepRow = right?.kind === 'step' ? right : undefined
                   const inEdges = inPort
                     ? incoming.filter((ed) => (ed.toPort ? ed.toPort === inPort.id : rowIdx === 0))
                     : []
-                  const edge = outPort ? outgoingEdgeMap.get(`${node.id}::${outPort.id}`) : undefined
-                  const targetNode = edge ? nodeMap.get(edge.toNodeId) : null
+                  const inViable = Boolean(
+                    wireDraft &&
+                      inPort &&
+                      inPort.wireable !== false &&
+                      wireDraft.fromNodeId !== node.id &&
+                      (!canConnect || canConnect(wireDraft.fromNodeId, wireDraft.fromPort, node.id, inPort.id))
+                  )
+                  const inDimmed = Boolean(wireDraft && inPort && (inPort.wireable === false || wireDraft.fromNodeId === node.id || !inViable))
                   return (
                     <div
-                      key={`${inPort?.id ?? 'ni'}_${outPort?.id ?? 'no'}_${rowIdx}`}
+                      key={`${inPort?.id ?? 'ni'}_${outPort?.id ?? stepRow?.edge.id ?? 'no'}_${rowIdx}`}
                       style={{ height: NODE_PORT_ROW_HEIGHT }}
                       className="group/port flex items-center justify-between gap-2 pl-3.5 pr-4"
                     >
-                      {/* Left channel: Named Input label (or connected target preview when no named inputs) */}
+                      {/* Left channel: Named Input label, section header, add-input button, or fold/tab row */}
                       {inPort ? (
                         <div
-                          className="flex min-w-0 items-center gap-1"
+                          className={cn('flex min-w-0 items-center gap-1 transition-opacity', inDimmed && 'opacity-30')}
                           onContextMenu={(e) => {
                             const activeSelection = selectedSet.has(node.id) ? [...selectedSet] : [node.id]
                             const portItems = extraPortMenuItems ? extraPortMenuItems(node, inPort, 'in', activeSelection) : []
@@ -1400,55 +1561,118 @@ function NodeGraphCanvasLayers<TData>({
                           <span className="truncate font-ui text-[10px] font-semibold">{node.addInputLabel}</span>
                         </button>
                       ) : left?.kind === 'fold' && onToggleFold ? (
-                        <button
-                          type="button"
-                          data-canvas-ui
-                          title={
-                            node.foldOpen
-                              ? 'Hide the unwired setting inputs'
-                              : 'Show every setting as an input you can wire, or drop a wire here to pick one'
-                          }
-                          onPointerDown={(e) => {
-                            e.stopPropagation()
-                            onToggleFold(node.id)
-                          }}
-                          className={cn(
-                            'flex min-w-0 items-center gap-1 transition-colors hover:text-accent cursor-pointer',
-                            isDropTarget && hoveredTarget?.portId === FOLD_DROP_PORT ? 'text-ok' : 'text-dim'
-                          )}
-                        >
-                          <FoldChevron className="h-3 w-3 shrink-0" />
-                          <span className="truncate font-ui text-[10px] font-semibold">{node.foldLabel}</span>
-                        </button>
-                      ) : edge && targetNode ? (
-                        <div className="flex min-w-0 items-center gap-1">
+                        <div className="flex min-w-0 items-center gap-1.5">
                           <button
                             type="button"
                             data-canvas-ui
-                            title={`Disconnect "${outPort?.label}" → "${targetNode.title}"`}
+                            title={
+                              node.foldOpen
+                                ? 'Hide the unwired setting inputs'
+                                : 'Show every setting as an input you can wire, or drop a wire here to pick one'
+                            }
                             onPointerDown={(e) => {
                               e.stopPropagation()
-                              onDisconnectEdge(edge.id)
+                              onToggleFold(node.id)
                             }}
-                            className="flex h-4 w-4 shrink-0 items-center justify-center text-faint opacity-0 transition-opacity group-hover/port:opacity-100 hover:text-alert cursor-pointer"
+                            className={cn(
+                              'flex min-w-0 items-center gap-1 transition-colors hover:text-accent cursor-pointer',
+                              isDropTarget && hoveredTarget?.portId === FOLD_DROP_PORT ? 'text-ok' : 'text-dim'
+                            )}
                           >
-                            <X className="h-3 w-3" />
+                            <FoldChevron className="h-3 w-3 shrink-0" />
+                            {!node.foldTabs && <span className="truncate font-ui text-[10px] font-semibold">{node.foldLabel}</span>}
                           </button>
-                          <span className="truncate font-ui text-[9.5px] text-faint">→ {targetNode.title}</span>
+                          {node.foldTabs && onPickFoldTab && (
+                            <NodeSettingTabs
+                              tabs={node.foldTabs.map((t) => ({
+                                id: t.id,
+                                label: t.label,
+                                compatible: Boolean(
+                                  wireDraft &&
+                                    wireDraft.fromNodeId !== node.id &&
+                                    t.ports?.some((p) => !canConnect || canConnect(wireDraft.fromNodeId, wireDraft.fromPort, node.id, p.id))
+                                ),
+                                dropHover: isDropTarget && hoveredTarget?.portId === FOLD_DROP_PORT
+                              }))}
+                              value={node.foldOpen ? node.foldTab : undefined}
+                              onPick={(tab) => onPickFoldTab(node.id, tab)}
+                              onToggleActive={() => onToggleFold(node.id)}
+                            />
+                          )}
                         </div>
                       ) : (
                         <span />
                       )}
 
-                      {/* Right channel: Named Output label */}
+                      {/* Right channel: Named Output label (with `+` step button when ordered) OR draggable ordered step card */}
                       {outPort ? (
-                        <PortLabel
-                          port={outPort}
-                          side="out"
-                          onToggle={onTogglePortExpand ? () => onTogglePortExpand(node.id, outPort.id, 'out') : undefined}
-                          onRemove={onRemoveDynamicOutput ? () => onRemoveDynamicOutput(node.id, outPort.id) : undefined}
-                          onExpose={onTogglePortExposed && outPort.exposed !== undefined ? () => onTogglePortExposed(node.id, outPort.id) : undefined}
-                        />
+                        <div className="flex shrink-0 items-center gap-1">
+                          {outPort.ordered && onAddOrderedStep && (
+                            <button
+                              type="button"
+                              data-canvas-ui
+                              title={`${outPort.addStepLabel ?? 'Add step'} · Spawn and connect a node in order`}
+                              onPointerDown={(e) => onAddOrderedStep(e, node, outPort.id)}
+                              className="flex h-5 items-center gap-0.5 border border-line/50 tone-well-70 px-1.5 font-ui text-[9.5px] font-semibold text-accent transition-colors hover:border-accent hover:text-ink cursor-pointer"
+                            >
+                              <Plus className="h-3 w-3 shrink-0" />
+                              <span>{outPort.addStepLabel ?? 'Add'}</span>
+                            </button>
+                          )}
+                          <PortLabel
+                            port={outPort}
+                            side="out"
+                            onToggle={onTogglePortExpand ? () => onTogglePortExpand(node.id, outPort.id, 'out') : undefined}
+                            onRemove={onRemoveDynamicOutput ? () => onRemoveDynamicOutput(node.id, outPort.id) : undefined}
+                            onExpose={onTogglePortExposed && outPort.exposed !== undefined ? () => onTogglePortExposed(node.id, outPort.id) : undefined}
+                          />
+                        </div>
+                      ) : stepRow ? (
+                        (() => {
+                          const portSteps = outgoingEdgesByPort.get(`${node.id}::${stepRow.port.id}`) ?? []
+                          const targetNode = nodeMap.get(stepRow.edge.toNodeId)
+                          const targetTitle = targetNode?.title ?? stepRow.edge.toNodeId
+                          const activeDrag =
+                            stepDrag && stepDrag.nodeId === node.id && stepDrag.portId === stepRow.port.id ? stepDrag : null
+                          const isDragging = activeDrag?.edgeId === stepRow.edge.id
+                          const dropIndicator =
+                            activeDrag && !isDragging && activeDrag.overIdx === stepRow.stepIndex
+                              ? activeDrag.overIdx < activeDrag.fromIdx
+                                ? 'above'
+                                : 'below'
+                              : null
+                          return (
+                            <OrderedStepRow
+                              stepIndex={stepRow.stepIndex}
+                              stepCount={stepRow.stepCount}
+                              targetTitle={targetTitle}
+                              isDragging={isDragging}
+                              dropIndicator={dropIndicator}
+                              onStartDrag={(e) =>
+                                startStepReorderDrag(
+                                  e,
+                                  node.id,
+                                  stepRow.port.id,
+                                  stepRow.edge.id,
+                                  stepRow.stepIndex,
+                                  portSteps,
+                                  stepRow.edge.toNodeId
+                                )
+                              }
+                              onSelectTarget={() => onSelectTargetNode(stepRow.edge.toNodeId)}
+                              onMoveToBoundary={
+                                onReorderPortEdges
+                                  ? (where) => {
+                                      const rest = portSteps.map((s) => s.id).filter((id) => id !== stepRow.edge.id)
+                                      const nextIds = where === 'top' ? [stepRow.edge.id, ...rest] : [...rest, stepRow.edge.id]
+                                      commitPortReorder(node.id, stepRow.port.id, nextIds)
+                                    }
+                                  : undefined
+                              }
+                              onDisconnect={() => onDisconnectEdge(stepRow.edge.id)}
+                            />
+                          )
+                        })()
                       ) : (
                         <span />
                       )}
@@ -1486,30 +1710,45 @@ function NodeGraphCanvasLayers<TData>({
               )}
             </div>
 
-            {/* Named Left-Edge Input Channel Sockets (when `node.inputs` is declared) */}
+            {/* Named Left-Edge Input Channel Sockets (when `node.inputs` has wireable ports) */}
             {hasNamedInputs &&
               !node.collapsed &&
-              namedInputs!.map((port, idx) => {
+              wireableInputs.map((port, idx) => {
                 const tone = port.tone ?? 'default'
+                const shape = port.shape ?? (port.flow === 'event' ? 'flow' : 'value')
                 const portEdges = incoming.filter((ed) => (ed.toPort ? ed.toPort === port.id : idx === 0))
                 const isPortHover = isDropTarget && hoveredTarget?.portId === port.id
+                const viable = Boolean(
+                  wireDraft &&
+                    wireDraft.fromNodeId !== node.id &&
+                    (!canConnect || canConnect(wireDraft.fromNodeId, wireDraft.fromPort, node.id, port.id))
+                )
+                const dimmed = Boolean(wireDraft && (wireDraft.fromNodeId === node.id || !viable))
                 const centerY =
                   NODE_HEADER_HEIGHT +
                   bodyH +
                   5 +
                   (portRow.get(port.id) ?? idx) * NODE_PORT_ROW_HEIGHT +
                   Math.round(NODE_PORT_ROW_HEIGHT / 2)
+                const baseTip = formatPortTooltip(port, 'in')
+                const socketTitle =
+                  portEdges.length > 0
+                    ? `${baseTip}\nWired (${portEdges.length}) · Alt+Click or Right-Click to disconnect`
+                    : `${baseTip}\nDrop a wire here to connect`
                 return (
-                  <button
+                  <PortSocket
                     key={port.id}
-                    type="button"
-                    data-canvas-ui
-                    title={
-                      portEdges.length > 0
-                        ? `"${port.label}" (${portEdges.length}) · Alt+Click or Right-Click to disconnect`
-                        : `Drop wire onto "${port.label}"`
-                    }
-                    style={{ top: centerY - 8 }}
+                    side="in"
+                    shape={shape}
+                    tone={tone}
+                    wired={portEdges.length > 0}
+                    top={centerY - 8}
+                    title={socketTitle}
+                    child={port.child}
+                    preset={port.preset}
+                    dropHover={isPortHover}
+                    compatible={Boolean(wireDraft && viable)}
+                    dimmed={dimmed}
                     onPointerDown={(e) => {
                       if (e.altKey && portEdges.length > 0) {
                         e.stopPropagation()
@@ -1534,30 +1773,26 @@ function NodeGraphCanvasLayers<TData>({
                         })
                       )
                     }}
-                    className={cn(
-                      'pointer-events-auto absolute -left-[8px] z-20 h-4 w-4 rounded-full border-2 shadow-sm transition-transform',
-                      port.child && 'scale-75',
-                      isPortHover
-                        ? 'scale-125 border-ok bg-ok'
-                        : portEdges.length > 0
-                          ? cn(TONE_SOCKET_FILLED[tone], 'hover:scale-110 cursor-pointer')
-                          : cn(TONE_SOCKET_EMPTY[tone], port.preset && 'opacity-45')
-                    )}
                   />
                 )
               })}
 
-            {/* Legacy Single Header Input Socket (for single-input flow nodes where `node.inputs` is undefined) */}
-            {namedInputs === undefined && (
-              <button
-                type="button"
-                data-canvas-ui
+            {/* Single Header Flow Input Socket (for flow-first Storyboard nodes where `node.inputs` is undefined or `headerInput` is true) */}
+            {hasHeaderInput && (
+              <PortSocket
+                side="in"
+                shape="flow"
+                tone="alert"
+                wired={incoming.length > 0}
+                top={Math.round(NODE_HEADER_HEIGHT / 2) - 8}
                 title={
                   incoming.length > 0
-                    ? `Connected (${incoming.length}) · Alt+Click or Right-Click to disconnect`
-                    : 'Drop wire here to connect'
+                    ? `Story Flow (${incoming.length} incoming) · Alt+Click or Right-Click to disconnect`
+                    : 'Story Flow · Drop a wire here to run this step next'
                 }
-                style={{ top: Math.round(NODE_HEADER_HEIGHT / 2) - 8 }}
+                dropHover={isDropTarget}
+                compatible={Boolean(wireDraft && wireDraft.fromNodeId !== node.id)}
+                dimmed={Boolean(wireDraft && wireDraft.fromNodeId === node.id)}
                 onPointerDown={(e) => {
                   if (e.altKey && incoming.length > 0) {
                     e.stopPropagation()
@@ -1570,7 +1805,7 @@ function NodeGraphCanvasLayers<TData>({
                   e.stopPropagation()
                   openMenu(
                     e,
-                    'Input Socket',
+                    'Incoming Flow',
                     incoming.map((ed) => {
                       const src = nodeMap.get(ed.fromNodeId)
                       return {
@@ -1582,60 +1817,97 @@ function NodeGraphCanvasLayers<TData>({
                     })
                   )
                 }}
-                className={cn(
-                  'pointer-events-auto absolute -left-[8px] z-20 h-4 w-4 rounded-full border-2 transition-transform',
-                  isDropTarget
-                    ? 'scale-125 border-ok bg-ok'
-                    : incoming.length > 0
-                      ? 'border-ink bg-ink hover:scale-110 hover:border-alert hover:bg-alert cursor-pointer'
-                      : 'border-dim bg-bg'
-                )}
               />
             )}
 
             {/* Unclipped Interactive Output Port Sockets (Filled when wired, hollow when open; Alt+Click / Right-Click disconnects!) */}
             {(node.collapsed ? [] : node.outputs).map((port, idx) => {
               const tone = port.tone ?? 'default'
-              const edge = outgoingEdgeMap.get(`${node.id}::${port.id}`)
+              const shape = port.shape ?? (port.flow === 'event' ? 'flow' : 'value')
+              const portEdges = outgoingEdgesByPort.get(`${node.id}::${port.id}`) ?? []
+              const rowIndex = outPortRow.get(port.id) ?? idx
               const centerY =
                 NODE_HEADER_HEIGHT +
                 bodyH +
                 5 +
-                idx * NODE_PORT_ROW_HEIGHT +
+                rowIndex * NODE_PORT_ROW_HEIGHT +
                 Math.round(NODE_PORT_ROW_HEIGHT / 2)
+              const baseTip = formatPortTooltip(port, 'out')
+              const socketTitle =
+                portEdges.length > 0
+                  ? `${baseTip}\nWired (${portEdges.length}) · Drag to wire or spawn, Alt+Click or Right-Click to disconnect`
+                  : `${baseTip}\nDrag from "${port.label}" to connect or spawn a node`
               return (
-                <button
+                <PortSocket
                   key={port.id}
-                  type="button"
-                  data-canvas-ui
-                  title={
-                    edge
-                      ? `"${port.label}" (wired) · Drag to rewire/spawn, Alt+Click or Right-Click to disconnect`
-                      : `Drag from "${port.label}" to connect or spawn a node`
-                  }
-                  style={{ top: centerY - 8 }}
+                  side="out"
+                  shape={shape}
+                  tone={tone}
+                  wired={portEdges.length > 0}
+                  top={centerY - 8}
+                  title={socketTitle}
+                  child={port.child}
+                  dimmed={Boolean(wireDraft && wireDraft.fromNodeId !== node.id)}
                   onPointerDown={(e) => onStartWire(e, node, port.id, tone)}
                   onContextMenu={(e) => {
-                    if (!edge) return
+                    if (!portEdges.length) return
                     e.preventDefault()
                     e.stopPropagation()
-                    openMenu(e, port.label, [
-                      {
-                        label: `Disconnect "${port.label}"`,
-                        icon: <Unlink className="h-3.5 w-3.5 text-alert" />,
-                        danger: true,
-                        onSelect: () => onDisconnectEdge(edge.id)
-                      }
-                    ])
+                    const items: MenuItem[] =
+                      portEdges.length === 1
+                        ? [
+                            {
+                              label: `Disconnect "${port.label}"`,
+                              icon: <Unlink className="h-3.5 w-3.5 text-alert" />,
+                              danger: true,
+                              onSelect: () => onDisconnectEdge(portEdges[0].id)
+                            }
+                          ]
+                        : [
+                            ...portEdges.map((ed, stepIdx) => {
+                              const dst = nodeMap.get(ed.toNodeId)
+                              return {
+                                label: `Disconnect #${stepIdx + 1}: "${dst?.title || ed.toNodeId}"`,
+                                icon: <Unlink className="h-3.5 w-3.5 text-alert" />,
+                                danger: true,
+                                onSelect: () => onDisconnectEdge(ed.id)
+                              }
+                            }),
+                            { label: '', separator: true },
+                            {
+                              label: `Disconnect all (${portEdges.length})`,
+                              icon: <Unlink className="h-3.5 w-3.5 text-alert" />,
+                              danger: true,
+                              onSelect: () => {
+                                for (const ed of portEdges) onDisconnectEdge(ed.id)
+                              }
+                            }
+                          ]
+                    openMenu(e, port.label, items)
                   }}
-                  className={cn(
-                    'pointer-events-auto absolute -right-[8px] z-20 h-4 w-4 rounded-full border-2 shadow-sm transition-transform hover:scale-125 cursor-crosshair',
-                    port.child && 'scale-75',
-                    edge ? TONE_SOCKET_FILLED[tone] : TONE_SOCKET_EMPTY[tone]
-                  )}
                 />
               )
             })}
+
+            {/* Per-Step Right-Edge Wire Exit Anchors for Ordered Step Rows */}
+            {!node.collapsed &&
+              rightRows.map((row, rowIdx) => {
+                if (row.kind !== 'step') return null
+                const tone = row.port.tone ?? 'alert'
+                const centerY =
+                  NODE_HEADER_HEIGHT +
+                  bodyH +
+                  5 +
+                  rowIdx * NODE_PORT_ROW_HEIGHT +
+                  Math.round(NODE_PORT_ROW_HEIGHT / 2)
+                return (
+                  <span
+                    key={`step_pin_${row.edge.id}`}
+                    style={{ top: centerY - 4, background: TONE_STROKE[tone] }}
+                    className="pointer-events-none absolute -right-[4px] z-20 h-2 w-2 border border-bg shadow-sm"
+                  />
+                )
+              })}
 
             {/* Interactive Ghost `+` Dynamic Output Socket right on the edge! */}
             {node.addOutputLabel && onStartAddOutput && !node.collapsed && (
@@ -1648,7 +1920,7 @@ function NodeGraphCanvasLayers<TData>({
                     NODE_HEADER_HEIGHT +
                     bodyH +
                     5 +
-                    node.outputs.length * NODE_PORT_ROW_HEIGHT +
+                    rowCount * NODE_PORT_ROW_HEIGHT +
                     Math.round(NODE_PORT_ROW_HEIGHT / 2) -
                     8
                 }}

@@ -1,7 +1,10 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { versionFolder, type InstallProgress } from '@shared/types'
+import { errorReport } from '@shared/problems'
+import { INSTALL_STAGE_LABEL, INSTALL_WORK_AREA, versionFolder, type InstallProgress } from '@shared/types'
+import { countOn, MEGABYTES, megabytes, type WorkHandle } from '@shared/work'
 import { fetchResumable, partOf, sha256Of } from '../net/resumable'
+import { engineWork } from '../util/work'
 import { helperOf } from './registry'
 import { change, hasProgram, record, samePath } from './store'
 import { choicesFor } from './releases'
@@ -14,28 +17,52 @@ export interface InstallInput {
   root: string
 }
 
-const running = new Map<string, AbortController>()
+/** The work of each install running, by helper. */
+const running = new Map<string, string>()
 const last = new Map<string, InstallProgress>()
 
 export function jobOf(id: string): InstallProgress | null {
   return last.get(id) ?? null
 }
 
+/** Stops a helper's install at its next safe point, through its work (so every surface shows it stopped). */
 export function cancelJob(id: string): void {
-  running.get(id)?.abort()
+  const work = running.get(id)
+  if (work) engineWork.cancel(work)
 }
 
+/**
+ * Installs a release of a helper, reported as work on the helper (`INSTALL_WORK_AREA`: megabytes downloaded, its stage
+ * the phase) that can be stopped; its stage and what it came to are its job (`jobOf`), told by `install.changed`. A
+ * failure is thrown on to the caller, which routes it.
+ */
 export async function install(id: string, input: InstallInput): Promise<void> {
   if (running.has(id)) throw new Error(`${helperOf(id).title} is already being installed.`)
   const helper = helperOf(id)
-  const controller = new AbortController()
-  const signal = controller.signal
-  running.set(id, controller)
-  const progress: InstallProgress = { helper: id, tag: input.tag, build: input.build, stage: 'resolve', received: 0, total: 0, file: null, error: null, version: null }
+  await engineWork.run(
+    { label: `Installing ${helper.title} ${input.tag}`, area: INSTALL_WORK_AREA, unit: MEGABYTES, subject: id, cancellable: true },
+    async (work) => {
+      running.set(id, work.id)
+      try {
+        await installWith(id, input, work)
+      } finally {
+        running.delete(id)
+        installEvents.changed(id)
+      }
+    },
+    true
+  )
+}
+
+async function installWith(id: string, input: InstallInput, work: WorkHandle): Promise<void> {
+  const helper = helperOf(id)
+  const signal = work.signal
+  const job: InstallProgress = { helper: id, tag: input.tag, build: input.build, stage: 'resolve', error: null, version: null }
   const report = (patch: Partial<InstallProgress>) => {
-    Object.assign(progress, patch)
-    last.set(id, { ...progress })
-    installEvents.progress({ ...progress })
+    Object.assign(job, patch)
+    last.set(id, { ...job })
+    work.phase(INSTALL_STAGE_LABEL[job.stage])
+    installEvents.changed(id)
   }
   report({})
   try {
@@ -47,29 +74,29 @@ export async function install(id: string, input: InstallInput): Promise<void> {
     change(id, (r) => {
       r.root = input.root
     })
-    const work = path.join(input.root, '.downloads')
+    const downloads = path.join(input.root, '.downloads')
     const files: string[] = []
-    let shown = -1
-    report({ stage: 'download', total: choice.size })
+    let received = 0
+    const downloaded = countOn(work)
+    report({ stage: 'download' })
+    work.total(megabytes(choice.size))
     for (const asset of choice.assets) {
-      const file = path.join(work, asset.name)
-      report({ file: asset.name })
+      const file = path.join(downloads, asset.name)
+      work.phase(`${INSTALL_STAGE_LABEL.download} ${asset.name}`)
       await fetchResumable(asset.url, file, {
         size: asset.size,
         what: asset.name,
         signal,
         onBytes: (n) => {
-          progress.received += n
-          const percent = Math.floor((progress.received * 100) / Math.max(1, progress.total))
-          if (percent !== shown) {
-            shown = percent
-            report({})
-          }
+          received += n
+          downloaded(megabytes(received), megabytes(choice.size))
         }
       })
       files.push(file)
     }
-    report({ stage: 'checksum', file: null })
+    // The rest can't count: its bar wanders.
+    work.recount(null, null)
+    report({ stage: 'checksum' })
     for (const [i, asset] of choice.assets.entries()) {
       if (!asset.sha256) continue
       if ((await sha256Of(files[i])) !== asset.sha256) {
@@ -93,10 +120,7 @@ export async function install(id: string, input: InstallInput): Promise<void> {
     await verifyVersion(id, version.id)
     report({ stage: 'done' })
   } catch (err) {
-    report({ stage: signal.aborted ? 'cancelled' : 'failed', error: signal.aborted ? null : err instanceof Error ? err.message : String(err) })
+    report({ stage: signal.aborted ? 'cancelled' : 'failed', error: signal.aborted ? null : errorReport(err).message })
     if (!signal.aborted) throw err
-  } finally {
-    running.delete(id)
-    installEvents.changed(id)
   }
 }

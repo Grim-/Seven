@@ -1,3 +1,4 @@
+import type { TimeDef } from './catalog'
 export interface ClockConfig {
   hourSeconds: number
   hoursPerDay: number
@@ -57,11 +58,35 @@ export function dawnsBetween(config: ClockConfig, dawnHour: number, from: number
 
 export type DayPhase = 'dawn' | 'day' | 'dusk' | 'night'
 
-/** Part of day for a world clock time in seconds (24-hour days). */
-export function dayPhaseFromSeconds(seconds: number): DayPhase {
-  const hour = Math.floor((seconds % 86400) / 3600)
-  if (hour >= 5 && hour < 8) return 'dawn'
-  if (hour >= 8 && hour < 18) return 'day'
-  if (hour >= 18 && hour < 21) return 'dusk'
-  return 'night'
+/** A clock's day: its length, and the hour each part of it starts. */
+export interface DayParts {
+  hourSeconds: number
+  hoursPerDay: number
+  dawnHour: number
+  dayHour: number
+  duskHour: number
+  nightHour: number
+}
+
+export const dayPartsOf = (t: TimeDef): DayParts => ({ ...t.clock, dawnHour: t.dawnHour, dayHour: t.dayHour, duskHour: t.duskHour, nightHour: t.nightHour })
+
+/** The hour of the clock's day a world time falls in. */
+export function hourOfDay(seconds: number, d: DayParts): number {
+  const day = d.hourSeconds * d.hoursPerDay
+  return Math.floor((((seconds % day) + day) % day) / d.hourSeconds)
+}
+
+/** Part of day for a world time: the part whose start hour was the last one reached. */
+export function dayPhaseFromSeconds(seconds: number, d: DayParts): DayPhase {
+  const hour = hourOfDay(seconds, d)
+  const starts: [DayPhase, number][] = [
+    ['dawn', d.dawnHour],
+    ['day', d.dayHour],
+    ['dusk', d.duskHour],
+    ['night', d.nightHour]
+  ]
+  starts.sort((a, b) => a[1] - b[1])
+  let phase = starts[starts.length - 1][0]
+  for (const [p, start] of starts) if (hour >= start) phase = p
+  return phase
 }

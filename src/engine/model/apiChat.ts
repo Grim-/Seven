@@ -34,16 +34,25 @@ export interface ApiSampling {
   budgets?: { thoughtTokens: number }
 }
 
-type Handler = { description?: string; params?: unknown; handler: (params: unknown) => unknown }
+export type ToolTerminal = boolean | 'after_text'
+
+/** Returns true when every tool call in a round succeeded and is terminal for the current reply state. */
+export function shouldStopAfterCalls(outcomes: readonly { terminal?: ToolTerminal; failed: boolean }[], hasText: boolean): boolean {
+  if (!outcomes.length) return false
+  return outcomes.every((o) => !o.failed && (o.terminal === true || (o.terminal === 'after_text' && hasText)))
+}
+
+type Handler = { description?: string; params?: unknown; terminal?: ToolTerminal; handler: (params: unknown) => unknown }
 
 export interface PromptOptions extends ApiSampling {
   functions?: Record<string, Handler>
   toolChoice?: ToolChoiceMode
   extra?: Record<string, unknown>
+  /** This prompt will be added to and sent again, so a service that caches only when told to should keep it. */
+  cachePrefix?: boolean
   maxRounds?: number
   images?: string[]
   takeImages?: () => string[]
-  terminal?: boolean
   signal?: AbortSignal
   onResponseChunk?: (chunk: { type?: 'segment'; segmentType?: 'thought'; text: string }) => void
   onFunctionCallParamsChunk?: (chunk: { callIndex: number; functionName: string; paramsChunk: string; done: boolean }) => void
@@ -208,8 +217,10 @@ function openaiMessages(items: ChatHistoryItem[], known: Set<string>, vision: bo
         if (calls.length) flush()
         if (r.segmentType === 'thought') thought += r.text
       } else if (r.type === 'functionCall') {
-        if (known.has(r.name)) calls.push({ id: `call_${n++}`, call: r })
-        else {
+        if (known.has(r.name)) {
+          if (r.startsNewChunk && calls.length) flush()
+          calls.push({ id: `call_${n++}`, call: r })
+        } else {
           flush()
           out.push({ role: 'user', content: `[${r.name}] ${resultText(r.result)}` })
         }
@@ -251,6 +262,7 @@ function anthropicMessages(items: ChatHistoryItem[], known: Set<string>): { syst
         if (r) push('assistant', { type: 'text', text: r })
       } else if (r.type === 'functionCall') {
         if (known.has(r.name)) {
+          if (r.startsNewChunk) flush()
           const id = `call_${n++}`
           push('assistant', { type: 'tool_use', id, name: r.name, input: (r.params ?? {}) as Record<string, unknown> })
           results.push({ type: 'tool_result', tool_use_id: id, content: resultText(r.result) })
@@ -280,7 +292,7 @@ function resolveOpenAiToolChoice(choice: ToolChoiceMode | undefined, fns: Record
 function resolveAnthropicToolChoice(choice: ToolChoiceMode | undefined, fns: Record<string, Handler>): Anthropic.Messages.ToolChoice | undefined {
   if (!choice || choice === 'auto') return undefined
   if (choice === 'required') return { type: 'any' }
-  if (choice === 'none') return undefined
+  if (choice === 'none') return { type: 'none' }
   if (choice === 'force_reason') {
     if (fns['reason']) return { type: 'tool', name: 'reason' }
     return { type: 'any' }
@@ -386,6 +398,20 @@ async function openaiRound(target: ApiTarget, items: ChatHistoryItem[], o: Promp
   return round
 }
 
+const EPHEMERAL = { cache_control: { type: 'ephemeral' as const } }
+
+/**
+ * Anthropic keeps only what it is told to keep. The end of the prompt is marked so the next one can go on from it, and so is
+ * the end of the user's side before that: it looks back a limited number of blocks, and a long reply can be more than that.
+ */
+function markMessages(messages: Anthropic.Messages.MessageParam[]): Anthropic.Messages.MessageParam[] {
+  const marked = new Set(messages.flatMap((m, i) => (m.role === 'user' ? [i] : [])).slice(-2))
+  return messages.map((m, i) => {
+    if (!marked.has(i) || typeof m.content === 'string') return m
+    return { ...m, content: m.content.map((b, at) => (at === m.content.length - 1 ? ({ ...b, ...EPHEMERAL } as AnthropicBlock) : b)) }
+  })
+}
+
 async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: PromptOptions): Promise<Round> {
   const client = new Anthropic({ apiKey: target.key || 'none', ...(target.spec.baseUrl ? { baseURL: target.spec.baseUrl } : {}) })
   const fns = o.functions ?? {}
@@ -399,9 +425,9 @@ async function anthropicRound(target: ApiTarget, items: ChatHistoryItem[], o: Pr
     {
       model: target.spec.model,
       max_tokens: thinking ? Math.max(o.maxTokens || DEFAULT_MAX_TOKENS, thinking + 1024) : o.maxTokens || DEFAULT_MAX_TOKENS,
-      messages,
+      messages: o.cachePrefix ? markMessages(messages) : messages,
       stream: true,
-      ...(system ? { system } : {}),
+      ...(system ? { system: o.cachePrefix ? [{ type: 'text' as const, text: system, ...EPHEMERAL }] : system } : {}),
       ...(tools.length ? { tools } : {}),
       ...(tools.length && toolChoice ? { tool_choice: toolChoice } : {}),
       ...(thinking ? { thinking: { type: 'enabled' as const, budget_tokens: thinking } } : o.temperature !== undefined ? { temperature: Math.min(1, o.temperature) } : {})
@@ -504,7 +530,8 @@ function googleMessages(items: ChatHistoryItem[], known: Set<string>, vision: bo
         if (r) push('model', { text: r })
       } else if (r.type === 'functionCall') {
         if (known.has(r.name)) {
-          const args = r.params && typeof r.params === 'object' && !Array.isArray(r.params) ? r.params : {}
+          if (r.startsNewChunk) flushResponses()
+          const args =r.params && typeof r.params === 'object' && !Array.isArray(r.params) ? r.params : {}
           push('model', {
             functionCall: { name: r.name, args },
             ...(r.thoughtSignature ? { thoughtSignature: r.thoughtSignature } : {})
@@ -782,6 +809,16 @@ function emptyTurnMetrics(): TurnCacheMetrics {
   }
 }
 
+/** Messages that start with different kinds of text, so no two share a first token. */
+const NEXT_MESSAGE_STARTS = ['Hello', '7', '"']
+
+/** The tokens every one of these prompts starts with. */
+function sharedStart(prompts: number[][]): number[] {
+  const [first, ...rest] = prompts
+  const end = first.findIndex((token, i) => rest.some((p) => p[i] !== token))
+  return end < 0 ? first : first.slice(0, end)
+}
+
 export class ApiChat {
   disposed = false
   capped = false
@@ -823,8 +860,9 @@ export class ApiChat {
   }
 
   /**
-   * Pre-fills the local llama-server KV cache for the current history without generating
-   * any reply tokens or mutating `this.items`.
+   * Has the local model read this chat up to where the user's next message starts, and not a token further, writing nothing
+   * and changing nothing here. The template is given messages that start differently, because only what they share is sure to
+   * be in the real prompt: a model that cannot cut its cache back would lose everything over one wrong token at the end.
    */
   async warm(o: { functions?: Record<string, Handler>; extra?: Record<string, unknown>; signal?: AbortSignal } = {}): Promise<{ cachedTokens: number; evaluatedTokens: number }> {
     const target = this.resolveTarget()
@@ -836,31 +874,44 @@ export class ApiChat {
       type: 'function' as const,
       function: { name, description: f.description ?? '', parameters: schemaOf(f.params) }
     }))
-    const messages = openaiMessages(this.items, new Set(Object.keys(fns)), target.vision === true, target.keepThinking === true)
-    if (!messages.length) return { cachedTokens: 0, evaluatedTokens: 0 }
-    const url = `${target.spec.baseUrl.replace(/\/+$/, '')}/chat/completions`
-    const body: Record<string, unknown> = {
+    if (!this.items.length) return { cachedTokens: 0, evaluatedTokens: 0 }
+    const base = target.spec.baseUrl.replace(/\/+$/, '')
+    const post = async <T>(url: string, body: Record<string, unknown>): Promise<T> => {
+      const res = await fetch(url, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...(target.key ? { Authorization: `Bearer ${target.key}` } : {})
+        },
+        body: JSON.stringify(body),
+        signal: o.signal
+      })
+      if (!res.ok) throw friendly(await readHttpError(res), target)
+      return (await res.json()) as T
+    }
+    const bodyFor = (items: ChatHistoryItem[]): Record<string, unknown> => ({
       model: target.spec.model,
-      messages,
-      stream: false,
-      n_predict: 1,
-      max_tokens: 1,
-      cache_prompt: true,
+      messages: openaiMessages(items, new Set(Object.keys(fns)), target.vision === true, target.keepThinking === true),
       ...(tools.length ? { tools } : {}),
       ...(o.extra ?? {})
-    }
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(target.key ? { Authorization: `Bearer ${target.key}` } : {})
-      },
-      body: JSON.stringify(body),
-      signal: o.signal
     })
-    if (!res.ok) throw friendly(await readHttpError(res), target)
-    const json = (await res.json().catch(() => null)) as { timings?: Record<string, unknown>; usage?: { prompt_tokens?: number } } | null
-    const t = json?.timings
+    type Warmed = { timings?: Record<string, unknown>; usage?: { prompt_tokens?: number } }
+    let json: Warmed
+    if (target.vision === true && this.items.some((i) => i.type === 'user' && i.images?.length)) {
+      // Pictures only go in with the chat itself, never as tokens.
+      json = await post<Warmed>(`${base}/chat/completions`, { ...bodyFor(this.items), stream: false, n_predict: 1, max_tokens: 1, cache_prompt: true })
+    } else {
+      const root = base.replace(/\/v1$/, '')
+      const prompts: number[][] = []
+      for (const start of NEXT_MESSAGE_STARTS) {
+        const { prompt } = await post<{ prompt: string }>(`${root}/apply-template`, bodyFor([...this.items, { type: 'user', text: start }]))
+        prompts.push((await post<{ tokens: number[] }>(`${root}/tokenize`, { content: prompt, add_special: true, parse_special: true })).tokens)
+      }
+      const shared = sharedStart(prompts)
+      if (!shared.length) return { cachedTokens: 0, evaluatedTokens: 0 }
+      json = await post<Warmed>(`${root}/completion`, { prompt: shared, n_predict: 0, cache_prompt: true, stream: false })
+    }
+    const t = json.timings
     const rawCache = num(t?.cache_n)
     const rawPrompt = num(t?.prompt_n)
     const usagePrompt = num(json?.usage?.prompt_tokens) ?? 0
@@ -962,27 +1013,35 @@ export class ApiChat {
       if (!r.calls.length) break
       r.calls.forEach((c, index) => o.onFunctionCallParamsChunk?.({ callIndex: index, functionName: c.name, paramsChunk: '', done: true }))
       let allBlocked = true
-      for (const call of r.calls) {
+      const outcomes: { terminal?: ToolTerminal; failed: boolean }[] = []
+      for (const [index, call] of r.calls.entries()) {
         let params: unknown = {}
         let result: unknown
+        let failed = false
         try {
           params = call.args.trim() ? JSON.parse(call.args) : {}
         } catch (err) {
           noteFailure(err, 'models', `Model returned invalid JSON arguments for ${call.name}`)
           result = `The arguments for ${call.name} were not valid JSON. Call it again with valid JSON.`
+          failed = true
         }
         const fn = fns[call.name]
         if (result === undefined) {
-          if (!fn) result = `There is no tool called ${call.name}.`
-          else {
+          if (!fn) {
+            result = `There is no tool called ${call.name}.`
+            failed = true
+          } else {
             try {
               result = await fn.handler(params)
             } catch (err) {
               result = `Error: ${err instanceof Error ? err.message : String(err)}`
+              failed = true
             }
           }
         }
+        if (typeof result === 'string' && /^(error|blocked):/i.test(result.trimStart())) failed = true
         if (typeof result !== 'string' || !result.startsWith('Blocked:')) allBlocked = false
+        outcomes.push({ terminal: fn?.terminal, failed })
 
         reply.response.push({
           type: 'functionCall',
@@ -990,6 +1049,7 @@ export class ApiChat {
           description: fn?.description,
           params,
           result,
+          ...(index === 0 ? { startsNewChunk: true } : {}),
           ...(call.thoughtSignature ? { thoughtSignature: call.thoughtSignature } : {})
         } satisfies ChatModelFunctionCall)
         if (o.signal?.aborted) break
@@ -1000,6 +1060,8 @@ export class ApiChat {
         this.items.push(imageItem(shown))
         reply = { type: 'model', response: [] }
         this.items.push(reply)
+      } else if (shouldStopAfterCalls(outcomes, finalText.trim().length > 0)) {
+        break
       }
     }
     return finalText

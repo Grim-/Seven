@@ -14,6 +14,8 @@ export function InlineEdit({
   title,
   trailing,
   className,
+  startOpen = false,
+  onDone,
   edit
 }: {
   value: string
@@ -26,10 +28,13 @@ export function InlineEdit({
   title?: string
   trailing?: ReactNode
   className?: string
-  edit?: (p: { draft: string; setDraft: (next: string) => void; commit: (text: string) => void; cancel: () => void }) => ReactNode
+  /** Shown only while editing, by a thing whose click means something else; `onDone` says when it ends, saved or not. */
+  startOpen?: boolean
+  onDone?: () => void
+  edit?:(p: { draft: string; setDraft: (next: string) => void; commit: (text: string) => void; cancel: () => void }) => ReactNode
 }) {
-  const [editing, setEditing] = useState(false)
-  const open = useRef(false)
+  const [editing, setEditing] = useState(startOpen)
+  const open = useRef(startOpen)
   const box = useRef<HTMLSpanElement>(null)
   const [draft, setDraft] = useState(value)
   useEffect(() => setDraft(value), [value])
@@ -45,11 +50,13 @@ export function InlineEdit({
     const next = text.trim()
     if ((next || !required) && next !== value) onSave(next)
     setDraft(value)
+    onDone?.()
   }
   const cancel = () => {
     open.current = false
     setDraft(value)
     setEditing(false)
+    onDone?.()
   }
   if (!editing)
     return (

@@ -4,6 +4,7 @@ import {
   evaluateStoryCompare,
   interpolateStoryVars,
   nextNodeForPort,
+  nextNodesForPort,
   resolveSubGraphCallVars,
   storyboardEntryNodeId,
   type StoryNode
@@ -16,48 +17,53 @@ import { getRunNode, registerRunFrame, registerRunNode, type BranchStatus, type 
 
 const SUB_GRAPH_DEPTH = 12
 const SUB_GRAPH_FRAME = 'sub_graph'
-const MAX_BRANCHES = 12
-const MAX_PARALLEL = 8
 
 /** How many sub-graphs deep the run is right now. */
 export function subGraphDepth(rt: RunContext): number {
   return rt.run.frames.filter((f) => f.kind === SUB_GRAPH_FRAME).length
 }
 
-const branchCount = (node: StoryNode, max: number): number => Math.max(1, Math.min(max, node.data.branchCount ?? 2))
-
-/** Enters the first wired branch of a Sequence / Selector, remembering where to carry on. */
-function enterIndexed(node: StoryNode, rt: RunContext, kind: string, prefix: string, exitPort: string, emptyStatus: BranchStatus): StepResult {
-  const max = branchCount(node, MAX_BRANCHES)
-  for (let i = 1; i <= max; i += 1) {
-    const next = nextNodeForPort(rt.board, node.id, `${prefix}_${i}`)
-    if (next) {
-      rt.run.frames = [...rt.run.frames, { kind, nodeId: node.id, data: { nextIndex: i + 1, max } }]
-      return { goto: next.id }
-    }
+/** Enters the first wired step of an ordered Sequence / Selector port, remembering the next step index to carry on at. */
+function enterOrdered(
+  node: StoryNode,
+  rt: RunContext,
+  kind: string,
+  orderedPort: string,
+  exitPort: string,
+  emptyStatus: BranchStatus
+): StepResult {
+  const targets = nextNodesForPort(rt.board, node.id, orderedPort)
+  if (targets.length > 0) {
+    rt.run.frames = [...rt.run.frames, { kind, nodeId: node.id, data: { nextIndex: 1 } }]
+    return { goto: targets[0].id }
   }
   return { port: exitPort, status: emptyStatus }
 }
 
-function unwindIndexed(frame: RunFrame, status: BranchStatus, rt: RunContext, prefix: string, exitPort: string, stopOn: BranchStatus): FrameUnwind {
+function unwindOrdered(
+  frame: RunFrame,
+  status: BranchStatus,
+  rt: RunContext,
+  orderedPort: string,
+  exitPort: string,
+  stopOn: BranchStatus
+): FrameUnwind {
   if (status === stopOn) return { status }
-  const max = Number(frame.data.max) || 1
-  for (let i = Number(frame.data.nextIndex) || 1; i <= max; i += 1) {
-    const next = nextNodeForPort(rt.board, frame.nodeId, `${prefix}_${i}`)
-    if (next) {
-      rt.run.frames = [...rt.run.frames, { ...frame, data: { nextIndex: i + 1, max } }]
-      return { goto: next.id }
-    }
+  const targets = nextNodesForPort(rt.board, frame.nodeId, orderedPort)
+  const nextIndex = Number(frame.data.nextIndex) || 0
+  if (nextIndex < targets.length) {
+    rt.run.frames = [...rt.run.frames, { ...frame, data: { nextIndex: nextIndex + 1 } }]
+    return { goto: targets[nextIndex].id }
   }
   const exit = nextNodeForPort(rt.board, frame.nodeId, exitPort)
   return exit ? { goto: exit.id } : { status }
 }
 
-registerRunNode('sequence', { step: (node, rt) => enterIndexed(node, rt, 'sequence', 'step', 'done', 'pass') })
-registerRunFrame('sequence', (frame, status, rt) => unwindIndexed(frame, status, rt, 'step', 'done', 'fail'))
+registerRunNode('sequence', { step: (node, rt) => enterOrdered(node, rt, 'sequence', 'then', 'done', 'pass') })
+registerRunFrame('sequence', (frame, status, rt) => unwindOrdered(frame, status, rt, 'then', 'done', 'fail'))
 
-registerRunNode('selector', { step: (node, rt) => enterIndexed(node, rt, 'selector', 'try', 'fallback', 'fail') })
-registerRunFrame('selector', (frame, status, rt) => unwindIndexed(frame, status, rt, 'try', 'fallback', 'pass'))
+registerRunNode('selector', { step: (node, rt) => enterOrdered(node, rt, 'selector', 'try', 'fallback', 'fail') })
+registerRunFrame('selector', (frame, status, rt) => unwindOrdered(frame, status, rt, 'try', 'fallback', 'pass'))
 
 registerRunNode('switch_var', {
   step(node, rt) {
@@ -100,11 +106,9 @@ registerRunNode('shuffle_bag', {
 
 registerRunNode('parallel', {
   step(node, rt) {
-    const count = branchCount(node, MAX_PARALLEL)
-    for (let i = 1; i <= count; i += 1) {
-      const side = nextNodeForPort(rt.board, node.id, `branch_${i}`)
-      const effect = side ? getRunNode(side.kind)?.effect : undefined
-      if (side && effect) effect(side, rt)
+    for (const side of nextNodesForPort(rt.board, node.id, 'branches')) {
+      const effect = getRunNode(side.kind)?.effect
+      if (effect) effect(side, rt)
     }
     return { port: 'next' }
   }

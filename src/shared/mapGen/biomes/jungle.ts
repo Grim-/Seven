@@ -14,10 +14,10 @@ registerMapGenBiome({
     { id: 'river', label: 'River', material: 'fresh_water', when: [{ field: 'water', gte: 85 }] },
     { id: 'river_bank', label: 'River bank', material: 'shallows_mud', when: [{ field: 'water', gte: 65 }] },
     { id: 'river_edge', label: 'River edge', material: 'mud', when: [{ field: 'water', gt: 0 }] },
-    { id: 'peaks', label: 'Peaks', material: 'rock', when: [{ field: 'height', gt: 16 }] },
-    { id: 'highlands', label: 'Highlands', material: 'mudstone', when: [{ field: 'height', gt: 11 }] },
-    { id: 'path', label: 'Paths', material: 'dark_earth', when: [{ field: 'road', gte: 0.5 }] },
-    { id: 'clearing', label: 'Clearings', material: 'sunlit_grass', when: [{ field: 'moisture', lt: 0.3 }] },
+    { id: 'peaks', label: 'Limestone peaks', material: 'limestone', when: [{ field: 'height', gt: 16 }] },
+    { id: 'highlands', label: 'Highlands', material: 'slate', when: [{ field: 'height', gt: 11 }] },
+    { id: 'path', label: 'Root trails', material: 'root_earth', when: [{ field: 'road', gte: 0.5 }] },
+    { id: 'clearing', label: 'Clearings', material: 'grass', when: [{ field: 'moisture', lt: 0.3 }] },
     { id: 'ground', label: 'Jungle floor', material: 'forest_grass', when: [] }
   ]
 })

@@ -1,0 +1,20 @@
+# Seven VFX Recipe v1
+[meta]
+id = weather_petals
+name = Blossom Petals
+tags = weather, spring, ambient
+category = weather
+space = screen
+warmupMs = 3000
+atmosphere = true
+order = 23
+description = Floating blossom petals and sunlit motes drifting across the screen.
+
+[nodes]
+root: vfx_root
+petals: particle_emitter name="Blossom Petals" playMode=looping blendMode=normal sprite=petal ratePerSec=26 maxParticles=150 life=3600..5800 size=8..16 velocity=24,52 velocityRandom=20,18 wind=22,0 spinDeg=70 color=alert colorStops=0:ink@0,0.2:alert@0.85,0.8:accent@0.7,1:accent@0 shapeKind=screen_edge edge=top
+motes: particle_emitter name="Sunlit Motes" playMode=looping blendMode=add sprite=soft_orb ratePerSec=14 maxParticles=70 life=2600..4400 size=6..14 velocity=8,-10 velocityRandom=14,14 wind=12,0 color=amber colorStops=0:amber@0,0.5:amber@0.45,1:amber@0 shapeKind=viewport_fill
+
+[wires]
+root.start -> petals.start
+root.start -> motes.start

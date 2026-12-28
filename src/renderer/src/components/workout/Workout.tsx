@@ -7,6 +7,14 @@ import { engine, on } from '../../lib/ipc'
 import { registerGlanceView } from '../../registries/glances'
 import { errorText } from '../../lib/format'
 import { toast } from '../../store/toasts'
+import { useEscapeLayer } from '../../lib/escape'
+import { ANY_STATE, keySpec, registerKeybindGroup, registerKeybinds, useKeyActions } from '../../store/keybinds'
+
+registerKeybindGroup({ id: 'workout', title: 'Workout', order: 80 })
+registerKeybinds([
+  { id: 'workout.next', group: 'workout', label: 'Next exercise', hint: 'Goes to the next exercise of the workout.', defaultSpec: keySpec('ArrowRight') },
+  { id: 'workout.prev', group: 'workout', label: 'Previous exercise', hint: 'Goes back to the previous exercise of the workout.', defaultSpec: keySpec('ArrowLeft') }
+])
 import { useApp } from '../../store/app'
 import { assetUrl, useData } from '../../store/data'
 import { AlertBox, Button, EmptyState, Input, Panel, ShellTabs, askText, openMenu, confirmDelete } from '../ui'
@@ -273,18 +281,11 @@ function WorkoutFocus({ day, overview, date, start, values, onSet, onClose }: { 
     window.setTimeout(() => inputs.current[0]?.focus(), 0)
   }, [at])
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      const typing = e.target instanceof HTMLInputElement
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        close()
-      } else if (!typing && e.key === 'ArrowRight') go(at + 1)
-      else if (!typing && e.key === 'ArrowLeft') go(at - 1)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  })
+  useEscapeLayer(true, close)
+  useKeyActions([
+    { id: 'workout.next', state: ANY_STATE, run: () => go(at + 1) },
+    { id: 'workout.prev', state: ANY_STATE, run: () => go(at - 1) }
+  ])
 
   if (!ex) return null
   const last = overview.last[ex.id]

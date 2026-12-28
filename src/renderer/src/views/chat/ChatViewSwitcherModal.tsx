@@ -1,4 +1,4 @@
-import { useEffect, type ComponentType } from 'react'
+import type { ComponentType } from 'react'
 import { createPortal } from 'react-dom'
 import { AnimatePresence, motion } from 'motion/react'
 import { Clapperboard, LayoutDashboard, MessageSquare } from 'lucide-react'
@@ -18,7 +18,10 @@ import {
   useChatDashboard,
   useTabletopMode
 } from '../../components/chat/tabletopStore'
-import { useKeybindLabel } from '../../store/keybinds'
+import { pickerKeys, useKeyActions, useKeybindLabel } from '../../store/keybinds'
+
+/** The chat view switcher is open over the chat. */
+const SWITCHER_STATE = 'overlay:chatViews'
 
 const CARD_W = 192
 const CARD_H = 128
@@ -40,42 +43,22 @@ function ChatViewSwitcherContent({ onClose }: { onClose: () => void }) {
 
   useEscapeLayer(true, onClose)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
-      if (e.key >= '1' && e.key <= '9' && !e.ctrlKey && !e.altKey && !e.metaKey) {
-        const idx = Number(e.key)
-        const match = CHAT_VIEW_MODES.find((m) => m.index === idx)
-        if (match) {
-          e.preventDefault()
-          setChatViewMode(match.id)
-          onClose()
-        }
-        return
-      }
-      const delta =
-        e.key === 'ArrowRight' || e.key === 'ArrowDown'
-          ? 1
-          : e.key === 'ArrowLeft' || e.key === 'ArrowUp'
-            ? -1
-            : 0
-      if (delta !== 0) {
-        const curIdx = CHAT_VIEW_MODES.findIndex((m) => m.id === currentMode)
-        const next = CHAT_VIEW_MODES[curIdx + delta]
-        if (next) {
-          e.preventDefault()
-          setChatViewMode(next.id)
-        }
-        return
-      }
-      if (e.key === 'Enter') {
-        e.preventDefault()
+  useKeyActions(
+    pickerKeys(SWITCHER_STATE, {
+      move: (dx, dy) => {
+        const next = CHAT_VIEW_MODES[CHAT_VIEW_MODES.findIndex((m) => m.id === currentMode) + (dx || dy)]
+        if (next) setChatViewMode(next.id)
+      },
+      choose: onClose,
+      pick: (n) => {
+        const match = CHAT_VIEW_MODES.find((m) => m.index === n)
+        if (!match) return
+        setChatViewMode(match.id)
         onClose()
       }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [currentMode, onClose])
+    }),
+    [SWITCHER_STATE]
+  )
 
   return (
     <motion.div

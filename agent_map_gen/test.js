@@ -5,8 +5,10 @@ import {
   describeAllShaperKinds,
   describeDungeonKind,
   describeShaperKind,
-  generateDungeon,
-  generateMap,
+  ChunkGrid,
+  planDungeon,
+  planMap,
+  wholeArea,
   listDungeonKinds,
   listShaperKinds,
   SHAPER_KINDS,
@@ -27,12 +29,13 @@ async function run() {
   for (const id of Object.keys(SHAPER_KINDS)) {
     const size = id === 'archipelago' ? 128 : 64;
     const startTime = Date.now();
-    const map = await generateMap({
+    const map = (await planMap({
       shaper: id,
       seed: 'test-seed-xyz',
       width: size,
       height: size,
-    });
+      grid: new ChunkGrid(size, size, 64),
+    })).over(wholeArea(size, size));
     const elapsed = Date.now() - startTime;
 
     console.log(`Shaper [${id}]: ${map.width}x${map.height}, ${countOn(map.channels.land)} land cells (${(landRatio(map) * 100).toFixed(1)}%), shaped in ${elapsed}ms`);
@@ -56,12 +59,12 @@ async function run() {
 
   for (const k of dungeonKinds) {
     const startTime = Date.now();
-    const result = await generateDungeon({
+    const result = (await planDungeon({
       kind: k.id,
       seed: 'dungeon-seed-42',
       width: 64,
       height: 64,
-    });
+    })).over(wholeArea(64, 64));
     const elapsed = Date.now() - startTime;
 
     const rooms = result.collections.rooms?.items ?? [];

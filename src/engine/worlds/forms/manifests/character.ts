@@ -14,7 +14,7 @@ registerManifestMover('character', {
     return putBeing(save, {
       entity: body.toRecord(),
       image: parts.image,
-      presence: onMap(near.map, { x: near.at.x + STEP, y: near.at.y })
+      presence: onMap({ ...near, at: { x: near.at.x + STEP, y: near.at.y } })
     })
   }
 })

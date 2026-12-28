@@ -1,5 +1,6 @@
 import { setMapGenHost, type PicturePixels } from '@shared/mapGen/host'
 import { activeUse } from '@shared/mapGen/mapRef'
+import { readStoredMade } from '@shared/mapGen/storedMap'
 import { engine, on } from '../lib/ipc'
 import { readImage } from '../lib/assetSource'
 
@@ -35,15 +36,28 @@ function readPixels(asset: string, size: { width: number; height: number } | nul
   return job
 }
 
+/** The use of the World map the player of a World stands on, its map an outline. */
+async function activeOf(world: string) {
+  const [worlds, uses] = await Promise.all([engine('worlds.list'), engine('worlds.outlineUses', { id: world })])
+  const found = worlds.find((w) => w.id === world)
+  return found ? activeUse(found, uses) : null
+}
+
 setMapGenHost({
   version: () => version,
   readPixels,
+  // Only outlines: they keep every graph and each made map's outline, never the chunks.
   async findMap(ref) {
-    if (ref.kind === 'blueprint') return { data: await engine('maps.get', { id: ref.map }), key: `map:${ref.map}` }
-    const uses = await engine('worlds.maps', { id: ref.world })
-    if (ref.kind === 'world') return { data: uses.find((u) => u.map === ref.map)?.instance ?? null, key: `world:${ref.world}:${ref.map}` }
-    const world = (await engine('worlds.list')).find((w) => w.id === ref.world)
-    const use = world ? activeUse(world, uses) : null
+    if (ref.kind === 'blueprint') return { data: (await engine('maps.outline', { id: ref.map }))?.map ?? null, key: `map:${ref.map}` }
+    if (ref.kind === 'world') return { data: (await engine('worlds.mapOutline', { id: ref.world, map: ref.map }))?.use.instance ?? null, key: `world:${ref.world}:${ref.map}` }
+    const use = await activeOf(ref.world)
     return { data: use?.instance ?? null, key: `world:${ref.world}:${use?.map ?? ''}` }
+  },
+  // Only what the generator made for that one complete map over an area: the chunks it reaches, read in the engine.
+  async readMade(ref, layer, area) {
+    const map = ref.kind === 'blueprint' ? null : ref.kind === 'world' ? ref.map : (await activeOf(ref.world))?.map
+    const sent = ref.kind === 'blueprint' ? await engine('maps.made', { id: ref.map, layer, area }) : map ? await engine('worlds.mapMade', { id: ref.world, map, layer, area }) : null
+    const made = sent ? readStoredMade(sent.made) : null
+    return sent && made ? { column: sent.column, row: sent.row, made } : null
   }
 })

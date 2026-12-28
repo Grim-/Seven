@@ -1,12 +1,14 @@
+import { ZonePiece } from './Zone'
+import { BUFF_TEMPLATES } from '../../templateKinds'
 import type { ZoneRule } from '../../interfaces/ZoneRule'
 import type { RestSpot, RestTerms } from '../../interfaces/RestSpot'
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { registerComponent, type TooltipRow } from '../../core'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place controlling
  * rest safety, respawn binding, well-rested buffs, and ambush likelihood.
  */
-export class ZoneSafety extends Component implements ZoneRule, RestSpot {
+export class ZoneSafety extends ZonePiece implements ZoneRule, RestSpot {
   static readonly type: string = 'zone.safety'
   static readonly LABEL: string = 'Zone Safety'
   static readonly ICON: string = 'ShieldCheck'
@@ -30,9 +32,9 @@ export class ZoneSafety extends Component implements ZoneRule, RestSpot {
     },
     wellRestedBuff: {
       kind: 'template' as const,
-      templateKind: 'buff',
+      templateKind: BUFF_TEMPLATES,
       default: '',
-      description: 'Optional catalog Buff ID granted upon completing a long rest here.'
+      description: 'Buff granted after a long rest here.'
     },
     ambushChancePct: {
       kind: 'number' as const,

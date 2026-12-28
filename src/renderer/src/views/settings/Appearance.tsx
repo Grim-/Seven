@@ -50,6 +50,9 @@ export function Appearance() {
             <span className="text-[12px] text-dim">px tall at most</span>
           </div>
         </SettingRow>
+        <SettingRow label="Quick replies" hint="Suggest a few short one-tap replies after each assistant message. Runs separately after the turn ends.">
+          <Toggle checked={settings?.quickReplies ?? false} onChange={(v) => void updateSettings({ quickReplies: v })} label={settings?.quickReplies ? 'On' : 'Off'} />
+        </SettingRow>
         <SidePanelKinds />
       </SettingCard>
     </>

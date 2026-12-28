@@ -1,7 +1,7 @@
 import type { JsonSchema } from '../../engine/tools/schema'
 import type { CheckSchema } from '../../engine/tools/checkSchema'
 import { effectItemSchema, normalizeEffectDefs } from '../../engine/tools/effectSchema'
-import { cardVariationDefs, type CardPlayContext, type CardPlayOutcome, type CardRaw } from '../../engine/cards/variations'
+import { cardVariationDefs, targetsPlayer, type CardPlayContext, type CardPlayOutcome, type CardRaw } from '../../engine/cards/variations'
 import { rollFor } from '../../engine/actions'
 import { runEffects } from '../../engine/effects/run'
 import { moduleIsOn } from '../../engine/modules/isOn'
@@ -250,8 +250,7 @@ const PLAY_ROLEPLAY: Record<string, (card: CardRaw, ctx: CardPlayContext) => Pro
   },
   decision: async (card, ctx) => {
     const dec = cleanDecision(card.decision)
-    const isUser = ctx.target.id === 'user' || Boolean(ctx.playerSheet && ctx.target.sheetId === ctx.playerSheet)
-    if (!isUser) {
+    if (!targetsPlayer(ctx)) {
       const opts = dec.options.map((o, i) => `${i + 1}. ${o.text}`)
       return { mode: 'roleplay', tone: 'purple', label: 'Decision', detail: dec.question, lines: [dec.question, ...opts], effects: [], view: [] }
     }

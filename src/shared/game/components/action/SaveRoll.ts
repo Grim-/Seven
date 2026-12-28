@@ -23,17 +23,22 @@ export class SaveRoll extends ActionPiece {
   ]
 
   tooltipRows(): TooltipRow[] {
-    const id = String(this.params.check || '')
+    const id = String(this.params.check ?? '')
     const label = this.entity?.catalog.check(id)?.label ?? id
     return [{ label: 'Save', value: `${label} vs DC ${String(this.params.dc)}` }]
+  }
+
+  canUse(ctx: UseContext): true | string {
+    const id = String(this.params.check ?? '')
+    return ctx.user.catalog.check(id) ? true : `its save check "${id}" is not defined`
   }
 
   handle(event: ActionEvent): void {
     const target = event.target
     if (!target) return
-    const checkId = String(this.params.check || '')
-    const checkDef = event.user.catalog.check(checkId) ?? event.user.catalog.checks()[0]
-    if (!checkDef) return this.next(event)
+    const checkId = String(this.params.check ?? '')
+    const checkDef = event.user.catalog.check(checkId)
+    if (!checkDef) return
     const dc = Math.round(this.value(String(this.params.dc || '0'), event))
     let n = 0
     const res = rollCheck(target, checkDef, (sides) => rollInt(target.uid, `${this.seed(event)}:${n++}`, 1, sides))
@@ -51,7 +56,7 @@ export class SaveRoll extends ActionPiece {
     const failEffect = chainScore(this.action, String(this.params.emit), ctx)
     const saveEffect = chainScore(this.action, String(this.params.onFail), ctx)
     if (!this.action || !ctx.target || (failEffect <= 0 && saveEffect <= 0)) return 0
-    const checkDef = ctx.user.catalog.check(String(this.params.check || ''))
+    const checkDef = ctx.user.catalog.check(String(this.params.check ?? ''))
     const dc = expectedActionValue(String(this.params.dc || '0'), { ...ctx, action: this.action })
     const bonus = checkDef ? checkBonus(ctx.target, checkDef) : 0
     const pSave = chanceOf(bonus, dc)

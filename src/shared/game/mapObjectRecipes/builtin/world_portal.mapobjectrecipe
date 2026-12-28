@@ -1,0 +1,15 @@
+[meta]
+id = world_portal
+name = "Planar Portal"
+tags = travel, world, portal, vfx, starter
+description = "Crosses into another Seven World and optional arrival map, pulsing with arcane energy when used."
+order = 46
+
+[object]
+collision =
+width = 64
+height = 64
+
+[pieces]
+world.passage mode=world ask=true label="Step Through"
+vfx.emitter vfxPrefabId=arcane_pulse trigger=on_use scale=1 intensity=1

@@ -53,7 +53,7 @@ export const useImageHost = create<ImageStoreState>((set) => ({
     version: null,
     args: [],
     busyCount: 0,
-    progress: null,
+    preview: null,
     error: null,
     log: []
   },

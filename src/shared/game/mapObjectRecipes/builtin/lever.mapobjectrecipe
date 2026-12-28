@@ -1,0 +1,19 @@
+[meta]
+id = lever
+name = "Wall Lever"
+tags = switch, wire, trigger, starter
+description = "Flips to its Pulled state and sends a Pulled event down every link leaving it to open gates or fire traps."
+order = 100
+
+[object]
+collision = when_allowed
+width = 32
+height = 48
+footprint = 0.2, 0.65, 0.6, 0.35
+
+[states]
+pulled name="Pulled"
+
+[pieces]
+world.setFlag flag=pulled value=true scope=own
+world.emitEvent event=Pulled

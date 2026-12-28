@@ -24,6 +24,9 @@ import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
 import { useAgentModelReadiness } from './ensureModel'
+import { loadingLabel, useModelLoad } from '../../../../models/modelLoad'
+import { itemProgress } from '../../../../work/shownWork'
+import { InkStroke } from '../../../../play/hud/InkStroke'
 
 const EMPTY_MESSAGES: ChatMessage[] = []
 
@@ -138,7 +141,7 @@ function AgentTurnStage({
     void sendTurn(clean)
   }
 
-  const pct = Math.max(0, Math.min(100, Math.round((host.progress ?? 0) * 100)))
+  const load = useModelLoad(host.modelId)
 
   return (
     <StageShell
@@ -213,7 +216,7 @@ function AgentTurnStage({
                   ) : (
                     <Cpu className="h-4 w-4 text-accent" />
                   )}
-                  {modelLoading ? `Spooling up model (${pct}%)…` : 'Model not loaded yet'}
+                  {modelLoading ? `Spooling up model: ${loadingLabel(load)}` : 'Model not loaded yet'}
                 </span>
                 {selectedModelId && !modelLoading && (
                   <Button
@@ -227,9 +230,7 @@ function AgentTurnStage({
                 )}
               </div>
               {modelLoading && (
-                <div className="h-1.5 w-full overflow-hidden border border-line/50 tone-panel-90">
-                  <div className="h-full bg-tint-cyan transition-all duration-200" style={{ width: `${Math.max(4, pct)}%` }} />
-                </div>
+                <InkStroke value={load ? itemProgress(load) : null} className="w-full" />
               )}
               {!modelLoading && runnableLocal.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">

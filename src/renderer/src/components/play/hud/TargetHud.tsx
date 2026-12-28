@@ -1,4 +1,3 @@
-import { useEffect } from 'react'
 import { Footprints, MessageSquarePlus, Swords, User, X } from 'lucide-react'
 import type { Catalog } from '@shared/game/core'
 import type { MapToken } from '../../maps/TokenLayer'
@@ -8,8 +7,11 @@ import { GamePortrait, HudButton } from '../../../game/ui'
 import { useLive } from '../../../lib/useLive'
 import { engine } from '../../../lib/ipc'
 import { cn } from '../../../lib/cn'
-import { isTypingTarget, matchesKeybind } from '../../../store/keybinds'
-import { useGameplaySettings } from '../settings/gameplaySettingsStore'
+import { ANY_STATE, useKeyActions, type KeyAction } from '../../../store/keybinds'
+import { PLAY_CANCEL_KEY } from '../playKeybinds'
+import { gameScreenKey } from '../screens/registry'
+
+const CHARACTER_SCREEN_KEY = gameScreenKey('character')
 
 interface TargetHudProps {
   target: MapToken
@@ -46,32 +48,14 @@ export function TargetHud({
   const badge = STANCE_BADGE[stance]
 
   // Hotkeys: Esc (Clear Target), T (Talk), A (Approach), C (Inspect), F (Attack/Engage)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || isTypingTarget(e)) return
-      const cancelCode = useGameplaySettings.getState().settings.keybinds.cancel?.code ?? 'Escape'
-      const inspectCode = useGameplaySettings.getState().settings.keybinds.sheet?.code ?? 'KeyC'
-      if (e.code === cancelCode && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault()
-        onClear()
-      } else if (matchesKeybind('tactical.targetTalk', e) && onTalk) {
-        e.preventDefault()
-        onTalk()
-      } else if (matchesKeybind('tactical.targetApproach', e) && onApproach) {
-        e.preventDefault()
-        onApproach()
-      } else if (e.code === inspectCode && !e.ctrlKey && !e.metaKey && !e.altKey && onInspect) {
-        e.preventDefault()
-        onInspect()
-      } else if (matchesKeybind('tactical.targetAttack', e)) {
-        e.preventDefault()
-        if (inCombat && onAttack) onAttack()
-        else if (!inCombat && onEngageCombat) onEngageCombat()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClear, onTalk, onApproach, onInspect, onAttack, onEngageCombat, inCombat])
+  const targetKey = (id: string, run: (() => void) | undefined): KeyAction[] => (run ? [{ id, state: ANY_STATE, once: true, run }] : [])
+  useKeyActions([
+    ...targetKey(PLAY_CANCEL_KEY, onClear),
+    ...targetKey('tactical.targetTalk', onTalk),
+    ...targetKey('tactical.targetApproach', onApproach),
+    ...targetKey(CHARACTER_SCREEN_KEY, onInspect),
+    ...targetKey('tactical.targetAttack', () => (inCombat ? onAttack?.() : onEngageCombat?.()))
+  ])
 
   return (
     <div className={cn('pointer-events-auto flex flex-col items-start gap-1.5 select-none font-ui', className)}>

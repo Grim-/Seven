@@ -1,10 +1,7 @@
 import { shapeBounds, type Shape, type ShapeForm } from '@shared/shapes'
-import type { WorldEntity } from '@shared/world'
+import { placeName, type WorldEntity } from '@shared/world'
 
-export const placeName = (places: Record<string, WorldEntity>, key: string): string => {
-  const name = places[key]?.Name
-  return typeof name === 'string' && name ? name : key
-}
+export { placeName }
 
 const areaOf = (form: ShapeForm): number => {
   const b = shapeBounds(form)

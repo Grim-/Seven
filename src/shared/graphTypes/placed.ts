@@ -1,10 +1,12 @@
 import type { GraphEdgeDoc, GraphNodeDoc, GraphNodeSpec } from './graph'
-import { inlineKey, modeKey, nodeInputs, nodeOutputs } from './graph'
+import { EDITOR_KEY_PREFIX, EXPOSED_PORTS_KEY, inlineKey, modeKey, nodeInputs, nodeOutputs } from './graph'
 import { inputPartType } from './partWriters'
 import { resolveWire } from './resolve'
-import { graphTypeRegistry, type PortType } from './types'
+import { graphTypeRegistry, portTypeLabel, type PortType } from './types'
 import { nodeParams, splitPort, type GraphRun } from './evaluate'
+import { stableText } from './seed'
 import { valueParts } from './parts'
+import type { GraphProperty } from './properties'
 
 /** A node as an editor stores it: where it sits on the canvas, and an optional title of its own. */
 export interface PlacedNodeDoc extends GraphNodeDoc {
@@ -17,11 +19,36 @@ export interface PlacedNodeDoc extends GraphNodeDoc {
 export interface PlacedGraphDoc<N extends PlacedNodeDoc = PlacedNodeDoc> {
   nodes: N[]
   edges: GraphEdgeDoc[]
+  properties?: GraphProperty[]
 }
 
 /** Where a graph finds the spec of each node kind (a node registry). */
 export interface NodeLookup {
   get(kind: string): GraphNodeSpec | undefined
+  list?(): readonly GraphNodeSpec[]
+}
+
+const evalParamsOf = (params: Record<string, unknown>): Record<string, unknown> => {
+  const out: Record<string, unknown> = {}
+  for (const [k, v] of Object.entries(params)) {
+    if (k.startsWith(EDITOR_KEY_PREFIX) || k === EXPOSED_PORTS_KEY) continue
+    out[k] = v
+  }
+  return out
+}
+
+/**
+ * Stable key of everything in a placed graph that affects evaluation: ignores node positions (`x`, `y`),
+ * display `label`s, editor-only `ui:*` flags (settings fold, collapsed, expanded ports), `$exposed` pins,
+ * and non-value property metadata so UI interactions never trigger graph re-evaluation or redraws.
+ */
+export function graphEvalKey(graph: PlacedGraphDoc, extra?: Record<string, unknown>): string {
+  return stableText({
+    ...(extra ?? {}),
+    nodes: graph.nodes.map((n) => ({ id: n.id, kind: n.kind, params: evalParamsOf(n.params) })),
+    edges: graph.edges.map((e) => ({ fromNodeId: e.fromNodeId, fromPort: e.fromPort, toNodeId: e.toNodeId, toPort: e.toPort })),
+    properties: (graph.properties ?? []).map((p) => ({ id: p.id, type: p.type, value: p.value }))
+  })
 }
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v)
@@ -135,7 +162,7 @@ export function outputType(
   const def = node ? nodes.get(node.kind) : undefined
   if (!node || !def) return null
   const [base, part] = splitPort(port)
-  const spec = nodeOutputs(def, node.params).find((o) => o.id === base)
+  const spec = nodeOutputs(def, node.params, graph).find((o) => o.id === base)
   if (!spec) return null
   let type = spec.type
   if (def.outputTypes && !seen.has(nodeId)) {
@@ -191,4 +218,22 @@ export function wireFit(
   if (!from || !to) return null
   const fit = resolveWire(from, to)
   return fit.fit === 'rejected' ? fit.reason : null
+}
+
+/** Plain-English note when a valid wire automatically converts types (e.g. `Whole Number → Number`); null when identical or rejected. */
+export function wireConversionNote(
+  nodes: NodeLookup,
+  graph: PlacedGraphDoc,
+  fromNodeId: string,
+  fromPort: string,
+  toNodeId: string,
+  toPort: string,
+  run: GraphRun | null
+): string | null {
+  const from = outputType(nodes, graph, fromNodeId, fromPort, run)
+  const to = inputType(nodes, graph, toNodeId, toPort)
+  if (!from || !to || from.type === to.type) return null
+  const fit = resolveWire(from, to)
+  if (fit.fit !== 'converted') return null
+  return fit.steps[0] ?? `${portTypeLabel(from)} → ${portTypeLabel(to)}`
 }

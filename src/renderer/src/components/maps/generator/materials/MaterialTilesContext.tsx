@@ -1,51 +1,41 @@
 import { createContext, useContext } from 'react'
 import type { Tileset } from '@shared/maps'
 import { mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
-import type { ParsedWangTileset } from 'agent_map_gen'
-import { WANG_TERRAIN_DATA } from 'agent_map_gen/terrainWangData.js'
+import type { TileBlend } from '@shared/spriteAtlas'
+import { terrainPicture } from '@shared/tilesetBlend'
 import { TilesetTileThumb } from '../../TilesetTileThumb'
 
-/** What map gen material swatches draw with: the active tileset and each material's terrain. */
+/** What map gen material swatches draw with: the active tileset, its picture's blend data and each material's terrain. */
 export interface MaterialTilesValue {
   tileset: Tileset | null
-  customWang: ParsedWangTileset | null
-  setCustomWang: (parsed: ParsedWangTileset | null) => void
-  /** Tile code → Wang terrain name (Map Output's choices on top of name auto-match). */
+  /** The tileset picture's blend data; null when it has none. */
+  blend: TileBlend | null
+  /** Tile code → blend terrain name (Map Output's choices on top of the picture's links). */
   terrainOf: Record<number, string>
-  /** Terrain names the active Wang set offers. */
-  terrains: readonly string[]
 }
 
-export const MaterialTilesContext = createContext<MaterialTilesValue>({
-  tileset: null,
-  customWang: null,
-  setCustomWang: () => undefined,
-  terrainOf: {},
-  terrains: WANG_TERRAIN_DATA.colors
-})
+export const MaterialTilesContext = createContext<MaterialTilesValue>({ tileset: null, blend: null, terrainOf: {} })
 
 export const useMaterialTiles = () => useContext(MaterialTilesContext)
 
-/** GID of a solid tile of `terrainName` in the active Wang set (custom `.tsx` first, then the bundled set). */
-export function solidGidForTerrain(terrainName: string, tileset: Tileset | null, customWang: ParsedWangTileset | null): number {
-  const firstGid = tileset?.first ?? 1
-  if (customWang) {
-    const idx = customWang.index[terrainName]
-    const solids = idx !== undefined ? customWang.solid.get(idx) : undefined
-    if (solids && solids.length > 0) return solids[0] + firstGid
-  }
-  const idx = WANG_TERRAIN_DATA.colors.indexOf(terrainName)
-  if (idx >= 0) {
-    const solids = (WANG_TERRAIN_DATA.solid as Record<string, number[]>)[String(idx)]
-    if (solids && solids.length > 0) return solids[0] + firstGid
-  }
-  return firstGid
+/** The blend terrain names the active tileset picture offers. */
+export function useBlendTerrains(): string[] {
+  const { blend } = useMaterialTiles()
+  return blend ? blend.terrains.map((t) => t.name) : []
 }
 
-/** A terrain's real tile from the active tileset. */
+/** GID of the tile picturing `terrainName` in the tileset picture's blend data; null when it has none. */
+export function terrainPictureGid(terrainName: string, tileset: Tileset | null, blend: TileBlend | null): number | null {
+  if (!blend) return null
+  const tile = terrainPicture(blend, blend.terrains.findIndex((t) => t.name === terrainName))
+  return tile === null ? null : tile + (tileset?.first ?? 1)
+}
+
+/** A terrain's picture tile from the active tileset (dashed when the picture has none for it). */
 export function TerrainTile({ terrain, size, fallbackColor }: { terrain: string | null; size: number; fallbackColor?: string }) {
-  const { tileset, customWang } = useMaterialTiles()
-  if (!terrain) {
+  const { tileset, blend } = useMaterialTiles()
+  const gid = terrain ? terrainPictureGid(terrain, tileset, blend) : null
+  if (gid === null) {
     return (
       <div
         className="h-full w-full border border-dashed border-warn/60 tone-well-60"
@@ -56,7 +46,7 @@ export function TerrainTile({ terrain, size, fallbackColor }: { terrain: string 
   return (
     <TilesetTileThumb
       tileset={tileset}
-      gid={solidGidForTerrain(terrain, tileset, customWang)}
+      gid={gid}
       fallbackClass="tone-well-60"
       fallbackColor={fallbackColor}
       size={size}

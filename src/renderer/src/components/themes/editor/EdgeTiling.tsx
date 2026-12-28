@@ -14,7 +14,7 @@ const REPEATS = [
   { value: 'round', label: 'Round' },
   { value: 'space', label: 'Space' }
 ] as const
-type Repeat = (typeof REPEATS)[number]['value']
+type RepeatMode = (typeof REPEATS)[number]['value']
 
 export type BorderPlacement = 'outside' | 'centered' | 'inside'
 
@@ -38,7 +38,15 @@ export function outsetForPlacement(width: Sides, placement: BorderPlacement): Si
 
 const px = (s: Sides) => s.map((v) => `${v}px`).join(' ')
 
-export function EdgeTiling({ style, onChange }: { style: SurfaceStyle; onChange: (next: SurfaceStyle) => void }) {
+export function EdgeTiling({
+  style,
+  onChange,
+  disabled = false
+}: {
+  style: SurfaceStyle
+  onChange: (next: SurfaceStyle) => void
+  disabled?: boolean
+}) {
   const now = readProps(style, '', PROPS)
   const source = assetIn(now['border-image-source'])
   const fill = /\bfill\b/.test(now['border-image-slice'])
@@ -46,8 +54,10 @@ export function EdgeTiling({ style, onChange }: { style: SurfaceStyle; onChange:
   const width = sides(now['border-image-width'], 12)
   const outset = sides(now['border-image-outset'], 0)
   const placement = detectBorderPlacement(width, outset)
-  const [across = 'stretch', down = across] = now['border-image-repeat'].split(/\s+/).filter(Boolean) as Repeat[]
-  const write = (next: { source?: string; slice?: Sides; fill?: boolean; width?: Sides; outset?: Sides; across?: Repeat; down?: Repeat }) => {
+  const [across = 'stretch', down = across] = now['border-image-repeat'].split(/\s+/).filter(Boolean) as RepeatMode[]
+
+  const write = (next: { source?: string; slice?: Sides; fill?: boolean; width?: Sides; outset?: Sides; across?: RepeatMode; down?: RepeatMode }) => {
+    if (disabled) return
     const v = { source, slice, fill, width, outset, across, down, ...next }
     onChange(
       writeProps(style, '', {
@@ -59,44 +69,59 @@ export function EdgeTiling({ style, onChange }: { style: SurfaceStyle; onChange:
       })
     )
   }
-  return (
-    <div className="flex flex-col gap-1.5">
-      <PropRow
-        label="Edge picture"
-        hint="Drawn as this surface's border: corners stay sharp, edges tile. Use Outside so borders never crush inner content."
-        changed={Boolean(source)}
-        onReset={() => write({ source: undefined })}
-      >
+
+  if (!source) {
+    return (
+      <PropRow label="Edge picture" hint="Drawn as this surface's 9-slice border." changed={false}>
         <PictureField
-          value={source ?? null}
+          compact
+          label="Edge picture"
+          disabled={disabled}
+          value={null}
           options={{ what: 'an edge picture' }}
-          onChange={(id) => write({ source: id ?? undefined, outset: id && !source ? outsetForPlacement(width, 'centered') : outset })}
+          onChange={(id) => write({ source: id ?? undefined, outset: id ? outsetForPlacement(width, 'centered') : outset })}
         />
       </PropRow>
-      {source && (
-        <div className="flex flex-wrap items-start gap-3 border-l border-line/30 pl-2">
-          <SliceView asset={source} slice={slice} onChange={(s) => write({ slice: s })} />
-          <div className="flex min-w-56 flex-1 flex-col gap-1.5">
-            <PropRow label="Placement" hint="Outside draws around the surface instead of pushing over content.">
-              <Segmented value={placement} options={BORDER_PLACEMENTS} onChange={(p) => write({ outset: outsetForPlacement(width, p) })} />
-              <Toggle checked={fill} onChange={(f) => write({ fill: f })} label="Fill" />
-            </PropRow>
-            <PropRow label="Slice (px)">
-              <SidesField value={slice} min={0} onChange={(s) => write({ slice: s })} />
-            </PropRow>
-            <PropRow label="Width (px)">
-              <SidesField value={width} min={0} onChange={(s) => write({ width: s })} />
-            </PropRow>
-            <PropRow label="Outset (px)">
-              <SidesField value={outset} min={0} onChange={(s) => write({ outset: s })} />
-            </PropRow>
-            <PropRow label="Repeat">
-              <Segmented value={across} options={[...REPEATS]} onChange={(r) => write({ across: r })} />
-              <Segmented value={down} options={[...REPEATS]} onChange={(r) => write({ down: r })} />
-            </PropRow>
-          </div>
-        </div>
-      )}
+    )
+  }
+
+  return (
+    <div data-setting="Edge picture" data-changed className="flex flex-wrap items-start gap-4">
+      <div className="flex w-56 shrink-0 flex-col gap-1.5">
+        <SliceView asset={source} slice={slice} disabled={disabled} className="max-w-none" onChange={(s) => write({ slice: s })} />
+        <PictureField
+          compact
+          label="Edge image"
+          disabled={disabled}
+          value={source}
+          options={{ what: 'an edge picture' }}
+          onChange={(id) => write({ source: id ?? undefined })}
+        />
+      </div>
+
+      <div className="flex min-w-[240px] max-w-md flex-1 flex-col gap-2">
+        <PropRow label="Placement" hint="Where the border sits relative to the surface edge.">
+          <Segmented value={placement} options={BORDER_PLACEMENTS} onChange={(p) => write({ outset: outsetForPlacement(width, p) })} />
+        </PropRow>
+        <PropRow label="Slice (px)" hint="Corner inset in source image pixels (also draggable on the preview).">
+          <SidesField value={slice} min={0} onChange={(s) => write({ slice: s })} />
+        </PropRow>
+        <PropRow label="Width (px)" hint="Rendered border thickness.">
+          <SidesField value={width} min={0} onChange={(w) => write({ width: w })} />
+        </PropRow>
+        <PropRow label="Outset (px)" hint="How far the border extends outside the box.">
+          <SidesField value={outset} min={0} onChange={(o) => write({ outset: o })} />
+        </PropRow>
+        <PropRow label="Horizontal">
+          <Segmented value={across} options={[...REPEATS]} onChange={(r) => write({ across: r })} />
+        </PropRow>
+        <PropRow label="Vertical">
+          <Segmented value={down} options={[...REPEATS]} onChange={(r) => write({ down: r })} />
+        </PropRow>
+        <PropRow label="Fill center" hint="Draw the middle region of the 9-slice image behind content.">
+          <Toggle checked={fill} disabled={disabled} onChange={(f) => write({ fill: f })} />
+        </PropRow>
+      </div>
     </div>
   )
 }

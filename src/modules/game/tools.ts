@@ -1,8 +1,10 @@
 import { BUFF_TEMPLATES, CHARACTER_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES, defTypes } from '@shared/game/defs'
 import { FACTION_STANCES, type FactionStance } from '@shared/game/factions'
 import { CLASS_GRANT_COSTS, classGrantCost } from '@shared/game/components'
+import { knownIds } from '../../engine/tools/knownIds'
 import type { JsonObjectSchema } from '../../engine/tools/schema'
 import { toId } from '@shared/ids'
+import { notFound } from '@shared/errors'
 import { getSheet, sheetIds } from '../../engine/library/sheets'
 import { ToolError, type ToolDef } from '../../engine/tools/types'
 import { paramsSchema } from '../../engine/tools/effectSchema'
@@ -13,6 +15,7 @@ import { startBattle } from '../../engine/worlds/battle'
 import { worldEvents } from '../../engine/worlds/events'
 import { evaluateWorldSimulation } from '../../engine/worlds/simulation'
 import { worlds } from '../../engine/worlds/store'
+import { MapAreaError, readMapArea } from '../../engine/maps/areaRead'
 import { noteFailure } from '../../engine/util/report'
 import {
   applyCharacterBuff,
@@ -37,10 +40,42 @@ import { gameDefs } from './store'
 import { saves } from '../../engine/worlds/saves'
 import { sideOf } from '../../engine/effects/run'
 import { advanceWorldTime, performRest } from '../../engine/worlds/time'
+import { enterByDoor, leavePlace, walkParty } from '../../engine/worlds/partyWalk'
+import { takeBackCrossing } from '../../engine/worlds/crossing'
+import { crossAsAsked } from '../../engine/worlds/crossing/request'
+import { describeWorldLayers } from '../../engine/worlds/worldLayers'
+import { paramSchema, type ParamJsonSchema } from '@shared/game/core/paramKinds'
+import { destinationClasses } from '@shared/game/crossing'
+import { addWorldLayer, changeWorldLayer, removeWorldLayer, withMapOnLayer } from '@shared/worldLayers'
 import { restockShop, setShopDiscount } from '../../engine/worlds/shops'
 
 const str = (v: unknown): string => (typeof v === 'string' ? v.trim() : '')
+const WAITING = 'Something there has them wait. They go on once it lets them.'
+
+/** Every kind of destination and its fields, as one object an agent fills in. */
+function destinationSchema(): ParamJsonSchema {
+  const classes = destinationClasses()
+  const fields: Record<string, ParamJsonSchema> = {}
+  for (const Class of classes) {
+    for (const [key, spec] of Object.entries(Class.PARAMS)) {
+      const known = fields[key]?.description
+      fields[key] = { ...paramSchema(spec), description: `${known ? `${String(known)} ` : ''}For ${Class.type}: ${spec.description}` }
+    }
+  }
+  return {
+    type: 'object',
+    properties: { type: { type: 'string', enum: classes.map((c) => c.type), description: classes.map((c) => `${c.type}: ${c.DESCRIPTION}`).join(' ') }, ...fields },
+    required: ['type']
+  }
+}
 const num = (v: unknown, fallback = 0): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+
+/** The world's game in play; a world with none is a missing thing. */
+function currentSave(world: string) {
+  const save = saves.current(world)
+  if (!save) throw notFound(new ToolError(`There is no save of ${world}`))
+  return save
+}
 
 function journalForSheet(sheetRef: string, text: string): void {
   try {
@@ -178,10 +213,7 @@ export const gameTools: ToolDef[] = [
     description:
       'Grant (at any level), permanently remove, set the level of, or accept/dismiss a clutch unlock offer for a character class or specialization.',
     params: setClassParams({ type: 'string', description: 'Class template id' }),
-    forAgent: () => {
-      const ids = gameDefs.list(CLASS_TEMPLATES).map((d) => d.id)
-      return { params: setClassParams(ids.length ? { enum: ids, description: 'Class template id' } : { type: 'string', description: 'Class template id' }) }
-    },
+    forAgent: () => ({ params: setClassParams(knownIds('Class template id', gameDefs.list(CLASS_TEMPLATES).map((d) => d.id))) }),
     async execute(params) {
       const sheet = str(params.sheet)
       const cost = classGrantCost(params.cost)
@@ -221,7 +253,7 @@ export const gameTools: ToolDef[] = [
           properties: {
             sheet: { type: 'string', description: 'Character sheet id or name' },
             action: { enum: ['add', 'remove', 'reset'], description: 'Operation to perform' },
-            traitId: ids.length ? { enum: ids, description: 'Trait template id' } : { type: 'string', description: 'Trait template id' },
+            traitId: knownIds('Trait template id', ids),
             permanent: { type: ['boolean', 'null'], description: 'Keep this trait even if a granting class is lost' },
             reason: { type: ['string', 'null'], description: 'Optional reason logged to the Story Sheet' }
           },
@@ -415,8 +447,7 @@ export const gameTools: ToolDef[] = [
       const flag = str(params.flag)
       const thingKey = str(params.thingKey)
       if (!world || !flag) throw new ToolError('world and flag are required')
-      const save = saves.current(world)
-      if (!save) throw new ToolError(`There is no save of ${world}`)
+      const save = currentSave(world)
 
       if (action === 'get') {
         const val = thingKey ? save.thingFlags[thingKey]?.[flag] : save.flags[flag]
@@ -546,13 +577,13 @@ export const gameTools: ToolDef[] = [
     name: 'world_map_layer',
     group: 'game',
     needsWorkspace: false,
-    description: 'Show, hide, open (passable), or block (solid) a map layer live in the active save (e.g. secret doors, lowered bridges, barricades).',
+    description: 'Show, hide, open (passable), or block (solid) one layer of a map (tiles, picture or group, in any map layer) live in the active save (e.g. secret doors, lowered bridges, barricades).',
     params: {
       type: 'object',
       properties: {
         world: { type: 'string', description: 'World id' },
         mapId: { type: ['string', 'null'], description: 'Optional map id (defaults to first map in world)' },
-        layerId: { type: 'string', description: 'Map layer id' },
+        layerId: { type: 'string', description: 'Layer id' },
         mode: { enum: ['show', 'hide', 'open', 'block'], description: 'Layer state change' }
       },
       required: ['world', 'layerId', 'mode']
@@ -561,9 +592,8 @@ export const gameTools: ToolDef[] = [
       const world = str(params.world)
       const layerId = str(params.layerId)
       const mode = str(params.mode)
-      const save = saves.current(world)
-      if (!save) throw new ToolError(`There is no save of ${world}`)
-      const targetMap = str(params.mapId) || worlds.mapUses(world)[0]?.map || ''
+      const save = currentSave(world)
+      const targetMap = str(params.mapId) || worlds.outlineUses(world)[0]?.map || ''
       if (!targetMap || !layerId) throw new ToolError('mapId and layerId are required')
 
       const prevMap = save.mapLayers?.[targetMap] ?? {}
@@ -590,6 +620,37 @@ export const gameTools: ToolDef[] = [
     }
   },
   {
+    name: 'read_map_area',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Read an area of one map layer of a map, in its tiles: its terrain shares and objects, and its tiles one by one when the area is at most 32×32.',
+    params: {
+      type: 'object',
+      properties: {
+        map: { type: 'string', description: 'Map id' },
+        world: { type: ['string', 'null'], description: "World id, to read that world's copy of the map" },
+        layer: { type: ['string', 'null'], description: 'Map layer id; leave out when the map has one map layer' },
+        column: { type: 'integer', minimum: 0 },
+        row: { type: 'integer', minimum: 0 },
+        columns: { type: 'integer', minimum: 1 },
+        rows: { type: 'integer', minimum: 1 }
+      },
+      required: ['map', 'column', 'row', 'columns', 'rows']
+    },
+    async execute(params) {
+      const map = str(params.map)
+      const layer = str(params.layer) || null
+      if (!map) throw new ToolError('map is required')
+      const whole = (v: unknown, least: number) => Math.max(least, Math.floor(num(v, least)))
+      try {
+        return readMapArea(map, str(params.world) || null, layer, { column: whole(params.column, 0), row: whole(params.row, 0), columns: whole(params.columns, 1), rows: whole(params.rows, 1) })
+      } catch (err) {
+        if (err instanceof MapAreaError) throw new ToolError(err.message)
+        throw err
+      }
+    }
+  },
+  {
     name: 'world_battle',
     group: 'game',
     needsWorkspace: false,
@@ -608,14 +669,13 @@ export const gameTools: ToolDef[] = [
       const world = str(params.world)
       const targetIds = Array.isArray(params.targetIds) ? params.targetIds.map(String).filter(Boolean) : []
       if (!world || !targetIds.length) throw new ToolError('world and non-empty targetIds are required')
-      const save = saves.current(world)
-      if (!save) throw new ToolError(`There is no save of ${world}`)
+      const save = currentSave(world)
       const initiatorId = str(params.initiatorId) || save.party?.[0] || Object.keys(save.characters)[0] || ''
       if (!initiatorId) throw new ToolError('No party character found to enter battle.')
       const mapId =
         str(params.mapId) ||
         Object.keys(save.stand).find((m) => Boolean(save.stand[m]?.[initiatorId])) ||
-        worlds.mapUses(world)[0]?.map ||
+        worlds.outlineUses(world)[0]?.map ||
         ''
       if (!mapId) throw new ToolError('No map found for battle.')
       const updated = startBattle({ world, map: mapId, initiatorId, targetIds })
@@ -638,10 +698,185 @@ export const gameTools: ToolDef[] = [
     async execute(params) {
       const minutes = Number(params.minutes)
       if (!(minutes > 0)) throw new ToolError('minutes must be more than 0')
-      const save = saves.current(str(params.world))
-      if (!save) throw new ToolError(`There is no save of ${str(params.world)}`)
+      const save = currentSave(str(params.world))
       advanceWorldTime(save.id, minutes * 60, 'agent', Object.keys(save.characters))
       return `${minutes} min passed.`
+    }
+  },
+  {
+    name: 'walk_party',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Walk the party in a world to a spot in the map layer they are in. Time passes for the walk. Fails when no route reaches it.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        x: { type: 'number', description: 'Spot x, in map layer pixels' },
+        y: { type: 'number', description: 'Spot y, in map layer pixels' }
+      },
+      required: ['world', 'x', 'y']
+    },
+    async execute(params) {
+      const x = Number(params.x)
+      const y = Number(params.y)
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new ToolError('x and y must be numbers')
+      const walked = walkParty(str(params.world), { x, y })
+      return `The party walked to (${Math.round(walked.at.x)}, ${Math.round(walked.at.y)}) on ${walked.map} (map layer ${walked.layer}) in ${Math.round(walked.seconds / 60)} min.`
+    }
+  },
+  {
+    name: 'enter_place',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Walk the party in a world to a place\'s door and go in. Then walk_party moves them to a spot inside. Fails when no route reaches the door.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        place: { type: 'string', description: 'Place key' },
+        door: { type: ['string', 'null'], description: 'Door id (defaults to the place\'s first door)' }
+      },
+      required: ['world', 'place']
+    },
+    async execute(params) {
+      const res = enterByDoor(str(params.world), str(params.place), str(params.door) || undefined)
+      return res.mode === 'held' ? WAITING : (res.message ?? `Entered ${res.placeName}.`)
+    }
+  },
+  {
+    name: 'leave_place',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Take the party in a world back out of the place they are inside, the way they came in.',
+    params: {
+      type: 'object',
+      properties: { world: { type: 'string', description: 'World id' } },
+      required: ['world']
+    },
+    async execute(params) {
+      const res = leavePlace(str(params.world))
+      return res.mode === 'held' ? WAITING : (res.message ?? `Left ${res.placeName}.`)
+    }
+  },
+  {
+    name: 'send_to',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Send people in a world somewhere without walking there. What is there may refuse, redirect or hold them; when refused, nobody moves.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        who: { type: ['array', 'null'], items: { type: 'string' }, description: 'Character or NPC ids (defaults to the party)' },
+        destination: destinationSchema()
+      },
+      required: ['world', 'destination']
+    },
+    async execute(params) {
+      const went = crossAsAsked({ world: str(params.world), who: Array.isArray(params.who) ? params.who.map(String) : undefined, to: params.destination }, { show: true })
+      if (went.state === 'held') return WAITING
+      return [`${went.people.map((p) => p.who).join(', ')} went to ${went.to}. Crossing id: ${went.id}`, ...went.outcome.lines].join('\n')
+    }
+  },
+  {
+    name: 'take_back_send',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Undo a send_to: everyone it moved stands where they were. Time that passed stays spent.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        crossing: { type: 'string', description: 'Crossing id send_to gave' }
+      },
+      required: ['world', 'crossing']
+    },
+    async execute(params) {
+      const back = takeBackCrossing(str(params.world), str(params.crossing))
+      return `${back.people.map((p) => p.who).join(', ')} went back.`
+    }
+  },
+  {
+    name: 'list_world_layers',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'List a world\'s world layers (whole sets of maps stacked above and below each other, not map editor layers): each layer\'s maps, the place doors joining layers, and which layer the party is on. Cross layers with enter_place and leave_place.',
+    params: {
+      type: 'object',
+      properties: { world: { type: 'string', description: 'World id' } },
+      required: ['world']
+    },
+    async execute(params) {
+      return describeWorldLayers(str(params.world))
+    }
+  },
+  {
+    name: 'save_world_layer',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Make a world layer, or rename it or change its depth. Depth: 0 ground, negative below, positive above; equal depths sit beside each other.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        layer: { type: ['string', 'null'], description: 'World layer id to change; leave out to make one' },
+        name: { type: ['string', 'null'], description: 'Name (needed to make one)' },
+        depth: { type: ['integer', 'null'], description: 'Depth (defaults to 0 when making one)' }
+      },
+      required: ['world']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const layers = worlds.worldLayers(world)
+      const id = str(params.layer)
+      const depth = typeof params.depth === 'number' ? params.depth : undefined
+      const name = str(params.name)
+      const next = id ? changeWorldLayer(layers, id, { ...(name ? { name } : {}), ...(depth !== undefined ? { depth } : {}) }) : addWorldLayer(layers, name, depth ?? 0)
+      worlds.saveWorldLayers(world, next)
+      return describeWorldLayers(world)
+    }
+  },
+  {
+    name: 'delete_world_layer',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Delete a world layer. Its maps stay in the world, on no layer.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        layer: { type: 'string', description: 'World layer id' }
+      },
+      required: ['world', 'layer']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      const layers = worlds.worldLayers(world)
+      const id = str(params.layer)
+      if (!layers.some((l) => l.id === id)) throw new ToolError(`There is no world layer "${id}". list_world_layers lists them.`)
+      worlds.saveWorldLayers(world, removeWorldLayer(layers, id))
+      return describeWorldLayers(world)
+    }
+  },
+  {
+    name: 'move_map_to_world_layer',
+    group: 'game',
+    needsWorkspace: false,
+    description: 'Put one of a world\'s maps on a world layer, or on none.',
+    params: {
+      type: 'object',
+      properties: {
+        world: { type: 'string', description: 'World id' },
+        map: { type: 'string', description: 'Map id' },
+        layer: { type: ['string', 'null'], description: 'World layer id; null for none' }
+      },
+      required: ['world', 'map']
+    },
+    async execute(params) {
+      const world = str(params.world)
+      worlds.saveWorldLayers(world, withMapOnLayer(worlds.worldLayers(world), str(params.map), str(params.layer) || null))
+      return describeWorldLayers(world)
     }
   },
   {
@@ -660,8 +895,7 @@ export const gameTools: ToolDef[] = [
       required: ['world']
     },
     async execute(params) {
-      const save = saves.current(str(params.world))
-      if (!save) throw new ToolError(`There is no save of ${str(params.world)}`)
+      const save = currentSave(str(params.world))
       const raw = params.hitDice && typeof params.hitDice === 'object' ? (params.hitDice as Record<string, unknown>) : {}
       const party = save.party?.length ? save.party : Object.keys(save.characters)
       const res = performRest(save.id, {
@@ -694,8 +928,7 @@ export const gameTools: ToolDef[] = [
       required: ['world']
     },
     async execute(params) {
-      const save = saves.current(str(params.world))
-      if (!save) throw new ToolError(`There is no save of ${str(params.world)}`)
+      const save = currentSave(str(params.world))
       const party = save.party?.length ? save.party : Object.keys(save.characters)
       const safe = params.safe !== false
       const setRespawn = params.setRespawn !== undefined && params.setRespawn !== null ? params.setRespawn === true : safe
@@ -777,14 +1010,14 @@ export const gameTools: ToolDef[] = [
               enum: ['join', 'leave', 'resource', 'give_item', 'take_item', 'equip_item', 'unequip_slot', 'use_item', 'apply_buff', 'remove_buff', 'use_ability'],
               description: 'Runtime operation'
             },
-            templateId: tpls.length ? { enum: [...tpls, null], description: 'Character template id for join' } : { type: ['string', 'null'], description: 'Character template id for join' },
-            resourceId: resources.length ? { enum: [...resources, null], description: 'Resource stat id' } : { type: ['string', 'null'], description: 'Stat/resource id' },
+            templateId: knownIds('Character template id for join', tpls, true),
+            resourceId: knownIds('Resource stat id', resources, true),
             amount: { type: ['number', 'null'], description: 'Delta for resource, or count for items' },
             setValue: { type: ['number', 'null'], description: 'Exact target value for resource' },
-            itemId: items.length ? { enum: [...items, null], description: 'Item template id' } : { type: ['string', 'null'], description: 'Game item template id or name' },
+            itemId: knownIds('Game item template id or name', items, true),
             gold: { type: ['number', 'null'], description: 'Gold delta for give_item' },
             slot: { type: ['string', 'null'], description: 'Equipment slot id' },
-            buffId: buffs.length ? { enum: [...buffs, null], description: 'Buff template id' } : { type: ['string', 'null'], description: 'Game buff template id' },
+            buffId: knownIds('Game buff template id', buffs, true),
             abilityId: { type: ['string', 'null'], description: 'Ability id, uid, or name for use_ability' },
             target: { type: ['string', 'null'], description: 'Optional target character sheet id or name' }
           },

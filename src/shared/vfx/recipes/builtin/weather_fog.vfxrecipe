@@ -1,0 +1,18 @@
+# Seven VFX Recipe v1
+[meta]
+id = weather_fog
+name = Rolling Fog
+tags = weather, mist, ambient
+category = weather
+space = screen
+warmupMs = 4000
+atmosphere = true
+order = 25
+description = Slow drifting banks of translucent mist.
+
+[nodes]
+root: vfx_root
+banks: particle_emitter name="Fog Banks" playMode=looping blendMode=normal sprite=wispy_cloud ratePerSec=8 maxParticles=45 life=4800..7800 size=180..320 velocity=18,0 velocityRandom=10,8 wind=8,0 color=dim colorStops=0:dim@0,0.35:dim@0.22,0.7:dim@0.18,1:dim@0 shapeKind=viewport_fill
+
+[wires]
+root.start -> banks.start

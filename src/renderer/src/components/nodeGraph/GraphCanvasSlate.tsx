@@ -642,6 +642,7 @@ export function GraphCanvasSlate({
   zIndex = 40,
   minimal = true,
   padded = false,
+  fitHeight = false,
   actions,
   onClose,
   children
@@ -663,6 +664,8 @@ export function GraphCanvasSlate({
   minimal?: boolean
   /** Adds standard Slate body padding (`p-3`) and vertical scrolling for inspector/form content. */
   padded?: boolean
+  /** While floating it is as tall as what it holds (a tool's few controls), never a fixed height with empty room under them. */
+  fitHeight?: boolean
   actions?: ReactNode
   onClose: () => void
   children: ReactNode
@@ -1205,7 +1208,7 @@ export function GraphCanvasSlate({
             stackCtx ? (tabId, shiftKey) => stackCtx.selectStackTab(slateId, tabId, shiftKey) : undefined
           }
           width={fillMode ? undefined : layout.rect.w}
-          height={fillMode ? undefined : layout.rect.h}
+          height={fillMode || fitHeight ? undefined : layout.rect.h}
           interacting={interacting}
           animateSize
           onToggleExpand={() => {
@@ -1223,7 +1226,9 @@ export function GraphCanvasSlate({
           <div
             className={cn(
               '@container flex min-h-0 flex-1 flex-col bg-bg',
-              padded ? 'overflow-y-auto p-3' : 'overflow-hidden'
+              fitHeight && !fillMode && 'max-h-[75vh]',
+              padded || (fitHeight && !fillMode) ? 'overflow-y-auto' : 'overflow-hidden',
+              padded && 'p-3'
             )}
           >
             {children}

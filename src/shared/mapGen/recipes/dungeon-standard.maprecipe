@@ -11,7 +11,7 @@ description = Structured underground dungeon with BSP partitioned rooms, spannin
 [nodes]
 n_root = root(size=[64, 64]) at=60,180
 n_gen = dungeon_standard(biome=stone_dungeon) at=340,180
-n_rooms = randomize_biome(chance=0.35, a=tundra, b=desert) at=630,420
+n_rooms = randomize_biome(chance=0.35, a=tundra, b=desert) inputs=[b] at=630,420
 n_corr = corridor_pass at=920,180
 n_ca = automata_smooth_corners at=1210,360
 n_anchors = semantic_anchors(maxAnchors=10) at=1790,420

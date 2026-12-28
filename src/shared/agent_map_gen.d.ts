@@ -3,7 +3,13 @@ declare module 'agent_map_gen' {
 
   export type MapValue = GraphMapValue;
 
-  export function generateDungeon(options?: {
+  /** A map laid out once: the Map over any area of it, drawn from what was laid out. */
+  export interface MapPlan {
+    over(area: { column: number; row: number; columns: number; rows: number }): MapValue;
+  }
+
+  /** Plans a dungeon: rooms and corridors laid out once, holding only its floor cells; shapes come numbered over all of the map. */
+  export function planDungeon(options?: {
     kind?: string;
     seed?: string | number;
     width?: number;
@@ -11,18 +17,19 @@ declare module 'agent_map_gen' {
     config?: Record<string, unknown>;
     customDefs?: Record<string, unknown>;
     loading?: any;
-  }): Promise<MapValue>;
+  }): Promise<MapPlan>;
 
-  export function generateMap(options?: {
+  /** Plans the land of a map with a shaper, a chunk at a time over `grid`. */
+  export function planMap(options: {
     shaper?: string;
     seed?: string | number;
     width?: number;
     height?: number;
     config?: Record<string, unknown>;
-    origin?: { x: number; y: number };
     context?: Record<string, unknown>;
+    grid: ChunkGrid;
     loading?: any;
-  }): Promise<MapValue>;
+  }): Promise<MapPlan>;
 
   export interface OverworldTerrainMapping {
     ocean: string;
@@ -89,6 +96,7 @@ declare module 'agent_map_gen' {
     id: string;
     group: string;
     label: string;
+    common?: boolean;
     kind?: 'toggle' | 'weights';
     items?: { id: string; label: string }[];
     step?: number;
@@ -151,6 +159,8 @@ declare module 'agent_map_gen' {
 
   export interface ParsedWangTileset {
     colors: string[];
+    /** Each terrain's picture tile (the wangcolor's `tile`), -1 for none. */
+    icons: number[];
     index: Record<string, number>;
     byCorners: Map<string, number[]>;
     solid: Map<number, number[]>;
@@ -173,11 +183,25 @@ declare module 'agent_map_gen' {
     tileSize?: number | null
   ): ShapeItem | null;
 
-  export function discoverAnchors(layers: MapValue, options?: { name?: string }): {
+  /** What `discoverAnchors` and its parts give: areas, places and the ways between them. */
+  export interface MapAnchors {
     areas: Record<string, { id: string; name: string; type: string; tags: string[]; bounds: { minX: number; minY: number; width: number; height: number } }>;
     places: Record<string, { id: string; name: string; role: string; x: number; y: number; areaId: string | null }>;
     transitions: Record<string, unknown>;
-  };
+  }
+  export function discoverAnchors(layers: MapValue, options?: { name?: string }): MapAnchors;
+  export function dungeonAnchorsFrom(shapes: { items: ShapeItem[]; links?: { a: string; b: string; length?: number }[] } | null, width: number, height: number, origin?: string, options?: { name?: string }): MapAnchors;
+  /** An overworld's inland cells and first river cell (a cell of the map, row by row; -1 none). */
+  export interface OverworldTally {
+    landCount: number;
+    sumLandX: number;
+    sumLandY: number;
+    river: number;
+  }
+  export function newOverworldTally(): OverworldTally;
+  export const OVERWORLD_RING_REACH: number;
+  export function tallyOverworld(layers: MapValue, tally: OverworldTally, part?: { origin?: { x: number; y: number }; width?: number; core?: { x: number; y: number; width: number; height: number } }): OverworldTally;
+  export function overworldAnchorsFrom(tally: OverworldTally, width: number, height: number, origin?: string, options?: { name?: string }): MapAnchors;
 
   export function renderMapToCanvas(
     canvas: HTMLCanvasElement,
@@ -223,7 +247,9 @@ declare module 'agent_map_gen' {
   export function landRatio(map: MapValue): number;
   export function primaryShapes(map: MapValue): ShapeCollection | null;
   export function shapeById(map: MapValue, id: string): ShapeItem | null;
-  export function shapesOfMask(on: Uint8Array, width: number, height: number, idPrefix?: string): ShapeCollection;
+
+  /** How many cells past an area drawing its tiles reads: a map given that far past the area draws it as the whole map would. */
+  export const TILE_READ_REACH: number;
 
   export function resolveMaterialTiles(
     map: MapValue,
@@ -233,66 +259,105 @@ declare module 'agent_map_gen' {
       /** Tile codes that block movement. */
       blocking: readonly number[];
       firstGid?: number;
-      wangData?: unknown;
-      xml?: string | null;
+      /** The tileset's blend table (`blendTable` of its picture's blend data). */
+      wangData: { colors: string[]; byCorners: Record<string, number[]>; solid: Record<string, number[]> };
+      /** Draw a go-between terrain where two terrains meet that the table can't blend (default true). */
+      goBetween?: boolean;
+      /**
+       * Only these tiles (clipped to the map): the map past them is read as far as their blends reach, and each comes out
+       * as it does over the whole map. The result is the area's size, row by row. Left out, the whole map.
+       */
+      area?: { x: number; y: number; width: number; height: number };
+      /** The map is part of a bigger one, its top-left cell at (x, y) in it: tiles are picked as over the whole map. */
+      origin?: { x: number; y: number };
     }
-  ): { groundTiles: number[]; collisionTiles: number[]; width: number; height: number };
+  ): {
+    groundTiles: number[];
+    collisionTiles: number[];
+    width: number;
+    height: number;
+    /** Tiles where two terrains still meet with no blend art: no go-between exists, or go-between is off. */
+    unblended: { x: number; y: number; a: string; b: string }[];
+  };
 
   export const CLIMATE_FIELDS: ShaperFieldDef[];
   export const CLIMATE_DEFAULTS: Record<string, number | boolean>;
-  export function computeClimate(input: {
+  export function landPeak(height: Float32Array | null | undefined, land: Float32Array): number;
+  export function climateReach(config?: Record<string, unknown>): number;
+  export function climateOver(input: {
     width: number;
     height: number;
+    area: { column: number; row: number; columns: number; rows: number };
+    around: { column: number; row: number; columns: number; rows: number };
     seed: number;
     land: Float32Array;
     heightField?: Float32Array;
-    water?: Float32Array;
+    peak: number;
+    dist: Float32Array;
     config?: Record<string, unknown>;
   }): { temperature?: Float32Array; moisture?: Float32Array };
 
-  export function normalizedField(values: Float32Array | null | undefined, size: number): Float32Array;
-  export function carvePaths(options: {
+  /** A number in [0, 1) from a seed, what it is for, and a tick. */
+  export function randomFloat(seed: number, purpose: string, tick?: number, n?: number): number;
+  export function pathNoise(seed: number, x: number, y: number): number;
+  export const PATH_STEPS: readonly (readonly [number, number, number])[];
+  export function stampPaths(options: {
+    paths: readonly (readonly number[])[];
     width: number;
     height: number;
+    area: { column: number; row: number; columns: number; rows: number };
     seed?: number;
-    cost?: Float32Array | null;
-    sources?: Float32Array | null;
-    sinks?: Float32Array | null;
-    points?: readonly { x: number; y: number }[];
-    count?: number;
-    spacing?: number;
-    /** Paths start at the highest of these first (default: the highest cost). */
-    prefer?: Float32Array | null;
-    costWeight?: number;
-    uphill?: number;
-    wander?: number;
-    diagonal?: boolean;
-    merge?: number;
     channel?: number;
     variation?: number;
     bank?: number;
     depthAt?: (t: number) => number;
-  }): { mask: Float32Array; depth: Float32Array; paths: number[][] };
-  export function fillBasins(options: {
-    width: number;
-    height: number;
-    values: Float32Array | null | undefined;
-    mode?: 'depressions' | 'below';
-    level?: number;
-    seeds?: Float32Array | null;
-    minArea?: number;
-    softness?: number;
   }): { mask: Float32Array; depth: Float32Array };
+  type ChunkArea = { column: number; row: number; columns: number; rows: number };
+  /** All of a grid, as an area. */
+  export function wholeArea(width: number, height: number): ChunkArea;
+  /** An area grown by `by` cells on every side, kept to a grid; an endless `by` gives all of it. */
+  export function grownArea(area: ChunkArea, by: number, width: number, height: number): ChunkArea;
+  /** Values laid over area `from` cut to area `to` (inside `from`). */
+  export function cutField<T extends Float32Array | Int32Array | Uint8Array>(values: T, from: ChunkArea, to: ChunkArea): T;
+  /** A grid cut into square chunks (those on the right and bottom edges kept to the grid). */
+  export class ChunkGrid {
+    constructor(width: number, height: number, size: number);
+    readonly width: number;
+    readonly height: number;
+    readonly size: number;
+    static key(area: ChunkArea): string;
+    inside(column: number, row: number): boolean;
+    at(column: number, row: number): ChunkArea;
+    all(): ChunkArea[];
+    over(area: ChunkArea): ChunkArea[];
+  }
+  /** One chunk's cells labelled by connected piece (side by side) where `inside` holds: 0 outside, 1… per piece in scan order. */
+  export function labelPieces(values: ArrayLike<number>, width: number, height: number, inside: (v: number) => boolean): { labels: Int32Array; count: number };
+  /** Every connected piece of the cells where a test holds across all of a map, gathered a chunk at a time. */
+  export class Pieces {
+    constructor(width: number, height: number);
+    readonly width: number;
+    readonly height: number;
+    pieceOf(chunk: ChunkArea, label: number): number;
+    local(chunk: ChunkArea, label: number): number;
+    root(id: number): number;
+    size(piece: number): number;
+    first(piece: number): number;
+    touchesEdge(piece: number): boolean;
+    all(): number[];
+    largest(): number;
+    add(chunk: ChunkArea, labels: Int32Array, count: number): void;
+  }
+  export function piecesOver(grid: ChunkGrid, valuesOf: (chunk: ChunkArea) => ArrayLike<number>, inside: (v: number) => boolean): Pieces;
+  export function eachPieceOver(grid: ChunkGrid, area: ChunkArea, valuesOf: (chunk: ChunkArea) => ArrayLike<number>, inside: (v: number) => boolean, pieces: Pieces, at: (i: number, piece: number) => void): void;
+  /** Binary min-heap of cell indices keyed by a cost. */
+  export class CellHeap {
+    readonly size: number
+    push(i: number, k: number): void
+    pop(): { i: number; k: number }
+  }
 
   export const DEFAULT_PALETTE: Record<string, unknown>;
-}
-
-declare module 'agent_map_gen/terrainWangData.js' {
-  export const WANG_TERRAIN_DATA: {
-    colors: string[];
-    byCorners: Record<string, number[]>;
-    solid: Record<string, number[]>;
-  };
 }
 
 declare module 'agent_map_gen/Noise.js' {
@@ -311,11 +376,9 @@ declare module 'agent_map_gen/LandShape.js' {
   export const LAND: number;
   export const VOID: number;
   export const BARRIER: number;
-  export function regionsOf(mask: Uint8Array, width: number, height: number): number[][];
   export function edgeRings(
     grid: { mask: Uint8Array; width: number; height: number },
     rings: number,
     interior: number
   ): Uint8Array;
-  export function fillEnclosed(grid: { mask: Uint8Array; width: number; height: number }): void;
 }

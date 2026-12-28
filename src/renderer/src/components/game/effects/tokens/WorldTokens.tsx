@@ -1,36 +1,21 @@
-import { useEffect, useState } from 'react'
 import type { MapData } from '@shared/maps'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 import { PLACE_TYPE_KEY } from '@shared/world'
 import { engine } from '../../../../lib/ipc'
 import { useLive } from '../../../../lib/useLive'
 import { BrowsePick, type BrowseOption } from '../../../ui'
 import { useWorldScope } from '../../worldScope'
+import { FactionRankName, FactionRankPick } from '../../../factions/FactionRankPick'
 import { registerEffectToken, type TokenEditProps, type TokenProps } from './registry'
 
+/** The world's own maps, as outlines (layers, spawners and name), never their chunks. */
 function useWorldMapData(worldId: string | null): MapData[] {
   const uses = useLive(
-    () => (worldId ? engine('worlds.maps', { id: worldId }) : Promise.resolve([])),
+    () => (worldId ? engine('worlds.outlineUses', { id: worldId }) : Promise.resolve([])),
     'worlds.changed',
     [worldId]
-  ) ?? []
-  const [maps, setMaps] = useState<MapData[]>([])
-  const mapIdsKey = uses.map((u) => u.map).join(',')
-
-  useEffect(() => {
-    let live = true
-    if (!uses.length) {
-      setMaps([])
-      return
-    }
-    void Promise.all(uses.map((u) => engine('maps.get', { id: u.map }).catch(() => null))).then((loaded) => {
-      if (live) setMaps(loaded.filter((m): m is MapData => Boolean(m)))
-    })
-    return () => {
-      live = false
-    }
-  }, [mapIdsKey])
-
-  return maps
+  )
+  return uses?.map((u) => u.instance) ?? []
 }
 
 function PlaceText({ value }: TokenProps) {
@@ -118,7 +103,7 @@ function SpawnerText({ value }: TokenProps) {
   if (!raw) return <span className="text-dim">spawner</span>
   const [mapId, id] = raw.includes(':') ? raw.split(':') : ['', raw]
   const map = maps.find((m) => !mapId || m.id === mapId)
-  const sp = map?.spawners?.find((s) => s.id === id)
+  const sp = map ? thingsInSpaces(map, 'spawners').find((s) => s.id === id) : undefined
   return <>{sp ? `${sp.name || sp.id} (${map?.name ?? mapId})` : id}</>
 }
 
@@ -126,7 +111,7 @@ function SpawnerEdit({ value, onChange }: TokenEditProps) {
   const worldId = useWorldScope()
   const maps = useWorldMapData(worldId)
   const options: BrowseOption[] = maps.flatMap((m) =>
-    (m.spawners ?? []).map((s) => ({
+    thingsInSpaces(m, 'spawners').map((s) => ({
       value: `${m.id}:${s.id}`,
       label: s.name || s.id,
       group: m.name,
@@ -177,5 +162,22 @@ function LayerEdit({ value, onChange }: TokenEditProps) {
 
 registerEffectToken('worldPlace', { Text: PlaceText, Edit: PlaceEdit })
 registerEffectToken('worldFaction', { Text: FactionText, Edit: FactionEdit })
+function rankFaction(spec: TokenProps['spec'], values: TokenProps['values']): string {
+  const id = spec.faction ? values?.[spec.faction] : ''
+  return typeof id === 'string' ? id : ''
+}
+
+function RankText({ spec, value, values }: TokenProps) {
+  const worldId = useWorldScope() ?? undefined
+  if (typeof value !== 'string' || !value) return <span className="text-dim">rank</span>
+  return <FactionRankName factionId={rankFaction(spec, values)} value={value} worldId={worldId} />
+}
+
+function RankEdit({ spec, value, values, onChange }: TokenEditProps) {
+  const worldId = useWorldScope() ?? undefined
+  return <FactionRankPick factionId={rankFaction(spec, values)} value={typeof value === 'string' ? value : ''} onChange={onChange} worldId={worldId} />
+}
+
+registerEffectToken('factionRank', { Text: RankText, Edit: RankEdit })
 registerEffectToken('worldSpawner', { Text: SpawnerText, Edit: SpawnerEdit })
 registerEffectToken('mapLayer', { Text: LayerText, Edit: LayerEdit })

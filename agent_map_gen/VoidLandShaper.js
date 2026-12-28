@@ -1,5 +1,7 @@
 import { LandShaper } from './LandShaper.js';
-import { AROUND, LAND, VOID, regionsOf } from './LandShape.js';
+import { AROUND, LAND, VOID } from './LandShape.js';
+import { ChunkMemo, cutField, fieldOver, grownArea } from './Area.js';
+import { eachPieceOver, piecesOver } from './Pieces.js';
 import { randomRange } from './Rng.js';
 import { DEFAULT_SHAPER_CONFIGS } from './defaults.js';
 
@@ -12,9 +14,9 @@ export default class VoidLandShaper extends LandShaper {
 
   static FIELDS = [
     ...LandShaper.FIELDS,
-    { id: 'minregion', group: 'Trails', label: 'Min region', step: 1, min: 0, max: 5000, description: 'Land regions smaller than this many cells are removed instead of connected by a trail.' },
+    { id: 'minregion', group: 'Trails', common: true, label: 'Min region', step: 1, min: 0, max: 5000, description: 'Land regions smaller than this many cells are removed instead of connected by a trail.' },
     { id: 'drunkenness', group: 'Trails', label: 'Trail wander', step: 0.05, min: 0, max: 1, description: 'How far connecting trails wander off a straight line.' },
-    { id: 'trailwidth', group: 'Trails', label: 'Trail width', step: 1, min: 1, max: 12, description: 'Width of connecting trails in tiles.' },
+    { id: 'trailwidth', group: 'Trails', common: true, label: 'Trail width', step: 1, min: 1, max: 12, description: 'Width of connecting trails in tiles.' },
   ];
 
   constructor(cfg = {}, reg = null, context = {}) {
@@ -22,12 +24,59 @@ export default class VoidLandShaper extends LandShaper {
     super(merged, reg, context);
   }
 
-  async finish(grid, loading = null) {
+  /**
+   * The platforms kept (those of at least Min Region cells) and the trails joining them, worked out a chunk at a time:
+   * per kept platform its centre, the trails between centres a minimum spanning tree apart.
+   */
+  async gather(map, loading = null) {
     loading?.progress?.('Land trails');
-    connect(grid);
+    const { grid, width } = map;
+    const isLand = (v) => v === LAND;
+    const tidied = new ChunkMemo((chunk) => this.tidied(map, chunk));
+    const pieces = piecesOver(grid, (chunk) => tidied.of(chunk), isLand);
+    const minRegion = this.cfg.minregion ?? 16;
+    const kept = pieces.all().filter((piece) => pieces.size(piece) >= minRegion);
+    this.platforms = { pieces, tidied, kept: new Set(kept) };
+    this.trails = new Set();
+    if (kept.length < 2) return;
 
-    loading?.progress?.('Land rims');
-    return ringed(grid.mask, grid.width, grid.height, this.interior);
+    const sums = new Map(kept.map((piece) => [piece, { sx: 0, sy: 0 }]));
+    for (const chunk of grid.all()) {
+      eachPieceOver(grid, chunk, (c) => tidied.of(c), isLand, pieces, (i, piece) => {
+        const sum = sums.get(piece);
+        if (!sum) return;
+        const x = i % chunk.columns;
+        sum.sx += chunk.column + x;
+        sum.sy += chunk.row + (i - x) / chunk.columns;
+      });
+    }
+    const points = kept.map((piece) => ({ x: Math.round(sums.get(piece).sx / pieces.size(piece)), y: Math.round(sums.get(piece).sy / pieces.size(piece)) }));
+    minimumSpanningTree(points).forEach(([a, b], linkIndex) => {
+      carveTrail(this.trails, width, map.height, points[a], points[b], map.seed, linkIndex, this.cfg);
+    });
+  }
+
+  /** The land over an area: the kept platforms and the trails, ringed by distance to the void. */
+  async planned(map) {
+    const { grid } = map;
+    const { pieces, tidied, kept } = this.platforms;
+    const reach = this.interior - 1;
+    const land = new ChunkMemo((chunk) => {
+      const mask = tidied.of(chunk).slice();
+      eachPieceOver(grid, chunk, (c) => tidied.of(c), (v) => v === LAND, pieces, (i, piece) => {
+        if (piece >= 0 && !kept.has(piece)) mask[i] = VOID;
+      });
+      for (let y = 0; y < chunk.rows; y++) {
+        for (let x = 0; x < chunk.columns; x++) if (this.trails.has((chunk.row + y) * map.width + chunk.column + x)) mask[y * chunk.columns + x] = LAND;
+      }
+      return mask;
+    });
+    return {
+      over: (area) => {
+        const around = grownArea(area, reach, map.width, map.height);
+        return cutField(ringed(fieldOver(grid, around, (chunk) => land.of(chunk)), around.columns, around.rows, this.interior), around, area);
+      },
+    };
   }
 }
 
@@ -67,38 +116,6 @@ function ringed(mask, width, height, interior) {
   return out;
 }
 
-function connect(grid) {
-  const { mask, width, height, seed, cfg } = grid;
-  const regions = regionsOf(mask, width, height);
-  const minRegion = cfg.minregion ?? 16;
-  const kept = regions.filter((cells) => cells.length >= minRegion);
-
-  const keptCells = new Set();
-  for (const region of kept) for (const cell of region) keptCells.add(cell);
-  for (let i = 0; i < mask.length; i++) {
-    if (mask[i] === LAND && !keptCells.has(i)) mask[i] = VOID;
-  }
-
-  if (kept.length < 2) return;
-
-  const points = kept.map((cells) => centre(cells, width));
-  const links = minimumSpanningTree(points);
-
-  links.forEach(([a, b], linkIndex) => {
-    carveTrail(mask, width, height, points[a], points[b], seed, linkIndex, cfg);
-  });
-}
-
-function centre(cells, width) {
-  let sx = 0;
-  let sy = 0;
-  for (const cell of cells) {
-    sx += cell % width;
-    sy += Math.floor(cell / width);
-  }
-  return { x: Math.round(sx / cells.length), y: Math.round(sy / cells.length) };
-}
-
 function minimumSpanningTree(points) {
   const inTree = [0];
   const out = [];
@@ -130,7 +147,8 @@ function minimumSpanningTree(points) {
   return out;
 }
 
-function carveTrail(mask, width, height, from, to, seed, stream, cfg) {
+/** Carves a winding trail from one centre to another into `trails` (land cells, row by row over the map). */
+function carveTrail(trails, width, height, from, to, seed, stream, cfg) {
   let at = { ...from };
   const trailwidth = cfg.trailwidth ?? 2;
   const drunkenness = cfg.drunkenness ?? 0.3;
@@ -142,7 +160,7 @@ function carveTrail(mask, width, height, from, to, seed, stream, cfg) {
         const nx = p.x + dx;
         const ny = p.y + dy;
         if (nx >= 0 && ny >= 0 && nx < width && ny < height) {
-          mask[ny * width + nx] = LAND;
+          trails.add(ny * width + nx);
         }
       }
     }

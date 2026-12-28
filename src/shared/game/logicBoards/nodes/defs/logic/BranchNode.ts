@@ -9,15 +9,15 @@ class BranchNode extends LogicNodeDef {
   readonly subgroupId = 'branching'
   readonly icon = 'GitBranch'
   readonly tone = 'alert' as const
-  readonly description = 'Routes execution to True or False based on a Bool condition.'
+  readonly description = 'Checks a True / False condition and runs If True or If False.'
   readonly order = 401
   readonly inputs = [
     execIn(),
-    dataIn('condition', 'Condition', 'bool', { default: numberValue('bool', [1]) })
+    dataIn('condition', 'Condition', 'bool', { default: numberValue('bool', [1]), hint: 'True / False check deciding which path runs' })
   ]
   readonly outputs = [
-    execOut('true', 'True'),
-    execOut('false', 'False')
+    execOut('true', 'If True', 'Runs when Condition is true'),
+    execOut('false', 'If False', 'Runs when Condition is false')
   ]
 
   execute(io: LogicNodeIO): void {

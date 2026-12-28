@@ -2,8 +2,9 @@ import { registerRefType } from '../refType'
 
 registerRefType({
   id: 'component',
-  label: 'Component',
+  label: 'Piece',
   tone: 'accent',
+  family: 'Rules & Items',
   order: 89.5,
-  valueNode: { id: 'logic_component_ref', subgroup: 'gameRules', icon: 'Boxes' }
+  valueNode: { id: 'logic_component_ref', label: 'Piece', subgroup: 'gameRules', icon: 'Boxes' }
 })

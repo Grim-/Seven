@@ -1,6 +1,6 @@
 import { TRIGGER_INTERACT_VERB } from '@shared/game/triggers'
 import { verbLabel } from '@shared/game/core'
-import { piecesInPlay } from '@shared/game/piecesInPlay'
+import { entityInPlay } from '@shared/game/piecesInPlay'
 import { mapObjects } from '@shared/maps'
 import type { ReadyTargetAction } from '../hud/targetActions/registry'
 import { currentWorldView } from '../viewActs/registry'
@@ -26,7 +26,7 @@ export function liveActions(world: string, thing: string, actor?: string | null,
   const object = mapObjects(host.map.layers).find(o => o.id === thing)
   if (object && host.save) {
     const ctx = { world, linkPath, mapId: host.map.id, character: actor ?? host.player, object, onOpenScreen: host.onOpenScreen }
-    return runnableVerbs(piecesInPlay(object, host.map.id, host.save, host.catalog), ctx).map(({ verb, label, run }) => ({ id: verb.key ?? verb.id, label, run }))
+    return runnableVerbs(entityInPlay(object, host.map.id, host.save, host.catalog), ctx).map(({ verb, label, run }) => ({ id: verb.key ?? verb.id, label, run }))
   }
   const trigger = host.triggers.find(t => t.id === thing)
   if (trigger) {

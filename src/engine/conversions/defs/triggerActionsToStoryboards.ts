@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { cleanComponents, type ComponentDef } from '@shared/game/core'
-import { USE_TRIGGER_ACTION } from '@shared/game/components/action/storedPiece'
+import { RUN_STORYBOARD } from '@shared/game/components/action/storedPiece'
 import {
   convertEventOutcomeEffectsToGraph,
   convertTriggerActionToGraph
 } from '@shared/game/storyboardConverters'
 import { cleanStoryboard, type Storyboard } from '@shared/game/storyboards'
-import { cleanStoredTriggerAction, type StoredTriggerAction } from '@shared/game/triggerActions'
+import { cleanStoredTriggerAction, triggerActionEffects, type StoredTriggerAction } from '../trees/legacyTriggerActions'
+import { OLD_RUN_STORYBOARD } from '../trees/runStoryboard'
 import { toId } from '@shared/ids'
 import type { ArchiveFileInput } from '../../portability/archive'
 import { readBytes, readJson, removePath, writeJson } from '../../util/fs'
@@ -109,7 +110,7 @@ function planTriggerActionBoards(actions: StoredTriggerAction[]): { boards: Stor
     const finalId = taken.has(desired) ? storyboards.freeId('', desired, taken) : desired
     taken.add(finalId)
     idMap.set(act.id, finalId)
-    boards.push(convertTriggerActionToGraph(act, finalId))
+    boards.push(convertTriggerActionToGraph(act, triggerActionEffects(act), finalId))
   }
 
   return { boards, idMap }
@@ -124,10 +125,14 @@ function rewriteComponentRefs(node: unknown, idMap: ReadonlyMap<string, string>)
     return changed
   }
   if (!isRecord(node)) return false
-  if (node.type === USE_TRIGGER_ACTION && typeof node.action === 'string') {
+  if ((node.type === OLD_RUN_STORYBOARD || node.type === RUN_STORYBOARD) && typeof node.action === 'string') {
     const mapped = idMap.get(node.action)
     if (mapped && mapped !== node.action) {
       node.action = mapped
+      changed = true
+    }
+    if (node.type !== RUN_STORYBOARD) {
+      node.type = RUN_STORYBOARD
       changed = true
     }
   }

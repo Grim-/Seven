@@ -2,15 +2,21 @@
 id = breakable_barrel
 name = "Breakable Barrel"
 tags = breakable, loot, starter
-description = "Breaks when hit hard enough and drops loot. Pick the loot table."
+description = "Shatters when hit hard enough, clears its collision, and rolls loot for whoever broke it. Pick the loot table."
 order = 90
 
 [object]
-collision = solid
+collision = when_allowed
 width = 32
 height = 32
+footprint = 0.15, 0.5, 0.7, 0.45
+
+[states]
+broken name="Broken" collision="" opacity=0.45
 
 [pieces]
-body base.health=5 downFlag=broken downMessage="It splinters apart!"
-reaction signal=OnDeath
-  world.rollLoot
+body base.health=5 downFlag=broken downMessage="It splinters apart!" lootable=true revivable=true
+traits
+  trait id=splinter_loot label="Splinters"
+    reaction signal=OnDeath target=source
+      world.rollLoot

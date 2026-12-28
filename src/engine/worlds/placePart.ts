@@ -1,19 +1,20 @@
-import { PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldValue } from '@shared/world'
+import { MAP_SEGMENT, PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldValue } from '@shared/world'
 import { placeRegions, resolveZoneStack, summarizeZoneConditions } from '@shared/game/zones'
 import { localPlaceMermaid, placeSpot, placeBreadcrumbNames, regionPath } from '@shared/maps'
 import { linkFor, worldLink } from '@shared/text'
 import { agentAccess } from '../agents/access'
 import { whoIsHere } from './presence'
 import { matchRecordKey, registerWorldPart } from './parts'
+import { WorldMapsInPlay } from './heldMaps'
 import { worlds } from './store'
 
 function placesOf(world: string): Record<string, Record<string, unknown>> {
   return worlds.exists(world) ? worlds.entities(world, PLACE_TYPE_KEY, false) : {}
 }
 
-function mappedPlaces(world: string, uses = worlds.geographyMaps(world)): ReturnType<typeof placesOf> {
+function mappedPlaces(world: string, maps = WorldMapsInPlay.geography(world)): ReturnType<typeof placesOf> {
   const places = placesOf(world)
-  const owners = placeRegions(places, uses)
+  const owners = placeRegions(places, maps.uses, maps.lookOf)
   return Object.fromEntries(Object.entries(places).map(([key, record]) => [key, { ...record, Region: owners[key] }]))
 }
 
@@ -30,8 +31,9 @@ function regionTitle(world: string, key: string): string {
 }
 
 function placeMarkdown(world: string, key: string): string {
-  const uses = worlds.mapUses(world)
-  const places = mappedPlaces(world, uses)
+  const maps = new WorldMapsInPlay(world)
+  const uses = maps.uses
+  const places = mappedPlaces(world, maps)
   const regions = regionsOf(world)
   const p = places[key]
   if (!p) return `No place "${key}" in ${world}.`
@@ -42,12 +44,12 @@ function placeMarkdown(world: string, key: string): string {
   const mapUse = uses.find((u) => Boolean(u.entrances?.[key])) ?? null
   const spawn = placeSpot(mapUse, key)
   const zoneStack = resolveZoneStack({
-    point: spawn,
+    spot: spawn,
     use: mapUse,
-    map: mapUse?.instance,
+    map: mapUse ? maps.lookOf(mapUse) : null,
     exterior: root => {
       const use = uses.find(u => u.entrances?.[root])
-      return use ? { use, map: use.instance } : null
+      return use ? { use, map: maps.lookOf(use) } : null
     },
     regions,
     places,
@@ -63,7 +65,7 @@ function placeMarkdown(world: string, key: string): string {
     `path: ${path.join(' › ')}`,
     `world: ${worlds.meta(world).name}`,
     ...(regionKey ? [`region: ${regionTitle(world, regionKey)} (${worldLink(world, 'region', regionKey)})`] : []),
-    ...(mapUse ? [`map: @map:${mapUse.map}${spawn ? ` (approach ${spawn.x}, ${spawn.y})` : ''}`] : []),
+    ...(mapUse ? [`map: ${worldLink(world, MAP_SEGMENT, mapUse.map)}${spawn ? ` (approach ${spawn.at.x}, ${spawn.at.y} in map layer ${spawn.layer})` : ''}`] : []),
     ...(looks ? [`looks: ${looks}`] : []),
     `now: ${String(p.Now || '').trim() || 'nothing happening'}`,
     ...(zoneNotes.length ? [`zone rules:\n${zoneNotes.map((n) => `- ${n}`).join('\n')}`] : []),
@@ -76,8 +78,9 @@ function placeMarkdown(world: string, key: string): string {
 
 function regionMarkdown(world: string, key: string): string {
   const regions = regionsOf(world)
-  const uses = worlds.mapUses(world)
-  const places = mappedPlaces(world, uses)
+  const maps = new WorldMapsInPlay(world)
+  const uses = maps.uses
+  const places = mappedPlaces(world, maps)
   const r = regions[key]
   if (!r) return `No region "${key}" in ${world}.`
   const path = regionPath(regions, key).map((k) => String(regions[k]?.Name || k))
@@ -86,7 +89,7 @@ function regionMarkdown(world: string, key: string): string {
   const regionPlaces = Object.keys(places).filter((k) => places[k]?.Region === key)
   const drawn = uses.filter((u) => Object.values(u.cellRegions ?? {}).includes(key))
   const zoneStack = resolveZoneStack({
-    point: null,
+    spot: null,
     use: null,
     regions: { [key]: r },
     places: {},
@@ -101,7 +104,7 @@ function regionMarkdown(world: string, key: string): string {
     ...(zoneNotes.length ? [`zone rules:\n${zoneNotes.map((n) => `- ${n}`).join('\n')}`] : []),
     ...(subregions.length ? [`subregions: ${subregions.map((k) => worldLink(world, 'region', k)).join(' ')}`] : []),
     regionPlaces.length ? `places in region: ${regionPlaces.map((k) => worldLink(world, 'place', k)).join(' ')}` : 'places in region: none',
-    ...(drawn.length ? [`on maps: ${drawn.map((u) => `@map:${u.map}`).join(' ')}`] : [])
+    ...(drawn.length ? [`on maps: ${drawn.map((u) => worldLink(world, MAP_SEGMENT, u.map)).join(' ')}`] : [])
   ].join('\n')
 }
 

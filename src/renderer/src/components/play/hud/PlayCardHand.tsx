@@ -9,11 +9,10 @@ import {
   Sparkles
 } from 'lucide-react'
 import {
-  Equipment,
-  Inventory,
   Item,
   usableAbilities,
-  type Ability
+  type Ability,
+  heldItems
 } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
@@ -21,7 +20,7 @@ import { GameArtTile } from '../../../game/ui'
 import { ShellSweep } from '../../ui/ShellParts'
 import { hideTip, showTip } from '../../ui/TooltipHost'
 import { useLatest } from '../../../game/react/useLatest'
-import { isTypingTarget } from '../../../store/keybinds'
+import { useKeyActions } from '../../../store/keybinds'
 import { toast } from '../../../store/toasts'
 import { cn } from '../../../lib/cn'
 import { useGameAct } from '../screens/useGameAct'
@@ -36,6 +35,7 @@ import {
 } from '../state/combatGate'
 import { useGameState } from '../state/gameStateStore'
 import { useTargeting } from '../targeting/targetingStore'
+import { playSlotKeys } from '../playKeybinds'
 
 type DeckKind = 'abilities' | 'items' | 'deck'
 
@@ -132,11 +132,9 @@ export function PlayCardHand({
 
   const usableItems = useMemo(() => {
     if (!entity) return []
-    const bag = entity.comp(Inventory)?.items ?? []
-    const worn = (entity.comp(Equipment)?.comps ?? []).filter((c): c is Item => c instanceof Item)
     const seen = new Set<string>()
     const out: Item[] = []
-    for (const item of [...worn, ...bag]) {
+    for (const item of heldItems(entity, { wornFirst: true })) {
       if (seen.has(item.uid)) continue
       if (!item.usable()) continue
       seen.add(item.uid)
@@ -222,23 +220,14 @@ export function PlayCardHand({
   })
 
   // Hotkeys 1..6 trigger visible cards in the active hand
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey) return
-      if (isTypingTarget(e)) return
-      if (latest.current.folded || latest.current.effectiveDeck === 'deck') return
-      const match = /^Digit([1-6])$/.exec(e.code)
-      if (!match) return
-      const idx = Number(match[1]) - 1
-      const entry = latest.current.pageSlice[idx]
-      if (!entry) return
-      e.preventDefault()
+  const cardAt = (n: number) => (n <= 6 && !latest.current.folded && latest.current.effectiveDeck !== 'deck' ? latest.current.pageSlice[n - 1] : null)
+  useKeyActions(
+    playSlotKeys(cardAt, (n) => {
+      const entry = cardAt(n)
       if (latest.current.effectiveDeck === 'abilities') latest.current.fireAbility(entry as Ability)
       else latest.current.fireItem(entry as Item)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [latest])
+    })
+  )
 
   if (!visitor || !catalog) return null
 

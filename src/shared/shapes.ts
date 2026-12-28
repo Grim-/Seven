@@ -10,6 +10,26 @@ export interface Size {
 
 export interface Bounds extends Point, Size {}
 
+/** The middle of a box, in whole pixels. */
+export const boundsCenter = (box: Bounds): Point => ({ x: Math.round(box.x + box.w / 2), y: Math.round(box.y + box.h / 2) })
+
+/** The smallest box holding every one of these; null with none. */
+export function boundsAround(boxes: readonly Bounds[]): Bounds | null {
+  if (!boxes.length) return null
+  const x = Math.min(...boxes.map((b) => b.x))
+  const y = Math.min(...boxes.map((b) => b.y))
+  return { x, y, w: Math.max(...boxes.map((b) => b.x + b.w)) - x, h: Math.max(...boxes.map((b) => b.y + b.h)) - y }
+}
+
+/** Whether a point lies in a box: on its left and top edges, not on its right and bottom ones. */
+export const boundsHold = (box: Bounds, at: Point): boolean => at.x >= box.x && at.y >= box.y && at.x < box.x + box.w && at.y < box.y + box.h
+
+/** The spot in a box nearest a point, `edge` in from its right and bottom. */
+export const heldInBounds = (at: Point, box: Bounds, edge = 0): Point => ({
+  x: Math.min(Math.max(at.x, box.x), box.x + box.w - edge),
+  y: Math.min(Math.max(at.y, box.y), box.y + box.h - edge)
+})
+
 export type ShapeKind = 'box' | 'outline'
 
 export type ShapeForm = ({ kind: 'box' } & Bounds) | { kind: 'outline'; points: Point[] }
@@ -30,12 +50,19 @@ export function shapeBounds(form: ShapeForm): Bounds {
   return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y }
 }
 
-export function movedForm(form: ShapeForm, dx: number, dy: number, size: Size): ShapeForm {
-  const b = shapeBounds(form)
-  const mx = Math.min(Math.max(dx, -b.x), size.w - b.x - b.w)
-  const my = Math.min(Math.max(dy, -b.y), size.h - b.y - b.h)
-  if (form.kind === 'box') return { ...form, x: form.x + mx, y: form.y + my }
-  return { kind: 'outline', points: form.points.map((p) => ({ x: p.x + mx, y: p.y + my })) }
+/** The box two boxes share; null when they share none. */
+export function boundsShared(a: Bounds, b: Bounds): Bounds | null {
+  const x = Math.max(a.x, b.x)
+  const y = Math.max(a.y, b.y)
+  const w = Math.min(a.x + a.w, b.x + b.w) - x
+  const h = Math.min(a.y + a.h, b.y + b.h) - y
+  return w > 0 && h > 0 ? { x, y, w, h } : null
+}
+
+/** A shape moved by `dx`, `dy`. */
+export function movedForm(form: ShapeForm, dx: number, dy: number): ShapeForm {
+  if (form.kind === 'box') return { ...form, x: form.x + dx, y: form.y + dy }
+  return { kind: 'outline', points: form.points.map((p) => ({ x: p.x + dx, y: p.y + dy })) }
 }
 
 export function boxForm(a: Point, b: Point): ShapeForm {

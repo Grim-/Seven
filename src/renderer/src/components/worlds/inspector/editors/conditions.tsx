@@ -1,4 +1,5 @@
-import { Check, Compass, Globe, MapPin, Plus, Shield, Skull, Trash2 } from 'lucide-react'
+import { Check, Compass, MapPin, Plus, Shield, Skull, Trash2 } from 'lucide-react'
+import { WorldMapPick } from '../../WorldMapPick'
 import { conditionLeafMetas, defaultCondition, type ConditionKindMeta } from '@shared/game/rules/conditions'
 import type { StoryNode, StoryNodeData } from '@shared/game/storyboards'
 import { cn } from '../../../../lib/cn'
@@ -354,15 +355,7 @@ registerNodeInspector('location_check', function LocationCheckEditor({ node, opt
         />
       </Field>
       <Field label="Map" hint="optional">
-        <VisualEntityPicker
-          value={d.mapId || null}
-          options={opts.maps}
-          refPrefix="map"
-          icon={<Globe className="h-3.5 w-3.5 text-dim" />}
-          allowCustom
-          placeholder="Any Map"
-          onChange={(v) => onPatchData({ mapId: v })}
-        />
+        <WorldMapPick value={d.mapId} placeholder="Any Map" onChange={(mapId) => onPatchData({ mapId })} />
       </Field>
     </div>
   )

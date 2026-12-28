@@ -5,7 +5,7 @@ import { useSlashFocus } from '../../lib/useSlashFocus'
 import { EmptyState, TokenFilterInput, openMenu, type MenuItem } from '../ui'
 import { StudioRecipeCard } from './StudioRecipeCard'
 import type { StudioNewEntries, StudioRecipe } from './studioTypes'
-import { useStudioFilter } from './useStudioFilter'
+import { useStudioFilter, useStudioQuery, type StudioQuery } from './useStudioFilter'
 
 function groupByCategory(recipes: readonly StudioRecipe[]): [string, StudioRecipe[]][] {
   const groups = new Map<string, StudioRecipe[]>()
@@ -16,19 +16,23 @@ function groupByCategory(recipes: readonly StudioRecipe[]): [string, StudioRecip
   return [...groups]
 }
 
-/** Starts, then recipes grouped by category, with search and `#tag` filters. Picking one creates it. */
+/** Starts, then recipes grouped by category, with search and `#tag` filters (its own box, or the page's `query`). Picking one creates it. */
 export function StudioRecipeGallery({
   entries,
   onDone,
   autoFocus = false,
-  slashFocus = false
+  slashFocus = false,
+  query
 }: {
   entries: StudioNewEntries
   onDone?: () => void
   autoFocus?: boolean
   slashFocus?: boolean
+  /** The page's search, shown by the page; the gallery then has no box of its own. */
+  query?: StudioQuery
 }) {
-  const filter = useStudioFilter(entries.recipes)
+  const own = useStudioQuery()
+  const filter = useStudioFilter(entries.recipes, query ?? own)
   const [busy, setBusy] = useState(false)
   const search = useRef<HTMLInputElement>(null)
   useSlashFocus(search, slashFocus)
@@ -37,8 +41,7 @@ export function StudioRecipeGallery({
   }, [autoFocus])
 
   const groups = useMemo(() => groupByCategory(filter.shown), [filter.shown])
-  const filtering = filter.inputProps.value.trim() !== '' || filter.inputProps.tags.length > 0
-  const starts = filtering ? [] : entries.starts
+  const starts = filter.filtering ? [] : entries.starts
   const hasRecipes = entries.recipes.length > 0
 
   const run = async (work: () => Promise<unknown> | void) => {
@@ -71,9 +74,9 @@ export function StudioRecipeGallery({
 
   return (
     <div className="flex flex-col gap-3" onKeyDown={onKeyDown}>
-      {(hasRecipes || entries.options) && (
+      {((hasRecipes && !query) || entries.options) && (
         <div className="flex flex-wrap items-center gap-2">
-          {hasRecipes && <TokenFilterInput {...filter.inputProps} inputRef={search} placeholder="Search recipes, or #tag…" className="min-w-56 flex-1" />}
+          {hasRecipes && !query && <TokenFilterInput {...filter.inputProps} inputRef={search} placeholder="Search recipes, or #tag…" className="min-w-56 flex-1" />}
           {entries.options}
         </div>
       )}

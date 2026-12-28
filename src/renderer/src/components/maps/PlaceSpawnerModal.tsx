@@ -37,7 +37,7 @@ const RESET_WHEN_OPTIONS: { value: SpawnerResetMode; label: string }[] = [
   { value: 'never', label: 'Never (Unique / One-shot)' },
   { value: 'on_rest', label: 'On Long Rest' },
   { value: 'on_flag', label: 'On World Flag' },
-  { value: 'action_only', label: 'Action Only (reset_spawner)' },
+  { value: 'action_only', label: 'Only when reset' },
   { value: 'on_map_enter', label: 'Every Map Entry' }
 ]
 

@@ -1,15 +1,18 @@
 import {
-  logicNodeRegistry,
+  logicNodesAmong,
+  type LogicBoardFinder,
   type LogicGraphEnv,
   type LogicNodeIO,
   type LogicRuntimeServices
 } from '../../extensions/logicBoards/nodes'
 import './nodes'
+import { destinationClass } from '../crossing'
 import {
   convertWire,
   graphTypeRegistry,
   inlineKey,
   nodeInputs,
+  propertyValue,
   splitPort,
   valuePart,
   type GraphEdgeDoc,
@@ -48,7 +51,10 @@ export interface LogicEvalOptions {
   sourceId?: string
   position?: [number, number]
   signal?: string
+  /** What whatever runs the board gives it: its exposed properties and its inputs, by id. */
   boardInputs?: Record<string, GraphValue>
+  /** Finds the boards this one can call. */
+  boards?: LogicBoardFinder
   seed?: number
   maxSteps?: number
   services: LogicRuntimeServices
@@ -85,7 +91,8 @@ export function evaluateLogicBoard(
 ): LogicEvalResult {
   const maxSteps = Math.max(1, opts.maxSteps ?? 128)
   const nodesById = new Map(graph.nodes.map((n) => [n.id, n]))
-  const root = graph.nodes.find((n) => logicNodeRegistry.get(n.kind)?.isEntry) ?? graph.nodes[0]
+  const nodeDefs = logicNodesAmong(opts.boards ?? (() => null))
+  const root = graph.nodes.find((n) => nodeDefs.get(n.kind)?.isEntry) ?? graph.nodes[0]
 
   if (!root) {
     return { steps: [], visitedNodes: [], visitedEdges: [], issues: [], stoppedReason: 'empty' }
@@ -138,7 +145,7 @@ export function evaluateLogicBoard(
   }
 
   const makeIO = (node: PlacedNodeDoc, onFire: (portId: string, extra?: GraphNodeResult) => void): LogicNodeIO => {
-    const def = logicNodeRegistry.get(node.kind)
+    const def = nodeDefs.get(node.kind)
     const inputs = def ? nodeInputs(def, node.params) : []
     const specById = new Map(inputs.map((i) => [i.id, i]))
 
@@ -147,6 +154,10 @@ export function evaluateLogicBoard(
       seed: opts.seed ?? 1337,
       env,
       param: (key) => node.params[key],
+      property: (id) => {
+        const p = graph.properties?.find((q) => q.id === id)
+        return p ? propertyValue(p, env.boardInputs[id]) : null
+      },
       issue: (message) => issues.push({ nodeId: node.id, message }),
       note: (summary, status = 'info') => {
         steps.push({
@@ -171,7 +182,7 @@ export function evaluateLogicBoard(
 
     const node = nodesById.get(nodeId)
     if (!node) return {}
-    const def = logicNodeRegistry.get(node.kind)
+    const def = nodeDefs.get(node.kind)
     if (!def?.evaluateData) return {}
 
     pullStack.add(nodeId)
@@ -225,7 +236,7 @@ export function evaluateLogicBoard(
     }
     const node = nodesById.get(nodeId)
     if (!node) return
-    const def = logicNodeRegistry.get(node.kind)
+    const def = nodeDefs.get(node.kind)
     if (!def?.execute) return
 
     stepCount++
@@ -252,7 +263,7 @@ export function evaluateLogicBoard(
   }
 
   if (opts.resumeFrom) {
-    const rootDef = logicNodeRegistry.get(root.kind)
+    const rootDef = nodeDefs.get(root.kind)
     if (rootDef?.execute) {
       const rootIo = makeIO(root, (_port, extra) => {
         if (extra) activeOutputs.set(root.id, extra)
@@ -303,7 +314,7 @@ export function createMockLogicServices(opts?: {
   const services: LogicRuntimeServices = {
     getPlayer: () => ({ kind: 'entity', id: playerId, name: entities[playerId]?.name ?? 'Player', hp: entities[playerId]?.hp ?? 40, maxHp: entities[playerId]?.maxHp ?? 40 }),
     getParty: () => ({ kind: 'entityList', ids: [...partyIds] }),
-    getEntitiesInRadius: (_mapRef, _center, _radius) => ({ kind: 'entityList', ids: Object.keys(entities).length ? Object.keys(entities) : [playerId] }),
+    getEntitiesInRadius: (_mapRef, _layer, _center, _radius) => ({ kind: 'entityList', ids: Object.keys(entities).length ? Object.keys(entities) : [playerId] }),
     getEntityInfo: (id) => ({
       id,
       name: entities[id]?.name ?? (id || 'Unknown'),
@@ -336,7 +347,8 @@ export function createMockLogicServices(opts?: {
     modifyInventory: (targetId, itemId, count, action) =>
       record(`${action} ${count}x "${itemId || 'item'}" (${targetId})`),
     rollLoot: (targetId, tableId) => record(`Rolled loot table "${tableId || 'default'}" for ${targetId}`),
-    moveEntity: (targetId, mapRef, pos) => record(`Moved ${targetId} to ${mapRef} (${pos[0]}, ${pos[1]})`),
+    moveEntity: (targetId, mapRef, layer, pos) => ({ ok: true, summary: record(`Moved ${targetId} to ${mapRef}${layer ? ` (map layer ${layer})` : ''} (${pos[0]}, ${pos[1]})`) }),
+    sendTo: (targetId, to) => ({ ok: true, summary: record(`Sent ${targetId}: ${destinationClass(to.type)?.LABEL ?? to.type}`) }),
     startCombat: (targetId, creatureId) => record(`Started combat: ${targetId} vs ${creatureId || 'enemy'}`),
     startArenaBattle: ({ enemies, creatureId, count, arenaRecipe, floor, title }) => ({
       ok: true,
@@ -345,10 +357,11 @@ export function createMockLogicServices(opts?: {
         `Started Arena Battle${floor ? ` (Floor ${floor})` : ''}: ${enemies?.length ? `${enemies.length} enemy(s)` : `${count}x "${creatureId || 'challenger'}"`} in ${arenaRecipe || 'arena'}${title ? ` — ${title}` : ''}`
       )
     }),
-    runMapGraph: ({ targetMap, graphId, biomeOverride, weatherOverride, seed }) => ({
+    runMapGraph: ({ targetMap, layer, graphId, biomeOverride, weatherOverride, seed }) => ({
       ok: true,
       summary: record(
         `Ran Map Graph "${graphId || 'assigned'}" on ${targetMap}` +
+          (layer ? ` (map layer ${layer})` : '') +
           (biomeOverride ? ` [biome=${biomeOverride}]` : '') +
           (weatherOverride ? ` [weather=${weatherOverride}]` : '') +
           (seed !== undefined ? ` [seed=${seed}]` : '')

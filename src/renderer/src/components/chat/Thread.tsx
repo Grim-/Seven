@@ -34,7 +34,7 @@ import { StageOverlay } from '../../registries/presentations'
 import { SummaryCard } from './ContextMeter'
 import { ActiveCommand, CommandOutputCard, ComposerHints, handleComposerCommandTab, InlineCommandComposer, matchActiveCommand, useCommandBar, useComposerHints } from './Commands'
 import { useCommands } from '../../store/commands'
-import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
+import { ANY_STATE, useKeyActions, useKeybindLabel } from '../../store/keybinds'
 import { ComposerReferences, UserTextPart, withReferences } from './References'
 import { referencesIn } from '@shared/text'
 import { Pressable } from '../ui/Pressable'
@@ -45,12 +45,12 @@ import { useData } from '../../store/data'
 import { draftOf, useSessions } from '../../store/sessions'
 import { useConversation, type Conversation } from '../../lib/conversation'
 import { ChatHand } from '../cards/ChatHand'
-import { PlayVeil } from '../cards/PlayVeil'
 import { useTabletopInsets, useTabletopMode } from './tabletopStore'
 import { UserBoardBar } from './ChatTabletop'
 import { MessageElements, useTextCover } from './MessageElements'
 import { DraftElements } from './DraftElements'
 import { SendOffer } from './SendOffer'
+import { QuickRepliesBar } from './QuickRepliesBar'
 import { Fold } from '../ui/Fold'
 import { toast } from '../../store/toasts'
 import { ChatPictures, useChatPictures } from '../pictures/chatPictures'
@@ -72,6 +72,7 @@ import { usePlayRequests } from '../../lib/playRequests'
 import { UiRequestCard } from '../../registries/ui-requests'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { useUserPlayer } from './useChatPlayer'
+import { useStartedWriting } from './useStartedWriting'
 import { ComposerTool } from './ComposerTool'
 import { ChatComposer, ChatPad } from '../composer/ChatComposer'
 import { AreaAction } from '../pictures/areaAction'
@@ -628,6 +629,7 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  const aui = useAui()
  const current = useAuiState((s) => s.composer.text)
  const conv = useConversation()
+ useStartedWriting(conv.sessionId, current)
  const look = useThreadLook().composer
  const owns = useThreadLook().ownsComposer
  const stopping = useSessions((s) => (conv.sessionId ? s.stopping[conv.sessionId] === true : false))
@@ -668,18 +670,11 @@ function Composer({ running, placeholder }: { running: boolean; placeholder: str
  const agent = useContext(AgentRef)
  const append = (text: string) => aui.composer.setText(current.trim() ? `${current.trimEnd()} ${text}` : text)
  const request = usePlayRequests((s) => s.byChat[conv.key])
- useEffect(() => {
- if (!owns || !running || !conv.sessionId) return
- const onKeyDown = (e: KeyboardEvent) => {
- if (matchesKeybind('chat.stop', e)) {
- e.preventDefault()
- e.stopPropagation()
- void useSessions.getState().abort(conv.sessionId!)
- }
- }
- window.addEventListener('keydown', onKeyDown, true)
- return () => window.removeEventListener('keydown', onKeyDown, true)
- }, [owns, running, conv.sessionId])
+ useKeyActions(
+ [{ id: 'chat.stop', state: ANY_STATE, inFields: true, first: true, run: () => void useSessions.getState().abort(conv.sessionId!) }],
+ [],
+ Boolean(owns && running && conv.sessionId)
+ )
  return (
  <ComposerPrimitive.Root {...skinSurface('chat-input')} className={cn('relative z-40 flex items-end gap-2', look.root)}>
  {hints.length ? <ComposerHints hints={hints} selected={pick} onSelect={setSelected} /> : <ActiveCommand text={current} setText={(next) => aui.composer.setText(next)} />}
@@ -1141,7 +1136,6 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
         >
           {!IN_APP && <StageOverlay />}
           <DropOverlay show={fileDrop.over} label="Drop files to attach" />
-          <PlayVeil />
           {isTabletop && tabletopMode.peekTable && (
             <div className="pointer-events-auto absolute left-1/2 top-3 z-50 -translate-x-1/2">
               <Button
@@ -1213,6 +1207,7 @@ export function Thread({ agent = null, agentName, running, emptyTitle, emptyBody
             <ChatPad conv={conv} running={running} />
             {tabletopMode.showDecks && <ChatHand conv={conv} agent={agent} running={running} />}
             {look.outputs && <OutputTray />}
+            <QuickRepliesBar conv={conv} running={running} />
             <Composer running={running} placeholder={placeholder} />
           </div>
         </ThreadPrimitive.Root>

@@ -1,7 +1,7 @@
 import type { MouseEvent } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import type { Bounds, Point } from '@shared/shapes'
-import { mapThingKey, mapThingOf } from '@shared/maps'
+import { mapThingKey, mapThingOf, type MapSpace } from '@shared/maps'
 import type { MapCanvasProps } from '../MapCanvas'
 
 export interface MapThingSource {
@@ -28,6 +28,10 @@ export interface MapThingType {
   rank: number
   linkable?: boolean
   things: (src: MapThingSource) => MapThing[]
+  /** Moves one of these on the map by an offset, so a group of picked things moves together (absent: it stays put). */
+  moveOnMap?: (map: MapSpace, id: string, by: Point) => MapSpace
+  /** Takes one of these off the map, so a group of picked things is deleted together (absent: it stays). */
+  removeFromMap?: (map: MapSpace, id: string) => MapSpace
 }
 
 const types = new Map<string, MapThingType>()
@@ -78,3 +82,24 @@ export function circleBounds(at: Point, r: number): Bounds {
 }
 
 export const inCircle = (at: Point, r: number) => (p: Point): boolean => Math.hypot(p.x - at.x, p.y - at.y) <= r
+
+/** The map with every picked thing that can move moved by `by`, as one change. */
+export function moveThings(map: MapSpace, keys: readonly string[], by: Point): MapSpace {
+  return keys.reduce((next, key) => {
+    const { type, id } = mapThingOf(key)
+    return types.get(type)?.moveOnMap?.(next, id, by) ?? next
+  }, map)
+}
+
+/** The map with every picked thing that can be deleted taken off, as one change. */
+export function removeThings(map: MapSpace, keys: readonly string[]): MapSpace {
+  return keys.reduce((next, key) => {
+    const { type, id } = mapThingOf(key)
+    return types.get(type)?.removeFromMap?.(next, id) ?? next
+  }, map)
+}
+
+/** The picked things that can be deleted together. */
+export function removableThings(keys: readonly string[]): string[] {
+  return keys.filter((key) => Boolean(types.get(mapThingOf(key).type)?.removeFromMap))
+}

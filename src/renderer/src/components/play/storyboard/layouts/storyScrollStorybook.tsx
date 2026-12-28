@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { VisualEffectsLayer } from '../../../backdrop/VisualEffectsLayer'
 import { AssetMedia } from '../../../pictures/AssetMedia'
 import { Markdown } from '../../../chat/Markdown'
@@ -18,28 +18,6 @@ function StoryScrollStorybook(props: StoryScrollViewProps) {
     useStoryScroll(props)
   const framed = Boolean(node.data.frameImage)
   const shellRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      if (busy) return
-      if (pendingPort && (e.code === 'Space' || e.key === 'Enter')) {
-        e.preventDefault()
-        void commitPending()
-        return
-      }
-      if (!pendingPort) {
-        const n = Number(e.key)
-        if (Number.isInteger(n) && n >= 1 && n <= visibleChoices.length) {
-          e.preventDefault()
-          void handleChoice(visibleChoices[n - 1])
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [busy, pendingPort, visibleChoices, handleChoice, commitPending])
 
   return (
     <div ref={shellRef} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-5 md:p-10 select-none">

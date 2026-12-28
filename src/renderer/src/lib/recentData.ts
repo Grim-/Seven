@@ -29,7 +29,8 @@ function cleanRecent(raw: unknown, limit: number): RecentEntry[] {
   return out
 }
 
-function recentBucket(placeKey: string, limit = MAX_RECENT_ENTRIES) {
+/** A list of recently used things kept under `placeKey`, newest first. */
+export function recentBucket(placeKey: string, limit = MAX_RECENT_ENTRIES) {
   return {
     use(): RecentEntry[] {
       const raw = usePlaces((s) => s.places[placeKey])

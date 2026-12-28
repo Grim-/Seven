@@ -12,13 +12,12 @@ import {
 import type { Point } from '@shared/shapes'
 import {
   ApplyBuff,
-  Equipment,
-  Inventory,
   Item,
   RollModifier,
   usableAbilities,
   type Ability,
-  type ActionPiece
+  type ActionPiece,
+  heldItems
 } from '@shared/game/components'
 import { CONDITIONS, HARM, HELP, ITEMS, LUCK, type EffectGroup } from '@shared/game/effectGroups'
 import { GameEntity, type Catalog, type Component } from '@shared/game/core'
@@ -339,9 +338,7 @@ export function runItemUse(opts: {
 
   if (opts.act) {
     opts.act((e) => {
-      const bag = e.comp(Inventory)?.items ?? []
-      const worn = e.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
-      const found = [...bag, ...worn].find((i) => i.uid === opts.item.uid || i.id === opts.item.id)
+      const found = heldItems(e).find((i) => i.uid === opts.item.uid || i.id === opts.item.id)
       if (!found) return 'item not found'
       if (!found.usable()) return 'item cannot be used'
       return found.use({ user: e, target: e, at: null, distance: 0 })

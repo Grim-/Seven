@@ -1,3 +1,4 @@
+import { knownIds } from '../../engine/tools/knownIds'
 import type { JsonSchema } from '../../engine/tools/schema'
 import type { ModuleFactory } from '../../engine/modules/sdk'
 import { ToolError, optBool, optInt, optStr, str, type ToolDef } from '../../engine/tools/types'
@@ -55,12 +56,7 @@ function worldTypeSchema(agentId: string | null, nullable: boolean, live: boolea
     const binding = bindingOrNull(agentId)
     if (binding) {
       const types = Object.keys(worlds.schema(binding.worldId).types)
-      if (types.length) {
-        return {
-          enum: nullable ? [...types, null] : types,
-          description: `World record type in this world: ${types.join(', ')}`
-        }
-      }
+      if (types.length) return knownIds('World record type in this world', types, nullable)
     }
     const known = [...new Set([...Object.keys(STARTER_SCHEMA.types), ...worlds.allTypeKeys()])]
     return {

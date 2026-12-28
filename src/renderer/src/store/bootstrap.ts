@@ -8,6 +8,7 @@ import { useImageHost } from './image'
 import { useAgents } from './agents'
 import { useSessions } from './sessions'
 import { toast } from './toasts'
+import { engineWorkChanged, loadEngineWork } from './work'
 import { noteFailure, startProblems } from './problems'
 import { useData } from './data'
 import { applyTheme, useThemes } from './themes'
@@ -33,7 +34,7 @@ import '../components/maps/sheetTokens'
 import '../components/data/PartView'
 import '../registries/sources'
 import '../components/present/template'
-import '../components/present/Suggestions'
+import '../registries/retired'
 import '../components/present/TimerCard'
 import '../components/present/Aside'
 import '../components/play/ActionPresentation'
@@ -169,6 +170,8 @@ export async function bootstrap(windowMode: WindowMode = 'app'): Promise<void> {
   })
   on('models.changed', (list) => useModels.setState({ list }))
   on('downloads.changed', (list) => useDownloads.getState().setList(list))
+  on('work.changed', engineWorkChanged)
+  void loadEngineWork().catch(noteFailure('work', 'Could not read the work under way'))
   on('styles.changed', (list) => useStyleList.setState({ list }))
   on('agents.changed', (list) => {
     useAgents.setState({ list })

@@ -191,8 +191,10 @@ export function coastClassOf(v) {
 
 /** Stores raw coast rings in `bands` and their classes in `coast`, always together. */
 export function setBands(map, raw) {
-  map.categories.bands = Int32Array.from(raw);
-  map.categories.coast = Int32Array.from(raw, coastClassOf);
+  const coast = new Int32Array(raw.length);
+  for (let i = 0; i < raw.length; i++) coast[i] = coastClassOf(raw[i]);
+  map.categories.bands = new Int32Array(raw);
+  map.categories.coast = coast;
   return map;
 }
 
@@ -226,37 +228,3 @@ export function shapeById(map, id) {
   return primaryShapes(map)?.items.find((r) => r.id === id) ?? null;
 }
 
-/**
- * One shape per separate 4-connected area of `on` (a Uint8Array), as a collection:
- * `index` holds item place + 1 per cell (0 = none).
- */
-export function shapesOfMask(on, width, height, idPrefix = 'area') {
-  const index = new Int32Array(width * height);
-  const items = [];
-  const stack = [];
-  for (let start = 0; start < on.length; start++) {
-    if (index[start] || !on[start]) continue;
-    const n = items.length + 1;
-    let x0 = width, y0 = height, x1 = -1, y1 = -1;
-    index[start] = n;
-    stack.push(start);
-    while (stack.length) {
-      const i = stack.pop();
-      const x = i % width;
-      const y = Math.floor(i / width);
-      if (x < x0) x0 = x;
-      if (y < y0) y0 = y;
-      if (x > x1) x1 = x;
-      if (y > y1) y1 = y;
-      const near = [x > 0 ? i - 1 : -1, x < width - 1 ? i + 1 : -1, y > 0 ? i - width : -1, y < height - 1 ? i + width : -1];
-      for (const j of near) {
-        if (j < 0 || index[j] || !on[j]) continue;
-        index[j] = n;
-        stack.push(j);
-      }
-    }
-    const bounds = { x: x0, y: y0, width: x1 - x0 + 1, height: y1 - y0 + 1 };
-    items.push({ id: `${idPrefix}_${n}`, tags: [], bounds, center: { x: x0 + Math.floor(bounds.width / 2), y: y0 + Math.floor(bounds.height / 2) } });
-  }
-  return { width, height, items, index };
-}

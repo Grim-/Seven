@@ -1,7 +1,9 @@
+import type { DestinationRecord } from '../../game/crossing/Destination'
 import type { ExtensionParamField } from '../paramSchema'
 import { ExtensionRegistry } from '../registry'
 import type { BoardTone } from '../nodes/registry'
 import type {
+  GraphDoc,
   GraphEnv,
   GraphNodeIOBase,
   GraphNodeResult,
@@ -16,7 +18,8 @@ import type {
 export interface LogicRuntimeServices {
   getPlayer(): GraphValue
   getParty(): GraphValue
-  getEntitiesInRadius(mapRef: string, center: [number, number], radius: number): GraphValue
+  /** Who stands within `radius` tiles of `center` in one map layer of a map (`layer` empty: the map's only one). */
+  getEntitiesInRadius(mapRef: string, layer: string, center: [number, number], radius: number): GraphValue
   getEntityInfo(entityId: string): { id: string; name: string; position: [number, number]; hp: number; maxHp: number }
   hasComponent(entityId: string, component: string): boolean
   hasItem(entityId: string, itemId: string): boolean
@@ -32,7 +35,10 @@ export interface LogicRuntimeServices {
   modifyBuff(targetId: string, buffId: string, action: string, stacks: number, rounds: number): string
   modifyInventory(targetId: string, itemId: string, count: number, action: string): string
   rollLoot(targetId: string, tableId: string): string
-  moveEntity(targetId: string, mapRef: string, position: [number, number]): string
+  /** Moves someone to a tile of one map layer of a map (`layer` empty: the map's only one, else the one they are in). */
+  moveEntity(targetId: string, mapRef: string, layer: string, position: [number, number]): { ok: boolean; summary: string }
+  /** Sends someone to a destination, as walking through a door would: anything listening may hold, change or refuse it. */
+  sendTo(targetId: string, to: DestinationRecord): { ok: boolean; summary: string }
   startCombat(targetId: string, creatureId: string): string
   startArenaBattle(args: {
     nodeId: string
@@ -46,10 +52,13 @@ export interface LogicRuntimeServices {
   }): { ok: boolean; summary: string; dryRun?: boolean }
   runMapGraph(args: {
     targetMap: string
+    /** The map layer generated into; empty: the one the map reference names, else the map's only one. */
+    layer: string
     graphId: string
     biomeOverride?: string
     weatherOverride?: string
     seed?: number
+    inputs?: Record<string, GraphValue>
   }): { ok: boolean; summary: string }
   setMapWeather(targetMap: string, weather: string, mood: string, intensity: number, vfxPrefab?: string): string
   toggleMapLayer(targetMap: string, layerId: string, visible: boolean): string
@@ -88,6 +97,9 @@ export interface LogicNodeIO extends GraphNodeIOBase<LogicGraphEnv> {
   note(summary: string, status?: 'pass' | 'fail' | 'info'): void
 }
 
+/** Finds a Logic Board by id among the boards a graph can call: its properties are all a node needs of it. */
+export type LogicBoardFinder = (id: string) => Pick<GraphDoc, 'properties'> | null
+
 /**
  * Base class for all typed Logic Board nodes (`logicNodeRegistry`).
  * Implements Seven's shared `GraphNodeSpec` so Logic Boards plug directly into
@@ -109,7 +121,15 @@ export abstract class LogicNodeDef implements GraphNodeSpec<LogicNodeIO> {
   readonly inputs: readonly MapInputSpec[] = []
   readonly outputs: readonly MapOutputSpec[] = []
   readonly params?: readonly ExtensionParamField[]
+  /** A Value node: the type of the value it holds. */
+  readonly valueType?: string
 
+  /** This node as it is where these boards can be called (a node running another board shows that board's properties). */
+  amongBoards?(_find: LogicBoardFinder): LogicNodeDef
+  /** A Value node: the value it holds with these settings, as its type's control stores it. */
+  heldValue?(_params: Record<string, unknown>): unknown
+  /** The node's title in `graph` when it has its own. */
+  titleFor?(_params: Record<string, unknown>, _graph?: GraphDoc): string | undefined
   inputsFor?(_params: Record<string, unknown>): readonly MapInputSpec[]
   outputsFor?(_params: Record<string, unknown>): readonly MapOutputSpec[]
   paramsFor?(_params: Record<string, unknown>): readonly ExtensionParamField[]
@@ -144,7 +164,7 @@ export abstract class LogicNodeDef implements GraphNodeSpec<LogicNodeIO> {
 }
 
 // Concise, strongly-typed port builders for LogicNodeDef subclasses
-export const execIn = (id = 'exec', label = 'Exec', hint?: string): MapInputSpec => ({
+export const execIn = (id = 'exec', label = 'Run', hint = 'Runs this step when triggered'): MapInputSpec => ({
   id,
   label,
   type: { type: 'trigger' },
@@ -153,11 +173,18 @@ export const execIn = (id = 'exec', label = 'Exec', hint?: string): MapInputSpec
   ...(hint ? { hint } : {})
 })
 
-export const execOut = (id = 'next', label = 'Next', hint?: string): MapOutputSpec => ({
+export const execOut = (
+  id = 'next',
+  label = 'Then',
+  hint = 'Runs the next connected step',
+  opts?: { ordered?: boolean; addStepLabel?: string }
+): MapOutputSpec => ({
   id,
   label,
   type: { type: 'trigger' },
-  ...(hint ? { hint } : {})
+  ...(hint ? { hint } : {}),
+  ...(opts?.ordered ? { ordered: true } : {}),
+  ...(opts?.addStepLabel ? { addStepLabel: opts.addStepLabel } : {})
 })
 
 export const dataIn = (
@@ -204,6 +231,14 @@ export function logicNodePlacementIssue(def: LogicNodeDef): string | null {
 }
 
 export const logicNodeRegistry = new ExtensionRegistry<LogicNodeDef>('logicNodes')
+
+/** The Logic Board nodes as they are where the boards `find` finds can be called. */
+export const logicNodesAmong = (find: LogicBoardFinder) => ({
+  get(kind: string): LogicNodeDef | undefined {
+    const def = logicNodeRegistry.get(kind)
+    return def?.amongBoards?.(find) ?? def
+  }
+})
 
 export function registerLogicNode(def: LogicNodeDef, owner?: string): () => void {
   return logicNodeRegistry.register(def, owner ?? null)

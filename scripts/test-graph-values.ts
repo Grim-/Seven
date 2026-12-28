@@ -36,12 +36,12 @@ const check = (name: string, ok: boolean, got?: unknown) => {
 }
 
 const C: [number, number, number, number] = [0, 0, 0, 1]
-registerMapGenMaterial({ id: 'empty', label: 'Empty', description: '', tags: [], match: [], code: 0, color: [0, 0, 0, 0] })
-registerMapGenMaterial({ id: 'sea', label: 'Sea', description: '', tags: [], match: [], code: 1, color: C })
-registerMapGenMaterial({ id: 'lava', label: 'Lava', description: '', tags: [], match: [], code: 7, color: [0.9, 0.3, 0.1, 1], heat: 1 })
-registerMapGenMaterial({ id: 'grass', label: 'Grass', description: '', tags: ['walkable'], match: [], code: 13, color: C })
-registerMapGenMaterial({ id: 'snow', label: 'Snow', description: '', tags: ['walkable'], match: [], code: 23, color: C })
-registerMapGenMaterial({ id: 'ice', label: 'Ice', description: '', tags: ['walkable'], match: [], code: 25, color: C })
+registerMapGenMaterial({ id: 'empty', label: 'Empty', description: '', tags: [], collision: 'never', code: 0, color: [0, 0, 0, 0] })
+registerMapGenMaterial({ id: 'sea', label: 'Sea', description: '', tags: [], collision: 'when_allowed', code: 1, color: C })
+registerMapGenMaterial({ id: 'lava', label: 'Lava', description: '', tags: [], collision: 'when_allowed', code: 7, color: [0.9, 0.3, 0.1, 1], heat: 1 })
+registerMapGenMaterial({ id: 'grass', label: 'Grass', description: '', tags: [], code: 13, color: C })
+registerMapGenMaterial({ id: 'snow', label: 'Snow', description: '', tags: [], code: 23, color: C })
+registerMapGenMaterial({ id: 'ice', label: 'Ice', description: '', tags: [], code: 25, color: C })
 registerMapGenBiome({ id: 'none', label: 'None', description: '', edge: 'empty', code: 0, rules: [{ id: 'ground', label: 'Ground', material: 'empty', when: [] }] })
 registerMapGenBiome({
   id: 'frost',
@@ -263,7 +263,7 @@ nodes.register({
   check('graph: temperature ramps to tiles where water is', same(rampedTiles, [1, 13, 23, 13]), rampedTiles)
   const bad = issuesOf('bad')
   check('graph: Biome into math works on its code', !bad.some((m) => m.startsWith('A:')), bad)
-  check('graph: a missing part is said, not dropped', bad.some((m) => m.startsWith("B: the wire's source gave nothing")), bad)
+  check('graph: a missing part is said, not dropped', bad.some((m) => /^B: .+ made nothing for this input/.test(m)), bad)
   const lonely = issuesOf('lonely')
   check('graph: unwired required inputs are said', lonely.length === 3, lonely)
   const others = [...run.nodes].filter(([k, r]) => k !== 'bad' && k !== 'lonely' && r.issues.length)

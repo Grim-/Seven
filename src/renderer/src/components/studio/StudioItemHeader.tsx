@@ -1,9 +1,8 @@
 import { useRef, useState } from 'react'
-import { FileText } from 'lucide-react'
+import { CopyPlus, FileText } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { FloatLayer, InlineEdit } from '../ui'
 import { StoryMarkdownInput } from '../worlds/inspector/StoryLinkInput'
-import { TagChips } from './TagChips'
 import { TagEditButton } from './TagEditButton'
 
 /**
@@ -18,6 +17,7 @@ export function StudioItemHeader({
   tagSuggestions,
   description,
   onDescription,
+  onSaveCopy,
   className
 }: {
   name: string
@@ -27,6 +27,8 @@ export function StudioItemHeader({
   tagSuggestions: string[]
   description?: string
   onDescription?: (description: string) => void
+  /** Saves a copy of the item beside it (its edits save into it as they are made). */
+  onSaveCopy?: () => void
   className?: string
 }) {
   const descAnchor = useRef<HTMLButtonElement>(null)
@@ -42,7 +44,6 @@ export function StudioItemHeader({
         title="Click to rename"
         className="max-w-64 truncate font-display text-[13px] font-bold text-ink"
       />
-      <TagChips tags={tags} limit={4} />
       <TagEditButton tags={tags} onChange={onTags} suggestions={tagSuggestions} />
       {onDescription && (
         <>
@@ -65,6 +66,16 @@ export function StudioItemHeader({
             </FloatLayer>
           )}
         </>
+      )}
+      {onSaveCopy && (
+        <button
+          type="button"
+          title={`Save a copy of "${name}" (changes here save into it as you go)`}
+          onClick={onSaveCopy}
+          className="flex h-6 w-6 cursor-pointer items-center justify-center border border-line/45 tone-well-70 text-dim transition-colors hover:border-accent/60 hover:text-accent"
+        >
+          <CopyPlus className="h-3 w-3" />
+        </button>
       )}
     </div>
   )

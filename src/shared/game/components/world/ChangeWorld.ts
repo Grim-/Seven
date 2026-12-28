@@ -1,6 +1,5 @@
 import { entryLink, registerComponent, type Verb } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
 export class ChangeWorld extends WorldPiece {
@@ -9,7 +8,7 @@ export class ChangeWorld extends WorldPiece {
   static readonly PARAMS = {
     ...WorldPiece.PARAMS_BASE,
     world: { kind: 'entry' as const, entryKind: 'world', default: '', description: 'The world to go to.' },
-    map: { kind: 'entry' as const, entryKind: 'map', default: '', description: 'The map of that world to arrive on. Empty uses its first map.' }
+    map: { kind: 'entry' as const, entryKind: 'map', world: 'world', default: '', description: 'The map of that world to arrive on. Empty uses its first map.' }
   }
   static readonly SENTENCE: string = 'Send the {who} to the world {world}[, arriving on {map}]'
   static readonly ICON: string = 'Globe'
@@ -29,4 +28,3 @@ export class ChangeWorld extends WorldPiece {
 }
 
 registerComponent(ChangeWorld)
-registerLegacyTriggerAction('change_world', (p) => [{ type: ChangeWorld.type, world: String(p.world ?? ''), map: String(p.map ?? '') }])

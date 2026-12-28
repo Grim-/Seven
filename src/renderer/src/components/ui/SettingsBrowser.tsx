@@ -1,7 +1,7 @@
-import { useEffect, useRef, type ReactNode, type RefObject } from 'react'
+import { useRef, type ReactNode, type RefObject } from 'react'
 import { ListRow } from './ListRow'
 import { cn } from '../../lib/cn'
-import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../../store/keybinds'
 
 export function flashSetting(root: HTMLElement | null, query: string): void {
   const q = query.trim().toLowerCase()
@@ -48,15 +48,7 @@ export function SettingsBrowser({
   children: ReactNode
 }) {
   const search = useRef<HTMLInputElement>(null)
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!matchesKeybind('app.settingsSearch', e) || isTypingTarget(e)) return
-      e.preventDefault()
-      search.current?.focus()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useKeyActions([{ id: 'app.settingsSearch', state: ANY_STATE, run: () => search.current?.focus() }])
   const groups = [...new Set(sections.map((s) => s.group ?? ''))]
   return (
     <div className="flex min-h-0 flex-1 gap-3">

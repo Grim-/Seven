@@ -1,7 +1,9 @@
 import type { Device } from '../../interfaces/Device'
+import type { ProvidesViews } from '../../interfaces/ProvidesViews'
+import { CommandTablePieceView } from '../../views/defs/CommandTablePieceView'
+import type { PieceView } from '../../views/PieceView'
 import { isCarried, isWorn } from '../Inventory'
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
-import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
 
 /**
  * Pure data-defined ECS component attachable to a Map Object (War Table, Council Desk,
@@ -10,12 +12,12 @@ import { AUTHORITY_RANKS, type FactionAuthorityRank } from '../FactionAuthority'
  * Opens the illustrated Command Table stage ONLY if the interacting character holds
  * a qualifying `faction_authority` ECS component.
  */
-export class CommandTable extends Component implements Device {
+export class CommandTable extends Component implements Device, ProvidesViews {
   static readonly type: string = 'command_table'
   static readonly LABEL: string = 'Command Table'
   static readonly ICON: string = 'Crown'
   static readonly DESCRIPTION: string =
-    'Turns a Map Object, Place, or field Item into an interactive Faction Command Table for characters holding earned `faction_authority`.'
+    'A war table for one faction: those with authority in it issue decrees and convene summits from here.'
   static readonly PARAMS = {
     title: {
       kind: 'text' as const,
@@ -30,13 +32,13 @@ export class CommandTable extends Component implements Device {
     factionId: {
       kind: 'worldFaction' as const,
       default: '',
-      description: 'Optional specific Faction ID bound to this table (blank = uses the actor’s highest earned authority).'
+      description: 'The faction commanded from this table. Without one it cannot be used.'
     },
     requiredRank: {
-      kind: 'choice' as const,
-      default: 'envoy',
-      choices: ['envoy', 'officer', 'steward', 'leader'],
-      description: 'Minimum `faction_authority` rank required to command from this station.'
+      kind: 'factionRank' as const,
+      faction: 'factionId',
+      default: '',
+      description: 'Lowest rank on the faction\'s ladder that can command from it. Empty: any rank.'
     },
     backdropImage: {
       kind: 'image' as const,
@@ -51,7 +53,7 @@ export class CommandTable extends Component implements Device {
   }
 
   get title(): string {
-    return String(this.params.title || 'War Room Table').trim()
+    return String(this.params.title ?? '').trim() || (this.entity?.named ?? '')
   }
 
   get subtitle(): string {
@@ -62,9 +64,8 @@ export class CommandTable extends Component implements Device {
     return String(this.params.factionId || '').trim()
   }
 
-  get requiredRank(): FactionAuthorityRank {
-    const raw = String(this.params.requiredRank || 'envoy') as FactionAuthorityRank
-    return AUTHORITY_RANKS.includes(raw) ? raw : 'envoy'
+  get requiredRank(): string {
+    return String(this.params.requiredRank ?? '').trim()
   }
 
   get backdropImage(): string {
@@ -75,8 +76,12 @@ export class CommandTable extends Component implements Device {
     return Boolean(this.params.requiresEquipped)
   }
 
+  views(): PieceView[] {
+    return this.factionId ? [new CommandTablePieceView(this)] : []
+  }
+
   affordances(): Verb[] {
-    return [{ id: 'command', label: 'Command from {name}', rank: 30 }]
+    return this.factionId ? [{ id: 'command', label: 'Command from {name}', rank: 30 }] : []
   }
 
   /** Works innate, worn, or anywhere on its holder when it need not be worn. */
@@ -87,9 +92,9 @@ export class CommandTable extends Component implements Device {
   tooltipRows(): TooltipRow[] {
     const rows: TooltipRow[] = [
       { label: 'Command', value: this.title },
-      { label: 'Requires', value: `${this.requiredRank}+ authority` }
+      { label: 'Faction', value: this.factionId || 'None: cannot be used' }
     ]
-    if (this.factionId) rows.push({ label: 'Faction', value: this.factionId })
+    if (this.requiredRank) rows.push({ label: 'Requires', value: `${this.requiredRank} or higher` })
     return rows
   }
 }

@@ -14,13 +14,13 @@ class StartArenaBattleNode extends LogicNodeDef {
   readonly order = 615
   readonly inputs = [
     execIn(),
-    dataIn('enemies', 'Enemies', 'entityList', { optional: true, hint: 'Optional wired entity list to fight; otherwise spawns challengers.' }),
-    dataIn('creature', 'Opponent Type', 'creature', { optional: true }),
-    dataIn('count', 'Count', 'int', { default: numberValue('int', [1]), span: { min: 1, max: 6, step: 1 } }),
-    dataIn('arenaRecipe', 'Arena Recipe', 'mapGraph', { optional: true, default: { kind: 'ref', refType: 'mapGraph', id: 'builtin:arena:colosseum' } }),
-    dataIn('seed', 'Seed', 'int', { optional: true, default: numberValue('int', [0]), span: { min: 0, max: 999999, step: 1 } }),
-    dataIn('floor', 'Floor / Round', 'int', { optional: true, default: numberValue('int', [1]), span: { min: 1, max: 999, step: 1 } }),
-    dataIn('title', 'Arena Title', 'string', { optional: true, default: { kind: 'string', value: '' } })
+    dataIn('enemies', 'Enemies', 'entityList', { optional: true, hint: 'Optional wired group to fight; otherwise spawns challengers.' }),
+    dataIn('creature', 'Opponent Type', 'creature', { optional: true, common: true, section: 'Common', hint: 'Creature type to spawn when Enemies is unwired' }),
+    dataIn('count', 'Count', 'int', { common: true, section: 'Common', default: numberValue('int', [1]), span: { min: 1, max: 6, step: 1 } }),
+    dataIn('arenaRecipe', 'Arena Recipe', 'mapGraph', { optional: true, section: 'Arena', default: { kind: 'ref', refType: 'mapGraph', id: 'builtin:arena:colosseum' } }),
+    dataIn('floor', 'Floor / Round', 'int', { optional: true, section: 'Arena', default: numberValue('int', [1]), span: { min: 1, max: 999, step: 1 } }),
+    dataIn('title', 'Arena Title', 'string', { optional: true, section: 'Arena', default: { kind: 'string', value: '' } }),
+    dataIn('seed', 'Seed', 'int', { optional: true, section: 'Arena', default: numberValue('int', [0]), span: { min: 0, max: 999999, step: 1 } })
   ]
   readonly outputs = [
     execOut('onVictory', 'On Victory'),

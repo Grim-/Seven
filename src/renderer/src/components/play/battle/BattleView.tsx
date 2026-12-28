@@ -18,12 +18,11 @@ import {
 } from 'lucide-react'
 import {
   actionHasGroup,
-  Equipment,
-  Inventory,
   Item,
   recordStat,
   resourcesOf,
-  type Ability
+  type Ability,
+  heldItems
 } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { combatParleyDialogueTree } from '@shared/game/dialogue'
@@ -36,6 +35,9 @@ import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { useSessions } from '../../../store/sessions'
 import { toast } from '../../../store/toasts'
+import { ANY_STATE, useKeyActions, useKeybindLabel } from '../../../store/keybinds'
+import { useEscapeLayer } from '../../../lib/escape'
+import { NEXT_TARGET_KEY, PLAY_END_TURN_KEY } from '../playKeybinds'
 import { useDialogue } from '../dialogue/dialogueStore'
 import { sendParleyToChat } from '../parleyBridge'
 import { findGameplaySession } from '../gameplaySession'
@@ -125,7 +127,7 @@ export function BattleView({
   const [resolving, setResolving] = useState(false)
 
   const aiTurnDelayMs = useGameplaySettings((s) => s.settings.aiTurnDelayMs)
-  const endTurnDisplay = useGameplaySettings((s) => s.settings.keybinds.endTurn?.display ?? 'Space')
+  const endTurnDisplay = useKeybindLabel(PLAY_END_TURN_KEY)
   const sessions = useSessions((s) => s.list)
   const gameplaySession = findGameplaySession(sessions, world, saveId)
   const narrationSessionId = gameplaySession?.id ?? null
@@ -332,9 +334,7 @@ export function BattleView({
   const findActiveItem = useCallback(
     (uidOrId: string): Item | null => {
       if (!activeEntity) return null
-      const bag = activeEntity.comp(Inventory)?.items ?? []
-      const worn = activeEntity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
-      return [...bag, ...worn].find((i) => i.uid === uidOrId || i.id === uidOrId) ?? null
+      return heldItems(activeEntity).find((i) => i.uid === uidOrId || i.id === uidOrId) ?? null
     },
     [activeEntity]
   )
@@ -530,51 +530,27 @@ export function BattleView({
   }
 
   // Hotkeys: Tab cycles valid targets (while targeting) or living hostiles (idle); Esc clears selection/drawer; Space ends turn
-  useEffect(() => {
-    if (battle.status !== 'active') return
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target
-      if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
-
-      if (e.code === 'Tab' && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (targeting) {
-          const validList = [...validTargetIds]
-          if (!validList.length) return
-          e.preventDefault()
-          const idx = targeting.hoveredId ? validList.indexOf(targeting.hoveredId) : -1
-          setHovered(validList[(idx + 1) % validList.length])
-          return
-        }
-        const living = hostileSide.filter((u) => !u.isDead)
-        if (!living.length) return
-        e.preventDefault()
-        const idx = living.findIndex((u) => u.id === lockedTargetId)
-        setLockedTargetId(living[(idx + 1) % living.length].id)
-        return
-      }
-
-      if (e.key === 'Escape' && !targeting) {
-        if (drawer !== 'none') {
-          e.preventDefault()
-          setDrawer('none')
-          return
-        }
-        if (lockedTargetId) {
-          e.preventDefault()
-          setLockedTargetId(null)
-          return
-        }
-      }
-
-      const endTurnCode = useGameplaySettings.getState().settings.keybinds.endTurn?.code ?? 'Space'
-      if (e.code === endTurnCode && !e.repeat && isManualPartyTurn && !targeting) {
-        e.preventDefault()
-        void endTurn()
-      }
+  const livingHostiles = hostileSide.filter((u) => !u.isDead)
+  const nextTarget = () => {
+    if (targeting) {
+      const validList = [...validTargetIds]
+      const idx = targeting.hoveredId ? validList.indexOf(targeting.hoveredId) : -1
+      setHovered(validList[(idx + 1) % validList.length])
+      return
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [battle.status, hostileSide, lockedTargetId, isManualPartyTurn, targeting, validTargetIds, setHovered, drawer, endTurn])
+    const idx = livingHostiles.findIndex((u) => u.id === lockedTargetId)
+    setLockedTargetId(livingHostiles[(idx + 1) % livingHostiles.length].id)
+  }
+  const battleActive = battle.status === 'active'
+  useKeyActions(
+    [
+      { id: NEXT_TARGET_KEY, state: ANY_STATE, when: () => (targeting ? validTargetIds.size > 0 : livingHostiles.length > 0), run: nextTarget },
+      { id: PLAY_END_TURN_KEY, state: ANY_STATE, once: true, when: () => isManualPartyTurn && !targeting, run: () => void endTurn() }
+    ],
+    [],
+    battleActive
+  )
+  useEscapeLayer(battleActive && !targeting && (drawer !== 'none' || Boolean(lockedTargetId)), () => (drawer !== 'none' ? setDrawer('none') : setLockedTargetId(null)))
 
   return (
     <div

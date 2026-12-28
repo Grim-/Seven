@@ -1,20 +1,21 @@
-import { useMemo, useLayoutEffect, type ReactNode } from 'react'
-import { mapArea, type MapData } from '@shared/maps'
+import { useEffect, useMemo, useLayoutEffect, type ReactNode } from 'react'
+import { tilesInView } from '@shared/mapLayers'
+import { boxSvg } from '../space/boxFrame'
+import { useViewArea } from '../space/viewZoom'
+import type { MapData, MapLayerData } from '@shared/maps'
 import type { Point } from '@shared/shapes'
-import { buildNavGrid } from '@shared/game/nav'
 import { Button } from '../ui'
+import { usePreviewReads, type PointPreview } from './pointPreview'
 
-export function pointPreview(map: MapData) {
-  const area = mapArea(map)
-  const grid = buildNavGrid(map)
-  return {
-    map, area, grid,
-    valid: (p: Point) => p.x >= 0 && p.y >= 0 && p.x < area.w && p.y < area.h && grid.open(...grid.cellOf(p))
-  }
+/** The map layers a point can be put in, when it can go in any of them: the whole map, and going to one. */
+export interface EntranceSpaces {
+  map: MapData
+  pick: (layer: MapLayerData) => void
 }
 
 export interface EntranceCanvas {
-  preview: ReturnType<typeof pointPreview>
+  preview: PointPreview
+  spaces?: EntranceSpaces
   point?: Point
   reference?: Point
   change: (point: Point) => void
@@ -23,7 +24,7 @@ export interface EntranceCanvas {
 
 export type ShowEntranceCanvas = (canvas: EntranceCanvas | null) => void
 
-export function EntrancePointPicker({ preview, label, point, reference, change, close, confirm, back, action, maps, show }: EntranceCanvas & {
+export function EntrancePointPicker({ preview, spaces, label, point, reference, change, close, confirm, back, action, maps, show }: EntranceCanvas & {
   show: ShowEntranceCanvas
   label: string
   confirm: () => void
@@ -32,12 +33,13 @@ export function EntrancePointPicker({ preview, label, point, reference, change, 
   maps?: ReactNode
 }) {
   useLayoutEffect(() => {
-    show({ preview, point, reference, change, close })
+    show({ preview, spaces, point, reference, change, close })
     return () => show(null)
-  }, [show, preview, point, reference?.x, reference?.y])
+  }, [show, preview, spaces, point, reference?.x, reference?.y])
+  usePreviewReads(preview)
   const valid = point && preview.valid(point)
   return <div className="flex flex-col gap-2 border-y border-line py-2">
-    <strong>{label} · {preview.map.name}</strong>
+    <strong>{label} · {preview.map.name} · {preview.map.layers[0]?.name}</strong>
     {maps}
     <div className="flex flex-wrap items-center gap-2">
       <span role="status" className={point && !valid ? 'text-alert' : 'text-dim'}>
@@ -52,19 +54,17 @@ export function EntrancePointPicker({ preview, label, point, reference, change, 
 
 export function EntranceOverlay({ canvas, zoom }: { canvas: EntranceCanvas; zoom: number }) {
   const { preview, point, reference } = canvas
-  const { area, grid } = preview
-  const blocked = useMemo(() => {
-    const path: string[] = []
-    for (let row = 0; row < grid.rows; row++) {
-      for (let col = 0; col < grid.cols; col++) {
-        if (!grid.open(col, row)) path.push('M' + col * grid.cell.w + ' ' + row * grid.cell.h + 'h' + grid.cell.w + 'v' + grid.cell.h + 'h-' + grid.cell.w + 'Z')
-      }
-    }
-    return path.join('')
-  }, [grid])
+  const { area } = preview
+  // The ground in view is read as it comes into view.
+  const view = useViewArea()
+  useEffect(() => {
+    if (view) preview.see(tilesInView(view, preview.map.tile))
+  }, [preview, view])
+  const reads = usePreviewReads(preview)
+  const blocked = useMemo(() => preview.blockedPath(), [preview, reads])
   const valid = point && preview.valid(point)
   const radius = 8 / zoom
-  return <svg width={area.w} height={area.h} className="absolute inset-0 z-20 cursor-crosshair">
+  return <svg {...boxSvg(area)} className="absolute z-20 cursor-crosshair">
     <path d={blocked} className="fill-alert/30" />
     {reference && <circle cx={reference.x} cy={reference.y} r={radius * 1.6}
       strokeWidth={2 / zoom} className="fill-none stroke-ink" />}

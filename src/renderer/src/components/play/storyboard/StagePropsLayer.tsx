@@ -1030,7 +1030,7 @@ export function useStagePropHandler(stageProps: StageProps): (prop: StageProp) =
             actorSheet: playerSheet ?? '',
             checkId: inter.checkId,
             dc: inter.dc!
-          }).catch(() => null)
+          }).catch(failed(`Could not roll the ${inter.checkId} check`))
           if (res) {
             passed = res.passed
             rollNote = ` (${res.label} check: ${res.total} vs DC ${res.dc} — ${passed ? 'Passed' : 'Failed'})`

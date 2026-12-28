@@ -69,7 +69,7 @@ root: vfx_root
 # Flow nodes:
 #   vfx_delay: in, cancel -> out
 #   vfx_repeat: start, stop -> tick, done
-#   vfx_sequence: in, cancel -> step1..stepN
+#   vfx_sequence: in, cancel -> then (ordered; list one edge per step in run order)
 #   vfx_chance: in -> pass, fail
 #   vfx_cooldown: in, reset -> out
 root.start -> charge.start

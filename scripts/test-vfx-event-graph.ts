@@ -107,7 +107,7 @@ describe('VfxEventRouter — Event-Driven Graph & Flow Control', () => {
       events: [],
       flowNodes: [
         { id: 'rep', kind: 'vfx_repeat', params: { count: 3, intervalMs: 100, immediate: true } },
-        { id: 'seq', kind: 'vfx_sequence', params: { steps: 3, staggerMs: 50 } },
+        { id: 'seq', kind: 'vfx_sequence', params: { staggerMs: 50 } },
         { id: 'gate', kind: 'vfx_chance', params: { chance: 0.5 } },
         { id: 'cd', kind: 'vfx_cooldown', params: { cooldownMs: 100 } }
       ],
@@ -115,9 +115,9 @@ describe('VfxEventRouter — Event-Driven Graph & Flow Control', () => {
         { fromNodeId: 'root', fromPort: 'start', toNodeId: 'rep', toPort: 'start' },
         { fromNodeId: 'rep', fromPort: 'tick', toNodeId: 't_tick', toPort: 'start' },
         { fromNodeId: 'rep', fromPort: 'done', toNodeId: 'seq', toPort: 'in' },
-        { fromNodeId: 'seq', fromPort: 'step1', toNodeId: 's1', toPort: 'start' },
-        { fromNodeId: 'seq', fromPort: 'step2', toNodeId: 's2', toPort: 'start' },
-        { fromNodeId: 'seq', fromPort: 'step3', toNodeId: 'gate', toPort: 'in' },
+        { fromNodeId: 'seq', fromPort: 'then', toNodeId: 's1', toPort: 'start' },
+        { fromNodeId: 'seq', fromPort: 'then', toNodeId: 's2', toPort: 'start' },
+        { fromNodeId: 'seq', fromPort: 'then', toNodeId: 'gate', toPort: 'in' },
         { fromNodeId: 'gate', fromPort: 'pass', toNodeId: 'cd', toPort: 'in' },
         { fromNodeId: 'cd', fromPort: 'out', toNodeId: 'final', toPort: 'start' }
       ]

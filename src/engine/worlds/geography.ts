@@ -1,17 +1,30 @@
 import { exteriorPlace, parentOf, readGeography, requireId } from '@shared/game/geography'
 import { mapObjects, type WorldMapUse } from '@shared/maps'
+import { MapCells } from '@shared/game/cells/MapCells'
+import { mapSpace, mapSpaces } from '@shared/mapLayers/completeMap'
+
+/** Whether a map has a cell: its own cells by default; a map held a chunk at a time asks its store. */
+export interface CellLookup {
+  has(cell: string): boolean
+}
+
+const ownCells = (use: WorldMapUse): CellLookup => {
+  const spaces = mapSpaces(use.instance).map((l) => MapCells.of(mapSpace(use.instance, l.id)))
+  return { has: (cell) => spaces.some((cells) => Boolean(cells.find(cell))) }
+}
 
 export function validateMapGeography(
   use: WorldMapUse,
   places: Record<string, Record<string, unknown>>,
-  regions: Record<string, unknown>
+  regions: Record<string, unknown>,
+  cellsOf: (use: WorldMapUse) => CellLookup = ownCells
 ): void {
   const map = use.instance
   if (!map || map.id !== use.map) throw new Error('Missing world map ' + use.map)
   const { cellRegions, entrances } = readGeography(use)
-  const ids = new Set(map.subdivision?.cells.map(cell => cell.id))
+  const cells = cellsOf(use)
   for (const [cell, region] of Object.entries(cellRegions)) {
-    if (!ids.has(cell)) throw new Error('Unknown cell ' + cell + ' on ' + map.id)
+    if (!cells.has(cell)) throw new Error('Unknown cell ' + cell + ' on ' + map.id)
     if (!Object.hasOwn(regions, region)) throw new Error('Unknown Region ' + region + ' on ' + map.id)
   }
   const objects = new Set(mapObjects(map.layers).map(o => o.id))
@@ -29,7 +42,8 @@ export function validateGeography(
   uses: WorldMapUse[],
   places: Record<string, Record<string, unknown>>,
   regions: Record<string, unknown>,
-  neighbours: { map: string; entrances: ReturnType<typeof readGeography>['entrances'] }[] = []
+  neighbours: { map: string; entrances: ReturnType<typeof readGeography>['entrances'] }[] = [],
+  cellsOf: (use: WorldMapUse) => CellLookup = ownCells
 ): void {
   const destinations = new Map<string, Set<string>>()
   const attached = new Set<string>()
@@ -44,7 +58,7 @@ export function validateGeography(
     }
   }
   for (const use of uses) {
-    validateMapGeography(use, places, regions)
+    validateMapGeography(use, places, regions, cellsOf)
     for (const [place, entry] of Object.entries(use.entrances ?? {})) {
       for (const door of entry.doors) {
         if (!attached.has(door.destination)) throw new Error('Missing destination ' + door.destination + ' for ' + place)

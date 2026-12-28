@@ -1,14 +1,14 @@
 [meta]
 id = cave_entrance
 name = "Cave Entrance"
-tags = travel, entrance, starter
-description = "Leads to another map. Pick where it goes."
+tags = travel, entrance, passage, starter
+description = "Leads the party to another map. Pick the destination map and arrival spot in Travel & Passage."
 order = 40
 
 [object]
-collision = passable
+collision =
 width = 64
 height = 48
 
 [pieces]
-world.changeMap button=true
+world.passage mode=map ask=true label="Enter Cave"

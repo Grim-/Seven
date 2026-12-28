@@ -86,10 +86,10 @@ export function resetNpcInSave(worldId: string, idOrRef: string): WorldNpc {
   const whereMatch = /^@world:([^/#\s]+)\/place\/([^#\s]+)$/i.exec(tpl.story.where.trim())
   const placeKey = whereMatch && whereMatch[1] === worldId ? whereMatch[2] : null
   if (placeKey && !tpl.archetype) {
-    for (const u of worlds.mapUses(worldId)) {
-      const at = placeSpot(u, placeKey)
-      if (!at) continue
-      nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [actorId]: { at } }
+    for (const u of worlds.outlineUses(worldId)) {
+      const spot = placeSpot(u, placeKey)
+      if (!spot) continue
+      nextStand[u.map] = { ...(nextStand[u.map] ?? {}), [actorId]: spot }
       break
     }
   }
@@ -291,7 +291,7 @@ export function copySheetToNpc(
   copyDeckBetweenActors(src.id, newActorId)
 
   if (!created.archetype && (placeKey || opts.map)) {
-    const uses = worlds.mapUses(worldId)
+    const uses = worlds.outlineUses(worldId)
     const targetMap =
       opts.map ||
       (placeKey ? uses.find(u => u.entrances?.[placeKey])?.map : null) ||

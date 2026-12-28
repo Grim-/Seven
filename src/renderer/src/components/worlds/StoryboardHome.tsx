@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react'
-import { ArrowLeft, Bot, Clapperboard, Copy, Download, FileUp, Play, Radio, Save } from 'lucide-react'
+import { ArrowLeft, Bot, Copy, Cpu, Download, FileUp, Film, Play, Radio, Save } from 'lucide-react'
 import { BOARD_KINDS, type EditableBoardKind } from '@shared/boards/boardIdentity'
 import { logicRecipeRegistry } from '@shared/extensions/logicBoards/recipes'
 import { storyRecipeRegistry } from '@shared/extensions/storyboards/recipes'
@@ -11,6 +11,7 @@ import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
 import type { LibrarySection } from '@shared/types'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
+import { newBoardId, saveBoardCopy } from './boardCopy'
 import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { useChatStoryboards } from '../../store/chatStoryboards'
@@ -23,7 +24,7 @@ import { StudioHome } from '../studio/StudioHome'
 import type { StudioItem } from '../studio/studioTypes'
 import { Button, type MenuItem } from '../ui'
 import { StoryboardGraphEditor } from './StoryboardGraphEditor'
-import { boardNewSources } from './boardNewSources'
+import { logicNewSource, storyNewSource } from './boardNewSources'
 import { PRESENTATION_LABEL } from './storyboardEditor/starterMeta'
 
 const EMPTY_BOARDS: Storyboard[] = []
@@ -31,8 +32,6 @@ const EMPTY_BOARDS: Storyboard[] = []
 interface BoardItem extends StudioItem {
   board: Storyboard
 }
-
-const newBoardId = () => `sb_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`
 
 function boardFacts(b: Storyboard) {
   const logic = isLogicBoard(b)
@@ -59,37 +58,40 @@ function boardFacts(b: Storyboard) {
   )
 }
 
-/** Landing page for Storyboards and Logic Boards, on the shared `StudioHome`. */
-export function StoryboardHome({
+/** Landing page for a single board kind (Storyboards OR Logic Boards), on the shared `StudioHome`. */
+function BoardKindHome({
+  kind,
   select
 }: {
+  kind: EditableBoardKind
   section: LibrarySection
   selected: DataSelection
   select: (s: DataSelection | null) => void
 }) {
+  const isLogic = kind === 'logic'
+  const dataKind = isLogic ? 'logic_board' : 'storyboard'
   const boards = useLive<Storyboard[]>(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? EMPTY_BOARDS
-  const [activeTab, setActiveTab] = useState<EditableBoardKind>('storyboard')
   const [creating, setCreating] = useState(false)
   const [preview, setPreview] = useState<{ board: Storyboard; kind: EditableBoardKind } | null>(null)
 
-  const openRecipePreview = (kind: EditableBoardKind, starter: string) => {
-    const rec = kind === 'logic' ? logicRecipeRegistry.get(starter) : storyRecipeRegistry.get(starter)
+  const openRecipePreview = (recipeKind: EditableBoardKind, starter: string) => {
+    const rec = recipeKind === 'logic' ? logicRecipeRegistry.get(starter) : storyRecipeRegistry.get(starter)
     if (!rec) return
-    setPreview({ board: rec.build('', `preview_${starter}`), kind })
+    setPreview({ board: rec.build('', `preview_${starter}`), kind: recipeKind })
   }
 
-  const sources = useMemo(
-    () => boardNewSources({ open: (b) => select({ kind: 'storyboard', id: b.id }), onInspect: openRecipePreview }),
-    [select]
-  )
+  const sources = useMemo(() => {
+    const opts = { open: (b: Storyboard) => select({ kind: dataKind, id: b.id }), onInspect: openRecipePreview }
+    return [isLogic ? logicNewSource(opts) : storyNewSource(opts)]
+  }, [select, dataKind, isLogic])
 
   const items = useMemo<BoardItem[]>(
     () =>
       boards
-        .filter((b) => (activeTab === 'logic') === isLogicBoard(b))
+        .filter((b) => isLogic === isLogicBoard(b))
         .sort((a, b) => (b.updatedAt ?? 0) - (a.updatedAt ?? 0))
         .map((b) => ({ id: b.id, name: b.title || b.id, description: b.description, tags: b.tags ?? [], facts: boardFacts(b), thumb: () => <BoardPreview board={b} />, board: b })),
-    [boards, activeTab]
+    [boards, isLogic]
   )
 
   const saveBoard = (b: Storyboard, what: string) =>
@@ -101,19 +103,14 @@ export function StoryboardHome({
     try {
       const saved = await engine('storyboards.save', { world: '', storyboard: { ...preview.board, id: newBoardId(), worldId: '', updatedAt: Date.now() } })
       setPreview(null)
-      select({ kind: 'storyboard', id: saved.id })
-      toast.success(`${BOARD_KINDS[preview.kind].label} Saved`, `Saved "${saved.title}" to Studio`)
+      select({ kind: preview.kind === 'logic' ? 'logic_board' : 'storyboard', id: saved.id })
+      toast.success(`${BOARD_KINDS[preview.kind].label} Saved`, `Saved "${saved.title}"`)
     } catch (err) {
       failed(`Could not save ${BOARD_KINDS[preview.kind].label.toLowerCase()}`)(err)
     } finally {
       setCreating(false)
     }
   }
-
-  const duplicate = (b: Storyboard) =>
-    engine('storyboards.save', { world: b.worldId || '', storyboard: { ...structuredClone(b), id: newBoardId(), title: `${b.title} Copy`, updatedAt: Date.now() } })
-      .then((saved) => toast.success('Duplicated', `Saved "${saved.title}"`))
-      .catch(failed(`Could not duplicate "${b.title}"`))
 
   const remove = (b: Storyboard) => engine('storyboards.delete', { world: b.worldId || '', id: b.id })
 
@@ -147,10 +144,10 @@ export function StoryboardHome({
 
   const handleImport = () =>
     openPortableImport({
-      targetKind: 'storyboard',
+      targetKind: dataKind,
       onImported: (imported) => {
-        const first = imported.find((i) => i.kind === 'storyboard' && i.id)
-        if (first?.id) select({ kind: 'storyboard', id: first.id })
+        const first = imported.find((i) => (i.kind === 'storyboard' || i.kind === 'logic_board') && i.id)
+        if (first?.id) select({ kind: first.kind, id: first.id })
       }
     })
 
@@ -204,28 +201,38 @@ export function StoryboardHome({
     )
   }
 
-  const meta = BOARD_KINDS[activeTab]
+  const meta = BOARD_KINDS[kind]
+  const studioTitle = isLogic ? 'Logic Board Studio' : 'Storyboard Studio'
   return (
     <StudioHome
-      title="Board Studio"
-      icon={<Clapperboard className="h-4.5 w-4.5" />}
+      title={studioTitle}
+      icon={isLogic ? <Cpu className="h-4.5 w-4.5 text-tint-blue" /> : <Film className="h-4.5 w-4.5 text-accent" />}
       sources={sources}
-      source={activeTab}
-      onSource={(id) => setActiveTab(id === 'logic' ? 'logic' : 'storyboard')}
+      source={kind}
       items={items}
       itemLabel={meta.plural}
-      emptyHint={`Press New or pick a recipe above to make your first ${meta.label.toLowerCase()}.`}
+      emptyHint={`${meta.purpose}. Press New or pick a starter above to make your first ${meta.label.toLowerCase()}.`}
       headerActions={
-        <Button size="sm" icon={<FileUp className="h-3.5 w-3.5" />} onClick={handleImport} title={`Import a ${activeTab === 'logic' ? '.logicrecipe' : '.storyrecipe'}, JSON, PNG card or .sevenpack`}>
+        <Button size="sm" icon={<FileUp className="h-3.5 w-3.5" />} onClick={handleImport} title={`Import a ${isLogic ? '.logicrecipe' : '.storyrecipe'}, JSON, PNG card or .sevenpack`}>
           Import
         </Button>
       }
-      onOpen={(i) => select({ kind: 'storyboard', id: i.id })}
+      onOpen={(i) => select({ kind: dataKind, id: i.id })}
       onRename={(i, title) => void saveBoard({ ...i.board, title }, `rename "${i.board.title}"`)}
       onSetTags={(i, tags) => void saveBoard({ ...i.board, tags }, `tag "${i.board.title}"`)}
-      onDuplicate={(i) => void duplicate(i.board)}
+      onDuplicate={(i) => void saveBoardCopy(i.board)}
       deleteItem={(i) => remove(i.board)}
       actions={(i) => actionsFor(i.board)}
     />
   )
+}
+
+/** Data Rail home for narrative Storyboards. */
+export function StoryboardHome(props: { section: LibrarySection; selected: DataSelection; select: (s: DataSelection | null) => void }) {
+  return <BoardKindHome {...props} kind="storyboard" />
+}
+
+/** Data Rail home for mechanical Logic Boards. */
+export function LogicBoardHome(props: { section: LibrarySection; selected: DataSelection; select: (s: DataSelection | null) => void }) {
+  return <BoardKindHome {...props} kind="logic" />
 }

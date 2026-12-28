@@ -1,18 +1,22 @@
-import { parentOf, readGeography, readSubdivision, type MapSubdivision, type PlaceEntrance } from './game/geography'
-import { type Point, type ShapeForm, type Size } from './shapes'
+import { parentOf, readGeography, type MapSubdivision, type PlaceEntrance } from './game/geography'
+import { boundsCenter, type Bounds, type Point, type ShapeForm, type Size } from './shapes'
 import { PLACE_TYPE_KEY, WORLD_LINK_KIND, recordKey, worldPart } from './world'
 import type { DndStats } from './dnd'
 import type { EntityRecord } from './game/core/GameEntity'
 import { cleanTrigger, type TriggerDef } from './game/triggers'
-import { cleanStoryboardBinding, type StoryboardBinding } from './game/storyboards'
-import { cleanComponents, cleanInteractionPoints } from './game/core/params'
+import { cleanStoryboardBinding } from './game/storyboards'
+import { cleanInteractionPoints } from './game/core/params'
 import { componentClass, type ComponentDef } from './game/core/registry'
 import { isAnimate } from './game/interfaces/Animate'
 import type { ConditionDef } from './game/core/conditions'
 import { wireActKind, type WireAct } from './game/wireActs'
 import { refsIn } from './story'
 import { cleanMapGraph, type MapGraph } from './mapGraphs'
+import type { StoredMap } from './mapGen/storedMap'
 import { cleanTagList } from './tags'
+import { findMapLayerType, mapLayerType, type TileArea } from './mapLayers'
+import { areaBounds } from './mapLayers/area'
+import { mapLayerHolding, mapSpace, withEachSpace } from './mapLayers/completeMap'
 
 export interface LayerBase {
   id: string
@@ -42,7 +46,8 @@ export function zoomLabel(z: ZoomRange): string | null {
   return null
 }
 
-export type PropCollision = 'solid' | 'passable' | 'water' | 'bridge'
+/** A registered collision type id; '' leaves the ground under it alone. */
+export type CollisionTypeId = string
 
 /** Normalized (0..1) collision footprint relative to a sprite's width & height. */
 export interface CollisionBox {
@@ -62,17 +67,29 @@ export interface ObjectStateRule {
   match?: ObjectStateMatch
   value?: string | number | boolean
   image?: string
-  collision?: PropCollision
+  collision?: CollisionTypeId
   opacity?: number
   visible?: boolean
 }
 
 export interface ResolvedObjectState {
   image: string
-  collision: PropCollision
+  collision: CollisionTypeId
   opacity: number
   visible: boolean
   activeRuleId: string | null
+}
+
+/** How an object looks in one state (null: its own look). */
+export function objectLook(object: Pick<ObjectLayerData, 'image' | 'collision' | 'opacity' | 'visible'>, rule: ObjectStateRule | null): ResolvedObjectState {
+  const opacity = typeof object.opacity === 'number' && object.opacity > 0 ? object.opacity : 1
+  return {
+    image: rule?.image || object.image,
+    collision: rule?.collision ?? object.collision ?? '',
+    opacity: typeof rule?.opacity === 'number' ? rule.opacity : opacity,
+    visible: rule?.visible !== undefined ? rule.visible : object.visible !== false,
+    activeRuleId: rule?.id ?? null
+  }
 }
 
 export function resolveObjectState(
@@ -81,50 +98,57 @@ export function resolveObjectState(
 ): ResolvedObjectState {
   const rules = object.states ?? []
   const sorted = [...rules].sort((a, b) => (b.priority ?? 0) - (a.priority ?? 0))
-
-  for (const rule of sorted) {
+  const matches = (rule: ObjectStateRule) => {
     const val = flags[rule.flag]
-    let matches = false
-    if (rule.match === 'is_not_set') {
-      matches = val === undefined || val === false || val === '' || val === 0
-    } else if (rule.match === 'equals') {
-      matches = String(val) === String(rule.value)
-    } else {
-      matches = Boolean(val)
-    }
-
-    if (matches) {
-      return {
-        image: rule.image || object.image,
-        collision: rule.collision ?? object.collision ?? 'solid',
-        opacity: typeof rule.opacity === 'number' ? rule.opacity : (typeof object.opacity === 'number' && object.opacity > 0 ? object.opacity : 1),
-        visible: rule.visible !== undefined ? rule.visible : (object.visible !== false),
-        activeRuleId: rule.id
-      }
-    }
+    if (rule.match === 'is_not_set') return val === undefined || val === false || val === '' || val === 0
+    if (rule.match === 'equals') return String(val) === String(rule.value)
+    return Boolean(val)
   }
-
-  return {
-    image: object.image,
-    collision: object.collision ?? 'solid',
-    opacity: typeof object.opacity === 'number' && object.opacity > 0 ? object.opacity : 1,
-    visible: object.visible !== false,
-    activeRuleId: null
-  }
+  return objectLook(object, sorted.find(matches) ?? null)
 }
 
 export function newObject(name: string, image: string, imageSize: Size, at: Point): ObjectLayerData {
-  return { id: crypto.randomUUID(), kind: 'object', name, visible: true, opacity: 1, offset: at, zoom: ANY_ZOOM, image, size: imageSize, scale: 1, rotation: 0, collision: 'solid', entry: null, states: [] }
+  return { id: crypto.randomUUID(), kind: 'object', name, visible: true, opacity: 1, offset: at, zoom: ANY_ZOOM, image, size: imageSize, scale: 1, rotation: 0, collision: 'when_allowed', states: [] }
+}
+
+/** The tileset a tile id (its gid without flip bits) belongs to: the one starting nearest below it. */
+export function tilesetOfTile(sets: readonly Tileset[], id: number): Tileset | undefined {
+  let found: Tileset | undefined
+  for (const t of sets) if (t.first <= id && (!found || t.first > found.first)) found = t
+  return found
 }
 
 export function mapObjects(layers: MapLayer[]): ObjectLayerData[] {
   return layers.flatMap((l) => (l.kind === 'object' ? [l] : mapObjects(childLayers(l) ?? [])))
 }
 
-export function entranceCenter(map: MapData, entry: PlaceEntrance): Point {
+/**
+ * A map to look things up on at a point: its outline (layers, objects, size, without chunked parts it may not hold) and
+ * the map with what lies under a point (its chunk's cells and collision) read in.
+ */
+export interface MapLook {
+  readonly outline: MapData
+  /** The space the spot is in, with what lies under it read in. */
+  around(spot: MapSpot): MapSpace
+}
+
+/** A map held whole, looked at anywhere. */
+export function wholeMap(map: MapData): MapLook {
+  return { outline: map, around: (spot) => mapSpace(map, spot.layer) }
+}
+
+/** Where an entrance object stands: its map layer and its centre there. */
+export function entranceSpot(map: MapData, entry: PlaceEntrance): MapSpot {
   const object = mapObjects(map.layers).find(o => o.id === entry.object)
   if (!object) throw new Error('Missing entrance object ' + entry.object + ' on ' + map.id)
-  return objectCenter(object, map.layers)
+  return objectSpot(map, object)
+}
+
+/** Where a map object stands: the map layer it is in and its centre there. */
+export function objectSpot(map: MapData, object: ObjectLayerData): MapSpot {
+  const space = mapLayerHolding(map.layers, object.id)
+  if (!space) throw new Error(object.name + ' is not in a map layer of ' + map.name + '.')
+  return { layer: space.id, at: objectCenter(object, map.layers) }
 }
 
 export function objectCenter(object: ObjectLayerData, layers: MapLayer[] = []): Point {
@@ -137,7 +161,9 @@ export function objectCenter(object: ObjectLayerData, layers: MapLayer[] = []): 
       if (layer.id === object.id) return { x: center.x + x, y: center.y + y }
       const children = childLayers(layer)
       if (!children) continue
-      const found = locate(children, x + layer.offset.x, y + layer.offset.y)
+      // A map layer is a space of its own: what is in it is placed from its 0,0.
+      const own = Boolean(mapLayerType(layer).collision)
+      const found = locate(children, own ? 0 : x + layer.offset.x, own ? 0 : y + layer.offset.y)
       if (found) return found
     }
     return undefined
@@ -145,48 +171,28 @@ export function objectCenter(object: ObjectLayerData, layers: MapLayer[] = []): 
   return locate(layers, 0, 0) ?? center
 }
 
-function layerExtent(layer: MapLayer, map: MapData): Size {
-  if (layer.kind === 'tiles') return { w: layer.columns * map.tile.w, h: layer.rows * map.tile.h }
-  if (layer.kind === 'image' || layer.kind === 'object') {
-    const w = layer.size.w * layer.scale
-    const h = layer.size.h * layer.scale
-    const turn = (layer.rotation * Math.PI) / 180
-    const rw = Math.abs(w * Math.cos(turn)) + Math.abs(h * Math.sin(turn))
-    const rh = Math.abs(w * Math.sin(turn)) + Math.abs(h * Math.cos(turn))
-    return { w: w / 2 + rw / 2, h: h / 2 + rh / 2 }
-  }
-  return { w: 0, h: 0 }
+/** The tiles a space has: its map layer's area, whose first column and row may be below 0. */
+export function spaceArea(map: MapSpace): TileArea {
+  const own = map.layers.find((l) => l.id === map.space)
+  const area = own && mapLayerType(own).collision?.(own).area
+  if (!area) throw new Error(`${map.name}'s space "${map.space}" lost its map layer.`)
+  return area
 }
 
-export function mapArea(map: MapData): Size {
-  let w = map.size.w
-  let h = map.size.h
-  const walk = (layers: MapLayer[], ox: number, oy: number) => {
-    for (const l of layers) {
-      const x = ox + l.offset.x
-      const y = oy + l.offset.y
-      const kids = childLayers(l)
-      if (kids) walk(kids, x, y)
-      else {
-        const e = layerExtent(l, map)
-        w = Math.max(w, Math.ceil(x + e.w))
-        h = Math.max(h, Math.ceil(y + e.h))
-      }
-    }
-  }
-  walk(map.layers, 0, 0)
-  return { w, h }
-}
+/** Where a space lies in its own pixels: its corner (left of or above 0,0 when it has grown that way) and how big it is. */
+export const mapBounds = (map: MapSpace): Bounds => areaBounds(spaceArea(map), map.tile)
 
 export function newGroup(name: string, layers: MapLayer[] = []): GroupLayerData {
   return { id: crypto.randomUUID(), kind: 'group', name, visible: true, opacity: 1, offset: { x: 0, y: 0 }, zoom: ANY_ZOOM, layers }
 }
 
+/** A tile layer's tiles by chunk key (`"<chunk column>,<chunk row>"`, below 0 left of and above tile 0,0): each a whole chunk of gids, row by row. Never changed in place: a change makes a new chunk (`TileWriter`). */
+export type TileChunks = Readonly<Record<string, readonly number[]>>
+
 export interface TileLayerData extends LayerBase {
   kind: 'tiles'
-  columns: number
-  rows: number
-  tiles: number[]
+  /** Its tiles, a chunk at a time; a chunk with no tiles is not kept. Read them with `tileAt` and write them with `TileWriter`. */
+  chunks: TileChunks
 }
 
 export interface PictureLayer {
@@ -194,6 +200,8 @@ export interface PictureLayer {
   size: Size
   scale: number
   rotation: number
+  /** Mirrored left to right (before turning). */
+  flip?: boolean
 }
 
 export interface ImageLayerData extends LayerBase, PictureLayer {
@@ -205,19 +213,22 @@ export interface GroupLayerData extends LayerBase {
   layers: MapLayer[]
 }
 
-export interface ObjectLayerData extends LayerBase, PictureLayer, StoryboardBinding {
+export interface ObjectLayerData extends LayerBase, PictureLayer {
   interactionPoints?: ComponentDef[]
   kind: 'object'
-  collision?: PropCollision
+  collision?: CollisionTypeId
   /** Normalized (0..1) collision footprint; defaults to full sprite frame when omitted. */
   collisionBox?: CollisionBox
-  entry?: string | null
   states?: ObjectStateRule[]
   /** The faction that owns it. */
   owner?: string
+  /** In-world description (inscription, lore, appearance) shown when inspecting or talking to it. */
+  description?: string
   comps?: ComponentDef[]
   /** Optional per-placement crew character template overrides (indexed by VesselCrew roles). */
   crew?: string[]
+  /** The prop it was placed from (`library:<id>` or `built-in:<id>`), so a brush can tell its props apart. */
+  template?: string
 }
 
 /** True when a placed map object spawns as an independent being in play: one of its pieces makes it act on its own (see `Animate`). */
@@ -225,7 +236,67 @@ export function isBeingMapObject(obj: Pick<ObjectLayerData, 'comps'>): boolean {
   return (obj.comps ?? []).some((c) => isAnimate(componentClass(c.type)?.prototype))
 }
 
-export type MapLayer = TileLayerData | ImageLayerData | GroupLayerData | ObjectLayerData
+/** A named spot a map's generator marked (Map Output's Landmarks), at a tile of the map layer it belongs to. */
+export interface MapLandmark {
+  id: string
+  name: string
+  column: number
+  row: number
+}
+
+/** What is placed in one space (a map layer), in its own pixels. */
+/** The sorts of thing a space keeps as lists, each thing with an id of its own. */
+export interface SpaceLists {
+  triggers: TriggerDef
+  spawners: CreatureSpawner
+  /** Named player spawn / respawn points (made by the generator or placed by hand). */
+  spawnPoints: MapSpawnPoint
+}
+
+/** Each list a space keeps. */
+export type SpaceListed = { [K in keyof SpaceLists]?: SpaceLists[K][] }
+
+export type SpaceThings = SpaceListed & {
+  shapes?: Record<string, ShapeForm>
+  /** Shown in place of its tiles when it is seen from afar. */
+  farPicture?: FarPicture
+}
+
+/** A picture of a space seen from afar: its asset id, and what it shows (the space's pixels when it was set), so it stays put when the space grows. */
+export interface FarPicture {
+  image: string
+  box: Bounds
+}
+
+/** A map layer: a space of its own (its 0,0, area, layers, collision, cells and everything placed in it), added and removed as one. */
+export interface MapLayerData extends LayerBase, SpaceThings {
+  kind: 'map'
+  /** The tiles it has. Tile 0,0 never moves: growing left or up makes `column` or `row` smaller and renumbers nothing. */
+  area: TileArea
+  layers: MapLayer[]
+  collision: CollisionPaint
+  /** Its cells, in its own pixels from its 0,0, made from its own tiles (not those of complete maps inside it). */
+  cells?: MapSubdivision
+  /** Its generator's landmarks; regenerating the map replaces them, removing it removes them. */
+  landmarks?: MapLandmark[]
+  /**
+   * What its generator made, kept exactly (every value behind its tiles), its top-left on this map's tile 0,0;
+   * painting its ground keeps it in step. What a graph that changes a map is given, and what Get Map reads.
+   */
+  made?: StoredMap
+}
+
+/** Collision painted over the tiles, stored only where painted, in square chunks of `COLLISION_CHUNK` tiles. */
+export interface CollisionPaint {
+  /** The collision types used here; '' is painted clear (no collision whatever the tile says). */
+  types: string[]
+  /** Chunks by `"<chunk column>,<chunk row>"`: per tile, 0 when unpainted (the tile decides), else 1 + its index in `types`. */
+  chunks: Record<string, number[]>
+}
+
+export { COLLISION_CHUNK } from './mapLayers/chunk'
+
+export type MapLayer = TileLayerData | ImageLayerData | GroupLayerData | ObjectLayerData | MapLayerData
 
 export interface Tileset {
   id: string
@@ -243,6 +314,8 @@ export interface Tileset {
   wangAssetId?: string
   /** Optional UV bleed inset in pixels (inherited from AssetMeta.atlas when attached). */
   bleedInset?: number
+  /** Each tile's collision type (a registered collision type id), by its index in the tileset; tiles not listed have none. */
+  collision?: Record<number, string>
 }
 
 export type CreatureDisposition = 'hostile' | 'neutral' | 'friendly'
@@ -275,28 +348,38 @@ export interface MapSpawnPoint {
   isDefault?: boolean
 }
 
+/** A map: its map layers (each a space of its own) at its top level, groups of them allowed. */
 export interface MapData {
-  subdivision?: MapSubdivision
   id: string
   name: string
-  size: Size
   tags?: string[]
   tile: Size
   tilesets: Tileset[]
   layers: MapLayer[]
-  shapes?: Record<string, ShapeForm>
-  triggers?: TriggerDef[]
-  spawners?: CreatureSpawner[]
-  /** Named player spawn / respawn points on this map (auto-generated by Map Generator or placed manually by click-on-map). */
-  spawnPoints?: MapSpawnPoint[]
   /** The map graph (with its seed and size) this Blueprint was last generated from: rerun to get its Map back. */
   generator?: MapGraph
   updatedAt: number
 }
 
-export interface Standing {
+/** One map layer of a map as a map of its own: what everything working in one space is handed (`mapSpace`). Its `layers` hold only that map layer (at 0,0, without what is placed in it, which is here). */
+export interface MapSpace extends MapData, SpaceThings {
+  /** The map layer it is; how big it is, is that layer's (`spaceArea`, `mapBounds`). */
+  space: string
+}
+
+/** A spot on a map: the map layer (its space) and the point in it. */
+export interface MapSpot {
+  layer: string
   at: Point
 }
+
+/** A spot on one of a world's maps. */
+export interface WorldSpot extends MapSpot {
+  map: string
+}
+
+/** Where a character stands on a map. */
+export type Standing = MapSpot
 
 export interface ConditionGating {
   needsFlag?: string
@@ -326,9 +409,13 @@ export interface WorldMapUse {
   cellRegions?: Record<string, string>
   entrances?: Record<string, PlaceEntrance>
   tokenInteractions?: Record<string, ComponentDef[]>
+  /** The world's own map: its id in this world, the same as `instance.id`. */
   map: string
+  /** The Map Studio map this one was made from. */
+  template: string
+  /** For each Map Studio map its objects lead to, the map of this world that stands for it. */
+  leadsTo?: Record<string, string>
   stand: Record<string, Standing>
-  triggers?: TriggerDef[]
   layerGating?: Record<string, ConditionGating>
   propGating?: Record<string, ConditionGating>
   layers?: MapUseLayer[]
@@ -392,7 +479,7 @@ export function mapUseInPlay(use: WorldMapUse, flags: Flags): WorldMapUse {
     entrances: keep(use.entrances, PLACE_THING),
     cellRegions: Object.fromEntries(Object.entries(use.cellRegions ?? {}).filter(([, region]) => on(REGION_THING)(region))),
     stand: keep(use.stand, TOKEN_THING),
-    triggers: (use.triggers ?? []).filter((t) => on(TRIGGER_THING)(t.id))
+    instance: withEachSpace(use.instance, (layer) => (layer.triggers ? { ...layer, triggers: layer.triggers.filter((t) => on(TRIGGER_THING)(t.id)) } : layer))
   }
 }
 
@@ -453,17 +540,16 @@ export function asToken(visitor: PlaceVisitor, token: string, source: string, hp
 export interface MapMeta {
   id: string
   name: string
-  size: Size
   /** What it is (`dungeon`, `frost`, `arena`); set by hand or copied from the recipe it was made from. */
   tags?: string[]
   updatedAt: number
 }
 
-const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
-const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
-const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
-const size = (v: unknown): Size => ({ w: Math.max(1, num(obj(v).w, 1)), h: Math.max(1, num(obj(v).h, 1)) })
-const point = (v: unknown): Point => ({ x: num(obj(v).x, 0), y: num(obj(v).y, 0) })
+export const num = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
+export const str = (v: unknown, fallback = ''): string => (typeof v === 'string' ? v : fallback)
+export const obj = (v: unknown): Record<string, unknown> => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {})
+export const size = (v: unknown): Size => ({ w: Math.max(1, num(obj(v).w, 1)), h: Math.max(1, num(obj(v).h, 1)) })
+export const point = (v: unknown): Point => ({ x: num(obj(v).x, 0), y: num(obj(v).y, 0) })
 
 function cleanZoom(raw: unknown): ZoomRange {
   const v = obj(raw)
@@ -471,9 +557,8 @@ function cleanZoom(raw: unknown): ZoomRange {
   return { min: n(v.min), max: n(v.max) }
 }
 
-export function cleanCollision(raw: unknown): PropCollision {
-  const s = String(raw).trim().toLowerCase()
-  return s === 'passable' || s === 'water' || s === 'bridge' ? s : 'solid'
+export function cleanCollision(raw: unknown): CollisionTypeId {
+  return str(raw).trim()
 }
 
 export function cleanCollisionBox(raw: unknown): CollisionBox | undefined {
@@ -503,7 +588,7 @@ function cleanStateRule(raw: unknown): ObjectStateRule | null {
     match,
     value: v.value !== undefined ? (typeof v.value === 'boolean' || typeof v.value === 'number' ? v.value : String(v.value)) : undefined,
     image: str(v.image) || undefined,
-    collision: v.collision ? cleanCollision(v.collision) : undefined,
+    collision: typeof v.collision === 'string' ? cleanCollision(v.collision) : undefined,
     opacity: typeof v.opacity === 'number' ? Math.min(1, Math.max(0, v.opacity)) : undefined,
     visible: v.visible !== undefined ? Boolean(v.visible) : undefined
   }
@@ -518,43 +603,25 @@ function cleanLayer(raw: unknown): MapLayer | null {
   const rawOpacity = typeof v.opacity === 'number' && Number.isFinite(v.opacity) && v.opacity > 0 ? v.opacity : 1
   const opacity = Math.min(1, Math.max(0.05, rawOpacity))
   const base: LayerBase = { id: str(v.id) || crypto.randomUUID(), name: str(v.name, 'Layer'), visible: v.visible !== false, opacity, offset: point(v.offset), zoom: cleanZoom(v.zoom) }
-  if (v.kind === 'tiles') {
-    const columns = Math.max(1, Math.round(num(v.columns, 1)))
-    const rows = Math.max(1, Math.round(num(v.rows, 1)))
-    const tiles = Array.isArray(v.tiles) ? v.tiles.map((t) => (typeof t === 'number' && t > 0 ? Math.floor(t) : 0)) : []
-    return { ...base, kind: 'tiles', columns, rows, tiles }
-  }
-  const picture = (): PictureLayer => ({ image: str(v.image), size: size(v.size), scale: Math.max(0.01, num(v.scale, 1)), rotation: num(v.rotation, 0) % 360 })
-  if (v.kind === 'image') return str(v.image) ? { ...base, kind: 'image', ...picture() } : null
-  if (v.kind === 'group') return { ...base, kind: 'group', layers: cleanLayers(v.layers) }
-  if (v.kind === 'object') {
-    if (!str(v.image)) return null
-    return {
-      ...base,
-      kind: 'object',
-      ...picture(),
-      collision: cleanCollision(v.collision),
-      collisionBox: cleanCollisionBox(v.collisionBox),
-      entry: str(v.entry) || null,
-      ...cleanStoryboardBinding(v, '', `prop_${base.id}`),
-      states: cleanStateRules(v.states),
-      interactionPoints: cleanInteractionPoints(v.interactionPoints),
-      comps: cleanComponents(v.comps),
-      ...(Array.isArray(v.crew) && v.crew.length ? { crew: v.crew.map((c) => str(c)) } : {}),
-      ...(str(v.owner) ? { owner: str(v.owner) } : {})
-    }
-  }
-  return null
+  const type = findMapLayerType(str(v.kind))
+  return type ? type.clean(v, base) : null
 }
 
-function cleanLayers(raw: unknown): MapLayer[] {
+export function cleanLayers(raw: unknown): MapLayer[] {
   return Array.isArray(raw) ? raw.map(cleanLayer).filter((l): l is MapLayer => l !== null) : []
 }
 
 function cleanTileset(raw: unknown): Tileset | null {
   const v = obj(raw)
   if (!str(v.image)) return null
-  return { id: str(v.id) || crypto.randomUUID(), name: str(v.name, 'Tileset'), image: str(v.image), first: Math.max(1, Math.round(num(v.first, 1))), tile: size(v.tile), columns: Math.max(1, Math.round(num(v.columns, 1))), count: Math.max(0, Math.round(num(v.count, 0))), margin: num(v.margin, 0), spacing: num(v.spacing, 0) }
+  return { id: str(v.id) || crypto.randomUUID(), name: str(v.name, 'Tileset'), image: str(v.image), first: Math.max(1, Math.round(num(v.first, 1))), tile: size(v.tile), columns: Math.max(1, Math.round(num(v.columns, 1))), count: Math.max(0, Math.round(num(v.count, 0))), margin: num(v.margin, 0), spacing: num(v.spacing, 0), ...cleanTileCollision(v.collision) }
+}
+
+function cleanTileCollision(raw: unknown): Pick<Tileset, 'collision'> {
+  const entries = Object.entries(obj(raw))
+    .map(([index, type]) => [Number(index), str(type).trim()] as const)
+    .filter(([index, type]) => Number.isSafeInteger(index) && index >= 0 && type)
+  return entries.length ? { collision: Object.fromEntries(entries) } : {}
 }
 
 export function cleanForm(raw: unknown): ShapeForm | null {
@@ -579,25 +646,65 @@ export function offMaps(stand: StandMaps, actor: string): StandMaps {
   return Object.fromEntries(Object.entries(stand).map(([map, list]) => [map, Object.fromEntries(Object.entries(list).filter(([who]) => who !== actor))]))
 }
 
-export function standOn(stand: StandMaps, actor: string, map: string, at: Point): StandMaps {
-  const off = offMaps(stand, actor)
-  return { ...off, [map]: { ...(off[map] ?? {}), [actor]: { at } } }
+/** The map layer the first of `actors` standing on `map` is in; null when none of them stands there. */
+export function layerOfAny(stand: StandMaps, map: string, actors: readonly string[]): string | null {
+  for (const actor of actors) {
+    const standing = stand[map]?.[actor]
+    if (standing) return standing.layer
+  }
+  return null
 }
 
-export function placeSpot(use: WorldMapUse | null | undefined, place: string, doorId?: string): Point | null {
+export function standOn(stand: StandMaps, actor: string, map: string, standing: Standing): StandMaps {
+  const off = offMaps(stand, actor)
+  return { ...off, [map]: { ...(off[map] ?? {}), [actor]: standing } }
+}
+
+export function placeSpot(use: WorldMapUse | null | undefined, place: string, doorId?: string): MapSpot | null {
   const entry = use?.entrances?.[place]
   const door = doorId ? entry?.doors.find(d => d.id === doorId) : entry?.doors[0]
   if (!use || !entry || !door) return null
-  const center = entranceCenter(use.instance, entry)
-  return { x: center.x + door.approach.x, y: center.y + door.approach.y }
+  const center = entranceSpot(use.instance, entry)
+  return { layer: center.layer, at: { x: center.at.x + door.approach.x, y: center.at.y + door.approach.y } }
 }
 
 export function cleanStand(raw: unknown): Record<string, Standing> {
-  return Object.fromEntries(Object.entries(obj(raw)).map(([sheet, v]) => [sheet, { at: point(obj(v).at) }]))
+  return Object.fromEntries(Object.entries(obj(raw)).flatMap(([sheet, v]) => (str(obj(v).layer) ? [[sheet, { layer: str(obj(v).layer), at: point(obj(v).at) }]] : [])))
 }
 
-function cleanTriggers(raw: unknown): TriggerDef[] {
+export function cleanTriggers(raw: unknown): TriggerDef[] {
   return Array.isArray(raw) ? raw.map((t) => cleanTrigger(t, cleanForm(obj(t).shape))).filter((t): t is TriggerDef => t !== null) : []
+}
+
+export function cleanSpawnPoints(raw: unknown): MapSpawnPoint[] {
+  return Array.isArray(raw)
+    ? raw.flatMap((p) => {
+        const v = obj(p)
+        return str(v.id) ? [{ id: str(v.id), label: str(v.label), at: point(v.at), ...(v.isDefault === true ? { isDefault: true } : {}) }] : []
+      })
+    : []
+}
+
+/** What is placed in a space, as stored on its map layer (each list only when it holds something). */
+export function cleanSpaceThings(v: Record<string, unknown>): SpaceThings {
+  const shapes = cleanShapes(v.shapes)
+  const triggers = cleanTriggers(v.triggers)
+  const spawners = cleanSpawners(v.spawners)
+  const spawnPoints = cleanSpawnPoints(v.spawnPoints)
+  return {
+    ...(Object.keys(shapes).length ? { shapes } : {}),
+    ...(triggers.length ? { triggers } : {}),
+    ...(spawners.length ? { spawners } : {}),
+    ...(spawnPoints.length ? { spawnPoints } : {}),
+    ...cleanFarPicture(v.farPicture)
+  }
+}
+
+function cleanFarPicture(raw: unknown): Pick<SpaceThings, 'farPicture'> {
+  const v = obj(raw)
+  const box = obj(v.box)
+  const image = str(v.image)
+  return image ? { farPicture: { image, box: { ...point(box), ...size(box) } } } : {}
 }
 
 function cleanGating(raw: unknown): Record<string, ConditionGating> {
@@ -672,14 +779,17 @@ function cleanMapUse(u: Record<string, unknown>, id: string): WorldMapUse {
   if (u.templateHashes !== undefined && (!u.templateHashes || typeof u.templateHashes !== 'object' || Array.isArray(u.templateHashes))) {
     throw new Error('Invalid template hashes')
   }
+  if (!str(u.template)) throw new Error('It does not say which map it was made from. Say yes to the data conversion to bring this world up to date.')
+  const leadsTo = Object.fromEntries(Object.entries(obj(u.leadsTo)).flatMap(([template, map]) => (str(map) ? [[template, str(map)]] : [])))
   return {
     map: id,
+    template: str(u.template),
+    ...(Object.keys(leadsTo).length ? { leadsTo } : {}),
     instance: attachmentMap(u, id),
     templateHashes: u.templateHashes === undefined ? undefined : Object.fromEntries(Object.entries(obj(u.templateHashes)).map(([k, v]) => [k, str(v)])),
     ...readGeography(u),
     stand: cleanStand(u.stand),
     tokenInteractions: Object.fromEntries(Object.entries(obj(u.tokenInteractions)).map(([id, points]) => [id, cleanInteractionPoints(points)])),
-    triggers: cleanTriggers(u.triggers),
     layerGating: cleanGating(u.layerGating),
     propGating: cleanGating(u.propGating),
     layers: cleanUseLayers(u.layers),
@@ -764,6 +874,14 @@ function cleanSpawner(raw: unknown): CreatureSpawner | null {
   }
 }
 
+/** The middle of a map, in map pixels. */
+export const mapCenter = (map: MapSpace): Point => boundsCenter(mapBounds(map))
+
+/** A new spawner of `monster` at a spot, hostile, spawning when the map loads and never resetting. */
+export function newCreatureSpawner(monster: { id: string; name: string }, at: Point): CreatureSpawner {
+  return { id: crypto.randomUUID(), name: monster.name, monsterId: monster.id, at, disposition: 'hostile', spawnWhen: 'map_load', resetWhen: 'never' }
+}
+
 export function cleanSpawners(raw: unknown): CreatureSpawner[] {
   return Array.isArray(raw) ? raw.map(cleanSpawner).filter((s): s is CreatureSpawner => s !== null) : []
 }
@@ -771,7 +889,7 @@ export function cleanSpawners(raw: unknown): CreatureSpawner[] {
 export function mapMeta(raw: unknown, id: string): MapMeta {
   const v = obj(raw)
   const tags = cleanTagList(v.tags)
-  return { id, name: str(v.name, id), size: size(v.size), ...(tags.length ? { tags } : {}), updatedAt: num(v.updatedAt, 0) }
+  return { id, name: str(v.name, id), ...(tags.length ? { tags } : {}), updatedAt: num(v.updatedAt, 0) }
 }
 
 const withGenerator = (raw: unknown): { generator?: MapGraph } => {
@@ -783,13 +901,9 @@ export function cleanMap(raw: unknown, id: string): MapData {
   const v = obj(raw)
   return {
     ...mapMeta(raw, id),
-    subdivision: readSubdivision(v.subdivision),
     tile: size(v.tile),
     tilesets: Array.isArray(v.tilesets) ? v.tilesets.map(cleanTileset).filter((t): t is Tileset => t !== null) : [],
     layers: cleanLayers(v.layers),
-    shapes: cleanShapes(v.shapes),
-    triggers: cleanTriggers(v.triggers),
-    spawners: cleanSpawners(v.spawners),
     ...withGenerator(v.generator)
   }
 }
@@ -805,7 +919,19 @@ export function childLayers(layer: MapLayer): MapLayer[] | null {
   return 'layers' in layer ? layer.layers : null
 }
 
-const withChildren = (layer: MapLayer, layers: MapLayer[]): MapLayer => ({ ...layer, layers }) as MapLayer
+export const withChildren = (layer: MapLayer, layers: MapLayer[]): MapLayer => ({ ...layer, layers }) as MapLayer
+
+/** The first visible image layer's picture, searching inside groups and map layers. */
+export function firstLayerImage(layers: readonly MapLayer[]): string | null {
+  for (const layer of layers) {
+    if (!layer.visible) continue
+    if (layer.kind === 'image' && layer.image) return layer.image
+    const kids = childLayers(layer)
+    const nested = kids ? firstLayerImage(kids) : null
+    if (nested) return nested
+  }
+  return null
+}
 
 export type Flags = Record<string, string | number | boolean>
 
@@ -820,7 +946,7 @@ export function placeContext(use: WorldMapUse, places: Record<string, Record<str
   return { ...use.instance, layers: visible(use.instance.layers) }
 }
 
-export function mapInPlay(map: MapData, use: WorldMapUse, flags: Flags, own: (object: string) => Flags, overrides?: Record<string, { visible?: boolean; solid?: boolean }>): MapData {
+export function mapInPlay(map: MapData, use: WorldMapUse, flags: Flags, own: (object: string) => Flags, overrides?: Record<string, { visible?: boolean; collision?: CollisionTypeId }>): MapData {
   const layers = map.layers
   const entrances = new Map(Object.values(use.entrances ?? {}).map(entry => [entry.object, entry]))
   const states = new Map(mapObjects(layers).map((o) => [o.id, resolveObjectState(o, { ...flags, ...own(o.id) })]))
@@ -834,10 +960,10 @@ export function mapInPlay(map: MapData, use: WorldMapUse, flags: Flags, own: (ob
     const visible = (override?.visible ?? layer.visible) && gated && (state?.visible ?? true)
     const entrance = entrances.get(layer.id)
     if (changed.kind === 'object' && entrance) {
-      return { ...changed, visible, states: [], collision: entrance.unwalkable ? 'solid' : 'passable' }
+      return { ...changed, visible, states: [], collision: entrance.collision }
     }
-    if (changed.kind === 'object' && override?.solid !== undefined) {
-      return { ...changed, visible, collision: override.solid ? 'solid' : 'passable' }
+    if (changed.kind === 'object' && override?.collision !== undefined) {
+      return { ...changed, visible, collision: override.collision }
     }
     return { ...changed, visible }
   }
@@ -1072,14 +1198,13 @@ export function placesIn(where: string, world: string, places: Record<string, un
   ].filter((key) => key && key in places)
 }
 
-export function mapPictureIds(map: MapData): string[] {
-  const inLayers = (layers: MapLayer[]): string[] =>
-    layers.flatMap((l) =>
-      l.kind === 'image' || l.kind === 'object'
-        ? [l.image]
-        : l.kind === 'group'
-        ? inLayers(l.layers)
-        : []
-    )
-  return [...new Set([...map.tilesets.map((t) => t.image), ...inLayers(map.layers)])].filter(Boolean)
+/** The space with `id` as its far picture, showing all of it as it is now, or none. */
+export function withFarPicture(space: MapSpace, id: string | null): MapSpace {
+  const { farPicture: _old, ...rest } = space
+  return id ? { ...rest, farPicture: { image: id, box: mapBounds(space) } } : rest
+}
+
+/** Every picture a map (or one space of it, with its far picture) draws. */
+export function mapPictureIds(map: Pick<MapData, 'tilesets' | 'layers'> & Pick<SpaceThings, 'farPicture'>): string[] {
+  return [...new Set([...map.tilesets.map((t) => t.image), ...map.layers.flatMap((l) => mapLayerType(l).pictures(l)), map.farPicture?.image ?? ''])].filter(Boolean)
 }

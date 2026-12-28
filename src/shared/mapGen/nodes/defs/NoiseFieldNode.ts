@@ -3,7 +3,7 @@ import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import type { GraphNodeIO, GraphNodeLook, GraphNodeResult, MapInputSpec, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { billowNoise, ridgedNoise, warpedNoise } from '../../noiseOps'
-import { SIZE_INPUT, fieldValue, intPickIn, numIn, pickIn, sizeIn } from '../io'
+import { SIZE_INPUT, placedUnlessSized, fieldValue, intPickIn, numIn, pickIn, sizeIn } from '../io'
 import { FloatPort, IntPort, RangePort } from '../ports'
 
 export class NoiseFieldNode extends MapNodeDef {
@@ -36,11 +36,12 @@ export class NoiseFieldNode extends MapNodeDef {
       ]
     }
   ]
+  readonly placed = placedUnlessSized
   readonly outputs: readonly MapOutputSpec[] = [new FloatPort('noise', 'Noise', { hint: 'Procedural noise, 0–1 per cell.' })]
   readonly look: GraphNodeLook = { picture: 'noise' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
-    const { width: w, height: h } = sizeIn(io)
+    const { column, row, width: w, height: h } = sizeIn(io)
     const scale = pickIn(io, 'scale', 0.08)
     const octaves = Math.max(1, intPickIn(io, 'octaves', 3))
     const roughness = pickIn(io, 'roughness', 0.5)
@@ -49,13 +50,13 @@ export class NoiseFieldNode extends MapNodeDef {
     const noise = new Float32Array(w * h)
 
     if (mode === 'ridged') {
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = ridgedNoise(io.seed + 1301, x, y, octaves, scale, roughness)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = ridgedNoise(io.seed + 1301, column + x, row + y, octaves, scale, roughness)
     } else if (mode === 'billow') {
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = billowNoise(io.seed + 1301, x, y, octaves, scale, roughness)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = billowNoise(io.seed + 1301, column + x, row + y, octaves, scale, roughness)
     } else if (mode === 'warped') {
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = warpedNoise(io.seed + 1301, x, y, octaves, scale, roughness, warpStrength)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = warpedNoise(io.seed + 1301, column + x, row + y, octaves, scale, roughness, warpStrength)
     } else {
-      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = octavesNoise(io.seed + 1301, x, y, octaves, scale, roughness)
+      for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) noise[y * w + x] = octavesNoise(io.seed + 1301, column + x, row + y, octaves, scale, roughness)
     }
     return { noise: fieldValue(w, h, noise) }
   }

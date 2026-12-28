@@ -1,3 +1,4 @@
+import type { PortShape, PortTone } from '../extensions/nodes/nodeDef'
 import { ExtensionRegistry, type RegisteredExtension } from '../extensions/registry'
 import type { RampSpec } from './ramp'
 import type { GraphValue, MapValue } from './values'
@@ -20,9 +21,11 @@ export type GraphTypeDomain =
   | 'vfxShape'
   | 'vfxMotion'
   | 'string'
+  | 'dice'
   | 'entity'
   | 'entityList'
   | 'ref'
+  | 'destination'
 
 /**
  * One wireable type, shared by every graph kind. Numbers are lanes of Floats (Vector2 = 2 lanes);
@@ -43,7 +46,11 @@ export interface GraphTypeDef extends RegisteredExtension {
   /** Whole numbers, flags or choices rather than continuous values. */
   readonly discrete?: boolean
   /** Named parts a value of this type unfolds into, each with its own type (a Tile's `walkable`, `color`…). */
-  readonly unfolds?: readonly { id: string; type: string }[]
+  readonly unfolds?: readonly { id: string; label?: string; type: string }[]
+  /** Human-readable labels for each part (lanes, reductions, unfolds, fixed parts), by part id. */
+  readonly partLabels?: Readonly<Record<string, string>>
+  /** A short line saying what each of its parts is (lanes, reductions, unfolds, fixed parts), by part id: its socket's tooltip. */
+  readonly partHints?: Readonly<Record<string, string>>
   /** How a number becomes this type, when a port can take it more than one way (`code`, `ramp`). */
   readonly modes?: readonly GraphPortMode[]
   /** Can be carried one per cell (Field[T]). */
@@ -51,7 +58,11 @@ export interface GraphTypeDef extends RegisteredExtension {
   /** The control an unwired port of this type is edited with (`scrub`, `vector`, `color`, `tile`…), null for none. */
   readonly widget: string | null
   /** The colour its ports and wires are drawn in (a port tone name). */
-  readonly tone?: string
+  readonly tone?: PortTone
+  /** Visual socket shape (`'flow'` chevron, `'value'` circle, or `'collection'` diamond). */
+  readonly shape?: PortShape
+  /** Plain-English legend family grouping related types (`'Flow'`, `'Numbers'`, `'Characters'`, `'World & Maps'`…). */
+  readonly family?: string
   /** Semantic flow role for layout & routing (`'event'` for control/trigger ports, `'data'` default). */
   readonly flow?: 'event' | 'data'
   /** Logic Boards list a Value node for this type (a constant, or a pick from its picker). */
@@ -142,4 +153,12 @@ export const domainOf = (type: string): GraphTypeDomain | undefined => graphType
 /** Display label for a port type. */
 export function portTypeLabel(port: PortType): string {
   return graphTypeRegistry.get(port.type)?.label ?? port.type
+}
+
+/** Socket shape for a port type (`'flow'` for event pulses, `'collection'` for lists/maps/fields, `'value'` for single values). */
+export function portShapeOf(typeId: string | null | undefined, spatial = false): PortShape {
+  const def = typeId ? graphTypeRegistry.get(typeId) : undefined
+  if (def?.flow === 'event' || def?.shape === 'flow') return 'flow'
+  if (spatial || def?.shape === 'collection') return 'collection'
+  return def?.shape ?? 'value'
 }

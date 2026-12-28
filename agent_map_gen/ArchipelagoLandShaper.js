@@ -1,14 +1,20 @@
 import StampedLandShaper from './StampedLandShaper.js';
-import { LAND, VOID, regionsOf } from './LandShape.js';
 import { CellRect } from './CellRect.js';
 import { BspConfig, BspUtility } from './BspUtility.js';
 import { BspNode } from './BspNode.js';
+import { octavesNoise } from './Noise.js';
 import { Rng, randomRange } from './Rng.js';
 import { DEFAULT_SHAPER_CONFIGS } from './defaults.js';
 
 const PURPOSE = 'land-archipelago';
 const MIN_SCALE = 0.1;
 const MAX_SCALE = 2;
+/** The outline an island keeps to in its parcel: how square it is (2 is an oval), and how deep and how wide its inlets are. */
+const OUTLINE_SQUARE = 2.6;
+const OUTLINE_DEPTH = 0.38;
+const OUTLINE_SCALE = 0.11;
+const OUTLINE_OCTAVES = 3;
+const OUTLINE_SEED = 3571;
 
 export default class ArchipelagoLandShaper extends StampedLandShaper {
   static KIND = 'archipelago';
@@ -17,19 +23,19 @@ export default class ArchipelagoLandShaper extends StampedLandShaper {
 
   static FIELDS = [
     ...StampedLandShaper.FIELDS,
-    { id: 'minislands', group: 'Islands', label: 'Min islands', step: 1, min: 1, max: 64, description: 'Fewest islands the map is split into.' },
-    { id: 'maxislands', group: 'Islands', label: 'Max islands', step: 1, min: 1, max: 64, description: 'Most islands the map is split into.' },
-    { id: 'minleaf', group: 'Split', label: 'Min island area', step: 1, min: 8, max: 512, description: 'Smallest side, in tiles, of the area an island is given when the map is split.' },
-    { id: 'splitbuffer', group: 'Split', label: 'Split buffer', step: 0.5, min: 1, max: 16, description: 'Divides the smallest area side to get how far a split must stay from an area edge.' },
-    { id: 'maxelongation', group: 'Split', label: 'Max elongation', step: 0.1, min: 1, max: 6, description: 'How long and thin an area can get before it is always split across its long side.' },
-    { id: 'minsplit', group: 'Split', label: 'Min split', step: 0.05, min: 0.1, max: 0.9, description: 'Earliest point along an area a split can fall, as a share of its length.' },
-    { id: 'maxsplit', group: 'Split', label: 'Max split', step: 0.05, min: 0.1, max: 0.9, description: 'Latest point along an area a split can fall, as a share of its length.' },
-    { id: 'splitattempts', group: 'Split', label: 'Split attempts', step: 1, min: 0, max: 500, description: 'Extra splits tried when the first pass makes too few areas.' },
+    { id: 'minislands', group: 'Islands', common: true, label: 'Min islands', step: 1, min: 1, max: 64, description: 'Fewest islands the map is split into.' },
+    { id: 'maxislands', group: 'Islands', common: true, label: 'Max islands', step: 1, min: 1, max: 64, description: 'Most islands the map is split into.' },
+    { id: 'minleaf', group: 'Islands', label: 'Min island area', step: 1, min: 8, max: 512, description: 'Smallest side, in tiles of a map 128 across, of the area an island is given when the map is split.' },
+    { id: 'splitbuffer', group: 'Islands', label: 'Split buffer', step: 0.5, min: 1, max: 16, description: 'Divides the smallest area side to get how far a split must stay from an area edge.' },
+    { id: 'maxelongation', group: 'Islands', label: 'Max elongation', step: 0.1, min: 1, max: 6, description: 'How long and thin an area can get before it is always split across its long side.' },
+    { id: 'minsplit', group: 'Islands', label: 'Min split', step: 0.05, min: 0.1, max: 0.9, description: 'Earliest point along an area a split can fall, as a share of its length.' },
+    { id: 'maxsplit', group: 'Islands', label: 'Max split', step: 0.05, min: 0.1, max: 0.9, description: 'Latest point along an area a split can fall, as a share of its length.' },
+    { id: 'splitattempts', group: 'Islands', label: 'Split attempts', step: 1, min: 0, max: 500, description: 'Extra splits tried when the first pass makes too few areas.' },
     { id: 'islandmargin', group: 'Islands', label: 'Island margin', step: 1, min: 1, max: 64, description: 'Tiles of sea kept inside the edge of each island area so neighbouring islands never touch.' },
-    { id: 'islandspan', group: 'Islands', label: 'Island span', step: 1, min: 8, max: 1024, description: 'Area side, in tiles, at which an island uses the shape count and sizes as set.' },
+    { id: 'islandspan', group: 'Islands', label: 'Island span', step: 1, min: 8, max: 1024, description: 'Area side, in tiles of a map 128 across, at which an island uses the shape count and sizes as set.' },
     { id: 'minislandsize', group: 'Islands', label: 'Min island size', step: 1, min: 0, max: 100000, description: 'Islands with fewer land tiles than this are sunk.' },
-    { id: 'mainisland', group: 'Islands', label: 'Main island', kind: 'toggle', description: 'Set aside one large area for a main island before the rest of the map is split.' },
-    { id: 'mainshare', group: 'Islands', label: 'Main share', step: 0.05, min: 0.2, max: 0.9, description: 'Share of the map long side the main island area takes.' },
+    { id: 'mainisland', group: 'Islands', common: true, label: 'Main island', kind: 'toggle', description: 'Set aside one large area for a main island before the rest of the map is split.' },
+    { id: 'mainshare', group: 'Islands', common: true, label: 'Main share', step: 0.05, min: 0.2, max: 0.9, description: 'Share of the map long side the main island area takes.' },
   ];
 
   constructor(cfg = {}, reg = null, context = {}) {
@@ -37,8 +43,11 @@ export default class ArchipelagoLandShaper extends StampedLandShaper {
     super(merged, reg, context);
   }
 
-  seeded(width, height, seed) {
-    const mask = new Uint8Array(width * height);
+  /** The islands: the map split into parcels, one island stamped in each (1 for land, row by row over the layout). */
+  async gather(map) {
+    const { seed } = map;
+    const { width, height } = (this.laid = this.design(map.width, map.height));
+    this.land = new Uint8Array(width * height);
     this.areas = this.splitMap(width, height, seed);
 
     this.areas.forEach((area, island) => {
@@ -53,10 +62,17 @@ export default class ArchipelagoLandShaper extends StampedLandShaper {
 
       const span = this.cfg.islandspan ?? 120;
       const scale = Math.max(MIN_SCALE, Math.min(MAX_SCALE, Math.min(inner.width, inner.height) / span));
-      this.stampIsland(mask, width, height, seed, inner, island, scale);
+      this.stampIsland(this.land, width, height, seed, inner, island, scale);
     });
+  }
 
-    return mask;
+  /** An island stays in a rounded, uneven outline inside its parcel, so no coast runs straight along the parcel's edge. */
+  reaches(area, seed, cell) {
+    if (!area.contains(cell)) return false;
+    const across = (Math.abs(cell.x + 0.5 - (area.minX + area.width / 2)) * 2) / area.width;
+    const down = (Math.abs(cell.y + 0.5 - (area.minY + area.height / 2)) * 2) / area.height;
+    const inlet = octavesNoise(seed + OUTLINE_SEED, cell.x, cell.y, OUTLINE_OCTAVES, OUTLINE_SCALE) * OUTLINE_DEPTH;
+    return (across ** OUTLINE_SQUARE + down ** OUTLINE_SQUARE) ** (1 / OUTLINE_SQUARE) <= 1.08 - inlet;
   }
 
   splitMap(width, height, seed) {
@@ -98,30 +114,30 @@ export default class ArchipelagoLandShaper extends StampedLandShaper {
     return BspUtility.getAllLeafNodes(root).map((node) => node.rect);
   }
 
+  /** The parcel a cell of the layout is in, or the nearest one: a coast drawn bigger may wander just out of its parcel. */
   areaOf(x, y) {
-    return this.areas.findIndex((area) => area.contains({ x, y }));
+    const off = (area) => Math.max(area.minX - x, x - area.maxX, 0) + Math.max(area.minY - y, y - area.maxY, 0);
+    let nearest = -1;
+    this.areas.forEach((area, i) => {
+      if (nearest < 0 || off(area) < off(this.areas[nearest])) nearest = i;
+    });
+    return nearest;
   }
 
-  keepLand(grid) {
-    const { mask, width, height, cfg } = grid;
+  /** Which land pieces are kept: per parcel (the one holding a piece's first cell), its largest of at least Min Island Size. */
+  keepLand(pieces, map) {
     const largest = new Map();
-    const regions = regionsOf(mask, width, height);
-    const minSize = cfg.minislandsize ?? 60;
+    const minSize = (this.cfg.minislandsize ?? 60) * this.laid.across ** 2;
 
-    for (const region of regions) {
-      const first = region[0];
-      const island = this.areaOf(first % width, Math.floor(first / width));
+    for (const piece of pieces.all()) {
+      const first = pieces.first(piece);
+      const at = this.laidAt(first % map.width, Math.floor(first / map.width));
+      const island = this.areaOf(at.x, at.y);
       const held = largest.get(island);
-      if (island >= 0 && region.length >= minSize && (!held || region.length > held.length)) largest.set(island, region);
+      if (island >= 0 && pieces.size(piece) >= minSize && (held === undefined || pieces.size(piece) > pieces.size(held))) largest.set(island, piece);
     }
 
-    const keep = new Set();
-    for (const region of largest.values()) {
-      for (const cell of region) keep.add(cell);
-    }
-
-    for (let i = 0; i < mask.length; i++) {
-      if (mask[i] === LAND && !keep.has(i)) mask[i] = VOID;
-    }
+    const keep = new Set(largest.values());
+    return (piece) => keep.has(piece);
   }
 }

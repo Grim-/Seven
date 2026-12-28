@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import {
   Compass,
   Eye,
@@ -14,33 +14,46 @@ import type { WorldNpc } from '@shared/worldNpcs'
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
-import { CanvasLayerList, StudioSlateButtonRow, useCanvasEditor, useCanvasTools } from '../canvasEditor'
+import {
+  CanvasLayerList,
+  StudioSlateButtonRow,
+  StudioToolRail,
+  useCanvasEditor,
+  type ToolProps
+} from '../canvasEditor'
+import type { AtlasToolContext } from './tools/AtlasTool'
+import { StudioMapReadout } from './studio/StudioMapReadout'
+import { studioMapButtons } from './studio/studioMapButtons'
+import type { AnyStudioMap } from './studio/useStudioMap'
+import type { AnyMapTool as AnyAtlasTool } from './tools/MapTool'
 import { useCompendiumList } from '../dnd/useCompendiumList'
 import { FactionSelect } from '../factions/FactionSelect'
 import { SheetPortrait } from '../data/SheetPortrait'
-import { Button, CollapsibleSearch, CountStepper, FloatLayer, NamedIcon, Popover, Segmented } from '../ui'
+import { Button, CollapsibleSearch, CountStepper, Popover, Segmented } from '../ui'
 
-export type AtlasCanvasTool =
-  | 'select'
-  | 'region'
-  | 'place'
-  | 'stamp'
-  | 'character'
-  | 'spawner'
-  | 'trigger'
-  | 'prop'
-  | 'link'
+/** The atlas's tools as its tool bar needs them (from `useCanvasToolController`). */
+export interface AtlasToolRail {
+  tools: readonly AnyAtlasTool[]
+  activeTool: AnyAtlasTool | null
+  propsOf(tool: AnyAtlasTool): ToolProps<AtlasToolContext, any>
+  selectTool(id: string): void
+  /** Picks a tool, or leaves it when it is the active one. */
+  toggleTool(id: string): void
+  disarm(): void
+}
 
 export interface StampBrush {
   source: 'world-npc' | 'bestiary'
   id: string
   name: string
+  /** Their portrait, for the stamp on the pointer. */
+  image?: string | null
   count: number
   faction: string | null
   disposition: CreatureDisposition
 }
 
-const DISPOSITION_OPTS: { value: CreatureDisposition; label: string }[] = [
+export const DISPOSITION_OPTS: { value: CreatureDisposition; label: string }[] = [
   { value: 'neutral', label: 'Neutral' },
   { value: 'friendly', label: 'Friendly' },
   { value: 'hostile', label: 'Hostile' }
@@ -123,6 +136,7 @@ export function StampPickerPanel({
                       source: 'world-npc',
                       id: npc.id,
                       name: showName(npc.title),
+                      image: npc.image,
                       count,
                       faction: npc.faction ?? faction,
                       disposition: npc.disposition ?? disposition
@@ -200,11 +214,10 @@ export function StampPickerPanel({
 }
 
 export interface AtlasTopToolbarProps {
-  worldId: string
-  isPlayerMode: boolean
-  zoom: number
-  gridCols: number
-  gridRows: number
+  /** The map as every studio works on it: undo and redo, zoom, size, and the buttons all map studios have. */
+  studio: AnyStudioMap
+  /** What the map's work and saving are doing. */
+  saving?: ReactNode
   regionCount?: number
   placeCount?: number
   backToPlace?: { label: string; mapName: string; onBack: () => void } | null
@@ -212,10 +225,7 @@ export interface AtlasTopToolbarProps {
   onToggleOutliner: () => void
   catalogOpen?: boolean
   onToggleCatalog?: () => void
-  activeTool: AtlasCanvasTool
-  onSelectTool: (tool: AtlasCanvasTool) => void
-  stampBrush: StampBrush | null
-  onStampBrushChange: (brush: StampBrush | null) => void
+  tools: AtlasToolRail
   linkingSourceLabel?: string | null
   onCancelLink?: () => void
   showVoronoi: boolean
@@ -234,11 +244,8 @@ export interface AtlasTopToolbarProps {
  * over a 100% full-bleed World Atlas canvas.
  */
 export function AtlasTopToolbar({
-  worldId,
-  isPlayerMode,
-  zoom,
-  gridCols,
-  gridRows,
+  studio,
+  saving,
   regionCount = 0,
   placeCount = 0,
   backToPlace,
@@ -246,10 +253,7 @@ export function AtlasTopToolbar({
   onToggleOutliner,
   catalogOpen = false,
   onToggleCatalog,
-  activeTool,
-  onSelectTool,
-  stampBrush,
-  onStampBrushChange,
+  tools,
   linkingSourceLabel,
   onCancelLink,
   showVoronoi,
@@ -262,86 +266,19 @@ export function AtlasTopToolbar({
   pendingCreateLabel,
   onCancelPendingCreate
 }: AtlasTopToolbarProps) {
-  const [stampOpen, setStampOpen] = useState(false)
-  const stampAnchorRef = useRef<HTMLDivElement>(null)
   const canvasLayers = useCanvasEditor((s) => s.layers)
-  const registeredAtlasTools = useCanvasTools('world-atlas')
+  const activeTool = tools.activeTool
 
   const hiddenOrLockedCount = useMemo(
     () => canvasLayers.filter((l) => !l.visible || l.locked).length,
     [canvasLayers]
   )
 
-  useEffect(() => {
-    if (activeTool !== 'stamp') setStampOpen(false)
-  }, [activeTool])
-
-  const handleToolClick = (id: AtlasCanvasTool) => {
-    if (id === 'stamp') {
-      if (activeTool === 'stamp') {
-        setStampOpen((v) => !v)
-      } else {
-        onSelectTool('stamp')
-        setStampOpen(true)
-      }
-      return
-    }
-    if (id !== 'link' && linkingSourceLabel) onCancelLink?.()
-    setStampOpen(false)
-    onSelectTool(id)
-  }
-
-  const activeModeBanner = useMemo(() => {
-    if (pendingCreateLabel) {
-      return {
-        text: `Click map to place ${pendingCreateLabel}`,
-        onDone: onCancelPendingCreate
-      }
-    }
-    if (linkingSourceLabel) {
-      return {
-        text: `Link from ${linkingSourceLabel} → click destination prop or trigger`,
-        onDone: () => {
-          onCancelLink?.()
-          onSelectTool('select')
-        }
-      }
-    }
-    if (activeTool === 'link') {
-      return {
-        text: 'Click a source prop or trigger to start a link',
-        onDone: () => onSelectTool('select')
-      }
-    }
-    if (activeTool === 'stamp' && stampBrush) {
-      return {
-        text: `Stamping ${stampBrush.name} ×${stampBrush.count} · Click map to place`,
-        onDone: () => onSelectTool('select'),
-        stamp: true
-      }
-    }
-    if (activeTool === 'character') {
-      return { text: 'Click map to station a character', onDone: () => onSelectTool('select') }
-    }
-    if (activeTool === 'spawner') {
-      return { text: 'Click map to place a spawner', onDone: () => onSelectTool('select') }
-    }
-    if (activeTool === 'trigger') {
-      return { text: 'Click map to place a trigger zone', onDone: () => onSelectTool('select') }
-    }
-    if (activeTool === 'prop') {
-      return { text: 'Click map to place a prop', onDone: () => onSelectTool('select') }
-    }
-    return null
-  }, [
-    pendingCreateLabel,
-    onCancelPendingCreate,
-    linkingSourceLabel,
-    onCancelLink,
-    activeTool,
-    stampBrush,
-    onSelectTool
-  ])
+  /** While linking, the tool that links things shows as the active one. */
+  const shownActiveId = (linkingSourceLabel ? tools.tools.find((t) => t.linksThings)?.id : undefined) ?? activeTool?.id ?? null
+  const statusOf = (tool: AnyAtlasTool) =>
+    linkingSourceLabel && tool.linksThings ? `Link from ${linkingSourceLabel} → click destination prop or trigger` : tool.status(tools.propsOf(tool))
+  const pendingCreate = pendingCreateLabel ? { text: `Click map to place ${pendingCreateLabel}`, onDone: onCancelPendingCreate } : null
 
   const activeFlagCount = relevantFlags.filter((k) => Boolean(flags[k])).length
 
@@ -365,12 +302,7 @@ export function AtlasTopToolbar({
               <span className="text-dim">{backToPlace.mapName}</span>
             </button>
           )}
-          <div className="pointer-events-none flex h-7 items-center gap-2 border border-line/60 tone-panel-90 px-2.5 font-data text-[10px] text-dim shadow-panel">
-            <strong className="text-ink">{Math.round(zoom * 100)}%</strong>
-            <span className="text-line/70">·</span>
-            <strong className="text-secondary-ink">
-              {gridCols}×{gridRows}
-            </strong>
+          <StudioMapReadout studio={studio}>
             {(regionCount > 0 || placeCount > 0) && (
               <>
                 <span className="text-line/70">·</span>
@@ -378,93 +310,31 @@ export function AtlasTopToolbar({
                 <span className="text-tint-cyan">{placeCount}P</span>
               </>
             )}
-          </div>
+          </StudioMapReadout>
+          {saving}
         </div>
 
-        {/* Center: Primary Canvas Mode Tools (registered via toolRegistry 'world-atlas') */}
-        {!isPlayerMode && (
-          <div className="pointer-events-auto flex items-center gap-0.5 border border-line/60 tone-panel-90 p-0.5 shadow-panel">
-            {registeredAtlasTools.map((t, idx) => {
-              const prevGroup = idx > 0 ? registeredAtlasTools[idx - 1].group : t.group
-              const groupBreak = idx > 0 && prevGroup !== t.group
-              const active = activeTool === t.id || (t.id === 'link' && Boolean(linkingSourceLabel))
-              const btn = (
-                <button
-                  type="button"
-                  title={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
-                  onClick={() => handleToolClick(t.id as AtlasCanvasTool)}
-                  className={cn(
-                    'inline-flex h-6 shrink-0 items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors cursor-pointer',
-                    active
-                      ? 'border-accent bg-accent text-on-accent'
-                      : 'border-transparent text-dim hover:text-ink'
-                  )}
-                >
-                  <NamedIcon name={t.icon} className="h-3 w-3 shrink-0" />
-                  <span>{t.label}</span>
-                  {active && t.mode === 'armed' && (
-                    <span className="ml-0.5 h-1.5 w-1.5 rounded-full bg-on-accent/90" title="Armed — right-click or Esc to disarm" />
-                  )}
-                </button>
-              )
+        {/* Center: the tools both studios share and World Studio's own, from the shared tool bar */}
+          <StudioToolRail
+            className="pointer-events-auto"
+            tools={tools.tools}
+            activeToolId={shownActiveId}
+            onSelectTool={(t) => {
+              if (linkingSourceLabel && t.linksThings) onCancelLink?.()
+              tools.toggleTool(t.id)
+            }}
+            noticeOf={(t) => t.notice(tools.propsOf(t))}
+            fixOf={(t) => t.fix(tools.propsOf(t))}
+            flyoutOf={(t, close) => t.options(tools.propsOf(t), close)}
+            statusOf={statusOf}
+          />
 
-              if (t.id === 'stamp') {
-                return (
-                  <div key={t.id} className="flex items-center">
-                    {groupBreak && <div className="mx-0.5 h-3.5 w-px bg-line/45" />}
-                    <div ref={stampAnchorRef} className="relative">
-                      {btn}
-                      {activeTool === 'stamp' && stampOpen && (
-                        <FloatLayer
-                          anchor={stampAnchorRef}
-                          onClose={() => setStampOpen(false)}
-                          side="bottom"
-                          align="start"
-                          className="p-0"
-                        >
-                          <div className="flex items-center justify-between border-b border-line/50 px-2.5 py-1.5">
-                            <span className="font-label text-[10px] font-bold caps-10 text-accent-soft">
-                              Pick Stamp Brush
-                            </span>
-                            <Button
-                              size="sm"
-                              variant="ghost"
-                              onClick={() => setStampOpen(false)}
-                              className="h-5 px-1 text-[10px]"
-                            >
-                              Hide
-                            </Button>
-                          </div>
-                          <StampPickerPanel
-                            worldId={worldId}
-                            value={stampBrush}
-                            onPick={(brush) => {
-                              onStampBrushChange(brush)
-                              setStampOpen(false)
-                            }}
-                            actionHint="Pick one, then click map to stamp · Right-click cancels"
-                          />
-                        </FloatLayer>
-                      )}
-                    </div>
-                  </div>
-                )
-              }
-
-              return (
-                <div key={t.id} className="flex items-center">
-                  {groupBreak && <div className="mx-0.5 h-3.5 w-px bg-line/45" />}
-                  {btn}
-                </div>
-              )
-            })}
-          </div>
-        )}
 
         {/* Right: Focused Slate & View Triggers (shared StudioSlateButtonRow) */}
         <div className="pointer-events-auto flex flex-wrap items-center gap-1">
           <StudioSlateButtonRow
             items={[
+              ...studioMapButtons(studio),
               {
                 id: 'outliner',
                 label: 'Outliner',
@@ -474,7 +344,7 @@ export function AtlasTopToolbar({
                 group: 'spatial',
                 onClick: onToggleOutliner
               },
-              ...(!isPlayerMode && onToggleCatalog
+              ...(onToggleCatalog
                 ? [
                     {
                       id: 'catalog',
@@ -488,7 +358,7 @@ export function AtlasTopToolbar({
                     }
                   ]
                 : []),
-              ...(!isPlayerMode && onEditTerritory
+              ...(onEditTerritory
                 ? [
                     {
                       id: 'territory',
@@ -543,7 +413,6 @@ export function AtlasTopToolbar({
                 <div className="max-h-64 overflow-y-auto">
                   <CanvasLayerList reorderable={false} />
                 </div>
-                {!isPlayerMode && (
                   <div className="border-t border-line/45 tone-well-50 p-2">
                     <Button
                       size="sm"
@@ -558,12 +427,11 @@ export function AtlasTopToolbar({
                       Layer Flag Gating…
                     </Button>
                   </div>
-                )}
               </div>
             )}
           </Popover>
 
-          {!isPlayerMode && relevantFlags.length > 0 && (
+          {relevantFlags.length > 0 && (
             <Popover
               align="end"
               side="bottom"
@@ -615,21 +483,16 @@ export function AtlasTopToolbar({
         </div>
       </div>
 
-      {/* Floating Contextual Mode Strip (only visible while a tool / draw / link / spawn mode is active) */}
-      {activeModeBanner && (
+      {/* A place or region being created waits for a click on the map */}
+      {pendingCreate && (
         <div
           data-slate-avoid="top"
-          className="pointer-events-auto absolute left-1/2 top-11 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 border border-accent/45 tone-panel-95 px-2.5 py-1 text-[11px] text-accent shadow-panel font-ui select-none"
+          className="pointer-events-auto absolute left-1/2 top-11 z-30 flex -translate-x-1/2 flex-wrap items-center gap-2 border border-accent/45 tone-panel-95 px-2.5 py-1 text-[11px] text-accent shadow-panel font-ui select-none phone:w-max phone:max-w-[calc(100vw-1rem)]"
         >
-          <span className="truncate font-semibold">{activeModeBanner.text}</span>
+          <span className="truncate font-semibold">{pendingCreate.text}</span>
           <span className="hidden text-[10px] text-dim sm:inline">· Right-click or Esc cancels</span>
-          {activeModeBanner.stamp && (
-            <Button size="sm" variant="secondary" onClick={() => setStampOpen((v) => !v)}>
-              Brush…
-            </Button>
-          )}
-          {activeModeBanner.onDone && (
-            <Button size="sm" variant="ghost" icon={<X />} onClick={activeModeBanner.onDone}>
+          {pendingCreate.onDone && (
+            <Button size="sm" variant="ghost" icon={<X />} onClick={pendingCreate.onDone}>
               Done
             </Button>
           )}

@@ -11,7 +11,8 @@ import { ParamRows } from '../components/game/ParamRows'
 import { generateImage } from '../components/pictures/GenerateImageModal'
 import { useImageHost } from '../store/image'
 import { formatRelative } from '../lib/format'
-import { chatSwapNotice, describeImageProgress } from '../lib/imageHostProgress'
+import { chatSwapNotice } from '../lib/chatSwapNotice'
+import { imageWorkStatus, useImageWork } from '../components/pictures/imageWork'
 import { openHelperInstaller } from '../lib/openServer'
 import { failed } from '../lib/notify'
 import { useViewPlace } from '../lib/viewPlace'
@@ -34,7 +35,7 @@ function ImageServerPanel({ state }: { state: InstallHelperState }) {
   const tone = host.status === 'error' ? 'error' : busy ? 'busy' : host.status === 'ready' ? 'ok' : 'idle'
   const swapNotice = chatSwapNotice(state.settings.autoSwapChatModel)
   const keepLoaded = Boolean(state.settings.keepServerLoaded)
-  const progressInfo = describeImageProgress(host, host.modelName)
+  const progressInfo = imageWorkStatus(useImageWork(host))
   return (
     <SettingCard
       title="Image diffusion server"

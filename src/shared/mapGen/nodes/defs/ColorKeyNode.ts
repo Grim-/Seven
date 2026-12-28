@@ -63,7 +63,7 @@ function scalarLane(lanes: unknown[], idx: number, fallback: number): number {
   return fallback
 }
 
-import { ColorPort, FloatPort } from '../ports'
+import { ColorPort, FloatPort, colorFieldPort } from '../ports'
 
 export class ColorKeyNode extends MapNodeDef {
   readonly id = 'color_key_mask'
@@ -74,7 +74,7 @@ export class ColorKeyNode extends MapNodeDef {
     'Isolates a color range from an Image or color field in perceptual OKLab space so highlights and shadows of the same material stay grouped.'
 
   readonly inputs: readonly MapInputSpec[] = [
-    new ColorPort('color', 'Color', { hint: 'Source RGBA color field (e.g. from an Image node).' }),
+    colorFieldPort(),
     new ColorPort('target', 'Target Color', { default: [0.35, 0.78, 0.74, 1], hint: 'The color to isolate into a mask.' }),
     new FloatPort('tolerance', 'Tolerance', { default: 0.22, span: { min: 0.01, max: 1, step: 0.01 }, hint: 'How far from Target Color pixels can drift and still match.' }),
     new FloatPort('softness', 'Softness', { default: 0.06, span: { min: 0, max: 0.5, step: 0.01 }, hint: 'Feather width along the edge of the color match.' }),

@@ -1,10 +1,12 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
 import { OwnWordsRow } from '../../layouts/OwnWordsRow'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import { useStagePropHandler } from '../../StagePropsLayer'
 import type { StageProps } from '../../types'
+import { STORY_STATE, useStoryKeys } from '../../../../../lib/storyKeys'
+import { pickerKeys } from '../../../../../store/keybinds'
 
 function PlayerInputStage(stageProps: StageProps) {
   const { node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather } = stageProps
@@ -29,20 +31,10 @@ function PlayerInputStage(stageProps: StageProps) {
   )
 
   const choices = node.data.choiceOptions ?? []
-  useEffect(() => {
-    if (inputMode !== 'choices' || !choices.length) return
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      const n = Number(e.key)
-      if (Number.isInteger(n) && n >= 1 && n <= choices.length) {
-        e.preventDefault()
-        commit(interpolateStoryVars(choices[n - 1], mergedFlags))
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [inputMode, choices, mergedFlags, commit])
+  useStoryKeys(
+    { more: pickerKeys(STORY_STATE, { pick: (n) => n >= 1 && n <= choices.length && commit(interpolateStoryVars(choices[n - 1], mergedFlags)) }) },
+    inputMode === 'choices' && choices.length > 0
+  )
 
   return (
     <StageShell

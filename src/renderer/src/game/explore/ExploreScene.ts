@@ -2,10 +2,14 @@ import { interactionPoint } from '@shared/game/components/InteractionPoint'
 import { STANCE_BADGE, type FactionStance } from '@shared/game/factions'
 import type { GameSave } from '@shared/game/save'
 import { Container, Graphics } from 'pixi.js'
-import { asToken, isBeingMapObject, mapArea, type MapData, type ObjectLayerData, type PlaceVisitor } from '@shared/maps'
-import { formHas, shapeBounds, smallestAt, type Point } from '@shared/shapes'
+import { asToken, isBeingMapObject, mapBounds, spaceArea, type MapData, type MapSpace, type ObjectLayerData, type PlaceVisitor } from '@shared/maps'
+import { sameArea } from '@shared/mapLayers/area'
+import { mapSpace } from '@shared/mapLayers/completeMap'
+import { formHas, shapeBounds, smallestAt, type Bounds, type Point } from '@shared/shapes'
 import type { TriggerDef } from '@shared/game/triggers'
-import { buildNavGrid, findPath, type NavGrid } from '@shared/game/nav'
+import type { MapNav } from '@shared/game/nav'
+import type { HeldMap } from '@shared/mapLayers'
+import { noteFailure } from '../../store/problems'
 import { GameEntity, type Catalog, type ClockState } from '@shared/game/core'
 import { heldItems, recordHealth, resourcesOf } from '@shared/game/components'
 import type { MapToken } from '../../components/maps/TokenLayer'
@@ -18,13 +22,27 @@ import { EventBus } from '../engine/EventBus'
 import { MapView } from '../map/MapView'
 import { PlaceLabel } from './PlaceLabel'
 import { PlaceAreas } from './PlaceAreas'
-import { TokenView, type TokenBar } from './TokenView'
+import { RegionEdges } from './RegionEdges'
+import { TokenView, type TokenBar, type TokenRole } from './TokenView'
+import { MapHold } from './MapHold'
+import { PLAY_WORK_AREA } from '@shared/game/playWork'
+import { windowWork } from '../../store/work'
+import type { WorkHandle } from '@shared/work'
 import { MoveMarker } from './MoveMarker'
 import { Walk } from './Walk'
 import { WorldClock, type ClockView } from './WorldClock'
+import { PlaceInsideViews, type InsideChunks } from './PlaceInsideViews'
+import { insideAt, type InsideSpot, type PlaceInside } from '@shared/game/placeInsides'
 
 export interface ExploreData {
-  map: MapData
+  /** The space played: one map layer of the map, at its own 0,0. */
+  map: MapSpace
+  /** The map's chunks, read as they come into use. */
+  held: HeldMap
+  /** Which region owns each of the map's cells, drawn as soft edges. */
+  cellRegions?: Readonly<Record<string, string>>
+  /** The region the player is in; its edges come forward on crossing into it. */
+  hereRegion?: string | null
   entrances: Record<string, Point>
   tokens: MapToken[]
   markers: Record<string, PlaceVisitor[]>
@@ -46,8 +64,14 @@ export interface ExploreData {
   partyIds?: readonly string[]
   partyTravelMode?: 'crest' | 'group'
   cameraFollow?: boolean
+  /** How many chunks around the view and the party are held (a setting). */
+  chunkRing?: number
   planWalk?: (start: Point, path: Point[]) => number | null
   walkSpeedMultiplier?: number
+  /** The maps inside places entered from here, drawn over their entrances when zoomed in. */
+  insides?: readonly PlaceInside[]
+  /** How those maps' chunks are read; unset, none is drawn. */
+  insideChunks?: InsideChunks
 }
 
 export interface ExploreEvents {
@@ -60,27 +84,41 @@ export interface ExploreEvents {
   arrive: { sheet: string; at: Point; place: string | null; feet: number; seconds?: number }
   time: ClockView | null
   trigger: { id: string; sheet: string }
+  /** The walker stepped off one collision patch onto another: the types left and entered ('' for none). */
+  ground: { sheet: string; left: string; entered: string }
   object: { object: ObjectLayerData; hit: PointerHit }
   objectMenu: { object: ObjectLayerData; hit: PointerHit }
   objectHover: { object: ObjectLayerData | null }
+  /** A spot on a place's map drawn over its entrance was clicked. */
+  inside: { spot: InsideSpot; hit: PointerHit }
   blankMenu: { hit: PointerHit }
   camera: View
+  /** Whether the map in view is drawn yet (its chunks on screen read and painted); false again for another map. */
+  shown: boolean
 }
 
 const TOKEN_SMALLEST = 40
 const MARKER_SIDE = 20
 const MARKER_GAP = 4
 const WALK_TILES_PER_SECOND = 4
+
+/** A collision patch underfoot (its joined id) and its type ('' for none). */
+interface Ground {
+  patch: number
+  type: string
+}
 const FOLLOW_EDGE = 0.25
 const NIGHT_DARKNESS = 0.55
 const NIGHT_COLOUR = '#05070f'
 
 const MIN_VISIBLE_OVERLAP = 48
 
-function isViewVisible(view: View, area: { w: number; h: number }, screen: { width: number; height: number }): boolean {
+function isViewVisible(view: View, area: Bounds, screen: { width: number; height: number }): boolean {
   if (!(view.zoom > 0) || area.w <= 0 || area.h <= 0 || screen.width <= 0 || screen.height <= 0) return false
-  const overlapX = Math.min(screen.width, view.x + area.w * view.zoom) - Math.max(0, view.x)
-  const overlapY = Math.min(screen.height, view.y + area.h * view.zoom) - Math.max(0, view.y)
+  const left = view.x + area.x * view.zoom
+  const top = view.y + area.y * view.zoom
+  const overlapX = Math.min(screen.width, left + area.w * view.zoom) - Math.max(0, left)
+  const overlapY = Math.min(screen.height, top + area.h * view.zoom) - Math.max(0, top)
   return overlapX >= Math.min(MIN_VISIBLE_OVERLAP, area.w * view.zoom) && overlapY >= Math.min(MIN_VISIBLE_OVERLAP, area.h * view.zoom)
 }
 
@@ -89,26 +127,43 @@ export class ExploreScene implements Scene {
   readonly events = new EventBus<ExploreEvents>()
   private engine!: GameEngine
   private mapView: MapView | null = null
+  /** The map as last drawn, over a newer drawing of it until that is painted, so a saved change never blanks the stage. */
+  private leavingView: MapView | null = null
+  /** The map view whose chunks on screen are all read. */
+  private readView: MapView | null = null
   private tokenLayer = new Container()
   private tokens = new Map<string, TokenView>()
   private markers = new Map<string, TokenView>()
   private label: PlaceLabel | null = null
   private zoom = 0
   private lastCamera: View | null = null
+  /** The map view whose chunks on screen were last painted. */
+  private shownMap: MapView | null = null
+  /** The held map last made into the space played, and that space. */
+  private heldSpaceOf: { from: MapData; space: MapSpace } | null = null
   private gone = false
-  private nav: NavGrid | null = null
-  private navFor: MapData | null = null
-  private navFlags = ''
+  /** What of the map is held (on screen and along the walk), and its walking grid. */
+  private hold: MapHold | null = null
+  /** Counts walks asked for, so a route found after a newer walk (or a stop) is dropped. */
+  private walkTurn = 0
+  /** The part of the map last on screen (map pixels). */
+  private lastArea: Bounds | null = null
   private walk: { seconds?: number; view: TokenView; walk: Walk; onArrive?: () => void } | null = null
+  /** The patch the walker stands on while walking. */
+  private ground: Ground | null = null
   private marker: MoveMarker | null = null
   private clock: WorldClock | null = null
   private clockFor = ''
   private night = new Graphics()
   private aimOverlay = new Graphics()
   private triggerAreas: PlaceAreas | null = null
+  private regionEdges: RegionEdges | null = null
+  private insideViews: PlaceInsideViews | null = null
   private inside = new Set<string>()
   private leaderTrail: Point[] = []
   private lastPartyMode: 'crest' | 'group' | null = null
+  /** Whether the map in view is drawn yet (`shown`). */
+  private drawn = false
 
   constructor(
     private data: ExploreData,
@@ -117,15 +172,32 @@ export class ExploreScene implements Scene {
 
   enter(engine: GameEngine): void {
     this.engine = engine
-    const area = mapArea(this.data.map)
-    engine.camera.setArea(area)
+    // A new stage starts undrawn until its chunks on screen are read and painted.
+    this.drawn = false
+    this.events.emit('shown', false)
+    const area = mapBounds(this.data.map)
+    engine.camera.setArea(area, this.data.map.tile)
     if (this.start && isViewVisible(this.start, area, engine.app.screen)) engine.camera.set(this.start)
-    else engine.camera.fit(false)
+    else {
+      engine.camera.fit(false)
+      // A map too big to show whole opens on the player, not on its middle.
+      const mine = this.data.tokens.find((t) => t.visitor.sheet === this.data.mine)
+      if (mine && !engine.camera.fitsWhole) engine.camera.centerOn(mine.at, false)
+    }
     this.marker = new MoveMarker(engine)
     this.triggerAreas = new PlaceAreas(engine, 'purple')
     this.aimOverlay.eventMode = 'none'
     this.night.eventMode = 'none'
-    this.root.addChild(this.triggerAreas.root, this.aimOverlay, this.marker.root, this.tokenLayer, this.night)
+    this.regionEdges = new RegionEdges(engine)
+    this.ensureHold()
+    this.holdParty()
+    this.walking().catch(noteFailure('play', 'Could not work out the ways across the map'))
+    this.regionEdges.set(this.heldSpace(), this.data.cellRegions, this.data.hereRegion ?? null)
+    if (this.data.insideChunks) {
+      this.insideViews = new PlaceInsideViews(engine, this.data.insideChunks)
+      this.root.addChild(this.insideViews.root)
+    }
+    this.root.addChild(this.regionEdges.root, this.triggerAreas.root, this.aimOverlay, this.marker.root, this.tokenLayer, this.night)
     this.label = new PlaceLabel(engine)
     engine.input.blank = {
       tap: (hit) => {
@@ -148,26 +220,112 @@ export class ExploreScene implements Scene {
   }
 
   setData(data: ExploreData): void {
-    const redraw = data.map !== this.data.map
+    const redraw = data.map !== this.data.map || data.held !== this.data.held
+    const otherArea = data.map.space !== this.data.map.space || !sameArea(spaceArea(data.map), spaceArea(this.data.map))
     this.data = data
     if (!this.engine) return
+    // Another space, or this one grown or cut back, is another area to look over; the view stays where it is.
+    if (otherArea) this.engine.camera.setArea(mapBounds(data.map), data.map.tile)
+    this.ensureHold()
+    this.holdParty()
+    this.walking().catch(noteFailure('play', 'Could not work out the ways across the map'))
     if (redraw) this.drawMap(false)
+    this.regionEdges?.set(this.heldSpace(), data.cellRegions, data.hereRegion ?? null)
+    if (this.lastArea) this.insideViews?.look(data.insides ?? [], this.lastArea, this.engine.camera.zoom)
     this.sync()
     this.engine.invalidate()
+  }
+
+  /** Says whether the map in view is drawn yet, when that changes. */
+  private setDrawn(drawn: boolean): void {
+    if (drawn === this.drawn) return
+    this.drawn = drawn
+    this.events.emit('shown', drawn)
+  }
+
+  /** Holds the space's chunks, made again when the map is read afresh or another space is played. */
+  private ensureHold(): void {
+    if (this.hold?.held === this.data.held && this.hold.space === this.data.map.space) return
+    this.hold = new MapHold(this.data.held, this.data.map.space, () => this.chunksChanged(), noteFailure('play', 'Could not read the map again'))
+  }
+
+  /** The space as held now (with the cells of the chunks read so far): the same one until the held map changes. */
+  private heldSpace(): MapSpace {
+    const from = this.data.held.map()
+    const space = this.data.map.space
+    const was = this.heldSpaceOf
+    if (was && was.from === from && was.space.space === space) return was.space
+    const next = mapSpace(from, space)
+    this.heldSpaceOf = { from, space: next }
+    return next
+  }
+
+  /** The chunks around the party (and the ring the setting asks for) are held wherever the view is. */
+  private holdParty(): void {
+    const hold = this.hold
+    if (!hold) return
+    hold.setRing(this.data.chunkRing ?? 1)
+    const party = new Set([...(this.data.partyIds ?? []), ...(this.data.mine ? [this.data.mine] : [])])
+    const at = this.data.tokens.filter((t) => party.has(t.visitor.sheet)).map((t) => t.at)
+    hold.around(at).catch(noteFailure('play', 'Could not read the map around the party'))
+  }
+
+  /** Chunks were read or let go: what is drawn from them follows. */
+  private chunksChanged(): void {
+    if (this.gone) return
+    this.regionEdges?.set(this.heldSpace(), this.data.cellRegions, this.data.hereRegion ?? null)
+    this.showHeld()
+    if (this.lastArea) this.regionEdges?.show(this.lastArea)
+    this.engine?.invalidate()
+  }
+
+  /** Shows what is held of the map now where the camera looks. */
+  private showHeld(): void {
+    if (!this.lastArea || !this.mapView) return
+    this.mapView.show(this.lastArea)
+    // Far out, chunks already drawn into their pictures are let go.
+    const skip = this.mapView.pictured()
+    if (skip) this.hold?.look(this.lastArea, skip).catch(noteFailure('play', 'Could not read the map'))
+  }
+
+  /** Part of the map in view was painted; once `all` of it is, the drawing it replaces goes. */
+  private mapPainted(view: MapView, all: boolean): void {
+    if (this.gone || view !== this.mapView) return
+    if (all) {
+      this.showHeld()
+      this.finishMap()
+    }
+    this.engine.invalidate()
+  }
+
+  /** Once the map in view is read and painted: the drawing before it goes, and the stage counts as shown. */
+  private finishMap(): void {
+    if (this.gone || !this.mapView?.painted || this.readView !== this.mapView) return
+    this.leavingView?.destroy()
+    this.leavingView = null
+    this.setDrawn(true)
   }
 
   private drawMap(fade: boolean): void {
     const engine = this.engine
     if (!engine) return
     const map = this.data.map
-    void MapView.load(map, engine.assets, (target, object) => {
-      if (isBeingMapObject(object)) {
+    const held = this.data.held
+    const liveBeingObjects = new Set(
+      this.data.tokens
+        .filter((t) => Boolean(t.being) && t.visitor.game?.template.kind === 'map_object')
+        .map((t) => t.visitor.game!.template.id)
+    )
+    void MapView.load(map, engine.assets, held, (target, object) => {
+      if (isBeingMapObject(object) && liveBeingObjects.has(object.id)) {
         target.visible = false
         return
       }
       engine.input.bind(target, {
         tap: (hit) => {
-          this.events.emit('object', { object, hit })
+          const spot = insideAt(this.data.insides ?? [], engine.camera.zoom, hit.world)
+          if (spot) this.events.emit('inside', { spot, hit })
+          else this.events.emit('object', { object, hit })
         },
         menu: (hit) => {
           if (hit.native.shiftKey) {
@@ -179,10 +337,8 @@ export class ExploreScene implements Scene {
         hover: (over) => this.events.emit('objectHover', { object: over ? object : null })
       })
     }).then((view) => {
-      if (this.gone || this.data.map !== map) return view.destroy()
-      this.mapView?.destroy()
-      this.mapView = view
-      this.root.addChildAt(view.root, 0)
+      if (this.gone || this.data.map !== map || this.data.held !== held) return view.destroy()
+      this.replaceMap(view)
       if (fade) {
         view.root.alpha = 0
         engine.tweens.to(view.root, { alpha: 1 }, 0.4)
@@ -190,6 +346,18 @@ export class ExploreScene implements Scene {
       this.zoom = 0
       engine.invalidate()
     })
+  }
+
+  /** Puts a new drawing of the map under the one before it, which stays until the new one is painted (unless it was of another space). */
+  private replaceMap(view: MapView): void {
+    const was = this.mapView
+    const before = this.leavingView ?? was
+    const same = before?.map.id === view.map.id && before.map.space === view.map.space
+    for (const old of new Set([this.leavingView, was])) if (old && !(same && old === before)) old.destroy()
+    this.leavingView = same ? before : null
+    view.onPainted = (all) => this.mapPainted(view, all)
+    this.mapView = view
+    this.root.addChildAt(view.root, 0)
   }
 
   private syncClock(): void {
@@ -214,22 +382,107 @@ export class ExploreScene implements Scene {
   }
 
   private shade(): void {
-    const area = mapArea(this.data.map)
+    const area = mapBounds(this.data.map)
     const dark = this.clock ? (1 - this.clock.daylight) * NIGHT_DARKNESS : 0
     this.night.clear()
-    if (dark > 0.01) this.night.rect(0, 0, area.w, area.h).fill({ color: NIGHT_COLOUR, alpha: dark })
+    if (dark > 0.01) this.night.rect(area.x, area.y, area.w, area.h).fill({ color: NIGHT_COLOUR, alpha: dark })
     this.engine?.invalidate()
   }
 
-  private grid(): NavGrid {
-    const map = this.data.map
-    const key = JSON.stringify(this.data.thingFlags ?? {})
-    if (!this.nav || this.navFor !== map || this.navFlags !== key) {
-      this.nav = buildNavGrid(map, this.data.thingFlags ?? {})
-      this.navFor = map
-      this.navFlags = key
+  /** Where the player's character can walk, with the map's routes known; null until the game's collision types have loaded. */
+  private async walking(): Promise<MapNav | null> {
+    const catalog = this.data.catalog
+    const hold = this.hold
+    if (!catalog || !hold) return null
+    const walker = this.data.tokens.find((t) => t.visitor.sheet === this.data.mine)?.visitor.game ?? null
+    return hold.walkingNav(this.data.map, catalog, this.data.thingFlags ?? {}, walker ? GameEntity.fromRecord(walker, catalog) : undefined, walker)
+  }
+
+  /** Whether the player's character could stand at a point (its chunk is read first). */
+  async canStand(point: Point): Promise<boolean> {
+    const nav = await this.walking()
+    return nav && this.hold ? this.hold.openAt(nav, point) : false
+  }
+
+  /** What the ground at a point costs to cross (1 when the grid isn't ready or the point is off it). */
+  private groundCost(at: Point): number {
+    const grid = this.hold?.current?.grid
+    if (!grid) return 1
+    const [c, r] = grid.cellOf(at)
+    return grid.held(c, r) ? grid.costAt(c, r) : 1
+  }
+
+  /** The collision patch under a point and its type ('' for none); null off the map or before the grid is ready. */
+  private groundAt(at: Point): Ground | null {
+    const nav = this.hold?.current
+    if (!nav) return null
+    const [c, r] = nav.grid.cellOf(at)
+    return nav.grid.held(c, r) ? { patch: nav.grid.zoneAt(c, r), type: nav.groundAt(c, r) } : null
+  }
+
+  /**
+   * Finds the player's route to `dest` (reading the chunks along it) and starts walking it; `trim` shortens the route
+   * (empty when already there). Shows that there is no way when none is found. A newer walk or a stop drops this one.
+   * Reported as Play work while the stage waits on it, which the player can stop before the party sets off.
+   */
+  private walkRoute(view: TokenView, dest: Point, marker: Point, trim: (path: Point[]) => Point[], onArrive?: () => void, onThere?: () => void, onNoWay?: () => void): Promise<void> {
+    const turn = ++this.walkTurn
+    return windowWork.run({ label: 'Finding the way', area: PLAY_WORK_AREA, subject: this.data.map.id, cancellable: true }, (work) =>
+      this.setOff(work, turn, view, dest, marker, trim, onArrive, onThere, onNoWay)
+    )
+  }
+
+  /** `walkRoute`'s work: learns the roads, reads the road ahead, then sets off (unless dropped or stopped on the way). */
+  private async setOff(work: WorkHandle, turn: number, view: TokenView, dest: Point, marker: Point, trim: (path: Point[]) => Point[], onArrive?: () => void, onThere?: () => void, onNoWay?: () => void): Promise<void> {
+    const hold = this.hold
+    // A newer walk owns the road it asked for; a stopped one lets the road it read go.
+    const dropped = (): boolean => {
+      if (turn !== this.walkTurn || this.gone) return true
+      if (!work.signal.aborted) return false
+      hold?.endWalk()
+      return true
     }
-    return this.nav
+    work.phase('Learning the roads')
+    const nav = await this.walking()
+    if (dropped()) return
+    work.phase('Reading the road ahead')
+    const raw = nav && hold ? await hold.route(nav, view.at, dest) : null
+    if (dropped()) return
+    const noWay = () => {
+      hold?.endWalk()
+      this.marker?.show(marker, false)
+      this.engine?.invalidate()
+      onNoWay?.()
+    }
+    if (!raw) return noWay()
+    const path = trim(raw)
+    if (path.length === 0) {
+      hold?.endWalk()
+      onThere?.()
+      return
+    }
+    this.inside = this.zonesAt(view.at)
+    const seconds = this.data.planWalk?.(view.at, path)
+    if (seconds === null) return noWay()
+    const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
+    this.walk = { seconds, view, walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w, (p) => this.groundCost(p)), onArrive }
+    this.ground = this.groundAt(view.at)
+    this.marker?.show(this.walk.walk.end, true)
+    this.engine?.invalidate()
+  }
+
+  /** A walk went wrong: the road it read is let go (its work already routed the failure to Problems). */
+  private walkFailed = () => {
+    this.hold?.endWalk()
+  }
+
+  /** Says when the walker steps from one patch onto another, so its types' On leave and On enter run once per patch. */
+  private crossGround(sheet: string, at: Point): void {
+    const now = this.groundAt(at)
+    const was = this.ground
+    this.ground = now
+    if (!now || !was || now.patch === was.patch) return
+    this.events.emit('ground', { sheet, left: was.type, entered: now.type })
   }
 
   private live(): TriggerDef[] {
@@ -247,7 +500,8 @@ export class ExploreScene implements Scene {
     return new Set(this.live().filter((t) => formHas(t.shape, point)).map((t) => t.id))
   }
 
-  walkTo(target: Point, onArrive?: () => void): boolean {
+  /** Walks the player to `target`; `onNoWay` hears when no route reaches it (the marker shows it too). */
+  walkTo(target: Point, onArrive?: () => void, onNoWay?: () => void): boolean {
     const view = this.data.mine ? this.tokens.get(this.data.mine) : undefined
     if (!view) return false
 
@@ -260,23 +514,7 @@ export class ExploreScene implements Scene {
         onArrive?.()
       })
     }
-    this.inside = this.zonesAt(view.at)
-    const path = findPath(this.grid(), view.at, target)
-    if (!path) {
-      this.marker?.show(target, false)
-      this.engine?.invalidate()
-      return true
-    }
-    const seconds = this.data.planWalk?.(view.at, path)
-    if (seconds === null) {
-      this.marker?.show(target, false)
-      this.engine?.invalidate()
-      return true
-    }
-    const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
-    this.walk = { seconds, view, walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w), onArrive }
-    this.marker?.show(this.walk.walk.end, true)
-    this.engine?.invalidate()
+    this.walkRoute(view, target, target, (path) => path, onArrive, undefined, onNoWay).catch(this.walkFailed)
     return true
   }
 
@@ -347,40 +585,13 @@ export class ExploreScene implements Scene {
       return true
     }
 
-    const grid = this.grid()
-    const cell = grid.cellOf(target)
-    const openCell = grid.nearestOpen(cell[0], cell[1])
-    const dest = openCell ? grid.centre(openCell[0], openCell[1]) : target
-    const rawPath = findPath(grid, view.at, dest)
-    if (!rawPath) {
-      this.marker?.show(target, false)
-      this.engine?.invalidate()
-      return true
-    }
-    const path = this.trimPathToStop(view.at, rawPath, target, stopDist)
-    if (path.length === 0) {
-      onReach()
-      return true
-    }
-    this.inside = this.zonesAt(view.at)
-    const seconds = this.data.planWalk?.(view.at, path)
-    if (seconds === null) {
-      this.marker?.show(target, false)
-      this.engine?.invalidate()
-      return true
-    }
-    const speedMult = Math.max(0.2, Math.min(2.5, this.data.walkSpeedMultiplier ?? 1))
-    this.walk = {
-      seconds, view,
-      walk: new Walk(view.at, path, WALK_TILES_PER_SECOND * speedMult * this.data.map.tile.w),
-      onArrive: onReach
-    }
-    this.marker?.show(this.walk.walk.end, true)
-    this.engine?.invalidate()
+    this.walkRoute(view, target, target, (path) => this.trimPathToStop(view.at, path, target, stopDist), onReach, onReach).catch(this.walkFailed)
     return true
   }
 
   stopWalk(): void {
+    this.walkTurn++
+    this.hold?.endWalk()
     if (!this.walk) return
     this.walk.view.stopWalking()
     for (const fKey of this.followerKeys()) {
@@ -467,14 +678,27 @@ export class ExploreScene implements Scene {
     const player = this.data.tokens.find((t) => t.visitor.sheet === this.data.mine)?.visitor.game
     const viewer = player && catalog ? GameEntity.fromRecord(player, catalog) : null
     const activePartyCount = followers.length + (this.data.mine ? 1 : 0)
+    const companionImages = followers.map((fKey) => this.data.tokens.find((t) => (t.visitor.token || t.visitor.sheet) === fKey)?.visitor.image ?? null)
     const seen = new Set<string>()
     for (const token of this.data.tokens) {
       const key = token.visitor.token || token.visitor.sheet
       const isMine = Boolean(token.visitor.sheet && token.visitor.sheet === this.data.mine)
-      const foldedInCrest = partyMode === 'crest' && followerSet.has(key)
+      const isCompanion = followerSet.has(key)
+      const foldedInCrest = partyMode === 'crest' && isCompanion
       const visible = !foldedInCrest && (!token.visitor.hidden || isMine)
       seen.add(key)
       const border = this.tokenLook(token.visitor)
+      const role: TokenRole = isMine
+        ? 'party'
+        : isCompanion
+          ? 'companion'
+          : token.being
+            ? 'being'
+            : token.visitor.disposition === 'hostile'
+              ? 'hostile'
+              : token.visitor.disposition === 'friendly'
+                ? 'friendly'
+                : 'neutral'
       const record = token.visitor.game
       const entity = record && catalog ? GameEntity.fromRecord(record, catalog) : null
       const voyage = this.data.voyages?.[key]
@@ -487,21 +711,21 @@ export class ExploreScene implements Scene {
       ] : []
       const known = this.tokens.get(key)
       if (known) {
-        known.setBorder(border)
+        known.setBorder(border, role)
         known.setBars(this.barsOf(entity))
         known.setGlyphs(glyphs)
-        known.setPartySize(isMine && partyMode === 'crest' ? activePartyCount : 1)
+        known.setParty(isMine && partyMode === 'crest' ? activePartyCount : 1, isMine && partyMode === 'crest' ? companionImages : [])
         known.root.visible = visible
         known.root.alpha = token.visitor.hidden ? 0.45 : 1
         known.update(token)
         continue
       }
-      const view = new TokenView(this.engine, token, { base, smallest: TOKEN_SMALLEST, label: true, border })
+      const view = new TokenView(this.engine, token, { base, smallest: TOKEN_SMALLEST, label: true, border, role })
       view.root.visible = visible
       view.root.alpha = token.visitor.hidden ? 0.45 : 1
       view.setBars(this.barsOf(entity))
       view.setGlyphs(glyphs)
-      view.setPartySize(isMine && partyMode === 'crest' ? activePartyCount : 1)
+      view.setParty(isMine && partyMode === 'crest' ? activePartyCount : 1, isMine && partyMode === 'crest' ? companionImages : [])
       this.engine.input.bind(view.root, {
         tap: (hit) => {
           this.events.emit('token', { token: view.token, hit })
@@ -534,8 +758,14 @@ export class ExploreScene implements Scene {
           cancel: () => view.snapBack()
         }
       })
-      view.root.on('pointerover', () => this.events.emit('tokenHover', { token: view.token }))
-      view.root.on('pointerout', () => this.events.emit('tokenHover', { token: null }))
+      view.root.on('pointerover', () => {
+        view.setHovered(true)
+        this.events.emit('tokenHover', { token: view.token })
+      })
+      view.root.on('pointerout', () => {
+        view.setHovered(false)
+        this.events.emit('tokenHover', { token: null })
+      })
       this.tokens.set(key, view)
       this.tokenLayer.addChild(view.root)
     }
@@ -566,7 +796,7 @@ export class ExploreScene implements Scene {
 
   private drawAimOverlay(): void {
     this.aimOverlay.clear()
-    const tileW = this.data.map.tile.w || 32
+    const tileW = this.data.map.tile.w
     const tileFeet = this.data.tileFeet ?? 5
 
     if (this.data.aiming && (this.data.aimRange ?? 0) > 0) {
@@ -616,8 +846,8 @@ export class ExploreScene implements Scene {
       if (p.x > maxX) maxX = p.x
       if (p.y > maxY) maxY = p.y
     }
-    const tileW = this.data.map.tile.w || 32
-    const tileH = this.data.map.tile.h || 32
+    const tileW = this.data.map.tile.w
+    const tileH = this.data.map.tile.h
     const padX = tileW * 3.5
     const padY = tileH * 3.5
     const width = Math.max(tileW * 4, maxX - minX + padX * 2)
@@ -652,6 +882,14 @@ export class ExploreScene implements Scene {
     } else {
       this.engine.camera.centerOn(point, true)
     }
+  }
+
+  /** Where the camera looks (map pixels) and its zoom; null before the stage is up. */
+  lookingAt(): { at: Point; zoom: number } | null {
+    if (!this.engine) return null
+    const cam = this.engine.camera.current
+    const screen = this.engine.app.screen
+    return { at: { x: (screen.width / 2 - cam.x) / cam.zoom, y: (screen.height / 2 - cam.y) / cam.zoom }, zoom: cam.zoom }
   }
 
   resetCamera(): void {
@@ -725,6 +963,7 @@ export class ExploreScene implements Scene {
       else if (t.fires === 'exit' && !now.has(t.id) && this.inside.has(t.id)) this.events.emit('trigger', { id: t.id, sheet: going.view.key })
     }
     this.inside = now
+    this.crossGround(going.view.key, at)
     this.engine.invalidate()
     if (!going.walk.done) return
     const callback = going.onArrive
@@ -760,7 +999,8 @@ export class ExploreScene implements Scene {
 
   render(): void {
     const cam = this.engine.camera.current
-    if (!this.lastCamera || Math.abs(this.lastCamera.x - cam.x) > 1e-4 || Math.abs(this.lastCamera.y - cam.y) > 1e-4 || Math.abs(this.lastCamera.zoom - cam.zoom) > 1e-6) {
+    const moved = !this.lastCamera || Math.abs(this.lastCamera.x - cam.x) > 1e-4 || Math.abs(this.lastCamera.y - cam.y) > 1e-4 || Math.abs(this.lastCamera.zoom - cam.zoom) > 1e-6
+    if (moved) {
       this.lastCamera = cam
       this.events.emit('camera', cam)
     }
@@ -769,6 +1009,26 @@ export class ExploreScene implements Scene {
       this.zoom = zoom
       this.mapView?.zoomed(zoom)
       this.marker?.layout(zoom)
+    }
+    if (moved || this.shownMap !== this.mapView) {
+      // Only the map's chunks on screen (and one around them) are read, painted and held, and only their region edges drawn.
+      const screen = this.engine.app.screen
+      const area = { x: -cam.x / cam.zoom, y: -cam.y / cam.zoom, w: screen.width / cam.zoom, h: screen.height / cam.zoom }
+      this.lastArea = area
+      this.mapView?.show(area)
+      this.regionEdges?.show(area)
+      this.insideViews?.look(this.data.insides ?? [], area, cam.zoom)
+      this.shownMap = this.mapView
+      const view = this.mapView
+      this.hold
+        ?.look(area, view?.pictured())
+        .then(() => {
+          if (!view || view !== this.mapView || this.gone) return
+          this.readView = view
+          this.showHeld()
+          this.finishMap()
+        })
+        .catch(noteFailure('play', 'Could not read the map'))
     }
     for (const t of this.tokens.values()) t.layout(zoom)
     for (const m of this.markers.values()) m.layout(zoom)
@@ -787,6 +1047,12 @@ export class ExploreScene implements Scene {
     this.markers.clear()
     this.label?.destroy()
     this.triggerAreas?.destroy()
+    this.regionEdges?.destroy()
+    this.regionEdges = null
+    this.insideViews?.destroy()
+    this.insideViews = null
+    this.leavingView?.destroy()
+    this.leavingView = null
     this.mapView?.destroy()
     this.mapView = null
     this.events.clear()

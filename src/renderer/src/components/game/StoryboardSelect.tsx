@@ -127,8 +127,8 @@ export function StoryboardSelect({
       return
     }
     const fetched =
-      (worldId ? await engine('storyboards.get', { world: worldId, id: value }).catch(() => null) : null) ??
-      (await engine('storyboards.get', { world: '', id: value }).catch(failed('Could not open the storyboard')))
+      (worldId ? await engine('storyboards.get', { world: worldId, id: value }) : null) ??
+      (await engine('storyboards.get', { world: '', id: value }))
     if (fetched) {
       setEditingBoard({ ...fetched })
       setEditingWorld(fetched.worldId || '')
@@ -196,7 +196,7 @@ export function StoryboardSelect({
                 type="button"
                 size="sm"
                 variant="ghost"
-                onClick={handleOpenEdit}
+                onClick={() => void handleOpenEdit().catch(failed('Could not open the storyboard'))}
                 title="Edit this storyboard"
                 className="h-full px-2 text-dim hover:text-tint-cyan border border-line/40 shrink-0"
                 icon={<Pencil className="h-3 w-3" />}

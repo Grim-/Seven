@@ -81,6 +81,12 @@ export type WorldMapValue = Record<string, Record<string, string | number | null
 export type WorldValue = string | number | null | string[] | WorldEntry[] | WorldMapValue
 export type WorldEntity = Record<string, WorldValue>
 
+/** A place's or region's name, or its key when it has none. */
+export function placeName(places: Record<string, WorldEntity>, key: string): string {
+  const name = places[key]?.Name
+  return typeof name === 'string' && name ? name : key
+}
+
 export interface WorldChange {
   by: string | null
   at: string
@@ -336,6 +342,8 @@ export function normalEntity(t: WorldType, raw: unknown, includeHidden = true): 
 
 export const REGION_TYPE_KEY = 'region'
 export const PLACE_TYPE_KEY = 'place'
+/** A world's own map in links to it (`world/world_map/<id>`); not "map", which a world's own record type may be called. */
+export const MAP_SEGMENT = 'world_map'
 
 export const REGION_TYPE: WorldType = {
   noun: 'region',

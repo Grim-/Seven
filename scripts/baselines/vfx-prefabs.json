@@ -1,3293 +1,185 @@
 {
-  "weather_rain": {
+  "arcane_chain_nova": {
     "played": {
-      "id": "weather_rain",
-      "name": "Steady Rain",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 1800,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "rain_streaks",
-          "name": "Rain Streaks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "screen",
-          "sprite": "rain_streak",
-          "ratePerSec": 110,
-          "maxParticles": 240,
-          "lifeMinMs": 700,
-          "lifeMaxMs": 1200,
-          "sizeMin": 12,
-          "sizeMax": 24,
-          "speedMin": 620,
-          "speedMax": 920,
-          "angleMinDeg": 100,
-          "angleMaxDeg": 108,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.45
-            },
-            {
-              "t": 0.5,
-              "color": "cyan",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_rain",
-      "name": "Steady Rain",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 1800,
-      "layers": [
-        {
-          "id": "rain_streaks",
-          "name": "Rain Streaks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "screen",
-          "sprite": "rain_streak",
-          "ratePerSec": 110,
-          "maxParticles": 240,
-          "lifeMinMs": 700,
-          "lifeMaxMs": 1200,
-          "sizeMin": 12,
-          "sizeMax": 24,
-          "speedMin": 620,
-          "speedMax": 920,
-          "angleMinDeg": 100,
-          "angleMaxDeg": 108,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.45
-            },
-            {
-              "t": 0.5,
-              "color": "cyan",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "weather_storm": {
-    "played": {
-      "id": "weather_storm",
-      "name": "Thunderstorm",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 2000,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "storm_rain",
-          "name": "Driving Gale Rain",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "screen",
-          "sprite": "rain_streak",
-          "ratePerSec": 180,
-          "maxParticles": 340,
-          "lifeMinMs": 550,
-          "lifeMaxMs": 950,
-          "sizeMin": 16,
-          "sizeMax": 30,
-          "speedMin": 820,
-          "speedMax": 1240,
-          "angleMinDeg": 108,
-          "angleMaxDeg": 118,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.55
-            },
-            {
-              "t": 0.6,
-              "color": "cyan",
-              "alpha": 0.65
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "storm_mist",
-          "name": "Gale Mist",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "smoke_puff",
-          "ratePerSec": 8,
-          "maxParticles": 28,
-          "lifeMinMs": 2600,
-          "lifeMaxMs": 4200,
-          "sizeMin": 110,
-          "sizeMax": 220,
-          "speedMin": 90,
-          "speedMax": 180,
-          "angleMinDeg": 170,
-          "angleMaxDeg": 190,
-          "color": "dim",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "dim",
-              "alpha": 0
-            },
-            {
-              "t": 0.4,
-              "color": "dim",
-              "alpha": 0.14
-            },
-            {
-              "t": 1,
-              "color": "dim",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 12
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_storm",
-      "name": "Thunderstorm",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 2000,
-      "layers": [
-        {
-          "id": "storm_rain",
-          "name": "Driving Gale Rain",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "screen",
-          "sprite": "rain_streak",
-          "ratePerSec": 180,
-          "maxParticles": 340,
-          "lifeMinMs": 550,
-          "lifeMaxMs": 950,
-          "sizeMin": 16,
-          "sizeMax": 30,
-          "speedMin": 820,
-          "speedMax": 1240,
-          "angleMinDeg": 108,
-          "angleMaxDeg": 118,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.55
-            },
-            {
-              "t": 0.6,
-              "color": "cyan",
-              "alpha": 0.65
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "storm_mist",
-          "name": "Gale Mist",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "smoke_puff",
-          "ratePerSec": 8,
-          "maxParticles": 28,
-          "lifeMinMs": 2600,
-          "lifeMaxMs": 4200,
-          "sizeMin": 110,
-          "sizeMax": 220,
-          "speedMin": 90,
-          "speedMax": 180,
-          "angleMinDeg": 170,
-          "angleMaxDeg": 190,
-          "color": "dim",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "dim",
-              "alpha": 0
-            },
-            {
-              "t": 0.4,
-              "color": "dim",
-              "alpha": 0.14
-            },
-            {
-              "t": 1,
-              "color": "dim",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 12
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "weather_snow": {
-    "played": {
-      "id": "weather_snow",
-      "name": "Falling Snow",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 3200,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "snow_flakes",
-          "name": "Snowflakes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "screen",
-          "sprite": "soft_orb",
-          "ratePerSec": 42,
-          "maxParticles": 220,
-          "lifeMinMs": 4000,
-          "lifeMaxMs": 7200,
-          "sizeMin": 4,
-          "sizeMax": 12,
-          "speedMin": 34,
-          "speedMax": 84,
-          "angleMinDeg": 80,
-          "angleMaxDeg": 105,
-          "color": "ink",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0
-            },
-            {
-              "t": 0.15,
-              "color": "ink",
-              "alpha": 0.72
-            },
-            {
-              "t": 0.85,
-              "color": "cyan",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 32,
-                "frequency": 1.4
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_snow",
-      "name": "Falling Snow",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 3200,
-      "layers": [
-        {
-          "id": "snow_flakes",
-          "name": "Snowflakes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "screen",
-          "sprite": "soft_orb",
-          "ratePerSec": 42,
-          "maxParticles": 220,
-          "lifeMinMs": 4000,
-          "lifeMaxMs": 7200,
-          "sizeMin": 4,
-          "sizeMax": 12,
-          "speedMin": 34,
-          "speedMax": 84,
-          "angleMinDeg": 80,
-          "angleMaxDeg": 105,
-          "color": "ink",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0
-            },
-            {
-              "t": 0.15,
-              "color": "ink",
-              "alpha": 0.72
-            },
-            {
-              "t": 0.85,
-              "color": "cyan",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 32,
-                "frequency": 1.4
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "weather_fog": {
-    "played": {
-      "id": "weather_fog",
-      "name": "Creeping Fog",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 4000,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "fog_banks",
-          "name": "Fog Banks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "smoke_puff",
-          "ratePerSec": 6,
-          "maxParticles": 34,
-          "lifeMinMs": 5500,
-          "lifeMaxMs": 9000,
-          "sizeMin": 160,
-          "sizeMax": 320,
-          "speedMin": 14,
-          "speedMax": 38,
-          "angleMinDeg": -10,
-          "angleMaxDeg": 10,
-          "color": "ink",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0
-            },
-            {
-              "t": 0.35,
-              "color": "ink",
-              "alpha": 0.28
-            },
-            {
-              "t": 0.7,
-              "color": "dim",
-              "alpha": 0.24
-            },
-            {
-              "t": 1,
-              "color": "dim",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 6
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_fog",
-      "name": "Creeping Fog",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 4000,
-      "layers": [
-        {
-          "id": "fog_banks",
-          "name": "Fog Banks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "smoke_puff",
-          "ratePerSec": 6,
-          "maxParticles": 34,
-          "lifeMinMs": 5500,
-          "lifeMaxMs": 9000,
-          "sizeMin": 160,
-          "sizeMax": 320,
-          "speedMin": 14,
-          "speedMax": 38,
-          "angleMinDeg": -10,
-          "angleMaxDeg": 10,
-          "color": "ink",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0
-            },
-            {
-              "t": 0.35,
-              "color": "ink",
-              "alpha": 0.28
-            },
-            {
-              "t": 0.7,
-              "color": "dim",
-              "alpha": 0.24
-            },
-            {
-              "t": 1,
-              "color": "dim",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 6
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "weather_ash": {
-    "played": {
-      "id": "weather_ash",
-      "name": "Ember & Ash",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 2600,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "rising_embers",
-          "name": "Glowing Cinders",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 26,
-          "maxParticles": 120,
-          "lifeMinMs": 2600,
-          "lifeMaxMs": 4800,
-          "sizeMin": 3,
-          "sizeMax": 9,
-          "speedMin": 55,
-          "speedMax": 135,
-          "angleMinDeg": -115,
-          "angleMaxDeg": -65,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 0
-            },
-            {
-              "t": 0.15,
-              "color": "amber",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.65,
-              "color": "amber",
-              "alpha": 0.85
-            },
-            {
-              "t": 0.88,
-              "color": "accent",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "accent",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "bottom"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 40,
-                "frequency": 1.9
-              }
-            }
-          ]
-        },
-        {
-          "id": "ash_flakes",
-          "name": "Pale Ash",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "petal",
-          "ratePerSec": 18,
-          "maxParticles": 90,
-          "lifeMinMs": 3600,
-          "lifeMaxMs": 6200,
-          "sizeMin": 5,
-          "sizeMax": 11,
-          "speedMin": 24,
-          "speedMax": 58,
-          "angleMinDeg": 65,
-          "angleMaxDeg": 115,
-          "color": "dim",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "dim",
-              "alpha": 0
-            },
-            {
-              "t": 0.25,
-              "color": "dim",
-              "alpha": 0.5
-            },
-            {
-              "t": 1,
-              "color": "dim",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 48,
-                "frequency": 1.2
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 45
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_ash",
-      "name": "Ember & Ash",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 2600,
-      "layers": [
-        {
-          "id": "rising_embers",
-          "name": "Glowing Cinders",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 26,
-          "maxParticles": 120,
-          "lifeMinMs": 2600,
-          "lifeMaxMs": 4800,
-          "sizeMin": 3,
-          "sizeMax": 9,
-          "speedMin": 55,
-          "speedMax": 135,
-          "angleMinDeg": -115,
-          "angleMaxDeg": -65,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 0
-            },
-            {
-              "t": 0.15,
-              "color": "amber",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.65,
-              "color": "amber",
-              "alpha": 0.85
-            },
-            {
-              "t": 0.88,
-              "color": "accent",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "accent",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "bottom"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 40,
-                "frequency": 1.9
-              }
-            }
-          ]
-        },
-        {
-          "id": "ash_flakes",
-          "name": "Pale Ash",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "petal",
-          "ratePerSec": 18,
-          "maxParticles": 90,
-          "lifeMinMs": 3600,
-          "lifeMaxMs": 6200,
-          "sizeMin": 5,
-          "sizeMax": 11,
-          "speedMin": 24,
-          "speedMax": 58,
-          "angleMinDeg": 65,
-          "angleMaxDeg": 115,
-          "color": "dim",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "dim",
-              "alpha": 0
-            },
-            {
-              "t": 0.25,
-              "color": "dim",
-              "alpha": 0.5
-            },
-            {
-              "t": 1,
-              "color": "dim",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 48,
-                "frequency": 1.2
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 45
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "weather_petals": {
-    "played": {
-      "id": "weather_petals",
-      "name": "Drifting Petals",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 3000,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "blossom_petals",
-          "name": "Blossom Petals",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "petal",
-          "ratePerSec": 22,
-          "maxParticles": 120,
-          "lifeMinMs": 4200,
-          "lifeMaxMs": 7000,
-          "sizeMin": 8,
-          "sizeMax": 16,
-          "speedMin": 36,
-          "speedMax": 78,
-          "angleMinDeg": 30,
-          "angleMaxDeg": 75,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "accent-soft",
-              "alpha": 0
-            },
-            {
-              "t": 0.2,
-              "color": "accent",
-              "alpha": 0.85
-            },
-            {
-              "t": 0.85,
-              "color": "accent-soft",
-              "alpha": 0.7
-            },
-            {
-              "t": 1,
-              "color": "accent-soft",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 52,
-                "frequency": 1.5
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 75
-              }
-            }
-          ]
-        },
-        {
-          "id": "golden_motes",
-          "name": "Sunlit Motes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 12,
-          "maxParticles": 60,
-          "lifeMinMs": 2800,
-          "lifeMaxMs": 5200,
-          "sizeMin": 4,
-          "sizeMax": 9,
-          "speedMin": 12,
-          "speedMax": 30,
-          "angleMinDeg": -120,
-          "angleMaxDeg": -60,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 0
-            },
-            {
-              "t": 0.5,
-              "color": "amber",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "amber",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 20,
-                "frequency": 1.1
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_petals",
-      "name": "Drifting Petals",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 3000,
-      "layers": [
-        {
-          "id": "blossom_petals",
-          "name": "Blossom Petals",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "petal",
-          "ratePerSec": 22,
-          "maxParticles": 120,
-          "lifeMinMs": 4200,
-          "lifeMaxMs": 7000,
-          "sizeMin": 8,
-          "sizeMax": 16,
-          "speedMin": 36,
-          "speedMax": 78,
-          "angleMinDeg": 30,
-          "angleMaxDeg": 75,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "accent-soft",
-              "alpha": 0
-            },
-            {
-              "t": 0.2,
-              "color": "accent",
-              "alpha": 0.85
-            },
-            {
-              "t": 0.85,
-              "color": "accent-soft",
-              "alpha": 0.7
-            },
-            {
-              "t": 1,
-              "color": "accent-soft",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "screen_edge",
-            "edge": "top"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 52,
-                "frequency": 1.5
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 75
-              }
-            }
-          ]
-        },
-        {
-          "id": "golden_motes",
-          "name": "Sunlit Motes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 12,
-          "maxParticles": 60,
-          "lifeMinMs": 2800,
-          "lifeMaxMs": 5200,
-          "sizeMin": 4,
-          "sizeMax": 9,
-          "speedMin": 12,
-          "speedMax": 30,
-          "angleMinDeg": -120,
-          "angleMaxDeg": -60,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 0
-            },
-            {
-              "t": 0.5,
-              "color": "amber",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "amber",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 20,
-                "frequency": 1.1
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "weather_eclipse": {
-    "played": {
-      "id": "weather_eclipse",
-      "name": "Blood Eclipse",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 2400,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "eclipse_motes",
-          "name": "Crimson Motes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 24,
-          "maxParticles": 110,
-          "lifeMinMs": 2800,
-          "lifeMaxMs": 5200,
-          "sizeMin": 4,
-          "sizeMax": 12,
-          "speedMin": 16,
-          "speedMax": 44,
-          "angleMinDeg": -105,
-          "angleMaxDeg": -75,
-          "color": "alert",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "alert",
-              "alpha": 0
-            },
-            {
-              "t": 0.35,
-              "color": "alert",
-              "alpha": 0.8
-            },
-            {
-              "t": 0.8,
-              "color": "purple",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "purple",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 28,
-                "frequency": 1.3
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "weather_eclipse",
-      "name": "Blood Eclipse",
-      "category": "weather",
-      "space": "screen",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 2400,
-      "layers": [
-        {
-          "id": "eclipse_motes",
-          "name": "Crimson Motes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 24,
-          "maxParticles": 110,
-          "lifeMinMs": 2800,
-          "lifeMaxMs": 5200,
-          "sizeMin": 4,
-          "sizeMax": 12,
-          "speedMin": 16,
-          "speedMax": 44,
-          "angleMinDeg": -105,
-          "angleMaxDeg": -75,
-          "color": "alert",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "alert",
-              "alpha": 0
-            },
-            {
-              "t": 0.35,
-              "color": "alert",
-              "alpha": 0.8
-            },
-            {
-              "t": 0.8,
-              "color": "purple",
-              "alpha": 0.55
-            },
-            {
-              "t": 1,
-              "color": "purple",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "viewport_fill"
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 28,
-                "frequency": 1.3
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "fireball": {
-    "played": {
-      "id": "fireball",
-      "name": "Fireball",
-      "category": "spell",
-      "space": "projectile",
-      "looping": false,
-      "durationMs": 520,
-      "builtin": true,
-      "updatedAt": 0,
-      "motion": {
-        "kind": "arc",
-        "speed": 680,
-        "arcHeight": 54
-      },
-      "subEmitters": [
-        {
-          "id": "impact_blast",
-          "event": "onImpact",
-          "prefabId": "fireball_explosion",
-          "scale": 1
-        }
-      ],
-      "layers": [
-        {
-          "id": "fb_trail",
-          "name": "Flame Trail Ribbon",
-          "kind": "ribbon_trail",
-          "blendMode": "add",
-          "ribbonWidth": 22,
-          "ribbonLength": 16,
-          "ribbonColor": "amber"
-        },
-        {
-          "id": "fb_core",
-          "name": "Core Flame",
-          "kind": "particle_emitter",
-          "simulationSpace": "local",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 90,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 10
-            }
-          ],
-          "maxParticles": 60,
-          "lifeMinMs": 120,
-          "lifeMaxMs": 240,
-          "sizeMin": 14,
-          "sizeMax": 28,
-          "speedMin": 10,
-          "speedMax": 45,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.4,
-              "color": "amber",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 6
-          }
-        },
-        {
-          "id": "fb_embers",
-          "name": "Trailing Embers",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 110,
-          "maxParticles": 120,
-          "lifeMinMs": 260,
-          "lifeMaxMs": 520,
-          "sizeMin": 4,
-          "sizeMax": 10,
-          "speedMin": 20,
-          "speedMax": 90,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 1
-            },
-            {
-              "t": 0.6,
-              "color": "alert",
-              "alpha": 0.8
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.92
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": -70
-              }
-            }
-          ]
-        },
-        {
-          "id": "fb_light",
-          "name": "Fireball Glow",
-          "kind": "light_glow",
-          "blendMode": "add",
-          "lightRadius": 120,
-          "lightIntensity": 0.85,
-          "lightFlicker": 0.18,
-          "lightColor": "amber"
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "fireball",
-      "name": "Fireball",
-      "category": "spell",
-      "space": "projectile",
-      "looping": false,
-      "durationMs": 520,
-      "motion": {
-        "kind": "arc",
-        "speed": 680,
-        "arcHeight": 54
-      },
-      "layers": [
-        {
-          "id": "fb_trail",
-          "name": "Flame Trail Ribbon",
-          "kind": "ribbon_trail",
-          "blendMode": "add",
-          "ribbonWidth": 22,
-          "ribbonLength": 16,
-          "ribbonColor": "amber"
-        },
-        {
-          "id": "fb_core",
-          "name": "Core Flame",
-          "kind": "particle_emitter",
-          "simulationSpace": "local",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 90,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 10
-            }
-          ],
-          "maxParticles": 60,
-          "lifeMinMs": 120,
-          "lifeMaxMs": 240,
-          "sizeMin": 14,
-          "sizeMax": 28,
-          "speedMin": 10,
-          "speedMax": 45,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.4,
-              "color": "amber",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 6
-          }
-        },
-        {
-          "id": "fb_embers",
-          "name": "Trailing Embers",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 110,
-          "maxParticles": 120,
-          "lifeMinMs": 260,
-          "lifeMaxMs": 520,
-          "sizeMin": 4,
-          "sizeMax": 10,
-          "speedMin": 20,
-          "speedMax": 90,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 1
-            },
-            {
-              "t": 0.6,
-              "color": "alert",
-              "alpha": 0.8
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.92
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": -70
-              }
-            }
-          ]
-        },
-        {
-          "id": "fb_light",
-          "name": "Fireball Glow",
-          "kind": "light_glow",
-          "blendMode": "add",
-          "lightRadius": 120,
-          "lightIntensity": 0.85,
-          "lightFlicker": 0.18,
-          "lightColor": "amber"
-        }
-      ],
-      "subEmitters": [
-        {
-          "id": "impact_blast",
-          "event": "onImpact",
-          "prefabId": "fireball_explosion",
-          "scale": 1
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "fireball_explosion": {
-    "played": {
-      "id": "fireball_explosion",
-      "name": "Fireball Explosion",
+      "id": "arcane_chain_nova",
+      "name": "Arcane Chain Nova",
       "category": "spell",
       "space": "world",
       "looping": false,
-      "durationMs": 950,
+      "durationMs": 0,
       "builtin": true,
-      "updatedAt": 0,
       "layers": [
         {
-          "id": "blast_ring",
-          "name": "Shockwave Ring",
+          "id": "charge",
           "kind": "particle_emitter",
-          "simulationSpace": "world",
+          "name": "Charge Implosion",
+          "playMode": "one_shot",
           "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 120,
+            "innerRadius": 90
+          },
+          "sprite": "soft_orb",
+          "sizeMin": 6,
+          "sizeMax": 14,
+          "color": "cyan",
+          "colorStops": [
             {
-              "timeMs": 0,
-              "count": 1
+              "t": 0,
+              "color": "cyan",
+              "alpha": 0.2
+            },
+            {
+              "t": 0.5,
+              "color": "purple",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "ink",
+              "alpha": 1
             }
           ],
-          "maxParticles": 4,
-          "lifeMinMs": 360,
-          "lifeMaxMs": 360,
-          "sizeMin": 36,
-          "sizeMax": 36,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "amber",
+          "lifeMinMs": 260,
+          "lifeMaxMs": 480,
+          "ratePerSec": 90,
+          "speedMin": 10,
+          "speedMax": 30,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "vortex": [
+            380,
+            240
+          ],
+          "vortexRadius": 200,
+          "vortexKillRadius": 12,
+          "durationMs": 480,
+          "maxParticles": 90
+        },
+        {
+          "id": "wave",
+          "kind": "shockwave_ring",
+          "name": "Nova Wave",
+          "playMode": "one_shot",
+          "params": {
+            "startRadius": 12,
+            "endRadius": 210,
+            "thickness": 8,
+            "rings": 2,
+            "staggerMs": 90,
+            "ringDurationMs": 540
+          },
+          "color": "cyan",
+          "durationMs": 650
+        },
+        {
+          "id": "burst",
+          "kind": "particle_emitter",
+          "name": "Aftershock Stars",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "star_5",
+          "sizeMin": 8,
+          "sizeMax": 20,
+          "color": "purple",
           "colorStops": [
             {
               "t": 0,
               "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.4,
+              "color": "cyan",
               "alpha": 0.95
             },
             {
-              "t": 0.5,
-              "color": "amber",
-              "alpha": 0.65
-            },
-            {
               "t": 1,
-              "color": "alert",
+              "color": "purple",
               "alpha": 0
             }
           ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.5
-            },
-            {
-              "t": 1,
-              "value": 4.5
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "blast_fire",
-          "name": "Fire Burst",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 0,
+          "lifeMinMs": 380,
+          "lifeMaxMs": 820,
           "bursts": [
             {
               "timeMs": 0,
-              "count": 38
+              "count": 42
             }
           ],
-          "maxParticles": 60,
-          "lifeMinMs": 340,
-          "lifeMaxMs": 760,
-          "sizeMin": 14,
-          "sizeMax": 34,
-          "speedMin": 80,
+          "drag": 0.06,
+          "speedMin": 120,
           "speedMax": 280,
           "angleMinDeg": 0,
           "angleMaxDeg": 360,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.3,
-              "color": "amber",
-              "alpha": 0.92
-            },
-            {
-              "t": 0.75,
-              "color": "alert",
-              "alpha": 0.6
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.5
-            },
-            {
-              "t": 0.25,
-              "value": 1.2
-            },
-            {
-              "t": 1,
-              "value": 0.2
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 12
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.9
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": -90
-              }
-            }
-          ]
+          "maxParticles": 80
         },
         {
-          "id": "blast_sparks",
-          "name": "Flying Cinders",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
+          "id": "rune",
+          "kind": "decal_mark",
+          "name": "Arcane Sigil",
+          "playMode": "one_shot",
           "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 32
-            }
-          ],
-          "maxParticles": 50,
-          "lifeMinMs": 420,
-          "lifeMaxMs": 920,
-          "sizeMin": 4,
-          "sizeMax": 10,
-          "speedMin": 160,
-          "speedMax": 420,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.5,
-              "color": "amber",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "point"
+          "sprite": "double_ring",
+          "params": {
+            "size": [
+              170,
+              170
+            ],
+            "opacity": 0.75,
+            "fadeInMs": 100,
+            "holdMs": 900,
+            "fadeOutMs": 600
           },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.93
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 240
-              }
-            },
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "blast_smoke",
-          "name": "Lingering Smoke",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "smoke_puff",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 60,
-              "count": 14
-            }
-          ],
-          "maxParticles": 24,
-          "lifeMinMs": 650,
-          "lifeMaxMs": 1200,
-          "sizeMin": 28,
-          "sizeMax": 60,
-          "speedMin": 24,
-          "speedMax": 95,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "dim",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "dim",
-              "alpha": 0.35
-            },
-            {
-              "t": 0.5,
-              "color": "dim",
-              "alpha": 0.25
-            },
-            {
-              "t": 1,
-              "color": "bg",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.6
-            },
-            {
-              "t": 1,
-              "value": 1.8
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 18
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.93
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": -45
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 40
-              }
-            }
-          ]
-        },
-        {
-          "id": "blast_light",
-          "name": "Flash Glow",
-          "kind": "light_glow",
-          "durationMs": 360,
-          "blendMode": "add",
-          "lightRadius": 210,
-          "lightIntensity": 1.1,
-          "lightColor": "amber"
-        },
-        {
-          "id": "blast_shake",
-          "name": "Impact Shake",
-          "kind": "screen_fx",
-          "startDelayMs": 0,
-          "durationMs": 340,
-          "screenImpactId": "shake_heavy",
-          "screenIntensity": 0.72
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "fireball_explosion",
-      "name": "Fireball Explosion",
-      "category": "spell",
-      "space": "world",
-      "looping": false,
-      "durationMs": 950,
-      "layers": [
-        {
-          "id": "blast_ring",
-          "name": "Shockwave Ring",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 4,
-          "lifeMinMs": 360,
-          "lifeMaxMs": 360,
-          "sizeMin": 36,
-          "sizeMax": 36,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.5,
-              "color": "amber",
-              "alpha": 0.65
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.5
-            },
-            {
-              "t": 1,
-              "value": 4.5
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "blast_fire",
-          "name": "Fire Burst",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 38
-            }
-          ],
-          "maxParticles": 60,
-          "lifeMinMs": 340,
-          "lifeMaxMs": 760,
-          "sizeMin": 14,
-          "sizeMax": 34,
-          "speedMin": 80,
-          "speedMax": 280,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.3,
-              "color": "amber",
-              "alpha": 0.92
-            },
-            {
-              "t": 0.75,
-              "color": "alert",
-              "alpha": 0.6
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.5
-            },
-            {
-              "t": 0.25,
-              "value": 1.2
-            },
-            {
-              "t": 1,
-              "value": 0.2
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 12
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.9
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": -90
-              }
-            }
-          ]
-        },
-        {
-          "id": "blast_sparks",
-          "name": "Flying Cinders",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 32
-            }
-          ],
-          "maxParticles": 50,
-          "lifeMinMs": 420,
-          "lifeMaxMs": 920,
-          "sizeMin": 4,
-          "sizeMax": 10,
-          "speedMin": 160,
-          "speedMax": 420,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.5,
-              "color": "amber",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.93
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 240
-              }
-            },
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "blast_smoke",
-          "name": "Lingering Smoke",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "smoke_puff",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 60,
-              "count": 14
-            }
-          ],
-          "maxParticles": 24,
-          "lifeMinMs": 650,
-          "lifeMaxMs": 1200,
-          "sizeMin": 28,
-          "sizeMax": 60,
-          "speedMin": 24,
-          "speedMax": 95,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "dim",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "dim",
-              "alpha": 0.35
-            },
-            {
-              "t": 0.5,
-              "color": "dim",
-              "alpha": 0.25
-            },
-            {
-              "t": 1,
-              "color": "bg",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.6
-            },
-            {
-              "t": 1,
-              "value": 1.8
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 18
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.93
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": -45
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 40
-              }
-            }
-          ]
-        },
-        {
-          "id": "blast_light",
-          "name": "Flash Glow",
-          "kind": "light_glow",
-          "durationMs": 360,
-          "blendMode": "add",
-          "lightRadius": 210,
-          "lightIntensity": 1.1,
-          "lightColor": "amber"
-        },
-        {
-          "id": "blast_shake",
-          "name": "Impact Shake",
-          "kind": "screen_fx",
-          "startDelayMs": 0,
-          "durationMs": 340,
-          "screenImpactId": "shake_heavy",
-          "screenIntensity": 0.72
+          "color": "purple"
         }
       ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "frost_shard": {
-    "played": {
-      "id": "frost_shard",
-      "name": "Frost Shard",
-      "category": "spell",
-      "space": "projectile",
-      "looping": false,
-      "durationMs": 420,
-      "builtin": true,
-      "updatedAt": 0,
-      "motion": {
-        "kind": "linear",
-        "speed": 820
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [
+          {
+            "id": "wait",
+            "kind": "vfx_delay",
+            "params": {
+              "durationMs": 140
+            }
+          }
+        ],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "charge",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "charge",
+            "fromPort": "onEnd",
+            "toNodeId": "wave",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "charge",
+            "fromPort": "onEnd",
+            "toNodeId": "rune",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "charge",
+            "fromPort": "onEnd",
+            "toNodeId": "wait",
+            "toPort": "in"
+          },
+          {
+            "fromNodeId": "wait",
+            "fromPort": "out",
+            "toNodeId": "burst",
+            "toPort": "start"
+          }
+        ]
       },
-      "subEmitters": [
-        {
-          "id": "frost_shatter",
-          "event": "onImpact",
-          "prefabId": "frost_shatter",
-          "scale": 1
-        }
-      ],
-      "layers": [
-        {
-          "id": "frost_ribbon",
-          "name": "Ice Wake",
-          "kind": "ribbon_trail",
-          "blendMode": "add",
-          "ribbonWidth": 14,
-          "ribbonLength": 14,
-          "ribbonColor": "cyan"
-        },
-        {
-          "id": "frost_core",
-          "name": "Crystal Mist",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "shard",
-          "ratePerSec": 80,
-          "maxParticles": 80,
-          "lifeMinMs": 220,
-          "lifeMaxMs": 460,
-          "sizeMin": 6,
-          "sizeMax": 14,
-          "speedMin": 18,
-          "speedMax": 75,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.5,
-              "color": "cyan",
-              "alpha": 0.8
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 8
-          },
-          "behaviors": [
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 180
-              }
-            }
-          ]
-        },
-        {
-          "id": "frost_glow",
-          "name": "Frost Glow",
-          "kind": "light_glow",
-          "blendMode": "add",
-          "lightRadius": 95,
-          "lightIntensity": 0.7,
-          "lightColor": "cyan"
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "frost_shard",
-      "name": "Frost Shard",
-      "category": "spell",
-      "space": "projectile",
-      "looping": false,
-      "durationMs": 420,
-      "motion": {
-        "kind": "linear",
-        "speed": 820
-      },
-      "layers": [
-        {
-          "id": "frost_ribbon",
-          "name": "Ice Wake",
-          "kind": "ribbon_trail",
-          "blendMode": "add",
-          "ribbonWidth": 14,
-          "ribbonLength": 14,
-          "ribbonColor": "cyan"
-        },
-        {
-          "id": "frost_core",
-          "name": "Crystal Mist",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "shard",
-          "ratePerSec": 80,
-          "maxParticles": 80,
-          "lifeMinMs": 220,
-          "lifeMaxMs": 460,
-          "sizeMin": 6,
-          "sizeMax": 14,
-          "speedMin": 18,
-          "speedMax": 75,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.5,
-              "color": "cyan",
-              "alpha": 0.8
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 8
-          },
-          "behaviors": [
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 180
-              }
-            }
-          ]
-        },
-        {
-          "id": "frost_glow",
-          "name": "Frost Glow",
-          "kind": "light_glow",
-          "blendMode": "add",
-          "lightRadius": 95,
-          "lightIntensity": 0.7,
-          "lightColor": "cyan"
-        }
-      ],
-      "subEmitters": [
-        {
-          "id": "frost_shatter",
-          "event": "onImpact",
-          "prefabId": "frost_shatter",
-          "scale": 1
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "frost_shatter": {
-    "played": {
-      "id": "frost_shatter",
-      "name": "Frost Shatter",
-      "category": "spell",
-      "space": "world",
-      "looping": false,
-      "durationMs": 800,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "shatter_ring",
-          "name": "Frost Ring",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 4,
-          "lifeMinMs": 320,
-          "lifeMaxMs": 320,
-          "sizeMin": 26,
-          "sizeMax": 26,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.4
-            },
-            {
-              "t": 1,
-              "value": 3.4
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "shatter_shards",
-          "name": "Ice Shards",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "shard",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 28
-            }
-          ],
-          "maxParticles": 40,
-          "lifeMinMs": 380,
-          "lifeMaxMs": 760,
-          "sizeMin": 6,
-          "sizeMax": 16,
-          "speedMin": 110,
-          "speedMax": 320,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.5,
-              "color": "cyan",
-              "alpha": 0.85
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.92
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 180
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 240
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "frost_shatter",
-      "name": "Frost Shatter",
-      "category": "spell",
-      "space": "world",
-      "looping": false,
-      "durationMs": 800,
-      "layers": [
-        {
-          "id": "shatter_ring",
-          "name": "Frost Ring",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 4,
-          "lifeMinMs": 320,
-          "lifeMaxMs": 320,
-          "sizeMin": 26,
-          "sizeMax": 26,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.4
-            },
-            {
-              "t": 1,
-              "value": 3.4
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "shatter_shards",
-          "name": "Ice Shards",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "shard",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 28
-            }
-          ],
-          "maxParticles": 40,
-          "lifeMinMs": 380,
-          "lifeMaxMs": 760,
-          "sizeMin": 6,
-          "sizeMax": 16,
-          "speedMin": 110,
-          "speedMax": 320,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.5,
-              "color": "cyan",
-              "alpha": 0.85
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.92
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 180
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 240
-              }
-            }
-          ]
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "lightning_arc": {
-    "played": {
-      "id": "lightning_arc",
-      "name": "Lightning Bolt",
-      "category": "spell",
-      "space": "projectile",
-      "looping": false,
-      "durationMs": 320,
-      "builtin": true,
-      "updatedAt": 0,
-      "motion": {
-        "kind": "beam",
-        "speed": 1800,
-        "jitter": 22
-      },
-      "layers": [
-        {
-          "id": "bolt_ribbon",
-          "name": "Arc Ribbon",
-          "kind": "ribbon_trail",
-          "blendMode": "add",
-          "ribbonWidth": 12,
-          "ribbonLength": 18,
-          "ribbonColor": "cyan"
-        },
-        {
-          "id": "bolt_sparks",
-          "name": "Electric Sparks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 120,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 22
-            }
-          ],
-          "maxParticles": 90,
-          "lifeMinMs": 180,
-          "lifeMaxMs": 420,
-          "sizeMin": 5,
-          "sizeMax": 12,
-          "speedMin": 140,
-          "speedMax": 360,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.4,
-              "color": "cyan",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "purple",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.9
-              }
-            },
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "bolt_flash",
-          "name": "Lightning Flash",
-          "kind": "screen_fx",
-          "durationMs": 240,
-          "screenImpactId": "lightning",
-          "screenIntensity": 0.55
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "lightning_arc",
-      "name": "Lightning Bolt",
-      "category": "spell",
-      "space": "projectile",
-      "looping": false,
-      "durationMs": 320,
-      "motion": {
-        "kind": "beam",
-        "speed": 1800,
-        "jitter": 22
-      },
-      "layers": [
-        {
-          "id": "bolt_ribbon",
-          "name": "Arc Ribbon",
-          "kind": "ribbon_trail",
-          "blendMode": "add",
-          "ribbonWidth": 12,
-          "ribbonLength": 18,
-          "ribbonColor": "cyan"
-        },
-        {
-          "id": "bolt_sparks",
-          "name": "Electric Sparks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 120,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 22
-            }
-          ],
-          "maxParticles": 90,
-          "lifeMinMs": 180,
-          "lifeMaxMs": 420,
-          "sizeMin": 5,
-          "sizeMax": 12,
-          "speedMin": 140,
-          "speedMax": 360,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.4,
-              "color": "cyan",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "purple",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.9
-              }
-            },
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "bolt_flash",
-          "name": "Lightning Flash",
-          "kind": "screen_fx",
-          "durationMs": 240,
-          "screenImpactId": "lightning",
-          "screenIntensity": 0.55
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "heal_motes": {
-    "played": {
-      "id": "heal_motes",
-      "name": "Healing Motes",
-      "category": "spell",
-      "space": "world",
-      "looping": false,
-      "durationMs": 1100,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "heal_ring",
-          "name": "Restoration Ring",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 4,
-          "lifeMinMs": 650,
-          "lifeMaxMs": 650,
-          "sizeMin": 30,
-          "sizeMax": 30,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "ok",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ok",
-              "alpha": 0.8
-            },
-            {
-              "t": 1,
-              "color": "ok",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.5
-            },
-            {
-              "t": 1,
-              "value": 3.1
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "heal_orbs",
-          "name": "Rising Light",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "star",
-          "ratePerSec": 40,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 18
-            }
-          ],
-          "maxParticles": 70,
-          "lifeMinMs": 550,
-          "lifeMaxMs": 1050,
-          "sizeMin": 6,
-          "sizeMax": 16,
-          "speedMin": 35,
-          "speedMax": 110,
-          "angleMinDeg": -115,
-          "angleMaxDeg": -65,
-          "color": "ok",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0
-            },
-            {
-              "t": 0.25,
-              "color": "ok",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.85,
-              "color": "ok",
-              "alpha": 0.7
-            },
-            {
-              "t": 1,
-              "color": "ok",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 34
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 24,
-                "frequency": 2.6
-              }
-            }
-          ]
-        },
-        {
-          "id": "heal_glow",
-          "name": "Sanctuary Glow",
-          "kind": "light_glow",
-          "durationMs": 900,
-          "blendMode": "add",
-          "lightRadius": 140,
-          "lightIntensity": 0.7,
-          "lightColor": "ok"
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "heal_motes",
-      "name": "Healing Motes",
-      "category": "spell",
-      "space": "world",
-      "looping": false,
-      "durationMs": 1100,
-      "layers": [
-        {
-          "id": "heal_ring",
-          "name": "Restoration Ring",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 4,
-          "lifeMinMs": 650,
-          "lifeMaxMs": 650,
-          "sizeMin": 30,
-          "sizeMax": 30,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "ok",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ok",
-              "alpha": 0.8
-            },
-            {
-              "t": 1,
-              "color": "ok",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.5
-            },
-            {
-              "t": 1,
-              "value": 3.1
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "heal_orbs",
-          "name": "Rising Light",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "star",
-          "ratePerSec": 40,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 18
-            }
-          ],
-          "maxParticles": 70,
-          "lifeMinMs": 550,
-          "lifeMaxMs": 1050,
-          "sizeMin": 6,
-          "sizeMax": 16,
-          "speedMin": 35,
-          "speedMax": 110,
-          "angleMinDeg": -115,
-          "angleMaxDeg": -65,
-          "color": "ok",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0
-            },
-            {
-              "t": 0.25,
-              "color": "ok",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.85,
-              "color": "ok",
-              "alpha": 0.7
-            },
-            {
-              "t": 1,
-              "color": "ok",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 34
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 24,
-                "frequency": 2.6
-              }
-            }
-          ]
-        },
-        {
-          "id": "heal_glow",
-          "name": "Sanctuary Glow",
-          "kind": "light_glow",
-          "durationMs": 900,
-          "blendMode": "add",
-          "lightRadius": 140,
-          "lightIntensity": 0.7,
-          "lightColor": "ok"
-        }
-      ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "slash_arc": {
-    "played": {
-      "id": "slash_arc",
-      "name": "Steel Slash",
-      "category": "combat",
-      "space": "world",
-      "looping": false,
-      "durationMs": 520,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "slash_sparks",
-          "name": "Impact Sparks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 26
-            }
-          ],
-          "maxParticles": 40,
-          "lifeMinMs": 220,
-          "lifeMaxMs": 500,
-          "sizeMin": 5,
-          "sizeMax": 13,
-          "speedMin": 150,
-          "speedMax": 420,
-          "angleMinDeg": -60,
-          "angleMaxDeg": 60,
-          "color": "alert",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.4,
-              "color": "accent",
-              "alpha": 0.95
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "line",
-            "width": 52
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.9
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 240
-              }
-            },
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "slash_ring",
-          "name": "Strike Flash",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 2,
-          "lifeMinMs": 220,
-          "lifeMaxMs": 220,
-          "sizeMin": 22,
-          "sizeMax": 22,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "ink",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.4
-            },
-            {
-              "t": 1,
-              "value": 2.6
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "slash_shake",
-          "name": "Hit Shake",
-          "kind": "screen_fx",
-          "durationMs": 220,
-          "screenImpactId": "shake_light",
-          "screenIntensity": 0.55
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "slash_arc",
-      "name": "Steel Slash",
-      "category": "combat",
-      "space": "world",
-      "looping": false,
-      "durationMs": 520,
-      "layers": [
-        {
-          "id": "slash_sparks",
-          "name": "Impact Sparks",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 26
-            }
-          ],
-          "maxParticles": 40,
-          "lifeMinMs": 220,
-          "lifeMaxMs": 500,
-          "sizeMin": 5,
-          "sizeMax": 13,
-          "speedMin": 150,
-          "speedMax": 420,
-          "angleMinDeg": -60,
-          "angleMaxDeg": 60,
-          "color": "alert",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.4,
-              "color": "accent",
-              "alpha": 0.95
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "line",
-            "width": 52
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.9
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 240
-              }
-            },
-            {
-              "kind": "align_velocity",
-              "params": {}
-            }
-          ]
-        },
-        {
-          "id": "slash_ring",
-          "name": "Strike Flash",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            }
-          ],
-          "maxParticles": 2,
-          "lifeMinMs": 220,
-          "lifeMaxMs": 220,
-          "sizeMin": 22,
-          "sizeMax": 22,
-          "speedMin": 0,
-          "speedMax": 0,
-          "color": "ink",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.4
-            },
-            {
-              "t": 1,
-              "value": 2.6
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "slash_shake",
-          "name": "Hit Shake",
-          "kind": "screen_fx",
-          "durationMs": 220,
-          "screenImpactId": "shake_light",
-          "screenIntensity": 0.55
-        }
-      ],
-      "builtin": true,
       "updatedAt": 0
     }
   },
@@ -3298,548 +190,118 @@
       "category": "spell",
       "space": "world",
       "looping": false,
-      "durationMs": 900,
+      "durationMs": 0,
       "builtin": true,
-      "updatedAt": 0,
       "layers": [
         {
-          "id": "arcane_ring",
-          "name": "Runic Wave",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            },
-            {
-              "timeMs": 140,
-              "count": 1
-            }
-          ],
-          "maxParticles": 6,
-          "lifeMinMs": 520,
-          "lifeMaxMs": 520,
-          "sizeMin": 28,
-          "sizeMax": 28,
-          "speedMin": 0,
-          "speedMax": 0,
+          "id": "wave",
+          "kind": "shockwave_ring",
+          "name": "Arcane Ring",
+          "playMode": "one_shot",
+          "params": {
+            "startRadius": 10,
+            "endRadius": 160,
+            "thickness": 6,
+            "rings": 2,
+            "staggerMs": 110,
+            "ringDurationMs": 580
+          },
           "color": "purple",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.9
-            },
-            {
-              "t": 0.5,
-              "color": "purple",
-              "alpha": 0.7
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.4
-            },
-            {
-              "t": 1,
-              "value": 3.8
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
+          "durationMs": 720
         },
         {
-          "id": "arcane_stars",
-          "name": "Astral Motes",
+          "id": "motes",
           "kind": "particle_emitter",
-          "simulationSpace": "world",
+          "name": "Astral Motes",
+          "playMode": "one_shot",
           "blendMode": "add",
-          "sprite": "star",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 28
-            }
-          ],
-          "maxParticles": 40,
-          "lifeMinMs": 420,
-          "lifeMaxMs": 880,
-          "sizeMin": 6,
-          "sizeMax": 16,
-          "speedMin": 60,
-          "speedMax": 210,
-          "angleMinDeg": 0,
-          "angleMaxDeg": 360,
-          "color": "purple",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.5,
-              "color": "purple",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
-          ],
           "shape": {
             "kind": "circle_ring",
             "radius": 18
           },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.92
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 140
-              }
-            }
-          ]
-        },
-        {
-          "id": "arcane_glow",
-          "name": "Arcane Aura",
-          "kind": "light_glow",
-          "durationMs": 750,
-          "blendMode": "add",
-          "lightRadius": 150,
-          "lightIntensity": 0.75,
-          "lightColor": "purple"
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "arcane_pulse",
-      "name": "Arcane Pulse",
-      "category": "spell",
-      "space": "world",
-      "looping": false,
-      "durationMs": 900,
-      "layers": [
-        {
-          "id": "arcane_ring",
-          "name": "Runic Wave",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "ring",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 1
-            },
-            {
-              "timeMs": 140,
-              "count": 1
-            }
-          ],
-          "maxParticles": 6,
-          "lifeMinMs": 520,
-          "lifeMaxMs": 520,
-          "sizeMin": 28,
-          "sizeMax": 28,
-          "speedMin": 0,
-          "speedMax": 0,
+          "sprite": "star",
+          "sizeMin": 8,
+          "sizeMax": 18,
           "color": "purple",
           "colorStops": [
             {
               "t": 0,
               "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.35,
+              "color": "purple",
               "alpha": 0.9
             },
             {
-              "t": 0.5,
-              "color": "purple",
+              "t": 0.75,
+              "color": "cyan",
               "alpha": 0.7
             },
             {
               "t": 1,
-              "color": "cyan",
+              "color": "purple",
               "alpha": 0
             }
           ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.4
-            },
-            {
-              "t": 1,
-              "value": 3.8
-            }
-          ],
-          "shape": {
-            "kind": "point"
-          }
-        },
-        {
-          "id": "arcane_stars",
-          "name": "Astral Motes",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "star",
-          "ratePerSec": 0,
+          "lifeMinMs": 450,
+          "lifeMaxMs": 900,
           "bursts": [
             {
               "timeMs": 0,
-              "count": 28
+              "count": 34
             }
           ],
-          "maxParticles": 40,
-          "lifeMinMs": 420,
-          "lifeMaxMs": 880,
-          "sizeMin": 6,
-          "sizeMax": 16,
-          "speedMin": 60,
-          "speedMax": 210,
+          "drag": 0.05,
+          "speedMin": 50,
+          "speedMax": 140,
           "angleMinDeg": 0,
           "angleMaxDeg": 360,
-          "color": "purple",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 1
-            },
-            {
-              "t": 0.5,
-              "color": "purple",
-              "alpha": 0.9
-            },
-            {
-              "t": 1,
-              "color": "cyan",
-              "alpha": 0
-            }
+          "vortex": [
+            -80,
+            180
           ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 18
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.92
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 140
-              }
-            }
-          ]
+          "vortexRadius": 200,
+          "maxParticles": 70
         },
         {
-          "id": "arcane_glow",
-          "name": "Arcane Aura",
+          "id": "glow",
           "kind": "light_glow",
-          "durationMs": 750,
+          "name": "Arcane Glow",
+          "playMode": "one_shot",
           "blendMode": "add",
           "lightRadius": 150,
-          "lightIntensity": 0.75,
-          "lightColor": "purple"
+          "lightIntensity": 0.8,
+          "lightColor": "purple",
+          "durationMs": 650
         }
       ],
-      "builtin": true,
-      "updatedAt": 0
-    }
-  },
-  "torch_flame": {
-    "played": {
-      "id": "torch_flame",
-      "name": "Torch / Campfire Flame",
-      "category": "prop",
-      "space": "world",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 1200,
-      "builtin": true,
-      "updatedAt": 0,
-      "layers": [
-        {
-          "id": "torch_fire",
-          "name": "Flame Tongues",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 42,
-          "maxParticles": 65,
-          "lifeMinMs": 280,
-          "lifeMaxMs": 560,
-          "sizeMin": 10,
-          "sizeMax": 24,
-          "speedMin": 36,
-          "speedMax": 92,
-          "angleMinDeg": -108,
-          "angleMaxDeg": -72,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.35,
-              "color": "amber",
-              "alpha": 0.85
-            },
-            {
-              "t": 0.8,
-              "color": "alert",
-              "alpha": 0.5
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.65
-            },
-            {
-              "t": 0.3,
-              "value": 1
-            },
-            {
-              "t": 1,
-              "value": 0.15
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 6
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "wave",
+            "toPort": "start"
           },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 18,
-                "frequency": 4
-              }
-            }
-          ]
-        },
-        {
-          "id": "torch_sparks",
-          "name": "Rising Cinders",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 12,
-          "maxParticles": 32,
-          "lifeMinMs": 550,
-          "lifeMaxMs": 1200,
-          "sizeMin": 3,
-          "sizeMax": 7,
-          "speedMin": 45,
-          "speedMax": 110,
-          "angleMinDeg": -120,
-          "angleMaxDeg": -60,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 1
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "motes",
+            "toPort": "start"
           },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 32,
-                "frequency": 2.5
-              }
-            }
-          ]
-        },
-        {
-          "id": "torch_light",
-          "name": "Flickering Warmth",
-          "kind": "light_glow",
-          "blendMode": "add",
-          "lightRadius": 145,
-          "lightIntensity": 0.62,
-          "lightFlicker": 0.24,
-          "lightColor": "amber"
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "torch_flame",
-      "name": "Torch / Campfire Flame",
-      "category": "prop",
-      "space": "world",
-      "looping": true,
-      "durationMs": 0,
-      "warmupMs": 1200,
-      "layers": [
-        {
-          "id": "torch_fire",
-          "name": "Flame Tongues",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "soft_orb",
-          "ratePerSec": 42,
-          "maxParticles": 65,
-          "lifeMinMs": 280,
-          "lifeMaxMs": 560,
-          "sizeMin": 10,
-          "sizeMax": 24,
-          "speedMin": 36,
-          "speedMax": 92,
-          "angleMinDeg": -108,
-          "angleMaxDeg": -72,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "ink",
-              "alpha": 0.95
-            },
-            {
-              "t": 0.35,
-              "color": "amber",
-              "alpha": 0.85
-            },
-            {
-              "t": 0.8,
-              "color": "alert",
-              "alpha": 0.5
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "sizeCurve": [
-            {
-              "t": 0,
-              "value": 0.65
-            },
-            {
-              "t": 0.3,
-              "value": 1
-            },
-            {
-              "t": 1,
-              "value": 0.15
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 6
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 18,
-                "frequency": 4
-              }
-            }
-          ]
-        },
-        {
-          "id": "torch_sparks",
-          "name": "Rising Cinders",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "add",
-          "sprite": "hard_spark",
-          "ratePerSec": 12,
-          "maxParticles": 32,
-          "lifeMinMs": 550,
-          "lifeMaxMs": 1200,
-          "sizeMin": 3,
-          "sizeMax": 7,
-          "speedMin": 45,
-          "speedMax": 110,
-          "angleMinDeg": -120,
-          "angleMaxDeg": -60,
-          "color": "amber",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "amber",
-              "alpha": 1
-            },
-            {
-              "t": 1,
-              "color": "alert",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 32,
-                "frequency": 2.5
-              }
-            }
-          ]
-        },
-        {
-          "id": "torch_light",
-          "name": "Flickering Warmth",
-          "kind": "light_glow",
-          "blendMode": "add",
-          "lightRadius": 145,
-          "lightIntensity": 0.62,
-          "lightFlicker": 0.24,
-          "lightColor": "amber"
-        }
-      ],
-      "builtin": true,
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "glow",
+            "toPort": "start"
+          }
+        ]
+      },
       "updatedAt": 0
     }
   },
@@ -3850,33 +312,22 @@
       "category": "prop",
       "space": "world",
       "looping": false,
-      "durationMs": 1600,
+      "durationMs": 0,
       "builtin": true,
-      "updatedAt": 0,
       "layers": [
         {
-          "id": "confetti_gold",
-          "name": "Accent Confetti",
+          "id": "accent_bits",
           "kind": "particle_emitter",
-          "simulationSpace": "world",
+          "name": "Accent Confetti",
+          "playMode": "one_shot",
           "blendMode": "normal",
-          "sprite": "petal",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 0,
-              "count": 32
-            }
-          ],
-          "maxParticles": 40,
-          "lifeMinMs": 850,
-          "lifeMaxMs": 1550,
-          "sizeMin": 7,
-          "sizeMax": 14,
-          "speedMin": 120,
-          "speedMax": 340,
-          "angleMinDeg": -155,
-          "angleMaxDeg": -25,
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 14
+          },
+          "sprite": "solid_square",
+          "sizeMin": 6,
+          "sizeMax": 12,
           "color": "accent",
           "colorStops": [
             {
@@ -3885,223 +336,57 @@
               "alpha": 1
             },
             {
-              "t": 0.8,
+              "t": 0.65,
               "color": "amber",
-              "alpha": 0.95
-            },
-            {
-              "t": 1,
-              "color": "amber",
-              "alpha": 0
-            }
-          ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.95
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 320
-              }
-            },
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 40,
-                "frequency": 3
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 260
-              }
-            }
-          ]
-        },
-        {
-          "id": "confetti_cyan",
-          "name": "Cyan & Ok Streamers",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "star",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 20,
-              "count": 24
-            }
-          ],
-          "maxParticles": 32,
-          "lifeMinMs": 800,
-          "lifeMaxMs": 1450,
-          "sizeMin": 6,
-          "sizeMax": 13,
-          "speedMin": 100,
-          "speedMax": 300,
-          "angleMinDeg": -165,
-          "angleMaxDeg": -15,
-          "color": "cyan",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "cyan",
               "alpha": 1
             },
             {
-              "t": 0.5,
-              "color": "ok",
-              "alpha": 0.95
-            },
-            {
               "t": 1,
-              "color": "purple",
+              "color": "alert",
               "alpha": 0
             }
           ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 12
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.95
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 280
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 210
-              }
-            }
-          ]
-        }
-      ]
-    },
-    "cleaned": {
-      "id": "confetti_burst",
-      "name": "Confetti Burst",
-      "category": "prop",
-      "space": "world",
-      "looping": false,
-      "durationMs": 1600,
-      "layers": [
-        {
-          "id": "confetti_gold",
-          "name": "Accent Confetti",
-          "kind": "particle_emitter",
-          "simulationSpace": "world",
-          "blendMode": "normal",
-          "sprite": "petal",
-          "ratePerSec": 0,
+          "lifeMinMs": 950,
+          "lifeMaxMs": 1650,
           "bursts": [
             {
               "timeMs": 0,
-              "count": 32
+              "count": 36
             }
           ],
-          "maxParticles": 40,
-          "lifeMinMs": 850,
-          "lifeMaxMs": 1550,
-          "sizeMin": 7,
-          "sizeMax": 14,
-          "speedMin": 120,
-          "speedMax": 340,
-          "angleMinDeg": -155,
-          "angleMaxDeg": -25,
-          "color": "accent",
-          "colorStops": [
-            {
-              "t": 0,
-              "color": "accent",
-              "alpha": 1
-            },
-            {
-              "t": 0.8,
-              "color": "amber",
-              "alpha": 0.95
-            },
-            {
-              "t": 1,
-              "color": "amber",
-              "alpha": 0
-            }
+          "velocity": [
+            0,
+            -220
           ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 10
-          },
-          "behaviors": [
-            {
-              "kind": "drag",
-              "params": {
-                "drag": 0.95
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 320
-              }
-            },
-            {
-              "kind": "wind_sway",
-              "params": {
-                "amplitude": 40,
-                "frequency": 3
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 260
-              }
-            }
-          ]
+          "velocityRandom": [
+            150,
+            90
+          ],
+          "gravity": [
+            0,
+            280
+          ],
+          "drag": 0.06,
+          "wind": [
+            24,
+            0
+          ],
+          "spinDeg": 300,
+          "maxParticles": 90
         },
         {
-          "id": "confetti_cyan",
-          "name": "Cyan & Ok Streamers",
+          "id": "cyan_bits",
           "kind": "particle_emitter",
-          "simulationSpace": "world",
+          "name": "Cyan & Ok Streamers",
+          "playMode": "one_shot",
           "blendMode": "normal",
-          "sprite": "star",
-          "ratePerSec": 0,
-          "bursts": [
-            {
-              "timeMs": 20,
-              "count": 24
-            }
-          ],
-          "maxParticles": 32,
-          "lifeMinMs": 800,
-          "lifeMaxMs": 1450,
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 14
+          },
+          "sprite": "solid_diamond",
           "sizeMin": 6,
-          "sizeMax": 13,
-          "speedMin": 100,
-          "speedMax": 300,
-          "angleMinDeg": -165,
-          "angleMaxDeg": -15,
+          "sizeMax": 12,
           "color": "cyan",
           "colorStops": [
             {
@@ -4110,9 +395,9 @@
               "alpha": 1
             },
             {
-              "t": 0.5,
+              "t": 0.65,
               "color": "ok",
-              "alpha": 0.95
+              "alpha": 1
             },
             {
               "t": 1,
@@ -4120,34 +405,2164 @@
               "alpha": 0
             }
           ],
-          "shape": {
-            "kind": "circle_ring",
-            "radius": 12
-          },
-          "behaviors": [
+          "lifeMinMs": 950,
+          "lifeMaxMs": 1650,
+          "bursts": [
             {
-              "kind": "drag",
-              "params": {
-                "drag": 0.95
-              }
-            },
-            {
-              "kind": "gravity",
-              "params": {
-                "gx": 0,
-                "gy": 280
-              }
-            },
-            {
-              "kind": "spin",
-              "params": {
-                "speedDeg": 210
-              }
+              "timeMs": 0,
+              "count": 28
             }
-          ]
+          ],
+          "velocity": [
+            0,
+            -200
+          ],
+          "velocityRandom": [
+            140,
+            85
+          ],
+          "gravity": [
+            0,
+            260
+          ],
+          "drag": 0.06,
+          "wind": [
+            24,
+            0
+          ],
+          "spinDeg": 300,
+          "maxParticles": 80
         }
       ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "accent_bits",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "cyan_bits",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "fireball": {
+    "played": {
+      "id": "fireball",
+      "name": "Fireball",
+      "category": "spell",
+      "space": "projectile",
+      "looping": false,
+      "durationMs": 0,
       "builtin": true,
+      "layers": [
+        {
+          "id": "trail",
+          "kind": "ribbon_trail",
+          "name": "Flame Trail Ribbon",
+          "playMode": "looping",
+          "blendMode": "add",
+          "ribbonWidth": 22,
+          "ribbonLength": 16,
+          "ribbonColor": "amber",
+          "motion": {
+            "kind": "arc",
+            "speed": 680,
+            "arcHeight": 54
+          }
+        },
+        {
+          "id": "core",
+          "kind": "particle_emitter",
+          "name": "Core Flame",
+          "playMode": "looping",
+          "simulationSpace": "local",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 6
+          },
+          "sprite": "soft_orb",
+          "sizeMin": 14,
+          "sizeMax": 28,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.4,
+              "color": "amber",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 120,
+          "lifeMaxMs": 240,
+          "ratePerSec": 90,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 10
+            }
+          ],
+          "speedMin": 10,
+          "speedMax": 45,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 60
+        },
+        {
+          "id": "embers",
+          "kind": "particle_emitter",
+          "name": "Trailing Embers",
+          "playMode": "looping",
+          "simulationSpace": "world",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 10
+          },
+          "sprite": "hard_spark",
+          "sizeMin": 4,
+          "sizeMax": 10,
+          "color": "accent",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "amber",
+              "alpha": 1
+            },
+            {
+              "t": 0.6,
+              "color": "alert",
+              "alpha": 0.8
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 260,
+          "lifeMaxMs": 520,
+          "ratePerSec": 110,
+          "gravity": [
+            0,
+            -70
+          ],
+          "drag": 0.08,
+          "speedMin": 20,
+          "speedMax": 90,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 120
+        },
+        {
+          "id": "glow",
+          "kind": "light_glow",
+          "name": "Fireball Glow",
+          "playMode": "looping",
+          "blendMode": "add",
+          "lightRadius": 120,
+          "lightIntensity": 0.85,
+          "lightFlicker": 0.18,
+          "lightColor": "amber"
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "trail",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "core",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "embers",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "glow",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "impact",
+            "toNodeId": "impact_blast",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0,
+      "subEmitters": [
+        {
+          "id": "impact_blast",
+          "event": "start",
+          "prefabId": "fireball_explosion",
+          "scale": 1
+        }
+      ],
+      "motion": {
+        "kind": "arc",
+        "speed": 680,
+        "arcHeight": 54
+      }
+    }
+  },
+  "fireball_explosion": {
+    "played": {
+      "id": "fireball_explosion",
+      "name": "Fireball Explosion",
+      "category": "spell",
+      "space": "world",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "flash",
+          "kind": "sprite_flash",
+          "name": "Core Flash",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "starburst",
+          "params": {
+            "size": [
+              150,
+              150
+            ]
+          },
+          "color": "amber",
+          "durationMs": 240
+        },
+        {
+          "id": "wave",
+          "kind": "shockwave_ring",
+          "name": "Blast Ring",
+          "playMode": "one_shot",
+          "params": {
+            "startRadius": 12,
+            "endRadius": 170,
+            "thickness": 8,
+            "rings": 2,
+            "staggerMs": 90,
+            "ringDurationMs": 480
+          },
+          "color": "amber",
+          "durationMs": 560
+        },
+        {
+          "id": "burst",
+          "kind": "particle_emitter",
+          "name": "Fire Burst",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 16
+          },
+          "sprite": "flame_wisp",
+          "sizeMin": 18,
+          "sizeMax": 42,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.35,
+              "color": "amber",
+              "alpha": 0.95
+            },
+            {
+              "t": 0.75,
+              "color": "alert",
+              "alpha": 0.6
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 280,
+          "lifeMaxMs": 620,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 36
+            }
+          ],
+          "gravity": [
+            0,
+            -60
+          ],
+          "drag": 0.08,
+          "speedMin": 70,
+          "speedMax": 220,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 80
+        },
+        {
+          "id": "cinders",
+          "kind": "particle_emitter",
+          "name": "Flying Cinders",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "hard_spark",
+          "sizeMin": 4,
+          "sizeMax": 9,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.5,
+              "color": "amber",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 400,
+          "lifeMaxMs": 900,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 45
+            }
+          ],
+          "gravity": [
+            0,
+            240
+          ],
+          "drag": 0.05,
+          "speedMin": 110,
+          "speedMax": 290,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 90
+        },
+        {
+          "id": "smoke",
+          "kind": "particle_emitter",
+          "name": "Lingering Smoke",
+          "playMode": "one_shot",
+          "blendMode": "normal",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 24
+          },
+          "sprite": "smoke_puff",
+          "sizeMin": 28,
+          "sizeMax": 64,
+          "color": "dim",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "dim",
+              "alpha": 0.55
+            },
+            {
+              "t": 1,
+              "color": "bg",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 650,
+          "lifeMaxMs": 1200,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 22
+            }
+          ],
+          "velocity": [
+            0,
+            -35
+          ],
+          "velocityRandom": [
+            35,
+            20
+          ],
+          "gravity": [
+            0,
+            -30
+          ],
+          "drag": 0.06,
+          "maxParticles": 50
+        },
+        {
+          "id": "scorch",
+          "kind": "decal_mark",
+          "name": "Scorch Mark",
+          "playMode": "one_shot",
+          "blendMode": "multiply",
+          "sprite": "soft_orb",
+          "params": {
+            "size": [
+              140,
+              140
+            ],
+            "opacity": 0.55,
+            "fadeInMs": 80,
+            "holdMs": 1400,
+            "fadeOutMs": 800
+          },
+          "color": "bg"
+        },
+        {
+          "id": "shake",
+          "kind": "screen_fx",
+          "name": "Impact Shake",
+          "playMode": "one_shot",
+          "screenImpactId": "shake_heavy",
+          "screenIntensity": 0.75,
+          "durationMs": 340
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [
+          {
+            "id": "smoke_delay",
+            "kind": "vfx_delay",
+            "params": {
+              "durationMs": 120
+            }
+          }
+        ],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "flash",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "wave",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "burst",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "cinders",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "smoke_delay",
+            "toPort": "in"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "scorch",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "shake",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "smoke_delay",
+            "fromPort": "out",
+            "toNodeId": "smoke",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "frost_shard": {
+    "played": {
+      "id": "frost_shard",
+      "name": "Frost Shard",
+      "category": "spell",
+      "space": "projectile",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "trail",
+          "kind": "ribbon_trail",
+          "name": "Ice Ribbon",
+          "playMode": "looping",
+          "blendMode": "add",
+          "ribbonWidth": 14,
+          "ribbonLength": 16,
+          "ribbonColor": "cyan",
+          "motion": {
+            "kind": "linear",
+            "speed": 820
+          }
+        },
+        {
+          "id": "mist",
+          "kind": "particle_emitter",
+          "name": "Crystal Mist",
+          "playMode": "looping",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 8
+          },
+          "sprite": "snowflake",
+          "sizeMin": 6,
+          "sizeMax": 14,
+          "color": "cyan",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.45,
+              "color": "cyan",
+              "alpha": 0.85
+            },
+            {
+              "t": 1,
+              "color": "cyan",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 240,
+          "lifeMaxMs": 500,
+          "ratePerSec": 75,
+          "drag": 0.08,
+          "speedMin": 15,
+          "speedMax": 60,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 90
+        },
+        {
+          "id": "glow",
+          "kind": "light_glow",
+          "name": "Frost Glow",
+          "playMode": "looping",
+          "blendMode": "add",
+          "lightRadius": 90,
+          "lightIntensity": 0.65,
+          "lightColor": "cyan"
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "trail",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "mist",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "glow",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "impact",
+            "toNodeId": "shatter",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0,
+      "subEmitters": [
+        {
+          "id": "shatter",
+          "event": "start",
+          "prefabId": "frost_shatter",
+          "scale": 1
+        }
+      ],
+      "motion": {
+        "kind": "linear",
+        "speed": 820
+      }
+    }
+  },
+  "frost_shatter": {
+    "played": {
+      "id": "frost_shatter",
+      "name": "Frost Shatter",
+      "category": "spell",
+      "space": "world",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "shards",
+          "kind": "particle_emitter",
+          "name": "Ice Shards",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 10
+          },
+          "sprite": "shard",
+          "sizeMin": 8,
+          "sizeMax": 18,
+          "color": "cyan",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.45,
+              "color": "cyan",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "cyan",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 380,
+          "lifeMaxMs": 850,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 32
+            }
+          ],
+          "gravity": [
+            0,
+            280
+          ],
+          "drag": 0.04,
+          "spinDeg": 240,
+          "speedMin": 90,
+          "speedMax": 260,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "bounceY": 64,
+          "bounceRestitution": 0.45,
+          "maxParticles": 60
+        },
+        {
+          "id": "wave",
+          "kind": "shockwave_ring",
+          "name": "Frost Ring",
+          "playMode": "one_shot",
+          "params": {
+            "startRadius": 8,
+            "endRadius": 125,
+            "thickness": 5,
+            "rings": 1,
+            "ringDurationMs": 420
+          },
+          "color": "cyan",
+          "durationMs": 440
+        },
+        {
+          "id": "frost",
+          "kind": "decal_mark",
+          "name": "Frost Patch",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "snowflake",
+          "params": {
+            "size": [
+              130,
+              130
+            ],
+            "opacity": 0.6,
+            "fadeInMs": 80,
+            "holdMs": 1100,
+            "fadeOutMs": 700
+          },
+          "color": "cyan"
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "shards",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "wave",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "frost",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "heal_motes": {
+    "played": {
+      "id": "heal_motes",
+      "name": "Heal Motes",
+      "category": "spell",
+      "space": "world",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "motes",
+          "kind": "particle_emitter",
+          "name": "Rising Light",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 42
+          },
+          "sprite": "star",
+          "sizeMin": 8,
+          "sizeMax": 18,
+          "color": "ok",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 0.95
+            },
+            {
+              "t": 0.4,
+              "color": "ok",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "cyan",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 550,
+          "lifeMaxMs": 1100,
+          "ratePerSec": 45,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 16
+            }
+          ],
+          "velocity": [
+            0,
+            -75
+          ],
+          "velocityRandom": [
+            28,
+            20
+          ],
+          "gravity": [
+            0,
+            -25
+          ],
+          "wind": [
+            16,
+            0
+          ],
+          "durationMs": 750,
+          "maxParticles": 90
+        },
+        {
+          "id": "glow",
+          "kind": "light_glow",
+          "name": "Heal Aura",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "lightRadius": 130,
+          "lightIntensity": 0.7,
+          "lightFlicker": 0.08,
+          "lightColor": "ok",
+          "durationMs": 1050
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "motes",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "glow",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "lightning_arc": {
+    "played": {
+      "id": "lightning_arc",
+      "name": "Lightning Arc",
+      "category": "spell",
+      "space": "projectile",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "bolt",
+          "kind": "beam_bolt",
+          "name": "Lightning Bolt",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "params": {
+            "endOffset": [
+              280,
+              -30
+            ],
+            "width": 9,
+            "segments": 14,
+            "jitter": 24,
+            "flickerHz": 24
+          },
+          "color": "cyan",
+          "durationMs": 340
+        },
+        {
+          "id": "sparks",
+          "kind": "particle_emitter",
+          "name": "Electric Sparks",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "hard_spark",
+          "sizeMin": 4,
+          "sizeMax": 11,
+          "color": "cyan",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.45,
+              "color": "cyan",
+              "alpha": 0.95
+            },
+            {
+              "t": 1,
+              "color": "purple",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 180,
+          "lifeMaxMs": 420,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 34
+            }
+          ],
+          "gravity": [
+            0,
+            140
+          ],
+          "drag": 0.07,
+          "alignToVelocity": true,
+          "speedMin": 110,
+          "speedMax": 320,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 70
+        },
+        {
+          "id": "flash",
+          "kind": "screen_fx",
+          "name": "Lightning Flash",
+          "playMode": "one_shot",
+          "screenImpactId": "lightning",
+          "screenIntensity": 0.55,
+          "durationMs": 220
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "bolt",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "sparks",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "flash",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "slash_arc": {
+    "played": {
+      "id": "slash_arc",
+      "name": "Slash Arc",
+      "category": "combat",
+      "space": "world",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "slash",
+          "kind": "sprite_flash",
+          "name": "Blade Crescent",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "crescent",
+          "params": {
+            "size": [
+              145,
+              145
+            ],
+            "rotationDeg": -35,
+            "spinDeg": 260
+          },
+          "color": "ink",
+          "durationMs": 210
+        },
+        {
+          "id": "sparks",
+          "kind": "particle_emitter",
+          "name": "Impact Sparks",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "shape": {
+            "kind": "line",
+            "width": 88
+          },
+          "sprite": "hard_spark",
+          "sizeMin": 4,
+          "sizeMax": 10,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.4,
+              "color": "amber",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 180,
+          "lifeMaxMs": 420,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 26
+            }
+          ],
+          "velocity": [
+            140,
+            -40
+          ],
+          "velocityRandom": [
+            120,
+            120
+          ],
+          "gravity": [
+            0,
+            260
+          ],
+          "drag": 0.06,
+          "alignToVelocity": true,
+          "maxParticles": 60
+        },
+        {
+          "id": "shake",
+          "kind": "screen_fx",
+          "name": "Hit Shake",
+          "playMode": "one_shot",
+          "screenImpactId": "shake_light",
+          "screenIntensity": 0.45,
+          "durationMs": 180
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "slash",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "sparks",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "shake",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "storm_beam": {
+    "played": {
+      "id": "storm_beam",
+      "name": "Storm Beam (Repeated)",
+      "category": "combat",
+      "space": "projectile",
+      "looping": false,
+      "durationMs": 0,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "bolt",
+          "kind": "beam_bolt",
+          "name": "Volley Bolt",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "params": {
+            "endOffset": [
+              260,
+              0
+            ],
+            "width": 11,
+            "segments": 14,
+            "jitter": 26,
+            "flickerHz": 28
+          },
+          "color": "cyan",
+          "durationMs": 190
+        },
+        {
+          "id": "wave",
+          "kind": "shockwave_ring",
+          "name": "Finisher Shockwave",
+          "playMode": "one_shot",
+          "params": {
+            "startRadius": 10,
+            "endRadius": 160,
+            "thickness": 7,
+            "rings": 2,
+            "staggerMs": 80,
+            "ringDurationMs": 460
+          },
+          "color": "cyan",
+          "durationMs": 540
+        },
+        {
+          "id": "sparks",
+          "kind": "particle_emitter",
+          "name": "Arc Sparks",
+          "playMode": "one_shot",
+          "blendMode": "add",
+          "sprite": "hard_spark",
+          "sizeMin": 4,
+          "sizeMax": 10,
+          "color": "cyan",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.5,
+              "color": "cyan",
+              "alpha": 0.9
+            },
+            {
+              "t": 1,
+              "color": "purple",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 200,
+          "lifeMaxMs": 440,
+          "bursts": [
+            {
+              "timeMs": 0,
+              "count": 22
+            }
+          ],
+          "gravity": [
+            0,
+            180
+          ],
+          "speedMin": 90,
+          "speedMax": 260,
+          "angleMinDeg": 0,
+          "angleMaxDeg": 360,
+          "maxParticles": 90
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [
+          {
+            "id": "rep",
+            "kind": "vfx_repeat",
+            "params": {
+              "count": 3,
+              "intervalMs": 220,
+              "immediate": true
+            }
+          }
+        ],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "rep",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "rep",
+            "fromPort": "tick",
+            "toNodeId": "bolt",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "rep",
+            "fromPort": "tick",
+            "toNodeId": "sparks",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "rep",
+            "fromPort": "done",
+            "toNodeId": "wave",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "torch_flame": {
+    "played": {
+      "id": "torch_flame",
+      "name": "Torch Flame",
+      "category": "prop",
+      "space": "world",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 1200,
+      "builtin": true,
+      "layers": [
+        {
+          "id": "flames",
+          "kind": "particle_emitter",
+          "name": "Flame Tongues",
+          "playMode": "looping",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 8
+          },
+          "sprite": "flame_wisp",
+          "sizeMin": 14,
+          "sizeMax": 32,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 0.95
+            },
+            {
+              "t": 0.35,
+              "color": "amber",
+              "alpha": 0.9
+            },
+            {
+              "t": 0.75,
+              "color": "alert",
+              "alpha": 0.65
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 360,
+          "lifeMaxMs": 720,
+          "ratePerSec": 34,
+          "velocity": [
+            0,
+            -70
+          ],
+          "velocityRandom": [
+            18,
+            22
+          ],
+          "gravity": [
+            0,
+            -45
+          ],
+          "turbulence": [
+            35,
+            20
+          ],
+          "maxParticles": 70
+        },
+        {
+          "id": "cinders",
+          "kind": "particle_emitter",
+          "name": "Rising Cinders",
+          "playMode": "looping",
+          "blendMode": "add",
+          "shape": {
+            "kind": "circle_ring",
+            "radius": 10
+          },
+          "sprite": "hard_spark",
+          "sizeMin": 3,
+          "sizeMax": 6,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 1
+            },
+            {
+              "t": 0.6,
+              "color": "amber",
+              "alpha": 0.85
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 700,
+          "lifeMaxMs": 1400,
+          "ratePerSec": 12,
+          "velocity": [
+            0,
+            -95
+          ],
+          "velocityRandom": [
+            26,
+            25
+          ],
+          "gravity": [
+            0,
+            -20
+          ],
+          "turbulence": [
+            35,
+            20
+          ],
+          "maxParticles": 40
+        },
+        {
+          "id": "glow",
+          "kind": "light_glow",
+          "name": "Torch Glow",
+          "playMode": "looping",
+          "blendMode": "add",
+          "lightRadius": 135,
+          "lightIntensity": 0.72,
+          "lightFlicker": 0.22,
+          "lightColor": "amber"
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "flames",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "cinders",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "glow",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_ash": {
+    "played": {
+      "id": "weather_ash",
+      "name": "Ash & Embers",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 2600,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "cinders",
+          "kind": "particle_emitter",
+          "name": "Glowing Cinders",
+          "playMode": "looping",
+          "blendMode": "add",
+          "shape": {
+            "kind": "screen_edge",
+            "edge": "bottom"
+          },
+          "sprite": "hard_spark",
+          "sizeMin": 4,
+          "sizeMax": 9,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "amber",
+              "alpha": 0
+            },
+            {
+              "t": 0.25,
+              "color": "amber",
+              "alpha": 0.9
+            },
+            {
+              "t": 0.75,
+              "color": "alert",
+              "alpha": 0.6
+            },
+            {
+              "t": 1,
+              "color": "alert",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 2400,
+          "lifeMaxMs": 4200,
+          "ratePerSec": 24,
+          "velocity": [
+            16,
+            -78
+          ],
+          "velocityRandom": [
+            20,
+            28
+          ],
+          "wind": [
+            14,
+            0
+          ],
+          "maxParticles": 120
+        },
+        {
+          "id": "ash",
+          "kind": "particle_emitter",
+          "name": "Pale Ash",
+          "playMode": "looping",
+          "blendMode": "normal",
+          "shape": {
+            "kind": "screen_edge",
+            "edge": "top"
+          },
+          "sprite": "shard",
+          "sizeMin": 4,
+          "sizeMax": 10,
+          "color": "dim",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "dim",
+              "alpha": 0
+            },
+            {
+              "t": 0.3,
+              "color": "dim",
+              "alpha": 0.55
+            },
+            {
+              "t": 1,
+              "color": "dim",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 3200,
+          "lifeMaxMs": 5200,
+          "ratePerSec": 28,
+          "velocity": [
+            12,
+            48
+          ],
+          "velocityRandom": [
+            18,
+            18
+          ],
+          "wind": [
+            14,
+            0
+          ],
+          "spinDeg": 55,
+          "maxParticles": 140
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "cinders",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "ash",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_eclipse": {
+    "played": {
+      "id": "weather_eclipse",
+      "name": "Eclipse Motes",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 2400,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "motes",
+          "kind": "particle_emitter",
+          "name": "Crimson Motes",
+          "playMode": "looping",
+          "blendMode": "add",
+          "shape": {
+            "kind": "viewport_fill"
+          },
+          "sprite": "soft_orb",
+          "sizeMin": 5,
+          "sizeMax": 13,
+          "color": "alert",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "alert",
+              "alpha": 0
+            },
+            {
+              "t": 0.35,
+              "color": "alert",
+              "alpha": 0.75
+            },
+            {
+              "t": 0.75,
+              "color": "purple",
+              "alpha": 0.55
+            },
+            {
+              "t": 1,
+              "color": "purple",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 2600,
+          "lifeMaxMs": 4400,
+          "ratePerSec": 26,
+          "velocity": [
+            0,
+            -14
+          ],
+          "velocityRandom": [
+            16,
+            14
+          ],
+          "turbulence": [
+            24,
+            24
+          ],
+          "maxParticles": 120
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "motes",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_fog": {
+    "played": {
+      "id": "weather_fog",
+      "name": "Rolling Fog",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 4000,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "banks",
+          "kind": "particle_emitter",
+          "name": "Fog Banks",
+          "playMode": "looping",
+          "blendMode": "normal",
+          "shape": {
+            "kind": "viewport_fill"
+          },
+          "sprite": "wispy_cloud",
+          "sizeMin": 180,
+          "sizeMax": 320,
+          "color": "dim",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "dim",
+              "alpha": 0
+            },
+            {
+              "t": 0.35,
+              "color": "dim",
+              "alpha": 0.22
+            },
+            {
+              "t": 0.7,
+              "color": "dim",
+              "alpha": 0.18
+            },
+            {
+              "t": 1,
+              "color": "dim",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 4800,
+          "lifeMaxMs": 7800,
+          "ratePerSec": 8,
+          "velocity": [
+            18,
+            0
+          ],
+          "velocityRandom": [
+            10,
+            8
+          ],
+          "wind": [
+            8,
+            0
+          ],
+          "maxParticles": 45
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "banks",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_petals": {
+    "played": {
+      "id": "weather_petals",
+      "name": "Blossom Petals",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 3000,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "petals",
+          "kind": "particle_emitter",
+          "name": "Blossom Petals",
+          "playMode": "looping",
+          "blendMode": "normal",
+          "shape": {
+            "kind": "screen_edge",
+            "edge": "top"
+          },
+          "sprite": "petal",
+          "sizeMin": 8,
+          "sizeMax": 16,
+          "color": "alert",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 0
+            },
+            {
+              "t": 0.2,
+              "color": "alert",
+              "alpha": 0.85
+            },
+            {
+              "t": 0.8,
+              "color": "accent",
+              "alpha": 0.7
+            },
+            {
+              "t": 1,
+              "color": "accent",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 3600,
+          "lifeMaxMs": 5800,
+          "ratePerSec": 26,
+          "velocity": [
+            24,
+            52
+          ],
+          "velocityRandom": [
+            20,
+            18
+          ],
+          "wind": [
+            22,
+            0
+          ],
+          "spinDeg": 70,
+          "maxParticles": 150
+        },
+        {
+          "id": "motes",
+          "kind": "particle_emitter",
+          "name": "Sunlit Motes",
+          "playMode": "looping",
+          "blendMode": "add",
+          "shape": {
+            "kind": "viewport_fill"
+          },
+          "sprite": "soft_orb",
+          "sizeMin": 6,
+          "sizeMax": 14,
+          "color": "amber",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "amber",
+              "alpha": 0
+            },
+            {
+              "t": 0.5,
+              "color": "amber",
+              "alpha": 0.45
+            },
+            {
+              "t": 1,
+              "color": "amber",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 2600,
+          "lifeMaxMs": 4400,
+          "ratePerSec": 14,
+          "velocity": [
+            8,
+            -10
+          ],
+          "velocityRandom": [
+            14,
+            14
+          ],
+          "wind": [
+            12,
+            0
+          ],
+          "maxParticles": 70
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "petals",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "motes",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_rain": {
+    "played": {
+      "id": "weather_rain",
+      "name": "Rain",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 1800,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "drops",
+          "kind": "particle_emitter",
+          "name": "Rain Streaks",
+          "playMode": "looping",
+          "blendMode": "screen",
+          "shape": {
+            "kind": "screen_edge",
+            "edge": "top"
+          },
+          "sprite": "rain_streak",
+          "sizeMin": 10,
+          "sizeMax": 18,
+          "color": "cyan",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 0.45
+            },
+            {
+              "t": 0.6,
+              "color": "cyan",
+              "alpha": 0.42
+            },
+            {
+              "t": 1,
+              "color": "cyan",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 850,
+          "lifeMaxMs": 1450,
+          "ratePerSec": 125,
+          "velocity": [
+            -110,
+            620
+          ],
+          "velocityRandom": [
+            25,
+            85
+          ],
+          "alignToVelocity": true,
+          "maxParticles": 320
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "drops",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_snow": {
+    "played": {
+      "id": "weather_snow",
+      "name": "Snow",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 3200,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "flakes",
+          "kind": "particle_emitter",
+          "name": "Snowflakes",
+          "playMode": "looping",
+          "blendMode": "screen",
+          "shape": {
+            "kind": "screen_edge",
+            "edge": "top"
+          },
+          "sprite": "snowflake",
+          "sizeMin": 5,
+          "sizeMax": 14,
+          "color": "ink",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 0
+            },
+            {
+              "t": 0.2,
+              "color": "ink",
+              "alpha": 0.75
+            },
+            {
+              "t": 0.85,
+              "color": "ink",
+              "alpha": 0.65
+            },
+            {
+              "t": 1,
+              "color": "ink",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 3600,
+          "lifeMaxMs": 6000,
+          "ratePerSec": 48,
+          "velocity": [
+            -12,
+            64
+          ],
+          "velocityRandom": [
+            16,
+            22
+          ],
+          "wind": [
+            16,
+            0
+          ],
+          "maxParticles": 240
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "flakes",
+            "toPort": "start"
+          }
+        ]
+      },
+      "updatedAt": 0
+    }
+  },
+  "weather_storm": {
+    "played": {
+      "id": "weather_storm",
+      "name": "Storm",
+      "category": "weather",
+      "space": "screen",
+      "looping": true,
+      "durationMs": 0,
+      "warmupMs": 2000,
+      "builtin": true,
+      "atmosphere": true,
+      "layers": [
+        {
+          "id": "rain",
+          "kind": "particle_emitter",
+          "name": "Driving Gale Rain",
+          "playMode": "looping",
+          "blendMode": "screen",
+          "shape": {
+            "kind": "screen_edge",
+            "edge": "top"
+          },
+          "sprite": "rain_streak",
+          "sizeMin": 12,
+          "sizeMax": 22,
+          "color": "cyan",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "ink",
+              "alpha": 0.55
+            },
+            {
+              "t": 0.65,
+              "color": "cyan",
+              "alpha": 0.48
+            },
+            {
+              "t": 1,
+              "color": "cyan",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 650,
+          "lifeMaxMs": 1100,
+          "ratePerSec": 210,
+          "velocity": [
+            -240,
+            760
+          ],
+          "velocityRandom": [
+            40,
+            90
+          ],
+          "alignToVelocity": true,
+          "maxParticles": 420
+        },
+        {
+          "id": "mist",
+          "kind": "particle_emitter",
+          "name": "Gale Mist",
+          "playMode": "looping",
+          "blendMode": "normal",
+          "shape": {
+            "kind": "viewport_fill"
+          },
+          "sprite": "wispy_cloud",
+          "sizeMin": 140,
+          "sizeMax": 240,
+          "color": "dim",
+          "colorStops": [
+            {
+              "t": 0,
+              "color": "dim",
+              "alpha": 0
+            },
+            {
+              "t": 0.4,
+              "color": "dim",
+              "alpha": 0.18
+            },
+            {
+              "t": 1,
+              "color": "dim",
+              "alpha": 0
+            }
+          ],
+          "lifeMinMs": 2200,
+          "lifeMaxMs": 3600,
+          "ratePerSec": 10,
+          "velocity": [
+            -110,
+            15
+          ],
+          "velocityRandom": [
+            35,
+            12
+          ],
+          "maxParticles": 40
+        },
+        {
+          "id": "flash",
+          "kind": "screen_fx",
+          "name": "Distant Lightning",
+          "playMode": "one_shot",
+          "screenImpactId": "lightning",
+          "screenIntensity": 0.45,
+          "durationMs": 240
+        }
+      ],
+      "eventGraph": {
+        "rootId": "root",
+        "events": [],
+        "flowNodes": [
+          {
+            "id": "rep",
+            "kind": "vfx_repeat",
+            "params": {
+              "count": 0,
+              "intervalMs": 4200,
+              "immediate": false
+            }
+          },
+          {
+            "id": "chance",
+            "kind": "vfx_chance",
+            "params": {
+              "chance": 0.45
+            }
+          }
+        ],
+        "edges": [
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "rain",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "mist",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "root",
+            "fromPort": "start",
+            "toNodeId": "rep",
+            "toPort": "start"
+          },
+          {
+            "fromNodeId": "rep",
+            "fromPort": "tick",
+            "toNodeId": "chance",
+            "toPort": "in"
+          },
+          {
+            "fromNodeId": "chance",
+            "fromPort": "pass",
+            "toNodeId": "flash",
+            "toPort": "start"
+          }
+        ]
+      },
       "updatedAt": 0
     }
   }

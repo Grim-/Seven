@@ -1,11 +1,13 @@
 import type { MouseEvent, ReactNode } from 'react'
-import { shapeBounds, type Shape, type Size } from '@shared/shapes'
+import { shapeBounds, type Point, type Shape, type Size } from '@shared/shapes'
 import { cn } from '../../lib/cn'
 import { boundsStyle } from './boundsStyle'
 import { OutlinePath } from './OutlinePath'
 
 interface Props {
+  /** How many units the positioned parent spans, and the units at its top-left corner. */
   size: Size
+  origin?: Point
   shapes: Shape[]
   selected?: string | null
   variant?: 'place' | 'region'
@@ -17,7 +19,7 @@ interface Props {
   className?: string
 }
 
-export function ShapeOverlay({ size, shapes, selected, variant = 'place', passive = false, routed = false, onPick, onMenu, marks, className }: Props) {
+export function ShapeOverlay({ size, origin, shapes, selected, variant = 'place', passive = false, routed = false, onPick, onMenu, marks, className }: Props) {
   if (!shapes.length) return null
   const inert = routed || passive || (!onPick && !onMenu)
   return (
@@ -40,7 +42,7 @@ export function ShapeOverlay({ size, shapes, selected, variant = 'place', passiv
               onPick?.(s)
             }}
             onContextMenu={!inert && onMenu ? (e) => onMenu(e, s) : undefined}
-            style={{ ...boundsStyle(bounds, size), animationDelay: `${0.25 + i * 0.12}s` }}
+            style={{ ...boundsStyle(bounds, size, origin), animationDelay: `${0.25 + i * 0.12}s` }}
             className={cn(
               'area-hot absolute',
               inert ? 'pointer-events-none [&_polygon]:!pointer-events-none' : outline ? 'pointer-events-none' : 'pointer-events-auto',

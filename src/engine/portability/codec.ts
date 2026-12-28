@@ -11,7 +11,9 @@ import type {
 } from '@shared/portability'
 import { secure } from '../util/secure'
 import { isPng, readChunk, writeChunk } from '../carry/png'
-import { bundleAssetPath, readZipArchive, writeZipArchive } from './archive'
+import { bundleAssetPath, ZipReader, type ZipWriter } from './archive'
+import { entryFilesIn, newFileKey, writeEntryFiles } from './entryFiles'
+import type { CarriedFiles, EntryFiles } from '../library/packing'
 
 export const CARRY_CHUNK = 'seVn'
 
@@ -19,6 +21,8 @@ export interface EncodedPayloadBody {
   entries: PortableEntryRecord[]
   text: string | null
   files: PortableFileMeta[]
+  /** A locked bundle's key for its entries' files (base64), kept only inside its sealed payload. */
+  fileKey?: string
 }
 
 export interface DecodedPayload {
@@ -29,11 +33,18 @@ export interface DecodedPayload {
   body: EncodedPayloadBody
   fileData: Map<string, Buffer>
   missing?: string[]
+  /** The files an entry carried beside it (`filed`), read from the bundle when asked for. */
+  entryFiles?: (index: number) => CarriedFiles | undefined
+  /** Lets go of the bundle the entries' files are read from, once unpacked. */
+  close?: () => void
 }
 
 export type LooseFile = (meta: PortableFileMeta) => Buffer | null
 
-export type OtherManifest = (manifest: unknown, archive: Map<string, Buffer>) => DecodedPayload | null
+/** Reads one file of a bundle (null for none). */
+export type ArchiveFile = (name: string) => Buffer | null
+
+export type OtherManifest = (manifest: unknown, archive: ArchiveFile) => DecodedPayload | null
 
 export interface PeekHeader {
   version: 1 | 2 | 3
@@ -109,10 +120,11 @@ function unsealPayload(payload: Buffer, protection: ProtectionMode, password?: s
   return payload
 }
 
-function packBinaryStream(about: CarryAbout, entries: PortableEntryRecord[], text: string | null, files: { meta: PortableFileMeta; data: Buffer }[]): Buffer {
+function packBinaryStream(about: CarryAbout, entries: PortableEntryRecord[], text: string | null, files: { meta: PortableFileMeta; data: Buffer }[], fileKey: Buffer | null = null): Buffer {
   const body: EncodedPayloadBody = {
     entries,
     text,
+    ...(fileKey ? { fileKey: fileKey.toString('base64') } : {}),
     files: files.map((f) => ({ id: f.meta.id, name: f.meta.name, size: f.meta.size, ...(f.meta.atlas ? { atlas: f.meta.atlas } : {}) }))
   }
   return zlib.deflateSync(Buffer.concat([sized(about), sized(body), ...files.map((f) => f.data)]))
@@ -210,15 +222,25 @@ export function encodeJsonExport(args: {
   return Buffer.from(JSON.stringify(envelope, null, 2), 'utf8')
 }
 
-export function encodeBundleArchive(args: {
-  about: CarryAbout
-  entries: PortableEntryRecord[]
-  text: string | null
-  files: { meta: PortableFileMeta; data: Buffer }[]
-  protection: ProtectionMode
-  password?: string
-}): Buffer {
+/**
+ * Writes a bundle into `zip` (format 4): its manifest, its files, and each entry's own files beside it (`entryFiles`,
+ * by the entry's place in the list), a file at a time. A locked bundle seals its manifest's contents in `payload.s7`
+ * and each entry file with a key kept only inside that payload.
+ */
+export function encodeBundleArchive(
+  args: {
+    about: CarryAbout
+    entries: PortableEntryRecord[]
+    text: string | null
+    files: { meta: PortableFileMeta; data: Buffer }[]
+    protection: ProtectionMode
+    password?: string
+    entryFiles: ReadonlyMap<number, EntryFiles>
+  },
+  zip: ZipWriter
+): void {
   const savedAt = Date.now()
+  const entries = args.entries.map((e, i) => (args.entryFiles.has(i) ? { ...e, filed: true } : e))
   if (args.protection === 'none') {
     const manifestFiles: PortableFileMeta[] = args.files.map((f) => ({
       id: f.meta.id,
@@ -229,35 +251,26 @@ export function encodeBundleArchive(args: {
     }))
     const manifest: PortableJsonEnvelope = {
       seven: 'export',
-      version: 3,
+      version: 4,
       protection: 'none',
       savedAt,
       about: args.about,
-      entries: args.entries,
+      entries,
       ...(args.text !== null ? { text: args.text } : {}),
       ...(manifestFiles.length ? { files: manifestFiles } : {})
     }
-    return writeZipArchive([
-      { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), compress: true },
-      ...args.files.map((f, i) => ({
-        name: manifestFiles[i].path!,
-        data: f.data,
-        compress: true
-      }))
-    ])
+    zip.add('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'))
+    args.files.forEach((f, i) => zip.add(manifestFiles[i].path!, f.data))
+    writeEntryFiles(zip, args.entryFiles, null)
+    return
   }
-  const deflated = packBinaryStream(args.about, args.entries, args.text, args.files)
+  const key = args.entryFiles.size ? newFileKey() : null
+  const deflated = packBinaryStream(args.about, entries, args.text, args.files, key)
   const sealed = sealPayload(deflated, args.protection, args.password)
-  const manifest = {
-    seven: 'export' as const,
-    version: 3 as const,
-    protection: args.protection,
-    savedAt
-  }
-  return writeZipArchive([
-    { name: 'manifest.json', data: Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'), compress: true },
-    { name: 'payload.s7', data: sealed, compress: false }
-  ])
+  const manifest = { seven: 'export' as const, version: 4 as const, protection: args.protection, savedAt }
+  zip.add('manifest.json', Buffer.from(JSON.stringify(manifest, null, 2), 'utf8'))
+  zip.add('payload.s7', sealed, false)
+  writeEntryFiles(zip, args.entryFiles, key)
 }
 
 function normalizeFront(chunk: Buffer): { version: 1 | 2 | 3; protection: ProtectionMode; savedAt: number; about?: CarryAbout; payload: Buffer } {
@@ -325,7 +338,7 @@ export function isPortableJsonEnvelope(raw: unknown): raw is PortableJsonEnvelop
       typeof raw === 'object' &&
       !Array.isArray(raw) &&
       (raw as { seven?: unknown }).seven === 'export' &&
-      (raw as { version?: unknown }).version === 3
+      ((raw as { version?: unknown }).version === 3 || (raw as { version?: unknown }).version === 4)
   )
 }
 
@@ -387,75 +400,91 @@ export function decodeJsonEnvelope(env: PortableJsonEnvelope, password?: string,
   return unpackBinaryStream(3, protection, savedAt, undefined, compressed)
 }
 
-export async function peekBundleArchive(source: string | Buffer, maxBytes: number, other?: OtherManifest): Promise<PeekHeader> {
-  const archive = await readZipArchive(source, maxBytes)
-  const manifestRaw = archive.get('manifest.json')
-  if (!manifestRaw) throw new Error('This archive is missing manifest.json.')
-  const parsed = JSON.parse(manifestRaw.toString('utf8')) as PortableJsonEnvelope
-  if (!isPortableJsonEnvelope(parsed)) {
-    const d = other?.(parsed, archive)
-    if (!d) throw new Error('Unrecognized bundle manifest format.')
-    return { version: d.version, protection: d.protection, savedAt: d.savedAt, about: d.about, locked: false, wrongVaultKey: false, body: d.body, fileData: d.fileData }
-  }
-  const protection: ProtectionMode = parsed.protection ?? 'none'
-  const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now()
-  if (protection === 'none') {
-    const fileData = new Map<string, Buffer>()
-    const files: PortableFileMeta[] = []
-    for (const f of parsed.files ?? []) {
-      const rel = f.path ?? bundleAssetPath(f.id, f.name)
-      const buf = archive.get(rel) ?? Buffer.alloc(0)
-      fileData.set(f.id, buf)
-      files.push({ id: f.id, name: f.name, size: buf.length })
-    }
-    return {
-      version: 3,
-      protection: 'none',
-      savedAt,
-      about: parsed.about ?? null,
-      locked: false,
-      wrongVaultKey: false,
-      body: { entries: parsed.entries ?? [], text: parsed.text ?? null, files },
-      fileData
-    }
-  }
-  const sealed = archive.get('payload.s7')
-  if (!sealed) throw new Error('Locked bundle is missing payload.s7.')
-  return tryAutoDecrypt(3, protection, savedAt, undefined, sealed)
+/** A bundle's manifest, read from its archive. */
+function bundleManifest(zip: ZipReader): unknown {
+  const raw = zip.read('manifest.json')
+  if (!raw) throw new Error('This archive is missing manifest.json.')
+  return JSON.parse(raw.toString('utf8')) as unknown
 }
 
+/** An open bundle's own files (its assets), as its manifest lists them; read now, each checked against the unpack limit. */
+function bundleAssets(zip: ZipReader, listed: PortableJsonEnvelope['files']): { fileData: Map<string, Buffer>; files: PortableFileMeta[] } {
+  const fileData = new Map<string, Buffer>()
+  const files: PortableFileMeta[] = []
+  for (const f of listed ?? []) {
+    const buf = zip.read(f.path ?? bundleAssetPath(f.id, f.name)) ?? Buffer.alloc(0)
+    fileData.set(f.id, buf)
+    files.push({ id: f.id, name: f.name, size: buf.length, ...(f.atlas ? { atlas: f.atlas } : {}) })
+  }
+  return { fileData, files }
+}
+
+/** The files each `filed` entry carried beside it, read from the open bundle when asked for. */
+function filedEntries(zip: ZipReader, body: EncodedPayloadBody): (index: number) => CarriedFiles | undefined {
+  const read = entryFilesIn(zip, body.fileKey ? Buffer.from(body.fileKey, 'base64') : null)
+  return (index) => (body.entries[index]?.filed ? read(index) : undefined)
+}
+
+/** What a bundle holds, without unpacking its entries' files (the archive is read only as far as its manifest and own files). */
+export async function peekBundleArchive(source: string | Buffer, maxBytes: number, other?: OtherManifest): Promise<PeekHeader> {
+  const zip = ZipReader.open(source, maxBytes)
+  try {
+    const parsed = bundleManifest(zip)
+    if (!isPortableJsonEnvelope(parsed)) {
+      const d = other?.(parsed, (name) => zip.read(name))
+      if (!d) throw new Error('Unrecognized bundle manifest format.')
+      return { version: d.version, protection: d.protection, savedAt: d.savedAt, about: d.about, locked: false, wrongVaultKey: false, body: d.body, fileData: d.fileData }
+    }
+    const protection: ProtectionMode = parsed.protection ?? 'none'
+    const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now()
+    if (protection === 'none') {
+      const { fileData, files } = bundleAssets(zip, parsed.files)
+      return {
+        version: 3,
+        protection: 'none',
+        savedAt,
+        about: parsed.about ?? null,
+        locked: false,
+        wrongVaultKey: false,
+        body: { entries: parsed.entries ?? [], text: parsed.text ?? null, files },
+        fileData
+      }
+    }
+    const sealed = zip.read('payload.s7')
+    if (!sealed) throw new Error('Locked bundle is missing payload.s7.')
+    return tryAutoDecrypt(3, protection, savedAt, undefined, sealed)
+  } finally {
+    zip.close()
+  }
+}
+
+/**
+ * Opens a bundle to unpack it: its manifest and own files are read now; each entry's files are read from the archive
+ * only when that entry asks for them (`entryFiles`), so `close` must be called once it is unpacked.
+ */
 export async function decodeBundleArchive(source: string | Buffer, maxBytes: number, password?: string, other?: OtherManifest): Promise<DecodedPayload> {
-  const archive = await readZipArchive(source, maxBytes)
-  const manifestRaw = archive.get('manifest.json')
-  if (!manifestRaw) throw new Error('This archive is missing manifest.json.')
-  const parsed = JSON.parse(manifestRaw.toString('utf8')) as PortableJsonEnvelope
-  if (!isPortableJsonEnvelope(parsed)) {
-    const d = other?.(parsed, archive)
-    if (!d) throw new Error('Unrecognized bundle manifest format.')
-    return d
-  }
-  const protection: ProtectionMode = parsed.protection ?? 'none'
-  const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now()
-  if (protection === 'none') {
-    const fileData = new Map<string, Buffer>()
-    const files: PortableFileMeta[] = []
-    for (const f of parsed.files ?? []) {
-      const rel = f.path ?? bundleAssetPath(f.id, f.name)
-      const buf = archive.get(rel) ?? Buffer.alloc(0)
-      fileData.set(f.id, buf)
-      files.push({ id: f.id, name: f.name, size: buf.length })
+  const zip = ZipReader.open(source, maxBytes)
+  try {
+    const parsed = bundleManifest(zip)
+    if (!isPortableJsonEnvelope(parsed)) {
+      const d = other?.(parsed, (name) => zip.read(name))
+      if (!d) throw new Error('Unrecognized bundle manifest format.')
+      zip.close()
+      return d
     }
-    return {
-      version: 3,
-      protection: 'none',
-      savedAt,
-      about: parsed.about,
-      body: { entries: parsed.entries ?? [], text: parsed.text ?? null, files },
-      fileData
+    const protection: ProtectionMode = parsed.protection ?? 'none'
+    const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now()
+    if (protection === 'none') {
+      const { fileData, files } = bundleAssets(zip, parsed.files)
+      const body: EncodedPayloadBody = { entries: parsed.entries ?? [], text: parsed.text ?? null, files }
+      return { version: 3, protection: 'none', savedAt, about: parsed.about, body, fileData, entryFiles: filedEntries(zip, body), close: () => zip.close() }
     }
+    const sealed = zip.read('payload.s7')
+    if (!sealed) throw new Error('Locked bundle is missing payload.s7.')
+    const decoded = unpackBinaryStream(3, protection, savedAt, undefined, unsealPayload(sealed, protection, password))
+    return { ...decoded, entryFiles: filedEntries(zip, decoded.body), close: () => zip.close() }
+  } catch (err) {
+    zip.close()
+    throw err
   }
-  const sealed = archive.get('payload.s7')
-  if (!sealed) throw new Error('Locked bundle is missing payload.s7.')
-  const compressed = unsealPayload(sealed, protection, password)
-  return unpackBinaryStream(3, protection, savedAt, undefined, compressed)
 }

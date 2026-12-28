@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react'
-import { AUTHORITY_RANKS, ZONE_MOOD_PRESETS } from '@shared/game/components'
+import { ZONE_MOOD_PRESETS } from '@shared/game/components'
 import type { WorldMutation } from '@shared/game/mutations'
 import { BUILTIN_WEATHER_DEFS } from '@shared/game/weather'
 import type { BrowseOption } from '../../ui'
@@ -21,7 +21,6 @@ export const STANCE_OPTS: BrowseOption[] = (['allied', 'friendly', 'neutral', 'u
   label: s,
   group: 'Stance'
 }))
-export const RANK_OPTS: BrowseOption[] = AUTHORITY_RANKS.map((r) => ({ value: r, label: r, group: 'Rank' }))
 
 export function parseFlagVal(raw: string): string | number | boolean {
   const t = raw.trim()

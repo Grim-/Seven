@@ -1,4 +1,5 @@
 import type { Component } from './Component'
+import type { DayParts } from './clock'
 import type { GameEntity } from './GameEntity'
 
 export interface ScopeLayer {
@@ -15,6 +16,8 @@ export interface ScopeInteraction {
 
 export interface ConditionScope {
   time?: number
+  /** The clock's day, for parts of day and hours. */
+  day?: DayParts
   world?: string
   map?: string
   region?: ScopeLayer

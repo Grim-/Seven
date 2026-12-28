@@ -2,14 +2,15 @@
 id = talking_statue
 name = "Talking Statue"
 tags = mind, talk, starter
-description = "A statue with a mind of its own: players can talk to it, and it can be given a voice."
+description = "A statue with a mind of its own: players can talk to it as itself, bind a character sheet, or uplift it into a full character."
 order = 30
 
 [object]
-collision = solid
+collision = when_allowed
 width = 32
 height = 64
 footprint = 0.15, 0.7, 0.7, 0.3
+description = "A weathered stone figure watching in patient silence."
 
 [pieces]
-mind
+mind aware=always

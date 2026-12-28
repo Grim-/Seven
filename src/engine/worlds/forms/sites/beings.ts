@@ -6,7 +6,7 @@ import { registerBodySite } from '../body'
 registerBodySite({
   id: 'being',
   restore(save, sealed, home, spot) {
-    return putBeing(save, { ...home.state, entity: sealed.record, image: sealed.image, presence: onMap(spot.map, spot.at) })
+    return putBeing(save, { ...home.state, entity: sealed.record, image: sealed.image, presence: onMap(spot) })
   },
   find(save, uid, catalog) {
     const being = beingOf(save, uid)

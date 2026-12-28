@@ -1,35 +1,26 @@
 [meta]
 id = builtin:mutate:cold-front
-name = Cold Front (Freeze Existing Map)
-tags = mutation, weather, frost
+name = Cold Front (Frost & Freeze)
+tags = mutation, weather, frost, climate
 category = Mutations
 order = 10
-size = 64
+size = 200
 seed = cold-front
-description = Reads the active map in place and freezes walkable ground to snow and rivers/shallows to walkable ice, leaving deep sea, rock peaks, and coastlines intact.
+description = Drops temperature organically across the map using signed distance falloff: freezes walkable ground to snow and rivers/shallows to ice while keeping deep sea and terrain shape intact.
+
+[properties]
+temp_drop = float(value=0.75, span={ min: 0, max: 1.5, step: 0.01 }) name="Temp Drop" section="Climate" exposed=true
 
 [nodes]
-n_map = get_map(map="@active") at=60,180
-n_walk = select_tile(match=walkable) at=360,360
-n_river_tile = value_tile(value=fresh_water) at=60,560
-n_river = select_tile(match=tile) at=360,540
-n_shallows_tile = value_tile(value=sandy_shallows) at=60,720
-n_shallows = select_tile(match=tile) at=360,700
-n_freeze_water = math_max at=660,620
-n_snow = fill_map(fill=snow) at=660,180
-n_ice = fill_map(fill=ice) at=980,180
-n_out = map_output(layerName="Cold Front") at=1300,180
+n_map = map_in at=60,180
+n_drop = value_float property=temp_drop at=60,380
+n_sub = math_subtract at=360,320
+n_snow = fill_map(fill=temperate, invert=false) at=660,180
+n_out = map_output(layerName="Cold Front", goBetween=true) at=980,180
 
 [wires]
-n_map.out.tiles -> n_walk.tiles
-n_map.out.tiles -> n_river.tiles
-n_river_tile.value -> n_river.tile
-n_map.out.tiles -> n_shallows.tiles
-n_shallows_tile.value -> n_shallows.tile
-n_river.mask -> n_freeze_water.a
-n_shallows.mask -> n_freeze_water.b
 n_map.out -> n_snow.in
-n_walk.mask -> n_snow.mask
-n_snow.out -> n_ice.in
-n_freeze_water.out -> n_ice.mask
-n_ice.out -> n_out.map
+n_map.out.temperature -> n_sub.a
+n_drop.value -> n_sub.b
+n_sub.out -> n_snow.in.temperature
+n_snow.out -> n_out.map

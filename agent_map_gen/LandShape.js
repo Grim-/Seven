@@ -1,3 +1,6 @@
+import { ChunkMemo, cutField, fieldOver, grownArea } from './Area.js';
+import { eachPieceOver, piecesOver } from './Pieces.js';
+
 export const LAND = 1;
 export const VOID = 0;
 export const BARRIER = 255;
@@ -9,52 +12,6 @@ export const AROUND = [...CARDINALS, ...DIAGONALS];
 
 export function interiorLand(options = {}) {
   return (options.rim ?? 2) + 1;
-}
-
-export function regionsOf(mask, width, height) {
-  const seen = new Uint8Array(width * height);
-  const regions = [];
-
-  for (let start = 0; start < mask.length; start++) {
-    if (seen[start] || mask[start] !== LAND) continue;
-
-    const region = [];
-    const stack = [start];
-    seen[start] = 1;
-
-    while (stack.length) {
-      const at = stack.pop();
-      region.push(at);
-
-      const x = at % width;
-      const y = (at - x) / width;
-
-      for (const [dx, dy] of CARDINALS) {
-        const nx = x + dx;
-        const ny = y + dy;
-        if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-
-        const next = ny * width + nx;
-        if (seen[next] || mask[next] !== LAND) continue;
-
-        seen[next] = 1;
-        stack.push(next);
-      }
-    }
-
-    regions.push(region);
-  }
-
-  return regions;
-}
-
-export function clearEdge(grid, inEdge) {
-  const { mask, width, height } = grid;
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      if (inEdge(x, y)) mask[y * width + x] = VOID;
-    }
-  }
 }
 
 export function edgeRings(grid, rings, interior) {
@@ -97,44 +54,44 @@ export function edgeRings(grid, rings, interior) {
   return out;
 }
 
-export function keepLargest(grid) {
-  const { mask, width, height } = grid;
-  const regions = regionsOf(mask, width, height).sort((a, b) => b.length - a.length);
-
-  for (let i = 1; i < regions.length; i++) {
-    for (const cell of regions[i]) mask[cell] = VOID;
-  }
-}
-
-export function fillEnclosed(grid) {
-  const { mask, width, height } = grid;
-  const open = new Uint8Array(width * height);
-  const stack = [];
-
-  for (let x = 0; x < width; x++) {
-    stack.push(x, (height - 1) * width + x);
-  }
-  for (let y = 0; y < height; y++) {
-    stack.push(y * width, y * width + width - 1);
-  }
-
-  while (stack.length) {
-    const cell = stack.pop();
-    if (open[cell] || mask[cell] !== VOID) continue;
-    open[cell] = 1;
-
-    const x = cell % width;
-    const y = (cell - x) / width;
-
-    for (const [dx, dy] of CARDINALS) {
-      const nx = x + dx;
-      const ny = y + dy;
-      if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue;
-      stack.push(ny * width + nx);
+/**
+ * The land of a shaper that makes a land mass, worked out a chunk at a time over `map.grid`: its tidied land with the
+ * edge cleared (`inEdge`), only the pieces `keep(pieces)` keeps, the seas those enclose filled in, and `rings` edge
+ * rings. Gives `over(area)`.
+ */
+export function landMassPlan(shaper, map, { inEdge, keep, rings }) {
+  const { grid } = map;
+  const isLand = (v) => v === LAND;
+  const isSea = (v) => v === VOID;
+  const cleared = new ChunkMemo((chunk) => {
+    const mask = shaper.tidied(map, chunk);
+    for (let y = 0; y < chunk.rows; y++) {
+      for (let x = 0; x < chunk.columns; x++) if (inEdge(chunk.column + x, chunk.row + y)) mask[y * chunk.columns + x] = VOID;
     }
-  }
-
-  for (let i = 0; i < mask.length; i++) {
-    if (mask[i] === VOID && !open[i]) mask[i] = LAND;
-  }
+    return mask;
+  });
+  const lands = piecesOver(grid, (chunk) => cleared.of(chunk), isLand);
+  const kept = keep(lands);
+  const held = new ChunkMemo((chunk) => {
+    const mask = cleared.of(chunk).slice();
+    eachPieceOver(grid, chunk, (c) => cleared.of(c), isLand, lands, (i, piece) => {
+      if (piece >= 0 && !kept(piece)) mask[i] = VOID;
+    });
+    return mask;
+  });
+  const seas = piecesOver(grid, (chunk) => held.of(chunk), isSea);
+  const filled = new ChunkMemo((chunk) => {
+    const mask = held.of(chunk).slice();
+    eachPieceOver(grid, chunk, (c) => held.of(c), isSea, seas, (i, piece) => {
+      if (piece >= 0 && !seas.touchesEdge(piece)) mask[i] = LAND;
+    });
+    return mask;
+  });
+  return {
+    over: (area) => {
+      const around = grownArea(area, rings, map.width, map.height);
+      const mask = fieldOver(grid, around, (chunk) => filled.of(chunk));
+      return cutField(edgeRings({ mask, width: around.columns, height: around.rows }, rings, shaper.interior), around, area);
+    },
+  };
 }

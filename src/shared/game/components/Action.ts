@@ -1,5 +1,6 @@
 import type { Handles } from '../interfaces/Handles'
 import type { Fires } from '../interfaces/Fires'
+import type { UpholdingCast } from '../interfaces/Upheld'
 import { Component, evaluate, rollInt, type GameEntity, type SignalContext, type SignalPayload } from '../core'
 import type { Point } from '@shared/shapes'
 import type { EffectResult, ViewEvent } from '@shared/effects'
@@ -33,6 +34,8 @@ export interface UseContext {
   runStored?: (id: string, event: ActionEvent) => boolean
   view?: (event: ViewEvent) => void
   grantMovement?: (feet: number) => void
+  /** The concentration cast this use keeps going, for whatever it leaves behind. */
+  upheld?: UpholdingCast | null
 }
 
 export interface ActionEvent extends UseContext {
@@ -151,9 +154,6 @@ export abstract class ActionPiece extends Component implements Handles<ActionEve
   static readonly BRANCHES: EffectBranch[] = [{ param: 'emit', label: 'If it works', tone: 'pass' }]
 
   canApply(host: Component | GameEntity): true | string {
-    if ((host.constructor as { type?: string }).type === 'world_effects') {
-      return 'only for characters, abilities, and items'
-    }
     return host instanceof Action ? true : 'this piece belongs inside an ability, item or reaction'
   }
 

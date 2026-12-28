@@ -1,26 +1,49 @@
 import { cleanWorldPulseConfig, type WorldPulseConfig } from '@shared/game/worldPulse'
-import { generateSubdivision, sameTerrain, subdivisionSize, type CellPreview } from '@shared/game/subdivision'
+import { sameTerrainChunked, type CellPreview } from '@shared/game/subdivision'
+import { mapBounds, type MapLayerData } from '@shared/maps'
+import { bakeCells } from '@shared/mapBake'
+import { MapCells } from '@shared/game/cells/MapCells'
+import { collisionLayersIn } from '@shared/mapLayers'
+import { mapSpace, mapSpaces, withMapCells } from '@shared/mapLayers/completeMap'
+import { terrainSource } from '../maps/terrainSource'
+import { cellLosses, type CellLoss } from '@shared/game/cellLosses'
 import { validateMapWrite } from '../maps/validation'
-import type { PlaceVisit } from '@shared/game/interior'
 import { isVaultLocked } from '@shared/sealed'
 import { notFound } from '@shared/errors'
 import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
-import { CHANGES_KEY, PLACE_TYPE, PLACE_TYPE_KEY, REGION_TYPE, REGION_TYPE_KEY, STARTER_SCHEMA, cleanWorldLaunch, inspectSchema, normalEntity, worldId, type WorldChanges, type WorldEntity, type WorldLaunch, type WorldMeta, type WorldPost, type WorldSchema, type WorldType } from '@shared/world'
+import { CHANGES_KEY, PLACE_TYPE, PLACE_TYPE_KEY, REGION_TYPE, REGION_TYPE_KEY, STARTER_SCHEMA, cleanWorldLaunch, inspectSchema, normalEntity, placeName, worldId, type WorldChanges, type WorldEntity, type WorldLaunch, type WorldMeta, type WorldPost, type WorldSchema, type WorldType } from '@shared/world'
 import { dataRoot } from '../util/paths'
 import { readJson, removePath, writeJson } from '../util/fs'
-import { exteriorPlace, parentOf, readGeography } from '@shared/game/geography'
-import { refreshTemplate, templateHashes } from './mapTemplate'
-import { validateGeography, validateMapGeography } from './geography'
-import { mapRows, type AtlasCreationRecord, readWorldMaps, attachedMapIds, cleanMapUses, type MapData, forgetMapThing, mapThingKey, PLACE_THING, REGION_THING, type JourneyEntry, type JourneyKind, type Standing, type WorldMapUse } from '@shared/maps'
+import { exteriorPlace, readGeography, requireId } from '@shared/game/geography'
+import { refreshEdits, refreshTemplate, templateHashes } from './mapTemplate'
+import { validateGeography, validateMapGeography, type CellLookup } from './geography'
+import { mapRows, type AtlasCreationRecord, readWorldMaps, attachedMapIds, cleanMap, cleanMapUses, cleanStand, type MapData, forgetMapThing, mapThingKey, PLACE_THING, REGION_THING, type JourneyEntry, type JourneyKind, type Standing, type WorldMapUse } from '@shared/maps'
+import { doorMarks } from '@shared/game/doorMarks'
 import { STARTER_FACTIONS } from '@shared/game/factions'
 import { maps, validateMapContent } from '../maps/store'
-import { noteFailure } from '../util/report'
+import { checkChunkParts, checkedCells, checkedParts, checkedWant, chunkFolderName, mapEdits, readChunkParts, readOutline, removeChunks, storedMapRead, writeChunkParts, type ChunkedMapRead } from '../maps/chunkFiles'
+import { keepOverview, MapOverviews, OVERVIEW_FOLDER, redrawOverview } from '../maps/overviews'
+import { engineBakeBatch } from '../maps/bakeBatch'
+import { outlineEdit, type MapEdit, type WorldMapOutline } from '@shared/mapLayers'
+import { chunkedCells, readCellIds, readCellLayer, readCells } from '../maps/chunkCells'
+import { chunkReadOf, makeCellsInBatches } from '../maps/makeCells'
+import { engineWork } from '../util/work'
+import { cleanWorldLayers, withMapOnLayer, worldLayerOf, type WorldLayerDef } from '@shared/worldLayers'
+import { freeName } from '../library/packing'
 import { currentActor } from '../timeline/actor'
 import { timeline } from '../timeline/store'
 
 export class WorldError extends Error {}
+
+/** A map with what its objects lead to named as the world names it. */
+export type MapLink = (map: MapData) => MapData
+
+/** Throws unless a world's map row keeps its map in the map's own file, as every world now does (not inside the row). */
+function inOwnFile(id: string, row: Record<string, unknown>): void {
+  if (row.instance !== undefined) throw new WorldError(`${String(row.map)} in ${id} is still kept inside the world's map list. Run the World map files conversion first.`)
+}
 
 function storedAttachment(use: WorldMapUse, row?: Record<string, unknown>) {
   // Live standing belongs to the save. Retain the original World record on disk.
@@ -299,7 +322,7 @@ class WorldStore extends EventEmitter {
       const places = { ...this.entities(id, typeKey, true, layer), [k]: after }
       validateMapWrite('Cannot set parent for ' + k, () => {
         exteriorPlace(places, k)
-        if (!made) validateGeography(this.templateUses(id), places, this.rawType(id, REGION_TYPE_KEY, layer))
+        if (!made) validateGeography(this.outlineUses(id), places, this.rawType(id, REGION_TYPE_KEY, layer), [], this.storedCells(id))
       })
     }
     const by = currentActor().agentId
@@ -344,16 +367,14 @@ class WorldStore extends EventEmitter {
     if (Object.values(places).some(v => v.Inside === k)) {
       throw new WorldError('Reassign the Places inside ' + k + ' before deleting it.')
     }
-    const uses = this.mapUses(id)
+    // Only the uses that place it change; no map is read or written.
     const placeThing = mapThingKey(PLACE_THING, k)
-    if (uses.some((u) => Boolean(u.entrances?.[k] || u.layerOf?.[placeThing]))) {
-      this.saveMapUses(
-        id,
-        uses.map((u) => ({
-          ...forgetMapThing(u, placeThing),
-          entrances: Object.fromEntries(Object.entries(u.entrances ?? {}).filter(([key]) => key !== k)),
-        }))
-      )
+    for (const u of this.outlineUses(id)) {
+      if (!u.entrances?.[k] && !u.layerOf?.[placeThing]) continue
+      this.saveUseOnly(id, {
+        ...forgetMapThing(u, placeThing),
+        entrances: Object.fromEntries(Object.entries(u.entrances ?? {}).filter(([key]) => key !== k))
+      })
     }
     return this.deleteRecordOnly(id, PLACE_TYPE_KEY, k, 'template')
   }
@@ -369,21 +390,20 @@ class WorldStore extends EventEmitter {
         this.put(id, REGION_TYPE_KEY, child, { Parent: parent })
       }
     }
-    const uses = this.mapUses(id)
+    // Only the uses that hold it change; no map is read or written.
     const regionThing = mapThingKey(REGION_THING, k)
-    if (uses.some(u => Object.values(u.cellRegions ?? {}).includes(k) || u.layerOf?.[regionThing] || u.links?.some(l => l.from === regionThing || l.to === regionThing))) {
-      this.saveMapUses(
-        id,
-        uses.map((u) => ({
-          ...forgetMapThing(u, regionThing),
-          cellRegions: Object.fromEntries(Object.entries(u.cellRegions ?? {}).filter(([, owner]) => owner !== k)),
-        }))
-      )
+    for (const u of this.outlineUses(id)) {
+      if (!Object.values(u.cellRegions ?? {}).includes(k) && !u.layerOf?.[regionThing] && !u.links?.some((l) => l.from === regionThing || l.to === regionThing)) continue
+      this.saveUseOnly(id, {
+        ...forgetMapThing(u, regionThing),
+        cellRegions: Object.fromEntries(Object.entries(u.cellRegions ?? {}).filter(([, owner]) => owner !== k))
+      })
     }
     return this.deleteRecordOnly(id, REGION_TYPE_KEY, k, 'template')
   }
 
-  private usesFile(id: string): string {
+  /** The file a world's maps are kept in (for backups). */
+  usesFile(id: string): string {
     return path.join(this.dir(id), 'maps.json')
   }
 
@@ -393,101 +413,285 @@ class WorldStore extends EventEmitter {
     return fs.existsSync(file) ? fs.statSync(file).mtimeMs : 0
   }
 
-  private mapDocument(id: string): unknown {
+  /** Which cells each of the world's maps has as stored, read a chunk at a time only as far as asked (see `chunkedCells`). */
+  private storedCells(id: string): (use: WorldMapUse) => CellLookup {
+    return (use) => {
+      const stored = this.storedMap(id, use.map)
+      if (!stored) throw notFound(new WorldError(`${id} has no map ${use.map}.`))
+      return chunkedCells(stored.instance, this.mapChunkDir(id, use.map), use.cellRegions ?? {})
+    }
+  }
+
+  /** The ids of the world's maps, from its list of maps alone (no map is read). */
+  private mapIds(id: string): string[] {
+    const file = this.usesFile(id)
+    return fs.existsSync(file) ? attachedMapIds(readJson<unknown>(file, { maps: [] })) : []
+  }
+
+  /** The world's map list with every map read in without its chunks (unstamped), so no chunk file is read. */
+  private outlineDocument(id: string): unknown {
+    return this.readMapDocument(id, (instance, dir) => readOutline(instance, dir, false).map)
+  }
+
+  private readMapDocument(id: string, read: (instance: unknown, chunkDir: string) => unknown): unknown {
     const file = this.usesFile(id)
     if (!fs.existsSync(file)) return { maps: [] }
     const document = readJson<unknown>(file, null)
     if (!document) throw new WorldError('Empty map document for ' + id)
-    return document
+    return { ...(document as Record<string, unknown>), maps: mapRows(document).map((row) => this.withInstance(id, row, read)) }
   }
 
-  private templateUses(id: string): WorldMapUse[] {
-    return cleanMapUses(this.mapDocument(id))
+  /** A world's map row with its map read in (by `read`) from the map's own file. */
+  private withInstance(id: string, row: Record<string, unknown>, read: (instance: unknown, chunkDir: string) => unknown): Record<string, unknown> {
+    const map = String(row.map)
+    inOwnFile(id, row)
+    const file = this.mapFile(id, map)
+    return fs.existsSync(file) ? { ...row, instance: read(readJson<unknown>(file, null), this.mapChunkDir(id, map)) } : row
   }
 
-  private validateUses(id: string, uses: WorldMapUse[]): void {
-    validateGeography(uses, this.entities(id, PLACE_TYPE_KEY, true, 'template'), this.templateType(id, REGION_TYPE_KEY))
+  /** The own files of the world's maps that have one (each map's outline; its chunks are beside it), from its list of maps alone. */
+  mapFiles(id: string): { map: string; file: string }[] {
+    return this.mapIds(id).map((map) => ({ map, file: this.mapFile(id, map) })).filter((f) => fs.existsSync(f.file))
   }
 
-  validatePlaceVisit(id: string, visit: PlaceVisit): void {
-    const uses = new Map(this.templateUses(id).map(use => [use.map, use]))
-    const places = this.entities(id, PLACE_TYPE_KEY, true, 'template')
-    if (!Object.hasOwn(places, visit.place) || !uses.has(visit.map)) {
-      throw new WorldError('Unknown current Place or map: ' + visit.place + ' on ' + visit.map)
+  /** Whether a world keeps its copy of a map in its own file. */
+  keepsMapFile(id: string, map: string): boolean {
+    return fs.existsSync(this.mapFile(id, map))
+  }
+
+  /**
+   * Writes one of the world's maps into its own file from a map read a chunk at a time, replacing whatever that file
+   * held: its own file, then its chunks a bake batch at a time (each checked against its layer first), so it is never
+   * held whole; its overview is drawn again. The world's list of maps is not written.
+   */
+  putMapFile(id: string, mapId: string, read: ChunkedMapRead): void {
+    const map = validateMapWrite('Cannot save ' + mapId + ' in ' + id, () => {
+      const map = cleanMap(read.outline, mapId)
+      validateMapContent(map)
+      return map
+    })
+    fs.mkdirSync(path.join(this.dir(id), 'maps'), { recursive: true })
+    let first = true
+    for (const edit of mapEdits({ ...read, outline: map }, engineBakeBatch())) {
+      validateMapWrite('Cannot save ' + mapId + ' in ' + id, () => {
+        const stored = first ? {} : readJson<unknown>(this.mapFile(id, mapId), {})
+        writeJson(this.mapFile(id, mapId), writeChunkParts(stored, map, checkedCells(edit.cells), checkedParts(edit.parts), this.mapChunkDir(id, mapId)))
+      })
+      first = false
     }
-    let child = visit.place
-    let destination = visit.map
-    for (let i = visit.returns.length - 1; i >= 0; i--) {
-      const frame = visit.returns[i]
-      const entry = uses.get(frame.map)?.entrances?.[child]
-      if (!places[child] || !uses.has(destination) || !entry || entry.object !== frame.object ||
-          !entry.doors.some(door => door.id === frame.door && door.destination === destination) || parentOf(places, child) !== frame.place) {
-        throw new WorldError('Broken return path from ' + child + ' to ' + frame.map)
+    redrawOverview(this.mapOverviews(id, mapId), this.mapFileRead(id, mapId)!)
+  }
+
+  /** The file a world's copy of a map is kept in, on its own. */
+  mapFile(id: string, map: string): string {
+    return path.join(this.dir(id), 'maps', chunkFolderName(map) + '.json')
+  }
+
+  /** The folder a world's copy of a map keeps its chunks in. */
+  mapChunkDir(id: string, map: string): string {
+    return path.join(this.dir(id), 'maps', chunkFolderName(map))
+  }
+
+  /** A world's copy of a map read from its own file a chunk at a time, whether or not the world lists it yet; null with no file. */
+  mapFileRead(id: string, map: string): ChunkedMapRead | null {
+    const file = this.mapFile(id, map)
+    return fs.existsSync(file) ? storedMapRead(readJson<unknown>(file, null), this.mapChunkDir(id, map), map) : null
+  }
+
+  /** A world's copy of a map's overview, kept beside its chunks. */
+  mapOverviews(id: string, map: string): MapOverviews {
+    return new MapOverviews(this.mapChunkDir(id, map) + OVERVIEW_FOLDER)
+  }
+
+  /**
+   * Writes the list of the world's maps, with how they link (places, regions, triggers), into the world's map file;
+   * each map stays in its own file. The files of maps no longer in the world go.
+   */
+  private writeMapDocument(id: string, document: Record<string, unknown>): void {
+    const rows = mapRows(document)
+    const named = [...rows.map((row) => String(row.map)), ...(this.making.get(id) ?? [])]
+    const kept = new Set(named.flatMap((map) => [chunkFolderName(map), chunkFolderName(map) + '.json', chunkFolderName(map) + OVERVIEW_FOLDER]))
+    // Rows carry their map's outline at most, never written over the map's own file.
+    const stored = rows.map(({ instance: _outline, ...row }) => row)
+    const folder = path.join(this.dir(id), 'maps')
+    if (fs.existsSync(folder)) for (const name of fs.readdirSync(folder)) if (!kept.has(name)) removeChunks(path.join(folder, name))
+    writeJson(this.usesFile(id), { ...document, maps: stored })
+  }
+
+  /** A world's map row and its map as stored, without reading its chunks; null when the world has no such map. */
+  private storedMap(id: string, mapId: string): { row: Record<string, unknown>; instance: unknown } | null {
+    const file = this.usesFile(id)
+    if (!fs.existsSync(file)) return null
+    const row = mapRows(readJson<unknown>(file, { maps: [] })).find((r) => r.map === mapId)
+    if (!row) return null
+    inOwnFile(id, row)
+    const own = this.mapFile(id, mapId)
+    const instance = fs.existsSync(own) ? readJson<unknown>(own, null) : null
+    if (instance === null) throw new WorldError(`${mapId} in ${id} has no map file.`)
+    return { row, instance }
+  }
+
+  /**
+   * One of the world's maps without its chunks, to be read a chunk at a time (`mapChunks`); null when the world has no
+   * such map. `stamped` adds each chunk's saved version and the map's `version`, for following changes (Play windows).
+   */
+  mapOutline(id: string, mapId: string, stamped = true): WorldMapOutline | null {
+    const stored = this.storedMap(id, mapId)
+    if (!stored) return null
+    const outline = readOutline(stored.instance, this.mapChunkDir(id, mapId), stamped)
+    const [use] = cleanMapUses({ maps: [{ ...stored.row, instance: outline.map }] })
+    const play = this.play
+    return { use: { ...use, stand: play ? play.stand(id, use.map) : {} }, layers: outline.layers, version: outline.version, overview: this.mapOverviews(id, mapId).ready }
+  }
+
+  /** Every one of the world's maps without its chunks (see `mapOutline`), and what could not be read. */
+  mapOutlines(id: string, stamped = true): { outlines: WorldMapOutline[]; errors: string[] } {
+    const file = this.usesFile(id)
+    if (!fs.existsSync(file)) return { outlines: [], errors: [] }
+    const play = this.play
+    const outlines: WorldMapOutline[] = []
+    const errors: string[] = []
+    for (const row of mapRows(readJson<unknown>(file, { maps: [] }))) {
+      try {
+        const stored = this.storedMap(id, String(row.map))
+        if (!stored) continue
+        const outline = readOutline(stored.instance, this.mapChunkDir(id, String(row.map)), stamped)
+        const read = readWorldMaps({ maps: [{ ...row, instance: outline.map }] })
+        errors.push(...read.errors)
+        for (const use of read.uses) outlines.push({ use: { ...use, stand: play ? play.stand(id, use.map) : {} }, layers: outline.layers, version: outline.version, overview: this.mapOverviews(id, String(row.map)).ready })
+      } catch (err) {
+        if (isVaultLocked(err)) throw err
+        errors.push(String(row.map) + ': ' + (err instanceof Error ? err.message : String(err)))
       }
-      if (frame.place) child = frame.place
-      destination = frame.map
     }
+    return { outlines, errors }
+  }
+
+  /** Every one of the world's maps without its chunks and unstamped (see `mapOutline`); throws when one can't be read. */
+  mapOutlineList(id: string): WorldMapOutline[] {
+    const { outlines, errors } = this.mapOutlines(id, false)
+    if (errors.length) throw new WorldError(`Maps of ${id} could not be read: ${errors.join('; ')}`)
+    return outlines
+  }
+
+  /** Every one of the world's maps as used, each map without its chunks (see `mapOutlineList`). */
+  outlineUses(id: string): WorldMapUse[] {
+    return this.mapOutlineList(id).map((o) => o.use)
+  }
+
+  /** One of the world's maps as used, the map without its chunks; null when the world has no such map. */
+  outlineUse(id: string, mapId: string): WorldMapUse | null {
+    return this.mapOutline(id, mapId, false)?.use ?? null
+  }
+
+  /** Some chunks of one of the world's maps, per layer id by chunk key (chunks the map doesn't have are left out). */
+  /** Pictures of one level of one map layer of a world's map's overview, by key. */
+  mapOverview(id: string, mapId: string, layer: string, level: number, keys: readonly string[]): Record<string, string | null> {
+    const instance = this.outlineUse(id, mapId)?.instance
+    if (!instance) throw notFound(new WorldError(`${id} has no map ${mapId}.`))
+    if (!mapSpaces(instance).some((l) => l.id === layer)) throw notFound(new WorldError(`${mapId} has no map layer ${layer}.`))
+    return this.mapOverviews(id, mapId).read(layer, level, keys)
+  }
+
+  mapChunks(id: string, mapId: string, want: Record<string, string[]>): Record<string, Record<string, unknown>> {
+    const asked = checkedWant(want)
+    const stored = this.storedMap(id, mapId)
+    if (!stored) throw notFound(new WorldError(`${id} has no map ${mapId}.`))
+    return readChunkParts(stored.instance, this.mapChunkDir(id, mapId), asked)
   }
 
   oldStand(id: string): Record<string, Record<string, Standing>> {
-    return Object.fromEntries(this.templateUses(id).map((u) => [u.map, u.stand]))
+    return Object.fromEntries(this.outlineUses(id).map((u) => [u.map, u.stand]))
   }
 
-  geographyMaps(id: string): WorldMapUse[] {
-    try {
-      const { uses, errors } = readWorldMaps(this.mapDocument(id))
-      if (errors.length) noteFailure(new WorldError(errors.join('\n')), 'maps', 'Incomplete geography for ' + id)
-      return uses
-    } catch (error) {
-      if (isVaultLocked(error)) throw error
-      noteFailure(error, 'maps', 'Cannot read geography for ' + id)
-      return []
-    }
-  }
-
-  atlasMaps(id: string) {
-    const atlas = readWorldMaps(this.mapDocument(id))
-    const play = this.play
-    return { ...atlas, uses: atlas.uses.map(u => ({ ...u, stand: play ? play.stand(id, u.map) : {} })) }
-  }
-
-  mapUses(id: string): WorldMapUse[] {
-    const play = this.play
-    return this.templateUses(id).map((u) => ({ ...u, stand: play ? play.stand(id, u.map) : {} }))
-  }
-
-  saveMapUses(id: string, uses: WorldMapUse[]): WorldMapUse[] {
-    const document = this.mapDocument(id)
-    const rows = mapRows(document)
-    const kept = new Map(cleanMapUses(document).map((use, index) => [use.map, { use, row: rows[index] }]))
-    uses = validateMapWrite('Cannot save world maps for ' + id, () => {
-      const clean = cleanMapUses({ maps: uses })
-      for (const u of clean) validateMapContent(u.instance, kept.get(u.map)?.use.instance ?? null)
-      this.validateUses(id, clean)
-      return clean
+  /**
+   * Makes the world's maps these, carried in (an import): each written anew from its parts packed by chunk (`packedMap`),
+   * with how the world uses it (`instance` its outline). Maps the world had that aren't among them go. No map is read or
+   * joined whole. Returns every map's use, each with its outline.
+   */
+  putMaps(id: string, carried: { use: WorldMapUse; map: ChunkedMapRead }[]): WorldMapUse[] {
+    const file = this.usesFile(id)
+    const document = fs.existsSync(file) ? readJson<Record<string, unknown>>(file, { maps: [] }) : { maps: [] }
+    const prior = new Map(mapRows(document).map((row) => [String(row.map), row]))
+    const { uses, edits } = validateMapWrite('Cannot save world maps for ' + id, () => {
+      const edits = new Map<string, ChunkedMapRead>()
+      const uses = carried.map(({ use, map }) => {
+        const [clean] = cleanMapUses({ maps: [{ ...use, instance: map.outline }] })
+        if (!clean) throw new WorldError(`A map carried into ${id} is damaged.`)
+        validateMapContent(clean.instance)
+        edits.set(clean.map, { ...map, outline: clean.instance })
+        return clean
+      })
+      const places = this.entities(id, PLACE_TYPE_KEY, true, 'template')
+      const regions = this.templateType(id, REGION_TYPE_KEY)
+      // Cells are looked for in the carried maps a chunk at a time (each chunk is checked as it is written).
+      validateGeography(uses, places, regions, [], (use) => readCells(edits.get(use.map)!, use.cellRegions ?? {}))
+      return { uses, edits }
     })
-    const attachments = uses.map(use => {
-      const prior = kept.get(use.map)
-      return storedAttachment(use, prior?.row)
+    for (const [map, read] of edits) this.putMapFile(id, map, read)
+    const rows = uses.map((use) => {
+      const { instance: _outline, ...row } = storedAttachment(use, prior.get(use.map))
+      return row
     })
-    writeJson(this.usesFile(id), { ...(document as Record<string, unknown>), maps: attachments })
+    this.writeMapDocument(id, { ...document, maps: rows })
     const play = this.play
     if (play) for (const u of uses) if (JSON.stringify(u.stand) !== JSON.stringify(play.stand(id, u.map))) play.setStand(id, u.map, u.stand)
     this.touch(id)
-    return this.mapUses(id)
+    return this.outlineUses(id)
   }
 
-  saveMapUse(id: string, use: WorldMapUse, create?: AtlasCreationRecord): WorldMapUse {
-    const document = this.mapDocument(id)
+  /**
+   * Saves how the world uses one of its maps (triggers, links, entrances, gating, standing) and leaves every stored map
+   * as it is, reading none of their chunks: for callers that hold a map a chunk at a time, whose `use.instance` is only
+   * its outline.
+   */
+  saveUseOnly(id: string, use: WorldMapUse): WorldMapUse {
+    return this.writeUse(id, use)
+  }
+
+  /**
+   * Saves an edit to one of the world's maps held a chunk at a time: how the world uses it (as `saveUseOnly` does), the
+   * map's outline and cells, and only the chunks the edit changed. No other chunk is read or written.
+   */
+  saveMapParts(id: string, use: WorldMapUse, edit: MapEdit, create?: AtlasCreationRecord): WorldMapUse {
+    if (!edit || typeof edit !== 'object' || edit.map?.id !== use.map) throw new WorldError('A map edit must be for the map it is saved with.')
+    const stored = this.storedMap(id, use.map)
+    if (!stored) throw notFound(new WorldError(`${id} has no map ${use.map}.`))
+    const checked = validateMapWrite('Cannot save ' + use.map + ' in ' + id, () => {
+      const map = cleanMap(edit.map, use.map)
+      validateMapContent(map)
+      const checked = { map, cells: checkedCells(edit.cells), parts: checkedParts(edit.parts) }
+      checkChunkParts(checked.map, checked.cells, checked.parts)
+      return checked
+    })
+    const saved = this.writeUse(id, { ...use, instance: checked.map }, create, checked)
+    const before = this.mapRead(id, use.map)
+    validateMapWrite('Cannot save ' + use.map + ' in ' + id, () =>
+      writeJson(this.mapFile(id, use.map), writeChunkParts(stored.instance, checked.map, checked.cells, checked.parts, this.mapChunkDir(id, use.map)))
+    )
+    keepOverview(this.mapOverviews(id, use.map), before, this.mapRead(id, use.map)!, checked.parts)
+    this.touch(id)
+    return saved
+  }
+
+  /**
+   * Saves how the world uses one of its maps; `use.instance` is only its outline, and no map is written (`saveMapParts`
+   * writes the chunks of an edit, `edit`). The world's other maps are never read or written.
+   */
+  private writeUse(id: string, use: WorldMapUse, create?: AtlasCreationRecord, edit?: MapEdit): WorldMapUse {
+    const document = this.outlineDocument(id)
     const ids = attachedMapIds(document)
     const index = ids.indexOf(use.map)
     if (index < 0) throw new WorldError('Map is not attached: ' + use.map)
     const rows = mapRows(document)
     const [stored] = cleanMapUses({ maps: [rows[index]] })
     const by = currentActor().agentId
+    // An outline has no cells: the stored map is asked, reading only what it must.
+    const kept = this.storedMap(id, use.map)
+    if (!kept) throw notFound(new WorldError(`${id} has no map ${use.map}.`))
+    const cellsOf = () => chunkedCells(kept.instance, this.mapChunkDir(id, use.map), stored.cellRegions ?? {}, edit)
     const { clean, record } = validateMapWrite('Cannot save ' + use.map + ' in ' + id, () => {
       const [clean] = cleanMapUses({ maps: [use] })
-      validateMapContent(clean.instance, stored.instance)
       const places = this.entities(id, PLACE_TYPE_KEY, true, 'template')
       const regions = this.templateType(id, REGION_TYPE_KEY)
       let record: Record<string, unknown> | undefined
@@ -508,24 +712,24 @@ class WorldStore extends EventEmitter {
         records[key] = after
       }
       if (JSON.stringify(clean.entrances) === JSON.stringify(stored.entrances)) {
-        validateMapGeography(clean, places, regions)
+        validateMapGeography(clean, places, regions, cellsOf)
       } else {
         const neighbours = rows.flatMap((row, i) => i === index ? [] : [{
           map: ids[i], entrances: readGeography({ entrances: row.entrances }).entrances
         }])
-        validateGeography([clean], places, regions, neighbours)
+        validateGeography([clean], places, regions, neighbours, cellsOf)
       }
       return { clean, record }
     })
 
-    // Keep all other attachments and the template's standing exactly as stored.
-    const maps = rows.slice()
+    // Keep all other attachments and the template's standing exactly as stored. Outlines are never written over their maps.
+    const before = [...rows]
+    const maps = [...rows]
     maps[index] = storedAttachment(clean, rows[index])
-    const file = this.usesFile(id)
     const play = this.play
     const previousStand = play?.stand(id, use.map)
     const move = !!play && JSON.stringify(previousStand) !== JSON.stringify(clean.stand)
-    writeJson(file, { ...(document as Record<string, unknown>), maps })
+    this.writeMapDocument(id, { ...(document as Record<string, unknown>), maps })
     try {
       if (play && move) play.setStand(id, use.map, clean.stand)
       if (create && record) {
@@ -533,7 +737,7 @@ class WorldStore extends EventEmitter {
         writeJson(this.typeFile(id, create.type), { ...records, [create.key]: record })
       }
     } catch (error) {
-      writeJson(file, document)
+      this.writeMapDocument(id, { ...(document as Record<string, unknown>), maps: before })
       if (play && move && previousStand) play.setStand(id, use.map, previousStand)
       throw error
     }
@@ -542,41 +746,180 @@ class WorldStore extends EventEmitter {
     return clean
   }
 
-  useMap(id: string, mapId: string): WorldMapUse[] {
-    const uses = this.mapUses(id)
-    if (uses.some((u) => u.map === mapId)) return uses
-    const targetMap = maps.get(mapId)
-    if (!targetMap) throw notFound(new WorldError(`There is no map "${mapId}". find with kind map lists them.`))
-
-    return this.saveMapUses(id, [
-      ...uses,
-      {
-        map: mapId,
-        instance: targetMap,
-        templateHashes: templateHashes(targetMap),
-        cellRegions: {},
-        entrances: {},
-        stand: {},
-        triggers: [...(targetMap.triggers ?? [])]
-      }
-    ])
+  /** Where everyone stands on one of the world's maps in the save in play; the map itself is not written. */
+  saveStand(id: string, mapId: string, stand: Record<string, Standing>): void {
+    if (!this.mapIds(id).includes(mapId)) throw new WorldError('Map is not attached: ' + mapId)
+    const play = this.play
+    if (!play) throw new WorldError(`${id} has no save in play to stand in.`)
+    play.setStand(id, mapId, cleanStand(stand))
+    this.touch(id)
   }
 
-  refreshMap(id: string, mapId: string, reset: boolean): WorldMapUse {
-    const use = this.mapUses(id).find(u => u.map === mapId)
-    if (!use) throw new WorldError('Map is not attached: ' + mapId)
-    const template = maps.get(mapId)
-    if (!template) throw notFound(new WorldError('Missing map template ' + mapId))
-    const next = refreshTemplate(use, template, reset)
-    return this.saveMapUse(id, next)
+  /** The world's world layers (`WorldLayerDef`), kept with its map list; the maps themselves are not read. */
+  worldLayers(id: string): WorldLayerDef[] {
+    const file = this.usesFile(id)
+    if (!fs.existsSync(file)) return []
+    return cleanWorldLayers(readJson<unknown>(file, { maps: [] }))
   }
 
-  dropMap(id: string, mapId: string): WorldMapUse[] {
-    const uses = this.mapUses(id)
-    if (Object.keys(uses.find(u => u.map === mapId)?.entrances ?? {}).length) {
-      throw new WorldError('Unbind the Place entrances on ' + mapId + ' before detaching it.')
+  /** Saves the world's world layers; every map they list must be one of the world's. No map is written. */
+  saveWorldLayers(id: string, layers: WorldLayerDef[]): WorldLayerDef[] {
+    const file = this.usesFile(id)
+    const document = fs.existsSync(file) ? readJson<Record<string, unknown>>(file, { maps: [] }) : { maps: [] }
+    const clean = validateMapWrite('Cannot save the world layers of ' + id, () => {
+      const read = cleanWorldLayers({ worldLayers: layers })
+      const attached = new Set(attachedMapIds(document))
+      const stray = read.flatMap((l) => l.maps).filter((m) => !attached.has(m))
+      if (stray.length) throw new WorldError('Not maps of ' + id + ': ' + stray.join(', '))
+      return read
+    })
+    writeJson(file, { ...document, worldLayers: clean })
+    this.touch(id)
+    return clean
+  }
+
+  /** The world's maps by id, with the Map Studio map each was made from, from its list of maps alone (no map is read). */
+  mapTemplates(id: string): { map: string; template: string }[] {
+    const file = this.usesFile(id)
+    return fs.existsSync(file) ? mapRows(readJson<unknown>(file, { maps: [] })).map((row) => ({ map: String(row.map), template: String(row.template ?? '') })) : []
+  }
+
+  /** Map copies being made, by world, that its list doesn't name yet: their files are kept. */
+  private readonly making = new Map<string, Set<string>>()
+
+  /** An id for a new map of the world made from `template`, kept for it until `addMaps` lists it or `dropCopies` gives it up. */
+  claimMapId(id: string, template: string): string {
+    const making = this.making.get(id) ?? new Set<string>()
+    const listed = new Set(this.mapIds(id))
+    const map = freeName(template, (next) => listed.has(next) || making.has(next) || this.keepsMapFile(id, next), (name, n) => `${name}_${n}`)
+    this.making.set(id, making.add(map))
+    return map
+  }
+
+  /** A Map Studio map as a map of a world: under its own id and name, leading where `link` says. */
+  private templateAs(template: string, map: string, name: string, link: MapLink): ChunkedMapRead {
+    const read = maps.read(template)
+    if (!read) throw notFound(new WorldError(`There is no map "${template}" in Map Studio.`))
+    return { ...read, outline: { ...link(read.outline), id: map, name } }
+  }
+
+  /**
+   * Makes the files of a new map of the world (`map`, from `claimMapId`) by copying its template's as they are: no chunk
+   * is read but to note each one's baseline, one at a time. The world has the map once `addMaps` lists it.
+   */
+  copyTemplate(id: string, made: Pick<WorldMapUse, 'map' | 'template' | 'leadsTo'> & { name: string }, link: MapLink): WorldMapUse {
+    const { name, ...as } = made
+    const read = this.templateAs(as.template, as.map, name, link)
+    const clean = validateMapWrite('Cannot add ' + name + ' to ' + id, () => {
+      const [clean] = cleanMapUses({ maps: [{ ...as, instance: read.outline, templateHashes: templateHashes(read), cellRegions: {}, entrances: {}, stand: {} }] })
+      validateMapContent(clean.instance)
+      return clean
+    })
+    const file = this.mapFile(id, as.map)
+    const dir = this.mapChunkDir(id, as.map)
+    fs.mkdirSync(path.dirname(file), { recursive: true })
+    maps.copyFiles(as.template, file, dir, { id: as.map, name })
+    const edit = outlineEdit({ map: read.outline, layers: this.mapFileRead(id, as.map)!.layers }, clean.instance)
+    writeJson(file, writeChunkParts(readJson<unknown>(file, {}), edit.map, edit.cells, edit.parts, dir))
+    return clean
+  }
+
+  /** Lists maps made by `copyTemplate` as the world's, all in one write; no other map of the world is read or written. */
+  addMaps(id: string, uses: readonly WorldMapUse[]): void {
+    const document = this.outlineDocument(id)
+    const rows = uses.map((use) => {
+      const { instance: _outline, ...row } = storedAttachment(use)
+      return row
+    })
+    this.writeMapDocument(id, { ...(document as Record<string, unknown>), maps: [...mapRows(document), ...rows] })
+    for (const use of uses) this.making.get(id)?.delete(use.map)
+    this.touch(id)
+  }
+
+  /** Gives up maps that were being made: their files and ids go. */
+  dropCopies(id: string, made: readonly string[]): void {
+    for (const map of made) {
+      if (!this.making.get(id)?.delete(map)) continue
+      removeChunks(this.mapChunkDir(id, map))
+      this.mapOverviews(id, map).clear()
+      removePath(this.mapFile(id, map))
     }
-    return this.saveMapUses(id, uses.filter(u => u.map !== mapId))
+  }
+
+  /** Gives one of the world's maps another name; its id stays, so everything that leads to it still does. */
+  renameMap(id: string, mapId: string, name: string): WorldMapUse {
+    const outline = this.mapOutline(id, mapId, false)
+    if (!outline) throw notFound(new WorldError(`${id} has no map ${mapId}.`))
+    const next = name.trim()
+    if (!next) throw new WorldError('A map needs a name.')
+    return this.saveMapParts(id, outline.use, outlineEdit({ map: outline.use.instance, layers: outline.layers }, { ...outline.use.instance, name: next }))
+  }
+
+  /**
+   * Removes a map from the world, with the place entrances on it and the doors of its other maps that lead to it; no
+   * map is read or written. Refused when a Place left behind could no longer be reached from the Place it is in.
+   */
+  dropMap(id: string, mapId: string): WorldMapUse[] {
+    const document = this.outlineDocument(id)
+    const kept = mapRows(document).flatMap((row) => {
+      if (row.map === mapId) return []
+      const { entrances } = readGeography({ entrances: row.entrances })
+      if (!Object.values(entrances).some((e) => e.doors.some((d) => d.destination === mapId))) return [{ row, entrances }]
+      const left = Object.fromEntries(
+        Object.entries(entrances).flatMap(([place, entry]) => {
+          const doors = entry.doors.filter((d) => d.destination !== mapId)
+          return doors.length ? [[place, { ...entry, doors }]] : []
+        })
+      )
+      return [{ row: { ...row, entrances: left }, entrances: left }]
+    })
+    validateMapWrite('Cannot remove ' + mapId + ' from ' + id, () =>
+      validateGeography([], this.entities(id, PLACE_TYPE_KEY, true, 'template'), {}, kept.map(({ row, entrances }) => ({ map: String(row.map), entrances })))
+    )
+    this.writeMapDocument(id, { ...(document as Record<string, unknown>), maps: kept.map(({ row }) => row) })
+    if (cleanWorldLaunch(this.manifest(id).launch).startingMap === mapId) this.setLaunch(id, { startingMap: null })
+    this.touch(id)
+    const layers = this.worldLayers(id)
+    if (worldLayerOf(layers, mapId)) this.saveWorldLayers(id, withMapOnLayer(layers, mapId, null))
+    return this.outlineUses(id)
+  }
+
+  /**
+   * Brings one of the world's maps up to its template (see `refreshTemplate`), leading where `link` says; both are read a
+   * chunk at a time and only the chunks that change are written. Its name stays its own.
+   */
+  refreshMap(id: string, mapId: string, reset: boolean, link: MapLink = (map) => map, leadsTo?: Record<string, string>): WorldMapUse {
+    const found = this.outlineUse(id, mapId)
+    const instance = this.mapRead(id, mapId)
+    if (!found || !instance) throw new WorldError('Map is not attached: ' + mapId)
+    const use = leadsTo ? { ...found, leadsTo } : found
+    const template = this.templateAs(use.template, mapId, use.instance.name, link)
+    const uses = this.outlineUses(id)
+    const next = refreshTemplate(use, instance, template, reset, (layer) => doorMarks(uses, mapId, layer, (place) => place).map((mark) => mark.at))
+    let saved = next.use
+    for (const edit of refreshEdits(next.edit, next.taken, template, engineBakeBatch())) saved = this.saveMapParts(id, saved, edit)
+    return saved
+  }
+
+  /**
+   * Gives one of the world's maps new cells made from its tiles, `batch` chunks at a time, each batch saved as it is made
+   * (see `makeCellsInBatches`); reported as work on the map.
+   */
+  async makeMapCells(id: string, mapId: string, batch: number): Promise<WorldMapUse> {
+    const use = this.outlineUse(id, mapId)
+    const read = use ? this.mapRead(id, mapId) : null
+    if (!use || !read) throw notFound(new WorldError(`${id} has no map ${mapId}.`))
+    let saved = use
+    await engineWork.run({ label: `Making cells for ${read.outline.name}`, area: 'maps', unit: 'chunks', subject: mapId, made: { kind: 'world', id }, kept: true, cancellable: true }, (work) =>
+      makeCellsInBatches(read, terrainSource(), (edit) => (saved = this.saveMapParts(id, { ...saved, instance: edit.map }, edit)), batch, work)
+    )
+    return saved
+  }
+
+  /** One of the world's maps read a chunk at a time (its outline now, each chunk when asked for); null when the world has no such map. */
+  mapRead(id: string, mapId: string): ChunkedMapRead | null {
+    const stored = this.storedMap(id, mapId)
+    return stored ? storedMapRead(stored.instance, this.mapChunkDir(id, mapId), mapId) : null
   }
 
   oldJourneys(id: string): Record<string, JourneyEntry[]> {
@@ -595,22 +938,42 @@ class WorldStore extends EventEmitter {
     return entry
   }
 
-  usingMap(mapId: string): WorldMeta[] {
-    return this.list().filter((w) => attachedMapIds(this.mapDocument(w.id)).includes(mapId))
+  /** The worlds with a map made from this Map Studio map. */
+  usingMap(template: string): WorldMeta[] {
+    return this.list().filter((w) => this.mapTemplates(w.id).some((m) => m.template === template))
   }
 
-  previewCells(map: MapData, spacing?: number): CellPreview {
-    const stored = maps.get(map.id)
+  async previewCells(map: MapData): Promise<CellPreview> {
+    const stored = maps.read(map.id)
     if (!stored) throw notFound(new WorldError('Missing map ' + map.id))
-    const subdivision = spacing === undefined && stored.subdivision && sameTerrain(stored, map)
-      ? stored.subdivision
-      : generateSubdivision(map, spacing)
-    const before = new Set(stored.subdivision?.cells.map(c => c.id))
-    const after = new Set(subdivision.cells.map(c => c.id))
+    const terrain = terrainSource()
+    const into = collisionLayersIn(map.layers)
+    if (into.length !== 1) throw new WorldError('An imported map comes in as one complete map; this one has ' + into.length + '.')
+    // The stored map is read a chunk at a time: its terrain to compare, its cells (whole) only to keep them.
+    const old = collisionLayersIn(stored.outline.layers)
+    const space = mapSpace(map, into[0].id)
+    const keeps = old.length === 1 && stored.layers[old[0].id]?.cells !== undefined && sameTerrainChunked(mapSpace(stored.outline, old[0].id), chunkReadOf(stored), space, terrain)
+    const kept = keeps ? (readCellLayer(stored, old[0].id) as MapLayerData | null)?.cells : undefined
+    const subdivision = kept ?? (await bakeCells(map, into[0].id, terrain))
+    const withCells = withMapCells(map, into[0].id, subdivision)
+    const before = readCellIds(stored)
+    const after = MapCells.of(mapSpace(withCells, into[0].id)).ids()
     const removed = [...before].filter(id => !after.has(id))
     const added = [...after].filter(id => !before.has(id))
-    const conflicts: CellPreview['conflicts'] = []
-    return { subdivision, size: subdivisionSize(map), removed, added, conflicts }
+    return { map: withCells, subdivision, box: mapBounds(space), removed, added, conflicts: this.cellLosses(map.id, removed) }
+  }
+
+  /** What goes, in every world using a map template, when the cells `removed` are replaced. */
+  cellLosses(mapId: string, removed: readonly string[]): CellLoss[] {
+    requireId(mapId, 'Map')
+    if (!Array.isArray(removed) || removed.some((id) => typeof id !== 'string')) throw new WorldError('Removed cells must be a list of cell ids.')
+    const uses = this.usingMap(mapId).flatMap((w) => {
+      const regions = this.entities(w.id, REGION_TYPE_KEY, true, 'template')
+      return this.outlineUses(w.id)
+        .filter((u) => u.template === mapId)
+        .map((u) => ({ world: w.id, worldName: w.name, cellRegions: u.cellRegions, regionName: (key: string) => placeName(regions, key) }))
+    })
+    return cellLosses(uses, removed)
   }
 
 

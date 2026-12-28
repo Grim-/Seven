@@ -9,4 +9,6 @@ export interface RulesetDef {
   proficiencyBonus: string
   /** XP stops raising the level here; grants can still go past it. */
   maxLevel: number
+  /** XP a character earns for defeating something, before the party shares it. Reads the defeated thing: `level` (0 with no level), `maxHealth` and `target.<stat>`. */
+  defeatXp: string
 }

@@ -245,7 +245,7 @@ export function resolveOverworldTiles(layers, options = {}) {
   };
 
   const blocking = new Set(['Water_Sea', 'Water', 'Water_Deep', 'Lava']);
-  return resolveTerrainGrid(layers, getTerrainAt, (terrain) => blocking.has(terrain), options);
+  return resolveTerrainGrid(layers, getTerrainAt, (terrain) => blocking.has(terrain), { wangData: WANG_TERRAIN_DATA, ...options });
 }
 
 /**
@@ -269,37 +269,55 @@ export function resolveMaterialTiles(map, options = {}) {
   return resolveTerrainGrid(map, getTerrainAt, isBlockingAt, options);
 }
 
-/** Corner-based Wang tile pick over any per-cell terrain lookup. */
+/**
+ * Corner-based Wang tile pick over any per-cell terrain lookup, with the tileset's own blend table (`wangData`:
+ * colors, byCorners, solid). A cell no tile fits is left empty (gid 0).
+ */
 function resolveTerrainGrid(layers, getTerrainAt, isBlocking, options) {
-  const { firstGid = 1, wangData = null, xml = null } = options;
+  const { firstGid = 1, wangData } = options;
+  if (!wangData) throw new Error('resolveTerrainGrid needs the tileset blend table (wangData)');
   const width = layers.width;
   const height = layers.height;
   const seed = layers.seed ?? 12345;
+  // A map that is part of a bigger one (`options.origin`: where its top-left cell lies in it) picks each tile as the
+  // whole map would: by the cell's place in it, and with the whole map's top and left edges where they are.
+  const ox = options.origin?.x ?? 0;
+  const oy = options.origin?.y ?? 0;
 
-  let activeData = WANG_TERRAIN_DATA;
-  let activeIndex = DEFAULT_INDEX;
-
-  if (xml) {
-    const parsed = parseWangTileset(xml);
-    if (parsed) {
-      activeData = {
-        colors: parsed.colors,
-        byCorners: Object.fromEntries(parsed.byCorners),
-        solid: Object.fromEntries(parsed.solid),
-      };
-      activeIndex = parsed.index;
-    }
-  } else if (wangData) {
-    activeData = wangData;
-    activeIndex = {};
-    activeData.colors.forEach((c, i) => { activeIndex[c] = i; });
-  }
+  const activeData = wangData;
+  const activeIndex = {};
+  activeData.colors.forEach((c, i) => { activeIndex[c] = i; });
 
   const byCorners = activeData.byCorners;
   const solid = activeData.solid;
 
-  const groundTiles = new Array(width * height);
-  const collisionTiles = new Array(width * height);
+  // The tiles resolved: `options.area` (clipped to the map), else all of them.
+  const ax = Math.max(0, Math.min(width, options.area?.x ?? 0));
+  const ay = Math.max(0, Math.min(height, options.area?.y ?? 0));
+  const aw = Math.max(0, Math.min(width - ax, options.area?.width ?? width));
+  const ah = Math.max(0, Math.min(height - ay, options.area?.height ?? height));
+  const groundTiles = new Array(aw * ah);
+  const collisionTiles = new Array(aw * ah);
+
+  // The terrain drawn on each cell the area's tiles read, as far past it as go-betweens reach (one cell a pass), and one
+  // cell past the map on the top and left (tiles read the cells up and left of them). Over the whole map this is every
+  // cell; over an area, a cell's terrain comes out as it would over the whole map, since nothing further reaches it.
+  const reach = GO_BETWEEN_PASSES + 1;
+  const x0 = Math.max(-1 - ox, ax - 1 - reach);
+  const y0 = Math.max(-1 - oy, ay - 1 - reach);
+  const W = Math.min(width, ax + aw + reach) - x0;
+  const H = Math.min(height, ay + ah + reach) - y0;
+  const drawn = new Int32Array(W * H);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) drawn[y * W + x] = activeIndex[getTerrainAt(x + x0, y + y0)] ?? -1;
+  }
+  const unblended = goBetweenTerrains(drawn, W, H, byCorners, options.goBetween === true)
+    .map((m) => ({ ...m, x: m.x + x0 + 1, y: m.y + y0 + 1 }))
+    .filter((m) => m.x >= ax && m.y >= ay && m.x < ax + aw && m.y < ay + ah);
+  const drawnAt = (x, y) => {
+    const i = drawn[(y - y0) * W + (x - x0)];
+    return i >= 0 ? activeData.colors[i] : getTerrainAt(x, y);
+  };
 
   const cornerKey = (corners) => corners.map((n) => activeIndex[n] ?? -1).join(',');
 
@@ -307,7 +325,7 @@ function resolveTerrainGrid(layers, getTerrainAt, isBlocking, options) {
     const key = cornerKey(corners);
     const exact = byCorners[key];
     if (exact && exact.length > 0) {
-      const h = fastHash(seed, x, y);
+      const h = fastHash(seed, x + ox, y + oy);
       return exact[h % exact.length];
     }
 
@@ -323,7 +341,7 @@ function resolveTerrainGrid(layers, getTerrainAt, isBlocking, options) {
       const rKey = cornerKey(rCorners);
       const rMatches = byCorners[rKey];
       if (rMatches && rMatches.length > 0) {
-        const h = fastHash(seed, x, y);
+        const h = fastHash(seed, x + ox, y + oy);
         return rMatches[h % rMatches.length];
       }
     }
@@ -331,38 +349,130 @@ function resolveTerrainGrid(layers, getTerrainAt, isBlocking, options) {
     const ownIdx = activeIndex[own];
     const solids = solid[ownIdx];
     if (solids && solids.length > 0) {
-      const h = fastHash(seed, x, y);
+      const h = fastHash(seed, x + ox, y + oy);
       return solids[h % solids.length];
     }
 
-    return 0;
+    return -1;
   };
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x;
-      const own = getTerrainAt(x, y);
+  for (let y = ay; y < ay + ah; y++) {
+    for (let x = ax; x < ax + aw; x++) {
+      const idx = (y - ay) * aw + (x - ax);
+      const own = drawnAt(x, y);
 
-      const tl = getTerrainAt(x - 1, y - 1);
-      const tr = getTerrainAt(x, y - 1);
-      const bl = getTerrainAt(x - 1, y);
+      const tl = drawnAt(x - 1, y - 1);
+      const tr = drawnAt(x, y - 1);
+      const bl = drawnAt(x - 1, y);
       const br = own;
 
       const tileId = pickTile([tl, tr, bl, br], own, x, y);
 
-      groundTiles[idx] = tileId + firstGid;
-      collisionTiles[idx] = isBlocking(own, x, y) ? 1 : 0;
+      groundTiles[idx] = tileId < 0 ? 0 : tileId + firstGid;
+      // Walking follows the cell's own terrain, never a go-between drawn over it.
+      collisionTiles[idx] = isBlocking(getTerrainAt(x, y), x, y) ? 1 : 0;
     }
   }
 
-  return { groundTiles, collisionTiles, width, height };
+  const named = unblended.map((m) => ({ x: m.x, y: m.y, a: activeData.colors[m.a], b: activeData.colors[m.b] }));
+  return { groundTiles, collisionTiles, width: aw, height: ah, unblended: named };
+}
+
+/** Each terrain's blend partners in a blend table: the terrains it has two-terrain tiles with. */
+function blendPartners(byCorners) {
+  const partners = new Map();
+  for (const key of Object.keys(byCorners)) {
+    const uniq = [...new Set(key.split(',').map(Number))].filter((n) => Number.isFinite(n) && n >= 0);
+    if (uniq.length !== 2) continue;
+    const [a, b] = uniq;
+    if (!partners.has(a)) partners.set(a, new Set());
+    if (!partners.has(b)) partners.set(b, new Set());
+    partners.get(a).add(b);
+    partners.get(b).add(a);
+  }
+  return partners;
+}
+
+const GO_BETWEEN_PASSES = 4;
+
+/** How many cells past an area drawing its tiles reads (`resolveMaterialTiles` with `area`): as far as go-betweens reach, and the cell up and left. */
+export const TILE_READ_REACH = GO_BETWEEN_PASSES + 2;
+
+/**
+ * Where two terrains the table can't blend share a tile's corners, the one that blends with more terrains gives up
+ * those corners to a go-between: a terrain the table blends with both, the one blending with the most terrains
+ * (lowest index on a tie). Changes `drawn` in place when `bridge` is on. Returns the meetings left with no blend
+ * art (no go-between exists, or bridging is off), at the tile where they meet, each once.
+ */
+function goBetweenTerrains(drawn, W, H, byCorners, bridge) {
+  const partners = blendPartners(byCorners);
+  const count = (t) => partners.get(t)?.size ?? 0;
+  const blends = (a, b) => a === b || Boolean(partners.get(a)?.has(b));
+  const between = new Map();
+  const goBetween = (a, b) => {
+    const key = a < b ? `${a}:${b}` : `${b}:${a}`;
+    if (between.has(key)) return between.get(key);
+    let best = -1;
+    for (const [t, set] of partners) {
+      if (!set.has(a) || !set.has(b)) continue;
+      if (best < 0 || set.size > count(best) || (set.size === count(best) && t < best)) best = t;
+    }
+    between.set(key, best);
+    return best;
+  };
+  const corners = (bx, by) => [by * W + bx, by * W + bx + 1, (by + 1) * W + bx, (by + 1) * W + bx + 1];
+  const meetings = (bx, by, grid = drawn) => {
+    const cells = corners(bx, by);
+    const out = [];
+    for (let i = 0; i < 4; i++) {
+      for (let j = i + 1; j < 4; j++) {
+        const a = grid[cells[i]];
+        const b = grid[cells[j]];
+        if (a >= 0 && b >= 0 && !blends(a, b)) out.push([a, b]);
+      }
+    }
+    return out;
+  };
+  // Each pass reads the terrain as the pass before left it, so a cell is changed only by the cells beside it: what a
+  // pass does nowhere depends on where it started, and an area of the map comes out as the whole map does there.
+  for (let pass = 0; bridge && pass < GO_BETWEEN_PASSES; pass++) {
+    let changed = false;
+    const before = drawn.slice();
+    for (let by = 0; by < H - 1; by++) {
+      for (let bx = 0; bx < W - 1; bx++) {
+        for (const [a, b] of meetings(bx, by, before)) {
+          const giver = count(a) > count(b) || (count(a) === count(b) && a > b) ? a : b;
+          const g = goBetween(a, b);
+          if (g < 0) continue;
+          for (const cell of corners(bx, by)) {
+            if (before[cell] === giver && drawn[cell] !== g) {
+              drawn[cell] = g;
+              changed = true;
+            }
+          }
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  const left = [];
+  for (let by = 0; by < H - 1; by++) {
+    for (let bx = 0; bx < W - 1; bx++) {
+      const found = meetings(bx, by)[0];
+      if (found) left.push({ x: bx, y: by, a: found[0], b: found[1] });
+    }
+  }
+  return left;
 }
 
 export function parseWangTileset(xml) {
   const wangsetMatch = xml.match(/<wangset[\s\S]*?<\/wangset>/);
   if (!wangsetMatch) return null;
   const ws = wangsetMatch[0];
-  const colors = [...ws.matchAll(/<wangcolor name="([^"]+)" color="([^"]+)" tile="([^"]+)"/g)].map((m) => m[1]);
+  const wangColors = [...ws.matchAll(/<wangcolor name="([^"]+)" color="([^"]+)" tile="([^"]+)"/g)];
+  const colors = wangColors.map((m) => m[1]);
+  /** Each terrain's picture tile (wangcolor `tile`), -1 for none. */
+  const icons = wangColors.map((m) => Number(m[3]));
   const index = {};
   colors.forEach((c, i) => { index[c] = i; });
 
@@ -411,5 +521,5 @@ export function parseWangTileset(xml) {
     return solidTile(own);
   }
 
-  return { colors, index, byCorners, solid, solidTile, bestTileForCorners };
+  return { colors, icons, index, byCorners, solid, solidTile, bestTileForCorners };
 }

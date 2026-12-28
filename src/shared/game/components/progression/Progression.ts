@@ -77,6 +77,21 @@ export class Progression extends Component implements ClassHolder, SkillHolder {
     return this.entity?.catalog.ruleset(this.rulesetId) ?? null
   }
 
+  /** What defeating this thing is worth to this character, by its own ruleset; null when the ruleset sets nothing. */
+  defeatXp(defeated: GameEntity, maxHealth: number): number | null {
+    const source = this.ruleset()?.defeatXp?.trim()
+    if (!source) return null
+    const level = defeated.comp(Progression)?.level ?? 0
+    return evaluate(this.entity?.catalog.formula(source) ?? source, {
+      value: (n) => {
+        if (n === 'level') return level
+        if (n === 'maxHealth') return maxHealth
+        const [who, stat] = n.split('.')
+        return who === 'target' && stat ? (defeated.stat(stat) ?? undefined) : undefined
+      }
+    })
+  }
+
   /** A rule at a level: the override when set (a formula or a game formula id), else the ruleset's; null when neither exists. */
   private rule(name: RuleName, level: number): number | null {
     const override = String(this.params[name] ?? '').trim()

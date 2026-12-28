@@ -14,17 +14,40 @@ export interface BundleRead {
   value: unknown
 }
 
+/**
+ * Files an entry carries beside its value (a map's chunks), each made only when it is written, so an entry of any size
+ * is moved a file at a time. Names are `/`-joined segments of letters, digits, `_`, `-`, `,` and `.`.
+ */
+export interface EntryFiles {
+  names(): Iterable<string>
+  read(name: string): unknown
+  /** About how many bytes the files come to, for estimates (read from what is stored, nothing is made). */
+  bytes(): number
+}
+
+/** A file a carried entry came with, read when asked for; undefined for one it hasn't. */
+export type CarriedFiles = (name: string) => unknown
+
+/** Whether a name is one an entry's file may have. */
+export const isEntryFileName = (name: string): boolean => /^[A-Za-z0-9_,.~-]+(\/[A-Za-z0-9_,.~-]+)*$/.test(name) && !name.split('/').some((s) => s === '.' || s === '..')
+
 export interface Unpack {
   replace: string | null
   parent: string | null
   targetWorld?: string | null
   entry(id: string, kind?: string): string
+  /** The files the entry came with (none for one that carries none). */
+  files?: CarriedFiles
 }
 
 export interface Packing {
   pack(id: string): unknown
+  /** The files the entry packed for `id` carries beside its value; none when it carries none. */
+  files?(id: string, options?: Record<string, unknown>): EntryFiles | null
   uses?(id: string): EntryRef[]
   unpack(value: unknown, how: Unpack): string
+  /** Re-points an entry just unpacked at entries that landed after it (two that name each other): `entry` answers only for those. */
+  relink?(id: string, entry: Unpack['entry']): void
   placesOwnFiles?: boolean
 }
 
@@ -168,4 +191,24 @@ export function storePacking<T extends { id: string; name: string }>(spec: {
       return spec.save({ ...item, id: how.replace, name: how.replace ? name : freeName(name, (n) => taken.has(n.toLowerCase()), spec.next) }).id
     }
   }
+}
+
+/**
+ * An entry's files put inside it, for a format that is one document (JSON, a card, a kind's own JSON export): the files
+ * go under `files`, each read once. Only a bundle carries them beside the entry, a file at a time.
+ */
+export function withFilesInline(value: unknown, files: EntryFiles | null): unknown {
+  if (!files) return value
+  const inline: Record<string, unknown> = {}
+  for (const name of files.names()) inline[name] = files.read(name)
+  return { ...(value as Record<string, unknown>), files: inline }
+}
+
+/** The files an entry came with: those beside it (a bundle), else those put inside it (`withFilesInline`). */
+export function carriedFilesOf(value: unknown, beside: CarriedFiles | undefined): CarriedFiles | undefined {
+  if (beside) return beside
+  const inline = value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>).files : undefined
+  if (!inline || typeof inline !== 'object' || Array.isArray(inline)) return undefined
+  const files = inline as Record<string, unknown>
+  return (name) => (isEntryFileName(name) && Object.hasOwn(files, name) ? files[name] : undefined)
 }

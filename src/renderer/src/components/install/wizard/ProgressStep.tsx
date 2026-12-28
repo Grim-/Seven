@@ -1,31 +1,36 @@
-import type { InstallHelperState, InstallProgress, InstallStage } from '@shared/types'
+import { INSTALL_STAGE_LABEL, INSTALL_WORK_AREA, type InstallHelperState, type InstallProgress, type InstallStage } from '@shared/types'
 import { ActionBar, AlertBox, SegmentBar, StatusBadge, type Tone } from '../../ui'
-import { formatBytes } from '../../../lib/format'
+import { useLatestWork } from '../../work/useLatestWork'
+import { itemProgress, workAmount } from '../../work/shownWork'
 import { versionActions } from '../versionActions'
 
-const STAGES: Record<InstallStage, { label: string; tone: Tone; measured?: boolean; finished?: boolean }> = {
-  resolve: { label: 'Reading the release', tone: 'busy' },
-  download: { label: 'Downloading', tone: 'busy', measured: true },
-  checksum: { label: 'Checking checksums', tone: 'busy' },
-  unpack: { label: 'Unpacking', tone: 'busy' },
-  verify: { label: 'Running it to check it works', tone: 'busy' },
-  done: { label: 'Installed', tone: 'ok', finished: true },
-  failed: { label: 'Failed', tone: 'error' },
-  cancelled: { label: 'Cancelled', tone: 'warn' }
+/** How each stage's badge looks. */
+const STAGE_TONE: Record<InstallStage, { tone: Tone; finished?: boolean }> = {
+  resolve: { tone: 'busy' },
+  download: { tone: 'busy' },
+  checksum: { tone: 'busy' },
+  unpack: { tone: 'busy' },
+  verify: { tone: 'busy' },
+  done: { tone: 'ok', finished: true },
+  failed: { tone: 'error' },
+  cancelled: { tone: 'warn' }
 }
 
+/** An install as it runs: its stage, and from its work how far along it is (megabytes, the file it downloads); once it ends, what it came to. */
 export function ProgressStep({ state, progress }: { state: InstallHelperState; progress: InstallProgress | null }) {
+  const work = useLatestWork((item) => item.area === INSTALL_WORK_AREA && item.subject === state.id)
   if (!progress) return <span className="text-[12.5px] text-dim">Starting…</span>
-  const stage = STAGES[progress.stage]
+  const stage = STAGE_TONE[progress.stage]
+  const running = work?.state === 'running' ? work : null
   const version = progress.version ? (state.versions.find((v) => v.id === progress.version) ?? null) : null
   return (
     <div className="flex flex-col gap-3">
       <div className="flex items-center gap-3">
-        <StatusBadge tone={stage.tone}>{stage.label}</StatusBadge>
-        {progress.file && <span className="truncate font-ui text-[12px] text-dim">{progress.file}</span>}
+        <StatusBadge tone={stage.tone}>{INSTALL_STAGE_LABEL[progress.stage]}</StatusBadge>
+        {running?.phase && <span className="truncate font-ui text-[12px] text-dim">{running.phase}</span>}
       </div>
-      <SegmentBar value={stage.measured && progress.total ? progress.received / progress.total : stage.finished ? 1 : null} />
-      {progress.total > 0 && <span className="font-ui text-[11.5px] text-dim">{`${formatBytes(progress.received)} of ${formatBytes(progress.total)}`}</span>}
+      <SegmentBar value={running ? itemProgress(running) : stage.finished ? 1 : null} />
+      {running && workAmount(running) && <span className="font-ui text-[11.5px] text-dim">{workAmount(running)}</span>}
       {progress.error && <AlertBox>{progress.error}</AlertBox>}
       {stage.finished && version && (
         <>

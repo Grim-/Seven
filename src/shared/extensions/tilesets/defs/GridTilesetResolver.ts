@@ -1,7 +1,7 @@
-import type { Tileset } from '@shared/maps'
 import { TilesetResolverDef } from '../types'
 import { registerTilesetResolver } from '../registry'
 
+/** Any sheet: each tile placed as it is, no blending. */
 export class GridTilesetResolver extends TilesetResolverDef {
   readonly id = 'plain-grid'
   readonly label = 'Standard PNG Grid'
@@ -10,10 +10,6 @@ export class GridTilesetResolver extends TilesetResolverDef {
 
   canHandle(): boolean {
     return true
-  }
-
-  override defaultGid(tileset: Pick<Tileset, 'first'>): number {
-    return tileset.first
   }
 }
 

@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ReactNode } from 'react'
 import { PanelLeftClose, PanelLeftOpen, PanelRightClose, PanelRightOpen } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { isEditableKeyboardTarget, undoKey } from '../../lib/commandHistory'
+import { undoKeys, useKeyActions, type KeyAction } from '../../store/keybinds'
+import { commandKeys } from './commandKeys'
 import { useViewPlace } from '../../lib/viewPlace'
 import {
   CanvasStoreContext,
@@ -9,11 +10,7 @@ import {
   type CanvasEditorStore,
   type CreateCanvasStoreOptions
 } from './store'
-import type { CanvasCommandDef, CanvasHistory, CanvasToolDef } from './types'
-
-function isEditableTarget(el: EventTarget | null): boolean {
-  return isEditableKeyboardTarget(el)
-}
+import type { CanvasCommandDef, CanvasHistory } from './types'
 
 export type CanvasEditorShellProps = {
   /** Unique identifier used for `useViewPlace` persistence of drawers & toolbars. */
@@ -21,11 +18,11 @@ export type CanvasEditorShellProps = {
   /** Optionally pass an externally created store; otherwise one isolated store is created per instance. */
   store?: CanvasEditorStore
   storeOptions?: Omit<CreateCanvasStoreOptions, 'editorId'>
-  /** Optional tool definitions for single-key tool shortcuts (guarded against focused inputs). */
-  tools?: readonly CanvasToolDef[]
-  /** Optional command definitions (Delete, Duplicate, Nudge, etc.). */
+  /** Optional command definitions (Delete, Duplicate, Nudge, etc.); one naming a keybind runs on its key. */
   commands?: readonly CanvasCommandDef[]
   history?: CanvasHistory
+  /** More keys working while the editor is shown (a tool controller's `keys`). */
+  keys?: readonly KeyAction[]
   /** Left panel (Layers / Hierarchy / Scene Graph). Omit to hide left drawer entirely. */
   leftTitle?: string
   leftPanel?: ReactNode
@@ -49,15 +46,15 @@ export type CanvasEditorShellProps = {
  * Top-level reusable `CanvasEditorShell`:
  * - Provides an isolated per-instance `CanvasStoreContext`
  * - Collapsible & drag-resizable Left (Layers) and Right (Inspector) panels with persisted widths & edge reopen tabs
- * - Shortcut-guarded tool hotkeys + Undo/Redo (`Ctrl+Z` / `Ctrl+Shift+Z`) + custom commands
+ * - Undo/Redo, commands and any `keys` as registered keybinds (`useKeyActions`)
  */
 export function CanvasEditorShell({
   editorId,
   store: externalStore,
   storeOptions,
-  tools,
   commands,
   history,
+  keys,
   leftTitle = 'Layers',
   leftPanel,
   leftHeaderExtra,
@@ -88,37 +85,7 @@ export function CanvasEditorShell({
   const [liveRightW, setLiveRightW] = useState<number | null>(null)
   const shellRef = useRef<HTMLDivElement>(null)
 
-  // Global guarded shortcuts for tool switching, Undo/Redo, and custom commands
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableTarget(e.target) || isEditableTarget(document.activeElement)) return
-      const keyLower = e.key.toLowerCase()
-
-      if (undoKey(e, history)) return
-
-      if (!e.ctrlKey && !e.metaKey && !e.altKey && tools?.length) {
-        const matchedTool = tools.find((t) => t.shortcut?.toLowerCase() === keyLower)
-        if (matchedTool) {
-          e.preventDefault()
-          internalStore.getState().enterTool(matchedTool.id)
-          return
-        }
-      }
-
-      if (commands?.length) {
-        for (const cmd of commands) {
-          if (!cmd.shortcut) continue
-          if (cmd.shortcut.toLowerCase() === keyLower && (!cmd.when || cmd.when())) {
-            e.preventDefault()
-            cmd.run()
-            return
-          }
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [internalStore, tools, commands, history])
+  useKeyActions([...undoKeys(history), ...commandKeys(commands), ...(keys ?? [])])
 
   const startResize = (
     side: 'left' | 'right',

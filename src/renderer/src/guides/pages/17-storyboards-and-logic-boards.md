@@ -30,6 +30,8 @@ Logic Boards are typed-port visual scripts sharing the same node canvas, inline 
   - **Amber (`Entity`):** `Entity`, `Entities`, `Damage Type`, `Item`, `Buff`, `Creature`, `Loot Table`.
   - **Green (`World / Map`):** `Map`, `Map Graph`, `Biome`, `Weather`, `Faction`, `Place`, `World`, `Storyboard`.
 - **Reusable by Design:** Wire `On Trigger.Triggerer -> Deal Damage.Target` so a trap hits any NPC, creature, or party member who triggers it. Drop **Get Player** only when you explicitly want the player. Wire `On Trigger.Active Map` into **Set Map Weather** or **Run Map Graph** to mutate the live map dynamically.
+- **Properties:** Press **Properties** on the canvas toolbar for the board's own settings, the same panel the Map Generator has. Press **+** and pick any type a board can hold (a Number, Text, Item, Place, Map, Character…), or right-click a value node and choose **Make a property**. Click a property to set its name, type, default, range, section and hint; drag it onto the canvas to use its value, as many times as you like. Switch on **Exposed** and any board that runs this one with **Call Logic Board** shows it as an input, so one trap board can hit for 4 in one place and 9 in another. Storyboards keep using [variables](guide:19-storyboard-variables).
+- **Maps Inside Maps:** A map that holds several maps (a town with its cellar, say) lists each of them under it in every map picker (`Town › Cellar`). Pick one to have **Get Map** read just that map, or **Run Map Graph** write onto just that one.
 - **Run Live Anytime:** Click **Run Live** in the Logic Board toolbar to trigger a board directly against any World, or attach it to a **TriggerZone**, interactive prop, or **World Signal**.
 
 ## Starting and Organising Boards
@@ -41,6 +43,7 @@ Storyboards, Logic Boards, Maps and VFX share one landing page.
 - **Rename:** click a card's name. **Tags:** click the tag button on the card and add or remove tags; suggestions come from tags already used in that studio.
 - **Select several:** click the check on a card (or `Space`), `Ctrl+click` to add one, `Shift+click` for a run, `Ctrl+A` for all shown (filter first to select just a tag). While anything is selected a click toggles. The bar at the top then tags or deletes them all at once; `Delete` deletes the selection, `Esc` clears it. Arrow keys move between cards, `Enter` opens one. The same works on the Maps, VFX and World Studio pages.
 - **Inside an editor** (Storyboard, Logic Board, Map, VFX) the same name, tags and description sit at the top: click the name to rename, the tag button for tags, the page button for the description. Board renames undo with `Ctrl+Z`.
+- **Saving:** A board saves every change as you make it. To keep a separate version, press the copy button beside its name in the editor (or Duplicate on its card): the copy opens, and the original stays as it was.
 - **Right-click a card** for Open, Rename, Edit tags, Duplicate, Run, Copy recipe, Export and Delete. Right-click a recipe to Inspect it without making a copy.
 
 ## Working Faster on the Canvas

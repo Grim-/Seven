@@ -50,6 +50,9 @@ const rawNumber = (r: BenchSettings, name: string): number | null => {
 
 const halves = (n: number | null): string[] => (n ? [...new Set(['0', String(Math.floor(n / 2)), String(n)])] : [])
 
+/** Where a benchmark run is reported (`@shared/work`), on the run's id: tests done of tests. */
+export const BENCH_WORK_AREA = 'bench'
+
 export const BENCH_AXES: BenchAxisDef[] = [
   { key: 'prompt', flag: '-p', label: 'Prompt tokens', hint: 'Tokens read in one go. Measures reading speed.', numeric: true, group: 'test', perTest: true, suggest: () => ['128', '512', '2048'], read: (r) => rawNumber(r, 'n_prompt') },
   { key: 'gen', flag: '-n', label: 'Generated tokens', hint: 'Tokens written one by one. Measures writing speed.', numeric: true, group: 'test', perTest: true, suggest: () => ['32', '128', '512'], read: (r) => rawNumber(r, 'n_gen') },

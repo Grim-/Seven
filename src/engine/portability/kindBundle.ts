@@ -1,9 +1,9 @@
 import path from 'node:path'
 import type { PortableFileMeta } from '@shared/portability'
 import { kindNamed } from '../library/kinds'
-import type { DecodedPayload } from './codec'
+import type { ArchiveFile, DecodedPayload } from './codec'
 
-export function decodeKindBundle(manifest: unknown, archive: Map<string, Buffer>): DecodedPayload | null {
+export function decodeKindBundle(manifest: unknown, archive: ArchiveFile): DecodedPayload | null {
   if (!manifest || typeof manifest !== 'object' || Array.isArray(manifest)) return null
   const raw = manifest as Record<string, unknown>
   const k = typeof raw.kind === 'string' ? kindNamed(raw.kind) : undefined
@@ -15,7 +15,7 @@ export function decodeKindBundle(manifest: unknown, archive: Map<string, Buffer>
     const rel = path.posix.normalize(ref.replace(/\\/g, '/')).replace(/^(\.\/)+/, '')
     const known = byPath.get(rel)
     if (known) return known
-    const buf = archive.get(rel)
+    const buf = archive(rel)
     if (!buf) return null
     const id = `a_bundle${files.length}`
     byPath.set(rel, id)

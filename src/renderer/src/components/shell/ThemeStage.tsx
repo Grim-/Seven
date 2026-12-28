@@ -12,7 +12,7 @@ import { BackgroundCanvas, REACTION_EVENT, hasBackground } from '../backgrounds/
 import { BACKGROUND_MODULE, backgroundInfo, effectSettingsFor } from '@shared/backgrounds'
 import { useTools } from '../../store/tools'
 import { useApplyLook } from '../../lib/skins/useApplyLook'
-import { getKeybind, matchesKeybind } from '../../store/keybinds'
+import { ANY_STATE, getKeybind, useKeyActions } from '../../store/keybinds'
 import { toast } from '../../store/toasts'
 
 type Cue = { sound: string | null; flash: string | null; shake: boolean; reaction?: string | null }
@@ -88,18 +88,19 @@ export function ThemeStage() {
   const palette = useThemes((s) => s.palette)
   useApplyLook(theme)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!matchesKeybind('app.plainLook', e)) return
-      e.preventDefault()
-      if (useThemes.getState().switching) return
-      const next = !useThemes.getState().plain
-      useThemes.setState({ plain: next })
-      toast.info(next ? 'Showing the Seven theme' : 'Your theme is back', `${getKeybind('app.plainLook').display} switches it back`)
+  useKeyActions([
+    {
+      id: 'app.plainLook',
+      state: ANY_STATE,
+      inFields: true,
+      run: () => {
+        if (useThemes.getState().switching) return
+        const next = !useThemes.getState().plain
+        useThemes.setState({ plain: next })
+        toast.info(next ? 'Showing the Seven theme' : 'Your theme is back', `${getKeybind('app.plainLook').display} switches it back`)
+      }
     }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  ])
 
   useEffect(() => {
     const local = (e: Event) => {

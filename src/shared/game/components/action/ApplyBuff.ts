@@ -3,7 +3,6 @@ import { entryLink, registerComponent, type TooltipRow } from '../../core'
 import { ActionPiece, type ActionEvent, type UseContext } from '../Action'
 import { BUFF_KIND } from '../../templateKinds'
 import { Buffs } from '../Buffs'
-import { Concentrating, Concentration } from '../buff/Concentration'
 import type { Invertible } from '../../interfaces/Invertible'
 import { RemoveBuff } from './RemoveBuff'
 
@@ -38,10 +37,8 @@ export class ApplyBuff extends ActionPiece implements Invertible {
     if (!def) return this.report(event, {}, 'There is no such buff to apply.')
     const label = entryLink(BUFF_KIND, String(this.params.buff))
     if (!buffs) return this.report(event, { buff: String(this.params.buff) }, `${name} cannot gain ${label}.`)
-    const applied = buffs.apply(def, event.user)
+    const applied = buffs.apply(def, event.user, null, event.upheld ?? null)
     if (!applied) return this.report(event, { buff: String(this.params.buff) }, `${label} did not take on ${name}.`)
-    const needs = applied.comp(Concentration)
-    if (needs) Concentrating.start(event.user, applied.id, String(needs.params.saveStat))
     this.report(event, { buff: String(this.params.buff) }, `${name} is now affected by ${label}.`)
     this.next(event)
   }

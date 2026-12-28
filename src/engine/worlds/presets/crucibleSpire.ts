@@ -9,11 +9,14 @@ import {
 } from '@shared/maps'
 import { cleanWorldNpc } from '@shared/worldNpcs'
 import type { WorldMeta } from '@shared/world'
+import { outlineEdit } from '@shared/mapLayers'
+import { changeMapSpace, completeMapLayer } from '@shared/mapLayers/completeMap'
 import { maps } from '../../maps/store'
-import { applyMapGraph, runMapGraph } from '../../mapGraphs/run'
+import { applyMapGraph } from '../../mapGraphs/applyGraph'
 import { defaultCharacterGameRecord } from '../defaultGame'
 import { npcs } from '../npcs'
 import { worlds } from '../store'
+import { addWorldMap } from '../worldMaps'
 import { storyboards } from '../storyboards'
 
 const CELL = 32
@@ -49,18 +52,16 @@ export async function createCrucibleSpireWorld(customName?: string): Promise<Wor
   const cols = 36
   const rows = 22
   const mapName = `${title} — Sanctuary Hall`
+  const hall = completeMapLayer(mapName, cols, rows)
   const sanctuaryMap = maps.create(mapName, {
-    size: { w: cols * CELL, h: rows * CELL },
+    layers: [hall],
     tile: { w: CELL, h: CELL }
   })
 
-  const genRun = await runMapGraph(CRUCIBLE_ARENA_RECIPES[0].id, {
-    width: cols,
-    height: rows,
-    seed: 1001
-  })
-  applyMapGraph({ kind: 'blueprint', map: sanctuaryMap.id }, genRun)
-  const populated = maps.get(sanctuaryMap.id) ?? sanctuaryMap
+  await applyMapGraph(CRUCIBLE_ARENA_RECIPES[0].id, { kind: 'blueprint', map: sanctuaryMap.id }, { width: cols, height: rows, seed: 1001 })
+  // Spawn points and triggers are in the map's outline: the generated tiles stay in their chunks, unread.
+  const populated = maps.outline(sanctuaryMap.id)
+  if (!populated) throw new Error(`The generated map ${sanctuaryMap.id} could not be read.`)
 
   // Sanctuary Hub center coordinates for Spawn Point, Trigger Zones, and NPCs
   const centerX = Math.round((cols * CELL) / 2)
@@ -134,13 +135,10 @@ export async function createCrucibleSpireWorld(customName?: string): Promise<Wor
 
   const triggers = [gateTrigger, hearthTrigger, shopTrigger].filter((t): t is NonNullable<typeof t> => t !== null)
 
-  const finalMap = maps.save({
-    ...populated,
-    spawnPoints,
-    triggers
-  })
+  const finalMap = maps.saveParts(outlineEdit(populated, changeMapSpace(populated.map, hall.id, (space) => ({ ...space, spawnPoints, triggers }))))
 
-  worlds.useMap(world.id, finalMap.id)
+  const sanctuary = await addWorldMap(world.id, finalMap.id)
+  if (!sanctuary) throw new Error('Making the Crucible Spire was stopped.')
 
   // 2. Create Sanctuary NPCs & Spectators
   const npcSpecs = [
@@ -209,14 +207,13 @@ export async function createCrucibleSpireWorld(customName?: string): Promise<Wor
     .filter((n): n is NonNullable<typeof n> => n !== null)
   npcs.writeWorld(world.id, npcRecords)
 
-  const uses = worlds.mapUses(world.id)
-  const use = uses.find((u) => u.map === finalMap.id)
+  const use = worlds.outlineUse(world.id, sanctuary)
   if (use) {
     const stand = { ...use.stand }
     for (const spec of npcSpecs) {
-      stand[`npc:${world.id}:${spec.id}`] = { at: spec.at }
+      stand[`npc:${world.id}:${spec.id}`] = { layer: hall.id, at: spec.at }
     }
-    worlds.saveMapUse(world.id, { ...use, stand })
+    worlds.saveUseOnly(world.id, { ...use, stand })
   }
 
   // 3. Instantiate all 3 real reusable .logicrecipe boards + welcome .storyrecipe into this World

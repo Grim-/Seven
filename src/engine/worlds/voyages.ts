@@ -8,7 +8,8 @@ import { validatePoint } from './placeBeing'
 import { storyboards } from './storyboards'
 import { gameCatalog } from '../../modules/game/characters'
 import { worldEvents } from './events'
-import { crewOf, enterInterior, leaveInterior } from './interiors'
+import { crossTo } from './crossing'
+import { crewOf } from './interiors'
 import { saveInPlay } from './playLayer'
 import { saves } from './saves'
 import { actorScope } from './scope'
@@ -57,7 +58,7 @@ function assignedCrew(save: GameSave, vessel: Vessel, uid: string) {
   return vessel.crew.flatMap(member => {
     const person = beingOf(save, member.actor)
     const location = presenceOf(person?.presence)
-    if (!person || !location?.deckPoint || location.container() !== uid) return []
+    if (!person || !location?.deckSpot || location.container() !== uid) return []
     const health = recordHealth(person.entity, catalog)
     return [{ actor: member.actor, name: person.entity.name, duty: member.duty, ready: !health || health.cur > 0 }]
   })
@@ -73,7 +74,7 @@ function viewOf(save: GameSave, voyage: Voyage): VoyageView {
     canDisembark: !course && docks(body, vessel),
     ports: vessel.ports.flatMap(p => {
       const dest = p.destination
-      if (!dest || (dest.map === spot.map && dest.at.x === spot.at.x && dest.at.y === spot.at.y)) return []
+      if (!dest || (dest.map === spot.map && dest.layer === spot.layer && dest.at.x === spot.at.x && dest.at.y === spot.at.y)) return []
       return [{ id: p.uid, label: p.title }]
     })
   }
@@ -102,9 +103,13 @@ export function boardVessel(world: string, uid: string): GameSave {
   const deck = vessel.interior
   if (!deck) throw new WorldError('Choose a boarding spawn.')
   validatePoint(world, deck)
-  const boarded = enterInterior(save, uid, spot, deck.map, deck.place ?? '', deck.at)
-  const voyage: Voyage = { vessel: uid, name, aboard: crew, course: null, region: null, log: [`Boarded ${name}.`] }
-  return saves.write(withVoyage(boarded, uid, voyage))
+  crossTo(world, { who: crew, to: { type: 'aboard', host: uid }, by: name }, {
+    also: (boarded) => {
+      const aboard = boarded.interior?.members ?? []
+      return withVoyage(boarded, uid, { vessel: uid, name, aboard, course: null, region: null, log: [`Boarded ${name}.`] })
+    }
+  })
+  return playing(world)
 }
 
 export function setSail(world: string, uid: string, port: string): GameSave {
@@ -120,17 +125,17 @@ export function setSail(world: string, uid: string, port: string): GameSave {
   if (!destination || destination.map === vessel.interiorMap) throw new WorldError('Choose a valid exterior destination.')
   validatePoint(world, destination)
   const end = destination.at
-  const transfer = destination.map !== spot.map
+  const transfer = destination.map !== spot.map || destination.layer !== spot.layer
   const distance = transfer ? transitDistance(harbour.passageSeconds) : Math.hypot(end.x - spot.at.x, end.y - spot.at.y)
   if (!distance) throw new WorldError('Already at that port.')
   const arrival = resolveActorZoneStack(save, uid, destination)?.terrain ?? null
   const landing = planTravel([body], 0, arrival, save.flags, true)
   if (typeof landing === 'string') throw new WorldError(landing)
   if (!body.comp(Locomotion)) throw new WorldError('This vessel has no means of travel.')
-  const terrain = resolveActorZoneStack(save, uid, { map: spot.map, at: spot.at })?.terrain ?? null
+  const terrain = resolveActorZoneStack(save, uid, spot)?.terrain ?? null
   const plan = planTravel([body], distance, terrain, save.flags)
   if (typeof plan === 'string') throw new WorldError(plan)
-  const course = { port, portLabel: harbour.title, map: spot.map, destinationMap: destination.map, start: spot.at, end, mode: plan.mode, total: Math.max(1, Math.round(plan.seconds)), done: 0, departedAt: save.clock.time }
+  const course = { port, portLabel: harbour.title, map: spot.map, layer: spot.layer, destinationMap: destination.map, destinationLayer: destination.layer, start: spot.at, end, mode: plan.mode, total: Math.max(1, Math.round(plan.seconds)), done: 0, departedAt: save.clock.time }
   const hours = Math.max(1, Math.round(course.total / 3600))
   return saves.write(withVoyage(save, uid, logged({ ...voyage, course }, `Set out for ${harbour.title}, about ${hours} hour${hours === 1 ? '' : 's'} away.`)))
 }
@@ -147,10 +152,11 @@ export function voyageSegment(save: GameSave, uid: string, limit: number): Voyag
   const { vessel, body } = ship(save, uid)
   const step = Math.min(limit, vessel.segmentSeconds, course.total - course.done)
   const done = course.done + step
-  validatePoint(world, { map: course.destinationMap, at: course.end })
+  validatePoint(world, { map: course.destinationMap, layer: course.destinationLayer, at: course.end })
   const arrived = done >= course.total
-  const transfer = course.map !== course.destinationMap
+  const transfer = course.map !== course.destinationMap || course.layer !== course.destinationLayer
   const map = arrived ? course.destinationMap : course.map
+  const layer = arrived ? course.destinationLayer : course.layer
   const t = done / course.total
   let at = course.start
   if (arrived) at = course.end
@@ -158,13 +164,13 @@ export function voyageSegment(save: GameSave, uid: string, limit: number): Voyag
     x: course.start.x + (course.end.x - course.start.x) * t,
     y: course.start.y + (course.end.y - course.start.y) * t
   }
-  const terrain = resolveActorZoneStack(save, uid, { map, at })?.terrain ?? null
+  const terrain = resolveActorZoneStack(save, uid, { map, layer, at })?.terrain ?? null
   const passage = planTravel([body], 0, terrain, save.flags, done >= course.total)
   if (typeof passage === 'string') throw new WorldError(passage)
   advanceWorldTime(save.id, step, 'voyage', voyage.aboard)
   const latest = saves.get(save.id)
   const lines: string[] = []
-  const stack = resolveActorZoneStack(latest, uid, { map, at })
+  const stack = resolveActorZoneStack(latest, uid, { map, layer, at })
   const region = stack?.regionKey ?? null
   if (region && region !== voyage.region) lines.push(`Entered ${stack?.regionName ?? region}.`)
   let encounter: VoyageStep['encounter'] = null
@@ -185,12 +191,12 @@ export function voyageSegment(save: GameSave, uid: string, limit: number): Voyag
     events.some(e => e.on === board.trigger.on && (!board.trigger.refId || board.trigger.refId === e.ref))
   ).map(board => board.id)
   const beat = {
-    id: crypto.randomUUID(), vessel: uid, name: voyage.name, map, at, port: course.portLabel,
+    id: crypto.randomUUID(), vessel: uid, name: voyage.name, map, layer, at, port: course.portLabel,
     seconds: step, remaining: course.total - done, region, encounter: encounter?.title ?? null, lines, boards
   }
   const next = logged({ ...voyage, region, course: arrived ? null : { ...course, done } }, ...lines)
   const current = saves.get(save.id)
-  const moved = moveBeing(current, uid, onMap(map, at))
+  const moved = moveBeing(current, uid, onMap({ map, layer, at }))
   const out = saves.write(withVoyage({ ...moved, voyageBeats: [...(current.voyageBeats ?? []), beat] }, uid, next))
   const paused = arrived || !!encounter || boards.length > 0
   return { save: out, view: viewOf(out, next), lines, arrived, encounter, paused }
@@ -200,8 +206,8 @@ export function disembark(world: string, uid: string): GameSave {
   const save = playing(world)
   const voyage = voyageOf(save, uid)
   if (voyage.course) throw new WorldError(`${voyage.name} is still under way.`)
-  const { body, vessel, spot } = ship(save, uid)
+  const { body, vessel } = ship(save, uid)
   if (!docks(body, vessel)) throw new WorldError('There is nowhere to go ashore here.')
-  const outside = leaveInterior(save, uid, spot)
-  return saves.write(withVoyage(outside, uid, null))
+  crossTo(world, { who: save.interior?.members ?? voyage.aboard, to: { type: 'back' }, by: voyage.name })
+  return playing(world)
 }

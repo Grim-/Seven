@@ -1,5 +1,7 @@
+import { ITEM_TEMPLATES } from '../templateKinds'
 import type { Carried } from '../interfaces/Carried'
 import type { Holds } from '../interfaces/Holds'
+import type { Device } from '../interfaces/Device'
 import { Component, createComponent, registerComponent, restoreComponent, type Catalog, type ComponentDef, type ComponentRecord, type GameEntity, type ParamSchema, type PerformContext, type PerformResult, type SlotDef, type TooltipRow } from '../core'
 import { OnEquipped } from '../signals/items/OnEquipped'
 import { OnGoldChanged } from '../signals/items/OnGoldChanged'
@@ -50,7 +52,7 @@ export class Item extends Action implements Carried<Item, UniqueItem> {
   static readonly ICON: string = 'Package'
   static readonly DESCRIPTION: string = 'An item. Its pieces decide what it does: used, worn or wielded.'
   static readonly PARAMS = {
-    id: { kind: 'text' as const, default: '', description: 'Which item this is; same ids stack.' },
+    id: { kind: 'template' as const, templateKind: ITEM_TEMPLATES, default: '', description: 'Which item this is; same ids stack.' },
     label: { kind: 'text' as const, default: '', description: 'Its name.' },
     image: { kind: 'image' as const, default: '', description: 'Picture or icon artwork for this item.', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'Short lore or item description.' },
@@ -167,9 +169,25 @@ export class UniqueItem extends Item {
   }
 }
 
-export function heldItems(entity: GameEntity): Item[] {
+/** Everything `entity` carries and wears: carried first, or worn first with `wornFirst`. */
+export function heldItems(entity: GameEntity, { wornFirst = false }: { wornFirst?: boolean } = {}): Item[] {
   const worn = entity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
-  return [...(entity.comp(Inventory)?.items ?? []), ...worn]
+  const carried = entity.comp(Inventory)?.items ?? []
+  return wornFirst ? [...worn, ...carried] : [...carried, ...worn]
+}
+
+/**
+ * A device `entity` can use right now: its own first (an innate gift), then on what it wears, then on what it carries;
+ * with the item it sits on, if any.
+ */
+export function usableDevice<T extends Component & Device>(entity: GameEntity, Class: abstract new (...args: never[]) => T): { device: T; item: Item | null } | null {
+  const own = entity.comp(Class)
+  if (own?.usable()) return { device: own, item: null }
+  for (const item of heldItems(entity, { wornFirst: true })) {
+    const device = item.comp(Class)
+    if (device?.usable()) return { device, item }
+  }
+  return null
 }
 
 export function isCarried(comp: Component): boolean {

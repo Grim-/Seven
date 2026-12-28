@@ -1,4 +1,5 @@
 import type { EntityRecord } from '../core/GameEntity'
+import type { GraphValue } from '../../graphTypes'
 import type { Standing } from '../../maps'
 
 export type BattleSide = 'party' | 'ally' | 'hostile'
@@ -27,6 +28,8 @@ export interface BattleArenaConfig {
   /** Logic Board + `logic_start_arena_battle` node that launched this battle; resumed via `onVictory` / `onDefeat` exec outputs. */
   sourceBoardId?: string | null
   sourceNodeId?: string | null
+  /** What that board had been given (its exposed properties, by id), given to it again when it is resumed. */
+  sourceInputs?: Record<string, GraphValue>
 }
 
 export interface BattleSnapshot {
@@ -45,6 +48,8 @@ export interface BattleLootDrop {
 
 export interface BattleVictorySummary {
   xpAwarded: number
+  /** What each party member earns, by their own ruleset. */
+  xpShares: Record<string, number>
   goldAwarded: number
   items: BattleLootDrop[]
   defeatedNames: string[]
@@ -88,6 +93,8 @@ export interface BattleLogEntry {
 export interface BattleRecord {
   id: string
   map: string
+  /** The map layer it is fought in. */
+  layer: string
   placeKey?: string | null
   placeName?: string | null
   backdropImage?: string | null
@@ -133,6 +140,10 @@ function cleanSpectator(raw: unknown): BattleSpectator | null {
   }
 }
 
+/** The values a board was given, as kept: only those that say what kind they are. */
+const cleanGiven = (raw: unknown): Record<string, GraphValue> =>
+  Object.fromEntries(Object.entries(obj(raw)).filter((entry): entry is [string, GraphValue] => typeof obj(entry[1]).kind === 'string'))
+
 export function cleanBattleArena(raw: unknown): BattleArenaConfig | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = obj(raw)
@@ -146,6 +157,7 @@ export function cleanBattleArena(raw: unknown): BattleArenaConfig | null {
     : undefined
   const sourceBoardId = str(v.sourceBoardId).trim() || null
   const sourceNodeId = str(v.sourceNodeId).trim() || null
+  const sourceInputs = cleanGiven(v.sourceInputs)
   return {
     recipeId,
     seed: Math.floor(num(v.seed, 1)),
@@ -154,7 +166,8 @@ export function cleanBattleArena(raw: unknown): BattleArenaConfig | null {
     ...(floor !== undefined ? { floor } : {}),
     ...(spectators?.length ? { spectators } : {}),
     ...(sourceBoardId ? { sourceBoardId } : {}),
-    ...(sourceNodeId ? { sourceNodeId } : {})
+    ...(sourceNodeId ? { sourceNodeId } : {}),
+    ...(Object.keys(sourceInputs).length ? { sourceInputs } : {})
   }
 }
 
@@ -233,6 +246,7 @@ function cleanVictorySummary(raw: unknown): BattleVictorySummary | null {
   const defeatedNames = Array.isArray(v.defeatedNames) ? v.defeatedNames.filter((x): x is string => typeof x === 'string') : []
   return {
     xpAwarded: Math.max(0, Math.floor(num(v.xpAwarded, 0))),
+    xpShares: v.xpShares && typeof v.xpShares === 'object' ? Object.fromEntries(Object.entries(v.xpShares as Record<string, unknown>).filter(([, n]) => typeof n === 'number' && Number.isFinite(n)).map(([k, n]) => [k, Math.max(0, Math.floor(n as number))])) : {},
     goldAwarded: Math.max(0, Math.floor(num(v.goldAwarded, 0))),
     items,
     defeatedNames
@@ -259,7 +273,8 @@ export function cleanBattleRecord(raw: unknown): BattleRecord | null {
   const v = obj(raw)
   const id = str(v.id)
   const map = str(v.map)
-  if (!id || !map) return null
+  const layer = str(v.layer)
+  if (!id || !map || !layer) return null
   const queue = (Array.isArray(v.queue) ? v.queue : []).map(cleanParticipant).filter((p): p is BattleParticipant => p !== null)
   if (!queue.length) return null
   const activeIndex = Math.min(Math.max(0, Math.floor(num(v.activeIndex, 0))), queue.length - 1)
@@ -272,6 +287,7 @@ export function cleanBattleRecord(raw: unknown): BattleRecord | null {
   return {
     id,
     map,
+    layer,
     ...(placeKey ? { placeKey } : {}),
     ...(placeName ? { placeName } : {}),
     ...(backdropImage ? { backdropImage } : {}),

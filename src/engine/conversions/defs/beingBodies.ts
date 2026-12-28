@@ -12,6 +12,7 @@ import { dataRoot } from '../../util/paths'
 import { standingOf } from '../../worlds/forms/body'
 import { npcs } from '../../worlds/npcs'
 import { saves } from '../../worlds/saves'
+import { withWaiting } from '../pieceLists'
 import { registerConversion } from '../registry'
 
 function upgrade(save: GameSave) {
@@ -52,7 +53,7 @@ function upgrade(save: GameSave) {
     const template = npcs.find(id, save.world, 'template')
     next = putBeing({ ...next, stand: offMaps(next.stand, actor), npcs: { ...next.npcs, [id]: null } }, {
       entity: { ...entity, name: state.title ?? template?.title ?? entity.name },
-      presence: onMap(spot.map, spot.at), image: state.image ?? template?.image,
+      presence: onMap(spot), image: state.image ?? template?.image,
       faction: state.faction ?? template?.faction, disposition: state.disposition ?? template?.disposition
     })
     const trip = next.voyages?.[entity.uid]
@@ -73,7 +74,7 @@ function upgrade(save: GameSave) {
 }
 
 function affected() {
-  return saves.all().map(upgrade).filter(file => file.count > 0)
+  return saves.all().map(read => ({ ...upgrade(read), read })).filter(file => file.count > 0)
 }
 
 const fileOf = (save: GameSave) => path.join(dataRoot, 'saves', save.id + '.json')
@@ -92,8 +93,8 @@ registerConversion({
     return affected().map(({ next }) => ({ name: 'saves/' + next.id + '.json', data: readBytes(fileOf(next)) }))
   },
   apply() {
-    for (const { next } of affected()) {
-      const written = saves.write(next)
+    for (const { next, read } of affected()) {
+      const written = saves.write(withWaiting(next, readJson<Record<string, unknown>>(fileOf(next), {}), read))
       const disk = readJson<unknown>(fileOf(next), null)
       if (!isDeepStrictEqual(disk, JSON.parse(JSON.stringify(written)))) throw new Error('Could not verify ' + next.id)
       npcs.emit('changed', next.world)

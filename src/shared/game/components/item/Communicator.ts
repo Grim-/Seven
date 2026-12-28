@@ -1,4 +1,7 @@
 import type { Device } from '../../interfaces/Device'
+import type { ProvidesViews } from '../../interfaces/ProvidesViews'
+import { CommunicatorView } from '../../views/defs/CommunicatorView'
+import type { PieceView } from '../../views/PieceView'
 import { isCarried, isWorn } from '../Inventory'
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 
@@ -11,7 +14,7 @@ export type CommunicatorRange = 'world' | 'region' | 'map'
  * any Map Object (e.g. Scrying Basin, Payphone), or directly onto a Character/Creature
  * (e.g. innate Telepathy or neural link).
  */
-export class Communicator extends Component implements Device {
+export class Communicator extends Component implements Device, ProvidesViews {
   static readonly type: string = 'communicator'
   static readonly LABEL: string = 'Communicator'
   static readonly ICON: string = 'Radio'
@@ -38,12 +41,12 @@ export class Communicator extends Component implements Device {
     requiresEquipped: {
       kind: 'flag' as const,
       default: false,
-      description: 'When true, an item holding this component must be equipped/worn rather than carried in a pack.'
+      description: 'Must be worn to work, not just carried.'
     },
     canContactDead: {
       kind: 'flag' as const,
       default: false,
-      description: 'Allows reaching fallen / departed spirits (e.g. séance mirror or necromantic relay).'
+      description: 'Can reach the dead (a séance mirror, a necromantic relay).'
     }
   }
 
@@ -69,6 +72,10 @@ export class Communicator extends Component implements Device {
 
   get canContactDead(): boolean {
     return Boolean(this.params.canContactDead)
+  }
+
+  views(): PieceView[] {
+    return [new CommunicatorView(this)]
   }
 
   affordances(): Verb[] {

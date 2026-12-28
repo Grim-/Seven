@@ -7,7 +7,10 @@ import { readJson, writeJson, writeUserFile } from '../util/fs'
 import { dataRoot } from '../util/paths'
 import { noteFailure, reportError } from '../util/report'
 import { secure } from '../util/secure'
+import { saves } from '../worlds/saves'
 import { conversionById, registeredConversions, type ConversionSpec } from './registry'
+import type { WorkHandle } from '@shared/work'
+import { engineWork } from '../util/work'
 
 interface ConversionStamp {
   id: string
@@ -61,9 +64,9 @@ export function pendingConversions(domain?: string | null): PendingConversion[] 
   const ledger = readLedger()
   let ledgerChanged = false
   const vaultEncrypted = Boolean(secure.keys)
-  const specs = domain
-    ? registeredConversions().filter((s) => s.domain === domain || s.id === domain)
-    : registeredConversions()
+  const all = registeredConversions()
+  const asked = domain ? all.filter((s) => s.domain === domain || s.id === domain) : all
+  const specs = [...all.filter((s) => s.first), ...asked.filter((s) => !s.first)]
 
   const pending: PendingConversion[] = []
   for (const spec of specs) {
@@ -89,7 +92,10 @@ export function pendingConversions(domain?: string | null): PendingConversion[] 
       })
     } catch (err) {
       if (!isVaultLocked(err)) reportError('error', 'conversions', err, `Could not inspect converter "${spec.id}"`)
+      // Whether it has work is unknown, so nothing that reads what it writes may run either.
+      if (spec.first) break
     }
+    if (spec.first && pending.length) break
   }
 
   if (ledgerChanged) {
@@ -109,10 +115,15 @@ function resolveSpecs(ids: string[]): ConversionSpec[] {
   return specs
 }
 
+/** Saves what these conversions change into a zip at `targetPath`, reported as work; a failure is thrown on to the caller, which routes it. */
 export function backupConversions(ids: string[], targetPath: string): { files: number; bytes: number } {
   if (vaultLockedNow()) throw new ToolError('Unlock the vault before saving a conversion backup.')
   const dest = assertExternalZipTarget(targetPath)
   const specs = resolveSpecs(ids)
+  return engineWork.runNow({ label: 'Saving a conversion backup', area: 'library', unit: 'files' }, (work) => backUp(specs, dest, work), true)
+}
+
+function backUp(specs: ConversionSpec[], dest: string, work: WorkHandle): { files: number; bytes: number } {
   const byName = new Map<string, ArchiveFileInput>()
 
   for (const spec of specs) {
@@ -137,22 +148,31 @@ export function backupConversions(ids: string[], targetPath: string): { files: n
     ...byName.values()
   ]
 
+  work.total(entries.length)
   const archive = writeZipArchive(entries)
   writeUserFile(dest, archive)
+  work.step(entries.length)
   return { files: byName.size, bytes: archive.byteLength }
 }
 
+/** Runs these conversions in turn, reported as work (one step each, its title the phase); a failure is reported here and thrown on. */
 export async function runConversions(ids: string[], choices: ConversionChoices = {}): Promise<ConversionRunResult> {
   if (vaultLockedNow()) throw new ToolError('Unlock the vault before converting data.')
   const specs = resolveSpecs(ids)
+  return engineWork.run({ label: 'Converting data', area: 'library', unit: 'conversions', total: specs.length }, (work) => convertAll(specs, choices, work), true)
+}
+
+async function convertAll(specs: ConversionSpec[], choices: ConversionChoices, work: WorkHandle): Promise<ConversionRunResult> {
   const ledger = readLedger()
   const completed: string[] = []
   const summary: string[] = []
 
   for (const spec of specs) {
+    work.phase(spec.title)
     const inspection = spec.inspect()
     if (!inspection) {
       ledger[spec.domain] = { id: spec.id, completedAt: Date.now() }
+      work.step()
       continue
     }
     const specChoices = choices[spec.id] ?? {}
@@ -164,9 +184,13 @@ export async function runConversions(ids: string[], choices: ConversionChoices =
       ledger[spec.domain] = { id: spec.id, completedAt: Date.now() }
       completed.push(spec.id)
       summary.push(res?.summary ?? spec.title)
+      work.step()
     } catch (err) {
       reportError('error', 'conversions', err, `Conversion "${spec.id}" failed`)
       throw err
+    } finally {
+      // Converters write save files directly: none held from before may be written back over them.
+      saves.evict()
     }
   }
 

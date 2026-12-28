@@ -1,5 +1,5 @@
 import type { EffectOutcome, EffectResult, EffectTargetRef } from '@shared/effects'
-import { dayPhaseFromSeconds, GameEntity } from '@shared/game/core'
+import { dayPartsOf, dayPhaseFromSeconds, GameEntity } from '@shared/game/core'
 import { evaluateHeadlessGraph } from '@shared/game/headlessGraph'
 import { cleanStoryboard, type Storyboard } from '@shared/game/storyboards'
 import { gameCatalog } from '../../modules/game/characters'
@@ -12,7 +12,7 @@ import { applyWorldMutations } from './mutations'
 import { saveInPlay } from './playLayer'
 import { worlds } from './store'
 import { storyboards } from './storyboards'
-import { advanceWorldTime, longRest, shortRest } from './time'
+import { advanceWorldTime, findClock, longRest, shortRest } from './time'
 
 export interface HeadlessStoryboardRunReq {
   world: string
@@ -79,14 +79,15 @@ export function runHeadlessStoryboard(req: HeadlessStoryboardRunReq): HeadlessSt
     null
 
   const playFactions = hasWorld ? factions.list(world, 'play') : []
-  const nowSeconds = save?.clock?.time ?? Math.floor(Date.now() / 1000)
+  const nowSeconds = save?.clock?.time
+  const clock = save ? findClock(save) : null
   const self = loadSelfEntity(world, actorSheet)
 
   const evalRes = evaluateHeadlessGraph(board, {
     flags: { ...(save?.flags ?? {}), ...(req.initialVars ?? {}) },
     factions: playFactions,
     weather: save?.atmosphere?.weather,
-    dayPhase: dayPhaseFromSeconds(nowSeconds),
+    dayPhase: nowSeconds !== undefined && clock ? dayPhaseFromSeconds(nowSeconds, dayPartsOf(clock)) : undefined,
     nowSeconds,
     self,
     emitItemEffects: !save,

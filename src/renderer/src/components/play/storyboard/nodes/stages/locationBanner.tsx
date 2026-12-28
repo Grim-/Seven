@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback } from 'react'
 import { ChevronRight, MapPin } from 'lucide-react'
 import { interpolateStoryVars } from '@shared/game/storyboards'
 import { cn } from '../../../../../lib/cn'
@@ -6,6 +6,7 @@ import { registerStoryNode } from '../../registry'
 import { useAutoAdvance } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 /**
  * Cinematic Establishing-Shot Location / Chapter Stamp Stage
@@ -32,16 +33,7 @@ function LocationBannerStage({
 
   useAutoAdvance(d.autoAdvanceMs, advance)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance])
+  useStoryKeys({ next: advance })
 
   return (
     <StageShell

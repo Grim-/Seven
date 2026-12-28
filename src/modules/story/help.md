@@ -8,14 +8,19 @@
 - One presentation per moment; don't present the same thing twice.
 
 ## scene
-- scene(title, beats, where) plays on stage by default (where "inline" just shows the script). The chat keeps the script with a Play button.
-- Beats run in order; Seven paces them and voices say/narrate lines when the user has voices on.
-  - {do: "enter", who} / {do: "exit", who}
-  - {do: "say", who, text, mood?} — spoken words; mood is drawn on an agent's picture
-  - {do: "act", who, text} — what they do, e.g. "draws the Mist Needle"
-  - {do: "narrate", text} — read by you (your voice)
-  - {do: "show", thing, seconds?} — any library entry link, e.g. a map, or one part of it with #part like @sheet:valerius#stats
-  - {do: "cue", sound?, flash?, shake?} — a sound file, a hex flash, a shake
-  - {do: "wait", seconds}
-- who is an agent's name or a page title (characters with a picture and a voice); anything else is shown by name.
-- Up to 40 beats. Example: [{"do":"enter","who":"Valerius Vane"},{"do":"say","who":"Valerius Vane","text":"\"Mind the rooftops.\"","mood":"happy"},{"do":"cue","sound":"wind"},{"do":"narrate","text":"The lanterns gutter."}]
+- scene(script, title?, where?) plays a plain-text script on stage by default (`where: "inline"` shows it as a card in chat with a Play button).
+- One beat per line; Seven paces them and voices spoken/narrated lines when voices are on:
+  - `Name (mood): "Line"` or `Name: Line` — spoken line (mood is optional: idle, happy, laughing, talking, thinking, sad, angry)
+  - `Name: *action*` — character action, e.g. `Valerius: *draws the Mist Needle*`
+  - Plain line (or `*plain line*`) — narration read in your voice
+  - `[enter Name]` / `[exit Name]` — bring characters on or off stage
+  - `[show @kind:id]` (or `[show @sheet:valerius#stats 4s]`) — show a library entry
+  - `[sound name]`, `[flash #ffffff]`, `[shake]`, `[wait 2s]` — cues and pauses
+- Characters matching an agent's name or a page title use their picture and voice automatically.
+- Example:
+  ```
+  [enter Valerius Vane]
+  Valerius Vane (happy): "Mind the rooftops."
+  [sound wind]
+  The lanterns gutter.
+  ```

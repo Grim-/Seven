@@ -104,6 +104,7 @@ export class ModelRoutes extends EventEmitter {
         await this.host.load(entry, this.models.getConfig(entry.id))
       }
       if (this.host.loadedId !== entry.id) return send(res, 503, 'Seven switched to another model. Try again.')
+      await this.host.lendSlot()
       const target = this.host.serverTarget()
       const abort = new AbortController()
       res.on('close', () => abort.abort())

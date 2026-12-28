@@ -1,3 +1,4 @@
+export { Zone, ZonePiece } from './Zone'
 export { ZoneSafety } from './ZoneSafety'
 export { ZoneEncounters } from './ZoneEncounters'
 export { ZoneTerrain } from './ZoneTerrain'

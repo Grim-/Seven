@@ -18,6 +18,7 @@ import { AppSearch } from './Search'
 import { StatusControl } from './Status'
 import { NotificationButton } from './Notifications'
 import { SlatesButton } from './SlatesButton'
+import { WorkIndicator } from '../work/WorkIndicator'
 import { RunsButton } from './runs/RunsButton'
 import { FavouritesFlyout } from './FavouritesFlyout'
 import { NavMenu, NAV_SHEET } from './NavMenu'
@@ -190,6 +191,7 @@ function ResponsiveTaskbar() {
         </div>
         <div className="my-2.5 w-px bg-line/40 phone:my-2" />
         <div className="flex items-stretch pl-0.5">
+          <WorkIndicator />
           <SlatesButton />
           <NotificationButton />
           <div className="flex h-full items-stretch phone:hidden">
@@ -299,6 +301,7 @@ function DesktopTaskbar() {
 
       {/* Zone 4: Pinned End Cluster (Slates, Notifications, Lock, Guides, Settings — never crushed) */}
       <div className="flex shrink-0 items-stretch pl-1">
+        <WorkIndicator />
         <SlatesButton />
         <NotificationButton />
         <LockButton compact />

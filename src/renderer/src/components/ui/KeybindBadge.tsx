@@ -1,7 +1,6 @@
-import { KEYBIND_DEFS, useKeybindLabel } from '../../store/keybinds'
+import { keybindDef, useKeybindLabel } from '../../store/keybinds'
 import { cn } from '../../lib/cn'
 
-const DEF_BY_ID = new Map(KEYBIND_DEFS.map((d) => [d.id, d]))
 
 function splitKeys(display: string): string[] {
   if (!display || display === 'Unbound') return []
@@ -9,9 +8,9 @@ function splitKeys(display: string): string[] {
 }
 
 export interface KeybindBadgeProps {
-  /** Keybind ID from `KEYBIND_DEFS` (e.g. `'app.search'`, `'chat.cycleMode'`). */
+  /** A registered keybind id (e.g. `'app.search'`, `'chat.cycleMode'`). */
   id: string
-  /** Optional fallback display if `id` is not registered in `KEYBIND_DEFS`. */
+  /** Optional fallback display if `id` is not registered. */
   fallback?: string
   /** Also render the keybind's human label beside the keycaps. */
   showLabel?: boolean
@@ -23,7 +22,7 @@ export interface KeybindBadgeProps {
  * Updates automatically whenever the user rebinds or clears shortcuts in Settings.
  */
 export function KeybindBadge({ id, fallback, showLabel = false, className }: KeybindBadgeProps) {
-  const def = DEF_BY_ID.get(id)
+  const def = keybindDef(id)
   const liveDisplay = useKeybindLabel(id)
   const display = def ? liveDisplay : (fallback ?? liveDisplay)
   const keys = splitKeys(display)

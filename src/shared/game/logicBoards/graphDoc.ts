@@ -8,14 +8,16 @@ export interface LogicGraphDoc extends PlacedGraphDoc<PlacedNodeDoc> {
   name: string
 }
 
-/** True when a board uses typed `logicNodeRegistry` nodes (anchored by `logic_root`). */
+/** True when a board uses typed `logicNodeRegistry` nodes (anchored by its entry node). */
 export function isTypedLogicGraph(board: Storyboard): boolean {
-  return board.nodes.some((n) => String(n.kind) === 'logic_root' || logicNodeRegistry.has(n.kind))
+  return board.nodes.some((n) => logicNodeRegistry.has(n.kind))
 }
+
+const isEntryLogicKind = (kind: string): boolean => logicNodeRegistry.get(kind)?.isEntry === true
 
 /** Converts a persisted Logic Board (`Storyboard` with `boardKind: 'logic'`) into a `PlacedGraphDoc` for `useGraphDocEditor`. */
 export function storyboardToLogicGraphDoc(board: Storyboard): LogicGraphDoc {
-  const hasRoot = board.nodes.some((n) => String(n.kind) === 'logic_root')
+  const hasRoot = board.nodes.some((n) => isEntryLogicKind(n.kind))
   const nodes: PlacedNodeDoc[] = board.nodes.map((n) => ({
     id: n.id,
     kind: n.kind,
@@ -24,7 +26,7 @@ export function storyboardToLogicGraphDoc(board: Storyboard): LogicGraphDoc {
     params: {
       ...(n.data as Record<string, unknown>),
       ...(n.title ? { label: n.title } : {}),
-      ...(String(n.kind) === 'logic_root' && board.inputs?.length
+      ...(isEntryLogicKind(n.kind) && board.inputs?.length
         ? {
             boardInputs: board.inputs.map((inp) => ({
               key: inp.key,
@@ -69,13 +71,14 @@ export function storyboardToLogicGraphDoc(board: Storyboard): LogicGraphDoc {
     id: board.id,
     name: board.title,
     nodes,
-    edges
+    edges,
+    ...(board.properties?.length ? { properties: board.properties } : {})
   }
 }
 
 /** Writes an edited `LogicGraphDoc` back into the persisted `Storyboard` record cleanly without data loss. */
 export function applyLogicGraphDoc(board: Storyboard, doc: LogicGraphDoc): Storyboard {
-  const root = doc.nodes.find((n) => n.kind === 'logic_root') ?? doc.nodes[0]
+  const root = doc.nodes.find((n) => isEntryLogicKind(n.kind)) ?? doc.nodes[0]
   const nodes: StoryNode[] = doc.nodes.map((n) => {
     const def = logicNodeRegistry.get(n.kind)
     const { label, boardInputs: _bi, ...restParams } = n.params
@@ -103,6 +106,7 @@ export function applyLogicGraphDoc(board: Storyboard, doc: LogicGraphDoc): Story
     entryNodeId: root?.id ?? board.entryNodeId,
     nodes,
     edges,
+    properties: doc.properties?.length ? doc.properties : undefined,
     updatedAt: Date.now()
   }
 }

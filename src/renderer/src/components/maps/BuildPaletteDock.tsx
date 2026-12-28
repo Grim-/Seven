@@ -16,6 +16,8 @@ export interface BuildPaletteItem {
   id: string
   label: string
   subFilter?: string
+  /** The heading it sits under in the palette (its tileset, say); items with none sit together with no heading. */
+  group?: string
   badge?: string
   description?: string
   active?: boolean
@@ -205,40 +207,62 @@ export function BuildPaletteDock({
               {emptyMessage}
             </div>
           ) : (
-            <div
-              className="grid gap-1.5"
-              style={{ gridTemplateColumns: 'repeat(auto-fill, 74px)' }}
-            >
-              {visibleItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={item.onPick}
-                  onMouseEnter={() => setHovered(item)}
-                  className={cn(
-                    'group relative flex h-[74px] w-[74px] flex-col items-center justify-between overflow-hidden border p-1 transition-all cursor-pointer',
-                    item.active
-                      ? 'border-accent bg-accent/18 ring-1 ring-accent shadow-md'
-                      : 'border-line/55 tone-well-70 hover:-translate-y-0.5 hover:border-accent/70 hover:tone-panel-80'
-                  )}
-                >
-                  <div className="flex h-[48px] w-[48px] shrink-0 items-center justify-center overflow-hidden">
-                    {item.art}
-                  </div>
-                  <span className="w-full truncate text-center font-ui text-[9.5px] font-semibold leading-tight text-ink">
-                    {item.label}
-                  </span>
-                  {item.badge && (
-                    <span className="pointer-events-none absolute right-0.5 top-0.5 border border-line/50 bg-bg/85 px-1 font-data text-[8px] font-bold text-accent">
-                      {item.badge}
-                    </span>
-                  )}
-                </button>
+            <div className="flex flex-col gap-2">
+              {paletteSections(visibleItems).map(([group, sectionItems]) => (
+                <div key={group ?? ''} className="flex flex-col gap-1">
+                  {group && <span className="font-label text-[9.5px] font-bold caps-10 text-accent">{group}</span>}
+                  <PaletteGrid items={sectionItems} onHover={setHovered} />
+                </div>
               ))}
             </div>
           )}
         </div>
       </div>
+    </div>
+  )
+}
+
+/** Items under their `group` headings, in the order groups first appear; ungrouped items form one section with no heading. */
+function paletteSections(items: readonly BuildPaletteItem[]): [string | undefined, BuildPaletteItem[]][] {
+  const sections = new Map<string | undefined, BuildPaletteItem[]>()
+  for (const item of items) {
+    const list = sections.get(item.group)
+    if (list) list.push(item)
+    else sections.set(item.group, [item])
+  }
+  return [...sections]
+}
+
+/** A fixed-square grid of palette cards. */
+function PaletteGrid({ items, onHover }: { items: readonly BuildPaletteItem[]; onHover: (item: BuildPaletteItem) => void }) {
+  return (
+    <div className="grid gap-1.5" style={{ gridTemplateColumns: 'repeat(auto-fill, 74px)' }}>
+      {items.map((item) => (
+        <button
+          key={item.id}
+          type="button"
+          onClick={item.onPick}
+          onMouseEnter={() => onHover(item)}
+          className={cn(
+            'group relative flex h-[74px] w-[74px] flex-col items-center justify-between overflow-hidden border p-1 transition-all cursor-pointer',
+            item.active
+              ? 'border-accent bg-accent/18 ring-1 ring-accent shadow-md'
+              : 'border-line/55 tone-well-70 hover:-translate-y-0.5 hover:border-accent/70 hover:tone-panel-80'
+          )}
+        >
+          <div className="flex h-[48px] w-[48px] shrink-0 items-center justify-center overflow-hidden">
+            {item.art}
+          </div>
+          <span className="w-full truncate text-center font-ui text-[9.5px] font-semibold leading-tight text-ink">
+            {item.label}
+          </span>
+          {item.badge && (
+            <span className="pointer-events-none absolute right-0.5 top-0.5 border border-line/50 bg-bg/85 px-1 font-data text-[8px] font-bold text-accent">
+              {item.badge}
+            </span>
+          )}
+        </button>
+      ))}
     </div>
   )
 }

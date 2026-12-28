@@ -1,27 +1,16 @@
 import type { Authority } from '../interfaces/Authority'
+import { factionRank, rankAtLeast, type StoredFaction } from '../factions'
 import { Component, GameEntity, registerComponent, type Catalog, type EntityRecord, type TooltipRow } from '../core'
 
-export type FactionAuthorityRank = 'envoy' | 'officer' | 'steward' | 'leader'
 export type FactionAuthorityPower = 'decrees' | 'garrisons' | 'training' | 'diplomacy' | 'projects'
 
-export const AUTHORITY_RANKS: FactionAuthorityRank[] = ['envoy', 'officer', 'steward', 'leader']
 export const AUTHORITY_POWERS: FactionAuthorityPower[] = ['decrees', 'garrisons', 'training', 'diplomacy', 'projects']
-
-const RANK_ORDER: Record<FactionAuthorityRank, number> = {
-  envoy: 1,
-  officer: 2,
-  steward: 3,
-  leader: 4
-}
-
-export function authorityRankAtLeast(actual: FactionAuthorityRank, required: FactionAuthorityRank): boolean {
-  return RANK_ORDER[actual] >= RANK_ORDER[required]
-}
 
 export interface ResolvedFactionAuthority {
   factionId: string
   title: string
-  rank: FactionAuthorityRank
+  /** A rank id on the faction's own ladder. */
+  rank: string
   powers: FactionAuthorityPower[]
 }
 
@@ -36,23 +25,23 @@ export class FactionAuthority extends Component implements Authority<ResolvedFac
   static readonly LABEL: string = 'Faction Authority'
   static readonly ICON: string = 'Crown'
   static readonly DESCRIPTION: string =
-    'Grants earned governance authority inside a Faction (decrees, garrisons, training, diplomacy) and lets the character act as a Meta-Narrative Figurehead.'
+    'Earned standing inside a faction: its rank, its office and the powers it holds. Lets the character command from the faction\'s war tables and speak for it at summits.'
   static readonly PARAMS = {
     factionId: {
       kind: 'worldFaction' as const,
       default: '',
-      description: 'World Faction ID this authority applies to.'
+      description: 'The faction this authority is in.'
     },
     title: {
       kind: 'text' as const,
       default: 'Commander',
-      description: 'Earned title shown on the Command Table and Meta-Narrative nameplate (e.g. Watch Captain, Steward, Commander).'
+      description: 'Title of this office (Watch Captain, Steward, Commander). Without one, its rank\'s name is used.'
     },
     rank: {
-      kind: 'choice' as const,
-      default: 'officer',
-      choices: ['envoy', 'officer', 'steward', 'leader'],
-      description: 'Hierarchy rank gating high-level command stations and decrees.'
+      kind: 'factionRank' as const,
+      faction: 'factionId',
+      default: '',
+      description: 'Rank on the faction\'s ladder, gating command stations and decrees.'
     },
     powers: {
       kind: 'list' as const,
@@ -72,21 +61,16 @@ export class FactionAuthority extends Component implements Authority<ResolvedFac
   }
 
   get title(): string {
-    return String(this.params.title || 'Commander').trim()
+    return String(this.params.title ?? '').trim()
   }
 
-  get rank(): FactionAuthorityRank {
-    const raw = String(this.params.rank || 'officer') as FactionAuthorityRank
-    return AUTHORITY_RANKS.includes(raw) ? raw : 'officer'
+  get rank(): string {
+    return String(this.params.rank ?? '').trim()
   }
 
   get powers(): FactionAuthorityPower[] {
     const raw = this.params.powers
-    if (!Array.isArray(raw)) return [...AUTHORITY_POWERS]
-    const clean = raw
-      .map((p) => String(p).trim() as FactionAuthorityPower)
-      .filter((p) => AUTHORITY_POWERS.includes(p))
-    return clean.length ? clean : [...AUTHORITY_POWERS]
+    return Array.isArray(raw) ? raw.map((p) => String(p).trim() as FactionAuthorityPower).filter((p) => AUTHORITY_POWERS.includes(p)) : []
   }
 
   resolved(): ResolvedFactionAuthority {
@@ -100,8 +84,8 @@ export class FactionAuthority extends Component implements Authority<ResolvedFac
 
   tooltipRows(): TooltipRow[] {
     return [
-      { label: 'Office', value: this.title },
-      { label: 'Faction', value: this.factionId || 'Unbound' },
+      ...(this.title ? [{ label: 'Office', value: this.title }] : []),
+      { label: 'Faction', value: this.factionId },
       { label: 'Rank', value: this.rank }
     ]
   }
@@ -112,50 +96,31 @@ registerComponent(FactionAuthority)
 /**
  * Extracts all `faction_authority` ECS components held by an actor record (zero hardcoded sniffing).
  */
-export function resolveFactionAuthorities(
-  record: EntityRecord | null | undefined,
-  catalog?: Catalog | null
-): ResolvedFactionAuthority[] {
+export function resolveFactionAuthorities(record: EntityRecord | null | undefined, catalog: Catalog): ResolvedFactionAuthority[] {
   if (!record) return []
-  if (catalog) {
-    const ent = GameEntity.fromRecord(record, catalog)
-    const comps = ent.comps.filter((c): c is FactionAuthority => c instanceof FactionAuthority)
-    if (comps.length) return comps.map((c) => c.resolved()).filter((a) => Boolean(a.factionId))
-  }
-  return (record.comps ?? [])
-    .filter((c) => c.type === FactionAuthority.type)
-    .map((c): ResolvedFactionAuthority => {
-      const p = c.params ?? {}
-      const rawRank = String(p.rank || 'officer') as FactionAuthorityRank
-      const rank: FactionAuthorityRank = AUTHORITY_RANKS.includes(rawRank) ? rawRank : 'officer'
-      const rawPowers = Array.isArray(p.powers)
-        ? p.powers.map((x) => String(x).trim() as FactionAuthorityPower).filter((x) => AUTHORITY_POWERS.includes(x))
-        : [...AUTHORITY_POWERS]
-      return {
-        factionId: String(p.factionId || '').trim(),
-        title: String(p.title || 'Commander').trim(),
-        rank,
-        powers: rawPowers.length ? rawPowers : [...AUTHORITY_POWERS]
-      }
-    })
+  return GameEntity.fromRecord(record, catalog)
+    .comps.filter((c): c is FactionAuthority => c instanceof FactionAuthority)
+    .map((c) => c.resolved())
     .filter((a) => Boolean(a.factionId))
 }
 
 /**
- * Finds the highest matching `faction_authority` satisfying optional faction and minimum rank requirements.
+ * The actor's highest authority in this faction, by its ladder, that meets the rank and power asked for.
  */
 export function matchingFactionAuthority(
   record: EntityRecord | null | undefined,
-  catalog: Catalog | null | undefined,
-  opts: { factionId?: string; requiredRank?: FactionAuthorityRank; requiredPower?: FactionAuthorityPower } = {}
+  catalog: Catalog,
+  faction: StoredFaction,
+  opts: { atLeastRank?: string; requiredPower?: FactionAuthorityPower } = {}
 ): ResolvedFactionAuthority | null {
-  const all = resolveFactionAuthorities(record, catalog)
-  const filtered = all.filter((a) => {
-    if (opts.factionId && a.factionId !== opts.factionId) return false
-    if (opts.requiredRank && !authorityRankAtLeast(a.rank, opts.requiredRank)) return false
+  const level = (a: ResolvedFactionAuthority): number => factionRank(faction, a.rank)?.level ?? Number.NEGATIVE_INFINITY
+  const filtered = resolveFactionAuthorities(record, catalog).filter((a) => {
+    if (a.factionId !== faction.id) return false
+    if (opts.atLeastRank && !rankAtLeast(faction, a.rank, opts.atLeastRank)) return false
     if (opts.requiredPower && !a.powers.includes(opts.requiredPower)) return false
     return true
   })
   if (!filtered.length) return null
-  return filtered.sort((a, b) => RANK_ORDER[b.rank] - RANK_ORDER[a.rank])[0]
+  const best = filtered.sort((a, b) => level(b) - level(a))[0]
+  return { ...best, title: best.title || factionRank(faction, best.rank)?.name || '' }
 }

@@ -5,6 +5,7 @@ import { ValueNodeDef } from '../kinds/ValueNodeDef'
 export class ColorValueNode extends ValueNodeDef {
   readonly id = 'value_color'
   readonly label = 'Color'
+  readonly icon = 'Palette'
   readonly order = 9
   readonly does = 'A colour as R, G, B, A, each 0–1.'
   readonly valueType = 'color'

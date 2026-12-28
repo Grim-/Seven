@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react'
 import { Swords } from 'lucide-react'
 import type { BlueprintRow } from '@shared/game/blueprints'
 import type { StoredFaction } from '@shared/game/factions'
-import type { Point } from '@shared/shapes'
+import type { MapSpot } from '@shared/maps'
 import { Button, Input, SearchBox, Select } from '../ui'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
@@ -11,7 +11,7 @@ import { cn } from '../../lib/cn'
 
 const LIMIT = 40
 
-export function BestiaryPicker({ world, map, at, onDone }: { world: string; map: string; at: Point; onDone: () => void }) {
+export function BestiaryPicker({ world, map, at, onDone }: { world: string; map: string; at: MapSpot; onDone: () => void }) {
   const sources = useLive(() => engine('blueprints.sources'), 'game.changed') ?? []
   const factions: StoredFaction[] = useLive(() => engine('factions.list'), 'factions.changed') ?? []
   const [source, setSource] = useState('')
@@ -85,7 +85,7 @@ export function BestiaryPicker({ world, map, at, onDone }: { world: string; map:
       )}
       <div className="grid grid-cols-1">
         <Button variant="primary" icon={<Swords />} disabled={!picked || busy} onClick={spawn}>
-          {busy ? 'Spawning…' : `Spawn at (${at.x}, ${at.y})`}
+          {busy ? 'Spawning…' : `Spawn at (${at.at.x}, ${at.at.y})`}
         </Button>
       </div>
     </div>

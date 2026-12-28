@@ -13,6 +13,7 @@ import {
   type PortType
 } from '@shared/graphTypes'
 import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
+import { placeOf } from '../io'
 import { FloatPort, OperandPort } from '../ports'
 
 const HINT = 'Number, Tile, Biome or Map'
@@ -68,7 +69,7 @@ export abstract class MathNodeDef extends MapNodeDef {
     const controls = this.inputs.filter((p) => p.control).map((p) => io.input(p.id))
     if (operands.some((v) => v === null) || controls.some((v) => v === null)) return {}
     const issues: string[] = []
-    const out = mathOver(operands as GraphValue[], (v) => this.apply(v), issues, controls as GraphValue[])
+    const out = mathOver(operands as GraphValue[], (v) => this.apply(v), issues, controls as GraphValue[], (width, height) => placeOf(io, width, height))
     for (const msg of issues) io.issue(msg)
     return out ? { out } : {}
   }

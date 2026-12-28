@@ -42,7 +42,7 @@ export class ElevationNode extends MapNodeDef {
       for (let x = 0; x < w; x++) {
         const idx = y * w + x
         if (land[idx] < 0.5) continue
-        const raw = octavesNoise(io.seed + 5171, x, y, octaves, scale, 0.55)
+        const raw = octavesNoise(io.seed + 5171, io.column + x, io.row + y, octaves, scale, 0.55)
         const blended = raw * (1 - ridgeBlend) + (1 - Math.abs(raw * 2 - 1)) * ridgeBlend
         height[idx] = Math.max(0, (blended - 0.28) * peak * 1.45) * (region ? region[idx] : 1)
       }

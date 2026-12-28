@@ -1,18 +1,19 @@
-import { Fragment, useCallback, useEffect, useMemo, type ReactNode } from 'react'
+import { Fragment, useCallback, useMemo, type ReactNode } from 'react'
 import { ArrowLeft } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { isEditableKeyboardTarget, undoKey } from '../../lib/commandHistory'
+import { ANY_STATE, keybindLabel, undoKeys, useKeyActions, type KeyAction } from '../../store/keybinds'
+import { commandKeys } from './commandKeys'
 import { useViewPlace } from '../../lib/viewPlace'
 import { GraphCanvasSlate, GraphSlateStackProvider } from '../nodeGraph'
 import type { GraphSlateCorner, GraphSlateDock } from '../nodeGraph/GraphCanvasSlate'
-import { Button, NamedIcon } from '../ui'
+import { Button } from '../ui'
 import {
   CanvasStoreContext,
   createCanvasStore,
   type CanvasEditorStore,
   type CreateCanvasStoreOptions
 } from './store'
-import type { CanvasCommandDef, CanvasHistory, CanvasToolDef } from './types'
+import type { CanvasCommandDef, CanvasHistory } from './types'
 
 export interface CanvasStudioSlateContext {
   id: string
@@ -29,6 +30,7 @@ export interface StudioSlateButtonItem {
   icon?: ReactNode
   badge?: string | number
   title?: string
+  /** The key it is bound to now, shown in its tooltip. */
   shortcut?: string
   active: boolean
   tone?: StudioButtonTone
@@ -63,7 +65,7 @@ export function StudioSlateButtonRow({
             ? 'hover:border-tint-cyan hover:text-ink'
             : 'hover:border-accent hover:text-ink'
         const tooltip =
-          item.title ?? (item.shortcut ? `${item.label} (${item.shortcut.toUpperCase()})` : item.label)
+          item.title ?? (item.shortcut ? `${item.label} (${item.shortcut})` : item.label)
         return (
           <Fragment key={item.id}>
             {needsDivider && <span aria-hidden className="mx-0.5 h-4 w-px bg-line/50" />}
@@ -93,77 +95,6 @@ export function StudioSlateButtonRow({
   )
 }
 
-export interface StudioToolRailItem {
-  id: string
-  label: string
-  icon: string | ReactNode
-  shortcut?: string
-  description?: string
-  mode?: 'modal' | 'stroke' | 'armed' | 'one-shot'
-  group?: string
-}
-
-/**
- * Shared modular Canvas Tool Rail (`h-6` active-filled tool strip) used by BOTH Map Studio and World Studio.
- */
-export function StudioToolRail({
-  tools,
-  activeToolId,
-  onSelectTool,
-  className
-}: {
-  tools: readonly StudioToolRailItem[]
-  activeToolId: string
-  onSelectTool: (toolId: string) => void
-  className?: string
-}) {
-  if (!tools.length) return null
-  return (
-    <div className={cn('flex flex-wrap items-center gap-1 border border-line/60 tone-panel-90 p-0.5 shadow-panel', className)}>
-      {tools.map((t, idx) => {
-        const prev = idx > 0 ? tools[idx - 1] : null
-        const needsDivider = Boolean(prev && t.group && prev.group && t.group !== prev.group)
-        const active = activeToolId === t.id
-        const titleText = [
-          t.shortcut ? `${t.label} (${t.shortcut})` : t.label,
-          t.mode === 'armed' ? 'Armed: left-click to place, right-click/Esc disarms' : t.description
-        ]
-          .filter(Boolean)
-          .join(' — ')
-        return (
-          <Fragment key={t.id}>
-            {needsDivider && <span aria-hidden className="mx-0.5 h-4 w-px bg-line/45" />}
-            <button
-              type="button"
-              title={titleText}
-              onClick={() => onSelectTool(t.id)}
-              className={cn(
-                'inline-flex h-6 cursor-pointer items-center gap-1 border px-2 font-ui text-[10.5px] font-semibold transition-colors',
-                active ? 'border-accent bg-accent text-on-accent' : 'border-transparent text-dim hover:text-ink'
-              )}
-            >
-              {typeof t.icon === 'string' ? (
-                <NamedIcon name={t.icon} className="h-3 w-3 shrink-0" />
-              ) : (
-                <span className="flex h-3 w-3 shrink-0 items-center justify-center [&>svg]:h-3 [&>svg]:w-3">
-                  {t.icon}
-                </span>
-              )}
-              <span>{t.label}</span>
-              {active && t.mode === 'armed' && (
-                <span
-                  className="ml-0.5 h-1.5 w-1.5 rounded-full bg-on-accent/90"
-                  title="Armed — right-click or Esc to disarm"
-                />
-              )}
-            </button>
-          </Fragment>
-        )
-      })}
-    </div>
-  )
-}
-
 export interface CanvasStudioSlateDef {
   /** Unique slate id within this studio. */
   id: string
@@ -181,8 +112,8 @@ export interface CanvasStudioSlateDef {
   tone?: StudioButtonTone
   /** Icon shown on the top-bar toggle button. */
   icon?: ReactNode
-  /** Optional single-key hotkey to toggle this slate (guarded against text inputs). */
-  shortcut?: string
+  /** A registered keybind id that toggles this slate (`registerKeybinds`). */
+  keybind?: string
   /** Optional live counter or status badge shown on the toggle button. */
   badge?: string | number
   /** Whether the slate starts open on first visit. */
@@ -216,12 +147,12 @@ export interface CanvasStudioProps {
   /** Optional externally owned canvas store; otherwise an isolated store is created per instance. */
   store?: CanvasEditorStore
   storeOptions?: Omit<CreateCanvasStoreOptions, 'editorId'>
-  /** Optional tool definitions for single-key tool shortcuts (guarded against focused inputs). */
-  tools?: readonly CanvasToolDef[]
   /** Optional command definitions (Delete, Duplicate, etc.). */
   commands?: readonly CanvasCommandDef[]
   /** Optional Undo/Redo command history (`Ctrl+Z` / `Ctrl+Shift+Z` / `Ctrl+Y`). */
   history?: CanvasHistory
+  /** More keys working while the studio is shown (a tool controller's `keys`). */
+  keys?: readonly KeyAction[]
   /** Left side of the top studio bar (back link, title, document switcher, save indicator). */
   headerLeft?: ReactNode
   /** Center of the top studio bar (map switcher, tool rail, or contextual controls). */
@@ -259,9 +190,9 @@ export function CanvasStudio({
   studioId,
   store: externalStore,
   storeOptions,
-  tools,
   commands,
   history,
+  keys,
   headerLeft,
   headerCenter,
   headerRight,
@@ -328,47 +259,11 @@ export function CanvasStudio({
     [setSlateOpen]
   )
 
-  useEffect(() => {
-    if (subView) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
-      const keyLower = e.key.toLowerCase()
-
-      if (undoKey(e, history)) return
-
-      if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-        if (tools?.length) {
-          const matchedTool = tools.find((t) => t.shortcut?.toLowerCase() === keyLower)
-          if (matchedTool) {
-            e.preventDefault()
-            internalStore.getState().enterTool(matchedTool.id)
-            return
-          }
-        }
-        if (visibleSlates.length) {
-          const matchedSlate = visibleSlates.find((s) => s.shortcut?.toLowerCase() === keyLower)
-          if (matchedSlate) {
-            e.preventDefault()
-            toggleSlate(matchedSlate.id)
-            return
-          }
-        }
-      }
-
-      if (commands?.length) {
-        for (const cmd of commands) {
-          if (!cmd.shortcut) continue
-          if (cmd.shortcut.toLowerCase() === keyLower && (!cmd.when || cmd.when())) {
-            e.preventDefault()
-            cmd.run()
-            return
-          }
-        }
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [internalStore, tools, commands, history, visibleSlates, toggleSlate, subView])
+  const slateKeys = useMemo<KeyAction[]>(
+    () => visibleSlates.flatMap((s) => (s.keybind ? [{ id: s.keybind, state: ANY_STATE, run: () => toggleSlate(s.id) }] : [])),
+    [visibleSlates, toggleSlate]
+  )
+  useKeyActions([...undoKeys(history), ...commandKeys(commands), ...slateKeys, ...(keys ?? [])], [], !subView)
 
   const slateButtonItems = useMemo<StudioSlateButtonItem[]>(
     () =>
@@ -377,7 +272,7 @@ export function CanvasStudio({
         label: slate.label,
         icon: slate.icon,
         badge: slate.badge,
-        shortcut: slate.shortcut,
+        shortcut: slate.keybind ? keybindLabel(slate.keybind) : undefined,
         tone: slate.tone,
         group: slate.group,
         active: isSlateOpen(slate.id),

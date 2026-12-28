@@ -12,14 +12,11 @@ targetSources.add({
   order: 30,
   list: async ({ world }) => {
     if (!world) return []
-    const uses = await engine('worlds.maps', { id: world })
-    const lists = await Promise.all(
-      uses.map(async (use) => {
-        const map = await engine('maps.get', { id: use.map })
-        const things = (map ? mapObjects(map.layers) : []).filter((t) => (t.comps ?? []).length > 0)
-        return things.map((t) => placedTarget(use.map, t.id, t.name, map?.name ?? use.map))
-      })
+    const uses = await engine('worlds.outlineUses', { id: world })
+    return uses.flatMap((use) =>
+      mapObjects(use.instance.layers)
+        .filter((t) => (t.comps ?? []).length > 0)
+        .map((t) => placedTarget(use.map, t.id, t.name, use.instance.name))
     )
-    return lists.flat()
   }
 })

@@ -4,7 +4,8 @@ import type { Problem } from '@shared/problems'
 import { ActionBar, openMenu, type MenuItem } from '../ui'
 import { LogBox } from '../ui/LogBox'
 import { formatRelative } from '../../lib/format'
-import { copyText } from '../../lib/notify'
+import { copyText, failed } from '../../lib/notify'
+import { problemFixRegistry } from './problemFixes'
 import { openChat } from '../../lib/library'
 import { cn } from '../../lib/cn'
 import { clearProblems, dismissProblem } from '../../store/problems'
@@ -13,9 +14,20 @@ function problemText(p: Problem): string {
   return [`[${p.severity}] ${p.area}${p.request ? ` (${p.request})` : ''}`, p.message, p.count > 1 ? `Seen ${p.count} times, last ${new Date(p.lastAt).toLocaleString()}` : new Date(p.lastAt).toLocaleString(), p.detail ?? ''].filter(Boolean).join('\n')
 }
 
+/** What the app can do about a problem, when it carries a fix this window knows. */
+function fixItems(p: Problem): MenuItem[] {
+  const fix = p.fix
+  const def = fix && problemFixRegistry.get(fix.id)
+  if (!fix || !def) return []
+  const Icon = def.icon
+  const run = () => void def.run(fix.args).then(() => dismissProblem(p.id)).catch(failed(`Could not do that: ${def.label}`))
+  return [{ label: def.label, icon: <Icon />, onSelect: run }]
+}
+
 export function problemActions(p: Problem, go: (fn: () => void) => void): MenuItem[] {
   const sessionId = p.sessionId
   return [
+    ...fixItems(p),
     ...(sessionId ? [{ label: 'Open chat', icon: <MessageSquare />, onSelect: () => go(() => openChat(sessionId)) }] : []),
     { label: 'Copy details', icon: <Copy />, onSelect: () => void copyText(problemText(p), 'Copied the problem', p.message) },
     { label: 'Dismiss', icon: <X />, onSelect: () => dismissProblem(p.id) }

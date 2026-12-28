@@ -1,4 +1,4 @@
-import { formatMapRecipeDsl } from '@shared/graphTypes'
+import { formatMapRecipeDsl, graphTakes } from '@shared/graphTypes'
 import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
 import { cleanMapGraph, subgraphIds, swapSubgraphs, type MapGraph } from '@shared/mapGraphs'
 import { tagLine, tagsMatch } from '@shared/tags'
@@ -7,8 +7,11 @@ import { registerKind } from '../library/kindRegistry'
 import { freeName } from '../library/packing'
 import { mapGraphStore } from './store'
 
+/** What a graph does to a map, for agents: makes one, or changes the map it is run on. */
+const use = (g: MapGraph) => (graphTakes(g, mapNodeRegistry) ? 'Changes a map: run it on an existing generated map' : 'Makes a map')
+
 const describe = (g: MapGraph) =>
-  [`# ${g.name}`, g.description ?? '', `${g.width}×${g.height} · ${g.nodes.length} nodes`, tagLine(g.tags)].filter(Boolean).join('\n\n')
+  [`# ${g.name}`, g.description ?? '', `${use(g)} · ${g.width}×${g.height} · ${g.nodes.length} nodes`, tagLine(g.tags)].filter(Boolean).join('\n\n')
 
 const fullDsl = (g: MapGraph) =>
   [describe(g), '```maprecipe\n' + formatMapRecipeDsl(g, mapNodeRegistry).trimEnd() + '\n```'].join('\n\n')
@@ -21,7 +24,7 @@ export const mapGraphKind: Kind = {
   label: 'Map Recipe',
   plural: 'Map Recipes',
   icon: 'workflow',
-  description: 'map generator recipes (node graphs), usable as Subgraphs or exported as .maprecipe / JSON / Seven bundles',
+  description: 'map generator recipes (node graphs): each makes a map or changes one it is run on; usable as Subgraphs or exported as .maprecipe / JSON / Seven bundles',
   parts: [],
   actions: [],
   inKindList: false,

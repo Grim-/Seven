@@ -33,8 +33,8 @@ export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<bo
     const resolvedBoard: Storyboard | null =
       binding.graph ??
       (binding.storyboardId
-        ? ((await engine('storyboards.get', { world, id: binding.storyboardId }).catch(() => null)) ??
-          (await engine('storyboards.get', { world: '', id: binding.storyboardId }).catch(() => null)))
+        ? ((await engine('storyboards.get', { world, id: binding.storyboardId })) ??
+          (await engine('storyboards.get', { world: '', id: binding.storyboardId })))
         : null)
 
     if (resolvedBoard && (isLogicBoard(resolvedBoard) || isTypedLogicGraph(resolvedBoard))) {
@@ -42,6 +42,7 @@ export async function runPlayStoryboard(opts: PlayStoryboardRunOpts): Promise<bo
         worldId: world,
         boardId: resolvedBoard.id,
         board: resolvedBoard,
+        ...(binding.propertyOverrides ? { propertyOverrides: binding.propertyOverrides } : {}),
         triggererId: actorSheet ?? undefined,
         sourceId: caster && 'placed' in caster ? caster.placed?.id : undefined
       })

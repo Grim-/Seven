@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type ComponentType, type ReactNode } from 'react'
 import { ArrowDownAZ, Clock, GalleryVertical, LayoutGrid, LayoutPanelTop, List, SquareStack } from 'lucide-react'
 import { cn } from '../../lib/cn'
-import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../../store/keybinds'
+import { useEscapeLayer } from '../../lib/escape'
 import { useViewSearch } from '../../store/viewSearch'
 import { openMenu, type MenuItem } from './ContextMenu'
 import { pickWith, type Picking } from '../../lib/picking'
@@ -416,27 +417,16 @@ export function KindShell({
   const selectAll = () => setPicking({ picked: shown.map((i) => i.key), anchor: shown[0]?.key ?? null })
   const clearSelection = () => setPicking({ picked: [], anchor: null })
 
-  useEffect(() => {
-    if (!pickable) return
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.defaultPrevented) return
-      const el = shellRef.current
-      if (!el || el.offsetParent === null) return
-      if (document.querySelector('[role="dialog"]')) return
-      if (isTypingTarget(e)) return
-      const target = e.target as HTMLElement | null
-      if (target?.closest('aside')) return
-      if (matchesKeybind('files.selectAll', e)) {
-        e.preventDefault()
-        setPicking({ picked: shown.map((i) => i.key), anchor: shown[0]?.key ?? null })
-      } else if (e.key === 'Escape' && picked.length) {
-        e.preventDefault()
-        setPicking({ picked: [], anchor: null })
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [pickable, shown, picked.length])
+  const shownHere = () => {
+    const el = shellRef.current
+    return Boolean(el && el.offsetParent !== null && !document.querySelector('[role="dialog"]') && !document.activeElement?.closest('aside'))
+  }
+  useKeyActions(
+    [{ id: 'files.selectAll', state: ANY_STATE, when: shownHere, run: selectAll }],
+    [],
+    pickable
+  )
+  useEscapeLayer(pickable && picked.length > 0, clearSelection)
 
   return (
     <div

@@ -1,5 +1,4 @@
 import { ExtensionRegistry, type RegisteredExtension } from './registry'
-import { SCRIPT_EXTENSION_KINDS } from './manifest'
 
 /** A text recipe format Modules and `<SEVEN_HOME>/extensions/` can ship, declared by the registry it fills. */
 export interface RecipeFileKind extends RegisteredExtension {
@@ -38,6 +37,3 @@ export function recipeFileId(file: string, suffix: string): string {
   const name = file.split(/[\\/]/).pop() ?? file
   return name.toLowerCase().endsWith(suffix) ? name.slice(0, -suffix.length) : name
 }
-
-/** Every contribution kind a manifest may list: the script kinds and each declared recipe format. */
-export const contributionKinds = (): string[] => [...SCRIPT_EXTENSION_KINDS, ...recipeFileKinds.list().map((k) => k.id)]

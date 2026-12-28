@@ -8,6 +8,7 @@ registerGraphType({
   fieldable: false,
   widget: 'curve',
   tone: 'teal',
+  family: 'Visuals & Curves',
   order: 60,
   inline(raw) {
     const stops = curveStopsOf(raw)
@@ -22,6 +23,7 @@ registerGraphType({
   fieldable: false,
   widget: 'gradient',
   tone: 'pink',
+  family: 'Visuals & Curves',
   order: 61,
   inline(raw) {
     const stops = colorStopsOf(raw)
@@ -36,6 +38,7 @@ registerGraphType({
   fieldable: false,
   widget: 'sprite',
   tone: 'sky',
+  family: 'Visuals & Curves',
   order: 62,
   inline(raw) {
     const sprite = spriteSelectionOf(raw)

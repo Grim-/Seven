@@ -55,6 +55,6 @@ registerTokenSourceUi('sheet', {
   },
   pick: (ctx, e) => (ctx.onSelect ? ctx.onSelect(ctx.token.visitor.sheet) : ctx.openMenu(e)),
   moved: (ctx, at) => {
-    void syncTokenLocation(ctx.token.visitor.sheet, ctx.world, ctx.use, at, ctx.inside).catch(failed('Could not update character location'))
+    void syncTokenLocation(ctx.token.visitor.sheet, ctx.world, ctx.use, { layer: ctx.standing.layer, at }, ctx.inside).catch(failed('Could not update character location'))
   }
 })

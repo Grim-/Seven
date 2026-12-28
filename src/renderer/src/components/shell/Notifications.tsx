@@ -10,7 +10,9 @@ import { useHasForm } from '../../lib/form'
 import { useSheet } from '../../lib/sheet'
 import { Button, Sheet, openMenu, type MenuItem } from '../ui'
 import { NavButton } from './NavButton'
+import { NavBadge } from './NavBadge'
 import { ProblemList, clearProblemsItem } from './ProblemList'
+import { useEscapeLayer } from '../../lib/escape'
 import { NOTIFICATIONS_SHEET, noteFailure, useProblems } from '../../store/problems'
 import { UiRequestCard, respondApproval } from '../../registries/ui-requests'
 
@@ -194,12 +196,8 @@ function BellButton({ open, count, onClick }: { open: boolean; count: number; on
   return (
     <NavButton label="Notifications" title={title} active={open} lit={count > 0 || errors > 0} onClick={onClick}>
       <Bell />
-      {count > 0 && (
-        <span className="absolute right-1.5 top-2 flex h-3.5 min-w-3.5 items-center justify-center bg-accent px-0.5 font-data text-[9px] font-bold text-on-accent">{count}</span>
-      )}
-      {errors > 0 && (
-        <span className="absolute left-1.5 top-2 flex h-3.5 min-w-3.5 items-center justify-center bg-alert px-0.5 font-data text-[9px] font-bold text-ink shadow-[0_0_6px_color-mix(in_srgb,var(--color-alert)_calc(100%*var(--glow)),transparent)]">{errors}</span>
-      )}
+      {count > 0 && <NavBadge count={count} />}
+      {errors > 0 && <NavBadge count={errors} alert />}
     </NavButton>
   )
 }
@@ -216,14 +214,10 @@ function DesktopNotifications() {
     const close = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node) && !(e.target as HTMLElement | null)?.closest('[data-seven-menu]')) setOpen(false)
     }
-    const key = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false)
     window.addEventListener('pointerdown', close)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('pointerdown', close)
-      window.removeEventListener('keydown', key)
-    }
+    return () => window.removeEventListener('pointerdown', close)
   }, [open])
+  useEscapeLayer(open, () => setOpen(false))
 
   const go = (fn: () => void) => {
     setOpen(false)

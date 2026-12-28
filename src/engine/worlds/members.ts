@@ -3,12 +3,14 @@ import { npcActorId, splitNpcRef } from '@shared/worldNpcs'
 import { placeBreadcrumbNames, placePath, placesIn, placesOnMap, type Standing } from '@shared/maps'
 import { resolveRegionAt } from '@shared/game/zones'
 import { GameClock } from '@shared/game/core/clock'
+import { visitOf } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
 import type { Destination, Whereabouts, WorldActor } from '@shared/whereabouts'
 import { findSheet, getSheet, setGame, sheetIds } from '../library/sheets'
 import { defaultCharacterGameRecord } from './defaultGame'
 import { npcs } from './npcs'
 import { saveInPlay } from './playLayer'
+import { WorldMapsInPlay } from './heldMaps'
 import { WorldError, worlds } from './store'
 import { worldsOfSheet } from './knowledge'
 import { saves } from './saves'
@@ -33,7 +35,7 @@ function placeName(places: Places, key: string): string {
 }
 
 function mapForPlace(world: string, places: Places, key: string): string | null {
-  const uses = worlds.mapUses(world)
+  const uses = worlds.outlineUses(world)
   for (const id of placePath(places, key).reverse()) {
     const owner = uses.find(u => u.entrances?.[id])
     if (owner) return owner.map
@@ -49,19 +51,20 @@ function resolveSpatialLocation(
   regions: Places,
   fallbackWhere: string
 ): { map: string | null; place: string | null; placeName: string | null } {
-  const uses = worlds.mapUses(world)
+  const inPlay = new WorldMapsInPlay(world)
+  const uses = inPlay.uses
   for (const use of uses) {
     const merged: Record<string, Standing> = { ...use.stand, ...(save?.stand[use.map] ?? {}) }
     const st = merged[actorId]
     if (!st) continue
-    const placeKey = save?.placeVisit?.map === use.map && save.party?.includes(actorId)
-      ? save.placeVisit.place
+    const visit = visitOf(save, actorId)
+    const placeKey = visit?.map === use.map
+      ? visit.place
       : placesOnMap(uses, use.map, placesIn(fallbackWhere, world, places))[0]
     if (placeKey) {
       return { map: use.map, place: placeKey, placeName: placeName(places, placeKey) }
     }
-    const mapData = use.instance
-    const regionKey = resolveRegionAt(st.at, use, regions, places, null, mapData)
+    const regionKey = resolveRegionAt(st, use, regions, places, null, inPlay.look(use.map))
     if (regionKey) {
       return { map: use.map, place: null, placeName: placeName(regions, regionKey) }
     }
@@ -94,7 +97,7 @@ export function whereabouts(sheet: string): Whereabouts | null {
       save: save?.id ?? '',
       saveName: save?.name ?? 'World Template',
       map: loc.map,
-      mapName: loc.map ? (worlds.mapUses(npc.world).find(u => u.map === loc.map)?.instance.name ?? loc.map) : null,
+      mapName: loc.map ? (worlds.outlineUse(npc.world, loc.map)?.instance.name ?? loc.map) : null,
       place: loc.place,
       placeName: loc.placeName,
       when: save ? whenIn(save) : null
@@ -113,7 +116,7 @@ export function whereabouts(sheet: string): Whereabouts | null {
     save: save.id,
     saveName: save.name,
     map: loc.map,
-    mapName: loc.map ? (worlds.mapUses(save.world).find(u => u.map === loc.map)?.instance.name ?? loc.map) : null,
+    mapName: loc.map ? (worlds.outlineUse(save.world, loc.map)?.instance.name ?? loc.map) : null,
     place: loc.place,
     placeName: loc.placeName,
     when: whenIn(save)
@@ -122,7 +125,7 @@ export function whereabouts(sheet: string): Whereabouts | null {
 
 export function destinations(): Destination[] {
   return worlds.list().flatMap((w) => {
-    const uses = worlds.mapUses(w.id)
+    const uses = worlds.outlineUses(w.id)
     if (!uses.length) return []
     const places = worlds.entities(w.id, PLACE_TYPE_KEY, false)
     const regions = worlds.entities(w.id, REGION_TYPE_KEY, false)
@@ -166,7 +169,7 @@ export function worldActors(world?: string | null): WorldActor[] {
 }
 
 export function placeCharacter(world: string, sheet: string, map: string | null): void {
-  const target = map ?? worlds.mapUses(world)[0]?.map
+  const target = map ?? worlds.outlineUses(world)[0]?.map
   if (!target) throw new WorldError(`${worlds.meta(world).name} has no map yet. Add a map to it, then add the character.`)
   moveCharacter(sheet, world, target, '')
 }

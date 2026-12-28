@@ -9,6 +9,7 @@ export class Traits extends Component implements TraitHolder {
   static readonly type: string = 'traits'
   static readonly LABEL: string = 'Traits'
   static readonly ICON: string = 'Sparkles'
+  static readonly AUTHORING = 'traits' as const
   static readonly DESCRIPTION: string = 'Innate passive traits on an entity or character.'
   static readonly PARAMS = {}
 

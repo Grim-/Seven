@@ -11,7 +11,7 @@ order = 15
 [nodes]
 root: logic_root "On Trigger"
 cold_weather: logic_weather_ref "Snow" in:value=snow
-set_wx: logic_set_map_weather "Freeze Active Map" in:mood=frost in:vfx=snow in:intensity=0.8
+set_wx: logic_set_map_weather "Freeze Active Map" in:mood=frost in:vfx=weather_snow in:intensity=0.8
 run_gen: logic_run_map_graph "Freeze Existing Map" in:graph="builtin:mutate:cold-front"
 log: logic_log_almanac "Record Cold Front" in:text="A bitter cold front swept across the region, blanketing the terrain in snow and ice."
 

@@ -89,8 +89,8 @@ export const useConversions = create<ConversionState>((set, get) => ({
     }),
 
   dismiss: () => {
-    const { pending, busy } = get()
-    if (busy || pending.some((p) => p.blocking)) return
+    const { pending, busy, error } = get()
+    if (busy || (!error && pending.some((p) => p.blocking))) return
     set((s) => ({
       open: false,
       error: null,
@@ -119,6 +119,8 @@ export const useConversions = create<ConversionState>((set, get) => ({
         res.summary.join(' ') || `Backed up ${saved.files} file(s) and updated data.`
       )
       set({ pending: [], choices: {}, open: false, busy: false, error: null })
+      // One that had to go first may have left the rest still to do.
+      await get().refresh()
     } catch (err) {
       set({ busy: false, error: errorText(err) })
     }
@@ -133,6 +135,7 @@ export const useConversions = create<ConversionState>((set, get) => ({
       const res = await engine('conversions.run', { ids, choices })
       toast.success('Data converted', res.summary.join(' ') || 'Updated stored data to the current format.')
       set({ pending: [], choices: {}, open: false, busy: false, error: null })
+      await get().refresh()
     } catch (err) {
       set({ busy: false, error: errorText(err) })
     }

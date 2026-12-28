@@ -1,4 +1,4 @@
-import { Equipment, Inventory, Item, Progression, recordHealth, recordStat, resourcesOf } from '../components'
+import { heldItems, Inventory, Progression, recordHealth, recordStat, resourcesOf } from '../components'
 import { GameEntity, type Catalog, type EntityRecord } from '../core'
 import type { StoryVarOpKind } from './types'
 
@@ -13,11 +13,9 @@ export function actorHasComponentOrItem(
   const hasComp = !compType || game.comps.some((c) => c.type === compType)
   if (!catalog) return hasComp && !itemId
   const ent = GameEntity.fromRecord(game, catalog)
-  const bag = ent.comp(Inventory)?.items ?? []
-  const worn = ent.comp(Equipment)?.comps ?? []
-  const allItems = [...bag, ...worn]
+  const allItems = heldItems(ent)
   const compOk = !compType || hasComp || allItems.some((item) => item.comps.some((c) => c.type === compType))
-  const itemOk = !itemId || allItems.some((item) => item instanceof Item && item.id === itemId)
+  const itemOk = !itemId || allItems.some((item) => item.id === itemId)
   return compOk && itemOk
 }
 

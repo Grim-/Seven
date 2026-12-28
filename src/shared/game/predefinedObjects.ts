@@ -1,4 +1,4 @@
-import type { PropCollision } from '../maps'
+import type { CollisionTypeId } from '../maps'
 import type { Size } from '../shapes'
 import type { ComponentDef } from './core'
 
@@ -6,7 +6,7 @@ export interface PredefinedObject {
   id: string
   name: string
   category: 'Containers' | 'Doors & Portals' | 'Interactables' | 'Environment'
-  collision: PropCollision
+  collision: CollisionTypeId
   size: Size
   image: string
   comps: ComponentDef[]
@@ -115,7 +115,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'treasure_chest',
     name: 'Treasure Chest',
     category: 'Containers',
-    collision: 'solid',
+    collision: 'when_allowed',
     size: { w: 48, h: 48 },
     image: CHEST_SVG,
     comps: [
@@ -128,7 +128,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'heavy_door',
     name: 'Heavy Ironbound Door',
     category: 'Doors & Portals',
-    collision: 'solid',
+    collision: 'when_allowed',
     size: { w: 48, h: 64 },
     image: DOOR_SVG,
     comps: [{ type: 'lockable', locked: true, dc: 14 }],
@@ -138,7 +138,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'wall_lever',
     name: 'Wall Lever',
     category: 'Interactables',
-    collision: 'solid',
+    collision: 'when_allowed',
     size: { w: 32, h: 48 },
     image: LEVER_SVG,
     comps: [],
@@ -148,7 +148,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'ancient_shrine',
     name: 'Ancient Runed Shrine',
     category: 'Interactables',
-    collision: 'solid',
+    collision: 'when_allowed',
     size: { w: 64, h: 48 },
     image: SHRINE_SVG,
     comps: [],
@@ -158,7 +158,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'notice_board',
     name: 'Notice Board',
     category: 'Interactables',
-    collision: 'solid',
+    collision: 'when_allowed',
     size: { w: 48, h: 64 },
     image: SIGNPOST_SVG,
     comps: [],
@@ -168,7 +168,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'mystic_portal',
     name: 'Mystic Rift Portal',
     category: 'Doors & Portals',
-    collision: 'passable',
+    collision: '',
     size: { w: 64, h: 64 },
     image: PORTAL_SVG,
     comps: [],
@@ -178,7 +178,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'campfire_rest',
     name: 'Campfire & Rest Site',
     category: 'Environment',
-    collision: 'passable',
+    collision: '',
     size: { w: 48, h: 48 },
     image: CAMPFIRE_SVG,
     comps: [{ type: 'camp_site', safeForRest: true, setsRespawn: true, allowLongRest: true }],
@@ -188,7 +188,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'fallen_boulder',
     name: 'Fallen Boulder',
     category: 'Environment',
-    collision: 'solid',
+    collision: 'when_allowed',
     size: { w: 64, h: 48 },
     image: BOULDER_SVG,
     comps: [],
@@ -198,7 +198,7 @@ export const PREDEFINED_OBJECTS: PredefinedObject[] = [
     id: 'wooden_bridge',
     name: 'Wooden Plank Bridge',
     category: 'Environment',
-    collision: 'passable',
+    collision: 'always',
     size: { w: 64, h: 32 },
     image: BRIDGE_SVG,
     comps: [],

@@ -8,13 +8,15 @@ import { saves } from './saves'
 import { worlds } from './store'
 
 /** A placed thing's first moment in play: built from what the map gives it, its pieces' `onSpawned` run once, then its first record. */
-function spawnedRecord(uid: string, thing: PlacedThing, cat: Catalog): EntityRecord {
+export function spawnedRecord(uid: string, thing: Pick<PlacedThing, 'name' | 'comps' | 'owner' | 'description' | 'image'>, cat: Catalog): EntityRecord {
   const entity = new GameEntity(uid, { kind: 'character_template', id: '' }, thing.name, cat)
   for (const def of thing.comps) {
     const made = createComponent(def)
     if (made) entity.add(made)
   }
   entity.owner = thing.owner
+  entity.description = thing.description ?? ''
+  entity.image = thing.image ?? ''
   entity.start()
   try {
     entity.spawned()

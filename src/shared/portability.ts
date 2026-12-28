@@ -65,6 +65,8 @@ export interface PortableEntryRecord {
   title: string
   value: unknown
   isDependency?: boolean
+  /** In a bundle: the entry carries files beside it (a map's chunks), read only when it is unpacked. */
+  filed?: boolean
 }
 
 export interface PortableFileMeta {
@@ -81,7 +83,8 @@ export interface PortableJsonFileRecord extends PortableFileMeta {
 
 export interface PortableJsonEnvelope {
   seven: 'export'
-  version: 3
+  /** 4: a bundle whose entries may carry files beside them (`filed`); 3: every entry whole inside it. */
+  version: 3 | 4
   protection: ProtectionMode
   savedAt: number
   about: CarryAbout

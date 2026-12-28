@@ -32,7 +32,9 @@ import { newGrants, type SessionGrants } from '../permissions/gate'
 import { detectShell } from '../tools/shell'
 import { promptOptions, serverSampling, thinkingLevel, withThinking } from '../model/params'
 import { extraToolsFor } from '../tools/extra'
+import { freezeTool, thawTool } from '../tools/frozen'
 import { findTool, toolsFor } from '../tools/registry'
+import type { JsonObjectSchema } from '../tools/schema'
 import { HydrationRecord, USER, hydrateReferences, hydratedKey, readRefs, resolveEntry, rollText, type ContextMemory } from '../library/kinds'
 import { referencePattern } from '@shared/text'
 
@@ -79,6 +81,13 @@ interface ActiveChat {
   modelId: string
   systemPrompt: string
   chat: ApiChat
+}
+
+/** What a chat's model was told at the start, and is told again word for word on every prompt. */
+interface FrozenPrompt {
+  systemPrompt: string
+  tools: ToolDef[]
+  checkIn: boolean
 }
 
 interface Turn {
@@ -216,19 +225,39 @@ export class ChatRunner extends EventEmitter {
       (job, update) => this.runSave(job, update)
     )
     host.onBeforeUnload(async (modelId: string, opts?: { suspend?: boolean }) => {
-      if (opts?.suspend) return
+      await this.stopReadAhead()
       const a = this.active
-      if (a && !a.chat.disposed && !this.models.isRemote(a.modelId) && a.modelId === modelId && contextPrefs.get().saveMode !== 'manual' && this.cache.liveSessionId === a.sessionId) {
+      // A model only stepping aside comes straight back, so a chat too short to be worth restoring is not written.
+      const worthIt = !opts?.suspend || Math.max(a?.chat.used ?? 0, this.cache.liveTokens ?? 0) >= contextPrefs.get().restoreMinTokens
+      if (a && worthIt && !a.chat.disposed && !this.models.isRemote(a.modelId) && a.modelId === modelId && contextPrefs.get().saveMode !== 'manual' && this.cache.liveSessionId === a.sessionId) {
         this.queueSave(a, 'unload')
       }
       // Nothing may be left half-written when the model goes, so this one wait is on purpose.
       await this.cache.saves.finishAll()
+    })
+    host.onResumed(async () => {
+      const a = this.active
+      if (!a || a.chat.disposed || this.models.isRemote(a.modelId) || this.cache.isLive(a.sessionId)) return
+      await this.loadState(a.sessionId, a.modelId, a.chat.getChatHistory())
+      // What was saved can be less than the chat, or only the instructions it shares with others. Reading what is there costs nothing.
+      if (!this.busy) this.readAhead(a.sessionId)
+    })
+    host.onLend(async () => {
+      // A reply being written still ends up holding the slot, so there is nothing to put away for it.
+      if (this.busy) return
+      await this.stopReadAhead()
+      const a = this.active
+      if (a && !a.chat.disposed && !this.models.isRemote(a.modelId) && this.cache.isLive(a.sessionId)) await this.leaveChat(a)
+      this.cache.clearLive()
+      this.cache.changed(null)
     })
     host.on('unloading', (_id: string, opts?: { suspend?: boolean }) => {
       for (const job of this.cache.saves.dropOtherModels(null)) {
         this.saveTargets.delete(job.sessionId)
       }
       this.cache.clearLive()
+      this.ramTracker.clearAll()
+      this.slotHistory = null
       if (!opts?.suspend) this.closeActive()
       this.cache.changed(null)
     })
@@ -392,7 +421,104 @@ export class ChatRunner extends EventEmitter {
     return stored
   }
 
+  /** The chat being read again while nobody is waiting for it. It never makes the runner busy: whatever needs the model stops it. */
+  private readingAhead: { sessionId: string; controller: AbortController; done: Promise<void> } | null = null
+
+  /** Waits until a chat being read again has been, or has been stopped. */
+  async readAheadDone(): Promise<void> {
+    await this.readingAhead?.done
+  }
+
+  private async stopReadAhead(): Promise<void> {
+    this.readingAhead?.controller.abort()
+    await this.readAheadDone()
+  }
+
+  /**
+   * The user has started a message. A chat Seven may not write to disk (an incognito one, or any while saving is by hand)
+   * loses its place whenever something else uses the model, so it is read again while they write. Never loads a model.
+   */
+  startedWriting(sessionId: string): void {
+    if (this.busy || this.cache.isLive(sessionId) || this.readingAhead?.sessionId === sessionId) return
+    if (contextPrefs.get().saveMode !== 'manual' && !this.sessions.isIncognito(sessionId)) return
+    if (this.sessions.messages(sessionId).length) this.readAhead(sessionId)
+  }
+
+  /**
+   * The model must read this chat again: its old messages were cut, or the model held something else since. It does that
+   * now, while nobody is waiting, instead of when the next message is sent. Stopping it part way keeps what it has read.
+   */
+  private readAhead(sessionId: string): void {
+    const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+    const modelId = this.host.loadedId
+    if (!modelId || this.remoteModel(agent) || (agent.modelId && agent.modelId !== modelId) || this.host.needsRestart(this.models.getConfig(modelId))) return
+    const before = this.stopReadAhead()
+    const controller = new AbortController()
+    const { signal } = controller
+    const run = async (): Promise<void> => {
+      try {
+        await before
+        await this.cache.saves.slotFree()
+        signal.throwIfAborted()
+        const { systemPrompt } = this.instructionsFor(sessionId, agent)
+        const chat = await this.openChat(sessionId, modelId, systemPrompt, signal)
+        signal.throwIfAborted()
+        const active = { sessionId, modelId, systemPrompt, chat }
+        this.cache.setLive(sessionId)
+        this.slotHistory = null
+        await this.warmSlot(active, signal)
+        this.cacheReasons.delete(sessionId)
+        this.reuseFrom.set(sessionId, 'live')
+        if (contextPrefs.get().saveMode === 'reply') this.queueSave(active, 'reply')
+      } catch (err) {
+        if (!signal.aborted) noteFailure(err, 'chat', 'Could not read the chat again ahead of the next message; that message will')
+        if (this.cache.isLive(sessionId)) {
+          this.slotHistory = null
+          this.cache.cut(sessionId)
+        }
+      } finally {
+        if (this.readingAhead?.controller === controller) this.readingAhead = null
+      }
+    }
+    this.readingAhead = { sessionId, controller, done: run() }
+  }
+
+  /** Has the model read everything in this chat up to where the next message starts. */
+  private async warmSlot(active: ActiveChat, signal?: AbortSignal): Promise<{ cachedTokens: number; evaluatedTokens: number }> {
+    const { sessionId, modelId, chat } = active
+    const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+    const frozen = this.instructionsFor(sessionId, agent)
+    const config = this.configFor(modelId, agent, sessionId)
+    const functions = frozen.tools.length
+      ? Object.fromEntries(Object.entries(this.toolSchemasFor(frozen, true)).map(([name, schema]) => [name, { ...schema, handler: () => '' }]))
+      : undefined
+    const history = chat.getChatHistory()
+    this.cache.setPhase(sessionId, 'warming')
+    try {
+      const read = await chat.warm({
+        ...(functions ? { functions } : {}),
+        extra: serverSampling(promptOptions(config, agent.sampling), thinkingLevel(config), config),
+        ...(signal ? { signal } : {})
+      })
+      signal?.throwIfAborted()
+      const total = read.cachedTokens + read.evaluatedTokens
+      this.ramTracker.syncBoot(this.runKey(modelId))
+      this.ramTracker.markSeen(sessionId)
+      this.slotHistory = { sessionId, history }
+      this.cache.setLive(sessionId, total > 0 ? total : null)
+      this.cache.changed(sessionId)
+      return read
+    } finally {
+      this.cache.setPhase(sessionId, 'idle')
+    }
+  }
+
   closeActive(): void {
+    this.readingAhead?.controller.abort()
+    this.dropActive()
+  }
+
+  private dropActive(): void {
     if (!this.active) return
     if (!this.preparing) this.turn?.controller.abort()
     this.active.chat.dispose()
@@ -411,6 +537,7 @@ export class ChatRunner extends EventEmitter {
   }
 
   forget(sessionId: string, deleteSavedCache = false): void {
+    if (this.readingAhead?.sessionId === sessionId) this.readingAhead.controller.abort()
     if (this.active?.sessionId === sessionId) this.closeActive()
     if (this.cache.liveSessionId === sessionId) {
       this.cache.clearLive()
@@ -462,27 +589,47 @@ export class ChatRunner extends EventEmitter {
   /** Optional parent session ID when a forked chat chose to reuse its parent's saved `.bin` cache. */
   private sharedCacheSource = new Map<string, string>()
 
+  /**
+   * The history the model last read into its slot. A chat's own history can move on without the model reading it
+   * (trimmed, rewound, summarised), and a saved state must be labelled with what is really in it.
+   */
+  private slotHistory: { sessionId: string; history: ChatHistoryItem[] } | null = null
+
   private stateKey(modelId: string): string {
     return `${modelId}\u0000${this.host.stateKey() ?? ''}`
   }
 
-  /** Builds the exact tool schema map sent to llama-server so `warmCache()`, `generate()`, and prefix hashing match byte-for-byte. */
-  private toolSchemasFor(agent: AgentProfile, tools: ToolDef[], local: boolean): Record<string, { description: string; params: unknown }> {
-    const out: Record<string, { description: string; params: unknown }> = {}
-    for (const t of tools) out[t.name] = { description: toolIntent(t), params: t.params }
-    if (shouldAttachCheckIn(local, tools.length > 0, agent.remindEvery, DEFAULT_REMIND_EVERY)) {
-      out[CHECK_IN] = CHECK_IN_TOOL_SCHEMA
-    }
+  /** The state key for this run of the server alone: loading the same model again starts with nothing in its RAM. */
+  private runKey(modelId: string): string {
+    return `${this.stateKey(modelId)}\u0000${this.host.startedAt ?? ''}`
+  }
+
+  /** This chat's prompt is what the model has just read. */
+  private holdSlot(sessionId: string, chat: ApiChat): void {
+    this.cache.setLive(sessionId, chat.used > 0 ? chat.used : null)
+    this.slotHistory = { sessionId, history: chat.getChatHistory() }
+  }
+
+  /** What to write down about the state in the slot when it is saved for this chat. */
+  private saveTarget(active: ActiveChat): { modelId: string; history: ChatHistoryItem[]; tokens: number | null } {
+    const held = this.slotHistory?.sessionId === active.sessionId ? this.slotHistory.history : null
+    return { modelId: active.modelId, history: held ?? active.chat.getChatHistory(), tokens: this.cache.liveTokens ?? (active.chat.used || null) }
+  }
+
+  /** The tools as every prompt of a chat sends them. A reply, a warm-up, a summary and the saved cache's key all use this, so none of them can make the model read the tools again. */
+  private toolSchemasFor(frozen: Pick<FrozenPrompt, 'tools' | 'checkIn'>, local: boolean): Record<string, { description: string; params: JsonObjectSchema }> {
+    const out: Record<string, { description: string; params: JsonObjectSchema }> = {}
+    for (const t of frozen.tools) out[t.name] = { description: toolIntent(t), params: t.params }
+    if (local && frozen.checkIn) out[CHECK_IN] = CHECK_IN_TOOL_SCHEMA
     return out
   }
 
-  private prefixKeyFor(sessionId: string, modelId: string, systemPrompt: string, tools?: ToolDef[], agent?: AgentProfile): string | undefined {
+  private prefixKeyFor(sessionId: string, modelId: string, systemPrompt: string): string | undefined {
     try {
-      const resolvedAgent = agent ?? this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
-      const resolvedTools = tools ?? this.instructionsFor(sessionId, resolvedAgent).tools
-      const local = !this.models.isRemote(modelId)
-      return prefixCacheKey(this.stateKey(modelId), systemPrompt, this.toolSchemasFor(resolvedAgent, resolvedTools, local))
-    } catch {
+      const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
+      return prefixCacheKey(this.stateKey(modelId), systemPrompt, this.toolSchemasFor(this.instructionsFor(sessionId, agent), !this.models.isRemote(modelId)))
+    } catch (err) {
+      noteFailure(err, 'chat', 'Could not work out which saved caches this chat can share')
       return undefined
     }
   }
@@ -527,7 +674,7 @@ export class ChatRunner extends EventEmitter {
   /** Queues this chat's state to be written, taking down what to write while the chat is still the live one. */
   private queueSave(active: ActiveChat, reason: CacheSaveReason): CacheSaveJob | null {
     if (!this.canSave(active) || this.cache.liveSessionId !== active.sessionId) return null
-    this.saveTargets.set(active.sessionId, { modelId: active.modelId, history: active.chat.getChatHistory(), tokens: this.cache.liveTokens ?? (active.chat.used || null) })
+    this.saveTargets.set(active.sessionId, this.saveTarget(active))
     return this.cache.queueSave(active.sessionId, active.modelId, reason)
   }
 
@@ -586,7 +733,7 @@ export class ChatRunner extends EventEmitter {
       await this.cache.saves.slotFree()
       const saved = await this.host.saveState(file)
       if (!saved) return empty
-      const tokens = this.recordSave(active.sessionId, { modelId: active.modelId, history: active.chat.getChatHistory(), tokens: this.cache.liveTokens ?? (active.chat.used || null) }, file, saved.tokens)
+      const tokens = this.recordSave(active.sessionId, this.saveTarget(active), file, saved.tokens)
       return { ok: true, tokens, sizeBytes: saved.sizeBytes, filePath: file }
     } catch (err) {
       this.emitEvent('engine.problem', { severity: 'error', area: 'chat', sessionId: active.sessionId, message: `Could not save the chat's model state: ${err instanceof Error ? err.message : String(err)}` })
@@ -601,6 +748,7 @@ export class ChatRunner extends EventEmitter {
     if (this.sessions.isIncognito(sessionId)) {
       throw new Error('Incognito chats cannot save caches to disk.')
     }
+    await this.readAheadDone()
     if (this.active && this.active.sessionId === sessionId && !this.active.chat.disposed && this.cache.liveSessionId === sessionId && !this.models.isRemote(this.active.modelId)) {
       return this.saveState(this.active, true)
     }
@@ -627,31 +775,12 @@ export class ChatRunner extends EventEmitter {
     let saved = false
     let sizeBytes: number | null = null
     try {
-      const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+      const frozen = this.instructionsFor(sessionId, agent)
       const modelId = await this.ensureModel(agent, sessionId)
-      const chat = await this.ensureChat(sessionId, modelId, systemPrompt)
-      this.cache.setPhase(sessionId, 'warming')
-      const config = this.configFor(modelId, agent, sessionId)
-      const sampling = promptOptions(config, agent.sampling)
-      const functions = tools.length
-        ? Object.fromEntries(
-            Object.entries(this.toolSchemasFor(agent, tools, true)).map(([name, schema]) => [
-              name,
-              { description: schema.description, params: schema.params, handler: () => '' }
-            ])
-          )
-        : undefined
-      const result = await chat.warm({
-        ...(functions ? { functions } : {}),
-        extra: serverSampling(sampling, thinkingLevel(config), config)
-      })
+      const chat = await this.ensureChat(sessionId, modelId, frozen.systemPrompt)
+      const result = await this.warmSlot({ sessionId, modelId, systemPrompt: frozen.systemPrompt, chat })
       cachedTokens = result.cachedTokens
       evaluatedTokens = result.evaluatedTokens
-      const total = cachedTokens + evaluatedTokens
-      this.ramTracker.syncBoot(this.stateKey(modelId))
-      this.ramTracker.markSeen(sessionId)
-      this.cache.setLive(sessionId, total > 0 ? total : null)
-      this.cache.setPhase(sessionId, 'idle')
       if (save && !this.sessions.isIncognito(sessionId) && this.active?.sessionId === sessionId) {
         const res = await this.saveState(this.active, true)
         saved = res.ok
@@ -688,6 +817,7 @@ export class ChatRunner extends EventEmitter {
       if (match === 'stale' || match === 'none') {
         throw new Error('This saved cache no longer matches the chat prompt prefix. Build a fresh cache instead.')
       }
+      await this.stopReadAhead()
       const restored = await this.loadState(sessionId, modelId, fullHistory, true)
       if (!restored.restored) return { ok: false, match, tokens: null }
       if (this.active?.sessionId !== sessionId || this.active.chat.disposed) {
@@ -709,7 +839,7 @@ export class ChatRunner extends EventEmitter {
     force = false
   ): Promise<{ restored: boolean; match: string; tokens: number | null }> {
     const sk = this.stateKey(modelId)
-    this.ramTracker.syncBoot(sk)
+    this.ramTracker.syncBoot(this.runKey(modelId))
     const needsCheckpoints = this.host.facts()?.needsCheckpoints ?? false
     const abortedRollback = !force && this.cache.liveSessionId === sessionId && this.ramTracker.isAbortedSlot(sessionId) && needsCheckpoints
 
@@ -718,6 +848,10 @@ export class ChatRunner extends EventEmitter {
       return { restored: false, match: 'live', tokens: this.cache.liveTokens }
     }
     if (this.sessions.isIncognito(sessionId)) return { restored: false, match: 'none', tokens: null }
+    // Coming straight back to a chat finds its own save still being stored; half a file restores nothing.
+    await this.cache.saves.finishFor(sessionId)
+    const sharedParentId = this.sharedCacheSource.get(sessionId) ?? null
+    if (sharedParentId) await this.cache.saves.finishFor(sharedParentId)
 
     const restoreFromRecord = async (rec: { binPath: string; meta: { tokens: number | null } | null }, match: string, reason: string) => {
       this.cache.setPhase(sessionId, 'restoring')
@@ -729,6 +863,7 @@ export class ChatRunner extends EventEmitter {
         this.reuseFrom.set(sessionId, 'disk')
         this.cacheReasons.set(sessionId, reason)
         this.ramTracker.markSeen(sessionId)
+        this.slotHistory = null
         this.cache.setLive(sessionId, tokens)
         this.cache.changed(sessionId)
         return { restored: true, match, tokens }
@@ -744,7 +879,6 @@ export class ChatRunner extends EventEmitter {
     }
 
     // 1. Direct session cache (or shared parent cache for a fork that chose Reuse)
-    const sharedParentId = this.sharedCacheSource.get(sessionId) ?? null
     const rec = this.cache.store.find(sessionId) ?? (sharedParentId ? this.cache.store.find(sharedParentId) : null)
     if (rec && rec.meta) {
       const detail = matchDetail(rec.meta, sk, history)
@@ -752,12 +886,9 @@ export class ChatRunner extends EventEmitter {
       if (match === 'exact' || match === 'prefix') {
         if (!force) {
           const reusable = detail.cut && needsCheckpoints ? 0 : detail.reusable
+          // The file is certain; the server's RAM is not. It keeps a prompt there only when the next one shares less than
+          // half of it, so chats with the same instructions push each other out without either being kept.
           if (reusable >= contextPrefs.get().restoreMinTokens) {
-            if (!abortedRollback && this.ramTracker.shouldTryRam(sessionId, this.host.cacheSettings().cacheRamMb)) {
-              this.ramTracker.noteRamSkipped(sessionId)
-              this.reuseFrom.set(sessionId, 'ram')
-              return { restored: false, match: 'ram', tokens: null }
-            }
             const reason = abortedRollback
               ? 'Rolling back to last checkpoint after stop (hybrid model)'
               : sharedParentId && rec.sessionId === sharedParentId
@@ -779,6 +910,10 @@ export class ChatRunner extends EventEmitter {
         return { restored: false, match: 'ram', tokens: null }
       }
       const pKey = this.prefixKeyFor(sessionId, modelId, String(history[0].text))
+      if (pKey && !needsCheckpoints && this.slotSharesPrefix(modelId, pKey)) {
+        this.reuseFrom.set(sessionId, 'live')
+        return { restored: false, match: 'live', tokens: null }
+      }
       if (pKey) {
         const prefixRec = this.cache.store.findByPrefix(pKey, sk, {
           pureOnly: needsCheckpoints,
@@ -786,6 +921,7 @@ export class ChatRunner extends EventEmitter {
           excludeSessionId: sessionId
         })
         if (prefixRec) {
+          await this.cache.saves.finishFor(prefixRec.sessionId)
           return restoreFromRecord(prefixRec, 'prefix', 'Reusing shared foundation prefix')
         }
       }
@@ -795,6 +931,13 @@ export class ChatRunner extends EventEmitter {
       this.cacheReasons.set(sessionId, 'Stopped mid-reply — rebuilding checkpoint (hybrid model)')
     }
     return { restored: false, match: 'none', tokens: null }
+  }
+
+  /** Whether the chat now in the slot starts with the same instructions and tools, so the model can cut back to them on its own. */
+  private slotSharesPrefix(modelId: string, prefixKey: string): boolean {
+    const holder = this.cache.liveSessionId
+    const frozen = holder && this.sessions.list().some((s) => s.id === holder) ? this.sessions.loadContext(holder).instructions : null
+    return Boolean(holder && frozen && this.prefixKeyFor(holder, modelId, frozen.systemPrompt) === prefixKey)
   }
 
   /** What this chat's prompt filled in: each entry sent in full, each one briefed inside another, and each left as a link. */
@@ -831,8 +974,9 @@ export class ChatRunner extends EventEmitter {
     const settings = this.host.cacheSettings()
     const ctx = this.sessions.loadContext(sessionId)
     const frozenData = ctx.instructions
-    const tools = frozenData ? frozenData.tools.flatMap((name) => findTool(name) ?? []) : this.allowedFor(sessionId, agent)
-    const systemPrompt = frozenData ? frozenData.systemPrompt : this.promptFor(sessionId, agent, tools, this.memoryFor(agent))
+    const frozenPrompt = this.frozenFor(sessionId, agent)
+    const tools = frozenPrompt ? frozenPrompt.tools : this.allowedFor(sessionId, agent)
+    const systemPrompt = frozenPrompt ? frozenPrompt.systemPrompt : this.promptFor(sessionId, agent, tools, this.memoryFor(agent))
     const systemTokens = estimateTokens(systemPrompt)
     const functions = tools.length ? Object.fromEntries(tools.map((t) => [t.name, { description: toolIntent(t), params: t.params }])) : {}
     const toolTokens = tools.length ? estimateTokens(JSON.stringify(functions)) : 0
@@ -988,16 +1132,31 @@ export class ChatRunner extends EventEmitter {
   }
 
   private async ensureChat(sessionId: string, modelId: string, systemPrompt: string): Promise<ApiChat> {
+    await this.stopReadAhead()
+    return this.openChat(sessionId, modelId, systemPrompt)
+  }
+
+  private async openChat(sessionId: string, modelId: string, systemPrompt: string, signal?: AbortSignal): Promise<ApiChat> {
     const a = this.active
-    if (a && a.sessionId === sessionId && a.modelId === modelId && a.systemPrompt === systemPrompt && !a.chat.disposed) return a.chat
+    if (a && a.sessionId === sessionId && a.modelId === modelId && a.systemPrompt === systemPrompt && !a.chat.disposed) {
+      // Something else may have used the model since: a picture, another program, a reload.
+      if (!this.models.isRemote(modelId) && !this.cache.isLive(sessionId)) await this.loadState(sessionId, modelId, a.chat.getChatHistory())
+      return a.chat
+    }
     if (a && a.sessionId !== sessionId && this.cache.liveSessionId === a.sessionId) await this.leaveChat(a)
-    this.closeActive()
+    signal?.throwIfAborted()
+    this.dropActive()
     const remoteModel = this.models.isRemote(modelId)
     const chat = new ApiChat(remoteModel ? this.models.remoteTarget(modelId) : () => this.host.serverTarget(), systemPrompt)
-    const saved = this.sessions.loadHistory(sessionId)
-    const history = saved ?? (this.sessions.messages(sessionId).length ? this.rebuildFor(sessionId, systemPrompt) : null)
-    const fullHistory = history?.length ? withSystemPrompt(history, systemPrompt) : (systemPrompt ? [{ type: 'system' as const, text: systemPrompt }] : null)
-    if (!remoteModel && a?.sessionId !== sessionId) await this.loadState(sessionId, modelId, fullHistory)
+    const historyNow = (): ChatHistoryItem[] | null => {
+      const saved = this.sessions.loadHistory(sessionId)
+      const history = saved ?? (this.sessions.messages(sessionId).length ? this.rebuildFor(sessionId, systemPrompt) : null)
+      return history?.length ? withSystemPrompt(history, systemPrompt) : (systemPrompt ? [{ type: 'system' as const, text: systemPrompt }] : null)
+    }
+    if (!remoteModel && a?.sessionId !== sessionId) await this.loadState(sessionId, modelId, historyNow())
+    signal?.throwIfAborted()
+    // Read again after the wait: a chat opened ahead of its next message can be edited meanwhile.
+    const fullHistory = historyNow()
     if (fullHistory?.length) chat.setChatHistory(fullHistory)
     this.active = { sessionId, modelId, systemPrompt, chat }
     return chat
@@ -1081,10 +1240,16 @@ export class ChatRunner extends EventEmitter {
     return this.promptFor(sessionId, agent, tools, memoryText, buildInstructionSetup)
   }
 
-  private frozenFor(sessionId: string, _agent: AgentProfile): { systemPrompt: string; tools: ToolDef[] } | null {
+  private frozenFor(sessionId: string, agent: AgentProfile): FrozenPrompt | null {
     const frozen = this.sessions.loadContext(sessionId).instructions
     if (!frozen) return null
-    return { systemPrompt: frozen.systemPrompt, tools: frozen.tools.flatMap((name) => findTool(name) ?? []) }
+    // A chat frozen before its tools were kept word for word knows only their names, until its instructions are refreshed.
+    const tools = frozen.definitions?.map((d) => thawTool(d, sessionId)) ?? frozen.tools.flatMap((name) => findTool(name) ?? [])
+    return { systemPrompt: frozen.systemPrompt, tools, checkIn: frozen.checkIn ?? this.wantsCheckIn(agent, tools) }
+  }
+
+  private wantsCheckIn(agent: AgentProfile, tools: ToolDef[]): boolean {
+    return shouldAttachCheckIn(true, tools.length > 0, agent.remindEvery, DEFAULT_REMIND_EVERY)
   }
 
   private callable(sessionId: string, agent: AgentProfile, tools: ToolDef[]): ToolDef[] {
@@ -1107,7 +1272,7 @@ export class ChatRunner extends EventEmitter {
     return buildInstructions(agent, toolsFor(agent), this.memoryFor(agent))
   }
 
-  instructionsFor(sessionId: string, agent: AgentProfile): { systemPrompt: string; tools: ToolDef[] } {
+  instructionsFor(sessionId: string, agent: AgentProfile): FrozenPrompt {
     return this.frozenFor(sessionId, agent) ?? this.freeze(sessionId, agent, this.allowedFor(sessionId, agent))
   }
 
@@ -1238,17 +1403,19 @@ export class ChatRunner extends EventEmitter {
     this.sessions.saveContext(sessionId, { instructions: { ...ctx.instructions, acceptedMemory: this.memoryFor(agent) } })
   }
 
-  private freeze(sessionId: string, agent: AgentProfile, tools: ToolDef[]): { systemPrompt: string; tools: ToolDef[] } {
+  private freeze(sessionId: string, agent: AgentProfile, tools: ToolDef[]): FrozenPrompt {
     const memoryText = this.memoryFor(agent)
     const template = this.promptFor(sessionId, agent, tools, memoryText)
     const setup = this.setupFor(sessionId, agent, tools, memoryText)
     const record = new HydrationRecord()
     const systemPrompt = this.promptFor(sessionId, agent, tools, memoryText, (a, t, m, scene, dm) => buildHydratedInstructions(a, t, m, scene, dm, record))
+    const definitions = tools.map(freezeTool)
+    const checkIn = this.wantsCheckIn(agent, tools)
     this.sessions.saveContext(sessionId, {
-      instructions: { systemPrompt, template, setup, tools: tools.map((t) => t.name), workspace: agent.workspace, builtAt: Date.now(), memory: memoryText, hydrated: record.list() },
+      instructions: { systemPrompt, template, setup, tools: tools.map((t) => t.name), definitions, checkIn, workspace: agent.workspace, builtAt: Date.now(), memory: memoryText, hydrated: record.list() },
       usage: null
     })
-    return { systemPrompt, tools }
+    return { systemPrompt, tools: definitions.map((d) => thawTool(d, sessionId)), checkIn }
   }
 
   instructionsChanged(sessionId: string): boolean {
@@ -1494,7 +1661,8 @@ export class ChatRunner extends EventEmitter {
     // Text for the model that comes out blank would reach the agent as a turn with nothing in it, so the
     // user's own words are sent instead.
     const resolvedModelText = rolledModelText?.trim() ? rolledModelText : undefined
-    const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+    const frozen = this.instructionsFor(sessionId, agent)
+    const { systemPrompt, tools } = frozen
     const ctx = this.sessions.loadContext(sessionId)
     const pending = ctx.summaries.find((s) => s.upTo === NEXT_TURN) ?? null
     const fileBlock = files.length
@@ -1611,25 +1779,27 @@ export class ChatRunner extends EventEmitter {
       turn.message.parts.push(part)
       this.emitEvent('message.part', { sessionId, messageId: turn.message.id, part })
     }
-    void this.generate(turn, modelId, chat, tools)
+    void this.generate(turn, modelId, chat, frozen)
     return { userMessageId: turn.userMessageId, assistantMessageId: turn.message.id }
   }
 
-  private async generate(turn: Turn, modelId: string, chat: ApiChat, tools: ToolDef[]): Promise<void> {
+  private async generate(turn: Turn, modelId: string, chat: ApiChat, frozen: FrozenPrompt): Promise<void> {
     const { sessionId, message, controller } = turn
+    const { tools } = frozen
     const config = this.configFor(modelId, turn.agent, sessionId)
     const sampling = promptOptions(config, turn.agent.sampling)
-    const functions = tools.length ? buildFunctions(this.callable(sessionId, turn.agent, tools), this.hooks(turn)) : undefined
     const local = chat.local
-    if (local && functions && shouldAttachCheckIn(local, tools.length > 0, turn.agent.remindEvery, DEFAULT_REMIND_EVERY))
-      functions[CHECK_IN] = {
-        description: CHECK_IN_TOOL_SCHEMA.description,
-        params: CHECK_IN_TOOL_SCHEMA.params,
-        handler: () => {
-          const messages = this.sessions.messages(sessionId)
-          return checkInText(messages, tools, 1, activeSummary(this.sessions.loadContext(sessionId).summaries, messages)) ?? ''
-        }
-      }
+    const handlers = new Map(Object.entries(tools.length ? buildFunctions(this.callable(sessionId, turn.agent, tools), this.hooks(turn)) : {}).map(([name, f]) => [name, f.handler]))
+    handlers.set(CHECK_IN, () => {
+      const messages = this.sessions.messages(sessionId)
+      return checkInText(messages, tools, 1, activeSummary(this.sessions.loadContext(sessionId).summaries, messages)) ?? ''
+    })
+    const missing = (): never => {
+      throw new ToolError('That tool is no longer available.')
+    }
+    const functions = tools.length
+      ? Object.fromEntries(Object.entries(this.toolSchemasFor(frozen, local)).map(([name, schema]) => [name, { ...schema, handler: handlers.get(name) ?? missing }]))
+      : undefined
     const takeImages = () => {
       const out = turn.pendingImages ?? []
       turn.pendingImages = []
@@ -1667,10 +1837,13 @@ export class ChatRunner extends EventEmitter {
         // and nothing can be prompted while the slot is still being written.
         this.cancelSave(sessionId)
         await this.cache.saves.slotFree()
+        this.cache.setLive(sessionId)
+        this.slotHistory = null
       }
       await chat.prompt(turn.modelPrompt, {
         ...sampling,
         toolChoice: effectiveToolChoice,
+        cachePrefix: true,
         maxRounds: turn.agent.maxToolRounds || undefined,
         images: turn.images,
         takeImages,
@@ -1711,13 +1884,13 @@ export class ChatRunner extends EventEmitter {
     }
     const history = this.active?.chat === chat && !chat.disposed ? chat.getChatHistory() : null
     if (local && !chat.disposed) {
-      this.ramTracker.syncBoot(this.stateKey(modelId))
+      this.ramTracker.syncBoot(this.runKey(modelId))
       if (message.status === 'aborted') {
         this.ramTracker.markAborted(sessionId)
       } else {
         this.ramTracker.markSeen(sessionId)
       }
-      this.cache.setLive(sessionId, chat.used > 0 ? chat.used : null)
+      this.holdSlot(sessionId, chat)
     }
     if (!chat.disposed) {
       try {
@@ -1772,7 +1945,8 @@ export class ChatRunner extends EventEmitter {
     this.maintain(sessionId)
     if (local) {
       this.cache.changed(sessionId)
-      if (message.status === 'complete' && contextPrefs.get().saveMode === 'reply' && this.active?.sessionId === sessionId && !this.active.chat.disposed) {
+      // A chat being read again is saved once it has been: what the slot holds until then is about to be cut.
+      if (message.status === 'complete' && !this.readingAhead && contextPrefs.get().saveMode === 'reply' && this.active?.sessionId === sessionId && !this.active.chat.disposed) {
         this.queueSave(this.active, 'reply')
       }
     }
@@ -1802,11 +1976,15 @@ export class ChatRunner extends EventEmitter {
       const saved = this.sessions.loadContext(sessionId).usage
       let usage = fresh ? this.measure(systemPrompt, tools, this.sessions.loadHistory(sessionId) ?? [], agent) : saved
       if (!usage) return
+      let trimmed = false
       if (usage.used / usage.size >= agent.context.trimAt) {
         const messages = this.sessions.messages(sessionId)
         const summary = activeSummary(this.sessions.loadContext(sessionId).summaries, messages)
         const plan = planTrim(messages, this.sessions.turnModels(sessionId), summary, agent.context.keepTurns, (t) => this.count(t), this.fitFor(sessionId))
-        if (plan.parts.length) {
+        // Every trim makes the model read what follows it again. A chat past the limit has a little more to trim after every
+        // reply, so it waits until a trim frees at least as much as it costs, or until the context is nearly full.
+        if (plan.parts.length && (plan.freed >= plan.reread || usage.used / usage.size >= agent.context.summaryAt)) {
+          trimmed = true
           for (const m of applyTrim(plan, this.sessions.outputsDir(sessionId))) this.sessions.appendMessage(sessionId, m)
           const history = this.rebuildFor(sessionId, systemPrompt)
           this.applyHistory(sessionId, history)
@@ -1820,13 +1998,10 @@ export class ChatRunner extends EventEmitter {
         this.emitEvent('context.usage', { sessionId, usage })
       }
       const isGameplay = isGameplayScene(this.sessions.get(sessionId).scene)
-      if (!isGameplay && agent.context.autoSummary && usage.used / usage.size >= agent.context.summaryAt) {
-        try {
-          this.compact(sessionId)
-        } catch {
-          return
-        }
-      }
+      const messages = this.sessions.messages(sessionId)
+      const canSummarise = planSummary(messages, activeSummary(this.sessions.loadContext(sessionId).summaries, messages), agent.context.keepTurns) !== null
+      if (!isGameplay && agent.context.autoSummary && canSummarise && usage.used / usage.size >= agent.context.summaryAt) this.compact(sessionId)
+      else if (trimmed) this.readAhead(sessionId)
     } catch (err) {
       this.emitEvent('engine.problem', { severity: 'error', area: 'chat', sessionId, message: `Could not tidy the chat's context: ${err instanceof Error ? err.message : String(err)}` })
     }
@@ -1835,7 +2010,7 @@ export class ChatRunner extends EventEmitter {
   compact(sessionId: string): { turns: number } {
     this.assertIdle(sessionId)
     const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
-    const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+    const frozen = this.instructionsFor(sessionId, agent)
     const messages = this.sessions.messages(sessionId)
     const ctx = this.sessions.loadContext(sessionId)
     const current = activeSummary(ctx.summaries, messages)
@@ -1844,58 +2019,53 @@ export class ChatRunner extends EventEmitter {
     const controller = new AbortController()
     this.compacting = { sessionId, controller }
     this.emitEvent('context.compacting', { sessionId, active: true })
-    void this.runCompact(sessionId, agent, systemPrompt, tools, plan, current, controller)
+    void this.runCompact(sessionId, agent, frozen, plan, current, controller)
     return { turns: plan.turns }
   }
 
-  private async summarise(chat: ApiChat, modelId: string, agent: AgentProfile, tools: ToolDef[], withTools: boolean, signal: AbortSignal, request: (maxWords: number) => string = summaryRequest) {
+  /** Asks for a summary of the chat. The tools are always sent, or the model would read the whole chat again without them; `toolChoice` is what stops it calling them. */
+  private async summarise(sessionId: string, chat: ApiChat, modelId: string, agent: AgentProfile, frozen: FrozenPrompt, toolChoice: ToolChoiceMode, signal: AbortSignal, request: (maxWords: number) => string = summaryRequest) {
     const maxTokens = Math.max(256, Math.min(2048, Math.floor(chat.contextSize * 0.12)))
     const local = new AbortController()
     const stop = () => local.abort()
     signal.addEventListener('abort', stop)
     let calls = 0
-    const functions =
-      withTools && tools.length
-        ? Object.fromEntries(
-            tools.map((t) => [
-              t.name,
-              {
-                description: toolIntent(t),
-                params: t.params,
-                handler: () => {
-                  calls += 1
-                  if (calls > 1) local.abort()
-                  return TOOLS_OFF
-                }
-              }
-            ])
-          )
-        : undefined
-    const config = this.configFor(modelId, agent, this.compacting?.sessionId ?? null)
+    const handler = (): string => {
+      calls += 1
+      if (calls > 1) local.abort()
+      return TOOLS_OFF
+    }
+    const functions = frozen.tools.length
+      ? Object.fromEntries(Object.entries(this.toolSchemasFor(frozen, chat.local)).map(([name, schema]) => [name, { ...schema, handler }]))
+      : undefined
+    const config = this.configFor(modelId, agent, sessionId)
     const sampling = promptOptions(config, agent.sampling)
     try {
       const text = await chat.prompt(request(Math.floor(maxTokens * 0.6)), {
         ...sampling,
         ...(chat.local ? { extra: serverSampling(sampling, thinkingLevel(config), config) } : {}),
         ...(functions ? { functions } : {}),
+        toolChoice,
+        cachePrefix: true,
         maxTokens,
         signal: local.signal
       })
       return { text: text.trim(), toolLoop: calls > 1 }
     } finally {
       signal.removeEventListener('abort', stop)
+      if (!chat.disposed && chat.local) this.holdSlot(sessionId, chat)
     }
   }
 
   private async runCompact(
     sessionId: string,
     agent: AgentProfile,
-    systemPrompt: string,
-    tools: ToolDef[],
+    frozen: FrozenPrompt,
     plan: NonNullable<ReturnType<typeof planSummary>>,
     current: ContextSummary | null,
     controller: AbortController
   ): Promise<void> {
+    const { systemPrompt, tools } = frozen
     let chat: ApiChat | null = null
     let full: ChatHistoryItem[] | null = null
     let done = false
@@ -1903,12 +2073,12 @@ export class ChatRunner extends EventEmitter {
       const modelId = await this.ensureModel(agent, sessionId)
       chat = await this.ensureChat(sessionId, modelId, systemPrompt)
       full = chat.getChatHistory()
-      const before = rebuildHistory({ systemPrompt, messages: plan.before, slices: this.sessions.turnModels(sessionId), summary: current, fit: this.fitFor(sessionId) })
+      const before = rebuildHistory({ systemPrompt, messages: plan.before, slices: this.sessions.turnModels(sessionId), summary: current, fit: this.fitFor(sessionId), imagesOf: userImages })
       chat.setChatHistory(before)
-      let result = await this.summarise(chat, modelId, agent, tools, true, controller.signal)
+      let result = await this.summarise(sessionId, chat, modelId, agent, frozen, 'auto', controller.signal)
       if (result.toolLoop && !controller.signal.aborted) {
         chat.setChatHistory(before)
-        result = await this.summarise(chat, modelId, agent, tools, false, controller.signal)
+        result = await this.summarise(sessionId, chat, modelId, agent, frozen, 'none', controller.signal)
       }
       if (controller.signal.aborted) throw new Error('Summary cancelled')
       if (!result.text) throw new Error('The model wrote an empty summary. Try summarising again; if it keeps happening, give this agent a different model in Agents.')
@@ -1931,7 +2101,10 @@ export class ChatRunner extends EventEmitter {
     } finally {
       this.compacting = null
       this.emitEvent('context.compacting', { sessionId, active: false })
-      if (done) this.emitEvent('context.compacted', { sessionId, trimmed: 0, summarised: plan.turns })
+      if (done) {
+        this.emitEvent('context.compacted', { sessionId, trimmed: 0, summarised: plan.turns })
+        this.readAhead(sessionId)
+      }
     }
   }
 
@@ -1956,7 +2129,7 @@ export class ChatRunner extends EventEmitter {
     this.assertIdle(sessionId)
     if (!this.sessions.messages(sessionId).length) throw new Error('This chat is empty, so there is nothing to hand off. Send a message first, or just start a new chat.')
     const agent = this.agents.getOrDefault(this.sessions.get(sessionId).agentId)
-    const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+    const frozen = this.instructionsFor(sessionId, agent)
     const controller = new AbortController()
     this.compacting = { sessionId, controller }
     this.emitEvent('context.compacting', { sessionId, active: true })
@@ -1964,12 +2137,12 @@ export class ChatRunner extends EventEmitter {
     let full: ChatHistoryItem[] | null = null
     try {
       const modelId = await this.ensureModel(agent, sessionId)
-      chat = await this.ensureChat(sessionId, modelId, systemPrompt)
+      chat = await this.ensureChat(sessionId, modelId, frozen.systemPrompt)
       full = chat.getChatHistory()
-      let result = await this.summarise(chat, modelId, agent, tools, true, controller.signal, handoffRequest)
+      let result = await this.summarise(sessionId, chat, modelId, agent, frozen, 'auto', controller.signal, handoffRequest)
       if (result.toolLoop && !controller.signal.aborted) {
         chat.setChatHistory(full)
-        result = await this.summarise(chat, modelId, agent, tools, false, controller.signal, handoffRequest)
+        result = await this.summarise(sessionId, chat, modelId, agent, frozen, 'none', controller.signal, handoffRequest)
       }
       if (controller.signal.aborted) throw new Error('Handoff cancelled')
       if (!result.text) throw new Error('The model wrote an empty handoff. Run /offboard again; if it keeps happening, give this agent a different model in Agents.')
@@ -2155,7 +2328,8 @@ export class ChatRunner extends EventEmitter {
     const prompt = messageText(plan.user)
     const modelPrompt = plan.user.modelText ?? prompt
     if (!modelPrompt.trim()) throw new Error('That message had nothing in it for the model to answer, so there is nothing to write again.')
-    const { systemPrompt, tools } = this.instructionsFor(sessionId, agent)
+    const frozen = this.instructionsFor(sessionId, agent)
+    const { systemPrompt, tools } = frozen
 
     const versions = this.versionsOf(plan.reply)
     const shownAt = plan.reply.shown ?? versions.length - 1
@@ -2230,7 +2404,7 @@ export class ChatRunner extends EventEmitter {
     }
     this.turn = turn
     this.emitEvent('turn.start', { sessionId, userMessage: copy(user), assistantMessage: copy(message) })
-    void this.generate(turn, modelId, chat, tools)
+    void this.generate(turn, modelId, chat, frozen)
     return { assistantMessageId: message.id }
   }
 

@@ -1,10 +1,12 @@
 import { DoorOpen, Film, Flame, PackageOpen, Sparkles, Store, Swords } from 'lucide-react'
-import { EmitEvent, WorldPiece } from '@shared/game/components'
+import { EmitEvent, OpenStoryboard, WorldPiece } from '@shared/game/components'
+import type { Storyboard } from '@shared/game/storyboards'
 import type { Component, ComponentDef, ComponentRecord } from '@shared/game/core'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { toast } from '../../../store/toasts'
 import { playViewEvents } from '../viewActs/registry'
+import { runPlayStoryboard } from '../storyboard/runPlayStoryboard'
 import { registerVerbRunner, type VerbRunContext } from './registry'
 
 function recordToDef(r: ComponentRecord): ComponentDef {
@@ -41,7 +43,23 @@ registerVerbRunner(EmitEvent.activate.id, EmitEvent, {
 })
 
 registerVerbRunner('world.openShop', WorldPiece, { icon: Store, run: runSingleWorldPiece })
-registerVerbRunner('world.openStoryboard', WorldPiece, { icon: Film, run: runSingleWorldPiece })
+registerVerbRunner('world.openStoryboard', OpenStoryboard, {
+  icon: Film,
+  run: ({ world, mapId, character, object, linkPath }, board) =>
+    void runPlayStoryboard({
+      world,
+      title: object.name,
+      binding: {
+        storyboardId: board.storyboardId || undefined,
+        propertyOverrides: board.propertyOverrides,
+        subInputs: board.subInputs,
+        graph: board.graph as Storyboard | null
+      },
+      actorSheet: character,
+      linkPath,
+      caster: { placed: { map: mapId, id: object.id } }
+    })
+})
 registerVerbRunner('world.travel', WorldPiece, { icon: DoorOpen, run: runSingleWorldPiece })
 registerVerbRunner('world.rest', WorldPiece, { icon: Flame, run: runSingleWorldPiece })
 registerVerbRunner('world.loot', WorldPiece, { icon: PackageOpen, run: runSingleWorldPiece })

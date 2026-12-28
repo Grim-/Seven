@@ -1,7 +1,7 @@
 import { bindBiome, blankMap, compAt, gridOf, numberValue, portType, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec, type PortType } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { identityOf, numIn } from '../io'
-import { BiomePort, BoolPort, MapPort, PolyPort, Vec2Port } from '../ports'
+import { identityOf, numIn, placeOf } from '../io'
+import { BoolPort, MapPort, PolyPort, Vec2Port, fillPort } from '../ports'
 
 export class PlaceStampNode extends MapNodeDef {
   readonly id = 'stamp_apply'
@@ -13,7 +13,7 @@ export class PlaceStampNode extends MapNodeDef {
   readonly inputs: readonly MapInputSpec[] = [
     new MapPort('base', 'Map', { hint: 'Map to stamp onto', optional: true }),
     new PolyPort('mask', 'Stamp', { hint: 'What to place, at its own size.' }),
-    new BiomePort('fill', 'Fill', { hint: 'Biome or Tile under the stamp', stored: 'fresh_water' }),
+    fillPort(),
     new Vec2Port('offset', 'Position', { default: [0, 0], span: { min: -256, max: 256, step: 1 }, hint: 'X and Y in tiles.' }),
     new BoolPort('center', 'Center Stamp on Map', { default: true })
   ]
@@ -29,6 +29,8 @@ export class PlaceStampNode extends MapNodeDef {
   evaluate(io: GraphNodeIO): GraphNodeResult {
     const base = io.input('base')
     const { width: w, height: h } = base?.kind === 'map' ? base.map : io
+    // The stamp's place is in the whole map; the part worked out takes the cells of it that fall inside.
+    const { column, row, whole } = placeOf(io, w, h)
     const stampValue = io.input('mask')
     if (stampValue?.kind !== 'number') {
       if (stampValue) io.issue('Stamp takes a number type')
@@ -38,17 +40,16 @@ export class PlaceStampNode extends MapNodeDef {
     const rawOy = Math.round(numIn(io, 'offset', 0, 1))
     const center = numIn(io, 'center', 1) > 0
     const lanes = stampValue.lanes.map((comp) => {
-      const sw = typeof comp === 'number' ? w : comp.width
-      const sh = typeof comp === 'number' ? h : comp.height
-      const ox = center ? Math.floor((w - sw) / 2) + rawOx : rawOx
-      const oy = center ? Math.floor((h - sh) / 2) + rawOy : rawOy
+      const sw = typeof comp === 'number' ? whole.width : comp.width
+      const sh = typeof comp === 'number' ? whole.height : comp.height
+      const ox = (center ? Math.floor((whole.width - sw) / 2) + rawOx : rawOx) - column
+      const oy = (center ? Math.floor((whole.height - sh) / 2) + rawOy : rawOy) - row
       const out = new Float32Array(w * h)
-      for (let sy = 0; sy < sh; sy++) {
+      for (let sy = Math.max(0, -oy); sy < Math.min(sh, h - oy); sy++) {
         const ty = oy + sy
-        if (ty < 0 || ty >= h) continue
-        for (let sx = 0; sx < sw; sx++) {
+        for (let sx = Math.max(0, -ox); sx < Math.min(sw, w - ox); sx++) {
           const tx = ox + sx
-          if (tx >= 0 && tx < w) out[ty * w + tx] = typeof comp === 'number' ? comp : comp.values[sy * sw + sx]
+          out[ty * w + tx] = typeof comp === 'number' ? comp : comp.values[sy * sw + sx]
         }
       }
       return gridOf(w, h, out)

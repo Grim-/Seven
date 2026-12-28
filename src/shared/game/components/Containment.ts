@@ -1,5 +1,6 @@
 import type { Captor } from '../interfaces/Captor'
 import type { Animate } from '../interfaces/Animate'
+import type { Boardable } from '../interfaces/Boardable'
 import { Component, registerComponent, restoreComponent, type ConditionDef, GameEntity, type EntityRecord, type TooltipRow, type Verb } from '../core'
 import { conditionsHold } from '../rules/conditions'
 import { Resource } from './Resource'
@@ -20,7 +21,7 @@ export interface SealedBeing {
   home: SealedHome | null
 }
 
-export class Containment extends Component implements Animate, Captor {
+export class Containment extends Component implements Animate, Boardable, Captor {
   static readonly type: string = 'containment'
   static readonly LABEL: string = 'Containment'
   static readonly ICON: string = 'FlaskConical'
@@ -55,6 +56,10 @@ export class Containment extends Component implements Animate, Captor {
 
   get interiorPlace(): string {
     return String(this.params.interiorPlace || '').trim()
+  }
+
+  spaceInside() {
+    return this.interiorMap ? { map: this.interiorMap, spot: null, place: this.interiorPlace } : null
   }
 
   get binding(): string {

@@ -1,14 +1,15 @@
 import type { InteractionKey } from '@shared/game/components/InteractionPoint'
 import { beingTalk } from '../beingTokens'
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Crosshair, Crown, DoorOpen, Flame, Layers, MessageCircle, Navigation, Users } from 'lucide-react'
-import { CommandTable, Equipment, Inventory, Item, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
+import { heldItems, CommandTable, Progression, matchingFactionAuthority, recordHealth, recordStat } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import { defaultDialogueTree } from '@shared/game/dialogue'
 import { hasStoryboardBinding } from '@shared/game/storyboards'
 import { showName } from '@shared/ids'
 import { splitNpcRef } from '@shared/worldNpcs'
 import { engine } from '../../../lib/ipc'
+import { useLive } from '../../../lib/useLive'
 import { failed } from '../../../lib/notify'
 import { tokenPoint, type MapToken } from '../../maps/TokenLayer'
 import { buffChips } from '../battle/buffChips'
@@ -19,7 +20,8 @@ import { usePlayMode } from '../state/playModeStore'
 import { runPlayStoryboard } from '../storyboard/runPlayStoryboard'
 import { findGameplaySession } from '../gameplaySession'
 import { useSessions } from '../../../store/sessions'
-import { isTypingTarget } from '../../../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../../../store/keybinds'
+import { PLAY_FOCUS_KEYS, PLAY_PARTY_KEY } from '../playKeybinds'
 import { cn } from '../../../lib/cn'
 import {
   AgentNarrationStream,
@@ -33,6 +35,9 @@ import {
   type UnitCardData
 } from '../hud'
 import { ClockHud } from '../hud/ClockHud'
+import { StageVeil } from '../hud/StageVeil'
+import { StageWorkNote } from '../hud/StageWorkNote'
+import { stageVeiled, useStageWork } from '../hud/stageWork'
 import { VoyageBar } from '../hud/VoyageBar'
 import { GameMenu } from '../screens'
 import type { PlayHud, PlayScene } from './PlayScene'
@@ -117,6 +122,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
   const updateSettings = useGameplaySettings((s) => s.update)
   const enterShop = usePlayMode((s) => s.enterShop)
   const enterCommandTable = usePlayMode((s) => s.enterCommandTable)
+  const factions = useLive(() => engine('factions.list', { world: hud.world, layer: 'play' }), 'factions.changed', [hud.world]) ?? []
   const openRestModal = usePlayMode((s) => s.openRestModal)
   const openLootModal = usePlayMode((s) => s.openLootModal)
   const sessions = useSessions((s) => s.list)
@@ -149,17 +155,13 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
 
   const fieldCommandItem = (() => {
     if (!playerEntity || !playerToken?.visitor.game) return null
-    const worn = playerEntity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? []
-    const bag = playerEntity.comp(Inventory)?.items ?? []
-    for (const it of [...worn, ...bag]) {
+    for (const it of heldItems(playerEntity, { wornFirst: true })) {
       const ct = it.comp(CommandTable)
       if (!ct) continue
       if (!ct.usable()) continue
-      const auth = matchingFactionAuthority(playerToken.visitor.game, hud.catalog, {
-        factionId: ct.factionId || undefined,
-        requiredRank: ct.requiredRank
-      })
-      if (auth) return { item: it, ct }
+      const faction = factions.find((f) => f.id === ct.factionId)
+      if (!faction || !hud.catalog) continue
+      if (matchingFactionAuthority(playerToken.visitor.game, hud.catalog, faction, ct.requiredRank ? { atLeastRank: ct.requiredRank } : {})) return { item: it, ct }
     }
     return null
   })()
@@ -172,25 +174,16 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
     else hud.nav?.resetCamera?.()
   }
 
-  // Hotkeys: `G` toggles Party Hub, `Home` or `Space` smoothly focuses camera on active character
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      if (isTypingTarget(e)) return
-      if (e.code === 'KeyG') {
-        e.preventDefault()
-        setPartyOpen((prev) => !prev)
-      } else if ((e.code === 'Home' || e.code === 'Space') && !conversationOpen) {
-        e.preventDefault()
-        focusSheet(hud.screenSheet ?? hud.player)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  })
+  useKeyActions([
+    { id: PLAY_PARTY_KEY, state: ANY_STATE, once: true, run: () => setPartyOpen((prev) => !prev) },
+    ...PLAY_FOCUS_KEYS.map((id) => ({ id, state: ANY_STATE, once: true, when: () => !conversationOpen, run: () => focusSheet(hud.screenSheet ?? hud.player) }))
+  ])
+  const stageWork = useStageWork(hud.mapId)
+  const veiled = stageVeiled(hud.stageShown, hud.mapStocked, stageWork)
 
   return (
     <>
+      {veiled && <StageVeil work={stageWork} backdropImage={hud.backdropImage} dayPhase={hud.dayPhase} />}
       <SpeechBubbleOverlay tokens={hud.tokens} camera={hud.camera} />
 
       {/* BG3-STYLE ILLUSTRATED PARTY PORTRAIT CARDS (UPPER-LEFT EDGE, ZERO BLACK BOXES) */}
@@ -203,6 +196,10 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           onInspect={(s) => {
             hud.setScreenSheet(s)
             hud.setScreen('character')
+          }}
+          onScreen={(s, screen) => {
+            hud.setScreenSheet(s)
+            hud.setScreen(screen)
           }}
         />
       )}
@@ -310,7 +307,7 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
                 enterCommandTable({
                   title: fieldCommandItem.ct.title || String(fieldCommandItem.item.params.label || 'Field Command'),
                   subtitle: fieldCommandItem.ct.subtitle || undefined,
-                  factionId: fieldCommandItem.ct.factionId || undefined,
+                  factionId: fieldCommandItem.ct.factionId,
                   requiredRank: fieldCommandItem.ct.requiredRank,
                   backdropImage: fieldCommandItem.ct.backdropImage || null,
                   returnTo: 'explore'
@@ -433,30 +430,40 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         <div
           data-canvas-ui
           className={cn(
-            'pointer-events-auto absolute top-14 z-20 flex items-center gap-1.5 transition-all duration-300 ease-out select-none',
+            'pointer-events-none absolute top-14 z-20 flex flex-col items-end gap-1.5 transition-all duration-300 ease-out select-none [&>*]:pointer-events-auto',
             hud.placeKey ? 'right-[360px]' : 'right-3'
           )}
         >
-          <button
-            type="button"
-            onClick={() => focusSheet(hud.screenSheet ?? hud.player)}
-            title="Focus camera on character [Space / Home]"
-            className="shell-slate flex h-7 w-7 items-center justify-center p-0 text-dim shadow-md hover:text-ink cursor-pointer"
-          >
-            <Crosshair className="h-3.5 w-3.5" />
-          </button>
+          <div className="flex items-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => focusSheet(hud.screenSheet ?? hud.player)}
+              title="Focus camera on character [Space / Home]"
+              className="shell-slate flex h-7 w-7 items-center justify-center p-0 text-dim shadow-md hover:text-ink cursor-pointer"
+            >
+              <Crosshair className="h-3.5 w-3.5" />
+            </button>
 
-          <button
-            type="button"
-            onClick={() => updateSettings({ cameraFollow: !cameraFollow })}
-            title={cameraFollow ? 'Camera Follow: ON (click for free camera)' : 'Camera Follow: OFF (free camera — click to follow)'}
-            className={cn(
-              'shell-slate flex h-7 w-7 items-center justify-center p-0 shadow-md cursor-pointer',
-              cameraFollow ? 'border-l-2 border-l-accent text-accent' : 'text-faint hover:text-ink'
-            )}
-          >
-            <Navigation className="h-3.5 w-3.5" />
-          </button>
+            <button
+              type="button"
+              onClick={() => updateSettings({ cameraFollow: !cameraFollow })}
+              title={cameraFollow ? 'Camera Follow: ON (click for free camera)' : 'Camera Follow: OFF (free camera — click to follow)'}
+              className={cn(
+                'shell-slate flex h-7 w-7 items-center justify-center p-0 shadow-md cursor-pointer',
+                cameraFollow ? 'border-l-2 border-l-accent text-accent' : 'text-faint hover:text-ink'
+              )}
+            >
+              <Navigation className="h-3.5 w-3.5" />
+            </button>
+          </div>
+          {hud.exitInterior ? (
+            <button type="button" className="shell-slate flex items-center gap-2 px-3 py-1 text-ink" onClick={hud.exitInterior}>
+              <DoorOpen className="h-4 w-4" />Leave interior
+            </button>
+          ) : (
+            <VoyageBar deckWalk={hud.deckWalk} world={hud.world} mapId={hud.mapId} />
+          )}
+          {hud.overview}
         </div>
       )}
 
@@ -480,16 +487,21 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
         onClose={() => setPartyOpen(false)}
       />
 
-      {!conversationOpen && (
-        <AgentNarrationStream
-          sessionId={narrationSessionId}
-          worldId={hud.world}
-          saveId={hud.saveId}
-          playerSheet={hud.player}
-          playerName={playerName}
-          placeKey={hud.placeKey}
-        />
-      )}
+      {/* TOP OF THE STAGE: THE NARRATION, AND BELOW IT (NEVER OVER IT) THE NOTE OF WORK BEHIND THE STAGE */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-20 flex flex-col items-center">
+        {!conversationOpen && (
+          <AgentNarrationStream
+            sessionId={narrationSessionId}
+            worldId={hud.world}
+            saveId={hud.saveId}
+            playerSheet={hud.player}
+            playerName={playerName}
+            placeKey={hud.placeKey}
+            className="relative w-full"
+          />
+        )}
+        {!veiled && <StageWorkNote items={stageWork} className="mt-1" />}
+      </div>
 
       {!hud.embedded && (
         <PlayerChatOverlay
@@ -529,13 +541,6 @@ function ExploreScreen({ hud }: { hud: PlayHud }) {
           offsetRight={Boolean(hud.placeKey)}
         />
       )}
-
-      {!conversationOpen && hud.exitInterior && (
-        <button type="button" data-canvas-ui className="shell-slate pointer-events-auto absolute right-3 top-16 flex items-center gap-2 px-3 py-1 text-ink" onClick={hud.exitInterior}>
-          <DoorOpen className="h-4 w-4" />Leave interior
-        </button>
-      )}
-      {!conversationOpen && !hud.exitInterior && <VoyageBar deckWalk={hud.deckWalk} world={hud.world} mapId={hud.mapId} offsetRight={Boolean(hud.placeKey)} />}
 
       {/* UNIFIED COMPACT PLAYABLE CARD HAND (ABILITIES + ITEMS + STORY DECK) */}
       {!conversationOpen && (

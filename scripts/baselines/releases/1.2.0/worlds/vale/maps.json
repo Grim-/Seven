@@ -1,0 +1,380 @@
+{
+  "maps": [
+    {
+      "map": "town",
+      "shapes": {
+        "square": {
+          "kind": "box",
+          "x": 96,
+          "y": 96,
+          "w": 256,
+          "h": 128
+        },
+        "inn": {
+          "kind": "box",
+          "x": 320,
+          "y": 320,
+          "w": 128,
+          "h": 128
+        }
+      },
+      "regionShapes": {
+        "north": {
+          "kind": "box",
+          "x": 0,
+          "y": 0,
+          "w": 640,
+          "h": 320
+        }
+      },
+      "regionSeeds": {},
+      "spawns": {
+        "inn": {
+          "x": 384,
+          "y": 470
+        }
+      },
+      "stand": {},
+      "triggers": [
+        {
+          "id": "note",
+          "name": "note",
+          "type": "note",
+          "shape": {
+            "kind": "box",
+            "x": 512,
+            "y": 512,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "interact",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "text": "A worn sign."
+          },
+          "comps": []
+        },
+        {
+          "id": "play",
+          "name": "play",
+          "type": "play",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "actions": "- Search the crates",
+            "decisions": "- Leave or stay"
+          },
+          "comps": []
+        },
+        {
+          "id": "gift",
+          "name": "gift",
+          "type": "give_item",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": true,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "found_rope",
+          "values": {
+            "item": "rope",
+            "count": 2,
+            "gold": 5,
+            "text": "A coil of rope."
+          },
+          "comps": []
+        },
+        {
+          "id": "to-house",
+          "name": "to-house",
+          "type": "change_map",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "key",
+          "needsFlag": "door_open",
+          "hiddenIfFlag": "burned",
+          "setsFlag": "",
+          "values": {
+            "map": "house",
+            "place": "hall"
+          },
+          "comps": []
+        },
+        {
+          "id": "to-world",
+          "name": "to-world",
+          "type": "change_world",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "world": "elsewhere",
+            "map": "shore",
+            "place": "pier"
+          },
+          "comps": []
+        },
+        {
+          "id": "check",
+          "name": "check",
+          "type": "check",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "question": "Climb?",
+            "check": "athletics",
+            "against": "dc",
+            "dc": 14,
+            "hideDc": false,
+            "creature": "",
+            "creatureCheck": "",
+            "pass": "Up you go.",
+            "fail": "You slip.",
+            "passFlag": "climbed",
+            "failFlag": "fell",
+            "passItem": "",
+            "passCount": 1,
+            "passGold": 0
+          },
+          "comps": []
+        },
+        {
+          "id": "rolled",
+          "name": "rolled",
+          "type": "rolled",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "question": "What is there?",
+            "die": 2,
+            "options": [
+              "Gold",
+              "A rat"
+            ]
+          },
+          "comps": []
+        },
+        {
+          "id": "shop",
+          "name": "shop",
+          "type": "shop",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "stock": [
+              "rope",
+              "torch"
+            ],
+            "buyRate": 1.5,
+            "sellRate": 0.25,
+            "text": "Welcome."
+          },
+          "comps": []
+        },
+        {
+          "id": "trap",
+          "name": "trap",
+          "type": "effects",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "values": {
+            "caster": "",
+            "effects": [
+              {
+                "type": "world.setFlag",
+                "on": "OnUse",
+                "emit": "",
+                "who": "target",
+                "flag": "sprung",
+                "value": "true",
+                "scope": "world",
+                "comps": []
+              }
+            ]
+          },
+          "comps": [
+            {
+              "type": "health",
+              "stat": "health",
+              "comps": []
+            }
+          ]
+        },
+        {
+          "id": "world-only",
+          "name": "world-only",
+          "shape": {
+            "kind": "box",
+            "x": 64,
+            "y": 64,
+            "w": 64,
+            "h": 64
+          },
+          "fires": "enter",
+          "once": false,
+          "needsItem": "",
+          "needsFlag": "",
+          "hiddenIfFlag": "",
+          "setsFlag": "",
+          "comps": [
+            {
+              "type": "health",
+              "max": 5
+            }
+          ],
+          "type": "effects",
+          "values": {
+            "caster": "",
+            "effects": [
+              {
+                "type": "world.setFlag",
+                "flag": "sprung",
+                "value": true
+              }
+            ]
+          }
+        }
+      ],
+      "layerGating": {
+        "backdrop": {
+          "needsFlag": "dusk"
+        }
+      },
+      "propGating": {
+        "lever": {
+          "hiddenIfFlag": "burned"
+        }
+      },
+      "layers": [
+        {
+          "id": "festival",
+          "name": "Festival",
+          "parent": null,
+          "gating": {
+            "needsFlag": "festival"
+          }
+        }
+      ],
+      "layerOf": {
+        "trigger:world-only": "festival"
+      },
+      "links": [
+        {
+          "id": "wire",
+          "from": "trigger:trap",
+          "to": "prop:lever"
+        }
+      ]
+    },
+    {
+      "map": "house",
+      "shapes": {
+        "hall": {
+          "kind": "box",
+          "x": 64,
+          "y": 64,
+          "w": 160,
+          "h": 96
+        }
+      },
+      "regionShapes": {},
+      "regionSeeds": {},
+      "spawns": {
+        "hall": {
+          "x": 144,
+          "y": 112
+        }
+      },
+      "stand": {},
+      "triggers": [],
+      "layerGating": {},
+      "propGating": {},
+      "layers": [],
+      "layerOf": {},
+      "links": []
+    }
+  ]
+}

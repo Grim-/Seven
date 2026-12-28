@@ -1,7 +1,6 @@
 import type { AttributionEntry, ModuleActionDef, ModuleKind, ModuleSettingDef, PageTypeInfo, PanelTabInfo, ToolPermission } from '@shared/types'
 import type { EditorExtensionContributionKind } from '@shared/extensions/manifest'
-import { contributionKinds } from '@shared/extensions/recipeFiles'
-import '../extensions/recipeFormats'
+import { contributionKinds } from '@shared/extensions/contributions'
 import { API_VERSION } from './sdk'
 
 export interface McpConfig {

@@ -1,17 +1,21 @@
 import { interactionPoint } from '@shared/game/components/InteractionPoint'
+import { PassagePiece } from '@shared/game/components/world/Passage'
+import { placeInPlay, visitOf, wayBack, whereIs } from '@shared/game/crossing'
+import type { Events } from '@shared/protocol'
 import { isLogicBoard } from '@shared/game/storyboards'
 import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
 import { writeMapRef } from '@shared/mapGen/mapRef'
-import { enterLabel, parentOf } from '@shared/game/geography'
-import { buildNavGrid } from '@shared/game/nav'
+import { enterLabel, exteriorPlace, parentOf, type PlaceDoor } from '@shared/game/geography'
+import { placeInsides, type InsideSpot } from '@shared/game/placeInsides'
 import { beingTalk } from '../play/beingTokens'
 import { mapStateKey } from '@shared/game/interior'
 import { useState, useEffect, useMemo, useRef } from 'react'
-import { DoorOpen, Footprints, MessageSquarePlus, Swords, UserPlus } from 'lucide-react'
+import { DoorOpen, Eye, Footprints, MessageSquarePlus, Swords, UserPlus } from 'lucide-react'
+import { readPlaceStage } from '@shared/stageSet'
 import { planTravel, usableAbilities } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
 import { resolveZoneStack } from '@shared/game/zones'
-import { mapArea, placeContext, placeSpot, mapInPlay, mapUseInPlay, objectCenter, placePath, type MapData, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
+import { entranceSpot, findLayer, firstLayerImage, mapObjects, placeContext, placeSpot, mapInPlay, mapUseInPlay, objectCenter, placePath, type MapData, type ObjectLayerData, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
 import { showName } from '@shared/ids'
 import { placedKey } from '@shared/effects'
 import { worldLink } from '@shared/text'
@@ -28,6 +32,10 @@ import { useKindEntries } from '../../views/data/useKindEntries'
 import { startChatItems } from '../../views/data/entryMenu'
 import { useEscapeLayer } from '../../lib/escape'
 import { PlayStage, type ClockControls, type StageNavigation } from './PlayStage'
+import { MapLayerSwitcher } from '../maps/MapLayerSwitcher'
+import { peekViewPlace, setViewPlace } from '../../lib/viewPlace'
+import type { Point } from '@shared/shapes'
+import { mapSpace, mapSpaces } from '@shared/mapLayers/completeMap'
 import type { ClockView } from '../../game/explore/WorldClock'
 import type { View } from '../../game/engine/Camera'
 import { GameScreens } from '../play/screens'
@@ -38,20 +46,24 @@ import { TargetingConfirmBar } from '../play/targeting/TargetingConfirmBar'
 import { resolveSplashIdsOnMap, useTargeting } from '../play/targeting/targetingStore'
 import { useLatest } from '../../game/react/useLatest'
 import { useCurrentSave } from '../play/useSaves'
-import { piecesInPlay } from '@shared/game/piecesInPlay'
+import { entityInPlay, piecesInPlay } from '@shared/game/piecesInPlay'
 import { useTriggerPlay } from '../play/triggers/useTriggerPlay'
-import { isTypingTarget, matchesKeybind } from '../../store/keybinds'
+import { ANY_STATE, useKeyActions } from '../../store/keybinds'
 import { useGameplaySettings } from '../play/settings/gameplaySettingsStore'
-import { useWorldViewHost } from '../play/viewActs'
+import { PLAY_CANCEL_KEY } from '../play/playKeybinds'
+import { gameScreenKey } from '../play/screens/registry'
+import { playViewEvents, useWorldViewHost } from '../play/viewActs'
 import { CharacterRow } from '../maps/CharacterRow'
 import { useGameCatalog } from '../game/useGameCatalog'
 import { placeName } from '../maps/placeShapes'
-import { useWorldMaps } from '../maps/useMap'
+import { useHeldMap, useHeldView, useWorldMapOutlines } from '../maps/useMap'
+import { tileUnder, type HeldMap, type WorldMapOutline } from '@shared/mapLayers'
 import { usePresenceData } from '../maps/usePresence'
 import { WorldMapLoad } from '../maps/WorldMapView'
 import { objectHandlers } from '../maps/objectActions'
 import { useMapTokens } from '../maps/useMapTokens'
 import { failed } from '../../lib/notify'
+import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
 import { useRegionRecords, type PlaceData } from '../maps/usePlaceRecords'
 import { clearPlayAudio, setPlayAmbience, setPlayMusic } from '../../store/audio'
@@ -59,6 +71,7 @@ import { sourcedEffectId } from '@shared/visualEffects'
 import { triggerStageEffect, VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import { useVoyageBeats } from '../play/hud/useVoyageBeats'
 import { RegionBanner } from '../play/hud/RegionBanner'
+import { StageOverview } from '../play/hud/StageOverview'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
 import { sceneLink, worldWhere } from '../play/playStore'
@@ -83,6 +96,8 @@ import { PlayDebugMenu } from '../play/hud/PlayDebugMenu'
 import { MetaNarrativeView } from '../play/MetaNarrativeView'
 import { openMetaScene } from '../worldEvents/useMetaScene'
 import { isWaiting, useWorldEvents } from '../worldEvents/useWorldEvents'
+
+const CHARACTER_SCREEN_KEY = gameScreenKey('character')
 
 const agentsOf = (here: PlaceVisitor[]) => here.flatMap((v) => (v.agent ? [v.agent] : []))
 
@@ -144,10 +159,13 @@ function PlayCard({
   )
 }
 
-function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = false, inspectMe = 0 }: { world: string; map: MapData; use: WorldMapUse; uses: WorldMapUse[]; data: PlaceData; player: string | null; at: string | null; onGo: (map: string) => void; embedded?: boolean; inspectMe?: number }) {
+function PlayMap({ world, map, held, use, uses, outlines, data, player, at, onGo, embedded = false, inspectMe = 0 }: { world: string; map: MapData; held: HeldMap; use: WorldMapUse; uses: WorldMapUse[]; outlines: WorldMapOutline[]; data: PlaceData; player: string | null; at: string | null; onGo: (map: string) => void; embedded?: boolean; inspectMe?: number }) {
+  /** The map with the cells of the chunks held now: changes as chunks are read, so regions read from `held` are worked out again. */
+  const cellMap = useHeldView(held) ?? map
   const [looking, setLooking] = useState<string | null>(at)
   const [who, setWho] = useState<string | null>(null)
   const [time, setTime] = useState<ClockView | null>(null)
+  const [stageShown, setStageShown] = useState(false)
   const [clock, setClock] = useState<ClockControls | null>(null)
   const [nav, setNav] = useState<StageNavigation | null>(null)
   const [screen, setScreen] = useState<string | null>(null)
@@ -164,20 +182,37 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   const catalog = useGameCatalog()
   const save = useCurrentSave(world)
   const [deckWalk, setDeckWalk] = useState(0)
-  const visit = save?.placeVisit?.map === map.id ? save.placeVisit : undefined
+  /** The place whose inside the party plays in on this map, or none. */
+  const inside = useMemo(() => (save ? placeInPlay(save, map.id) : null), [save, map.id])
   const instance = mapStateKey(save, map.id)
   const layers = save?.mapLayers?.[instance]
   const flagState = JSON.stringify([instance, save?.flags ?? {}, save?.thingFlags ?? {}])
   const live = useMemo(() => mapUseInPlay(use, save?.flags ?? {}), [use, flagState])
-  const shownMap = useMemo(() => mapInPlay(placeContext(use, data.places, visit?.place ?? null, save?.flags ?? {}),
+  // Drawn from the instance in play (its triggers those whose layer is on), hiding every entrance the use has that is off or elsewhere.
+  const shownMap = useMemo(() => mapInPlay(placeContext({ ...use, instance: live.instance }, data.places, inside, save?.flags ?? {}),
     live, save?.flags ?? {}, id => save?.thingFlags[placedKey({ map: instance, id })] ?? {}, layers),
-    [use, data.places, visit?.place, layers, live, flagState])
+    [use, data.places, inside, layers, live, flagState])
   const placeObjects = useMemo(() => Object.fromEntries(Object.entries(live.entrances ?? {}).filter(([key]) =>
-    parentOf(data.places, key) === (visit?.place ?? null)).map(([key, entry]) => [entry.object, key])), [live, visit?.place, data.places])
+    parentOf(data.places, key) === inside).map(([key, entry]) => [entry.object, key])), [live, inside, data.places])
   const entrances = useMemo(() => Object.fromEntries(Object.values(placeObjects).flatMap(key => {
     const point = placeSpot(live, key)
-    return point ? [[key, point] as const] : []
+    if (point) return [[key, point] as const]
+    const entry = live.entrances?.[key]
+    if (!entry || !findLayer(live.instance.layers, entry.object)) return []
+    return [[key, entranceSpot(live.instance, entry)] as const]
   })), [live, placeObjects])
+  // The party plays in the space its leader stands in (the first, before they stand anywhere); the switcher only looks at another.
+  // (`PlayMap` is only shown for a map with a map layer.)
+  const spaceIds = useMemo(() => mapSpaces(shownMap).map((s) => s.id), [shownMap.layers])
+  const inMap = (id: string | null | undefined): id is string => Boolean(id && spaceIds.includes(id))
+  const leaderSpace = player ? live.stand[player]?.layer : undefined
+  const partySpace = inMap(leaderSpace) ? leaderSpace : spaceIds[0]
+  const [lookedSpace, setLookedSpace] = useState<string | null>(null)
+  useEffect(() => setLookedSpace(null), [partySpace])
+  const spaceId = inMap(lookedSpace) ? lookedSpace : partySpace
+  const space = useMemo(() => mapSpace(shownMap, spaceId), [shownMap, spaceId])
+  // Only the entrances of places in the space shown are on the stage.
+  const spaceEntrances = useMemo(() => Object.fromEntries(Object.entries(entrances).flatMap(([key, spot]) => (spot.layer === spaceId ? [[key, spot.at] as const] : []))), [entrances, spaceId])
 
   const timeDef = catalog ? (catalog.time(save?.clockId ?? '') ?? catalog.times()[0] ?? null) : null
   const roundSeconds = timeDef?.roundSeconds ?? 0
@@ -185,28 +220,17 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   const battle = useGameState((s) => s.battle)
   const partyTravelMode = useGameplaySettings((s) => s.settings.partyTravelMode)
   const cameraFollow = useGameplaySettings((s) => s.settings.cameraFollow)
+  const chunkRing = useGameplaySettings((s) => s.settings.chunkRing)
   const sheets = useKindEntries('sheet')
 
-  // Auto-place player character at map center if not yet positioned on this map
+  // Stands the player's character where arrivals do while they aren't on any map yet; looking at another map leaves them where they are
   useEffect(() => {
-    if (!player || !world || !map || !sheets || !save || save.interior) return
+    if (!player || !world || !map || !sheets || !save || save.interior || !mapSpaces(map).length) return
     if (!sheets.some((s) => s.id === player)) return
-    if (!use.stand[player]) {
-      const area = mapArea(map)
-      const at = {
-        x: Math.max(16, Math.round(area.w / 2)),
-        y: Math.max(16, Math.round(area.h / 2))
-      }
-      const next: WorldMapUse = {
-        ...use,
-        stand: {
-          ...use.stand,
-          [player]: { at }
-        }
-      }
-      void engine('worlds.saveMapUse', { id: world, use: next }).catch(failed('Could not auto-place player token'))
+    if (!use.stand[player] && !whereIs(save, player)) {
+      void engine('saves.standAtArrival', { id: save.id, map: use.map, token: player }).catch(failed('Could not auto-place player token'))
     }
-  }, [player, world, map, use, sheets, save?.id, save?.interior])
+  }, [player, world, map, use, sheets, save?.id, save?.interior, save?.stand])
 
   // Wake real creature spawners for this map & save on enter
   useEffect(() => {
@@ -221,12 +245,12 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
 
   const pickWhoRef = useRef<(id: string) => void>(() => undefined)
 
-  const movement = useRef<Promise<WorldMapUse> | null>(null)
+  const movement = useRef<Promise<void> | null>(null)
   const latestStand = useRef(use.stand)
   useEffect(() => { latestStand.current = use.stand }, [use.stand])
   const savePositions = (next: WorldMapUse) => {
     latestStand.current = next.stand
-    const pending = engine('worlds.saveMapUse', { id: world, use: next })
+    const pending = engine('worlds.saveStand', { id: world, map: next.map, stand: next.stand })
     movement.current = pending
     void pending.catch(failed('Could not save movement'))
   }
@@ -235,6 +259,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     catalog,
     world,
     use,
+    space: spaceId,
     places: data.places,
     player,
     editing: false,
@@ -419,8 +444,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   }
   pickWhoRef.current = pickWho
 
-  const triggers = useTriggerPlay({ world, map, use, uses, save, catalog, tokens: allTokens, onGo })
-  useWorldViewHost({ world, triggers: live.triggers ?? [], activate: triggers.activate, player, onOpenScreen: setScreen, map: shownMap, save, catalog, tokens: allTokens, goTo: triggers.goTo, stand: triggers.stand })
+  const triggers = useTriggerPlay({ world, map: space, use, save, catalog, tokens: allTokens })
+  useWorldViewHost({ world, triggers: space.triggers ?? [], activate: triggers.activate, player, onOpenScreen: setScreen, map: space, save, catalog, tokens: allTokens, stand: triggers.stand })
   const shown = looking && data.places[looking] ? looking : null
   const token =
     who && who !== player
@@ -446,28 +471,42 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   const eventBanner = usePlayMode((s) => s.eventBanner)
   const showEventBanner = usePlayMode((s) => s.showEventBanner)
 
-  const handleNavigatePlace = async (nextPlaceKey: string, travelMinutes?: number, doorId?: string, leave = false) => {
+  const handleNavigatePlace = async (nextPlaceKey: string, travelMinutes?: number, doorId?: string, leave = false, direct = false) => {
     try {
-      if (doorId) await movement.current
+      if (doorId && !direct) await movement.current
       const res = await engine('worlds.navigatePlace', {
         world,
         placeKey: nextPlaceKey,
         doorId, leave,
+        ...(direct ? { direct: true } : {}),
         ...(travelMinutes !== undefined ? { travelMinutes } : {})
       })
       if (res.message) toast.info(res.placeName, res.message)
-      if (res.mode === 'map' && res.mapId) {
-        setLooking(null)
-        setExplore()
-        onGo(res.mapId)
-      } else {
-        setLooking(null)
-        enterPlace(res.placeKey)
-      }
+      await playViewEvents(res.view, res.placeName, world)
+      // Something has them wait: they stay where they are until it lets them on.
+      if (res.mode !== 'held') arrived(res.mapId, res.placeKey)
     } catch (err) {
       failed('Could not enter place')(err)
     }
   }
+
+  /** Shows where the party has come to: its map, else its scene. */
+  const arrived = (mapId: string | null, placeKey: string | null) => {
+    setLooking(null)
+    if (mapId) {
+      setExplore()
+      onGo(mapId)
+    } else if (placeKey) enterPlace(placeKey)
+  }
+  const partyIds = save?.party?.length ? save.party : player ? [player] : []
+  const crossingEnded = useLatest(({ by, end }: Events['play.crossingEnded']) => {
+    if (end.state === 'refused') return void toast.info(by, end.reason)
+    if (end.people.some((p) => partyIds.includes(p.who))) arrived(end.map, end.place)
+    void playViewEvents(end.outcome.view, by, world).catch(failed('Could not show what happened on the way'))
+  })
+  useEffect(() => on('play.crossingEnded', (ended) => {
+    if (ended.world === world) crossingEnded.current(ended)
+  }), [world])
 
   const target = (picked: { sheet: string | null; token?: string; objectId?: string; at: { x: number; y: number }; label: string }) => {
     if (targeting && picked.objectId && actor) {
@@ -489,49 +528,139 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   }
 
   // Fallback hotkey listener for character sheet when character uses standard sheet rather than game defs
-  useEffect(() => {
-    if (catalog && allTokens.some((t) => t.visitor.game)) return
-    const targetSheet = screenSheet ?? player
-    if (!targetSheet) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey) return
-      const t = e.target
-      if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
-      const sheetCode = useGameplaySettings.getState().settings.keybinds.sheet?.code ?? 'KeyC'
-      if (e.code === sheetCode) {
-        e.preventDefault()
-        setScreenSheet(targetSheet)
-        setScreen('character')
+  const fallbackSheet = catalog && allTokens.some((t) => t.visitor.game) ? null : (screenSheet ?? player)
+  useKeyActions(
+    [
+      {
+        id: CHARACTER_SCREEN_KEY,
+        state: ANY_STATE,
+        once: true,
+        run: () => {
+          setScreenSheet(fallbackSheet)
+          setScreen('character')
+        }
       }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [catalog, allTokens, screenSheet, player])
+    ],
+    [],
+    Boolean(fallbackSheet)
+  )
 
   const regions = useRegionRecords(world)
-  const activePlaceKey = visit?.place ?? at
-  const exteriorId = visit?.returns[0]?.map
+  const activePlaceKey = inside ?? at
+  const exteriorId = inside && save && player ? wayBack(save, player)[0]?.map : undefined
   const exteriorUse = uses.find(u => u.map === exteriorId)
-  const exteriorMap = exteriorUse?.instance
+  const outsideHeld = useHeldMap(world, exteriorId === map.id ? null : outlines.find(o => o.use.map === exteriorId))
+  const exteriorHeld = exteriorId === map.id ? held : outsideHeld
+  const exteriorView = useHeldView(exteriorHeld)
+  const exteriorEntry = activePlaceKey && data.places[activePlaceKey] ? exteriorUse?.entrances?.[exteriorPlace(data.places, activePlaceKey)] : undefined
+  useEffect(() => {
+    // A place's region comes from the cell under its outermost entrance: that chunk of the outside map is kept read.
+    const outline = exteriorHeld?.outline
+    if (!exteriorHeld || !outline || !exteriorEntry || !findLayer(outline.layers, exteriorEntry.object)) return
+    const spot = entranceSpot(outline, exteriorEntry)
+    exteriorHeld.pin('entrance', [{ space: spot.layer, ...tileUnder(spot.at, outline.tile) }]).catch(noteFailure('play', 'Could not read the map outside'))
+    return () => exteriorHeld.unpin('entrance')
+  }, [exteriorHeld, exteriorEntry])
   const exterior = useMemo(() => {
-    const blueprint = exteriorId === map.id ? map : exteriorMap
-    if (!exteriorUse || !blueprint || blueprint.id !== exteriorId) return undefined
-    const outside = { map: blueprint, use: mapUseInPlay(exteriorUse, save?.flags ?? {}) }
+    if (!exteriorUse || !exteriorHeld || !exteriorView || exteriorView.id !== exteriorId) return undefined
+    const outside = { map: exteriorHeld, use: mapUseInPlay(exteriorUse, save?.flags ?? {}) }
     return () => outside
-  }, [exteriorId, exteriorUse, exteriorMap, map, flagState])
+  }, [exteriorId, exteriorUse, exteriorHeld, exteriorView, flagState])
+  /** Walks the player to a door's approach and goes in, or says why not. */
+  const enterBy = (place: string, door: PlaceDoor, object: ObjectLayerData) => {
+    const point = interactionPoint(objectCenter(object, space.layers), [door.approach], door.id)
+    if (!nav) {
+      toast.info('Entrance unavailable', 'The approach to ' + door.label + ' is blocked.')
+      return
+    }
+    nav.canStand(point).then((open) => {
+      if (!open) {
+        toast.info('Entrance unavailable', 'The approach to ' + door.label + ' is blocked.')
+        return
+      }
+      nav.walkTo(point, () => void handleNavigatePlace(place, undefined, door.id), () => toast.info('No way in', 'No route reaches ' + door.label + '.'))
+    }).catch(failed('Could not check the way in'))
+  }
+  /** Walks the player up to a scene/portal Place's entrance object and enters the Place. */
+  const enterScenePlace = (place: string, object: ObjectLayerData) => {
+    const point = interactionPoint(objectCenter(object, space.layers), object.interactionPoints, 'approach')
+    if (nav) nav.smartApproach(point, () => void handleNavigatePlace(place))
+    else void handleNavigatePlace(place)
+  }
+  /** Enters a Place from UI controls (PlayCard / HUD pill): walks to its bound object on this map when present, else navigates directly. */
+  const enterPlaceFromUi = (place: string) => {
+    const entry = live.entrances?.[place]
+    const object = entry ? mapObjects(space.layers).find((o) => o.id === entry.object) : undefined
+    if (entry && object && parentOf(data.places, place) === inside) {
+      pickPlace(null)
+      if (entry.doors.length > 0) return enterBy(place, entry.doors[0], object)
+      return enterScenePlace(place, object)
+    }
+    void handleNavigatePlace(place)
+  }
+  // The maps inside places entered from here, drawn over their entrances when zoomed in; a click on one goes in by its door.
+  const enterable = useMemo(
+    () => Object.fromEntries(Object.entries(live.entrances ?? {}).filter(([place]) => parentOf(data.places, place) === inside)),
+    [live.entrances, data.places, inside]
+  )
+  const insides = useMemo(() => placeInsides(enterable, space.layers, outlines), [enterable, space.layers, outlines])
+  const enterInside = (spot: InsideSpot) => {
+    const object = mapObjects(space.layers).find((o) => o.id === spot.inside.object)
+    if (object) enterBy(spot.inside.place, spot.inside.door, object)
+  }
   const playerTokenNow = player ? (allTokens.find((t) => t.visitor.sheet === player) ?? null) : null
+  // Where the player is: their token while their space is shown, else where they were last saved standing.
+  const leaderStand = player ? live.stand[player] : undefined
+  const playerSpot = playerTokenNow ? { layer: spaceId, at: playerTokenNow.at } : (leaderStand ?? null)
+  const playerTile = playerSpot ? { space: playerSpot.layer, ...tileUnder(playerSpot.at, held.outline.tile) } : null
+  // Each map layer keeps where the camera last looked at it, so going back to one goes back there.
+  const layerCameraKey = (layer: string) => `play.camera.${world}.${map.id}.${layer}`
+  /** Looks at another space (the party stays where it is), or back at the party's; the camera goes back to where it last was there. */
+  const lookAtSpace = (to: string) => {
+    if (to === spaceId) return
+    const now = nav?.lookingAt?.()
+    if (now) setViewPlace(layerCameraKey(spaceId), now)
+    setLookedSpace(to === partySpace ? null : to)
+  }
+  // Once the stage shows another space (looked at, or the party went through a door), its camera goes back to where it last
+  // looked there, else to the leader standing in it, else the whole space.
+  const cameraSpace = useRef(spaceId)
+  useEffect(() => {
+    if (cameraSpace.current === spaceId || !nav) return
+    cameraSpace.current = spaceId
+    const back = peekViewPlace<{ at: Point; zoom: number } | null>(layerCameraKey(spaceId), null)
+    if (back) return nav.centerOn?.(back.at, back.zoom)
+    if (leaderStand?.layer === spaceId) return nav.centerOn?.(leaderStand.at)
+    nav.resetCamera?.()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- moves the camera once per space shown
+  }, [spaceId, nav])
+  useEffect(() => {
+    // The player's region comes from the cell under them: that chunk is kept read wherever the view is.
+    if (!playerTile) return
+    held.pin('player', [playerTile]).catch(noteFailure('play', 'Could not read the map under the player'))
+    return () => held.unpin('player')
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- follows the tile the player is on, not each new copy of it
+  }, [held, playerTile?.space, playerTile?.column, playerTile?.row])
   const zoneStack = useMemo(
     () =>
       resolveZoneStack({
-        point: playerTokenNow?.at ?? null,
+        spot: playerSpot,
         use: live,
         regions,
         places: data.places,
-        map,
+        map: held,
         placeKey: activePlaceKey, exterior
       }),
-    [playerTokenNow?.at.x, playerTokenNow?.at.y, live, regions, data.places, map, activePlaceKey, exterior]
+    [playerSpot?.layer, playerSpot?.at.x, playerSpot?.at.y, live, regions, data.places, cellMap, activePlaceKey, exterior]
   )
+  const foundRegion = zoneStack.regionKey
+  const findingSheets = save?.party?.length ? save.party : player ? [player] : []
+  const findingSheetsKey = findingSheets.join('\n')
+  useEffect(() => {
+    if (!save?.id || !foundRegion || !findingSheets.length) return
+    if (findingSheets.every((s) => save.characters[s]?.found?.includes(foundRegion) ?? true)) return
+    engine('saves.findRegion', { id: save.id, sheets: findingSheets, region: foundRegion }).catch(noteFailure('play', 'Could not record a found region'))
+  }, [save?.id, foundRegion, findingSheetsKey])
   const exploreStageRef = useRef<HTMLDivElement>(null)
   const activeWeatherId = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
   const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
@@ -620,15 +749,16 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   const voyagePending = useVoyageBeats(save, playMode.kind === 'explore' && !battle)
   const autoStarted = useRef<{ saveId: string | null; ids: Set<string> }>({ saveId: null, ids: new Set() })
   useEffect(() => {
-    if (voyagePending || !save || playMode.kind !== 'explore' || battle || !storyboardsList.length) return
+    if (voyagePending || !save || (playMode.kind !== 'explore' && playMode.kind !== 'place') || battle || !storyboardsList.length) return
     if (autoStarted.current.saveId !== save.id) autoStarted.current = { saveId: save.id, ids: new Set() }
     const started = autoStarted.current.ids
     const done = new Set(save.completedStoryboards ?? [])
+    const enteredPlaceKey = playMode.kind === 'place' ? playMode.placeKey : activePlaceKey
     const match = storyboardsList.find((sb) => {
       const isOnce = sb.trigger.on === 'new_save' || sb.trigger.once !== false
       if (isOnce && (done.has(sb.id) || started.has(sb.id))) return false
       if (sb.trigger.on === 'new_save') return true
-      if (sb.trigger.on === 'enter_place' && sb.trigger.refId && sb.trigger.refId === activePlaceKey) return true
+      if (sb.trigger.on === 'enter_place' && sb.trigger.refId && sb.trigger.refId === enteredPlaceKey) return true
       if (sb.trigger.on === 'enter_region' && sb.trigger.refId && sb.trigger.refId === zoneStack.regionKey) return true
       if (sb.trigger.on === 'on_flag' && sb.trigger.refId && Boolean(save.flags?.[sb.trigger.refId])) return true
       return false
@@ -659,7 +789,9 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     activePlaceRec?.Now ?? activePlaceRec?.Description ?? activePlaceRec?.description ?? activePlaceRec?.Summary
   const activePlaceDescription =
     typeof activePlaceDescRaw === 'string' && activePlaceDescRaw.trim() ? activePlaceDescRaw.trim() : null
+  const activePlaceStageBackdrop = readPlaceStage(activePlaceRec)?.backdrop
   const activePlaceImgRaw =
+    activePlaceStageBackdrop ??
     activePlaceRec?.Backdrop ??
     activePlaceRec?.backdrop ??
     activePlaceRec?.SceneImage ??
@@ -676,21 +808,10 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     ? `Day ${calNow.day} · ${String(calNow.hour).padStart(2, '0')}:${String(calNow.minute).padStart(2, '0')}`
     : null
 
-  const findFirstLayerImage = (layers: typeof map.layers): string | null => {
-    for (const l of layers) {
-      if (!l.visible) continue
-      if (l.kind === 'image' && l.image) return l.image
-      if (l.kind === 'group') {
-        const nested = findFirstLayerImage(l.layers)
-        if (nested) return nested
-      }
-    }
-    return null
-  }
-  const mapLayerBackdrop = findFirstLayerImage(shownMap.layers)
+  const mapLayerBackdrop = firstLayerImage(space.layers)
   const stageBackdropImage = activePlaceImage ?? mapLayerBackdrop
 
-  const exitPlace = visit ? () => void handleNavigatePlace(visit.place, 0, undefined, true) : undefined
+  const exitPlace = inside && visitOf(save, player)?.place === inside ? () => void handleNavigatePlace(inside, 0, undefined, true) : undefined
   const hud: PlayHud = {
     deckWalk,
     exitInterior: save?.interior?.map === map.id && !save.voyages?.[save.interior.host]
@@ -699,11 +820,13 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     world,
     saveId: save?.id ?? null,
     mapId: map.id,
+    stageShown,
+    mapStocked: held.stocked,
     embedded,
     tokens: allTokens,
     camera,
     player,
-    partyIds: save?.party?.length ? save.party : (player ? [player] : []),
+    partyIds,
     who,
     setWho,
     pickWho,
@@ -730,17 +853,18 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     zoneSafe: Boolean(zoneStack.safety?.safeForRest),
     zoneSetsRespawn: zoneStack.safety?.setsRespawn ?? true,
     zoneWellRestedBuff: zoneStack.safety?.wellRestedBuff ?? '',
-    onEnterPlace: (pk) => void handleNavigatePlace(pk),
+    onEnterPlace: enterPlaceFromUi,
     backdropImage: stageBackdropImage,
     dayPhase: dayPhaseNow,
     clockLabel: clockLabelNow,
+    overview: <StageOverview held={held} space={space} camera={nav?.camera} />,
     placeCard: shown ? (
       <PlayCard
         world={world}
         placeKey={shown}
         data={data}
         player={player}
-        onEnter={() => void handleNavigatePlace(shown)}
+        onEnter={() => enterPlaceFromUi(shown)}
         onClose={() => pickPlace(null)}
       />
     ) : null,
@@ -749,40 +873,48 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
   const latestHud = useLatest(hud)
 
   // Target interaction hotkeys (Explore mode only — BattleView owns combat hotkeys)
-  useEffect(() => {
-    if (battle || !token || token.visitor.sheet === player) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || isTypingTarget(e)) return
-
-      const cancelCode = useGameplaySettings.getState().settings.keybinds.cancel?.code ?? 'Escape'
-      const sheetCode = useGameplaySettings.getState().settings.keybinds.sheet?.code ?? 'KeyC'
-      if (e.code === cancelCode && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault()
-        setWho(null)
-        useDialogue.getState().closeDialogue()
-      } else if (matchesKeybind('tactical.targetTalk', e)) {
-        e.preventDefault()
-        const talk = () => {
-          if (token.being) void beingTalk(token, latestHud.current.catalog)?.()
-          else exploreScene.talk(token)
-        }
-        if (nav) nav.smartApproach(tokenPoint(token, 'talk'), talk)
-        else talk()
-      } else if (matchesKeybind('tactical.targetApproach', e)) {
-        e.preventDefault()
-        if (nav) nav.smartApproach(tokenPoint(token), () => undefined)
-      } else if (!token.being && e.code === sheetCode && !e.ctrlKey && !e.metaKey && !e.altKey) {
-        e.preventDefault()
-        setScreenSheet(token.visitor.sheet)
-        setScreen('character')
-      } else if (!token.being && matchesKeybind('tactical.targetAttack', e)) {
-        e.preventDefault()
-        exploreScene.act(token, latestHud.current)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [battle, token, player, nav])
+  const exploreTarget = !battle && token && token.visitor.sheet !== player ? token : null
+  const notBeing = () => Boolean(exploreTarget && !exploreTarget.being)
+  useKeyActions(
+    exploreTarget
+      ? [
+          {
+            id: PLAY_CANCEL_KEY,
+            state: ANY_STATE,
+            once: true,
+            run: () => {
+              setWho(null)
+              useDialogue.getState().closeDialogue()
+            }
+          },
+          {
+            id: 'tactical.targetTalk',
+            state: ANY_STATE,
+            once: true,
+            run: () => {
+              const talk = () => {
+                if (exploreTarget.being) void beingTalk(exploreTarget, latestHud.current.catalog)?.()
+                else exploreScene.talk(exploreTarget)
+              }
+              if (nav) nav.smartApproach(tokenPoint(exploreTarget, 'talk'), talk)
+              else talk()
+            }
+          },
+          { id: 'tactical.targetApproach', state: ANY_STATE, once: true, run: () => nav?.smartApproach(tokenPoint(exploreTarget), () => undefined) },
+          {
+            id: CHARACTER_SCREEN_KEY,
+            state: ANY_STATE,
+            once: true,
+            when: notBeing,
+            run: () => {
+              setScreenSheet(exploreTarget.visitor.sheet)
+              setScreen('character')
+            }
+          },
+          { id: 'tactical.targetAttack', state: ANY_STATE, once: true, when: notBeing, run: () => exploreScene.act(exploreTarget, latestHud.current) }
+        ]
+      : []
+  )
 
   const combinedTokenHandlers = useMemo(
     () => ({
@@ -856,18 +988,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
     const clockLabel = cal
       ? `Day ${cal.day} · ${String(cal.hour).padStart(2, '0')}:${String(cal.minute).padStart(2, '0')}`
       : null
-    const findLayerImg = (layers: typeof map.layers): string | null => {
-      for (const l of layers) {
-        if (!l.visible) continue
-        if (l.kind === 'image' && l.image) return l.image
-        if (l.kind === 'group') {
-          const nested = findLayerImg(l.layers)
-          if (nested) return nested
-        }
-      }
-      return null
-    }
-    const fallbackBackdropImage = findLayerImg(shownMap.layers)
+    const fallbackBackdropImage = firstLayerImage(space.layers)
 
     return (
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden border border-line/40 tone-panel-40">
@@ -1035,7 +1156,13 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         : typeof placeRec?.Looks === 'string' && placeRec.Looks.trim()
           ? placeRec.Looks.trim()
           : null
-    const placeImgRaw = placeRec?.Backdrop ?? placeRec?.backdrop ?? placeRec?.SceneImage ?? placeRec?.Image ?? placeRec?.image
+    const placeImgRaw =
+      readPlaceStage(placeRec)?.backdrop ??
+      placeRec?.Backdrop ??
+      placeRec?.backdrop ??
+      placeRec?.SceneImage ??
+      placeRec?.Image ??
+      placeRec?.image
     const placeBg = (typeof placeImgRaw === 'string' && placeImgRaw.trim() ? placeImgRaw.trim() : null) ?? stageBackdropImage
     const pTok = player ? (allTokens.find((t) => t.visitor.sheet === player) ?? null) : null
     return (
@@ -1095,6 +1222,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
             world={world}
             save={save}
             mapId={map.id}
+            space={spaceId}
             placeKey={playMode.placeKey}
             partyIds={hud.partyIds}
             tokens={allTokens}
@@ -1153,10 +1281,12 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
       <PlayStage
         world={world}
         save={save}
-        triggers={live.triggers ?? []}
+        triggers={triggers.triggers}
         onTrigger={triggers.fire}
+        onGround={triggers.crossGround}
         onTime={setTime}
         onClock={setClock}
+        onShown={setStageShown}
         planWalk={(start, path) => {
           const members = hud.partyIds.flatMap(id => {
             const record = allTokens.find(t => t.visitor.sheet === id)?.visitor.game ?? save?.characters[id]?.game
@@ -1166,7 +1296,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           let from = start
           for (const to of path) {
             const distance = Math.hypot(to.x - from.x, to.y - from.y)
-            const terrain = resolveZoneStack({ point: to, use: live, regions, places: data.places, map, placeKey: visit?.place, exterior }).terrain
+            const terrain = resolveZoneStack({ spot: { layer: spaceId, at: to }, use: live, regions, places: data.places, map: held, placeKey: inside, exterior }).terrain
             const leg = planTravel(members, distance, terrain, save?.flags)
             if (typeof leg === 'string') {
               toast.info('Travel', leg)
@@ -1183,8 +1313,13 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           else if (seconds > 0) latestHud.current.clock?.pass(seconds, 'walk')
           void engine('worlds.wakeSpawners', { world, map: map.id, entering: false }).catch(failed('Could not wake proximity spawners'))
         }}
-        map={shownMap}
-        entrances={entrances} placeObjects={placeObjects}
+        map={space}
+        held={held}
+        insides={insides}
+        onInside={enterInside}
+        cellRegions={live.cellRegions}
+        hereRegion={zoneStack.regionKey}
+        entrances={spaceEntrances} placeObjects={placeObjects}
         places={data.places}
         here={data.here}
         place={`play.${world}.${map.id}`}
@@ -1220,6 +1355,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         partyIds={hud.partyIds}
         partyTravelMode={partyTravelMode}
         cameraFollow={cameraFollow}
+        chunkRing={chunkRing}
         walkSpeedMultiplier={zoneStack.terrain?.speedMultiplier ?? 1}
         onPartyFollow={(positions) => {
           const entries = Object.entries(positions)
@@ -1229,7 +1365,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           for (const [key, pt] of entries) {
             const prev = nextStand[key]
             if (prev && prev.at.x === pt.x && prev.at.y === pt.y) continue
-            nextStand[key] = { at: pt }
+            nextStand[key] = { layer: spaceId, at: pt }
             changed = true
           }
           if (!changed) return
@@ -1243,23 +1379,47 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           nav ? (t) => nav.walkTo(t) : undefined,
           nav ? (t, cb) => nav.smartApproach(t, cb) : undefined,
           (nextScreen) => setScreen(nextScreen),
-          shownMap.layers,
+          space.layers,
           object => Object.entries(live.entrances ?? {}).flatMap(([place, entry]) => {
-            if (entry.object !== object.id || parentOf(data.places, place) !== (visit?.place ?? null)) return []
-            return entry.doors.map(door => ({
-              label: enterLabel(placeName(data.places, place), door, uses.find(u => u.map === door.destination)?.instance.name ?? door.destination),
-              onSelect: () => {
-                const point = interactionPoint(objectCenter(object, shownMap.layers), [door.approach], door.id)
-                const grid = buildNavGrid(shownMap, save?.thingFlags)
-                if (!nav || !grid.open(...grid.cellOf(point))) {
-                  toast.info('Entrance unavailable', 'The approach to ' + door.label + ' is blocked.')
-                  return
-                }
-                nav.walkTo(point, () => void handleNavigatePlace(place, undefined, door.id))
+            if (entry.object !== object.id || parentOf(data.places, place) !== inside) return []
+            const title = placeName(data.places, place)
+            const doorItems: MenuItem[] = entry.doors.length > 0
+              ? entry.doors.map(door => ({
+                  label: enterLabel(title, door, uses.find(u => u.map === door.destination)?.instance.name ?? door.destination),
+                  icon: <DoorOpen className="h-4 w-4 text-ok" />,
+                  onSelect: () => enterBy(place, door, object)
+                }))
+              : [{
+                  label: `Enter ${title}`,
+                  icon: <DoorOpen className="h-4 w-4 text-ok" />,
+                  onSelect: () => enterScenePlace(place, object)
+                }]
+            return [
+              ...doorItems,
+              {
+                label: `Inspect ${title}`,
+                icon: <Eye className="h-4 w-4 text-secondary-ink" />,
+                onSelect: () => pickPlace(place)
               }
-            }))
+            ]
           }),
-          object => piecesInPlay(object, map.id, save, catalog)
+          object => entityInPlay(object, map.id, save, catalog),
+          object => {
+            // Left-click enters directly without auto-walking (right-click handles moving & walking up).
+            // If the object has an explicit Passage (e.g. Map / Floor / World), let its own `world.travel` verb run it.
+            const hasExplicitPassage = piecesInPlay(object, map.id, save, catalog).some(
+              (c) => c instanceof PassagePiece && c.configured
+            )
+            if (hasExplicitPassage) return null
+            const match = Object.entries(live.entrances ?? {}).find(
+              ([place, entry]) => entry.object === object.id && parentOf(data.places, place) === inside
+            )
+            if (!match) return null
+            const [place, entry] = match
+            if (entry.doors.length === 0) return () => void handleNavigatePlace(place, undefined, undefined, false, true)
+            if (entry.doors.length === 1) return () => void handleNavigatePlace(place, undefined, entry.doors[0].id, false, true)
+            return null
+          }
         )}
         onNavigation={setNav}
         className="h-full"
@@ -1280,6 +1440,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
 
       {/* FRAMELESS CINEMATIC REGION ARRIVAL BANNER */}
       <RegionBanner stack={zoneStack} />
+
+      <MapLayerSwitcher map={shownMap} held={held} active={spaceId} onPick={(layer) => lookAtSpace(layer.id)} className="absolute bottom-3 left-3 z-25" />
 
       {/* SHARED BG3-STYLE MULTI-TARGET / CLEAVE / GROUP CONFIRM BAR (EXPLORE MODE) */}
       {targeting && (
@@ -1363,22 +1525,8 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
                   await engine('worlds.setPlayer', { id: world, sheet: hit.id })
                   await bringHere(world, hit.id)
                   if (!use.stand[hit.id]) {
-                    const area = mapArea(map)
-                    const next = {
-                      ...use,
-                      stand: {
-                        ...use.stand,
-                        [hit.id]: {
-                          at: {
-                            x: Math.max(16, Math.round(area.w / 2)),
-                            y: Math.max(16, Math.round(area.h / 2))
-                          },
-                          actions: '',
-                          decisions: ''
-                        }
-                      }
-                    }
-                    await engine('worlds.saveMapUse', { id: world, use: next })
+                    const current = await engine('saves.current', { world })
+                    if (current) await engine('saves.standAtArrival', { id: current.id, map: use.map, token: hit.id })
                   }
                   toast.success('Player Selected', `Now playing as ${hit.title}`)
                 } catch (err) {
@@ -1395,7 +1543,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
         world={world}
         mapId={map.id}
         player={player}
-        triggers={use.triggers ?? []}
+        triggers={triggers.triggers}
         onFireTrigger={(t) => void triggers.activate(t, player ?? '')}
         onEnterStoryboard={(boardId) => enterStoryboard(boardId)}
       />
@@ -1404,6 +1552,7 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
           world={world}
           save={save}
           mapId={map.id}
+          space={spaceId}
           placeKey={hud.placeKey}
           partyIds={hud.partyIds}
           tokens={allTokens}
@@ -1422,17 +1571,23 @@ function PlayMap({ world, map, use, uses, data, player, at, onGo, embedded = fal
 }
 
 export function WorldPlay({ world, embedded = false }: { world: string; embedded?: boolean }) {
-  const uses = useWorldMaps(world)
+  const read = useWorldMapOutlines(world)
+  const outlines = read?.outlines
+  const uses = read?.uses ?? null
+  const atlas = read
   const player = useWorldPlayer(world)
   const here = usePresenceData(world)
   const at = here ? (Object.entries(here).find(([, list]) => list.some((v) => v.sheet === player))?.[0] ?? null) : null
   const [picked, setPicked] = useState<string | null>(null)
+  // Whatever still has someone waiting to pass is let go of when Play closes: they stay where they are.
+  useEffect(() => () => void engine('worlds.dropCrossings', { world }).catch(noteFailure('play', 'Could not let go of those waiting to pass')), [world])
   const standingMap = uses?.find(u => player && u.stand[player])?.map
   useEffect(() => {
     if (standingMap) setPicked(standingMap)
   }, [standingMap])
   const home = standingMap ?? uses?.find((u) => at && u.entrances?.[at])?.map ?? uses?.[0]?.map ?? null
   const current = uses?.find((u) => u.map === picked)?.map ?? home
+  const held = useHeldMap(world, outlines?.find((o) => o.use.map === current))
   if (uses && !uses.length) return <EmptyState title="Nothing to play on yet">Use a map in this world's Maps tab, add its entrances, and put your character in one with Start here.</EmptyState>
   return (
     <div className="relative flex min-h-0 flex-1 flex-col h-full">
@@ -1445,9 +1600,9 @@ export function WorldPlay({ world, embedded = false }: { world: string; embedded
             />
           </div>
         )}
-        {current && here && (
-          <WorldMapLoad key={current} world={world} mapId={current}>
-            {(map, use, data) => <PlayMap world={world} map={map} use={use} uses={uses ?? []} data={data} player={player} at={at} onGo={setPicked} embedded={embedded} />}
+        {current && here && atlas && held && (
+          <WorldMapLoad key={current} world={world} mapId={current} atlas={atlas}>
+            {(_map, use, data) => !mapSpaces(held.outline).length ? <EmptyState title="This map has no map layer" /> : <PlayMap world={world} map={held.outline} held={held} use={use} uses={atlas.uses} outlines={outlines ?? []} data={data} player={player} at={at} onGo={setPicked} embedded={embedded} />}
           </WorldMapLoad>
         )}
     </div>

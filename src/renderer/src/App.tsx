@@ -3,6 +3,7 @@ import { MotionConfig, motion } from 'motion/react'
 import { TitleBar } from './components/shell/TitleBar'
 import { Taskbar } from './components/shell/Taskbar'
 import { ScreenSlates } from './components/shell/ScreenSlates'
+import { ThemeStudioHudHost } from './components/themes/hud/ThemeStudioHudHost'
 import { ThemeStage } from './components/shell/ThemeStage'
 import { AudioHost } from './components/shell/Audio'
 import { ContextMenuHost, DecodeText, ErrorBoundary, FieldRoomHost, LoadingScreen, TooltipHost, Toaster, DropOverlay } from './components/ui'
@@ -22,6 +23,7 @@ import { useWindows } from './store/windows'
 import { viewOf } from './views/registry'
 import { ExportHost } from './components/export/ExportModal'
 import { PlayHost } from './components/play/PlayHost'
+import { PlayVeil } from './components/cards/PlayVeil'
 import { PicturePickerHost } from './components/data/PicturePicker'
 import { GenerateImageHost } from './components/pictures/GenerateImageModal'
 import { ImageModelSetupModalHost } from './components/models/ImageModelConfigPanel'
@@ -110,11 +112,13 @@ export function App() {
       </main>
       {showWorkspace && !cinema && <Taskbar />}
       {showWorkspace && <ScreenSlates />}
+      {showWorkspace && <ThemeStudioHudHost />}
       <LockScreen />
       <Toaster />
       <ContextMenuHost />
       <ExportHost />
       <PlayHost />
+      <PlayVeil />
       <PicturePickerHost />
       <GenerateImageHost />
       <ImageModelSetupModalHost />

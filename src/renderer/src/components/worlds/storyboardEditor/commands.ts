@@ -1,5 +1,6 @@
-import type { Storyboard, StoryEdge, StoryNode, StoryNodeData } from '@shared/game/storyboards'
+import { isOrderedStoryPort, type Storyboard, type StoryEdge, type StoryNode, type StoryNodeData } from '@shared/game/storyboards'
 import type { EditorCommand } from '../../../lib/commandHistory'
+import { insertOrderedEdgeByY, reorderPortEdges, syncOrderedEdgesFromCanvasMove } from '../../nodeGraph/orderedPorts'
 
 export type ApplyBoardFn = (board: Storyboard) => void
 
@@ -53,12 +54,21 @@ export class BoardMutationCommand implements EditorCommand {
 export function createMoveNodesCommand(
   board: Storyboard,
   positions: Record<string, { x: number; y: number }>,
-  apply: ApplyBoardFn
+  apply: ApplyBoardFn,
+  heightOf?: (nodeId: string) => number
 ): BoardMutationCommand {
   const count = Object.keys(positions).length
+  const syncedEdges = syncOrderedEdgesFromCanvasMove(
+    board.nodes,
+    board.edges,
+    positions,
+    (nId, pId) => isOrderedStoryPort(board, nId, pId),
+    heightOf
+  )
   const next: Storyboard = {
     ...board,
-    nodes: board.nodes.map((n) => (positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n))
+    nodes: board.nodes.map((n) => (positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n)),
+    ...(syncedEdges ? { edges: syncedEdges } : {})
   }
   return new BoardMutationCommand(
     count === 1 ? 'Move node' : `Move ${count} nodes`,
@@ -68,19 +78,42 @@ export function createMoveNodesCommand(
   )
 }
 
+export function createReorderPortEdgesCommand(
+  board: Storyboard,
+  fromNodeId: string,
+  fromPort: string,
+  orderedEdgeIds: readonly string[],
+  arrangedPositions: Record<string, { x: number; y: number }> | undefined,
+  apply: ApplyBoardFn
+): BoardMutationCommand {
+  const next: Storyboard = {
+    ...board,
+    edges: reorderPortEdges(board.edges, fromNodeId, fromPort, orderedEdgeIds),
+    ...(arrangedPositions
+      ? {
+          nodes: board.nodes.map((n) => (arrangedPositions[n.id] ? { ...n, x: arrangedPositions[n.id].x, y: arrangedPositions[n.id].y } : n))
+        }
+      : {})
+  }
+  return new BoardMutationCommand('Reorder steps', board, next, apply)
+}
+
 export function createAddNodeCommand(
   board: Storyboard,
   node: StoryNode,
   autoConnectEdge: StoryEdge | null,
   apply: ApplyBoardFn
 ): BoardMutationCommand {
+  const orderedSource = autoConnectEdge ? isOrderedStoryPort(board, autoConnectEdge.fromNodeId, autoConnectEdge.fromPort) : false
   const nextEdges = autoConnectEdge
-    ? [
-        ...board.edges.filter(
-          (e) => !(e.fromNodeId === autoConnectEdge.fromNodeId && e.fromPort === autoConnectEdge.fromPort)
-        ),
-        autoConnectEdge
-      ]
+    ? orderedSource
+      ? [...board.edges, autoConnectEdge]
+      : [
+          ...board.edges.filter(
+            (e) => !(e.fromNodeId === autoConnectEdge.fromNodeId && e.fromPort === autoConnectEdge.fromPort)
+          ),
+          autoConnectEdge
+        ]
     : board.edges
   const next: Storyboard = {
     ...board,
@@ -118,6 +151,10 @@ export function createConnectEdgeCommand(
   edge: StoryEdge,
   apply: ApplyBoardFn
 ): BoardMutationCommand {
+  if (isOrderedStoryPort(board, edge.fromNodeId, edge.fromPort)) {
+    const next: Storyboard = { ...board, edges: insertOrderedEdgeByY(board.nodes, board.edges, edge) }
+    return new BoardMutationCommand('Add sequence step', board, next, apply)
+  }
   const filtered = board.edges.filter((e) => !(e.fromNodeId === edge.fromNodeId && e.fromPort === edge.fromPort))
   const next: Storyboard = { ...board, edges: [...filtered, edge] }
   return new BoardMutationCommand('Connect wire', board, next, apply)

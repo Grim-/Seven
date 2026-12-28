@@ -5,6 +5,7 @@ import { engine } from '../../lib/ipc'
 import { noteFailure } from '../../store/problems'
 import { useLive } from '../../lib/useLive'
 import { useGameDefs } from './useGameDefs'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 
 const collectTags = (list: { values: Record<string, unknown> }[] | null | undefined, out: Set<string>): void => {
   for (const def of list ?? []) {
@@ -52,11 +53,11 @@ export function useKnownWorldFlags(): { id: string; world: string }[] {
       for (const w of worlds) {
         const [flags, maps] = await Promise.all([
           engine('worlds.flags', { id: w.id }).catch(noteFailure('worlds', 'Could not read world flags', () => ({}))),
-          engine('worlds.maps', { id: w.id }).catch(noteFailure('worlds', 'Could not read world maps', () => []))
+          engine('worlds.outlineUses', { id: w.id }).catch(noteFailure('worlds', 'Could not read world maps', () => []))
         ])
         for (const k of Object.keys(flags)) out.set(k, w.name)
         for (const u of maps) {
-          for (const t of u.triggers ?? []) {
+          for (const t of thingsInSpaces(u.instance, 'triggers')) {
             for (const f of triggerFlagsIn(t)) out.set(f, w.name)
           }
           for (const g of Object.values(u.layerGating ?? {})) {

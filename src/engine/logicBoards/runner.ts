@@ -1,25 +1,35 @@
-import { GameEntity } from '@shared/game/core'
+import { dayPartsOf, dayPhaseFromSeconds, GameEntity, test as testCondition } from '@shared/game/core'
+import { makeConditionContext } from '@shared/game/rules/conditions'
 import { Body, Progression } from '@shared/game/components'
+import type { DestinationRecord } from '@shared/game/crossing'
+import { partyMembers } from '@shared/game/save'
 import { Resource } from '@shared/game/components/Resource'
 import type { BattleArenaConfig, BattleSpectator, BattleSpectatorSeat } from '@shared/game/state/battle'
 import type { LogicRuntimeServices } from '@shared/extensions/logicBoards/nodes'
 import { evaluateLogicBoard, type LogicEvalResult } from '@shared/game/logicBoards/evaluate'
 import { storyboardToLogicGraphDoc } from '@shared/game/logicBoards/graphDoc'
+import { propertyOverridesToGraphInputs, type GraphValue } from '@shared/graphTypes'
 import type { Storyboard } from '@shared/game/storyboards'
 import { readMapRef, writeMapRef } from '@shared/mapGen/mapRef'
+import { mapSpaces } from '@shared/mapLayers/completeMap'
+import type { MapData } from '@shared/maps'
 import type { WorldMutation } from '@shared/game/mutations'
 import { sourcedEffectId } from '@shared/visualEffects/sources'
 import { almanacs } from '../almanac/store'
-import { applyMapGraph, runMapGraph } from '../mapGraphs/run'
+import { applyMapGraph } from '../mapGraphs/applyGraph'
+import { runMapGraph } from '../mapGraphs/run'
 import { noteFailure } from '../util/report'
 import { tagsOfThing } from './tagReaders'
 import { applyWorldMutations } from '../worlds/mutations'
 import { startBattle } from '../worlds/battle'
+import { crossTo } from '../worlds/crossing'
 import { defaultCharacterGameRecord } from '../worlds/defaultGame'
 import { npcs } from '../worlds/npcs'
 import { saveInPlay } from '../worlds/playLayer'
 import { saves } from '../worlds/saves'
-import { worlds } from '../worlds/store'
+import { WorldError, worlds } from '../worlds/store'
+import { findClock } from '../worlds/time'
+import { factions } from '../factions/store'
 import { storyboards } from '../worlds/storyboards'
 import { findSheet, getSheet, setGame } from '../library/sheets'
 import { gameCatalog } from '../../modules/game/characters'
@@ -35,6 +45,10 @@ export interface RunLogicBoardLiveRequest {
   activeMapRef?: string
   signal?: string
   seed?: number
+  /** Stored overrides for the board's exposed `GraphProperty` fields (by property id). */
+  propertyOverrides?: Record<string, unknown>
+  /** What the board that calls this one gives it: its exposed properties, by id. */
+  boardInputs?: Record<string, GraphValue>
   /** Internal recursion guard for nested `call_logic_board` nodes. */
   depth?: number
   /** Live VFX dispatcher wired by `src/engine/index.ts` to emit `play.vfx` to Play View. */
@@ -49,7 +63,7 @@ export interface RunLogicBoardLiveRequest {
   resumeFrom?: {
     nodeId: string
     port: string
-    outputs?: Record<string, import('@shared/graphTypes').GraphValue>
+    outputs?: Record<string, GraphValue>
   }
 }
 
@@ -70,9 +84,20 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
 
   const hasWorld = Boolean(worldId && worlds.exists(worldId))
   const save = hasWorld ? saveInPlay(worldId, true) : null
-  const partyIds = save?.party?.length ? save.party : save ? Object.keys(save.characters) : []
+  const partyIds = save ? partyMembers(save) : []
   const playerId = partyIds[0] || (hasWorld ? worlds.meta(worldId).player || '' : '')
   const triggererId = req.triggererId?.trim() || playerId || 'actor'
+  const entityOf = (id: string): GameEntity => {
+    const resolved = id ? findSheet(id, worldId || undefined) : null
+    const sheet = resolved ? getSheet(resolved) : null
+    if (!sheet?.game) throw new WorldError(`There is no character "" with game data.`)
+    return GameEntity.fromRecord(sheet.game, gameCatalog())
+  }
+  const dayPhaseOfSave = (): string => {
+    const clock = save ? findClock(save) : null
+    if (!save || !clock) throw new WorldError('This world has no clock, so it has no part of day.')
+    return dayPhaseFromSeconds(save.clock.time, dayPartsOf(clock))
+  }
   const activeMapRef =
     req.activeMapRef?.trim() ||
     (hasWorld ? writeMapRef({ kind: 'active', world: worldId }) : '@active')
@@ -93,46 +118,78 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
     return res.log.join('; ') || `Applied ${res.applied} mutation(s)`
   }
 
+  /** Sends someone somewhere. Not being let through is an answer the board goes on from, not a failure of the board. */
+  const send = (who: string, to: DestinationRecord): { ok: boolean; summary: string } => {
+    const said = (ok: boolean, summary: string) => {
+      appliedLog.push(summary)
+      return { ok, summary }
+    }
+    if (!hasWorld || !save) return said(true, `(No active world save) Sent ${who}`)
+    try {
+      const went = crossTo(worldId, { who: [who], to, by: board.title || 'Logic Board' }, { show: true })
+      if (went.state === 'held') return said(true, `${who} waits to be let through`)
+      appliedLog.push(...went.outcome.lines)
+      return said(true, `Sent ${who} to ${went.to}`)
+    } catch (err) {
+      if (!(err instanceof WorldError)) throw err
+      return said(false, `${who} did not go: ${err.message}`)
+    }
+  }
+
   const resolveMapId = (refStr: string): string => {
     const parsed = readMapRef(refStr)
     if (parsed?.kind === 'world' || parsed?.kind === 'blueprint') return parsed.map
     if (hasWorld) {
-      const uses = worlds.mapUses(worldId)
+      const uses = worlds.outlineUses(worldId)
       return uses[0]?.map || ''
     }
     return ''
   }
 
+  /**
+   * The map layer a node names on a map: the one given, else the one its map reference names, else the map's only one,
+   * else `fallback`; refused when none of the map's map layers fits.
+   */
+  const layerOn = (map: MapData, refStr: string, layer: string, fallback: string | null = null): string => {
+    const spaces = mapSpaces(map)
+    const named = layer || readMapRef(refStr)?.inside || (spaces.length === 1 ? spaces[0].id : fallback) || ''
+    if (!spaces.some((s) => s.id === named)) throw new WorldError(named ? `${map.name} has no map layer "${named}".` : `${map.name} has more than one map layer: name the map layer.`)
+    return named
+  }
+
   const services: LogicRuntimeServices = {
     getPlayer: () => ({ kind: 'entity', id: playerId, name: playerId || 'Player' }),
     getParty: () => ({ kind: 'entityList', ids: [...partyIds] }),
-    getEntitiesInRadius: (mapRef, center, radius) => {
+    getEntitiesInRadius: (mapRef, layer, center, radius) => {
       if (hasWorld) {
         const mapId = resolveMapId(mapRef)
-        const use = worlds.mapUses(worldId).find((u) => u.map === mapId)
+        const use = worlds.outlineUse(worldId, mapId)
         if (use && Object.keys(use.stand).length > 0) {
-          const tw = use.instance.tile?.w || 32
-          const th = use.instance.tile?.h || 32
+          const space = layerOn(use.instance, mapRef, layer)
+          const tw = use.instance.tile.w
+          const th = use.instance.tile.h
           const cx = center[0] * tw
           const cy = center[1] * th
           const maxDistSq = (radius * tw) ** 2
           const hits = Object.entries(use.stand)
-            .filter(([, s]) => (s.at.x - cx) ** 2 + (s.at.y - cy) ** 2 <= maxDistSq)
+            .filter(([, s]) => s.layer === space && (s.at.x - cx) ** 2 + (s.at.y - cy) ** 2 <= maxDistSq)
             .map(([id]) => id)
-          if (hits.length > 0) return { kind: 'entityList', ids: hits }
+          return { kind: 'entityList', ids: hits }
         }
       }
-      return { kind: 'entityList', ids: partyIds.length ? [...partyIds] : [triggererId] }
+      return { kind: 'entityList', ids: [] }
     },
     getEntityInfo: (id) => {
       const resolved = id ? findSheet(id, worldId || undefined) : null
       const sheet = resolved ? getSheet(resolved) : null
+      const health = sheet?.game ? GameEntity.fromRecord(sheet.game, gameCatalog()).comp(Resource) : null
+      if (!sheet || !health) throw new WorldError(`There is no character "" with health.`)
       return {
         id,
-        name: sheet?.title || id || 'Entity',
+        name: sheet.title,
         position: req.position ?? [0, 0],
-        hp: 30,
-        maxHp: 30
+        hp: health.get(),
+        maxHp: health.max()
       }
     },
     hasComponent: (id, comp) => {
@@ -140,21 +197,26 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       const sheet = resolved ? getSheet(resolved) : null
       return Boolean(sheet?.game?.comps?.some((c) => c.type.toLowerCase() === comp.toLowerCase()))
     },
-    hasItem: (id, itemId) => {
-      const resolved = id ? findSheet(id, worldId || undefined) : null
-      const sheet = resolved ? getSheet(resolved) : null
-      return Boolean(sheet?.game?.comps?.some((c) => JSON.stringify(c.params ?? {}).includes(itemId)))
-    },
+    hasItem: (id, itemId) => testCondition({ type: 'hasItem', id: itemId }, makeConditionContext(entityOf(id))),
     tagsOf: (thing) => tagsOfThing(thing, { worldId }),
-    getStat: () => 12,
+    getStat: (id, stat) => {
+      const value = entityOf(id).stat(stat)
+      if (value === null) throw new WorldError(`"" has no stat "".`)
+      return value
+    },
     getFlag: (key) => save?.flags?.[key],
     setFlag: (key, value) => {
       if (value === undefined) mutate([{ kind: 'clear_flag', flag: key }])
       else mutate([{ kind: 'set_flag', flag: key, value }])
     },
-    getFactionStanding: () => ({ power: 10, stance: 'neutral' }),
+    getFactionStanding: (factionId) => {
+      const faction = factions.find(factionId, worldId, 'play')
+      if (!faction) throw new WorldError(`There is no faction "" in this world.`)
+      if (faction.power === undefined) throw new WorldError(` has no Power set.`)
+      return { power: faction.power, stance: faction.defaultStance }
+    },
     getWorldTime: () => ({
-      dayPhase: 'day',
+      dayPhase: dayPhaseOfSave(),
       weather: save?.atmosphere?.weather || 'clear',
       minutes: save?.clock?.time ?? 0
     }),
@@ -212,30 +274,21 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       appliedLog.push(msg)
       return msg
     },
-    moveEntity: (targetId, mapRef, pos) => {
+    moveEntity: (targetId, mapRef, layer, pos) => {
       if (hasWorld && targetId) {
         const mapId = resolveMapId(mapRef)
-        const use = worlds.mapUses(worldId).find((u) => u.map === mapId)
+        const use = worlds.outlineUse(worldId, mapId)
         if (use) {
-          const tw = use.instance.tile?.w || 32
-          const th = use.instance.tile?.h || 32
-          const prev = use.stand[targetId] ?? { at: { x: 0, y: 0 }, actions: '', decisions: '' }
-          worlds.saveMapUse(worldId, {
-            ...use,
-            stand: {
-              ...use.stand,
-              [targetId]: { ...prev, at: { x: Math.round(pos[0] * tw), y: Math.round(pos[1] * th) } }
-            }
-          })
-          const msg = `Moved ${targetId} on ${mapId} to tile (${pos[0]}, ${pos[1]})`
-          appliedLog.push(msg)
-          return msg
+          const { tile } = use.instance
+          const space = layerOn(use.instance, mapRef, layer, use.stand[targetId]?.layer ?? null)
+          return send(targetId, { type: 'spot', point: { map: use.map, layer: space, at: { x: Math.round(pos[0] * tile.w), y: Math.round(pos[1] * tile.h) } } })
         }
       }
-      const msg = `Moved ${targetId} on ${mapRef} to (${pos[0]}, ${pos[1]})`
-      appliedLog.push(msg)
-      return msg
+      const summary = `Moved ${targetId} on ${mapRef} to (${pos[0]}, ${pos[1]})`
+      appliedLog.push(summary)
+      return { ok: true, summary }
     },
+    sendTo: send,
     startCombat: (targetId, creatureId) => {
       const msg = `Started combat: ${targetId} vs ${creatureId || 'enemy'}`
       appliedLog.push(msg)
@@ -256,6 +309,13 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       const initiatorId = playerId || triggererId
       if (!initiatorId) {
         const msg = 'No player character available to enter the Arena.'
+        appliedLog.push(msg)
+        return { ok: false, summary: msg }
+      }
+      // Challengers come into the map layer the player stands in.
+      const layer = save.stand[mapId]?.[initiatorId]?.layer
+      if (!layer) {
+        const msg = 'The player is not standing on the active map.'
         appliedLog.push(msg)
         return { ok: false, summary: msg }
       }
@@ -313,7 +373,7 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
             mapId,
             ent.toRecord(),
             'arena_challengers',
-            { x: 420 + i * 36, y: 260 + (i % 2) * 32 },
+            { layer, at: { x: 420 + i * 36, y: 260 + (i % 2) * 32 } },
             { disposition: 'hostile' }
           )
           spawnedIds.push(spawned.actorId)
@@ -341,7 +401,8 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
         title: args.title?.trim() || (isBossFloor ? `BOSS · ${arenaNames[recipeId] ?? 'Trial Arena'}` : arenaNames[recipeId] ?? 'Trial Arena'),
         ...(worldSpecs.length ? { spectators: worldSpecs } : {}),
         sourceBoardId: board.id,
-        sourceNodeId: args.nodeId
+        sourceNodeId: args.nodeId,
+        ...(req.boardInputs && Object.keys(req.boardInputs).length ? { sourceInputs: req.boardInputs } : {})
       }
 
       try {
@@ -362,8 +423,10 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
         return { ok: false, summary: msg }
       }
     },
-    runMapGraph: ({ targetMap, graphId, weatherOverride, seed }) => {
-      const target = readMapRef(targetMap) ?? (hasWorld ? { kind: 'active' as const, world: worldId } : null)
+    runMapGraph: ({ targetMap, layer, graphId, weatherOverride, seed, inputs }) => {
+      const named = readMapRef(targetMap) ?? (hasWorld ? { kind: 'active' as const, world: worldId } : null)
+      // A map layer named on the node is the one generated into; else the reference's own, else the map's only one.
+      const target = named && layer ? { ...named, inside: layer } : named
       if (!graphId) {
         return { ok: false, summary: 'Run Map Graph skipped: no Map Graph selected' }
       }
@@ -373,16 +436,17 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       asyncTasks.push(
         (async () => {
           try {
-            const run = await runMapGraph(graphId, {
-              targetMap: target,
-              ...(seed !== undefined && seed !== 0 ? { seed } : {})
-            })
-            if (run.out && target) {
-              const applied = applyMapGraph(target, run)
-              appliedLog.push(`Map mutated by "${run.graph.name}": ${applied}`)
-            } else if (!run.out) {
-              appliedLog.push(`Map Graph "${run.graph.name}" produced no Map output`)
+            const opts = {
+              ...(seed !== undefined && seed !== 0 ? { seed } : {}),
+              ...(inputs ? { inputs } : {})
             }
+            if (target) {
+              const applied = await applyMapGraph(graphId, target, opts)
+              appliedLog.push(`Map mutated by "${applied.graph}": ${applied.map}`)
+              return
+            }
+            const run = await runMapGraph(graphId, opts)
+            if (!run.source) appliedLog.push(`Map Graph "${run.graph.name}" produced no Map output`)
           } catch (err) {
             noteFailure(err, 'logicBoard', `Could not run Map Graph "${graphId}"`)
           }
@@ -500,7 +564,7 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
       appliedLog.push(msg)
       return msg
     },
-    callLogicBoard: (boardId) => {
+    callLogicBoard: (boardId, inputs) => {
       const depth = req.depth ?? 0
       if (boardId && depth < 4) {
         asyncTasks.push(
@@ -508,6 +572,9 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
             ...req,
             boardId,
             board: null,
+            boardInputs: inputs,
+            // A called board starts at its beginning, even when this one was picked up after a battle.
+            resumeFrom: undefined,
             depth: depth + 1
           })
             .then((nested) => {
@@ -568,6 +635,11 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
   }
 
   const doc = storyboardToLogicGraphDoc(board)
+  const overrideInputs = propertyOverridesToGraphInputs(doc.properties, req.propertyOverrides)
+  const mergedInputs =
+    Object.keys(overrideInputs).length > 0 || req.boardInputs
+      ? { ...overrideInputs, ...(req.boardInputs ?? {}) }
+      : undefined
   const evalResult = evaluateLogicBoard(doc, {
     worldId,
     activeMapRef,
@@ -576,6 +648,8 @@ export async function runLogicBoardLive(req: RunLogicBoardLiveRequest): Promise<
     position: req.position ?? [0, 0],
     signal: req.signal ?? '',
     seed: req.seed ?? Date.now(),
+    boardInputs: mergedInputs,
+    boards: (id) => storyboards.get(worldId, id) ?? storyboards.get('', id),
     services,
     ...(req.resumeFrom ? { resumeFrom: req.resumeFrom } : {})
   })

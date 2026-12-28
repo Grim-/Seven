@@ -14,6 +14,8 @@ import { cn } from '../../lib/cn'
 import { failed } from '../../lib/notify'
 import { noteFailure } from '../../store/problems'
 import { skinSurface } from '../skins/skinSurface'
+import { useModelLoad } from '../models/modelLoad'
+import { itemProgress } from '../work/shownWork'
 
 const pretty = (name: string) => name.replace(/_/g, ' ')
 
@@ -154,11 +156,13 @@ function VaultGlyph() {
   )
 }
 
+/** A thin bar along the title bar while the chat model loads (how far, from its work; wandering while it can't count). */
 function Progress() {
   const host = useModels((s) => s.host)
+  const load = useModelLoad(host.modelId)
   if (host.status !== 'loading') return null
   return (
-    <SegmentBar thin segments={60} value={host.progress} className="pointer-events-none absolute inset-x-0 bottom-0 z-[3]" />
+    <SegmentBar thin segments={60} value={load ? itemProgress(load) : null} className="pointer-events-none absolute inset-x-0 bottom-0 z-[3]" />
   )
 }
 

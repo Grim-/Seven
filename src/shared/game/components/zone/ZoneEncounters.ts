@@ -1,11 +1,12 @@
+import { ZonePiece } from './Zone'
 import type { ZoneRule } from '../../interfaces/ZoneRule'
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { registerComponent, type TooltipRow } from '../../core'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place governing
  * wandering encounters, camp ambushes, and night danger multipliers.
  */
-export class ZoneEncounters extends Component implements ZoneRule<{ safety: { safeForRest: boolean } | null }> {
+export class ZoneEncounters extends ZonePiece implements ZoneRule<{ safety: { safeForRest: boolean } | null }> {
   static readonly type: string = 'zone.encounters'
   static readonly LABEL: string = 'Zone Encounters'
   static readonly ICON: string = 'Swords'
@@ -41,7 +42,7 @@ export class ZoneEncounters extends Component implements ZoneRule<{ safety: { sa
     ambushEventId: {
       kind: 'worldEvent' as const,
       default: '',
-      description: 'Optional specific World Event ID to activate when an ambush triggers here.'
+      description: 'World event started when an ambush happens here.'
     },
     cooldownMinutes: {
       kind: 'number' as const,

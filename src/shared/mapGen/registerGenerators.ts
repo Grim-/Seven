@@ -1,10 +1,5 @@
-import {
-  BUILTIN_DUNGEONS,
-  generateDungeon,
-  generateMap,
-  listDungeonKinds,
-  listShaperKinds
-} from 'agent_map_gen'
+import { BUILTIN_DUNGEONS, listDungeonKinds, listShaperKinds, planDungeon, planMap } from 'agent_map_gen'
+import { keptShapes } from '@shared/graphTypes'
 import { registerMapGenerator } from '@shared/extensions/mapGen/registry'
 
 // Auto-register every Overworld Shaper from `agent_map_gen` (zero hardcoded lists!)
@@ -19,8 +14,7 @@ for (const [idx, s] of listShaperKinds().entries()) {
     order: 10 + idx * 10,
     fields: s.fields,
     defaultConfig: s.defaultConfig,
-    generate: ({ width, height, seed, config }) =>
-      generateMap({ shaper: s.id, width, height, seed, config })
+    plan: ({ width, height, seed, config, grid }) => planMap({ shaper: s.id, width, height, seed, config, grid })
   })
 }
 
@@ -36,7 +30,15 @@ for (const [idx, d] of listDungeonKinds().entries()) {
     order: 10 + idx * 10,
     fields: [],
     defaultConfig: full ? structuredClone(full) : {},
-    generate: ({ width, height, seed, config }) =>
-      generateDungeon({ kind: d.id, width, height, seed, config })
+    plan: async ({ width, height, seed, config }) => {
+      const planned = await planDungeon({ kind: d.id, width, height, seed, config })
+      // Its shapes come numbered over all of the map: each area keeps only those it holds, numbered again.
+      return {
+        over: (area) => {
+          const map = planned.over(area)
+          return { ...map, collections: Object.fromEntries(Object.entries(map.collections).map(([k, c]) => [k, keptShapes(c, c.index, c.width, c.height, 0, 0)])) }
+        }
+      }
+    }
   })
 }

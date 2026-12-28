@@ -14,7 +14,7 @@ import { createMap, fieldFromBinary, isLandBand, setBands } from './MapValue.js'
 import {
   describeAllDungeonKinds,
   describeDungeonKind,
-  generateDungeon,
+  planDungeon,
   listDungeonKinds,
 } from './dungeon/DungeonKinds.js';
 import { Dungeon } from './dungeon/Dungeon.js';
@@ -35,6 +35,11 @@ import {
   TransitionKind,
   SemanticMapGraph,
   discoverAnchors,
+  dungeonAnchorsFrom,
+  newOverworldTally,
+  overworldAnchorsFrom,
+  OVERWORLD_RING_REACH,
+  tallyOverworld,
   toAgentMarkdown,
 } from './SemanticAnchors.js';
 import {
@@ -49,6 +54,7 @@ import {
   resolveDungeonTiles,
   resolveOverworldTiles,
   resolveMaterialTiles,
+  TILE_READ_REACH,
   parseWangTileset,
 } from './WangResolver.js';
 
@@ -88,14 +94,18 @@ export function describeAllShaperKinds() {
   return parts.join('\n');
 }
 
-export async function generateMap({
+/**
+ * Plans the land of a map `width` × `height` with a shaper, a chunk at a time over `grid` (a `ChunkGrid`). Gives
+ * `over(area)`: the Map over an area (land, its coast bands and classes), drawn from what was planned.
+ */
+export async function planMap({
   shaper = 'stamped',
   seed = 12345,
   width = 96,
   height = 96,
   config = {},
-  origin = { x: 0, y: 0 },
   context = {},
+  grid,
   loading = null,
 } = {}) {
   const ShaperClass = SHAPER_KINDS[shaper];
@@ -104,24 +114,24 @@ export async function generateMap({
   }
 
   const numericSeed = typeof seed === 'number' ? (seed >>> 0) : seedOf(seed);
-  const instance = new ShaperClass(config, null, context);
-  const result = await instance.mask(width, height, numericSeed, origin, loading);
-
-  const land = new Float32Array(width * height);
-  for (let i = 0; i < result.land.length; i++) land[i] = isLandBand(result.land[i]) ? 1 : 0;
-
-  // Land only: height, rivers and climate are their own steps (graph nodes), never baked into a shaper.
-  const channels = { land };
-
-  const map = createMap({
-    width,
-    height,
-    seed: numericSeed,
-    channels,
-    primary: 'land',
-    attachments: { origin: `overworld:${shaper}` },
-  });
-  return setBands(map, result.land);
+  const planned = await new ShaperClass(config, null, context).plan(width, height, numericSeed, grid, loading);
+  return {
+    over: (area) => {
+      const bands = planned.over(area);
+      const land = new Float32Array(bands.length);
+      for (let i = 0; i < bands.length; i++) land[i] = isLandBand(bands[i]) ? 1 : 0;
+      // Land only: height, rivers and climate are their own steps (graph nodes), never baked into a shaper.
+      const map = createMap({
+        width: area.columns,
+        height: area.rows,
+        seed: numericSeed,
+        channels: { land },
+        primary: 'land',
+        attachments: { origin: `overworld:${shaper}` },
+      });
+      return setBands(map, bands);
+    },
+  };
 }
 
 /**
@@ -193,6 +203,9 @@ export function generateTerrainStamp({
 export * from './MapValue.js';
 export * from './Climate.js';
 export * from './Carve.js';
+export * from './Pieces.js';
+export * from './Area.js';
+export { randomFloat } from './Rng.js';
 
 export {
   LandShaper,
@@ -203,7 +216,7 @@ export {
   LAND,
   VOID,
   BARRIER,
-  generateDungeon,
+  planDungeon,
   listDungeonKinds,
   describeDungeonKind,
   describeAllDungeonKinds,
@@ -224,6 +237,11 @@ export {
   TransitionKind,
   SemanticMapGraph,
   discoverAnchors,
+  dungeonAnchorsFrom,
+  newOverworldTally,
+  overworldAnchorsFrom,
+  OVERWORLD_RING_REACH,
+  tallyOverworld,
   toAgentMarkdown,
   WANG_DUNGEON_ROCK,
   WANG_OVERWORLD_WATER_GRASS,
@@ -236,5 +254,6 @@ export {
   resolveDungeonTiles,
   resolveOverworldTiles,
   resolveMaterialTiles,
+  TILE_READ_REACH,
   parseWangTileset,
 };

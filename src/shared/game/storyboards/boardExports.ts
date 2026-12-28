@@ -1,5 +1,6 @@
 import { inlineKey, nodeInputs } from '../../graphTypes'
 import { readMapRef, writeMapRef } from '../../mapGen/mapRef'
+import { cleanDestination, repointDestination } from '../crossing'
 import { logicNodeRegistry } from '../logicBoards/nodes'
 import { BUFF_TEMPLATES, CREATURE_TEMPLATES, DAMAGE_TYPES, ITEM_TEMPLATES } from '../templateKinds'
 import { STORY_NODE_BY_KIND } from './catalog'
@@ -17,6 +18,26 @@ const LOGIC_PORT_KIND: Record<string, string> = {
   storyboardRef: 'storyboard'
 }
 
+/** A Logic Board value of a port type as stored, pointing at what `visit` answers for the entry it names; the same value when it names none or stays. */
+function repointed(type: string, value: unknown, visit: ExportVisit): unknown {
+  if (type === 'destination') {
+    const to = cleanDestination(value)
+    const next = to && repointDestination(to, (id, kind) => (id ? visit({ kind, id }) : id))
+    return next === to ? value : next
+  }
+  if (typeof value !== 'string' || !value.trim()) return value
+  if (type === 'mapRef') {
+    const ref = readMapRef(value)
+    if (ref?.kind !== 'blueprint') return value
+    const map = visit({ kind: 'map', id: ref.map })
+    return map && map !== ref.map ? writeMapRef({ ...ref, map }) : value
+  }
+  const kind = LOGIC_PORT_KIND[type]
+  const id = value.trim()
+  const next = kind ? visit({ kind, id }) : null
+  return next && next !== id ? next : value
+}
+
 /** Runs `visit` over every reference the board's nodes declare (both Storyboard `exports` and typed Logic Board ports), returning the re-pointed board. */
 export function mapBoardExports(board: Storyboard, ctx: ExportContext, visit: ExportVisit): Storyboard {
   let changed = false
@@ -28,28 +49,10 @@ export function mapBoardExports(board: Storyboard, ctx: ExportContext, visit: Ex
       let nextData: Record<string, unknown> | null = null
       for (const inp of nodeInputs(logicDef, rawData)) {
         const key = inlineKey(inp.id)
-        const val = rawData[key]
-        if (typeof val !== 'string' || !val.trim()) continue
-
-        if (inp.type.type === 'mapRef') {
-          const ref = readMapRef(val)
-          if (ref?.kind === 'blueprint') {
-            const nextId = visit({ kind: 'map', id: ref.map })
-            if (nextId && nextId !== ref.map) {
-              nextData ??= { ...rawData }
-              nextData[key] = writeMapRef({ kind: 'blueprint', map: nextId })
-            }
-          }
-          continue
-        }
-
-        const exportKind = LOGIC_PORT_KIND[inp.type.type]
-        if (exportKind) {
-          const nextId = visit({ kind: exportKind, id: val.trim() })
-          if (nextId && nextId !== val.trim()) {
-            nextData ??= { ...rawData }
-            nextData[key] = nextId
-          }
+        const next = repointed(inp.type.type, rawData[key], visit)
+        if (next !== rawData[key]) {
+          nextData ??= { ...rawData }
+          nextData[key] = next
         }
       }
       if (nextData) {
@@ -67,7 +70,13 @@ export function mapBoardExports(board: Storyboard, ctx: ExportContext, visit: Ex
     changed = true
     return { ...node, data }
   })
-  return changed ? { ...board, nodes } : board
+  const properties = board.properties?.map((p) => {
+    const value = repointed(p.type, p.value, visit)
+    if (value === p.value) return p
+    changed = true
+    return { ...p, value }
+  })
+  return changed ? { ...board, nodes, ...(properties ? { properties } : {}) } : board
 }
 
 /** Every entry the board's nodes need, by Kind and id, once each. */

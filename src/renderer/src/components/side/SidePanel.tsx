@@ -1,31 +1,26 @@
 import { useEffect, useMemo, useState } from 'react'
 import { motion } from 'motion/react'
 import { create } from 'zustand'
-import { ChevronDown, ChevronUp, Database, Dumbbell, FolderOpen, Gauge, Inbox, Maximize2, Minimize2, Plus, Star, Trash2, X } from 'lucide-react'
-import { FOLDER_TYPE, showName } from '@shared/ids'
-import { pageKindOf, type PanelItem, type SidePanelPrefs } from '@shared/types'
+import { ChevronDown, ChevronUp, Database, Maximize2, Minimize2, Plus, Star, X } from 'lucide-react'
+import { showName } from '@shared/ids'
+import type { SidePanelPrefs } from '@shared/types'
 import { useApp } from '../../store/app'
 import type { DataSelection } from '../../store/data'
-import { DataBrowser } from '../../views/DataView'
 import { KindPane } from '../../views/data/KindPane'
 import { LockedState, useLocked } from '../vault/Vault'
 import { cn } from '../../lib/cn'
-import { formatRelative } from '../../lib/format'
 import { useAgents } from '../../store/agents'
 import { useTools } from '../../store/tools'
 import { agentGroups, useToolsets } from '../../store/toolsets'
-import { draftPanelKey, unseenIn, usePanel, useSide } from '../../store/panel'
-import { registerSideTab, sideTabs, type SideTabContext, type SideTabDef } from '../../registries/side'
-import { ViewRenderer } from '../../registries/views'
-import { BackBar, EmptyState, Gutter, Popover, SidePane, openMenu } from '../ui'
+import { unseenIn, usePanel, useSide } from '../../store/panel'
+import { sideTabs, type SideTabContext, type SideTabDef } from '../../registries/side'
+import { BackBar, Gutter, Popover, SidePane, openMenu } from '../ui'
 import { ModulePageView } from '../present/template'
-import { WorkoutPanel } from '../workout/Workout'
 import { useData, usePage } from '../../store/data'
-import { PageExplorer } from '../data/PageExplorer'
-import { StatsTab } from './StatsTab'
 import { KindIcon, useLibrary } from '../../lib/library'
-import { presentOf } from '../../registries/kinds'
-import './BrowserTab'
+import './tabs'
+import { PanelItems } from './PanelItems'
+import { useActiveItems } from './useActiveItems'
 import { useAgentIdOf, useConversation } from '../../lib/conversation'
 import { saveTrayKinds, useKindList } from '../../lib/kinds'
 import { useDrawerPrefs } from '../../lib/listPrefs'
@@ -35,152 +30,12 @@ import { skinSurface } from '../skins/skinSurface'
 const MIN = 280
 const MAX = 900
 const DEFAULTS: SidePanelPrefs = { open: false, width: 380, tab: 'files' }
-const EMPTY: PanelItem[] = []
 
 export { useSide }
 
 function usePrefs(): [SidePanelPrefs, (patch: Partial<SidePanelPrefs>) => void] {
   return useDrawerPrefs('sidePanel', DEFAULTS)
 }
-
-function useActiveItems(): { panelKey: string; sessionId: string | null; items: PanelItem[] } {
-  const { key, sessionId } = useConversation()
-  const panelKey = sessionId ?? draftPanelKey(key)
-  const items = usePanel((s) => s.items[panelKey] ?? EMPTY)
-  useEffect(() => {
-    if (sessionId) void usePanel.getState().load(sessionId).catch(noteFailure('side', 'Could not load the side panel'))
-  }, [sessionId])
-  return { panelKey, sessionId, items }
-}
-
-function FilesTab() {
-  const locked = useLocked()
-  const selected = useSide((s) => s.files)
-  const select = useSide((s) => s.setFiles)
-  const pages = useData((s) => s.pages)
-  const assets = useData((s) => s.assets)
-  useEffect(() => {
-    void useData.getState().refresh().catch(noteFailure('library', 'Could not refresh files'))
-  }, [])
-  if (locked) return <div className="p-2.5"><LockedState what="Files and pages" /></div>
-
-  if (!selected || selected.kind === 'folder') {
-    const folderId = selected?.kind === 'folder' ? selected.id : null
-    const parentFolder = folderId ? pages.find((p) => p.id === folderId)?.parent ?? null : null
-    const validParent = parentFolder && pages.some((p) => p.id === parentFolder) ? parentFolder : null
-    return (
-      <div className="flex min-h-0 flex-1 flex-col gap-2 p-2.5">
-        {folderId && (
-          <BackBar
-            onBack={() => select(validParent ? { kind: 'folder', id: validParent } : null)}
-            kind={showName(pages.find((p) => p.id === folderId)?.title ?? 'Folder')}
-          />
-        )}
-        <div className="flex min-h-0 flex-1 flex-col">
-          <PageExplorer
-            key={folderId ?? 'root'}
-            folder={folderId}
-            onOpen={(id) => {
-              if (!id) return void select(null)
-              const page = pages.find((p) => p.id === id)
-              const kind = page?.type === FOLDER_TYPE ? 'folder' : pageKindOf(page?.type)
-              select({ kind, id })
-            }}
-            onOpenFile={(id) => select({ kind: 'file', id })}
-          />
-        </div>
-      </div>
-    )
-  }
-
-  const rawParent =
-    selected.kind === 'file'
-      ? (assets.find((a) => a.id === selected.id)?.parent ?? null)
-      : (pages.find((p) => p.id === selected.id)?.parent ?? null)
-  const parentId = rawParent && pages.some((p) => p.id === rawParent) ? rawParent : null
-  const parentLabel = parentId ? showName(pages.find((p) => p.id === parentId)?.title ?? 'Folder') : 'Files'
-  const Screen = presentOf(selected.kind).Screen
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col gap-2 p-2.5">
-      <BackBar onBack={() => select(parentId ? { kind: 'folder', id: parentId } : null)} kind={parentLabel} />
-      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
-        {Screen ? (
-          <Screen key={`${selected.kind}/${selected.id}`} kind={selected.kind} id={selected.id} select={select} />
-        ) : (
-          <EmptyState title="No view">Could not display this item.</EmptyState>
-        )}
-      </div>
-    </div>
-  )
-}
-
-function DataTab() {
-  const locked = useLocked()
-  const selected = useSide((s) => s.files)
-  const select = useSide((s) => s.setFiles)
-  if (locked) return <div className="p-2.5"><LockedState what="Data" /></div>
-  return <DataBrowser mode="panel" selected={selected} select={select} />
-}
-
-export function PanelItems({ tab, empty }: { tab: string; empty: string }) {
-  const { panelKey, items } = useActiveItems()
-  const shown = useMemo(() => items.filter((i) => i.tab === tab).reverse(), [items, tab])
-  if (!shown.length)
-    return (
-      <div className="p-3">
-        <EmptyState title="Nothing here yet">{empty}</EmptyState>
-      </div>
-    )
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex shrink-0 items-center border-b border-line/40 px-2.5 py-1">
-        <span className="font-label text-[10px] caps-14 text-faint">{shown.length} item{shown.length === 1 ? '' : 's'}</span>
-        <button
-          onClick={() => void usePanel.getState().clear(panelKey, tab)}
-          className="ml-auto flex items-center gap-1 font-label text-[10px] caps-14 text-dim hover:text-alert"
-        >
-          <Trash2 className="h-3 w-3" /> Clear
-        </button>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto p-2.5">
-        {shown.map((item) => (
-          <div key={item.id} className="flex flex-col border border-line/50 tone-panel-40">
-            <div className="flex items-center gap-2 border-b border-line/40 px-2.5 py-1">
-              <span className="truncate text-[12px] text-ink">{item.view.title ?? item.module}</span>
-              <span className="ml-auto shrink-0 font-ui text-[10px] text-faint">{formatRelative(item.updatedAt)}</span>
-              <button title="Remove" onClick={() => void usePanel.getState().remove(panelKey, item.id)} className="text-dim hover:text-alert">
-                <X className="h-3.5 w-3.5" />
-              </button>
-            </div>
-            <div className="min-w-0 p-2">
-              <ViewRenderer view={item.view} />
-            </div>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-registerSideTab({
-  id: 'workout',
-  label: 'Workout',
-  icon: <Dumbbell className="h-3.5 w-3.5" />,
-  order: 30,
-  visible: () => useTools.getState().list.some((m) => m.id === 'workout' && m.state === 'on'),
-  render: () => <WorkoutPanel compact />
-})
-registerSideTab({ id: 'stats', label: 'Stats', icon: <Gauge className="h-3.5 w-3.5" />, order: 20, render: () => <StatsTab /> })
-registerSideTab({ id: 'data', label: 'Data', icon: <Database className="h-3.5 w-3.5" />, order: 5, render: () => <DataTab /> })
-registerSideTab({ id: 'files', label: 'Files', icon: <FolderOpen className="h-3.5 w-3.5" />, order: 0, render: () => <FilesTab /> })
-registerSideTab({
-  id: 'outputs',
-  label: 'Outputs',
-  icon: <Inbox className="h-3.5 w-3.5" />,
-  order: 10,
-  render: () => <PanelItems tab="outputs" empty="Things agents put in the side panel for this chat show here." />
-})
 
 function TypedPageTab({ type }: { type: string }) {
   const meta = useData((s) => s.pages.find((p) => p.type === type))

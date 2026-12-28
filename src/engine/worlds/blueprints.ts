@@ -1,6 +1,6 @@
 import type { BlueprintRow, BlueprintSource } from '@shared/game/blueprints'
 import type { GameSave } from '@shared/game/save'
-import type { Point } from '@shared/shapes'
+import type { MapSpot } from '@shared/maps'
 import type { Template, EntityRecord } from '@shared/game/core/GameEntity'
 import { spawn, type Catalog } from '@shared/game/core'
 import { splitNpcRef } from '@shared/worldNpcs'
@@ -75,7 +75,7 @@ export function blueprintCreature(source: string, id: string, name: string): Ent
   return record
 }
 
-export function spawnBlueprint(world: string, map: string, source: string, id: string, name: string, faction: string, at: Point): GameSave {
+export function spawnBlueprint(world: string, map: string, source: string, id: string, name: string, faction: string, at: MapSpot): GameSave {
   if (source === 'world-npc' || !source.trim() || splitNpcRef(id) || /^@?npc:/i.test(id)) {
     return stampNpcs({ world, target: id, source: source || null, name: name || null, faction: faction || null, map, at }).save
   }

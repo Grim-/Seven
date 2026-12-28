@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { Copy, Repeat, Sparkles, Trash2 } from 'lucide-react'
+import { vfxNodeRegistry } from '@shared/extensions/vfx/nodes'
 import { inlineKey } from '@shared/graphTypes'
 import type { VfxGraph } from '@shared/vfxGraphs'
 import { cn } from '../../lib/cn'
@@ -56,7 +57,7 @@ export function vfxPaletteOf(graph: VfxGraph): string[] {
 
 /** Counts non-entry nodes in a VFX graph. */
 export function vfxNodeCountOf(graph: VfxGraph): number {
-  return graph.nodes.filter((n) => n.kind !== 'vfx_root').length
+  return graph.nodes.filter((n) => !vfxNodeRegistry.get(n.kind)?.isEntry).length
 }
 
 function VfxRecipeCard({

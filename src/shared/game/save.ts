@@ -1,8 +1,9 @@
-import { cleanInterior, readPlaceVisit, type PlaceVisit, type InteriorVisit } from './interior'
+import { cleanInterior, type InteriorVisit } from './interior'
+import { cleanCameFrom, type CameFrom } from './crossing/cameFrom'
 import type { ClockState } from './core/clock'
 import type { EntityRecord } from './core/GameEntity'
 import type { Point } from '../shapes'
-import { cleanStand, type JourneyEntry, type Standing } from '../maps'
+import { cleanStand, type JourneyEntry, type MapSpot, type Standing, type WorldMapUse, type WorldSpot } from '../maps'
 import type { WorldPost } from '../world'
 import { cleanEntityRecord, cleanSaveNpcs, type SaveNpcState } from '../worldNpcs'
 import { cleanBattleRecord, type BattleRecord } from './state/battle'
@@ -16,10 +17,14 @@ import { cleanWorldPulseState, type WorldPulseState } from './worldPulse'
 
 export interface SaveRespawnPoint {
   map: string
+  /** The map layer it is in. */
+  layer: string
   at: Point
   placeKey?: string | null
   label: string
   setAt: number
+  /** The way back each person had there, so waking there still leads out. */
+  cameFrom?: Record<string, CameFrom[]>
 }
 
 export interface SaveCombatGrace {
@@ -32,6 +37,35 @@ export interface SaveCombatGrace {
 export interface SaveCharacter {
   game: EntityRecord | null
   where: string
+  /** Keys of the regions this character has entered, in the order found. */
+  found?: string[]
+}
+
+/** The party in a save: its members, or every character in it while no party is set. */
+export function partyMembers(save: GameSave): string[] {
+  return save.party?.length ? save.party : Object.keys(save.characters)
+}
+
+/** Where an actor stands on the world's maps: on the first map that places them, where the save has them there, else where the map does. */
+export function standingIn(save: GameSave | null, uses: readonly WorldMapUse[], actor: string): WorldSpot | null {
+  for (const use of uses) {
+    const here = save?.stand[use.map]?.[actor] ?? use.stand[actor]
+    if (here) return { map: use.map, ...here }
+  }
+  return null
+}
+
+/** Records that these characters entered a region; anyone already knowing it is left as is. */
+export function findRegion(save: GameSave, sheets: readonly string[], region: string): GameSave {
+  let changed = false
+  const characters = { ...save.characters }
+  for (const sheet of sheets) {
+    const c = characters[sheet]
+    if (!c || c.found?.includes(region)) continue
+    characters[sheet] = { ...c, found: [...(c.found ?? []), region] }
+    changed = true
+  }
+  return changed ? { ...save, characters } : save
 }
 
 export type SaveRecord = Record<string, unknown> | null
@@ -48,8 +82,8 @@ export interface SaveCreateOptions {
   companions?: string[]
   startingMap?: string | null
   startingPlace?: string | null
-  /** Explicit pixel/world coordinate on `startingMap` (from a Spawn Point or click-on-map start). */
-  startingAt?: { x: number; y: number } | null
+  /** Where on `startingMap` to start: a map layer and the point in it (from a spawn point or a click on the map). */
+  startingAt?: MapSpot | null
   startingTime?: number
   premise?: string
   incitingIncident?: string
@@ -60,7 +94,8 @@ export interface SaveCreateOptions {
 
 export interface SaveMapLayerState {
   visible?: boolean
-  solid?: boolean
+  /** The object's collision type while set ('' walks over it); unset uses the object's own. */
+  collision?: string
 }
 
 export interface SaveSpawnerState {
@@ -69,9 +104,13 @@ export interface SaveSpawnerState {
 
 export interface VoyageCourse {
   destinationMap: string
+  /** The map layer of the destination map it lands in. */
+  destinationLayer: string
   port: string
   portLabel: string
   map: string
+  /** The map layer sailed through. */
+  layer: string
   start: Point
   end: Point
   mode: string
@@ -102,6 +141,7 @@ export interface VoyageBeat {
   vessel: string
   name: string
   map: string
+  layer: string
   at: Point
   port: string
   region: string | null
@@ -142,7 +182,8 @@ export function seatsOf(save: Pick<GameSave, 'party' | 'seats'>): PartySeat[] {
 
 export interface GameSave {
   voyageBeats?: VoyageBeat[]
-  placeVisit?: PlaceVisit
+  /** Each person's way back from where they are, the latest step last. Read through `wayBack` and `visitOf`. */
+  cameFrom?: Record<string, CameFrom[]>
   interior?: InteriorVisit
   id: string
   name: string
@@ -211,8 +252,8 @@ const cleanPoint = (v: unknown): Point => ({ x: Number(obj(v).x) || 0, y: Number
 
 function cleanCourse(v: unknown): VoyageCourse | null {
   const c = obj(v)
-  if (typeof c.port !== 'string' || typeof c.map !== 'string' || typeof c.destinationMap !== 'string') return null
-  return { port: c.port, portLabel: String(c.portLabel ?? c.port), map: c.map, destinationMap: c.destinationMap, start: cleanPoint(c.start), end: cleanPoint(c.end), mode: String(c.mode ?? ''), total: Math.max(0, Number(c.total) || 0), done: Math.max(0, Number(c.done) || 0), departedAt: Number(c.departedAt) || 0 }
+  if (typeof c.port !== 'string' || typeof c.map !== 'string' || typeof c.layer !== 'string' || typeof c.destinationMap !== 'string' || typeof c.destinationLayer !== 'string') return null
+  return { port: c.port, portLabel: String(c.portLabel ?? c.port), map: c.map, layer: c.layer, destinationMap: c.destinationMap, destinationLayer: c.destinationLayer, start: cleanPoint(c.start), end: cleanPoint(c.end), mode: String(c.mode ?? ''), total: Math.max(0, Number(c.total) || 0), done: Math.max(0, Number(c.done) || 0), departedAt: Number(c.departedAt) || 0 }
 }
 
 function cleanVoyages(v: unknown): Record<string, Voyage> | null {
@@ -242,7 +283,13 @@ export function cleanClockState(raw: unknown): ClockState {
 const isRecord = (c: unknown): c is EntityRecord => cleanEntityRecord(c) !== null
 
 function cleanCharacters(raw: unknown): Record<string, SaveCharacter> {
-  return Object.fromEntries(Object.entries(obj(raw)).map(([sheet, v]) => [sheet, { game: cleanEntityRecord(obj(v).game), where: str(obj(v).where) }]))
+  return Object.fromEntries(
+    Object.entries(obj(raw)).map(([sheet, v]) => {
+      const found = obj(v).found
+      const regions = Array.isArray(found) ? [...new Set(found.filter((r): r is string => typeof r === 'string' && r !== ''))] : []
+      return [sheet, { game: cleanEntityRecord(obj(v).game), where: str(obj(v).where), ...(regions.length ? { found: regions } : {}) }]
+    })
+  )
 }
 
 function cleanRecords(raw: unknown): Record<string, Record<string, SaveRecord>> {
@@ -267,14 +314,17 @@ function cleanRespawn(raw: unknown): SaveRespawnPoint | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const v = obj(raw)
   const map = str(v.map)
+  const layer = str(v.layer)
   const at = obj(v.at)
-  if (!map || typeof at.x !== 'number' || typeof at.y !== 'number') return null
+  if (!map || !layer || typeof at.x !== 'number' || typeof at.y !== 'number') return null
   return {
     map,
+    layer,
     at: { x: at.x, y: at.y },
     ...(str(v.placeKey) ? { placeKey: str(v.placeKey) } : {}),
     label: str(v.label) || map,
-    setAt: num(v.setAt, 0)
+    setAt: num(v.setAt, 0),
+    ...(v.cameFrom ? { cameFrom: cleanCameFrom(v.cameFrom) } : {})
   }
 }
 
@@ -290,6 +340,13 @@ function cleanCombatGrace(raw: unknown): SaveCombatGrace | null {
     ...(typeof av.x === 'number' && typeof av.y === 'number' ? { avoidAt: { x: av.x, y: av.y } } : {}),
     ...(typeof v.avoidRadiusPx === 'number' && Number.isFinite(v.avoidRadiusPx) ? { avoidRadiusPx: v.avoidRadiusPx } : {})
   }
+}
+
+/** A stored save an earlier Seven wrote (its positions name no map layer, or the party had one way back between them): read as it is, where people are would be lost. */
+export function isEarlierSave(raw: unknown): boolean {
+  const v = obj(raw)
+  const bare = (spot: unknown): boolean => 'at' in obj(spot) && !str(obj(spot).layer)
+  return bare(v.respawn) || Boolean(str(obj(v.placeVisit).map)) || Object.values(obj(v.stand)).some((stand) => Object.values(obj(stand)).some(bare))
 }
 
 export function cleanSave(raw: unknown, id: string): GameSave {
@@ -358,7 +415,7 @@ export function cleanSave(raw: unknown, id: string): GameSave {
     used: Array.isArray(v.used) ? v.used.filter((u): u is string => typeof u === 'string') : [],
     ...(Array.isArray(v.party) ? { party: v.party.filter((p): p is string => typeof p === 'string' && Boolean(p.trim())) } : {}),
     voyageBeats: Array.isArray(v.voyageBeats) ? v.voyageBeats.filter(b => b && typeof b.id === 'string' && Array.isArray(b.boards) && Array.isArray(b.lines)) : [],
-    placeVisit: readPlaceVisit(v.placeVisit),
+    cameFrom: cleanCameFrom(v.cameFrom),
     interior: cleanInterior(v.interior),
     ...(voyages ? { voyages } : {}),
     ...(Array.isArray(v.seats) ? { seats: v.seats.map((s) => obj(s)).filter((s): s is Record<string, unknown> & PartySeat => typeof s.seatId === 'string' && typeof s.controls === 'string').map((s) => ({ seatId: s.seatId, controls: s.controls })) } : {}),

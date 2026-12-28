@@ -1,12 +1,16 @@
+import { ITEM_TEMPLATES } from '../../templateKinds'
+import type { ProvidesViews } from '../../interfaces/ProvidesViews'
 import type { Resettable } from '../../interfaces/Resettable'
 import { Component, registerComponent, type Act, type GameEntity, type PerformContext, type PerformResult, type TooltipRow, type Verb } from '../../core'
 import type { Lock, LockInfo } from '../../interfaces/Lock'
 import { contest, rollCheck } from '../../rules/check'
+import { ContainerPieceView } from '../../views/defs/ContainerPieceView'
+import type { PieceView } from '../../views/PieceView'
 import { Inventory } from '../Inventory'
 
-/** How each way of getting past a lock goes: the checks it rolls (first one the ruleset has) and what it says. */
+/** How each way of getting past a lock goes: the lock's check it rolls and what it says. */
 interface Attempt {
-  checks: (lock: Lockable) => string[]
+  check: (lock: Lockable) => string
   allowed: (lock: Lockable) => true | string
   passed: string
   failed: string
@@ -14,13 +18,13 @@ interface Attempt {
 
 const ATTEMPTS: Record<string, Attempt> = {
   pick: {
-    checks: (lock) => [lock.skill, 'dexterity'],
+    check: (lock) => lock.skill,
     allowed: () => true,
     passed: 'Picked {name}',
     failed: 'Lockpick slipped'
   },
   force: {
-    checks: () => ['athletics', 'strength'],
+    check: (lock) => lock.forceCheck,
     allowed: (lock) => (lock.breakable ? true : '{name} is too reinforced to force open.'),
     passed: 'Forced {name} open',
     failed: 'Failed to force {name}'
@@ -28,12 +32,12 @@ const ATTEMPTS: Record<string, Attempt> = {
 }
 
 /** Locks what it is on (a chest, a door, a gate) until someone uses the key, picks it or forces it. It keeps whether it is locked. */
-export class Lockable extends Component implements Lock, Resettable {
+export class Lockable extends Component implements Lock, Resettable, ProvidesViews {
   static readonly type: string = 'lockable'
   static readonly LABEL: string = 'Lockable'
   static readonly ICON: string = 'Lock'
   static readonly DESCRIPTION: string =
-    'Locks a Map Object or container until unlocked with a matching key item, skill check, or forced open.'
+    'Locks what it is on until it is unlocked with its key, picked with a check, or forced open with a check.'
   static readonly PARAMS = {
     locked: {
       kind: 'flag' as const,
@@ -48,15 +52,22 @@ export class Lockable extends Component implements Lock, Resettable {
       description: 'Difficulty Class to pick or force this lock.'
     },
     skill: {
-      kind: 'text' as const,
+      kind: 'template' as const,
+      templateKind: 'check',
       default: 'sleight_of_hand',
-      description: 'Skill or stat key rolled when picking the lock.'
+      description: 'Check rolled to pick the lock.'
+    },
+    forceCheck: {
+      kind: 'template' as const,
+      templateKind: 'check',
+      default: 'athletics',
+      description: 'Check rolled to force the lock open.'
     },
     keyItemId: {
       kind: 'template' as const,
-      templateKind: 'item',
+      templateKind: ITEM_TEMPLATES,
       default: '',
-      description: 'Optional catalog Item template ID that unlocks this object automatically.'
+      description: 'Item that unlocks it.'
     },
     consumeKey: {
       kind: 'flag' as const,
@@ -71,7 +82,7 @@ export class Lockable extends Component implements Lock, Resettable {
     unlockedFlag: {
       kind: 'storyFlag' as const,
       default: 'unlocked',
-      description: 'Object state flag set to true once unlocked (triggers ObjectStateRule visuals/collision).'
+      description: 'Flag set once it is unlocked, so the look and collision of what it is on can change.'
     },
     lockedMessage: {
       kind: 'text' as const,
@@ -85,11 +96,15 @@ export class Lockable extends Component implements Lock, Resettable {
 
   get dc(): number {
     const n = Number(this.params.dc)
-    return Number.isFinite(n) ? Math.max(1, Math.min(40, Math.round(n))) : 13
+    return Math.max(1, Math.min(40, Math.round(n)))
   }
 
   get skill(): string {
-    return String(this.params.skill || 'sleight_of_hand').trim()
+    return String(this.params.skill ?? '').trim()
+  }
+
+  get forceCheck(): string {
+    return String(this.params.forceCheck ?? '').trim()
   }
 
   get keyItemId(): string {
@@ -105,15 +120,15 @@ export class Lockable extends Component implements Lock, Resettable {
   }
 
   get unlockedFlag(): string {
-    return String(this.params.unlockedFlag || 'unlocked').trim()
+    return String(this.params.unlockedFlag ?? '').trim()
   }
 
   get lockedMessage(): string {
-    return String(this.params.lockedMessage || 'The lock holds fast.').trim()
+    return String(this.params.lockedMessage ?? '').trim()
   }
 
   private get name(): string {
-    return this.entity?.name || 'It'
+    return this.entity?.named ?? ''
   }
 
   /** Locked or open as authored. */
@@ -133,7 +148,17 @@ export class Lockable extends Component implements Lock, Resettable {
     return this.keyItemId ? (actor.comp(Inventory)?.items.find((it) => it.id === this.keyItemId) ?? null) : null
   }
 
+  get viewRank(): number {
+    return 11
+  }
+
+  views(): PieceView[] {
+    if (this.entity?.comp(Inventory)) return []
+    return this.isLocked() ? [new ContainerPieceView(this)] : []
+  }
+
   affordances(): Verb[] {
+    if (!this.entity?.comp(Inventory) && !this.isLocked()) return []
     return [{ id: 'open', label: 'Open {name}', rank: 11 }]
   }
 
@@ -168,12 +193,12 @@ export class Lockable extends Component implements Lock, Resettable {
     if (!attempt) return { ok: false, message: `There is no way to unlock by "${method}".` }
     const allowed = attempt.allowed(this)
     if (allowed !== true) return { ok: false, message: allowed.replace('{name}', this.name) }
-    const catalog = ctx.actor.catalog
-    const check = attempt.checks(this).map((id) => catalog.check(id)).find(Boolean) ?? catalog.checks()[0]
-    const roll = check ? rollCheck(ctx.actor, check, ctx.rollDie) : null
-    const rolled = roll ? roll.total : ctx.rollDie(20)
-    const passed = roll ? contest(roll, { dc: this.dc }).passed : rolled >= this.dc
-    const shown = `(${check ? `${check.label} ` : ''}${rolled} vs DC ${this.dc})`
+    const checkId = attempt.check(this)
+    const check = ctx.actor.catalog.check(checkId)
+    if (!check) return { ok: false, message: `The check "${checkId}" for this lock is not defined.` }
+    const roll = rollCheck(ctx.actor, check, ctx.rollDie)
+    const passed = contest(roll, { dc: this.dc }).passed
+    const shown = `(${check.label} ${roll.total} vs DC ${this.dc})`
     if (passed) this.setLocked(false, ctx)
     return { ok: passed, message: `${(passed ? attempt.passed : attempt.failed).replace('{name}', this.name)} ${shown}${passed ? '!' : '.'}` }
   }

@@ -47,6 +47,7 @@ const GROUPS: Group[] = [
     numbers: [
       { key: 'maxRequestMb', label: 'Largest request (MB)', hint: "Bigger requests are refused, so a device can't fill this PC's memory. Pictures sent to a vision model count toward it.", min: 1, max: 4096 },
       { key: 'maxMessageMb', label: 'Largest bridge message (MB)', hint: 'Bigger messages from a device are refused.', min: 1, max: 256 },
+      { key: 'maxChunksPerRequest', label: 'Most map chunks per request', hint: 'A device asking for more map chunks (128 × 128 tiles) at once is refused.', min: 1, max: 65536 },
       { key: 'bufferSoftMb', label: 'Slow device buffer (MB)', hint: 'When a device falls this far behind, Seven keeps only the latest progress updates for it.', min: 1, max: 256 },
       { key: 'bufferHardMb', label: 'Slow device cut-off (MB)', hint: 'A device this far behind is disconnected. It reconnects and catches up by itself.', min: 1, max: 1024 }
     ]

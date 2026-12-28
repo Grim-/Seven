@@ -1,4 +1,8 @@
+import { BUFF_TEMPLATES } from '../../templateKinds'
+import type { ProvidesViews } from '../../interfaces/ProvidesViews'
 import type { RestSpot, RestTerms } from '../../interfaces/RestSpot'
+import { RestPieceView } from '../../views/defs/RestPieceView'
+import type { PieceView } from '../../views/PieceView'
 import { Component, registerComponent, type TooltipRow, type Verb } from '../../core'
 
 /**
@@ -6,12 +10,12 @@ import { Component, registerComponent, type TooltipRow, type Verb } from '../../
  * OR a carried Item (portable Camp Kit) to open the illustrated Camp / Rest Stage
  * with custom safety, respawn, and well-rested bonuses.
  */
-export class CampSite extends Component implements RestSpot {
+export class CampSite extends Component implements RestSpot, ProvidesViews {
   static readonly type: string = 'camp_site'
   static readonly LABEL: string = 'Camp Site'
   static readonly ICON: string = 'Flame'
   static readonly DESCRIPTION: string =
-    'Turns a Map Object or Item into a usable camp / rest station with configurable safety, respawn binding, and rest buffs.'
+    'A place to make camp: how safe it is, whether it sets the respawn point, and what resting here grants.'
   static readonly PARAMS = {
     label: {
       kind: 'text' as const,
@@ -35,9 +39,9 @@ export class CampSite extends Component implements RestSpot {
     },
     wellRestedBuff: {
       kind: 'template' as const,
-      templateKind: 'buff',
+      templateKind: BUFF_TEMPLATES,
       default: '',
-      description: 'Optional catalog Buff ID granted upon long rest.'
+      description: 'Buff granted after a long rest here.'
     },
     costGold: {
       kind: 'number' as const,
@@ -71,6 +75,18 @@ export class CampSite extends Component implements RestSpot {
   get costGold(): number {
     const n = Number(this.params.costGold)
     return Number.isFinite(n) ? Math.max(0, Math.round(n)) : 0
+  }
+
+  get restLabel(): string {
+    return this.label
+  }
+
+  get allowShortRest(): boolean {
+    return true
+  }
+
+  views(): PieceView[] {
+    return [new RestPieceView(this)]
   }
 
   affordances(): Verb[] {

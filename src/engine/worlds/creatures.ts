@@ -1,9 +1,9 @@
 import type { EntityRecord } from '@shared/game/core/GameEntity'
 import type { GameSave } from '@shared/game/save'
-import type { Point } from '@shared/shapes'
+import type { MapSpot } from '@shared/maps'
 import { npcs } from './npcs'
 
-export function spawnCreature(world: string, map: string, creature: EntityRecord, faction: string, at: Point): GameSave {
+export function spawnCreature(world: string, map: string, creature: EntityRecord, faction: string, at: MapSpot): GameSave {
   return npcs.spawnEntityInSave(world, map, creature, faction, at).save
 }
 

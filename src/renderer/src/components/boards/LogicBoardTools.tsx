@@ -9,6 +9,7 @@ import { failed } from '../../lib/notify'
 import { useLive } from '../../lib/useLive'
 import { toast } from '../../store/toasts'
 import { BrowsePick, Button, Input, OptionTile, Popover } from '../ui'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 
 interface Props {
   board: Storyboard
@@ -38,7 +39,7 @@ export function LogicBoardTools({
 }: Props) {
   const uses =
     useLive(
-      () => (worldId ? engine('worlds.maps', { id: worldId }).catch(() => []) : Promise.resolve([])),
+      () => (worldId ? engine('worlds.outlineUses', { id: worldId }) : Promise.resolve([])),
       'worlds.changed',
       [worldId]
     ) ?? []
@@ -84,7 +85,7 @@ export function LogicBoardTools({
   const usedBy = useMemo(() => {
     const triggers: { mapId: string; name: string }[] = []
     for (const u of uses) {
-      for (const t of u.triggers ?? []) {
+      for (const t of thingsInSpaces(u.instance, 'triggers')) {
         if (t.targets.some((x) => x.kind === 'board' && x.boardId === board.id)) {
           triggers.push({ mapId: u.map, name: t.name })
         }
@@ -114,7 +115,7 @@ export function LogicBoardTools({
       const k = raw.trim()
       if (k) flags[k] = true
     }
-    setTrace(dryRunLogicBoard(board, { flags, passChecks }))
+    setTrace(dryRunLogicBoard(board, { flags, passChecks, boards: allBoards }))
   }
 
   return (

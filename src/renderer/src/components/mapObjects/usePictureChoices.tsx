@@ -33,13 +33,18 @@ export async function naturalSize(image: string, source?: MapObjectGraphicSource
   return { w: slice.w, h: slice.h }
 }
 
+export type PictureChoiceSubject = Pick<StoredMapObject, 'name'> &
+  Partial<Pick<StoredMapObject, 'description' | 'tags' | 'graphicSource'>>
+
 /**
  * Where a map object's picture (or one state's) can come from: Seven or a sprite-sheet frame, a tilesheet tile,
  * disk, or generated. One `MenuItem[]` for chips and right-click menus, plus the tile picker it may open.
  */
-export function usePictureChoices(object: StoredMapObject, current: string, onPick: (look: PickedLook | null) => void): { items: MenuItem[]; picker: ReactNode } {
+export function usePictureChoices(object: PictureChoiceSubject, current: string, onPick: (look: PickedLook | null) => void): { items: MenuItem[]; picker: ReactNode } {
   const [tilesOpen, setTilesOpen] = useState(false)
-  const context = useMemo(() => mapObjectImageContext({ name: object.name, description: object.description, tags: object.tags }), [object.name, object.description, object.tags])
+  const tags = object.tags ?? []
+  const description = object.description ?? ''
+  const context = useMemo(() => mapObjectImageContext({ name: object.name, description, tags }), [object.name, description, tags])
   useRegisterImageContext(context)
 
   const fromLibrary = async () => {

@@ -4,7 +4,8 @@ import { ANY_SPAN, ValueNodeDef } from '../kinds/ValueNodeDef'
 
 export class Vector2ValueNode extends ValueNodeDef {
   readonly id = 'value_vec2'
-  readonly label = 'Vector2'
+  readonly label = '2D Point'
+  readonly icon = 'Move'
   readonly order = 8
   readonly does = 'Two numbers as a pair: a size, an offset, a low–high range.'
   readonly valueType = 'vec2'

@@ -3,7 +3,6 @@ import { registerComponent, type TooltipRow } from '../../core'
 import { ActionPiece, expectedActionValue, type ActionEvent, type UseContext } from '../Action'
 import { isMendable } from '../../interfaces/Mendable'
 import { isRestorable } from '../../interfaces/Restorable'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 
 export class Heal extends ActionPiece {
   static readonly type: string = 'action.heal'
@@ -44,6 +43,3 @@ export class Heal extends ActionPiece {
 }
 
 registerComponent(Heal)
-const n = (v: unknown, fallback: number): number => (typeof v === 'number' && Number.isFinite(v) ? v : fallback)
-registerLegacyTriggerAction('modify_health', (p) => (n(p.amount, 0) >= 0 ? [{ type: Heal.type, amount: String(n(p.amount, 0)) }] : [{ type: 'action.damage', amount: String(-n(p.amount, 0)), damageType: String(p.damageType ?? '') }]))
-registerLegacyTriggerAction('rest_party', (p) => [{ type: Heal.type, amount: String(n(p.healAmount, 50)) }])

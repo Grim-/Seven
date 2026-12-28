@@ -67,7 +67,7 @@ function sampleComp(comp: Comp, px: number, py: number, width: number, height: n
   return 0
 }
 
-import { FloatPort, IntPort } from '../ports'
+import { FloatPort, heightOutPort, radiusPort, seedOffsetPort, warpPort } from '../ports'
 
 export class CalderaCraterNode extends MapNodeDef {
   readonly id = 'gen_caldera_crater'
@@ -77,19 +77,19 @@ export class CalderaCraterNode extends MapNodeDef {
   readonly description = 'Generates a volcanic caldera or impact crater with height, rim, interior basin, and ejecta masks.'
 
   readonly inputs: readonly MapInputSpec[] = [
-    new FloatPort('radius', 'Radius', { default: 0.28, hint: 'Crater radius as a fraction of the shortest map side.' }),
+    radiusPort({ default: 0.28 }),
     new FloatPort('rimWidth', 'Rim Width', { default: 0.11, hint: 'Thickness of the raised crater ridge.' }),
     new FloatPort('rimHeight', 'Rim Height', { default: 0.6, hint: 'Elevation boost along the crater rim.' }),
     new FloatPort('basinDepth', 'Basin Depth', { default: 0.4, hint: 'How deeply the interior caldera sinks below ground level.' }),
-    new FloatPort('warp', 'Warp', { default: 0.22, hint: 'Organic distortion of the crater ring; accepts a mask.' }),
+    warpPort({ default: 0.22 }),
     new FloatPort('rays', 'Ejecta Rays', { default: 0.4, section: 'Settings', hint: 'Strength of radial debris ridges radiating outside the rim.' }),
     new FloatPort('centerX', 'Center X', { default: 0.5, section: 'Settings', hint: 'Horizontal crater center from 0 (left) to 1 (right).' }),
     new FloatPort('centerY', 'Center Y', { default: 0.5, section: 'Settings', hint: 'Vertical crater center from 0 (top) to 1 (bottom).' }),
-    new IntPort('seedOffset', 'Seed Offset', { default: 0, span: { min: -9999, max: 9999, step: 1 }, section: 'Settings', hint: 'Shifts the crater distortion independently of the map seed.' }),
+    seedOffsetPort(),
   ]
 
   readonly outputs: readonly MapOutputSpec[] = [
-    new FloatPort('height', 'Height', { hint: 'Combined elevation profile of the crater.' }),
+    heightOutPort(),
     new FloatPort('rim', 'Rim', { hint: 'Raised ridge ring mask around the caldera.' }),
     new FloatPort('basin', 'Basin', { hint: 'Sunken interior floor mask for lakes or lava.' }),
     new FloatPort('ejecta', 'Ejecta', { hint: 'Outer slope and radial debris ray mask.' }),
@@ -114,8 +114,10 @@ export class CalderaCraterNode extends MapNodeDef {
     const rimHeight = clamp(numIn(io, 'rimHeight', 0.6), 0, 1)
     const basinDepth = clamp(numIn(io, 'basinDepth', 0.4), 0, 1)
     const rays = clamp(numIn(io, 'rays', 0.4), 0, 1)
-    const cx = clamp(numIn(io, 'centerX', 0.5), 0, 1) * width
-    const cy = clamp(numIn(io, 'centerY', 0.5), 0, 1) * height
+    // The crater lies in the whole map; each cell of the part worked out is placed by where it is in it.
+    const whole = io.extent
+    const cx = clamp(numIn(io, 'centerX', 0.5), 0, 1) * whole.width - io.column
+    const cy = clamp(numIn(io, 'centerY', 0.5), 0, 1) * whole.height - io.row
     const baseSeed = Number.isFinite(io.seed) ? Math.floor(io.seed) : 0
     const seed = (baseSeed + Math.round(numIn(io, 'seedOffset', 0))) | 0
 
@@ -125,7 +127,7 @@ export class CalderaCraterNode extends MapNodeDef {
     const outBasin = new Float32Array(total)
     const outEjecta = new Float32Array(total)
 
-    const invMinDim = 1 / Math.min(width, height)
+    const invMinDim = 1 / Math.min(whole.width, whole.height)
     const outerReach = Math.max(0.05, rimWidth * 2.6)
 
     for (let py = 0; py < height; py++) {

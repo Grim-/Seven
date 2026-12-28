@@ -2,7 +2,7 @@ import { useMemo } from 'react'
 import { cleanWorldLaunch, type WorldLaunch, type WorldMeta } from '@shared/world'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
-import { mapCoverage } from './WorldRegionPick'
+import { WorldMapPick } from './WorldMapPick'
 import { useLive } from '../../lib/useLive'
 import { CharacterAvatar } from '../chat/CharacterAvatar'
 import { Chip } from '../chat/References'
@@ -22,21 +22,9 @@ interface Props {
 
 export function WorldOpening({ world }: Props) {
   const launch = useMemo(() => cleanWorldLaunch(world.launch), [world.launch])
-  const mapUses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed', [world.id]) ?? []
 
   const worldStoryboards = useLive(() => engine('storyboards.list', { world: world.id }), 'storyboards.changed', [world.id]) ?? []
   const globalStoryboards = useLive(() => engine('storyboards.list', { world: '' }), 'storyboards.changed', []) ?? []
-
-  const mapOptions = useMemo(
-    () =>
-      mapUses.map((u) => ({
-        value: u.map,
-        label: u.instance.name,
-        group: 'World Maps',
-        note: mapCoverage(u)
-      })),
-    [mapUses]
-  )
 
   const worldBoardIds = useMemo(() => new Set(worldStoryboards.map((b) => b.id)), [worldStoryboards])
 
@@ -220,21 +208,12 @@ export function WorldOpening({ world }: Props) {
               </div>
             </Field>
             <Field label="Starting Map">
-              <div className="flex flex-col gap-1.5">
-                {launch.startingMap && (
-                  <Chip
-                    kind="map"
-                    refText={launch.startingMap}
-                    onRemove={() => saveLaunch({ startingMap: null })}
-                  />
-                )}
-                <BrowsePick
-                  value={launch.startingMap}
-                  options={mapOptions}
-                  placeholder="Auto / First map"
-                  onChange={(startingMap) => saveLaunch({ startingMap })}
-                />
-              </div>
+              <WorldMapPick
+                world={world.id}
+                value={launch.startingMap}
+                placeholder="Auto / First map"
+                onChange={(startingMap) => saveLaunch({ startingMap: startingMap || null })}
+              />
             </Field>
           </div>
 

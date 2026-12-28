@@ -1,0 +1,31 @@
+{
+  "id": "greeting",
+  "worldId": "vale",
+  "title": "Greeting",
+  "description": "",
+  "trigger": {
+    "on": "manual",
+    "once": false
+  },
+  "entryNodeId": "line",
+  "nodes": [
+    {
+      "id": "line",
+      "kind": "scene_line",
+      "title": "Greeting",
+      "x": 0,
+      "y": 0,
+      "data": {
+        "text": "Greeting",
+        "lines": [
+          {
+            "id": "l",
+            "text": "Greeting"
+          }
+        ]
+      }
+    }
+  ],
+  "edges": [],
+  "updatedAt": 1798253242394
+}

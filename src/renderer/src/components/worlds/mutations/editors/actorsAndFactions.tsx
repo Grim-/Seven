@@ -1,11 +1,12 @@
 import { MapPin, Shield } from 'lucide-react'
-import { AUTHORITY_POWERS, type FactionAuthorityPower, type FactionAuthorityRank } from '@shared/game/components'
+import { AUTHORITY_POWERS, type FactionAuthorityPower } from '@shared/game/components'
 import type { WorldMutation } from '@shared/game/mutations'
 import { Segmented, SliderNumber } from '../../../ui'
 import { VisualActorPicker, VisualChipPicker, VisualEntityPicker, VisualItemPicker } from '../../inspector/pickers'
 import { StoryLinkInput } from '../../inspector/StoryLinkInput'
 import { registerMutationEditor } from '../registry'
-import { MutField, RANK_OPTS, STANCE_OPTS } from '../shared'
+import { MutField, STANCE_OPTS } from '../shared'
+import { FactionRankPick } from '../../../factions/FactionRankPick'
 
 registerMutationEditor({
   kind: 'move_npc',
@@ -118,7 +119,7 @@ registerMutationEditor({
     kind: 'grant_faction_authority',
     factionId: '',
     title: 'Officer',
-    rank: 'officer',
+    rank: '',
     powers: ['decrees']
   }),
   Component: ({ mut, options, onChange }) => (
@@ -134,12 +135,7 @@ registerMutationEditor({
         />
       </MutField>
       <MutField label="Rank">
-        <VisualChipPicker
-          value={mut.rank}
-          options={RANK_OPTS}
-          clearable={false}
-          onChange={(v) => v && onChange({ ...mut, rank: v as FactionAuthorityRank })}
-        />
+        <FactionRankPick factionId={mut.factionId} value={mut.rank} onChange={(rank) => onChange({ ...mut, rank })} />
       </MutField>
       <MutField label="Title">
         <StoryLinkInput

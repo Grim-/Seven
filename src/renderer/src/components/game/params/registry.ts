@@ -1,11 +1,13 @@
 import type { ComponentType } from 'react'
-import type { ParamKind, ParamSpec } from '@shared/game/core/params'
+import type { ParamKind, ParamSchema, ParamSpec } from '@shared/game/core/params'
 
 export interface ParamEditorProps {
   values?: Record<string, unknown>
   spec: ParamSpec
   value: unknown
   onChange: (value: unknown) => void
+  /** Sets other params too, for an editor that owns params marked `editedWith` it. */
+  onValues?: (patch: Record<string, unknown>) => void
 }
 
 export interface ParamEditor {
@@ -21,6 +23,11 @@ export function registerParamEditor(kind: ParamKind, editor: ParamEditor): void 
 
 export function paramEditor(kind: ParamKind): ParamEditor | null {
   return editors.get(kind) ?? null
+}
+
+/** The params shown on their own: those edited with another param are left to that param's editor. */
+export function shownParams(schema: ParamSchema): [string, ParamSpec][] {
+  return Object.entries(schema).filter(([, spec]) => !spec.editedWith)
 }
 
 export function paramLabel(key: string, spec: ParamSpec): string {

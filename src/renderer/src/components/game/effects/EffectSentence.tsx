@@ -13,7 +13,7 @@ export function EffectSentence({ def, onChange, revealed, chips = false }: { def
   const token = (key: string): ReactNode => {
     const spec = Class.PARAMS[key]
     if (!spec) return `{${key}}`
-    return onChange ? <EffectTokenButton key={key} name={key} spec={spec} value={def[key] ?? spec.default} onChange={(v) => onChange({ ...def, [key]: v })} /> : <EffectTokenText key={key} name={key} spec={spec} value={def[key] ?? spec.default} chip={chips} />
+    return onChange ? <EffectTokenButton key={key} name={key} spec={spec} value={def[key] ?? spec.default} values={def} onChange={(v) => onChange({ ...def, [key]: v })} /> : <EffectTokenText key={key} name={key} spec={spec} value={def[key] ?? spec.default} values={def} chip={chips} />
   }
   const draw = (list: SentencePart[]): ReactNode[] =>
     list.map((p, i) => {

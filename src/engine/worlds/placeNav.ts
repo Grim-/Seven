@@ -1,21 +1,17 @@
-import { moveThroughDoor, planPassage } from './placeDoors'
-import { resolvePlaceNav } from '@shared/game/zones'
-import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
-import { placeSpot } from '@shared/maps'
-import { ToolError } from '../tools/types'
-import { planTravel, transitDistance } from '@shared/game/components'
-import { GameEntity } from '@shared/game/core'
-import { gameCatalog } from '../../modules/game/characters'
-import { locateBody } from './forms/body'
-import { actorScope } from './scope'
-import { resolveActorZoneStack } from './zoneTick'
-import { travelParty } from './party'
+import { visitOf, type Crossed, type DestinationRecord, type Held } from '@shared/game/crossing'
+import type { PlacedRef, ViewEvent } from '@shared/effects'
+import { parentOf, type PlaceDoor } from '@shared/game/geography'
+import { partyMembers, type GameSave } from '@shared/game/save'
+import { interactionPoint } from '@shared/game/components/InteractionPoint'
+import { PassagePiece } from '@shared/game/components/world/Passage'
+import { createComponent } from '@shared/game/core'
+import { mapObjects, mapUseInPlay, objectSpot, type WorldMapUse } from '@shared/maps'
+import { PLACE_TYPE_KEY } from '@shared/world'
+import { notFound } from '@shared/errors'
+import { activeMap } from './activeMap'
+import { crossTo, type CrossOptions } from './crossing'
 import { saveInPlay } from './playLayer'
-import { saves } from './saves'
-import { recordWorldBeat } from './worldPulse'
-import { wakeMapSpawners } from './spawners'
 import { WorldError, worlds } from './store'
-import { advanceWorldTime } from './time'
 
 export interface NavigatePlaceRequest {
   world: string
@@ -23,156 +19,119 @@ export interface NavigatePlaceRequest {
   doorId?: string
   leave?: boolean
   travelMinutes?: number
+  /** True when the player clicked directly on the entrance in Play View (no walk-up required). */
+  direct?: boolean
 }
 
 export interface NavigatePlaceResult {
-  mode: 'map' | 'scene'
+  /** `held`: something has them wait where they are; they go on by themselves once it lets them. */
+  mode: 'map' | 'scene' | 'held'
   placeKey: string
   placeName: string
   mapId: string | null
   travelMinutes: number
   message: string | null
+  /** What anything that heard of it has to show. */
+  view: ViewEvent[]
 }
 
-/**
- * Navigates the active party into a Place:
- * - Honors `place.map_portal` (transitions the party onto another playable map at `spawnPlaceKey` or `(spawnX, spawnY)`).
- * - Otherwise positions the party at the destination Place for the full-viewport Illustrated Place Scene Stage.
- * - Advances `WorldClock` cleanly whenever `travelMinutes > 0` (triggering `zone.aura` ticks and corpse decay sweeps),
- *   while instant room-to-room transitions (`travelMinutes === 0`) pass zero time.
- */
-export function navigatePlace(req: NavigatePlaceRequest): NavigatePlaceResult {
+/** The door of a place the party's leader stands at, ready to go in by. Throws when they can't from here. */
+function doorTaken(world: string, save: GameSave, uses: WorldMapUse[], places: Record<string, Record<string, unknown>>, place: string, doorId: string | undefined, leader: string, direct = false): DestinationRecord {
+  if (save.interior) throw new WorldError('Leave the current interior first.')
+  const current = visitOf(save, leader)
+  const source = uses.find((u) => u.entrances?.[place])
+  if (!source || parentOf(places, place) !== (current?.place ?? null) || (current && current.map !== source.map)) throw new WorldError('This Place cannot be entered from here.')
+  const entry = mapUseInPlay(source, save.flags).entrances?.[place]
+  if (!entry || !entry.doors.length) throw new WorldError('Select an available entrance for this Place.')
+  const outline = worlds.mapOutline(world, source.map)
+  const shown = outline ? activeMap(world, save, outline, places).outline : source.instance
+  const object = mapObjects(shown.layers).find((o) => o.id === entry.object && o.visible)
+  if (!object) throw new WorldError('This entrance is unavailable.')
+  const { layer, at } = objectSpot(shown, object)
+  const standing = save.stand[source.map]?.[leader]
+  const atDoor = (d: PlaceDoor) => {
+    const approach = interactionPoint(at, [d.approach], d.id)
+    return standing?.layer === layer && Math.abs(standing.at.x - approach.x) <= 1 && Math.abs(standing.at.y - approach.y) <= 1
+  }
+  const door = doorId
+    ? entry.doors.find((d) => d.id === doorId)
+    : (entry.doors.find(atDoor) ?? (entry.doors.length === 1 ? entry.doors[0] : undefined))
+  if (!door) throw new WorldError('Select an available entrance for this Place.')
+  if (!direct && !atDoor(door)) throw new WorldError('Move to ' + door.label + ' before entering.')
+  return { type: 'door', place, door: door.id }
+}
+
+/** Resolves the bound entrance object (and any `world.passage` attached to it) for a Place without interior map doors. */
+function boundSceneEntrance(
+  world: string,
+  save: GameSave,
+  uses: WorldMapUse[],
+  places: Record<string, Record<string, unknown>>,
+  place: string
+): { thing: PlacedRef; passage: PassagePiece | null } | undefined {
+  const source = uses.find((u) => u.entrances?.[place])
+  if (!source) return undefined
+  const entry = mapUseInPlay(source, save.flags).entrances?.[place]
+  if (!entry) throw new WorldError('This entrance is unavailable.')
+  const outline = worlds.mapOutline(world, source.map)
+  const shown = outline ? activeMap(world, save, outline, places).outline : source.instance
+  const object = mapObjects(shown.layers).find((o) => o.id === entry.object && o.visible)
+  if (!object) throw new WorldError('This entrance is unavailable.')
+  const def = (object.comps ?? []).find((c) => c.type === PassagePiece.type)
+  const comp = def ? createComponent(def) : null
+  const passage = comp instanceof PassagePiece && comp.configured ? comp : null
+  return { thing: { map: source.map, id: entry.object }, passage }
+}
+
+/** Takes the party in play into a place (by the door its leader stands at, when it has any, or into its scene), or back out of the one they are in. */
+export function navigatePlace(req: NavigatePlaceRequest, options: Pick<CrossOptions, 'show'> = {}): NavigatePlaceResult {
   const { world, placeKey } = req
-  if (!worlds.exists(world)) throw new WorldError(`There is no world "${world}".`)
+  if (!worlds.exists(world)) throw notFound(new WorldError(`There is no world "${world}".`))
   const save = saveInPlay(world, true)
   if (!save) throw new WorldError('No active save in play.')
-
   const places = worlds.entities(world, PLACE_TYPE_KEY, false)
-  const targetRec = places[placeKey]
-  if (!targetRec) throw new ToolError(`Place "${placeKey}" not found in "${world}".`)
+  if (!places[placeKey]) throw notFound(new WorldError(`Place "${placeKey}" not found in "${world}".`))
+  const placeName = String(places[placeKey].Name || placeKey)
+  const party = partyMembers(save)
+  const leader = worlds.meta(world).player || party[0] || ''
+  const uses = worlds.outlineUses(world)
 
-  const nav = resolvePlaceNav(placeKey, places, save.flags)
-  const placeName = String(targetRec.Name || placeKey)
-
-  const sealed = req.leave ? null : (nav.portal?.sealedFor(save.flags) ?? null)
-  if (sealed) throw new ToolError(sealed)
-
-  const authoredMinutes = Math.max(
-    0,
-    req.leave ? 0 : Math.round(req.travelMinutes ?? (nav.portal ?? nav.scene)?.travelTime() ?? 0)
-  )
-  const partySheets = save.party?.length ? save.party : Object.keys(save.characters)
-
-  const uses = worlds.mapUses(world)
-  const bound = uses.find(u => u.entrances?.[placeKey])
-  const passage = bound || req.doorId || req.leave
-    ? planPassage(save, placeKey, req.doorId, !!req.leave, uses, places, worlds.meta(world).player || partySheets[0])
-    : null
-  const targetPt = bound ? placeSpot(bound, placeKey, req.doorId) : null
-  const catalog = gameCatalog()
-  const movers = partySheets.flatMap(id => {
-    const record = save.characters[id]?.game
-    const body = record ? GameEntity.fromRecord(record, catalog) : locateBody(save, id, catalog)?.body
-    if (!(body instanceof GameEntity)) return []
-    body.scope = actorScope(save, id)
-    return [body]
-  })
-  const terrain = resolveActorZoneStack(save, partySheets[0] ?? '', { map: bound?.map, at: targetPt ?? undefined, placeKey })?.terrain ?? null
-  const plan = planTravel(movers, transitDistance(authoredMinutes * 60), terrain, save.flags)
-  if (typeof plan === 'string') throw new WorldError(plan)
-  const travelMinutes = Math.round(plan.seconds / 60)
-  if (plan.seconds > 0) advanceWorldTime(save.id, plan.seconds, 'travel:' + placeKey, partySheets)
-
-  if (passage) {
-    moveThroughDoor(save.id, partySheets, passage)
-    wakeMapSpawners(world, passage.map, true)
-    return {
-      mode: 'map', placeKey: passage.visit?.place ?? '', placeName, mapId: passage.map, travelMinutes,
-      message: req.leave ? 'Left ' + placeName + '.' : 'Entered ' + placeName + '.'
+  let to: DestinationRecord = { type: 'place', place: placeKey }
+  let thing: PlacedRef | undefined
+  const hasLiveDoors = uses.some((u) => Boolean(mapUseInPlay(u, save.flags).entrances?.[placeKey]?.doors.length))
+  if (req.leave) {
+    if (save.interior || visitOf(save, leader)?.place !== placeKey) throw new WorldError('There is no return path from this Place.')
+    to = { type: 'back' }
+  } else if (req.doorId || hasLiveDoors) {
+    to = doorTaken(world, save, uses, places, placeKey, req.doorId, leader, req.direct === true)
+  } else {
+    const bound = boundSceneEntrance(world, save, uses, places, placeKey)
+    if (bound) {
+      thing = bound.thing
+      if (bound.passage) {
+        const sealed = bound.passage.sealedFor(save.flags)
+        if (sealed) throw new WorldError(sealed)
+        const dest = bound.passage.destination({ use: (map) => worlds.outlineUse(world, map) }, bound.thing.map)
+        if (dest) to = dest
+      }
     }
   }
+  const seconds = req.leave ? 0 : req.travelMinutes === undefined ? undefined : req.travelMinutes * 60
+  const went = crossTo(world, { who: party, to, by: placeName, ...(thing ? { thing } : {}), ...(seconds === undefined ? {} : { seconds }) }, options)
+  return placeResult(went, placeKey, placeName, req.leave === true)
+}
 
-  // Mode A: Map Transition (`place.map_portal`)
-  if (nav.portal?.targetMapId) {
-    const targetMapId = nav.portal.targetMapId
-    const targetMap = uses.find(u => u.map === targetMapId)?.instance
-    if (!targetMap) throw new ToolError(`Destination map "${targetMapId}" does not exist.`)
-
-    const destPlace = nav.portal.spawnPlaceKey || ''
-    if (destPlace) {
-      travelParty(save.id, targetMapId, destPlace)
-    } else if (nav.portal.spawnX >= 0 && nav.portal.spawnY >= 0) {
-      const pt = { x: Math.round(nav.portal.spawnX), y: Math.round(nav.portal.spawnY) }
-      saves.change(save.id, (s) => {
-        const nextMapStand = { ...(s.stand[targetMapId] ?? {}) }
-        for (const actorId of partySheets) {
-          nextMapStand[actorId] = { at: pt }
-        }
-        return {
-          ...s,
-          stand: { ...s.stand, [targetMapId]: nextMapStand }
-        }
-      })
-    } else {
-      travelParty(save.id, targetMapId, '')
-    }
-
-    wakeMapSpawners(world, targetMapId, true)
-    const arrivedPlace = destPlace || placeKey
-    const msg = travelMinutes > 0 ? `Travelled to ${placeName} (${travelMinutes} min).` : `Entered ${placeName}.`
-    const leadActor = partySheets[0]
-    recordWorldBeat(save.id, {
-      placeKey: arrivedPlace,
-      mapId: targetMapId,
-      category: 'travel',
-      actor: leadActor
-        ? { kind: 'sheet', id: leadActor, name: leadActor }
-        : { kind: 'world', id: 'party', name: 'Party' },
-      origin: { kind: 'user', ...(leadActor ? { asSheet: leadActor } : {}) },
-      summary: msg,
-      details: { mode: 'map', placeKey: arrivedPlace, placeName, mapId: targetMapId, travelMinutes, party: partySheets }
-    })
-    return {
-      mode: 'map',
-      placeKey: arrivedPlace,
-      placeName,
-      mapId: targetMapId,
-      travelMinutes,
-      message: msg
-    }
-  }
-
-  // Mode B: Illustrated Place Scene Stage
-  const whereLink = worldLink(world, PLACE_TYPE_KEY, placeKey)
-
-  saves.change(save.id, (s) => {
-    const nextChars = { ...s.characters }
-    for (const actorId of partySheets) {
-      const prev = nextChars[actorId]
-      nextChars[actorId] = { game: prev?.game ?? null, where: whereLink }
-    }
-    return { ...s, characters: nextChars }
-  })
-
-  const leadActor = partySheets[0]
-  const arriveMsg = travelMinutes > 0 ? `Arrived at ${placeName} (${travelMinutes} min).` : `Arrived at ${placeName}.`
-  recordWorldBeat(save.id, {
-    placeKey,
-    category: 'travel',
-    actor: leadActor
-      ? { kind: 'sheet', id: leadActor, name: leadActor }
-      : { kind: 'world', id: 'party', name: 'Party' },
-    origin: { kind: 'user', ...(leadActor ? { asSheet: leadActor } : {}) },
-    summary: arriveMsg,
-    details: { mode: 'scene', placeKey, placeName, travelMinutes, party: partySheets }
-  })
-
+function placeResult(went: Crossed | Held, placeKey: string, placeName: string, left: boolean): NavigatePlaceResult {
+  if (went.state === 'held') return { mode: 'held', placeKey, placeName, mapId: null, travelMinutes: 0, message: null, view: [] }
+  const travelMinutes = Math.round(went.seconds / 60)
+  const time = travelMinutes > 0 ? ` (${travelMinutes} min)` : ''
   return {
-    mode: 'scene',
-    placeKey,
+    mode: went.map ? 'map' : 'scene',
+    placeKey: went.place ?? '',
     placeName,
-    mapId: null,
+    mapId: went.map,
     travelMinutes,
-    message: travelMinutes > 0 ? `Arrived at ${placeName} (${travelMinutes} min).` : null
+    message: left ? `Left ${placeName}.` : went.map ? `Entered ${placeName}${time}.` : time ? `Arrived at ${placeName}${time}.` : null,
+    view: went.outcome.view
   }
 }

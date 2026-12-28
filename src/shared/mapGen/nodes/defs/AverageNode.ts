@@ -7,8 +7,14 @@ export class AverageNode extends ReduceNodeDef {
   readonly order = 240
   readonly does = 'The average over every cell.'
 
-  reduce(v: Float32Array): number {
-    return v.reduce((s, x) => s + x, 0) / Math.max(1, v.length)
+  readonly start = 0
+
+  add(value: number, cell: number): number {
+    return value + cell
+  }
+
+  finish(value: number, cells: number): number {
+    return value / Math.max(1, cells)
   }
 }
 

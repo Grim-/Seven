@@ -1,6 +1,6 @@
 import type { PanelAccess } from '../panel/store'
 import type { JsonObjectSchema } from './schema'
-import type { AvatarState, ConfirmProps, FormProps, GatherProps, HydratedRef, QuestionProps, StoryboardRequestProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
+import type { AvatarState, CardAskProps, ConfirmProps, FormProps, GatherProps, HydratedRef, QuestionProps, StoryboardRequestProps, ToolPermission, ViewRef, LinkedFolder } from '@shared/types'
 import type { PermissionContext } from '../permissions/gate'
 import type { PickDecisionProps } from '@shared/pickDecision'
 import type { ChatElement } from '@shared/chatElements'
@@ -9,6 +9,7 @@ import { t } from '@shared/lang'
 
 export interface UiAccess {
   ask(kind: 'affordances', props: import('@shared/types').AffordanceRequest): Promise<unknown>
+  ask(kind: 'card_ask', props: CardAskProps): Promise<unknown>
   ask(kind: 'question', props: QuestionProps): Promise<unknown>
   ask(kind: 'confirm', props: ConfirmProps): Promise<unknown>
   ask(kind: 'form', props: FormProps): Promise<unknown>
@@ -64,7 +65,8 @@ export interface ToolDef {
   needsWorkspace: boolean
   needsCharacter?: boolean
   maxRepeats?: number
-  terminal?: boolean
+  /** Ends the tool loop after this call succeeds: `true` always ends, `'after_text'` ends if the model already emitted reply text. */
+  terminal?: boolean | 'after_text'
   activity?: (params: Record<string, unknown>) => string
   always?: boolean
   fitsItself?: boolean

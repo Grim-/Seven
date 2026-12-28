@@ -2,7 +2,9 @@ import { forwardRef, useEffect, useImperativeHandle, useRef } from 'react'
 import { Application, type Ticker } from 'pixi.js'
 import type { VfxPrefab } from '@shared/vfx'
 import { cn } from '../lib/cn'
+import { noteFailure } from '../store/problems'
 import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../store/vfxPrefabs'
+import type { Point2D } from '@shared/vfx/motion'
 import { VfxEngine, type VfxDispatchOptions, type VfxEngineStats, type VfxPlayContext } from './VfxEngine'
 
 export interface VfxLoopingSpec {
@@ -13,6 +15,8 @@ export interface VfxLoopingSpec {
   /** Normalized 0..1 position (defaults to center 0.5, 0.5). */
   normX?: number
   normY?: number
+  /** Optional dynamic screen-space anchor callback (takes precedence over normX/normY; return null when offscreen). */
+  anchor?: () => Point2D | null
   /** Optional entity/actor/buff ID owning this looping aura for event routing. */
   ownerId?: string
   /** Optional subscriber tags for event routing. */
@@ -57,6 +61,7 @@ export const PixiVfxHost = forwardRef<
   const onStatsRef = useRef(onStats)
   onStatsRef.current = onStats
   const loopingHandlesRef = useRef<Map<string, { handleId: number; prefabId: string }>>(new Map())
+  const loopingAnchorsRef = useRef<Map<string, () => Point2D | null>>(new Map())
   const pendingPlaysRef = useRef<Array<{ prefab: VfxPrefab; ctx: VfxPlayContext }>>([])
   const wakeTickerRef = useRef<() => void>(() => undefined)
 
@@ -123,7 +128,8 @@ export const PixiVfxHost = forwardRef<
           resolution: Math.min(2, window.devicePixelRatio || 1),
           powerPreference: 'high-performance'
         })
-      } catch {
+      } catch (err) {
+        noteFailure('vfx', 'Could not initialize VFX canvas')(err)
         return
       }
 
@@ -199,6 +205,7 @@ export const PixiVfxHost = forwardRef<
       interObs.disconnect()
       document.removeEventListener('visibilitychange', onVisibility)
       loopingHandlesRef.current.clear()
+      loopingAnchorsRef.current.clear()
       pendingPlaysRef.current.length = 0
       vfx.dispose()
       engineRef.current = null
@@ -226,14 +233,21 @@ export const PixiVfxHost = forwardRef<
       if (!nextKeys.has(k)) {
         vfx.stop(entry.handleId, false)
         loopingHandlesRef.current.delete(k)
+        loopingAnchorsRef.current.delete(k)
       }
     }
 
     // Spawn or update active looping layers
     for (const spec of looping) {
+      const nx = spec.normX ?? 0.5
+      const ny = spec.normY ?? 0.5
+      const nextAnchor = spec.anchor ?? (() => ({ x: sizeRef.current.width * nx, y: sizeRef.current.height * ny }))
+      loopingAnchorsRef.current.set(spec.key, nextAnchor)
+
       const existing = loopingHandlesRef.current.get(spec.key)
       if (existing && existing.prefabId === spec.prefabId) {
         vfx.setInstanceIntensity(existing.handleId, spec.intensity ?? 1)
+        vfx.setInstanceScale(existing.handleId, spec.scale ?? 1)
         continue
       }
       if (existing) {
@@ -242,11 +256,11 @@ export const PixiVfxHost = forwardRef<
       }
       const prefab = useVfxPrefabStore.getState().resolve(spec.prefabId)
       if (!prefab) continue
-      const nx = spec.normX ?? 0.5
-      const ny = spec.normY ?? 0.5
+      const initial = nextAnchor() ?? { x: sizeRef.current.width * nx, y: sizeRef.current.height * ny }
+      const key = spec.key
       const handleId = vfx.play(prefab, {
-        origin: { x: sizeRef.current.width * nx, y: sizeRef.current.height * ny },
-        anchor: () => ({ x: sizeRef.current.width * nx, y: sizeRef.current.height * ny }),
+        origin: initial,
+        anchor: () => loopingAnchorsRef.current.get(key)?.() ?? null,
         intensity: spec.intensity ?? 1,
         scale: spec.scale ?? 1,
         ownerId: spec.ownerId,
@@ -266,6 +280,7 @@ export const PixiVfxHost = forwardRef<
       if (!prefab) return null
       const vfx = engineRef.current
       if (!vfx) {
+        if (pendingPlaysRef.current.length >= 64) pendingPlaysRef.current.shift()
         pendingPlaysRef.current.push({ prefab, ctx })
         return null
       }
@@ -286,6 +301,7 @@ export const PixiVfxHost = forwardRef<
     },
     clear: () => {
       loopingHandlesRef.current.clear()
+      loopingAnchorsRef.current.clear()
       engineRef.current?.clear()
     },
     getStats: () =>
@@ -309,12 +325,12 @@ function teardownApp(app: Application): void {
     null
   try {
     app.destroy({ removeView: true }, { children: true, texture: false, textureSource: false })
-  } catch {
-    // Already destroyed during fast remount
+  } catch (err) {
+    noteFailure('vfx', 'Could not destroy VFX renderer cleanly')(err)
   }
   try {
     gl?.getExtension('WEBGL_lose_context')?.loseContext()
-  } catch {
-    // Context already lost or non-WebGL
+  } catch (err) {
+    noteFailure('vfx', 'Could not release VFX WebGL context')(err)
   }
 }

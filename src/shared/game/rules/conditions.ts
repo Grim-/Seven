@@ -4,11 +4,15 @@ import { Equipment, Inventory, Item } from '../components/Inventory'
 import { Progression } from '../components/progression/Progression'
 import { entityHasTag } from '../components/Tags'
 import { Traits } from '../components/Traits'
-import { registerCondition, test, type ConditionContext, type ConditionDef, type ConditionScope, type GameEntity } from '../core'
+import { registerCondition, test, type ConditionContext, type ConditionDef, type ConditionScope, type GameEntity, type ParamSpec } from '../core'
+import { BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES } from '../templateKinds'
 import { registeredConditionKind, registeredConditionKinds, type ConditionKindMeta } from './conditionKinds'
 import './scoped'
 
 export type { ConditionKindMeta } from './conditionKinds'
+
+/** A condition field naming a game definition of this template kind. */
+const named = (templateKind: string, description: string): ParamSpec => ({ kind: 'template', templateKind, default: '', description })
 
 const KINDS = [
   { kind: 'level', label: 'Level', description: 'Character or class minimum/maximum level.' },
@@ -91,7 +95,7 @@ registerCondition('level', (def, ctx) => {
   if (def.min !== undefined && actual < Number(def.min)) return false
   if (def.max !== undefined && actual > Number(def.max)) return false
   return true
-})
+}, { class: named(CLASS_TEMPLATES, 'The class whose level counts (empty: character level).') })
 
 registerCondition('class', (def, ctx) => {
   const id = String(def.id ?? '').trim()
@@ -102,7 +106,7 @@ registerCondition('class', (def, ctx) => {
     minLevel: def.minLevel !== undefined ? Number(def.minLevel) : undefined,
     activeOnly: def.activeOnly !== undefined ? Boolean(def.activeOnly) : false
   })
-})
+}, { id: named(CLASS_TEMPLATES, 'The class.') })
 
 registerCondition('tag', (def, ctx) => {
   const tag = String(def.tag ?? '').trim()
@@ -116,7 +120,7 @@ registerCondition('trait', (def, ctx) => {
   if (!traits) return false
   const activeOnly = def.activeOnly !== undefined ? Boolean(def.activeOnly) : true
   return activeOnly ? traits.hasActive(id) : traits.has(id)
-})
+}, { id: named(TRAIT_TEMPLATES, 'The trait.') })
 
 registerCondition('healthPct', (def, ctx) => {
   const health = ctx.self.comp(Body)
@@ -134,7 +138,7 @@ registerCondition('hasBuff', (def, ctx) => {
   const id = String(def.id ?? '').trim()
   const tag = String(def.tag ?? '').trim()
   return buffs.matching(id, tag).length > 0
-})
+}, { id: named(BUFF_TEMPLATES, 'The buff.') })
 
 registerCondition('hasItem', (def, ctx) => {
   const id = String(def.id ?? '').trim()
@@ -154,7 +158,7 @@ registerCondition('hasItem', (def, ctx) => {
     const tagOk = !tag || ((item.params.tags as string[] | undefined) ?? []).includes(tag)
     return idOk && tagOk
   })
-})
+}, { id: named(ITEM_TEMPLATES, 'The item.') })
 
 registerCondition('storyFlag', (def, ctx) => {
   const key = String(def.key ?? '').trim()

@@ -1,0 +1,46 @@
+[meta]
+id = builtin:mutate:meteor-caldera
+name = Meteor Impact / Caldera
+tags = mutation, geology, crater, volcano, cataclysm
+category = Mutations
+order = 15
+size = 200
+seed = meteor-caldera
+description = Blasts a volcanic caldera or meteor impact crater into the existing map, raising a jagged rim ridge, sinking a central basin, and scorching the floor with magma.
+
+[properties]
+radius = float(value=0.24, span={ min: 0.06, max: 0.65, step: 0.01 }) name="Radius" section="Impact" exposed=true
+center_x = float(value=0.5, span={ min: 0.1, max: 0.9, step: 0.01 }) name="Center X" section="Impact" exposed=true
+center_y = float(value=0.5, span={ min: 0.1, max: 0.9, step: 0.01 }) name="Center Y" section="Impact" exposed=true
+rim_height = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Rim Height" section="Relief" exposed=true
+basin_depth = float(value=0.45, span={ min: 0, max: 1, step: 0.01 }) name="Basin Depth" section="Relief" exposed=true
+
+[nodes]
+n_map = map_in at=60,180
+n_rad = value_unit property=radius at=60,360
+n_cx = value_unit property=center_x at=60,460
+n_cy = value_unit property=center_y at=60,560
+n_rim = value_unit property=rim_height at=60,660
+n_depth = value_unit property=basin_depth at=60,760
+n_caldera = gen_caldera_crater at=400,440
+n_add_rim = math_add at=700,260
+n_sub_basin = math_subtract at=940,260
+n_biome = fill_map(fill=temperate, invert=false) at=1180,180
+n_lava = fill_map(fill=magma_water, invert=false) at=1460,180
+n_out = map_output(layerName="Meteor Caldera", goBetween=true) at=1740,180
+
+[wires]
+n_rad.value -> n_caldera.radius
+n_cx.value -> n_caldera.centerX
+n_cy.value -> n_caldera.centerY
+n_rim.value -> n_caldera.rimHeight
+n_depth.value -> n_caldera.basinDepth
+n_map.out.height -> n_add_rim.a
+n_caldera.rim -> n_add_rim.b
+n_add_rim.out -> n_sub_basin.a
+n_caldera.basin -> n_sub_basin.b
+n_map.out -> n_biome.in
+n_sub_basin.out -> n_biome.in.height
+n_biome.out -> n_lava.in
+n_caldera.basin -> n_lava.mask
+n_lava.out -> n_out.map

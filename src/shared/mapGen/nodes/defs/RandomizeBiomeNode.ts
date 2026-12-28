@@ -1,11 +1,10 @@
-import { ADDED_INPUTS_KEY, compAt, gridOf, isGrid, seededUnit, type MapInputSpec, type MapNodeSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
+import { ADDED_INPUTS_KEY, compAt, gridOf, isGrid, seededUnit, type MapInputSpec, type MapNodeSpec, type GraphNodeIO, type GraphNodeResult, type GraphValue, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { identityOf, numIn } from '../io'
-import { BiomePort, FloatPort } from '../ports'
+import { numIn } from '../io'
+import { BiomePort, FloatPort, regionsPort } from '../ports'
 
-const BIOME_HINT = 'A Biome (or Tile) a region may be given.'
-const choiceLabel = (n: number) => `Biome ${String.fromCharCode(65 + n - 1)}`
-const BIOME_CHOICE = new BiomePort('a', 'Biome A', { hint: BIOME_HINT, stored: 'temperate' })
+const BIOME_HINT = 'A Biome (or Tile) it may pick.'
+const choiceLabel = (n: number) => `Biome ${n}`
 
 export class RandomizeBiomeNode extends MapNodeDef {
   readonly id = 'randomize_biome'
@@ -14,46 +13,42 @@ export class RandomizeBiomeNode extends MapNodeDef {
   readonly order = 325
   readonly seeded = true
   readonly description =
-    'Gives each non-zero region ID in an ID grid (rooms, plates, islands) one of the wired Biomes at random by the seed; Chance is the share of regions given one. Wire the result directly into a Map’s biome socket.'
+    'Picks one of the Biomes you give it at random, by its own seed (or the map’s when it has none). With Regions wired (an ID grid: rooms, plates, islands, blended shapes), each region gets its own pick, and Chance is the share of regions given one.'
   readonly inputs: readonly MapInputSpec[] = [
-    new FloatPort('shapes', 'Regions', { hint: 'ID grid (0 = empty, non-zero = region ID).' }),
-    new FloatPort('chance', 'Chance', { hint: 'Share of regions given a Biome, 0–1.', default: 1, span: { min: 0, max: 1, step: 0.05 } }),
-    BIOME_CHOICE,
-    new BiomePort('b', choiceLabel(2), { hint: BIOME_HINT, stored: 'tundra' })
+    regionsPort({ optional: true }),
+    new FloatPort('chance', 'Chance', { hint: 'With Regions: the share of regions given a Biome, 0–1.', default: 1, span: { min: 0, max: 1, step: 0.05 } }),
+    new BiomePort('a', choiceLabel(1), { hint: BIOME_HINT, stored: 'temperate' })
   ]
-  readonly variadic: MapNodeSpec['variadic'] = { port: new BiomePort('extra', 'Biome', { hint: BIOME_HINT, stored: 'temperate' }), label: (n) => choiceLabel(n - 1), addLabel: 'Biome' }
-  readonly outputs: readonly MapOutputSpec[] = [new BiomePort('out', 'Biomes', { hint: 'Per-cell Biome grid (empty where region ID is 0).' })]
+  readonly variadic: MapNodeSpec['variadic'] = { port: new BiomePort('extra', 'Biome', { hint: BIOME_HINT, stored: 'temperate' }), label: (_index, added) => choiceLabel(added + 2), addLabel: 'Biome' }
+  readonly outputs: readonly MapOutputSpec[] = [new BiomePort('out', 'Biome', { hint: 'The Biome it picked, or with Regions a per-cell Biome grid (empty outside regions).' })]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
-    const v = io.input('shapes')
-    const comp = v?.kind === 'number' ? v.lanes[0] : undefined
-    if (!comp || !isGrid(comp)) return {}
     const added = io.param(ADDED_INPUTS_KEY)
-    const ids = ['a', 'b', ...(Array.isArray(added) ? added.filter((x): x is string => typeof x === 'string') : [])]
-    const choices = ids
-      .map((id) => identityOf(io, id))
-      .filter((b): b is NonNullable<typeof b> => b !== null)
-      .map((b) => ({ id: Math.round(compAt(b.id, 0, 1)), main: Math.round(compAt(b.main, 0, 1)) }))
+    const ids = ['a', ...(Array.isArray(added) ? added.filter((x): x is string => typeof x === 'string') : [])]
+    const choices = ids.map((id) => io.input(id)).filter((v): v is Extract<GraphValue, { kind: 'biome' }> => v?.kind === 'biome')
     if (!choices.length) return {}
+    const pickAt = (salt: string) => Math.min(choices.length - 1, Math.floor(seededUnit(io.seed, salt) * choices.length))
+
+    const v = io.input('shapes')
+    const regions = v?.kind === 'number' ? v.lanes[0] : undefined
+    if (!regions || !isGrid(regions)) return { out: choices[pickAt(`${io.nodeId}:biome`)] }
+
     const chance = numIn(io, 'chance', 1)
-    const { width, height, values } = comp
+    const { width, height, values } = regions
     const outId = new Float32Array(values.length)
     const outMain = new Float32Array(values.length)
-    const picked = new Map<number, { id: number; main: number } | null>()
+    const picked = new Map<number, number | null>()
     for (let i = 0; i < values.length; i++) {
       const regionId = Math.round(values[i])
       if (regionId <= 0) continue
       let pick = picked.get(regionId)
       if (pick === undefined) {
-        pick =
-          seededUnit(io.seed, `${regionId}:chance`) >= chance
-            ? null
-            : choices[Math.min(choices.length - 1, Math.floor(seededUnit(io.seed, `${regionId}:biome`) * choices.length))]
+        pick = seededUnit(io.seed, `${regionId}:chance`) >= chance ? null : pickAt(`${regionId}:biome`)
         picked.set(regionId, pick)
       }
-      if (!pick) continue
-      outId[i] = pick.id
-      outMain[i] = pick.main
+      if (pick === null) continue
+      outId[i] = Math.round(compAt(choices[pick].id, i, width))
+      outMain[i] = Math.round(compAt(choices[pick].main, i, width))
     }
     return { out: { kind: 'biome', id: gridOf(width, height, outId), main: gridOf(width, height, outMain) } }
   }

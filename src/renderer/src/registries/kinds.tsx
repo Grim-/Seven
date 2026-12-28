@@ -81,6 +81,8 @@ export interface KindUi {
   menu?: (ctx: KindMenuContext) => MenuItem[]
   browser?: ComponentType<KindBrowserProps>
   picker?: ComponentType<KindPickerProps>
+  /** Chooses one entry of the kind in a field, in place of the searchable list; `world` is the world it belongs to, '' while that isn't chosen. */
+  Choose?: ComponentType<{ world?: string; value: string; onChange: (id: string) => void; placeholder?: string }>
   showsAs?: string
   railUnder?: { kind: string; count: boolean }
   rail?: { label?: string; icon?: string }

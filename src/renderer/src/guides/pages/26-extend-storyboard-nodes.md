@@ -22,6 +22,7 @@ Rules:
 - Wire `root.activeMap` and `root.position` into map/weather/spawn/VFX nodes so the board works on whichever map it fires on.
 - Set inline unwired input values using `in:<portId>=<value>` (e.g. `in:dc=13`, `in:formula="2d6"`, `in:weather=snow`).
 - Wire explicit ports in `[edges]` using `fromNode.outPort -> toNode.inPort`.
+- Put the numbers and picks someone would want to change in `[properties]` (optional): `<id> = <type>(value=<default>, span={ min: 0, max: 20 }) name="Shown Name" section="Heading" hint="What it does" exposed=true` (types: `float`, `int`, `bool`, `string`, `vec2`, `item`, `buff`, `creature`, `damageType`, `faction`, `place`, `mapRef`, `weather`, `entity`…). Use one with `property=<id>` on a Value node of its type. A board that calls this one sets the `exposed=true` ones.
 
 Format:
 [meta]
@@ -32,15 +33,20 @@ dmCallable = true
 signals = optional_signal_a, optional_signal_b
 description = "One sentence explaining what this Logic Board does."
 
+[properties]
+damage_type = damageType(value=piercing) name="Damage Type" exposed=true
+
 [nodes]
 root: logic_root "On Trigger"
 roll: logic_dice_roll "Roll 2d6" in:formula="2d6"
-dmg: logic_deal_damage "Spring Trap" in:type=piercing
+kind: logic_damage_type "Damage Type" property=damage_type
+dmg: logic_deal_damage "Spring Trap"
 
 [edges]
 root.exec -> dmg.exec
 root.triggerer -> dmg.target
 roll.total -> dmg.amount
+kind.value -> dmg.type
 
 Available Logic Board nodes in this Seven installation:
 {{live:logicNodes}}

@@ -16,9 +16,10 @@ registerMapGenBiome({
     { id: 'river_edge', label: 'River edge', material: 'snow', when: [{ field: 'water', gt: 0 }] },
     { id: 'peaks', label: 'Peaks', material: 'pale_rock', when: [{ field: 'height', gt: 18 }] },
     { id: 'highlands', label: 'Highlands', material: 'deep_snow', when: [{ field: 'height', gt: 12 }] },
-    { id: 'foothills', label: 'Foothills', material: 'rock', when: [{ field: 'height', gt: 7 }] },
+    { id: 'foothills', label: 'Foothills', material: 'slate', when: [{ field: 'height', gt: 7 }] },
     { id: 'path', label: 'Paths', material: 'gravel', when: [{ field: 'road', gte: 0.5 }] },
     { id: 'thaw', label: 'Thaw', material: 'dry_grass', when: [{ field: 'temperature', gte: 0.6 }] },
+    { id: 'slush', label: 'Melting ice', material: 'slush', when: [{ field: 'temperature', gte: 0.35 }] },
     { id: 'ground', label: 'Ground', material: 'snow', when: [] }
   ]
 })

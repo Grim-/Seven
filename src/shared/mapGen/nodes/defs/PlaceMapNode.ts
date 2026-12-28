@@ -1,8 +1,8 @@
 import { binaryOf, setLand } from 'agent_map_gen'
 import { cloneMap, compAt, rederiveTiles, type MapInputSpec, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { numIn } from '../io'
-import { BoolPort, FloatPort, MapPort, Vec2Port } from '../ports'
+import { COAST_RING_REACH, numIn, placeOf } from '../io'
+import { BoolPort, FloatPort, MapPort, Vec2Port, mapOutPort } from '../ports'
 
 export class PlaceMapNode extends MapNodeDef {
   readonly id = 'place_map'
@@ -18,7 +18,9 @@ export class PlaceMapNode extends MapNodeDef {
     new FloatPort('scale', 'Scale', { hint: 'Piece size ×', default: 1, span: { min: 0.25, max: 4, step: 0.05 } }),
     new BoolPort('center', 'Center', { default: true })
   ]
-  readonly outputs: readonly MapOutputSpec[] = [new MapPort('out', 'Map')]
+  readonly outputs: readonly MapOutputSpec[] = [mapOutPort()]
+  /** Rebuilding the coast rings around placed land reads two cells further. */
+  readonly reach = (): number => COAST_RING_REACH
   readonly look: GraphNodeLook = { picture: 'out' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
@@ -32,18 +34,18 @@ export class PlaceMapNode extends MapNodeDef {
     const sw = Math.max(1, Math.round(p.width * scale))
     const sh = Math.max(1, Math.round(p.height * scale))
     const center = numIn(io, 'center', 1) > 0
-    const ox = Math.round(numIn(io, 'offset', 0, 0)) + (center ? Math.floor((b.width - sw) / 2) : 0)
-    const oy = Math.round(numIn(io, 'offset', 0, 1)) + (center ? Math.floor((b.height - sh) / 2) : 0)
+    // The piece's place is in the whole map; the part worked out takes the cells of it that fall inside.
+    const { column, row, whole } = placeOf(io, b.width, b.height)
+    const ox = Math.round(numIn(io, 'offset', 0, 0)) + (center ? Math.floor((whole.width - sw) / 2) : 0) - column
+    const oy = Math.round(numIn(io, 'offset', 0, 1)) + (center ? Math.floor((whole.height - sh) / 2) : 0) - row
     const out = cloneMap(b)
     const size = b.width * b.height
     for (const name of Object.keys(p.channels)) out.channels[name] ??= new Float32Array(size)
-    for (let y = 0; y < sh; y++) {
+    for (let y = Math.max(0, -oy); y < Math.min(sh, b.height - oy); y++) {
       const ty = oy + y
-      if (ty < 0 || ty >= b.height) continue
       const py = Math.min(p.height - 1, Math.floor(y / scale))
-      for (let x = 0; x < sw; x++) {
+      for (let x = Math.max(0, -ox); x < Math.min(sw, b.width - ox); x++) {
         const tx = ox + x
-        if (tx < 0 || tx >= b.width) continue
         const pi = py * p.width + Math.min(p.width - 1, Math.floor(x / scale))
         const on = mask?.kind === 'number' ? compAt(mask.lanes[0], pi, p.width) >= 0.5 : p.biome.id[pi] !== 0 || p.biome.main[pi] !== 0
         if (!on) continue

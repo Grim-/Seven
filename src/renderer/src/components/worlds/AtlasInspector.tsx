@@ -45,11 +45,13 @@ import { LinkFaceList } from '../entries/LinkFaces'
 import { EntryPicker } from '../library/EntryPicker'
 import { CharacterRow } from '../maps/CharacterRow'
 import { EntityPieces } from '../game/EntityPieces'
+import { Zone } from '@shared/game/components'
 import { PlaceScopeProvider, WorldScopeProvider } from '../game/worldScope'
 import './placeScenePartUi'
 import { characterItems, setWhere } from '../maps/placeActions'
 import { placeName } from '../maps/placeShapes'
 import { PlaceEvents } from '../worldEvents/PlaceEvents'
+import { PlaceStageSummaryCard } from './PlaceStageSummaryCard'
 import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
 import { CreateOrBringCastModal } from './cast/CreateOrBringCastModal'
 import { WorldPlacePick } from './WorldPlacePick'
@@ -179,7 +181,7 @@ export interface AtlasTarget {
   key: string
 }
 
-type PlaceTabId = 'scene' | 'exits' | 'here' | 'actions' | 'pieces'
+type PlaceTabId = 'scene' | 'object' | 'exits' | 'here' | 'actions' | 'pieces'
 
 function normalizeExits(raw: unknown): WorldEntry[] {
   if (!Array.isArray(raw)) return []
@@ -388,6 +390,7 @@ function RegionInspectorBody({
           <WorldScopeProvider worldId={world}>
             <EntityPieces
               title={placeName(regions, regionKey)}
+              host={Zone.type}
               value={comps}
               onChange={(next) => updateRegion({ Comps: encodeZoneComponents(next) })}
             />
@@ -407,6 +410,7 @@ interface PlaceInspectorProps {
   player: string | null
   use: WorldMapUse
   entrances: ReactNode
+  boundObject?: ReactNode
   onNavigate: (target: AtlasTarget) => void
   onStartCreatePlace: (regionKey: string, insideKey: string | null) => void
   onDeleted: () => void
@@ -421,6 +425,7 @@ function PlaceInspectorBody({
   player,
   use,
   entrances,
+  boundObject,
   onNavigate,
   onStartCreatePlace,
   onDeleted
@@ -463,7 +468,13 @@ function PlaceInspectorBody({
       value: 'scene',
       label: 'Scene',
       render: () => (
-        <div className="flex flex-col gap-3.5">
+        <div className="flex flex-col gap-3">
+          <PlaceStageSummaryCard
+            worldId={world}
+            placeKey={placeKey}
+            placeName={String(active.Name || placeKey)}
+            looksHint={String(active.Looks ?? '')}
+          />
           {entrances}
           <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
             <Field label="Region / Area">
@@ -586,6 +597,15 @@ function PlaceInspectorBody({
         </div>
       )
     },
+    ...(boundObject
+      ? [
+          {
+            value: 'object' as PlaceTabId,
+            label: 'Object',
+            render: () => <div className="-m-3 flex min-h-0 flex-1 flex-col">{boundObject}</div>
+          }
+        ]
+      : []),
     {
       value: 'exits',
       label: 'Exits',
@@ -826,6 +846,7 @@ export function AtlasInspector({
   back,
   forward,
   entrances,
+  boundObject,
   onRedrawZone,
   onNavigate,
   onStartCreateRegion,
@@ -842,6 +863,8 @@ export function AtlasInspector({
   back: (() => void) | null
   forward: (() => void) | null
   entrances: ReactNode
+  /** When the Place is bound to a Map Object on this map, renders its settings inside the Object tab. */
+  boundObject?: ReactNode
   onRedrawZone: () => void
   onNavigate: (target: AtlasTarget) => void
   onStartCreateRegion: (parentKey: string) => void
@@ -923,6 +946,7 @@ export function AtlasInspector({
             player={player}
             use={use}
             entrances={entrances}
+            boundObject={boundObject}
             onNavigate={onNavigate}
             onStartCreatePlace={onStartCreatePlace}
             onDeleted={onClose}

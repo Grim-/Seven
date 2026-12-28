@@ -9,14 +9,14 @@ class CharacterInfoNode extends LogicNodeDef {
   readonly subgroupId = 'characters'
   readonly icon = 'Info'
   readonly tone = 'accent' as const
-  readonly description = 'Inspect an entity to read its Name, Position, HP, and Max HP.'
+  readonly description = 'Read a character or object’s Name, Position, Health, and Max Health.'
   readonly order = 304
-  readonly inputs = [dataIn('target', 'Entity', 'entity', { wireOnly: true })]
+  readonly inputs = [dataIn('target', 'Character', 'entity', { wireOnly: true, hint: 'Who to read details from' })]
   readonly outputs = [
     dataOut('name', 'Name', 'string'),
     dataOut('position', 'Position', 'vec2'),
-    dataOut('hp', 'HP', 'float'),
-    dataOut('maxHp', 'Max HP', 'float')
+    dataOut('hp', 'Health', 'float'),
+    dataOut('maxHp', 'Max Health', 'float')
   ]
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {

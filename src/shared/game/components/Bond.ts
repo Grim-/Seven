@@ -16,12 +16,12 @@ export class Bond extends Component implements Animate, Captor, Speaker {
   static readonly type: string = 'bond'
   static readonly LABEL: string = 'Bond'
   static readonly ICON: string = 'Link'
-  static readonly DESCRIPTION: string = 'Another being living inside this one (a spirit in a blade, a passenger in a mind). Give the inner being a Mind to let it speak. Components placed in the bond are what it grants its host while it is inside.'
+  static readonly DESCRIPTION: string = 'Another being living inside this one (a spirit in a blade, a passenger in a mind). Give the inner being a Mind to let it speak. Pieces placed in the bond are what it grants its host while it is inside.'
   static readonly PARAMS = {
     label: { kind: 'text' as const, default: '', description: 'Name of the inner being.' },
     image: { kind: 'image' as const, default: '', description: 'Art for the inner being (token and card when it steps out).', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'What the inner being is.' },
-    inner: { label: 'Inner being', kind: 'components' as const, host: ENTITY_HOST, default: [], description: 'The inner being\'s own components (Mind, Health, Stats…). They stay with it, not the host.', section: 'Inner being' },
+    inner: { label: 'Inner being', kind: 'components' as const, host: ENTITY_HOST, default: [], description: 'The inner being\'s own pieces (Mind, Health, Stats…). They stay with it, not the host.', section: 'Inner being' },
     revealWhen: { kind: 'conditions' as const, default: [], description: 'Keep the bond secret until these hold. Empty means it is known.', section: 'Conditions' },
     voice: { kind: 'choice' as const, default: 'all', choices: ['none', 'hostOnly', 'all'], labels: { none: 'Silent', hostOnly: 'Only whoever carries it', all: 'Anyone' }, description: 'Who can talk to the inner being through its host.' },
     canStepOut: { kind: 'flag' as const, default: false, description: 'The inner being can step out and stand on the map as its own character, and step back in.' },
@@ -44,7 +44,7 @@ export class Bond extends Component implements Animate, Captor, Speaker {
   }
 
   get title(): string {
-    return String(this.params.label || 'Inner being')
+    return String(this.params.label ?? '').trim() || (this.entity?.named ?? '')
   }
 
   get image(): string {

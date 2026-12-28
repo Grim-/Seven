@@ -47,6 +47,7 @@ export class ContextCache {
 
   /** This chat now holds the slot. */
   setLive(sessionId: string, tokens: number | null = null): void {
+    if (this.liveSession !== sessionId) this.liveTokenCount = null
     this.liveSession = sessionId
     if (tokens !== null) this.liveTokenCount = tokens
   }

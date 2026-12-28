@@ -6,6 +6,7 @@ import { useAutoAdvance } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import { useStagePropHandler } from '../../StagePropsLayer'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 function CurtainStage(stageProps: StageProps) {
   const { node, engine: vm, mergedFlags, dayPhase, activeMoodScope, activeWeather } = stageProps
@@ -35,16 +36,7 @@ function CurtainStage(stageProps: StageProps) {
   const autoMs = node.data.autoAdvanceMs && node.data.autoAdvanceMs > 0 ? node.data.autoAdvanceMs : 0
   useAutoAdvance(settled ? autoMs : 0, advance, settled)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance])
+  useStoryKeys({ next: advance })
 
   // Real curtain opacity transition matching `fade_in`, `fade_black`, or `hold`
   const curtainOpacity =

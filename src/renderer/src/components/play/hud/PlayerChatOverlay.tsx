@@ -40,6 +40,7 @@ import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { formatPlaceStageRef, mergeStageSets } from '@shared/stageSet'
 import { applyStageAudio } from '../../../store/audio'
 import { StagePropsLayer } from '../storyboard/StagePropsLayer'
+import { usePlayPlacePropHandler } from '../usePlayPlacePropHandler'
 import { usePlaceStage } from '../../worlds/usePlaceStage'
 import { STAGE_DIRECTION_SPEAKER } from './AgentNarrationStream'
 import {
@@ -353,6 +354,14 @@ export function PlayerChatOverlay({
   }, [sessionMessages])
 
   const placeStage = usePlaceStage(worldId && placeKey ? formatPlaceStageRef(worldId, placeKey) : null)?.stage
+  const handleStagePropInteract = usePlayPlacePropHandler({
+    world: worldId,
+    saveId,
+    mapId,
+    placeKey,
+    playerSheet: playerSheet ?? null,
+    flags: currentSave?.flags ?? {}
+  })
   const effectiveBackdrop = pinnedBackdrop ?? placeStage?.backdrop ?? backdropImage ?? latestSceneImage
   const combinedEffects = useMemo(
     () => mergeStageSets(placeStage, { effects: atmosphere?.effects ? [...atmosphere.effects] : undefined })?.effects,
@@ -731,8 +740,30 @@ export function PlayerChatOverlay({
         >
           {placeStage?.props?.length ? (
             <>
-              <StagePropsLayer props={placeStage.props} zBand="behind_cast" triggerKey={placeKey ?? 'stage'} className="z-[1]" />
-              <StagePropsLayer props={placeStage.props} zBand="over_cast" triggerKey={placeKey ?? 'stage'} className="z-[6]" />
+              <StagePropsLayer
+                props={placeStage.props}
+                zBand="behind_cast"
+                triggerKey={placeKey ?? 'stage'}
+                flags={currentSave?.flags ?? {}}
+                onInteract={handleStagePropInteract}
+                className="z-[1]"
+              />
+              <StagePropsLayer
+                props={placeStage.props}
+                zBand="over_cast"
+                triggerKey={placeKey ?? 'stage'}
+                flags={currentSave?.flags ?? {}}
+                onInteract={handleStagePropInteract}
+                className="z-[6]"
+              />
+              <StagePropsLayer
+                props={placeStage.props}
+                zBand="over_ui"
+                triggerKey={placeKey ?? 'stage'}
+                flags={currentSave?.flags ?? {}}
+                onInteract={handleStagePropInteract}
+                className="z-[26]"
+              />
             </>
           ) : null}
         </StageBackdrop>

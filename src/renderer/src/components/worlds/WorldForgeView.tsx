@@ -10,6 +10,8 @@ import { errorText } from '../../lib/format'
 import { engine } from '../../lib/ipc'
 import { useExtensions } from '../../lib/useExtensions'
 import { useLive } from '../../lib/useLive'
+import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
+import { graphNeedsHost, graphTakes } from '@shared/graphTypes'
 import { ensureMapGraphStoreLoaded, useMapGraphStore } from '../../store/mapGraphs'
 import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
@@ -68,7 +70,7 @@ export function WorldForgeView({ onBack, onCreated }: Props) {
   const registeredRecipes = useExtensions(mapRecipeRegistry)
   const allRecipes = useMemo<MapRecipeDef[]>(() => {
     const isStandaloneGenerator = (r: MapRecipeDef) =>
-      !r.graph.nodes.some((n) => n.kind === 'image_field' || n.kind === 'get_map')
+      !graphNeedsHost(r.graph, mapNodeRegistry) && !graphTakes(r.graph, mapNodeRegistry)
     const custom: MapRecipeDef[] = savedGraphs
       .map((g) => ({
         id: g.id,
@@ -145,17 +147,14 @@ export function WorldForgeView({ onBack, onCreated }: Props) {
 
       let startingMapId: string | null = null
       if (pickedMap?.kind === 'existing') {
-        await engine('worlds.useMap', { id: created.id, map: pickedMap.mapId })
-        startingMapId = pickedMap.mapId
+        startingMapId = await engine('worlds.addMap', { id: created.id, template: pickedMap.mapId })
       } else if (pickedMap?.kind === 'recipe') {
         const chosenRecipe = allRecipes.find((r) => r.id === pickedMap.recipeId)
         if (chosenRecipe) {
-          const w = 128
-          const h = 128
+          const { width: w, height: h } = chosenRecipe.graph
           const map = await engine('maps.create', {
             name: `${cleanName} — ${chosenRecipe.name}`,
             init: {
-              size: { w: w * CELL, h: h * CELL },
               tile: { w: CELL, h: CELL }
             }
           })
@@ -165,8 +164,7 @@ export function WorldForgeView({ onBack, onCreated }: Props) {
             width: w,
             height: h
           })
-          await engine('worlds.useMap', { id: created.id, map: map.id })
-          startingMapId = map.id
+          startingMapId = await engine('worlds.addMap', { id: created.id, template: map.id })
         }
       }
 
@@ -420,7 +418,7 @@ export function WorldForgeView({ onBack, onCreated }: Props) {
                         <div className="flex flex-col gap-0.5 px-3 py-2">
                           <span className="truncate font-display text-[12.5px] font-bold text-ink">{m.name}</span>
                           <span className="font-data text-[10px] text-dim">
-                            {m.size.w} × {m.size.h} px · Map Studio
+                            Map Studio
                           </span>
                         </div>
                       </button>

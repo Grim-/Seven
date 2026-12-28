@@ -15,7 +15,7 @@ export class UpdateFaction extends WorldPiece {
       default: 'adjustPower',
       description: 'What to update on the faction in this save.'
     },
-    value: { kind: 'text' as const, default: '1', description: 'Number for power, stance (allied/friendly/neutral/unfriendly/hostile), or sheet ID for leader.' }
+    value: { kind: 'text' as const, default: '1', description: 'Number for power, stance (allied/friendly/neutral/unfriendly/hostile), or the new leader.' }
   }
   static readonly SENTENCE: string = 'Update {faction}: {change} {value}'
   static readonly ICON: string = 'Shield'

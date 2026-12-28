@@ -134,39 +134,6 @@ export function setupCommands({ runner, sessions, agents }: Deps): void {
   })
 
   registerCommand({
-    name: 'vn',
-    summary: 'Preview a Visual Novel beat card right in chat (works with or without a model).',
-    usage: '`/vn` shows a sample VN dialogue beat, or `/vn Speaker | Mood | Line 1 | Line 2` builds one directly in chat.',
-    needsChat: true,
-    run: async (args, ctx) => {
-      const sessionId = ctx.sessionId as string
-      const raw = args.trim()
-      const parts = raw ? raw.split('|').map((s) => s.trim()).filter(Boolean) : []
-      const data =
-        parts.length >= 3
-          ? { speaker: parts[0], expression: parts[1], lines: parts.slice(2), cover: 'hide' }
-          : parts.length === 2
-            ? { speaker: parts[0], expression: null, lines: [parts[1]], cover: 'hide' }
-            : parts.length === 1
-              ? { speaker: null, expression: null, lines: [parts[0]], cover: 'hide' }
-              : {
-                  speaker: 'Vesper',
-                  title: 'Signal Runner',
-                  expression: 'smirking',
-                  scene: 'SECTOR 7 · RAIN-SLICKED OVERPASS',
-                  lines: [
-                    '*She leans against the damp railing, data-slate reflecting neon amber across her visor.*',
-                    '"You actually brought the encrypted ledger? Careful — half the syndicate is scanning this frequency."',
-                    '*A faint chime echoes from the lower walkway as she taps the next beat onto your terminal.*'
-                  ],
-                  cover: 'hide'
-                }
-      runner.postElement(sessionId, { type: 'vn_beat', data })
-      return { text: null, openSession: null }
-    }
-  })
-
-  registerCommand({
     name: 'sheet',
     summary: 'Open a chat where the agent interviews you and builds a character sheet.',
     usage: '`/sheet idea` (or `/sheet @agent:Name idea`) opens a new chat where the agent asks you about the character one question at a time and writes the answers up as a character sheet in Data as it goes. The idea can be a name, a concept or nothing; naming an existing sheet fills in its gaps.',

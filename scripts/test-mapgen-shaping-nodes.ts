@@ -5,11 +5,11 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import './support/viteGlob'
 
-const req = createRequire(path.resolve('package.json'))
-req(path.resolve('src/shared/mapGen/registerGenerators.ts'))
-const { mapNodeRegistry } = req(path.resolve('src/shared/extensions/mapGen/nodes.ts')) as typeof import('@shared/extensions/mapGen/nodes')
+await import('../src/shared/mapGen/registerGenerators')
+const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
 const {
   MAP_GRAPH_KIND,
   evaluateGraph,
@@ -17,11 +17,11 @@ const {
   isGrid,
   parseMapRecipeDsl,
   valuePart
-} = req(path.resolve('src/shared/graphTypes/index.ts')) as typeof import('@shared/graphTypes')
+} = await import('../src/shared/graphTypes')
 
 for (const sub of ['materials', 'biomes', 'nodes/defs']) {
   const dir = path.resolve('src/shared/mapGen', sub)
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts')).sort()) req(path.join(dir, f))
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts')).sort()) await import(pathToFileURL(path.join(dir, f)).href)
 }
 
 let failed = 0

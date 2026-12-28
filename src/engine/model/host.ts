@@ -2,7 +2,9 @@ import { EventEmitter } from 'node:events'
 import fs from 'node:fs'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
-import type { ChatServerStatus, ModelConfig, ModelEntry, ModelFacts, ModelHostState } from '@shared/types'
+import { MODEL_WORK_AREA, type ChatServerStatus, type ModelConfig, type ModelEntry, type ModelFacts, type ModelHostState } from '@shared/types'
+import type { WorkHandle } from '@shared/work'
+import { engineWork } from '../util/work'
 import { unsupportedFlags } from '@shared/modelParams'
 import { EXTRA_ARGS_KEY, splitCliArgs } from '@shared/modelArgs'
 import { removePath, writeUserFile } from '../util/fs'
@@ -30,12 +32,14 @@ interface Served {
 
 export class ModelHost extends EventEmitter {
   private served: Served | null = null
-  private starting: AbortController | null = null
+  private starting: WorkHandle | null = null
   private loading: Promise<void> | null = null
   private loadingId: string | null = null
   private wanted = 0
-  private state: ModelHostState = { status: 'unloaded', modelId: null, progress: 0, contextSize: null, error: null, restartNeeded: false }
+  private state: ModelHostState = { status: 'unloaded', modelId: null, contextSize: null, error: null, restartNeeded: false }
   private beforeUnloadHooks: Array<(modelId: string, opts?: { suspend?: boolean }) => Promise<void>> = []
+  private resumedHooks: Array<() => Promise<void>> = []
+  private lendHooks: Array<() => Promise<void>> = []
 
   constructor(private serverModel: (entry: ModelEntry) => ServerModel) {
     super()
@@ -43,6 +47,36 @@ export class ModelHost extends EventEmitter {
 
   onBeforeUnload(fn: (modelId: string, opts?: { suspend?: boolean }) => Promise<void>): void {
     this.beforeUnloadHooks.push(fn)
+  }
+
+  /** Runs when a model that stepped aside for a picture is back, before anything is asked of it. */
+  onResumed(fn: () => Promise<void>): void {
+    this.resumedHooks.push(fn)
+  }
+
+  /** Runs before something other than a chat uses the model's slot. */
+  onLend(fn: () => Promise<void>): void {
+    this.lendHooks.push(fn)
+  }
+
+  /** Call before prompting the model for anything that is not a chat: the chat in its slot is put away first. */
+  async lendSlot(): Promise<void> {
+    await this.runHooks(this.lendHooks, "Could not put the chat's cache away before the model was used for something else")
+  }
+
+  /** When this run of the server started, which tells one load of a model from the next. */
+  get startedAt(): number | null {
+    return this.served?.server.startedAt ?? null
+  }
+
+  private async runHooks(hooks: Array<() => Promise<void>>, failure: string): Promise<void> {
+    for (const hook of hooks) {
+      try {
+        await hook()
+      } catch (err) {
+        noteFailure(err, 'models', failure)
+      }
+    }
   }
 
   async restartOnActive(): Promise<void> {
@@ -186,6 +220,11 @@ export class ModelHost extends EventEmitter {
     }
   }
 
+  /** Stops a model that is starting, through its work. */
+  private stopStarting(): void {
+    if (this.starting) engineWork.cancel(this.starting.id)
+  }
+
   private setState(patch: Partial<ModelHostState>): void {
     this.state = { ...this.state, ...patch }
     this.emit('state', this.getState())
@@ -193,8 +232,9 @@ export class ModelHost extends EventEmitter {
 
   async load(entry: ModelEntry, config: ModelConfig): Promise<ModelHostState> {
     const ticket = ++this.wanted
-    if (this.loading && this.loadingId !== entry.id) this.starting?.abort()
-    while (this.loading) await this.loading.catch(() => undefined)
+    if (this.loading && this.loadingId !== entry.id) this.stopStarting()
+    // The load before routes its own failure; this only waits for it to settle.
+    while (this.loading) await Promise.allSettled([this.loading])
     if (ticket !== this.wanted) throw new Error(`Loading ${entry.name} was replaced by a newer load.`)
     if (this.served?.entry.id === entry.id && this.state.status === 'ready' && !this.needsRestart(config)) return this.getState()
     this.loading = this.serve(entry, config)
@@ -208,11 +248,15 @@ export class ModelHost extends EventEmitter {
     return this.getState()
   }
 
-  private async serve(entry: ModelEntry, config: ModelConfig): Promise<void> {
+  /** Serves `entry`, reported as a model load that can be stopped; a failure is thrown on to the caller, which routes it. */
+  private serve(entry: ModelEntry, config: ModelConfig): Promise<void> {
+    return engineWork.run({ label: `Loading ${entry.name}`, area: MODEL_WORK_AREA, subject: entry.id, cancellable: true }, (work) => this.serveWith(entry, config, work), true)
+  }
+
+  private async serveWith(entry: ModelEntry, config: ModelConfig, work: WorkHandle): Promise<void> {
     await this.unload()
-    this.setState({ status: 'loading', modelId: entry.id, progress: 0, contextSize: null, error: null, restartNeeded: false })
-    const controller = new AbortController()
-    this.starting = controller
+    this.setState({ status: 'loading', modelId: entry.id, contextSize: null, error: null, restartNeeded: false })
+    this.starting = work
     try {
       const exe = serverExe()
       const version = serverVersion()
@@ -233,35 +277,35 @@ export class ModelHost extends EventEmitter {
         args,
         limits: llamaLimits(),
         hold: () => serverLease(version, `Chat model ${entry.name}`),
-        signal: controller.signal,
+        signal: work.signal,
         onExit: (message) => {
           if (!server || this.served?.server !== server) return
           this.emit('unloading', entry.id)
           this.served = null
-          this.setState({ status: 'error', modelId: null, progress: 0, contextSize: null, error: message, restartNeeded: false })
+          this.setState({ status: 'error', modelId: null, contextSize: null, error: message, restartNeeded: false })
         }
       })
       this.served = { entry, config, server }
-      this.setState({ status: 'ready', progress: 1, contextSize: server.contextSize || null, error: null })
+      this.setState({ status: 'ready', contextSize: server.contextSize || null, error: null })
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err)
       this.served = null
-      if (controller.signal.aborted) {
-        this.setState({ status: 'unloaded', modelId: null, progress: 0, contextSize: null, error: null })
+      if (work.signal.aborted) {
+        this.setState({ status: 'unloaded', modelId: null, contextSize: null, error: null })
         throw new Error(`Loading ${entry.name} was cancelled`)
       }
-      this.setState({ status: 'error', progress: 0, error: message })
+      this.setState({ status: 'error', error: message })
       throw new Error(`Failed to load ${entry.name}: ${message}`)
     } finally {
-      if (this.starting === controller) this.starting = null
+      if (this.starting === work) this.starting = null
     }
   }
 
   async unload(opts?: { suspend?: boolean }): Promise<ModelHostState> {
-    this.starting?.abort()
+    this.stopStarting()
     const served = this.served
     if (!served) {
-      if (this.state.status !== 'error' && this.state.status !== 'loading') this.setState({ status: 'unloaded', modelId: null, progress: 0, contextSize: null, restartNeeded: false })
+      if (this.state.status !== 'error' && this.state.status !== 'loading') this.setState({ status: 'unloaded', modelId: null, contextSize: null, restartNeeded: false })
       return this.getState()
     }
     for (const hook of this.beforeUnloadHooks) {
@@ -276,7 +320,7 @@ export class ModelHost extends EventEmitter {
     try {
       await served.server.stop()
     } finally {
-      this.setState({ status: 'unloaded', modelId: null, progress: 0, contextSize: null, error: null, restartNeeded: false })
+      this.setState({ status: 'unloaded', modelId: null, contextSize: null, error: null, restartNeeded: false })
     }
     return this.getState()
   }
@@ -286,13 +330,15 @@ export class ModelHost extends EventEmitter {
    * returning a callback that reloads the same model and config once the GPU task finishes.
    */
   async suspendForVram(): Promise<(() => Promise<void>) | null> {
-    while (this.loading) await this.loading.catch(() => undefined)
+    // A load under way routes its own failure; this only waits for it to settle.
+    while (this.loading) await Promise.allSettled([this.loading])
     const served = this.served
     if (!served) return null
     const { entry, config } = served
     await this.unload({ suspend: true })
     return async () => {
       await this.load(entry, config)
+      await this.runHooks(this.resumedHooks, "Could not give the chat its cache back after the model was reloaded")
     }
   }
 

@@ -1,5 +1,6 @@
+import { ZonePiece } from './Zone'
 import type { ZoneRule } from '../../interfaces/ZoneRule'
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { registerComponent, type TooltipRow } from '../../core'
 import { cleanVisualEffects, type VisualEffectInstance } from '../../../visualEffects/types'
 
 export type ZoneMoodPreset =
@@ -29,18 +30,18 @@ export const ZONE_MOOD_PRESETS: ZoneMoodPreset[] = [
  * Pure data-defined ECS component controlling a Region or Place's ambient mood light
  * (wired to Seven's MoodGlow), ambient soundscape track, weather, and lighting note.
  */
-export class ZoneAtmosphere extends Component implements ZoneRule {
+export class ZoneAtmosphere extends ZonePiece implements ZoneRule {
   static readonly type: string = 'zone.atmosphere'
   static readonly LABEL: string = 'Zone Atmosphere'
   static readonly ICON: string = 'CloudRain'
   static readonly DESCRIPTION: string =
-    'Drives ambient mood lighting (MoodGlow), soundscape music/audio, weather, and atmospheric lighting notes for a Region or Place.'
+    'Sets the mood lighting, music, ambience and weather inside this zone.'
   static readonly PARAMS = {
     moodPreset: {
       kind: 'choice' as const,
       default: 'none',
       choices: ['none', 'hearth', 'sanctuary', 'blight', 'frost', 'crimson', 'arcane', 'dusk', 'storm'],
-      description: 'Ambient mood lighting palette applied via MoodGlow when inside this zone.'
+      description: 'Mood lighting colours inside this zone.'
     },
     moodStrength: {
       kind: 'number' as const,
@@ -52,22 +53,22 @@ export class ZoneAtmosphere extends Component implements ZoneRule {
     weather: {
       kind: 'text' as const,
       default: '',
-      description: 'Optional weather identifier active in this zone (e.g. rain, fog, storm, snow, ash).'
+      description: 'Weather inside this zone (rain, fog, storm, snow, ash).'
     },
     ambientTrack: {
       kind: 'text' as const,
       default: '',
-      description: 'Legacy soundscape audio asset ID crossfaded in via AudioHost while inside this zone.'
+      description: 'Soundscape played inside this zone.'
     },
     musicTrack: {
       kind: 'text' as const,
       default: '',
-      description: 'Optional Music channel audio asset ID crossfaded in while inside this zone.'
+      description: 'Music played inside this zone.'
     },
     ambienceTrack: {
       kind: 'text' as const,
       default: '',
-      description: 'Optional independent looping Ambience audio asset ID layered alongside Music.'
+      description: 'Ambient sound looped beside the music.'
     },
     lightingNote: {
       kind: 'text' as const,

@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { BarChart3, BookOpen, Box, Code2, FileText, FolderOpen, Globe, Image, Inbox, List, Sparkles, Terminal } from 'lucide-react'
 import type { ModuleInfo } from '@shared/types'
+import { ExtensionRegistry } from '@shared/extensions/registry'
 
 export interface SideTabContext {
   sessionId: string | null
@@ -36,11 +37,8 @@ export function sideIcon(name: string): ReactNode {
   return ICONS[name] ?? <Box className="h-3.5 w-3.5" />
 }
 
-const registered = new Map<string, SideTabDef>()
-
-export function registerSideTab(def: SideTabDef): void {
-  registered.set(def.id, def)
-}
+/** The side tray's own tabs, each from one file of `components/side/tabs/defs/`; a Module's tabs come from its manifest. */
+export const sideTabRegistry = new ExtensionRegistry<SideTabDef>('side tab')
 
 export function sideTabs(
   modules: ModuleInfo[],
@@ -49,7 +47,7 @@ export function sideTabs(
   pageTab: (pageType: string) => SideTabDef['render']
 ): SideTabDef[] {
   const items: SideTabDef[] = modules
-    .filter((m) => m.panel && !registered.has(m.id))
+    .filter((m) => m.panel && !sideTabRegistry.has(m.id))
     .map((m, i) => ({
       id: m.id,
       label: m.panel?.label ?? m.name,
@@ -68,5 +66,5 @@ export function sideTabs(
       order: 50 + i,
       render: pageTab(`${m.id}:${p.type}`)
     }))
-  return [...registered.values(), ...items, ...pages].filter((t) => !t.visible || t.visible(ctx)).sort((a, b) => a.order - b.order)
+  return [...sideTabRegistry.list(), ...items, ...pages].filter((t) => !t.visible || t.visible(ctx)).sort((a, b) => a.order - b.order)
 }

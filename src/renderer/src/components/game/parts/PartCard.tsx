@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { componentClass, componentsFor, pieceName, type ComponentDef } from '@shared/game/core'
 import { NamedIcon, openMenu } from '../../ui'
 import { ParamTokens } from '../ParamTokens'
@@ -6,7 +7,13 @@ import { partExtra } from './partExtras'
 import { partIcon, partTone } from './partInfo'
 import { Pieces } from './Pieces'
 
-export function PartCard({ def, index, size, onChange, handlers }: { def: ComponentDef; index: number; size: number; onChange: (def: ComponentDef) => void; handlers: PartHandlers }) {
+export function PartCard({ def, index, size, onChange, handlers, focused = false }: { def: ComponentDef; index: number; size: number; onChange: (def: ComponentDef) => void; handlers: PartHandlers; focused?: boolean }) {
+  const card = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (!focused) return
+    card.current?.scrollIntoView({ block: 'nearest' })
+    card.current?.focus()
+  }, [focused])
   const Class = componentClass(def.type)
   const label = pieceName(def.type)
   const items = partActions(handlers, index, size)
@@ -15,6 +22,7 @@ export function PartCard({ def, index, size, onChange, handlers }: { def: Compon
   const Extra = partExtra(def.type)
   return (
     <div
+      ref={card}
       tabIndex={0}
       onKeyDown={partKeys(handlers)}
       onContextMenu={(e) => {

@@ -1,5 +1,7 @@
 import type { Point } from '@shared/shapes'
+import { tileNumber, tileOf } from '../../mapLayers/chunk'
 import type { NavGrid } from './grid'
+import { Heap } from './heap'
 
 const NEIGHBOURS: [number, number][] = [
   [1, 0],
@@ -12,89 +14,44 @@ const NEIGHBOURS: [number, number][] = [
   [-1, -1]
 ]
 
-class Heap {
-  private items: number[] = []
-
-  constructor(private score: Float64Array) {}
-
-  get size(): number {
-    return this.items.length
-  }
-
-  push(i: number): void {
-    const a = this.items
-    a.push(i)
-    let at = a.length - 1
-    while (at > 0) {
-      const up = (at - 1) >> 1
-      if (this.score[a[up]] <= this.score[a[at]]) break
-      ;[a[up], a[at]] = [a[at], a[up]]
-      at = up
-    }
-  }
-
-  pop(): number {
-    const a = this.items
-    const top = a[0]
-    const last = a.pop()!
-    if (a.length) {
-      a[0] = last
-      let at = 0
-      for (;;) {
-        const l = at * 2 + 1
-        const r = l + 1
-        let low = at
-        if (l < a.length && this.score[a[l]] < this.score[a[low]]) low = l
-        if (r < a.length && this.score[a[r]] < this.score[a[low]]) low = r
-        if (low === at) break
-        ;[a[low], a[at]] = [a[at], a[low]]
-        at = low
-      }
-    }
-    return top
-  }
-}
-
-function search(grid: NavGrid, start: [number, number], goal: [number, number]): number[] | null {
-  const n = grid.cols * grid.rows
-  const cost = new Float64Array(n).fill(Infinity)
-  const score = new Float64Array(n).fill(Infinity)
-  const from = new Int32Array(n).fill(-1)
-  const done = new Uint8Array(n)
+/** A tile route by move cost, keeping to the tiles of `crossing` zones (as stored on tiles) when given. It holds only the tiles it reaches. */
+function search(grid: NavGrid, start: [number, number], goal: [number, number], crossing: Set<number> | null): number[] | null {
+  const cost = new Map<number, number>()
+  const from = new Map<number, number>()
+  const done = new Set<number>()
   const { w, h } = grid.cell
-  const index = (c: number, r: number) => r * grid.cols + c
-  const guess = (c: number, r: number) => Math.hypot((c - goal[0]) * w, (r - goal[1]) * h)
-  const s = index(start[0], start[1])
-  const g = index(goal[0], goal[1])
-  const heap = new Heap(score)
-  cost[s] = 0
-  score[s] = guess(start[0], start[1])
-  heap.push(s)
+  const low = Math.max(0, grid.minCost)
+  const guess = (c: number, r: number) => Math.hypot((c - goal[0]) * w, (r - goal[1]) * h) * low
+  const s = tileNumber(start[0], start[1])
+  const g = tileNumber(goal[0], goal[1])
+  const heap = new Heap()
+  cost.set(s, 0)
+  heap.push(s, guess(start[0], start[1]))
   while (heap.size) {
     const at = heap.pop()
-    if (done[at]) continue
+    if (done.has(at)) continue
     if (at === g) break
-    done[at] = 1
-    const c = at % grid.cols
-    const r = (at - c) / grid.cols
+    done.add(at)
+    const [c, r] = tileOf(at)
+    const here = cost.get(at) as number
     for (const [dc, dr] of NEIGHBOURS) {
       const nc = c + dc
       const nr = r + dr
       if (!grid.open(nc, nr)) continue
       if (dc && dr && (!grid.open(c + dc, r) || !grid.open(c, r + dr))) continue
-      const next = index(nc, nr)
-      if (done[next]) continue
-      const step = cost[at] + Math.hypot(dc * w, dr * h)
-      if (step >= cost[next]) continue
-      cost[next] = step
-      from[next] = at
-      score[next] = step + guess(nc, nr)
-      heap.push(next)
+      const next = tileNumber(nc, nr)
+      if (done.has(next)) continue
+      if (crossing && !crossing.has(grid.storedZone(nc, nr))) continue
+      const step = here + Math.hypot(dc * w, dr * h) * grid.costAt(nc, nr)
+      if (step >= (cost.get(next) ?? Infinity)) continue
+      cost.set(next, step)
+      from.set(next, at)
+      heap.push(next, step + guess(nc, nr))
     }
   }
-  if (cost[g] === Infinity) return null
+  if (!cost.has(g)) return null
   const cells: number[] = []
-  for (let at = g; at !== -1; at = from[at]) cells.unshift(at)
+  for (let at: number | undefined = g; at !== undefined; at = from.get(at)) cells.unshift(at)
   return cells
 }
 
@@ -107,9 +64,14 @@ export function findPath(grid: NavGrid, from: Point, to: Point): Point[] | null 
   const origin = start[0] === grid.cellOf(from)[0] && start[1] === grid.cellOf(from)[1] ? from : grid.centre(start[0], start[1])
   const points = origin === from ? [] : [origin]
   if (grid.clear(origin, target)) return [...points, target]
-  const cells = search(grid, start, goal)
+  let crossing: Set<number> | null = null
+  if (grid.route) {
+    crossing = grid.route(grid.storedZone(start[0], start[1]), grid.storedZone(goal[0], goal[1]))
+    if (!crossing) return null
+  }
+  const cells = search(grid, start, goal, crossing)
   if (!cells) return null
-  const route = cells.map((i) => grid.centre(i % grid.cols, Math.floor(i / grid.cols)))
+  const route = cells.map((i) => grid.centre(...tileOf(i)))
   route[0] = origin
   route[route.length - 1] = target
   let at = 0

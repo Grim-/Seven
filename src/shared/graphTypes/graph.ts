@@ -1,9 +1,10 @@
 import type { NodeDef, PortSpec } from '../extensions/nodes/nodeDef'
 import type { ExtensionParamField } from '../extensions/paramSchema'
-import type { GraphEnv } from './evaluate'
+import type { GraphEnv, GridSize } from './evaluate'
 import type { MapGraphEnv } from './mapGraphKind'
 import type { PortType } from './types'
 import type { GraphValue } from './values'
+import type { GraphProperty } from './properties'
 
 /**
  * An input of a map node: its type, and the value it holds when nothing is wired and no control value
@@ -23,6 +24,11 @@ export interface MapInputSpec extends PortSpec {
    */
   placeholder?: GraphValue
   /**
+   * The placeholder when it follows from the graph (a node's Size: the map's). Setting the control back to it empties the
+   * input again, so it goes on following the graph.
+   */
+  placeholderIn?: (graph: GraphDoc & Partial<GridSize>) => GraphValue | undefined
+  /**
    * The default as its control stores it (a Tile or Biome id), read through the type's `inline` when
    * the node runs: for defaults that only exist once their registry is filled.
    */
@@ -35,8 +41,10 @@ export interface MapInputSpec extends PortSpec {
   /** Takes only a wire, never an inline value: a per-cell override, where one number for every cell means nothing. */
   wireOnly?: boolean
   span?: { min: number; max: number; step?: number }
-  /** Heading the input is listed under on the node. */
+  /** Heading the input is listed under on the node; on a node with many settings, the tab. */
   section?: string
+  /** One of the settings people change most: listed first, on the node's Common tab when it has tabs. */
+  common?: boolean
   /**
    * Names of the parts this input unfolds into (one per part of its type: Start / End for a Vector2
    * range); the type's own part names when unset. Each part is its own socket (`port.part`).
@@ -57,6 +65,8 @@ export interface GraphNodeIOBase<E extends GraphEnv = GraphEnv> {
   wired?(id: string): boolean
   /** A setting (with its default when unset). */
   param(key: string): unknown
+  /** A property of the graph: what the caller gave it, else its default; null when it has neither or there is no such property. */
+  property(id: string): GraphValue | null
   nodeId: string
   /** The graph's seed, mixed with the node's own when it has one. */
   seed: number
@@ -66,10 +76,48 @@ export interface GraphNodeIOBase<E extends GraphEnv = GraphEnv> {
   issue(message: string): void
 }
 
-/** What a map node is given while it runs: the grid its per-cell values are laid over, too. */
+/**
+ * What a map node is given while it runs: the grid its per-cell values are laid over, too. A run may work out only part
+ * of the map (a window): `width` × `height` is that part, at `column`, `row` of a map `extent` in size, and every grid
+ * a node gives is that part's size. Whatever a node works out from where a cell is (noise, gradients, stamps) reads
+ * the cell's place in the whole map.
+ */
 export interface GraphNodeIO extends GraphNodeIOBase<MapGraphEnv> {
   width: number
   height: number
+  column: number
+  row: number
+  extent: { width: number; height: number }
+  /** The part of the map the nodes after it take from it: its part less how far past a cell it reads its own inputs. */
+  asked: GridArea
+  /** The part of a map `width` × `height` this run works out: a starting node, before the map's size is known, works out its own part. */
+  area(width: number, height: number): GridArea
+}
+
+/** A part of a grid: its top-left cell and size. */
+export interface GridArea {
+  column: number
+  row: number
+  columns: number
+  rows: number
+}
+
+/** A node's inputs as read over an area. */
+export interface AreaReading {
+  input(id: string): GraphValue | null
+}
+
+/** A node's inputs worked out over an area of the grid alone (cells of the whole grid), as it is given them. */
+export type AreaInputs = (area: GridArea) => Promise<AreaReading>
+
+/**
+ * How a node whose result reads all of the grid works it out a part at a time: `gather` goes over the grid (reading its
+ * inputs an area at a time with `read`) keeping only what its result needs from all of it, and `give` works out its
+ * outputs over the part `io` is laid over from that. What `gather` kept is kept for every part asked of the same inputs.
+ */
+export interface GraphNodePasses<IO, S> {
+  gather(io: IO, read: AreaInputs): Promise<S>
+  give(io: IO, gathered: S, read: AreaInputs): GraphNodeResult | Promise<GraphNodeResult>
 }
 
 /** A node's outputs; a node may work asynchronously (generators). */
@@ -84,9 +132,18 @@ export interface GraphNodeSpec<IO extends GraphNodeIOBase<GraphEnv> = GraphNodeI
   readonly outputs: readonly MapOutputSpec[]
   /** Extra settings that depend on the current ones. */
   readonly paramsFor?: (params: Record<string, unknown>) => readonly ExtensionParamField[]
-  /** Extra inputs / outputs that depend on the current settings. */
+  /** Extra inputs / outputs that depend on the current settings (and, for outputs, on the graph the node is in). */
   readonly inputsFor?: (params: Record<string, unknown>) => readonly MapInputSpec[]
-  readonly outputsFor?: (params: Record<string, unknown>) => readonly MapOutputSpec[]
+  readonly outputsFor?: (params: Record<string, unknown>, graph?: GraphDoc) => readonly MapOutputSpec[]
+  /** The node's title in `graph` when it has its own (a Value node bound to a property: the property's name). */
+  readonly titleFor?: (params: Record<string, unknown>, graph?: GraphDoc) => string | undefined
+  /**
+   * A Value node of this type: it holds one value of it. Bound to a graph property of that type (its `PROPERTY_PARAM`)
+   * it is named after the property and gives the property's value; a property dragged onto the canvas places one.
+   */
+  readonly valueType?: string
+  /** A Value node: the value it holds with these settings, as its type's control stores it (a property made from it starts at it); undefined while it holds its input's default. */
+  readonly heldValue?: (params: Record<string, unknown>) => unknown
   /**
    * The types its outputs actually carry, from the types wired into its inputs (null where nothing
    * is wired): Math gives the widest type wired in. Outputs it leaves out keep their declared type.
@@ -102,14 +159,38 @@ export interface GraphNodeSpec<IO extends GraphNodeIOBase<GraphEnv> = GraphNodeI
   readonly seeded?: boolean
   /** The node a graph starts from / gives its result through. */
   readonly isEntry?: boolean
+  /** A starting node given a value by whatever runs its graph (`GraphEnv.given`): that value's type. The graph takes it. */
+  readonly takes?: PortType
   readonly isOutput?: boolean
   /** Id of a registered inspector panel shown with the node's settings. */
   readonly inspector?: string
+  /** True when, with these settings, it reads what only the host running it has (pictures, stored maps, saved graphs): it can't run away from it (in a worker, for a thumbnail). */
+  readonly needsHost?: (params: Record<string, unknown>) => boolean
   /** What its result depends on beyond its settings and inputs (the content of a graph it runs), as text. */
   readonly dependsOn?: (params: Record<string, unknown>) => string
+  /**
+   * For a graph laid over a grid: how many cells past a cell its result there reads its inputs (a blur of radius 2: 2);
+   * left out, 0; endless when its result anywhere can depend on its inputs everywhere (keep largest, a distance field, a
+   * total). A run of part of the grid works its inputs out that much further out (all of them, for endless). `wired` says
+   * whether an input has a wire.
+   */
+  readonly reach?: (params: Record<string, unknown>, wired: (port: string) => boolean) => number
+  /**
+   * For a graph laid over a grid: false when, with these settings, its outputs are not laid over the grid but are things of
+   * their own size (a stamp, a field of its own Size): they are worked out whole and passed on as they are. Left out, true.
+   */
+  readonly placed?: (params: Record<string, unknown>, wired: (port: string) => boolean) => boolean
+  /**
+   * For a graph laid over a grid: how it works out a result that reads all of the grid without holding it (keep largest,
+   * fill holes, a total). Given, `evaluate` is not run: the runner runs `passes` with the node's own part as its `io`.
+   */
+  readonly passes?: GraphNodePasses<IO, unknown>
+  /** For a graph laid over a grid, a starting node: the whole grid's size with these inputs (a run may work out only part of it). */
+  extent?(io: IO): { width: number; height: number }
   /** How the node shows what it does on its own body (each part optional). */
   readonly look?: GraphNodeLook
-  evaluate(io: IO): GraphNodeResult | Promise<GraphNodeResult>
+  /** Its outputs from its inputs; left out, it gives `passes`. */
+  evaluate?(io: IO): GraphNodeResult | Promise<GraphNodeResult>
   /** A short line under the node's title. */
   summarize?: (params: Record<string, unknown>, outputs: GraphNodeResult | null) => string
 }
@@ -143,6 +224,8 @@ export interface GraphEdgeDoc {
 export interface GraphDoc {
   nodes: readonly GraphNodeDoc[]
   edges: readonly GraphEdgeDoc[]
+  /** Its settings, set by whatever runs it and given inside it by the Value nodes bound to them. */
+  properties?: readonly GraphProperty[]
 }
 
 /** Node param keys of an input's control value, its Code / Ramp mode, and its ramp. */
@@ -156,6 +239,8 @@ export const NODE_SEED_KEY = '$seed'
 /** Settings under this prefix are how the editor shows a node (folds, unfolded outputs): never part of what it computes. */
 export const EDITOR_KEY_PREFIX = 'ui:'
 export const SETTINGS_OPEN_KEY = 'ui:settingsOpen'
+/** The settings tab a node with many settings shows. */
+export const SETTINGS_TAB_KEY = 'ui:settingsTab'
 export const EXPANDED_OUTPUTS_KEY = 'ui:expanded'
 /** The node is folded to its header (its other editor settings are kept for when it opens again). */
 export const COLLAPSED_KEY = 'ui:collapsed'
@@ -179,9 +264,9 @@ export function nodeInputs(def: GraphNodeSpec, params: Record<string, unknown>):
 }
 
 /** A node instance's outputs for its settings. */
-export const nodeOutputs = (def: GraphNodeSpec, params: Record<string, unknown>): MapOutputSpec[] => [
+export const nodeOutputs = (def: GraphNodeSpec, params: Record<string, unknown>, graph?: GraphDoc): MapOutputSpec[] => [
   ...def.outputs,
-  ...(def.outputsFor?.(params) ?? [])
+  ...(def.outputsFor?.(params, graph) ?? [])
 ]
 
 const SEED_FIELD: ExtensionParamField = {

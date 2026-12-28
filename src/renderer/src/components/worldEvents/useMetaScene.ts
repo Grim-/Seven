@@ -31,8 +31,8 @@ export async function openMetaScene(worldId: string | null, eventId: string): Pr
       }
       if (o.storyboardId) {
         const linked =
-          (await engine('storyboards.get', { world: targetWorld, id: o.storyboardId }).catch(() => null)) ??
-          (await engine('storyboards.get', { world: '', id: o.storyboardId }).catch(() => null))
+          (await engine('storyboards.get', { world: targetWorld, id: o.storyboardId })) ??
+          (await engine('storyboards.get', { world: '', id: o.storyboardId }))
         if (linked && (isLogicBoard(linked) || isTypedLogicGraph(linked))) hasAnyLogicBoard = true
         else if (linked) allBoardsAreLogic = false
       }

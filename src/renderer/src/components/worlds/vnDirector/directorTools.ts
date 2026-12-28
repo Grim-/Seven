@@ -1,4 +1,5 @@
 import type { VisualEffectGroup } from '@shared/visualEffects'
+import { keySpec, registerKeybindGroup, registerKeybinds } from '../../../store/keybinds'
 
 /** Every floating Slate the VN Director toolbar can open. Each owns exactly one concern. */
 export type VnDirectorToolModal =
@@ -33,7 +34,7 @@ export interface VnDirectorToolDef {
   tone?: 'accent' | 'cyan'
   width: number
   height: number
-  /** Single letter (no modifiers, outside text fields) that toggles this Slate. */
+  /** The default letter that toggles this Slate (rebindable as `vnToolKey(id)`). */
   hotkey: string
 }
 
@@ -53,11 +54,30 @@ export const VN_DIRECTOR_TOOLS: readonly VnDirectorToolDef[] = [
   { id: 'audio', label: 'Audio', title: 'Scene Audio & Music', tag: 'AUDIO', icon: 'Music', tip: 'Scene music, ambience and sound channels', scoped: false, width: 480, height: 420, hotkey: 'M' }
 ]
 
-/** The Slate a plain letter key toggles, if any. */
-export function vnDirectorToolForKey(key: string): VnDirectorToolDef | null {
-  const k = key.toUpperCase()
-  return VN_DIRECTOR_TOOLS.find((t) => t.hotkey === k) ?? null
+/** The keybind id of the key that toggles a tool's Slate. */
+export function vnToolKey(id: VnDirectorToolModal): string {
+  return `vn.tool.${id}`
 }
+
+registerKeybindGroup({ id: 'vn', title: 'Visual novel director', order: 64 })
+registerKeybinds([
+  ...VN_DIRECTOR_TOOLS.map((t) => ({ id: vnToolKey(t.id), group: 'vn', label: `${t.label} slate`, hint: t.tip, defaultSpec: keySpec(t.hotkey) })),
+  { id: 'vn.newLine', group: 'vn', label: 'New line', hint: 'Adds a line after the focused one, spoken by the same cast member.', defaultSpec: { code: 'KeyN', alt: true, display: 'Alt+N' } },
+  { id: 'vn.newBeat', group: 'vn', label: 'New beat', hint: 'Starts a new beat after the focused line.', defaultSpec: { code: 'KeyB', ctrl: true, shift: true, display: 'Ctrl+Shift+B' } },
+  { id: 'vn.newVisualBeat', group: 'vn', label: 'New visual beat', hint: 'Adds a picture-only beat after the focused line.', defaultSpec: { code: 'KeyV', ctrl: true, shift: true, display: 'Ctrl+Shift+V' } },
+  { id: 'vn.focusUp', group: 'vn', label: 'Focus the line above', hint: 'Moves the focus up a line without picking it.', defaultSpec: { code: 'ArrowUp', alt: true, display: 'Alt+Up' } },
+  { id: 'vn.focusDown', group: 'vn', label: 'Focus the line below', hint: 'Moves the focus down a line without picking it.', defaultSpec: { code: 'ArrowDown', alt: true, display: 'Alt+Down' } },
+  { id: 'vn.prevLine', group: 'vn', label: 'Previous line', hint: 'Picks the line before.', defaultSpec: keySpec('ArrowUp') },
+  { id: 'vn.prevLineLeft', group: 'vn', label: 'Previous line (second key)', hint: 'Also picks the line before.', defaultSpec: keySpec('ArrowLeft') },
+  { id: 'vn.nextLine', group: 'vn', label: 'Next line', hint: 'Picks the line after.', defaultSpec: keySpec('ArrowDown') },
+  { id: 'vn.nextLineRight', group: 'vn', label: 'Next line (second key)', hint: 'Also picks the line after.', defaultSpec: keySpec('ArrowRight') },
+  { id: 'vn.prevBeat', group: 'vn', label: 'Previous beat', hint: 'Picks the start of this beat, then the beat before.', defaultSpec: { code: 'ArrowUp', shift: true, display: 'Shift+Up' } },
+  { id: 'vn.prevBeatLeft', group: 'vn', label: 'Previous beat (second key)', hint: 'Also steps back a beat.', defaultSpec: { code: 'ArrowLeft', shift: true, display: 'Shift+Left' } },
+  { id: 'vn.nextBeat', group: 'vn', label: 'Next beat', hint: 'Picks the start of the next beat.', defaultSpec: { code: 'ArrowDown', shift: true, display: 'Shift+Down' } },
+  { id: 'vn.nextBeatRight', group: 'vn', label: 'Next beat (second key)', hint: 'Also steps on a beat.', defaultSpec: { code: 'ArrowRight', shift: true, display: 'Shift+Right' } },
+  { id: 'vn.firstLine', group: 'vn', label: 'First line', hint: 'Picks the scene’s first line.', defaultSpec: keySpec('Home') },
+  { id: 'vn.lastLine', group: 'vn', label: 'Last line', hint: 'Picks the scene’s last line.', defaultSpec: keySpec('End') }
+])
 
 const BY_ID = new Map(VN_DIRECTOR_TOOLS.map((t) => [t.id, t]))
 

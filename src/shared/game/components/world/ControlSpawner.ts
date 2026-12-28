@@ -4,10 +4,10 @@ import { WorldPiece } from './WorldPiece'
 
 export class ControlSpawner extends WorldPiece {
   static readonly type: string = 'world.controlSpawner'
-  static readonly DESCRIPTION: string = 'Activates, spawns now, disables, or resets a creature spawner in the active save.'
+  static readonly DESCRIPTION: string = 'Activates, spawns now, disables or resets a creature spawner; resetting lets it spawn again.'
   static readonly PARAMS = {
     ...WorldPiece.PARAMS_BASE,
-    spawner: { kind: 'worldSpawner' as const, default: '', description: 'Which spawner on a world map.' },
+    spawner: { kind: 'worldSpawner' as const, default: '', description: 'Which spawner on a world map. Reset with none picked resets them all.' },
     mode: {
       kind: 'choice' as const,
       choices: ['activate', 'spawnNow', 'disable', 'reset'],

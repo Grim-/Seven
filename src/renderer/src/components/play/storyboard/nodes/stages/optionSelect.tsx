@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from 'react'
+import { useCallback, useMemo } from 'react'
 import { interpolateStoryVars, type StorySelectOption } from '@shared/game/storyboards'
 import { entryLink } from '../../../../../store/data'
 import { useKindEntries } from '../../../../../views/data/useKindEntries'
@@ -8,6 +8,8 @@ import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import { useStagePropHandler } from '../../StagePropsLayer'
 import type { StageProps } from '../../types'
+import { STORY_STATE, useStoryKeys } from '../../../../../lib/storyKeys'
+import { pickerKeys } from '../../../../../store/keybinds'
 
 /** Pick Gallery: pick one illustrated card; the engine writes what it sends into the node's variable as the run continues. */
 function OptionSelectStage(stageProps: StageProps) {
@@ -28,19 +30,7 @@ function OptionSelectStage(stageProps: StageProps) {
     [vm, node, heading, mergedFlags]
   )
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      const n = Number(e.key)
-      if (Number.isInteger(n) && n >= 1 && n <= options.length) {
-        e.preventDefault()
-        pick(options[n - 1])
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [options, pick])
+  useStoryKeys({ more: pickerKeys(STORY_STATE, { pick: (n) => n >= 1 && n <= options.length && pick(options[n - 1]) }) })
 
   return (
     <StageShell

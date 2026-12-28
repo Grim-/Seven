@@ -1,6 +1,6 @@
 ﻿import type { GraphNodeIO, GraphNodeResult, MapInputSpec, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { numIn } from '../io'
+import { fieldValue, numIn } from '../io'
 
 type Grid = { width: number; height: number; values: Float32Array }
 type Comp = number | Grid
@@ -71,8 +71,14 @@ function readComp(io: GraphNodeIO, id: string, fallback: number): { ok: boolean;
   return { ok: true, comp: v.lanes[0] as Comp }
 }
 
-function sampleComp(comp: Comp, px: number, py: number, width: number, height: number): number {
+/** A lane's value at a cell of the map: laid over the part `io` works out it is read there, else scaled from the map's size. */
+function sampleComp(comp: Comp, px: number, py: number, io: GraphNodeIO): number {
   if (typeof comp === 'number') return Number.isFinite(comp) ? comp : 0
+  if (comp.width === io.width && comp.height === io.height) {
+    const v = comp.values[(py - io.row) * comp.width + px - io.column]
+    return Number.isFinite(v) ? v : 0
+  }
+  const { width, height } = io.extent
   if (comp.width > 0 && comp.height > 0) {
     const sx = comp.width === width ? px : Math.min(comp.width - 1, Math.floor((px / width) * comp.width))
     const sy = comp.height === height ? py : Math.min(comp.height - 1, Math.floor((py / height) * comp.height))
@@ -86,7 +92,7 @@ function popcount4(bits: number): number {
   return ((bits & 1) !== 0 ? 1 : 0) + ((bits & 2) !== 0 ? 1 : 0) + ((bits & 4) !== 0 ? 1 : 0) + ((bits & 8) !== 0 ? 1 : 0)
 }
 
-import { FloatPort, IntPort } from '../ports'
+import { FloatPort, IntPort, edgeSoftnessPort, seedOffsetPort, warpPort } from '../ports'
 
 export class OrganicMazeNode extends MapNodeDef {
   readonly id = 'gen_organic_maze'
@@ -99,9 +105,9 @@ export class OrganicMazeNode extends MapNodeDef {
     new IntPort('cols', 'Columns', { default: 13, span: { min: 3, max: 64, step: 1 }, hint: 'Number of maze cells across the width; height scales automatically.' }),
     new FloatPort('pathWidth', 'Path Width', { default: 0.54, hint: 'Corridor thickness relative to each cell (0.2 thin to 0.85 wide).' }),
     new FloatPort('braid', 'Loop Braiding', { default: 0.2, hint: 'Fraction of dead ends opened into loops (0 = strict tree, 1 = no dead ends).' }),
-    new FloatPort('warp', 'Warp', { default: 0.28, hint: 'Organic bending of maze corridors; accepts a mask.' }),
-    new FloatPort('softness', 'Edge Softness', { default: 0.08, section: 'Settings', hint: 'Smooth feathering along corridor walls.' }),
-    new IntPort('seedOffset', 'Seed Offset', { default: 0, span: { min: -9999, max: 9999, step: 1 }, section: 'Settings', hint: 'Shifts the maze layout independently of the map seed.' }),
+    warpPort({ default: 0.28 }),
+    edgeSoftnessPort({ default: 0.08, section: 'Settings' }),
+    seedOffsetPort(),
   ]
 
   readonly outputs: readonly MapOutputSpec[] = [
@@ -112,12 +118,8 @@ export class OrganicMazeNode extends MapNodeDef {
   ]
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
-    const width = Math.floor(io.width)
-    const height = Math.floor(io.height)
-    if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-      io.issue('Map dimensions must be positive numbers.')
-      return {}
-    }
+    // The maze is laid over the whole map; each cell of the part reads it where it sits.
+    const { width, height } = io.extent
 
     const warpIn = readComp(io, 'warp', 0.28)
     if (!warpIn.ok) {
@@ -222,7 +224,7 @@ export class OrganicMazeNode extends MapNodeDef {
       }
     }
 
-    const total = width * height
+    const total = io.width * io.height
     const outPaths = new Float32Array(total)
     const outWalls = new Float32Array(total)
     const outDeadEnds = new Float32Array(total)
@@ -231,14 +233,13 @@ export class OrganicMazeNode extends MapNodeDef {
     const halfW = pathWidth * 0.5
     const halfSoft = softness * 0.35
 
-    for (let py = 0; py < height; py++) {
-      const rowOffset = py * width
-      for (let px = 0; px < width; px++) {
-        const idx = rowOffset + px
+    for (let py = io.row; py < io.row + io.height; py++) {
+      for (let px = io.column; px < io.column + io.width; px++) {
+        const idx = (py - io.row) * io.width + px - io.column
         let mx = ((px + 0.5) / width) * cols
         let my = ((py + 0.5) / height) * rows
 
-        const w = clamp(sampleComp(warpIn.comp, px, py, width, height), 0, 2)
+        const w = clamp(sampleComp(warpIn.comp, px, py, io), 0, 2)
         if (w > 0) {
           mx += valueNoise(mx * 0.65, my * 0.65, seed + 41) * w * 0.55
           my += valueNoise(mx * 0.65 + 19.1, my * 0.65 - 7.3, seed + 97) * w * 0.55
@@ -268,10 +269,10 @@ export class OrganicMazeNode extends MapNodeDef {
     }
 
     return {
-      paths: { kind: 'number', type: 'float', lanes: [{ width, height, values: outPaths }] },
-      walls: { kind: 'number', type: 'float', lanes: [{ width, height, values: outWalls }] },
-      deadEnds: { kind: 'number', type: 'float', lanes: [{ width, height, values: outDeadEnds }] },
-      depth: { kind: 'number', type: 'float', lanes: [{ width, height, values: outDepth }] },
+      paths: fieldValue(io.width, io.height, outPaths),
+      walls: fieldValue(io.width, io.height, outWalls),
+      deadEnds: fieldValue(io.width, io.height, outDeadEnds),
+      depth: fieldValue(io.width, io.height, outDepth)
     }
   }
 }

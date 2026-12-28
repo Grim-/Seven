@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react'
+import { useState } from 'react'
 import {
   Footprints,
   Keyboard,
@@ -7,7 +7,9 @@ import {
   Sparkles
 } from 'lucide-react'
 import { useGameplaySettings } from './gameplaySettingsStore'
-import { Modal, ShellTabs, Button } from '../../ui'
+import { Modal, ShellTabs, Button, KeybindRows, CountStepper } from '../../ui'
+import { useKeybinds } from '../../../store/keybinds'
+import '../playKeybinds'
 
 interface Props {
   open: boolean
@@ -18,52 +20,10 @@ type TabType = 'controls' | 'keybinds' | 'display' | 'agent'
 
 export function GameplaySettingsModal({ open, onClose }: Props) {
   const [tab, setTab] = useState<TabType>('controls')
-  const [listeningAction, setListeningAction] = useState<string | null>(null)
 
   const settings = useGameplaySettings((s) => s.settings)
   const update = useGameplaySettings((s) => s.update)
-  const rebindKey = useGameplaySettings((s) => s.rebindKey)
-  const resetDefaults = useGameplaySettings((s) => s.resetDefaults)
-
-  // Listen for keypress when rebinding
-  useEffect(() => {
-    if (!listeningAction) return
-    const onKey = (e: KeyboardEvent) => {
-      e.preventDefault()
-      e.stopPropagation()
-      if (e.key === 'Escape') {
-        setListeningAction(null)
-        return
-      }
-      const display = e.code.startsWith('Key')
-        ? e.code.replace('Key', '')
-        : e.code.startsWith('Digit')
-        ? e.code.replace('Digit', '')
-        : e.key.toUpperCase()
-      rebindKey(listeningAction, e.code, display)
-      setListeningAction(null)
-    }
-    window.addEventListener('keydown', onKey, { capture: true })
-    return () => window.removeEventListener('keydown', onKey, { capture: true })
-  }, [listeningAction, rebindKey])
-
-  const keybindItems = [
-    { id: 'sheet', label: 'Character Sheet', cat: 'Panels' },
-    { id: 'inventory', label: 'Inventory / Bag', cat: 'Panels' },
-    { id: 'spells', label: 'Spellbook / Abilities', cat: 'Panels' },
-    { id: 'endTurn', label: 'End Combat Turn', cat: 'Combat' },
-    { id: 'pause', label: 'Pause / Resume Clock', cat: 'Simulation' },
-    { id: 'cancel', label: 'Cancel / Clear Target', cat: 'General' },
-    { id: 'slot1', label: 'Action Slot 1', cat: 'Hotbar' },
-    { id: 'slot2', label: 'Action Slot 2', cat: 'Hotbar' },
-    { id: 'slot3', label: 'Action Slot 3', cat: 'Hotbar' },
-    { id: 'slot4', label: 'Action Slot 4', cat: 'Hotbar' },
-    { id: 'slot5', label: 'Action Slot 5', cat: 'Hotbar' },
-    { id: 'slot6', label: 'Action Slot 6', cat: 'Hotbar' },
-    { id: 'slot7', label: 'Action Slot 7', cat: 'Hotbar' },
-    { id: 'slot8', label: 'Action Slot 8', cat: 'Hotbar' },
-    { id: 'slot9', label: 'Action Slot 9', cat: 'Hotbar' }
-  ]
+  const resetKeys = useKeybinds((s) => s.resetGroup)
 
   return (
     <Modal
@@ -166,67 +126,31 @@ export function GameplaySettingsModal({ open, onClose }: Props) {
                 />
               </div>
             </div>
+
+            {/* MAP KEPT LOADED AROUND THE VIEW AND PARTY */}
+            <div className="border border-line/60 tone-panel-60 p-3">
+              <div className="flex items-center justify-between">
+                <span className="font-bold text-ink caps" title="How far around the screen and the party the map is kept loaded, in steps of 32 tiles. More is smoother when walking far; fewer uses less memory.">
+                  Map kept loaded around
+                </span>
+                <CountStepper value={settings.chunkRing} min={0} max={8} small onChange={(n) => update({ chunkRing: n })} />
+              </div>
+            </div>
           </div>
         )}
 
         {/* TAB 2: KEYBINDS */}
         {tab === 'keybinds' && (
           <div className="flex flex-col gap-2">
-            <div className="flex items-center justify-between border-b border-line/60 pb-1.5 text-[10px] caps-5 text-faint">
-              <span>ACTION &amp; SHORTCUT</span>
-              <span>ASSIGNED KEY</span>
-            </div>
-
-            <div className="flex flex-col divide-y divide-line/30 max-h-[340px] overflow-y-auto pr-1">
-              {keybindItems.map((item) => {
-                const currentBind = settings.keybinds[item.id] ?? {
-                  code: '',
-                  display: '-'
-                }
-                const isListening = listeningAction === item.id
-                return (
-                  <div
-                    key={item.id}
-                    className="flex items-center justify-between py-2 text-[11.5px]"
-                  >
-                    <div className="flex flex-col">
-                      <span className="font-semibold text-ink">{item.label}</span>
-                      <span className="text-[9.5px] caps-5 text-dim">
-                        {item.cat}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center gap-2">
-                      {isListening ? (
-                        <span className="border border-accent bg-accent/20 px-3 py-1 font-bold text-accent animate-pulse">
-                          PRESS ANY KEY... (ESC CANCELS)
-                        </span>
-                      ) : (
-                        <>
-                          <span className="min-w-12 border border-line tone-panel-60 px-2.5 py-1 text-center font-bold text-secondary-ink">
-                            {currentBind.display}
-                          </span>
-                          <Button
-                            size="sm"
-                            variant="secondary"
-                            onClick={() => setListeningAction(item.id)}
-                            className="h-6 px-2 text-[10px]"
-                          >
-                            CHANGE
-                          </Button>
-                        </>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
+            <div className="max-h-[340px] overflow-y-auto pr-1">
+              <KeybindRows group="play" />
             </div>
 
             <div className="mt-2 flex justify-start border-t border-line/60 pt-2">
               <Button
                 size="sm"
                 variant="ghost"
-                onClick={resetDefaults}
+                onClick={() => resetKeys('play')}
                 icon={<RotateCcw className="h-3 w-3" />}
                 className="text-faint hover:text-alert"
               >

@@ -1,24 +1,38 @@
 import { BUILTIN_BOARD_NODE_OWNER, registerBoardNode, type BoardPortSpec } from '../../../../extensions/nodes/registry'
-import { BranchCountNodeDef } from '../kinds/BranchCountNodeDef'
+import type { StoryNodeCategory } from '../../types'
+import { StoryNodeDef } from '../StoryNodeDef'
 
-export class ParallelNode extends BranchCountNodeDef {
+export class ParallelNode extends StoryNodeDef {
   readonly id = 'parallel'
   readonly label = 'Parallel'
   readonly group = 'Flow & Logic'
   readonly subgroup = 'Random & Parallel'
   readonly badge = 'PAR'
-  readonly description = 'Fire multiple non-blocking branches simultaneously, then continue.'
+  readonly description = 'Fires every connected side action immediately, then continues onward.'
   readonly tone = 'cyan'
   readonly icon = 'GitMerge'
   readonly order = 5
-  readonly defaultData = { branchCount: 2 }
-  readonly prefix = 'branch'
-  readonly maxBranches = 8
-  readonly addLabel = 'Add side'
-  readonly exit: BoardPortSpec = { id: 'next', label: 'Continue', tone: 'ok' }
+  readonly category: StoryNodeCategory = 'composite'
+  readonly defaultData = {}
+  readonly outputs: readonly BoardPortSpec[] = [
+    {
+      id: 'branches',
+      label: 'Run Together',
+      tone: 'cyan',
+      ordered: true,
+      addStepLabel: 'Add branch',
+      hint: 'Connect non-blocking actions to fire together'
+    },
+    {
+      id: 'next',
+      label: 'Continue',
+      tone: 'ok',
+      hint: 'Continues onward immediately after firing the branches'
+    }
+  ]
 
-  branchLabel(n: number): string {
-    return `Side ${n}`
+  getOutputs(): BoardPortSpec[] {
+    return [...this.outputs]
   }
 }
 

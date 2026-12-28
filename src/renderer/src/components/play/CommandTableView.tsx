@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import {
   ArrowLeft,
   CheckCircle2,
@@ -12,11 +12,7 @@ import {
   Swords,
   Users
 } from 'lucide-react'
-import {
-  matchingFactionAuthority,
-  resolveFactionAuthorities,
-  type FactionAuthorityRank
-} from '@shared/game/components'
+import { matchingFactionAuthority } from '@shared/game/components'
 import type { Catalog, EntityRecord } from '@shared/game/core'
 import type { CouncilDecree } from '@shared/game/commandTable'
 import { getFactionStance, STANCE_BADGE, type StoredFaction } from '@shared/game/factions'
@@ -39,6 +35,7 @@ import { STAGE_DIRECTION_SPEAKER } from './hud/AgentNarrationStream'
 import { zoneMoodLight } from './hud/RegionBanner'
 import { CharacterStandee, StageBackdrop, type StageDayPhase } from './stageVisuals'
 import type { CommandTablePayload } from './state/playModeStore'
+import { useEscapeLayer } from '../../lib/escape'
 
 type TableTab = 'petitions' | 'diplomacy' | 'council'
 
@@ -78,27 +75,23 @@ export function CommandTableView({
   const openConversation = useDialogue((s) => s.openConversation)
 
   const factionsList = useLive<StoredFaction[]>(
-    () => engine('factions.list', { world, layer: 'play' }).catch(() => []),
+    () => engine('factions.list', { world, layer: 'play' }),
     ['factions.changed', 'saves.changed'],
     [world]
   ) ?? []
 
   const worldNpcs = useLive<WorldNpc[]>(
-    () => engine('npcs.list', { world, layer: 'play' }).catch(() => []),
+    () => engine('npcs.list', { world, layer: 'play' }),
     ['npcs.changed', 'saves.changed'],
     [world]
   ) ?? []
 
   const allEvents = useWorldEvents(world)
 
-  const authorities = useMemo(() => resolveFactionAuthorities(playerGame, catalog), [playerGame, catalog])
+  const tableFaction = useMemo(() => factionsList.find((f) => f.id === table.factionId) ?? null, [factionsList, table.factionId])
   const activeAuth = useMemo(
-    () =>
-      matchingFactionAuthority(playerGame, catalog, {
-        factionId: table.factionId || undefined,
-        requiredRank: (table.requiredRank as FactionAuthorityRank | undefined) ?? 'envoy'
-      }) ?? authorities[0] ?? null,
-    [playerGame, catalog, table.factionId, table.requiredRank, authorities]
+    () => (tableFaction && catalog ? matchingFactionAuthority(playerGame, catalog, tableFaction, table.requiredRank ? { atLeastRank: table.requiredRank } : {}) : null),
+    [playerGame, catalog, tableFaction, table.requiredRank]
   )
 
   const activeFaction = useMemo(
@@ -107,7 +100,7 @@ export function CommandTableView({
   )
 
   const decreesList = useLive<CouncilDecree[]>(
-    () => engine('decrees.list', { world, factionId: activeAuth?.factionId ?? null }).catch(() => []),
+    () => engine('decrees.list', { world, factionId: activeAuth?.factionId ?? null }),
     ['decrees.changed', 'saves.changed'],
     [world, activeAuth?.factionId]
   ) ?? []
@@ -142,17 +135,8 @@ export function CommandTableView({
     })
   }, [allEvents, activeFaction])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      const dlg = useDialogue.getState()
-      if (dlg.conversationOpen || dlg.activeNode) return
-      e.preventDefault()
-      onClose()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  const talking = useDialogue((s) => s.conversationOpen || Boolean(s.activeNode))
+  useEscapeLayer(!talking, onClose)
 
   const signDecree = async (decree: CouncilDecree, optionId: string) => {
     if (!activeAuth || busy) return

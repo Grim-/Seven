@@ -107,7 +107,7 @@ export function MemoryPanel({ className }: { className?: string }) {
       >
         <SettingRow
           label="When to save a chat's cache to disk"
-          hint="Manual: only when you ask. Leaving the chat: before switching chat or unloading the model. After each reply: a fresh copy every reply, more disk writes. A saved cache that still matches is restored when you come back."
+          hint="Manual: only when you ask. Leaving the chat: before switching chat or unloading the model. After each reply: a fresh copy every reply, more disk writes. A saved cache that still matches is restored when you come back. A chat that isn't saved is read again when you start typing in it."
         >
           <Segmented
             value={prefs?.saveMode ?? 'leave'}

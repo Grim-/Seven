@@ -1,10 +1,11 @@
+import { controlSpawnerPiece } from '@shared/game/storyboards/nodes/defs/ControlSpawnerNode'
 import { placedKey } from '@shared/effects'
 import type { WorldMutation } from '@shared/game/mutations'
 import { interpolateStoryVars } from '@shared/game/storyboards'
+import { layerOfAny } from '@shared/maps'
 import { noteFailure } from '../../util/report'
 import { spawnBlueprint } from '../../worlds/blueprints'
-import { travelParty } from '../../worlds/party'
-import { navigatePlace } from '../../worlds/placeNav'
+import { crossAsAsked } from '../../worlds/crossing/request'
 import { advanceWorldTime, longRest, shortRest } from '../../worlds/time'
 import type { RunContext } from '../context'
 import { registerRunNode } from '../registry'
@@ -81,7 +82,7 @@ registerRunNode('toggle_map_layer', {
     rt.recordBeat(`**Map Layer:** ${layerId} → ${visible ? 'shown' : 'hidden'}`)
     if (!mapId) return
     rt.applyMutations([
-      { kind: 'toggle_map_layer', mapId, layerId, visible, ...(typeof node.data.layerSolid === 'boolean' ? { solid: node.data.layerSolid } : {}) }
+      { kind: 'toggle_map_layer', mapId, layerId, visible, ...(typeof node.data.layerCollision === 'string' ? { collision: node.data.layerCollision } : {}) }
     ])
   }
 })
@@ -92,18 +93,6 @@ registerRunNode('log_almanac', {
     if (!text) return
     rt.recordBeat(`**Almanac:** ${text}`)
     rt.post(node.title || 'Almanac', text)
-  }
-})
-
-registerRunNode('run_trigger_action', {
-  effect(node, rt) {
-    const actionId = node.data.triggerActionId?.trim()
-    if (!actionId) return
-    if (rt.isStandalone) {
-      rt.recordBeat(`**Trigger Action:** Executed ${actionId}`)
-      return
-    }
-    rt.runEffectDefs(node.title, [{ type: 'action.useTriggerAction', action: actionId }], node.data.actorRef)
   }
 })
 
@@ -132,12 +121,11 @@ registerRunNode('control_spawner', {
     const spawner = node.data.spawnerId?.trim()
     if (!spawner) return
     const action = node.data.spawnerAction ?? 'trigger'
-    const map = node.data.mapId?.trim() || ''
     rt.recordBeat(`**Spawner (${action}):** ${spawner}`)
     if (rt.isStandalone) return
     rt.runEffectDefs(
       node.title,
-      action === 'reset' ? [{ type: 'world.resetSpawner', spawner, map }] : [{ type: 'world.controlSpawner', spawner, action, map }]
+      [controlSpawnerPiece(node.data)]
     )
   }
 })
@@ -151,8 +139,12 @@ registerRunNode('faction_authority', {
     const action = node.data.authorityAction ?? 'grant'
     const actor = sheetOf(rt.targets(node.data.actorRef || '@player', node.id)[0] ?? rt.playerSheet() ?? '')
     if (actor) rt.addRef(`@sheet:${actor}`)
-    const title = interpolateStoryVars(node.data.authorityTitle || 'Commander', vars)
-    const rank = node.data.authorityRank ?? 'officer'
+    const title = interpolateStoryVars(node.data.authorityTitle ?? '', vars)
+    const rank = node.data.authorityRank?.trim() ?? ''
+    if (action === 'grant' && !rank) {
+      noteFailure(new Error('No rank set.'), 'storyboard', `"${node.title}" grants authority without a rank`)
+      return
+    }
     const who = actor ? `@sheet:${actor}` : 'Actor'
     rt.recordBeat(
       action === 'grant'
@@ -196,13 +188,15 @@ registerRunNode('travel_map', {
       rt.runEffectDefs(node.title, [{ type: 'world.changeWorld', world: targetWorldId, map: mapId || '' }])
       return
     }
-    const save = rt.save()
+    if (!placeKey && !mapId) return
+    const minutes = node.data.travelMinutes
     try {
-      if (placeKey) {
-        navigatePlace({ world: rt.world, placeKey, ...(node.data.travelMinutes !== undefined ? { travelMinutes: node.data.travelMinutes } : {}) })
-      } else if (mapId && save) {
-        travelParty(save.id, mapId, '')
-      }
+      crossAsAsked({
+        world: rt.world,
+        to: placeKey ? { type: 'place', place: placeKey } : { type: 'map', map: mapId },
+        by: node.title,
+        ...(minutes === undefined ? {} : { seconds: minutes * 60 })
+      }, { show: true })
     } catch (err) {
       noteFailure(err, 'storyboard', `Could not travel for "${node.title}"`)
     }
@@ -275,9 +269,15 @@ registerRunNode('spawn_entity', {
     const count = Math.max(1, Math.min(MAX_SPAWN, node.data.count ?? 1))
     const x = node.data.targetX ?? 320
     const y = node.data.targetY ?? 320
+    const save = rt.save()
+    const layer = node.data.targetLayer?.trim() || (save ? layerOfAny(save.stand, map, save.party ?? []) : null)
+    if (!layer) {
+      noteFailure(new Error(`Pick the map layer of ${map} to spawn into.`), 'storyboard', `Could not spawn "${monsterId}"`)
+      return
+    }
     for (let i = 0; i < count; i += 1) {
       try {
-        spawnBlueprint(rt.world, map, monsterId, `${monsterId}_${Date.now()}_${i}`, node.title || monsterId, node.data.factionId?.trim() || 'hostile', { x: x + i * 36, y })
+        spawnBlueprint(rt.world, map, monsterId, `${monsterId}_${Date.now()}_${i}`, node.title || monsterId, node.data.factionId?.trim() || 'hostile', { layer, at: { x: x + i * 36, y } })
       } catch (err) {
         noteFailure(err, 'storyboard', `Could not spawn "${monsterId}"`)
       }

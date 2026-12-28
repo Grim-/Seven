@@ -1,7 +1,5 @@
-import { dayPhaseFromSeconds } from '../../core'
+import { dayPhaseFromSeconds, hourOfDay } from '../../core'
 import { registerConditionKind } from '../conditionKinds'
-
-const hourOf = (seconds: number): number => Math.floor((((seconds % 86400) + 86400) % 86400) / 3600)
 
 function inHours(hour: number, from: number, to: number): boolean {
   return from <= to ? hour >= from && hour < to : hour >= from || hour < to
@@ -28,9 +26,10 @@ registerConditionKind({
   },
   check: (def, ctx) => {
     const time = ctx.scope?.time
-    if (time === undefined) return false
-    if (def.phase && dayPhaseFromSeconds(time) !== def.phase) return false
-    if (def.fromHour !== undefined && def.toHour !== undefined && !inHours(hourOf(time), Number(def.fromHour), Number(def.toHour))) return false
+    const day = ctx.scope?.day
+    if (time === undefined || !day) return false
+    if (def.phase && dayPhaseFromSeconds(time, day) !== def.phase) return false
+    if (def.fromHour !== undefined && def.toHour !== undefined && !inHours(hourOfDay(time, day), Number(def.fromHour), Number(def.toHour))) return false
     return true
   }
 })

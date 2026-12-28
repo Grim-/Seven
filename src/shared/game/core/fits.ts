@@ -8,6 +8,10 @@ const NO_CATALOG: Catalog = {
   stat: () => null,
   stats: () => [],
   damageType: () => null,
+  collisionType: () => null,
+  collisionTypes: () => [],
+  terrainType: () => null,
+  terrainTypes: () => [],
   formula: () => null,
   ruleset: () => null,
   time: () => null,
@@ -28,7 +32,11 @@ export interface ComponentFit {
 export function componentFits(host: string): ComponentFit[] {
   const made = host === ENTITY_HOST ? new GameEntity('fit', { kind: ENTITY_HOST, id: 'fit' }, 'fit', NO_CATALOG) : createComponent({ type: host })
   if (!made) return []
-  return componentTypes().map((Class) => ({ Class, fits: new Class({}).canApply(made) }))
+  return componentTypes().map((Class) => {
+    const piece = new Class({})
+    const fits = piece.canApply(made)
+    return { Class, fits: fits === true && !(made instanceof GameEntity) && !made.takesPiece(piece) ? `not for ${host}` : fits }
+  })
 }
 
 export function componentsFor(host: string): ComponentClass[] {

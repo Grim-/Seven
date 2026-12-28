@@ -46,7 +46,7 @@ const RESET_WHEN_OPTIONS: BrowseOption[] = [
   { value: 'never', label: 'Never (Unique / One-shot)', group: 'Respawn' },
   { value: 'on_rest', label: 'On Long Rest', group: 'Respawn' },
   { value: 'on_flag', label: 'On World Flag', group: 'Respawn' },
-  { value: 'action_only', label: 'Action Only (reset_spawner)', group: 'Respawn' },
+  { value: 'action_only', label: 'Only when reset', group: 'Respawn' },
   { value: 'on_map_enter', label: 'Every Map Entry', group: 'Respawn' }
 ]
 

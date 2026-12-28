@@ -2,9 +2,10 @@ import { registerRefType } from '../refType'
 
 registerRefType({
   id: 'character',
-  label: 'Character',
-  tone: 'accent',
+  label: 'Character Sheet',
+  tone: 'orange',
+  family: 'Characters & Objects',
   order: 89.7,
   tagged: true,
-  valueNode: { id: 'logic_character_ref', subgroup: 'characters', icon: 'UserRound' }
+  valueNode: { id: 'logic_character_ref', label: 'Character Sheet', subgroup: 'characters', icon: 'UserRound' }
 })

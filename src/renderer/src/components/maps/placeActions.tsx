@@ -1,9 +1,9 @@
 import { Dices, ExternalLink, FolderOpen, MapPin, MessageSquarePlus, Pencil, Play, Plus, Trash2, X } from 'lucide-react'
 import { showName } from '@shared/ids'
 import { worldLink } from '@shared/text'
-import { placeId, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
-import { cellAt } from '@shared/game/geography'
-import type { Point } from '@shared/shapes'
+import { placeId, type MapSpot, type PlaceVisitor, type WorldMapUse } from '@shared/maps'
+import { mapSpace } from '@shared/mapLayers/completeMap'
+import { MapCells } from '@shared/game/cells/MapCells'
 import { PLACE_TYPE_KEY, type WorldEntity } from '@shared/world'
 import { actorEntry, splitNpcRef } from '@shared/worldNpcs'
 import { askText, confirmDelete, type MenuItem } from '../ui'
@@ -26,11 +26,11 @@ export async function syncTokenLocation(
   sheetId: string,
   worldId: string,
   use: WorldMapUse,
-  at: Point,
+  spot: MapSpot,
   placeKey: string | null = null
 ): Promise<{ placeKey: string | null; regionKey: string | null; label: string }> {
-  const map = placeKey ? null : use.instance
-  const regionKey = map ? use.cellRegions?.[cellAt(map, at)?.id ?? ''] ?? null : null
+  const map = placeKey ? null : mapSpace(use.instance, spot.layer)
+  const regionKey = map ? MapCells.of(map).dataAt(use.cellRegions, spot.at) : null
   const where = placeKey
     ? worldLink(worldId, 'place', placeKey)
     : regionKey
@@ -77,7 +77,7 @@ export async function setWhere(sheetId: string, placeKey: string | null, worldId
       })
     }
     if (placeKey) {
-      const uses = await engine('worlds.maps', { id: resolvedWorld })
+      const uses = await engine('worlds.outlineUses', { id: resolvedWorld })
       const targetMap = (uses.find((u) => Boolean(u.entrances?.[placeKey])) ?? uses[0])?.map
       if (targetMap) {
         await engine('worlds.moveCharacter', { sheet: sheetId, world: resolvedWorld, map: targetMap, place: placeKey })
@@ -95,7 +95,7 @@ export async function setWhere(sheetId: string, placeKey: string | null, worldId
     : 'Wilderness'
   await engine('sheets.save', { id: s.id, title: s.title, fields: s.fields, values: s.values, dnd: s.dnd, story: { ...s.story, where } })
   if (placeKey && resolvedWorld) {
-    const uses = await engine('worlds.maps', { id: resolvedWorld })
+    const uses = await engine('worlds.outlineUses', { id: resolvedWorld })
     const targetMap = (uses.find((u) => Boolean(u.entrances?.[placeKey])) ?? uses[0])?.map
     if (targetMap) {
       await engine('worlds.moveCharacter', { sheet: s.id, world: resolvedWorld, map: targetMap, place: placeKey })

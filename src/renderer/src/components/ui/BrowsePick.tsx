@@ -227,6 +227,7 @@ export function BrowsePick({
   clearable = true,
   searchable = true,
   showGroup = false,
+  disabled = false,
   align = 'start',
   className,
   triggerClassName,
@@ -240,6 +241,7 @@ export function BrowsePick({
   clearable?: boolean
   searchable?: boolean
   showGroup?: boolean
+  disabled?: boolean
   align?: 'start' | 'end'
   className?: string
   triggerClassName?: string
@@ -252,10 +254,12 @@ export function BrowsePick({
     <div className={cn('flex min-w-0 items-stretch', className)}>
       <Popover
         align={align}
+        disabled={disabled}
         className={cn('w-[min(30rem,92vw)] p-3', popoverClassName)}
         rootClassName="min-w-0 flex-1"
         triggerClassName={cn(
-          'flex h-full min-h-7 w-full min-w-0 items-center gap-2 border border-line/60 tone-well-40 px-2 text-left text-[12.5px] hover:border-accent/70 cursor-pointer',
+          'flex h-full min-h-7 w-full min-w-0 items-center gap-2 border border-line/60 tone-well-40 px-2 text-left text-[12.5px]',
+          disabled ? 'opacity-50 cursor-default' : 'hover:border-accent/70 cursor-pointer',
           triggerClassName
         )}
         trigger={

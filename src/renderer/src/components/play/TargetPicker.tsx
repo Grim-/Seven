@@ -5,6 +5,10 @@ import { failed } from '../../lib/notify'
 import { Button, Pressable, ShellFace } from '../ui'
 import { SheetPortrait } from '../data/SheetPortrait'
 import { targetSources, type PlayTarget, type TargetContext } from '../../game/targets'
+import { pickerKeys, useKeyActions } from '../../store/keybinds'
+
+/** The target picker is open; its number keys come ahead of the page. */
+const TARGET_PICKER_STATE = 'overlay:targets'
 
 export function TargetPicker({ context, onPick, onCancel }: { context: TargetContext; onPick: (target: PlayTarget) => void; onCancel: () => void }) {
   const [targets, setTargets] = useState<PlayTarget[] | null>(null)
@@ -13,14 +17,15 @@ export function TargetPicker({ context, onPick, onCancel }: { context: TargetCon
       .then((lists) => setTargets(lists.flat()))
       .catch(failed('Could not list targets'))
   }, [context.world, context.sheet, context.agents.join()])
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const t = targets?.[Number(e.key) - 1]
-      if (t) onPick(t)
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [targets, onPick])
+  useKeyActions(
+    pickerKeys(TARGET_PICKER_STATE, {
+      pick: (n) => {
+        const t = n > 0 ? targets?.[n - 1] : undefined
+        if (t) onPick(t)
+      }
+    }),
+    [TARGET_PICKER_STATE]
+  )
   return (
     <div className="flex flex-col gap-2.5">
       <span className="font-label text-[10px] font-bold caps-14 text-secondary-ink">At whom?</span>

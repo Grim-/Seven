@@ -1,16 +1,17 @@
 import { Square } from 'lucide-react'
 import type { BenchRun } from '@shared/types'
 import { Button, Fold, LogBox, Panel, SegmentBar, TraitChips } from '../../../components/ui'
-import { BENCH_AXES } from '@shared/bench'
+import { BENCH_AXES, BENCH_WORK_AREA } from '@shared/bench'
 import { formatDuration } from '../../../lib/format'
 import { useNow } from '../../../lib/useNow'
-import { benchProgress } from './benchProgress'
+import { useLatestWork } from '../../../components/work/useLatestWork'
+import { itemProgress } from '../../../components/work/shownWork'
 import { axisChip } from './format'
 
-/** The run in progress: how far it has got, what it is comparing, and llama-bench's own output. */
+/** The run in progress: how far it has got (its work), what it is comparing, and llama-bench's own output. */
 export function RunProgress({ run, log, onStop }: { run: BenchRun; log: string[]; onStop: () => void }) {
   const now = useNow(1000)
-  const progress = benchProgress(log)
+  const work = useLatestWork((item) => item.area === BENCH_WORK_AREA && item.subject === run.id)
   const swept = BENCH_AXES.flatMap((a) => ((run.axes[a.key] ?? []) as (string | number)[]).length ? [axisChip(a, ((run.axes[a.key] ?? []) as (string | number)[]).join(' / '), 'busy')] : [])
   return (
     <Panel
@@ -25,10 +26,10 @@ export function RunProgress({ run, log, onStop }: { run: BenchRun; log: string[]
       <div className="flex flex-col gap-3">
         <div className="flex flex-col gap-1">
           <div className="flex items-baseline gap-2 font-ui text-[12px]">
-            <span className="text-ink">{progress ? `Test ${Math.min(progress.done + 1, progress.total)} of ${progress.total}` : 'Starting'}</span>
+            <span className="text-ink">{work?.total ? `Test ${Math.min(work.done + 1, work.total)} of ${work.total}` : 'Starting'}</span>
             <span className="ml-auto font-data text-dim">{formatDuration((now - run.startedAt) / 1000)}</span>
           </div>
-          <SegmentBar value={progress ? progress.done / progress.total : null} />
+          <SegmentBar value={work ? itemProgress(work) : null} />
         </div>
         <TraitChips traits={swept} />
         <Fold label="Output" count={log.length} defaultOpen>

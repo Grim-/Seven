@@ -3,39 +3,35 @@ import {
   evaluateStoryCompare,
   interpolateStoryVars,
   nextNodeForPort,
+  nextNodesForPort,
   resolveSubGraphCallVars,
   type StoryNode
 } from '../storyboards'
 import { registerHeadlessStep } from './registry'
 import type { HeadlessRuntime } from './types'
 
-function enterBranchComposite(
+function enterOrderedComposite(
   node: StoryNode,
   kind: 'sequence' | 'selector',
-  portPrefix: string,
+  orderedPort: string,
   emptyPort: string,
   emptyStatus: 'pass' | 'fail',
   rt: HeadlessRuntime
 ): StoryNode | null {
-  const maxBranches = Math.max(1, Math.min(12, node.data.branchCount ?? 2))
-  for (let i = 1; i <= maxBranches; i += 1) {
-    const next = nextNodeForPort(rt.board, node.id, `${portPrefix}_${i}`)
-    if (next) {
-      rt.stack.push({ kind, nodeId: node.id, nextIndex: i + 1, maxBranches })
-      return next
-    }
+  const targets = nextNodesForPort(rt.board, node.id, orderedPort)
+  if (targets.length > 0) {
+    rt.stack.push({ kind, nodeId: node.id, nextIndex: 1 })
+    return targets[0]
   }
   return rt.advance(node, emptyPort, emptyStatus)
 }
 
-registerHeadlessStep('sequence', (node, rt) => enterBranchComposite(node, 'sequence', 'step', 'done', 'pass', rt))
-registerHeadlessStep('selector', (node, rt) => enterBranchComposite(node, 'selector', 'try', 'fallback', 'fail', rt))
+registerHeadlessStep('sequence', (node, rt) => enterOrderedComposite(node, 'sequence', 'then', 'done', 'pass', rt))
+registerHeadlessStep('selector', (node, rt) => enterOrderedComposite(node, 'selector', 'try', 'fallback', 'fail', rt))
 
 registerHeadlessStep('parallel', (node, rt) => {
-  const count = Math.max(1, Math.min(8, node.data.branchCount ?? 2))
-  for (let i = 1; i <= count; i += 1) {
-    const side = nextNodeForPort(rt.board, node.id, `branch_${i}`)
-    if (side) rt.runLeaf(side)
+  for (const side of nextNodesForPort(rt.board, node.id, 'branches')) {
+    rt.runLeaf(side)
   }
   return rt.advance(node, 'next')
 })

@@ -11,7 +11,7 @@ description = Each room of a dungeon is given Ice Cave or Lava Cave at random. A
 [nodes]
 n_root = root(size=[64, 64]) at=60,180
 n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
-n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) at=640,420
+n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) inputs=[b] at=640,420
 n_grad = gradient_linear(angle=90) at=640,700
 n_noise = noise_mask at=640,940
 n_heat = math_multiply at=940,760

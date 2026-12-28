@@ -1,0 +1,37 @@
+[meta]
+id = builtin:mutate:tectonic-rift
+name = Tectonic Rift (Continental Split)
+tags = mutation, geology, rift, tectonic, cataclysm
+category = Mutations
+order = 14
+size = 200
+seed = tectonic-rift
+description = Fractures an existing map in two along an organic fault line, carving a strait or chasm with configurable angle, width, depth, meander, and optional land bridges.
+
+[properties]
+angle = float(value=20, span={ min: -180, max: 180, step: 1 }) name="Angle" section="Fault Line" exposed=true
+width = float(value=0.14, span={ min: 0.03, max: 0.45, step: 0.01 }) name="Rift Width" section="Fault Line" exposed=true
+depth = float(value=0.65, span={ min: 0.1, max: 1, step: 0.01 }) name="Rift Depth" section="Fault Line" exposed=true
+meander = float(value=0.28, span={ min: 0, max: 0.8, step: 0.01 }) name="Meander" section="Fault Line" exposed=true
+bridges = int(value=1, span={ min: 0, max: 4, step: 1 }) name="Land Bridges" section="Crossings" exposed=true
+
+[nodes]
+n_map = map_in at=60,180
+n_angle = value_float property=angle at=60,360
+n_width = value_unit property=width at=60,460
+n_depth = value_unit property=depth at=60,560
+n_meander = value_unit property=meander at=60,660
+n_bridges = value_int property=bridges at=60,760
+n_split = mod_tectonic_split at=420,260
+n_fill = fill_map(fill=temperate, invert=false) at=780,180
+n_out = map_output(layerName="Tectonic Rift", goBetween=true) at=1100,180
+
+[wires]
+n_map.out -> n_split.in
+n_angle.value -> n_split.angle
+n_width.value -> n_split.width
+n_depth.value -> n_split.depth
+n_meander.value -> n_split.meander
+n_bridges.value -> n_split.bridges
+n_split.out -> n_fill.in
+n_fill.out -> n_out.map

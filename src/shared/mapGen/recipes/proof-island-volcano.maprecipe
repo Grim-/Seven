@@ -6,7 +6,7 @@ category = Proof
 order = 110
 size = 96
 seed = island-volcano-7
-description = A large Temperate island runs the Volcano graph as a Subgraph, sets its exposed Crater Radius wider, and places its Map at half size in the middle, by that Map’s own land.
+description = A large Temperate island runs the Volcano graph as a Subgraph, sets its Crater Radius property wider, and places its Map at half size in the middle, by that Map’s own land.
 
 [nodes]
 n_root = root(size=[96, 96]) at=60,180
@@ -18,7 +18,7 @@ n_out = map_output(layerName="Island + Volcano") at=1240,180
 
 [wires]
 n_root.out -> n_land.in
-n_radius.value -> n_volcano.n_crater/radius
+n_radius.value -> n_volcano.crater_radius
 n_land.terrain -> n_place.base
 n_volcano.n_out/map -> n_place.piece
 n_volcano.n_out/map.land -> n_place.mask

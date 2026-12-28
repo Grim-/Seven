@@ -34,10 +34,11 @@ interface Props {
 }
 
 export function PictureBox({ layer, editing, selected, hit, onChange, onPress, onClick, onMenu }: Props) {
+  const hasImage = Boolean(layer.image.trim())
   const isDataUri = layer.image.startsWith('data:')
-  const { spriteId } = isDataUri ? { spriteId: null } : parseSpriteRef(layer.image)
-  const asset = useAsset(isDataUri ? '' : layer.image, `The map layer ${layer.name}`)
-  const slice = !isDataUri && spriteId && asset?.kind === 'image' ? findSpriteSlice(asset.atlas, spriteId) : null
+  const { spriteId } = isDataUri || !hasImage ? { spriteId: null } : parseSpriteRef(layer.image)
+  const asset = useAsset(isDataUri || !hasImage ? '' : layer.image, `The map layer ${layer.name}`)
+  const slice = hasImage && !isDataUri && spriteId && asset?.kind === 'image' ? findSpriteSlice(asset.atlas, spriteId) : null
   const zoom = useViewZoom()
   const box = useRef<HTMLDivElement>(null)
   const drag = useSpaceDrag<Mode>(
@@ -45,7 +46,7 @@ export function PictureBox({ layer, editing, selected, hit, onChange, onPress, o
     (d) => onChange?.(patchOf(layer, d, zoom)),
     (e, mode) => mode === 'move' && onPress?.(e)
   )
-  if (!isDataUri && asset === undefined) return null
+  if (hasImage && !isDataUri && asset === undefined) return null
   const shown = { ...layer, ...(drag.live ? patchOf(layer, drag.live, zoom) : {}) }
   const offset = { x: shown.offset.x - layer.offset.x, y: shown.offset.y - layer.offset.y }
   const origin = slice ? `${slice.pivot.x * 100}% ${slice.pivot.y * 100}%` : 'center'
@@ -59,10 +60,14 @@ export function PictureBox({ layer, editing, selected, hit, onChange, onPress, o
       onPointerUp={drag.end}
       onClick={onClick}
       onContextMenu={onMenu}
-      style={{ width: shown.size.w * shown.scale, height: shown.size.h * shown.scale, transform: `translate(${offset.x}px, ${offset.y}px) rotate(${shown.rotation}deg)`, transformOrigin: origin }}
+      style={{ width: shown.size.w * shown.scale, height: shown.size.h * shown.scale, transform: `translate(${offset.x}px, ${offset.y}px) rotate(${shown.rotation}deg)${shown.flip ? " scaleX(-1)" : ""}`, transformOrigin: origin }}
       className={cn('relative', hit ? 'pointer-events-auto cursor-pointer' : 'pointer-events-none', editing && 'cursor-move', selected && 'outline-dashed outline-1 outline-secondary-ink')}
     >
-      {isDataUri ? (
+      {!hasImage ? (
+        <div className="flex h-full w-full items-center justify-center border border-dashed border-accent/60 tone-well-70 px-1 text-center font-ui text-[9px] font-semibold text-ink">
+          <span className="truncate">{layer.name}</span>
+        </div>
+      ) : isDataUri ? (
         <img src={layer.image} alt={layer.name} draggable={false} className="block h-full w-full max-w-none select-none" />
       ) : asset ? (
         spriteId ? (

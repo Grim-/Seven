@@ -40,6 +40,7 @@ function containerView(entity: GameEntity, actor: GameEntity, sourceKind: 'objec
   if (!holder && !lock) return null
   const bag = actor.comp(Inventory)
   const locked = lock?.isLocked() ?? false
+  if (!holder && !locked) return null
   if (!locked && holder && holder.openTo(actor) !== true) return null
   const items = locked ? [] : (holder?.items ?? []).map((it) => itemView(it, cat))
   const title = holder instanceof Container && holder.title ? holder.title : sourceKind === 'npc' ? `Fallen · ${entity.name}` : entity.name
@@ -56,7 +57,7 @@ function containerView(entity: GameEntity, actor: GameEntity, sourceKind: 'objec
   }
 }
 
-function rollLoot(table: string): ReturnType<PerformContext['rollLoot']> {
+export function rollLoot(table: string): ReturnType<PerformContext['rollLoot']> {
   try {
     return lootTablesStore.find(table) ? lootTablesStore.roll(table) : null
   } catch (err) {

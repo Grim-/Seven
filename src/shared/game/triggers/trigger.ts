@@ -1,4 +1,6 @@
 import type { ShapeForm } from '@shared/shapes'
+import { cleanPropertyOverrides, type PropertyOverrides } from '@shared/graphTypes'
+import { cleanStoryboard, isLogicBoard, type Storyboard } from '../storyboards'
 import { cleanInteractionPoints } from '../core/params'
 import { test, type ComponentDef, type ConditionContext, type ConditionDef, type Verb } from '../core'
 
@@ -13,7 +15,10 @@ export type TriggerTarget =
       kind: 'board'
       boardId: string
       boardKind?: 'storyboard' | 'logic'
-      subInputs?: Record<string, string>
+      /** Typed overrides for the board's exposed `GraphProperty` fields (keyed by property id). */
+      propertyOverrides?: PropertyOverrides
+      /** Private one-off board owned directly by this trigger (never clutters the Studio library). */
+      inlineBoard?: Storyboard
     }
   | { id: string; kind: 'signal'; signal: string }
 
@@ -43,7 +48,7 @@ function cleanConditions(raw: unknown): ConditionDef[] {
   )
 }
 
-function cleanTargets(raw: unknown): TriggerTarget[] {
+function cleanTargets(raw: unknown, _worldId = ''): TriggerTarget[] {
   if (!Array.isArray(raw)) return []
   const out: TriggerTarget[] = []
   for (const entry of raw) {
@@ -56,15 +61,27 @@ function cleanTargets(raw: unknown): TriggerTarget[] {
       out.push({ id, kind: 'object', targetKey, ...(verb ? { verb } : {}) })
     } else if (t.kind === 'board') {
       const boardId = str(t.boardId).trim()
-      if (!boardId) continue
-      const boardKind = t.boardKind === 'logic' ? 'logic' : 'storyboard'
-      const subInputs =
-        t.subInputs && typeof t.subInputs === 'object' && !Array.isArray(t.subInputs) && Object.keys(t.subInputs).length > 0
-          ? Object.fromEntries(
-              Object.entries(t.subInputs as Record<string, unknown>).map(([k, v]) => [k, String(v ?? '')])
-            )
+      const inlineBoard =
+        t.inlineBoard && typeof t.inlineBoard === 'object'
+          ? cleanStoryboard(t.inlineBoard, _worldId, str((t.inlineBoard as Record<string, unknown>).id) || `inline_${id}`) ?? undefined
           : undefined
-      out.push({ id, kind: 'board', boardId, boardKind, ...(subInputs ? { subInputs } : {}) })
+      if (!boardId && !inlineBoard) continue
+      const boardKind: 'storyboard' | 'logic' = inlineBoard
+        ? isLogicBoard(inlineBoard)
+          ? 'logic'
+          : 'storyboard'
+        : t.boardKind === 'logic'
+          ? 'logic'
+          : 'storyboard'
+      const propertyOverrides = cleanPropertyOverrides(t.propertyOverrides)
+      out.push({
+        id,
+        kind: 'board',
+        boardId: inlineBoard ? inlineBoard.id : boardId,
+        boardKind,
+        ...(propertyOverrides ? { propertyOverrides } : {}),
+        ...(inlineBoard ? { inlineBoard } : {})
+      })
     } else if (t.kind === 'signal') {
       const signal = str(t.signal).trim()
       if (!signal) continue
@@ -89,7 +106,7 @@ export function cleanTrigger(raw: unknown, shape: ShapeForm | null, _worldId = '
     fires,
     once: v.once === true,
     conditions: cleanConditions(v.conditions),
-    targets: cleanTargets(v.targets),
+    targets: cleanTargets(v.targets, _worldId),
     interactionPoints: cleanInteractionPoints(v.interactionPoints)
   }
 }
@@ -136,7 +153,7 @@ export function conditionFlagsIn(conditions: ConditionDef[]): string[] {
   const walk = (list: ConditionDef[]) => {
     for (const c of list) {
       if (c.type === 'storyFlag' && typeof c.key === 'string' && c.key.trim()) out.add(c.key.trim())
-      if (c.of && typeof c.of === 'object') walk([c.of as ConditionDef])
+      if (c.condition && typeof c.condition === 'object') walk([c.condition as ConditionDef])
       if (Array.isArray(c.conditions)) walk(c.conditions as ConditionDef[])
     }
   }

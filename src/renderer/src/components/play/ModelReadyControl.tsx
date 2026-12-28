@@ -7,6 +7,7 @@ import { useApp } from '../../store/app'
 import { isRunnable, modelName, sortModels, useModels } from '../../store/models'
 import { Button } from '../ui'
 import { cn } from '../../lib/cn'
+import { loadingLabel, useModelLoad } from '../models/modelLoad'
 
 export interface ModelReadyControlProps {
   agent?: AgentProfile | null
@@ -21,6 +22,7 @@ export interface ModelReadyControlProps {
 export function ModelReadyControl({ agent = null, compact = false, className }: ModelReadyControlProps) {
   const models = useModels((s) => s.list)
   const host = useModels((s) => s.host)
+  const load = useModelLoad(host.modelId)
   const loadModel = useModels((s) => s.load)
   const [pickedId, setPickedId] = useState('')
 
@@ -74,7 +76,7 @@ export function ModelReadyControl({ agent = null, compact = false, className }: 
             onClick={handleLoad}
             className={cn(compact ? 'h-6 px-2 text-[9.5px]' : 'h-7 px-2.5 text-[10px]')}
           >
-            {loading ? `LOADING ${Math.round(host.progress * 100)}%` : 'LOAD MODEL'}
+            {loading ? loadingLabel(load).toUpperCase() : 'LOAD MODEL'}
           </Button>
         </>
       ) : (

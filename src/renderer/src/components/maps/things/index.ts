@@ -6,6 +6,8 @@ import './tokens'
 
 export * from './registry'
 export * from './useThingPicking'
+export * from './useGroupMove'
+export { groupActions } from './groupActions'
 export { PickChip } from './PickChip'
 export { SelectionRings } from './SelectionRings'
 export { LinkLines } from './LinkLines'

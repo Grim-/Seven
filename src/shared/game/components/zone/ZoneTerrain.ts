@@ -1,12 +1,13 @@
+import { ZonePiece } from './Zone'
 import type { ZoneRule } from '../../interfaces/ZoneRule'
-import { Component, registerComponent, type ConditionDef, type TooltipRow } from '../../core'
+import { registerComponent, type ConditionDef, type TooltipRow } from '../../core'
 import { traversalKinds } from '../movement'
 
 /**
  * Pure data-defined ECS component controlling movement speed, difficult terrain,
  * and traversal requirements for a Region or Place.
  */
-export class ZoneTerrain extends Component implements ZoneRule {
+export class ZoneTerrain extends ZonePiece implements ZoneRule {
   static readonly type: string = 'zone.terrain'
   static readonly LABEL: string = 'Zone Terrain'
   static readonly ICON: string = 'Footprints'

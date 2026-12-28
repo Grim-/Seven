@@ -15,3 +15,12 @@ export class ControlSpawnerNode extends StoryNodeDef {
 }
 
 registerBoardNode(new ControlSpawnerNode(), BUILTIN_BOARD_NODE_OWNER)
+
+const MODES = { enable: 'activate', disable: 'disable', trigger: 'spawnNow', reset: 'reset' } as const
+
+/** The Control Spawner piece this node runs. */
+export function controlSpawnerPiece(data: { mapId?: string; spawnerId?: string; spawnerAction?: keyof typeof MODES }): { type: string; spawner: string; mode: string } {
+  const map = data.mapId?.trim() ?? ''
+  const spawner = data.spawnerId?.trim() ?? ''
+  return { type: 'world.controlSpawner', spawner: map ? `${map}:${spawner}` : spawner, mode: MODES[data.spawnerAction ?? 'trigger'] }
+}

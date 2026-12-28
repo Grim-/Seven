@@ -67,8 +67,8 @@ export function upgradeMapWires(
     if (needsFlag && !conditions.some((c) => c.type === 'storyFlag' && c.key === needsFlag)) {
       conditions.push({ type: 'storyFlag', key: needsFlag })
     }
-    if (hiddenIfFlag && !conditions.some((c) => c.type === 'not' && (c.of as ConditionDef | undefined)?.key === hiddenIfFlag)) {
-      conditions.push({ type: 'not', of: { type: 'storyFlag', key: hiddenIfFlag } })
+    if (hiddenIfFlag && !conditions.some((c) => c.type === 'not' && (c.condition as ConditionDef | undefined)?.key === hiddenIfFlag)) {
+      conditions.push({ type: 'not', condition: { type: 'storyFlag', key: hiddenIfFlag } })
     }
 
     // Legacy v1 `type` + `values` → extract to a real World board

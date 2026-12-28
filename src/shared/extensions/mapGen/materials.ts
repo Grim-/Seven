@@ -1,18 +1,22 @@
 import { ExtensionRegistry, type RegisteredExtension } from '../registry'
 
-/** What a material is like. Collision comes from `walkable`; `liquid` / `hot` / `solid` are for selection and fills. */
-export type MapGenMaterialTag = 'walkable' | 'liquid' | 'hot' | 'solid'
+/** What a material is like, for selection and fills. Whether it can be walked comes from its `collision`. */
+export type MapGenMaterialTag = 'liquid' | 'hot' | 'solid'
+
+/** A material quality a selection can ask about: a tag, or `walkable` (no collision type). */
+export type MapGenMaterialQuality = MapGenMaterialTag | 'walkable'
 
 /**
- * A logical surface (Grass, Sand, Lava…), independent of any tileset. Tilesets map onto it in the
- * Wang node: `match` lists terrain names tried in order; the first one the tileset has wins.
+ * A logical surface (Grass, Sand, Lava…), independent of any tileset. Each tileset's picture says which of its
+ * terrains draws it (`SpriteAtlasMeta.materialTerrains`); a graph's Map Output can pick another.
  */
 export interface MapGenMaterialDef extends RegisteredExtension {
   readonly id: string
   readonly label: string
   readonly description: string
   readonly tags: readonly MapGenMaterialTag[]
-  readonly match: readonly string[]
+  /** The collision type (a registered collision type id) its ground gets; none is passable. */
+  readonly collision?: string
   /** Fixed number this material is as a value (Int), never reused; 0 is Empty. */
   readonly code: number
   /** Its colour, R, G, B, A each 0–1. */
@@ -103,38 +107,37 @@ export function registerMapGenBiome(def: MapGenBiomeDef, ownerId?: string | null
 export const biomeOfCode = (code: number): MapGenBiomeDef | undefined =>
   mapGenBiomeRegistry.list().find((b) => b.code === code) ?? mapGenBiomeRegistry.list().find((b) => b.code === 0)
 
-/** Tile codes that block movement (no `walkable` tag). */
-export function blockingTileCodes(materials: readonly MapGenMaterialDef[]): number[] {
-  return materials.filter((m) => !m.tags.includes('walkable')).map((m) => m.code)
+/** Whether a material has this quality. */
+export function materialIs(material: MapGenMaterialDef, quality: MapGenMaterialQuality): boolean {
+  return quality === 'walkable' ? !material.collision : material.tags.includes(quality)
 }
 
-/** Default terrain per material: the first `match` name present in `terrains`. Unmatched materials are left out. */
-export function autoMatchTerrains(
-  materials: readonly MapGenMaterialDef[],
-  terrains: readonly string[]
-): Record<string, string> {
-  const have = new Set(terrains)
-  const out: Record<string, string> = {}
-  for (const m of materials) {
-    const hit = m.match.find((name) => have.has(name))
-    if (hit) out[m.id] = hit
-  }
-  return out
+/** Tile codes that block movement (those with a collision type). */
+export function blockingTileCodes(materials: readonly MapGenMaterialDef[]): number[] {
+  return materials.filter((m) => m.collision).map((m) => m.code)
 }
 
 /**
- * Tile code → terrain: name auto-match against `terrains`, with the terrains `chosen` per material
- * id (Map Output's Wang mapping) on top.
+ * Tile code → terrain: the tileset's links (`linked`: material id → its terrain, from the tileset picture's
+ * `materialTerrains`), with the terrains `chosen` per material id (Map Output's pick) on top. Materials with
+ * neither are left out (`unlinkedMaterials` lists the ones a map uses).
  */
 export function materialTerrains(
   materials: readonly MapGenMaterialDef[],
-  terrains: readonly string[],
+  linked: Record<string, string> | undefined,
   chosen: Record<string, string> | undefined
 ): Record<number, string> {
-  const byId = { ...autoMatchTerrains(materials, terrains), ...(chosen ?? {}) }
+  const byId = { ...(linked ?? {}), ...(chosen ?? {}) }
   const out: Record<number, string> = {}
   for (const m of materials) if (byId[m.id]) out[m.code] = byId[m.id]
   return out
+}
+
+/** The materials on a map (by its tile codes) that draw with no terrain: neither linked by the tileset nor picked. */
+export function unlinkedMaterials(materials: readonly MapGenMaterialDef[], tiles: ArrayLike<number>, terrainOf: Record<number, string>): MapGenMaterialDef[] {
+  const used = new Set<number>()
+  for (let i = 0; i < tiles.length; i++) if (tiles[i]) used.add(tiles[i])
+  return materials.filter((m) => used.has(m.code) && !terrainOf[m.code])
 }
 
 /** Biome rules with per-instance material overrides applied (rule id → material id). */

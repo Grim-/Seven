@@ -71,13 +71,13 @@ function initialPoseFor(item: ToolSlateItem): ToolSlatePose {
   return clampPose({ x: vw - w - 20, y: 84, w, h, expanded: true })
 }
 
-function loadSavedPoses(): Record<string, ToolSlatePose> {
-  const raw = peekViewPlace<Record<string, ToolSlatePose> | null>(POSES_KEY, null)
+function loadSavedPoses(key: string): Record<string, ToolSlatePose> {
+  const raw = peekViewPlace<Record<string, ToolSlatePose> | null>(key, null)
   return raw && typeof raw === 'object' ? raw : {}
 }
 
-function savePoses(next: Record<string, ToolSlatePose>): void {
-  setViewPlace<Record<string, ToolSlatePose>>(POSES_KEY, next)
+function savePoses(key: string, next: Record<string, ToolSlatePose>): void {
+  setViewPlace<Record<string, ToolSlatePose>>(key, next)
 }
 
 interface SlateUnit {
@@ -100,14 +100,18 @@ export function VnToolSlateDeck({
   items,
   zOrder,
   onFocusItem,
-  onCloseItem
+  onCloseItem,
+  posesKey = POSES_KEY,
+  themeStudioScope = false
 }: {
   items: readonly ToolSlateItem[]
   zOrder: readonly string[]
   onFocusItem: (id: string) => void
   onCloseItem: (id: string) => void
+  posesKey?: string
+  themeStudioScope?: boolean
 }) {
-  const [poses, setPoses] = useState<Record<string, ToolSlatePose>>(() => loadSavedPoses())
+  const [poses, setPoses] = useState<Record<string, ToolSlatePose>>(() => loadSavedPoses(posesKey))
   const [activeStackTabs, setActiveStackTabs] = useState<Record<string, string>>({})
   const [maximizedUnit, setMaximizedUnit] = useState<string | null>(null)
   const [interactingUnit, setInteractingUnit] = useState<string | null>(null)
@@ -129,9 +133,9 @@ export function VnToolSlateDeck({
     if (changed) {
       posesRef.current = next
       setPoses(next)
-      savePoses(next)
+      savePoses(posesKey, next)
     }
-  }, [items])
+  }, [items, posesKey])
 
   useEffect(() => {
     const onResize = () => {
@@ -149,7 +153,7 @@ export function VnToolSlateDeck({
     const next = mutate(posesRef.current)
     posesRef.current = next
     setPoses(next)
-    if (persist) savePoses(next)
+    if (persist) savePoses(posesKey, next)
   }
 
   // Group open items into standalone Slates and stacked Tabbed Slates (exact BoardTabletop pattern)
@@ -310,7 +314,7 @@ export function VnToolSlateDeck({
         setActiveStackTabs((prev) => ({ ...prev, [sid]: unit.active.id }))
         onFocusItem(unit.active.id)
       } else if (moved) {
-        savePoses(posesRef.current)
+        savePoses(posesKey, posesRef.current)
       } else {
         toggleExpand(unit)
       }
@@ -360,7 +364,7 @@ export function VnToolSlateDeck({
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
       window.removeEventListener('pointercancel', onUp)
-      savePoses(posesRef.current)
+      savePoses(posesKey, posesRef.current)
     }
 
     window.addEventListener('pointermove', onMove)
@@ -404,6 +408,7 @@ export function VnToolSlateDeck({
         return (
           <div
             key={unit.unitKey}
+            data-theme-studio={themeStudioScope ? '' : undefined}
             style={
               isMax
                 ? undefined

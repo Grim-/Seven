@@ -1,11 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 import { create } from 'zustand'
-import { ArrowLeft, ArrowRight, ExternalLink, Globe, RotateCw, X } from 'lucide-react'
+import { ArrowLeft, ArrowRight, ExternalLink, RotateCw, X } from 'lucide-react'
 import type { WebviewTag } from 'electron'
 import { on } from '../../lib/ipc'
 import { useApp } from '../../store/app'
 import { useTools } from '../../store/tools'
-import { registerSideTab } from '../../registries/side'
 import { cn } from '../../lib/cn'
 import { noteFailure } from '../../store/problems'
 
@@ -32,7 +31,7 @@ const useBrowser = create<BrowserState>((set) => ({
   setLast: (last) => set({ last })
 }))
 
-const webOn = () => useTools.getState().list.some((m) => m.id === 'web' && m.state === 'on')
+export const webOn = () => useTools.getState().list.some((m) => m.id === 'web' && m.state === 'on')
 
 export function showBrowser(url: string | null, switchView = false): void {
   if (!webOn()) return
@@ -47,7 +46,7 @@ export function listenBrowser(): () => void {
   return on('browser.open', ({ url }) => showBrowser(url))
 }
 
-function BrowserTab() {
+export function BrowserTab() {
   const view = useRef<WebviewTag | null>(null)
   const ready = useRef(false)
   const request = useBrowser((s) => s.request)
@@ -165,12 +164,3 @@ function BrowserTab() {
     </div>
   )
 }
-
-registerSideTab({
-  id: 'browser',
-  label: 'Browser',
-  icon: <Globe className="h-3.5 w-3.5" />,
-  order: 40,
-  visible: webOn,
-  render: () => <BrowserTab />
-})

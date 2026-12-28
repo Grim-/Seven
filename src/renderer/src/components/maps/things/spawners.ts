@@ -9,6 +9,8 @@ registerMapThing({
   label: 'Spawner',
   icon: Skull,
   rank: 40,
+  moveOnMap: (map, id, by) => ({ ...map, spawners: (map.spawners ?? []).map((s) => (s.id === id ? { ...s, at: { x: s.at.x + by.x, y: s.at.y + by.y } } : s)) }),
+  removeFromMap: (map, id) => ({ ...map, spawners: (map.spawners ?? []).filter((s) => s.id !== id) }),
   things: ({ props }) =>
     props.onPickSpawner || props.onSpawnerMenu
       ? (props.spawners ?? props.map.spawners ?? []).map((s) => {

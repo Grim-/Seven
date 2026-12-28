@@ -3,6 +3,10 @@ import type { ClockConfig } from './clock'
 import type { ComponentDef } from './registry'
 import type { Template } from './GameEntity'
 import type { RefillRule } from '../components/refill'
+import type { CollisionPassage, CollisionTypeDef } from '../collisionTypes/registry'
+import type { TerrainTypeDef } from '../terrainTypes/registry'
+
+export type { CollisionPassage, CollisionTypeDef, TerrainTypeDef }
 
 export interface StatDef {
   id: string
@@ -33,6 +37,11 @@ export interface TimeDef {
   longRestSeconds: number
   longRestGapSeconds: number
   dawnHour: number
+  dayHour: number
+  duskHour: number
+  nightHour: number
+  /** How far through a rest, from 0 to 1, an ambush strikes. */
+  ambushAt: number
   defaultExitSeconds: number
   initiativeCheck: string
   parleyCheck: string
@@ -63,6 +72,10 @@ export interface Catalog {
   stat(id: string): StatDef | null
   stats(domain?: string): StatDef[]
   damageType(id: string): DamageTypeDef | null
+  collisionType(id: string): CollisionTypeDef | null
+  collisionTypes(): CollisionTypeDef[]
+  terrainType(id: string): TerrainTypeDef | null
+  terrainTypes(): TerrainTypeDef[]
   formula(id: string): string | null
   ruleset(id: string): RulesetDef | null
   time(id: string): TimeDef | null

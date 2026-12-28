@@ -14,7 +14,7 @@ import {
 } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { identityOf, numIn } from '../io'
-import { BiomePort, BoolPort, FloatPort, MapPort } from '../ports'
+import { BiomePort, BoolPort, FloatPort, fillPort, mapInPort, mapOutPort } from '../ports'
 
 export class FillMapNode extends MapNodeDef {
   readonly id = 'fill_map'
@@ -24,13 +24,13 @@ export class FillMapNode extends MapNodeDef {
   readonly description =
     'Fills a Map with a Biome or Tile (pick None to clear to transparent Empty). Leave Mask unwired to fill the whole map, or wire a Mask with optional Invert and Outside Fill.'
   readonly inputs: readonly MapInputSpec[] = [
-    new MapPort('in', 'Map', { hint: 'Map to fill (optional: starts from a blank map if unwired).', optional: true }),
-    new BiomePort('fill', 'Fill', { hint: 'Biome or Tile to write (None clears to transparent Empty).', stored: 'fresh_water' }),
+    mapInPort({ optional: true }),
+    fillPort(),
     new FloatPort('mask', 'Mask', { hint: 'Optional: 0.5 or more is in. Unwired fills the whole map.', optional: true }),
     new BoolPort('invert', 'Invert Mask', { default: false, section: 'Mask', hint: 'Apply Fill outside the mask (< 0.5) instead of inside.' }),
     new BiomePort('outside', 'Outside Fill', { hint: 'Optional Biome or Tile for the opposite side of the mask.', optional: true, section: 'Mask' })
   ]
-  readonly outputs: readonly MapOutputSpec[] = [new MapPort('out', 'Map')]
+  readonly outputs: readonly MapOutputSpec[] = [mapOutPort()]
   readonly look: GraphNodeLook = { picture: 'out' }
 
   evaluate(io: GraphNodeIO): GraphNodeResult {

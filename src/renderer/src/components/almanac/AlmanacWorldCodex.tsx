@@ -16,11 +16,10 @@ import {
 import { cn } from '../../lib/cn'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
-import { Button, EmptyState, Eyebrow, ShellTabs, StatusBadge, type ShellTab } from '../ui'
+import { Button, EmptyState, ShellTabs, StatusBadge, type ShellTab } from '../ui'
 import { AssetMedia } from '../pictures/AssetMedia'
-import { WorldMapView } from '../maps/WorldMapView'
-import { useAtlasMaps } from '../maps/useMap'
-import type { AtlasTarget } from '../worlds/AtlasInspector'
+import { WorldMapScreen } from '../play/worldMap/WorldMapScreen'
+import { useAlmanacMapSource } from '../play/worldMap/useAlmanacMapSource'
 import { WorldBoard } from '../worlds/Board'
 import { WorldCastStage } from '../worlds/cast/WorldCastStage'
 import { WorldFactions } from '../worlds/WorldFactions'
@@ -81,84 +80,26 @@ function ArchivedCodexGrid({ children, emptyTitle, emptyBody, count }: { childre
   )
 }
 
-function LiveWorldAtlas({ world }: { world: WorldMeta }) {
-  const atlas = useAtlasMaps(world.id)
-  const mapUses = atlas?.uses ?? []
-  const [shownMapId, setShownMapId] = useState<string | null>(null)
-  const [route, setRoute] = useState<{ map: string; inside: string | null; target: AtlasTarget | null } | null>(null)
-
-  const activeMapId = useMemo(() => {
-    if (shownMapId && mapUses.some((u) => u.map === shownMapId)) return shownMapId
-    const primary = world.launch?.startingMap
-    if (primary && mapUses.some((u) => u.map === primary)) return primary
-    return mapUses[0]?.map ?? null
-  }, [shownMapId, mapUses, world.launch?.startingMap])
-
-  if (!atlas) {
-    return <div role="status" className="p-4 text-xs text-dim">Loading world atlas…</div>
-  }
-  if (!activeMapId) {
-    return (
-      <div className="flex min-h-0 flex-1 items-center justify-center p-6">
-        <EmptyState title="No Maps Attached to This World">
-          Attach a map in World Studio to browse locations, regions, and live NPC positions here.
-        </EmptyState>
-      </div>
-    )
-  }
-
+/** The world map as the Almanac's party knows it in its own game, read-only. */
+function AlmanacWorldMap({ almanac, world }: { almanac: Almanac; world: WorldMeta }) {
+  const map = useAlmanacMapSource(almanac, world.id)
+  if (!map) return <div role="status" className="p-4 font-ui text-xs text-dim">Unfolding the map…</div>
+  if (!map.source) return <EmptyState title="No one to read it">This Almanac's game is gone, or no one is in it.</EmptyState>
   return (
-    <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-      {mapUses.length > 1 && (
-        <div className="flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-line/40 tone-panel-40 px-3 py-1.5">
-          <Eyebrow className="mr-1">Maps</Eyebrow>
-          {mapUses.map((u) => {
-            const label = u.instance?.name ?? u.map
-            const active = u.map === activeMapId
-            return (
-              <button
-                key={u.map}
-                type="button"
-                onClick={() => {
-                  setShownMapId(u.map)
-                  setRoute(null)
-                }}
-                className={cn(
-                  'cursor-pointer border px-2 py-0.5 font-ui text-[11px] transition-colors',
-                  active ? 'border-accent/60 bg-accent/15 text-ink' : 'border-line/40 tone-well-50 text-dim hover:text-ink'
-                )}
-              >
-                {label}
-              </button>
-            )
-          })}
-        </div>
-      )}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        <WorldMapView
-          atlas={atlas}
-          key={`${world.id}/${activeMapId}/player`}
-          world={world.id}
-          mapId={activeMapId}
-          mode="player"
-          initialTarget={route?.map === activeMapId ? route.target : null}
-          inside={route?.map === activeMapId ? route.inside : null}
-          onMap={(map, inside, target) => {
-            setRoute({ map, inside, target })
-            setShownMapId(map)
-          }}
-        />
-      </div>
+    <div className="flex min-h-0 flex-1 flex-col overflow-hidden p-3">
+      <WorldMapScreen source={map.source} />
     </div>
   )
 }
 
 function LiveWorldCodex({
+  almanac,
   world,
   onOpenWorldStudio,
   onRefreshSnapshot,
   snapshotting
 }: {
+  almanac: Almanac
   world: WorldMeta
   onOpenWorldStudio?: () => void
   onRefreshSnapshot?: () => void
@@ -173,7 +114,7 @@ function LiveWorldCodex({
       value: 'atlas',
       label: 'Atlas',
       icon: <Compass />,
-      render: () => <LiveWorldAtlas world={world} />
+      render: () => <AlmanacWorldMap almanac={almanac} world={world} />
     },
     {
       value: 'cast',
@@ -466,6 +407,7 @@ export function AlmanacWorldCodex({
   if (world) {
     return (
       <LiveWorldCodex
+        almanac={almanac}
         world={world}
         onOpenWorldStudio={onOpenWorldStudio}
         onRefreshSnapshot={onRefreshSnapshot}

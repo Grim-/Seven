@@ -27,14 +27,14 @@ export class Form extends Component {
   static readonly type: string = 'form'
   static readonly LABEL: string = 'Form'
   static readonly ICON: string = 'Repeat'
-  static readonly DESCRIPTION: string = 'One shape the body can take. While it holds, its components lay over the body; each replaces the body\'s component of the same type. Give a form its own Health to give it its own health pool.'
+  static readonly DESCRIPTION: string = 'One shape the body can take. While it holds, its pieces lay over the body; each replaces the body\'s piece of the same kind. Give a form its own Health to give it its own health pool.'
   static readonly PARAMS = {
     id: { kind: 'text' as const, default: '', description: 'Identifier of this form.' },
     label: { kind: 'text' as const, default: '', description: 'Its name, e.g. "Wolf" or "The Knight".' },
     image: { kind: 'image' as const, default: '', description: 'Art for this form (token and card).', section: 'Appearance' },
     description: { kind: 'text' as const, default: '', description: 'What this form is like.' },
     manifest: { kind: 'choice' as const, get choices() { return manifestChoices() }, default: 'character', description: 'What the body is while in this form.' },
-    overlay: { label: 'Components', kind: 'components' as const, host: ENTITY_HOST, default: [], description: 'Components the body takes on in this form.', section: 'Components' },
+    overlay: { label: 'Pieces', kind: 'components' as const, host: ENTITY_HOST, default: [], description: 'Pieces the body takes on in this form.', section: 'Pieces' },
     revertAtZero: { kind: 'flag' as const, default: true, description: 'When this form\'s health runs out, it breaks back to the previous shape and the leftover damage carries over.' }
   }
 

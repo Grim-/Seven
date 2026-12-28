@@ -1,4 +1,5 @@
 import { layerOn, mapThingKey, mapThingOf, PROP_THING, TRIGGER_THING, type WorldMapUse } from '@shared/maps'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 import { type EffectOutcome, placedKey, type PlacedRef } from '@shared/effects'
 import { saveInPlay } from '../../worlds/playLayer'
 import { worlds } from '../../worlds/store'
@@ -17,11 +18,11 @@ function placedOf(key: string): PlacedRef | null {
 }
 
 function thingOfPlaced(use: WorldMapUse, id: string): string {
-  return mapThingKey((use.triggers ?? []).some((t) => t.id === id) ? TRIGGER_THING : PROP_THING, id)
+  return mapThingKey(thingsInSpaces(use.instance, 'triggers').some((t) => t.id === id) ? TRIGGER_THING : PROP_THING, id)
 }
 
 function deliver(world: string, from: PlacedRef, event: string, path: string[], outcome: EffectOutcome, actorSheet?: string): string[] {
-  const use = worlds.mapUses(world).find((u) => u.map === from.map)
+  const use = worlds.outlineUse(world, from.map)
   if (!use) return []
   const fromKey = thingOfPlaced(use, from.id)
   const source = placedThing(world, from.map, from.id)?.name ?? from.id

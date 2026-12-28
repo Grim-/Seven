@@ -4,7 +4,7 @@ import { beingOf, putBeing } from '@shared/game/beings'
 import { effectTargetKey, placedKey, type EffectOutcome, type PlacedRef, type EffectResult, type EffectRun, type EffectTargetRef } from '@shared/effects'
 import { Body, Effects, type ActionEvent, type UseContext } from '@shared/game/components'
 import type { GameSave } from '@shared/game/save'
-import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord, type SignalContext } from '@shared/game/core'
+import { createComponent, GameEntity, type Catalog, type ComponentDef, type ComponentRecord, type SignalContext, type SignalDef, type SignalPayload } from '@shared/game/core'
 import type { Storyboard } from '@shared/game/storyboards'
 import type { CharacterSheet } from '@shared/types'
 import { actorLink, npcActorId, splitNpcRef } from '@shared/worldNpcs'
@@ -242,7 +242,7 @@ export function runEffects(req: EffectRun): EffectOutcome {
         const act = worldAct(event.kind)
         if (!act) return void view.push({ kind: event.kind, data: event.data, target: side.token })
         if (dry) return
-        const line = act(event.data, { outcome: { results, lines, view }, world: req.world ?? null, target: side.entity, targetKey: side.key, catalog: cat })
+        const line = act(event.data, { outcome: { results, lines, view }, world: req.world ?? null, target: side.entity, targetKey: side.key, actor: actorSheet, catalog: cat })
         if (line) lines.push(line)
       }
     }
@@ -261,27 +261,37 @@ export function runEffects(req: EffectRun): EffectOutcome {
   return { results, lines, view }
 }
 
-export function signalPlaced(world: string, at: PlacedRef, signal: string, context: Pick<SignalContext, 'actorSheet' | 'linkPath'>): EffectOutcome {
+type HeardFrom = Pick<SignalContext, 'actorSheet' | 'linkPath'>
+
+export const signalPlaced = (world: string, at: PlacedRef, signal: string, context: HeardFrom): EffectOutcome =>
+  signalled(world, { placed: at }, context, (entity, ctx) => entity.emitNamed(signal, ctx))
+
+/** Sends a signal with its payload to someone or something in play, and carries out what it answers with. */
+export const signalWith = <P extends SignalPayload>(world: string, ref: EffectTargetRef, signal: SignalDef<P>, payload: P, context: HeardFrom): EffectOutcome =>
+  signalled(world, ref, context, (entity, ctx) => entity.emit(signal, payload, ctx))
+
+function signalled(world: string, ref: EffectTargetRef, context: HeardFrom, send: (entity: GameEntity, context: SignalContext) => void): EffectOutcome {
   const cat = effectCatalog()
   if (!cat) throw new ToolError('The game module is not available.')
   const lines: string[] = []
   const view: EffectOutcome['view'] = []
   const results: EffectResult[] = []
-  const side = placedSide(at, world, cat)
+  const side = resolveSide(ref, world, cat)
   if (!side.hittable) return { results, lines, view }
+  const before = JSON.stringify(side.entity.toRecord())
   side.entity.start()
   try {
-    side.entity.emitNamed(signal, {
+    send(side.entity, {
       ...context,
       collect: (result: EffectResult) => results.push(result),
       view: (event: { kind: string; data: Record<string, unknown> }) => {
         const act = worldAct(event.kind)
         if (!act) return void view.push({ kind: event.kind, data: event.data, target: null })
-        const line = act(event.data, { outcome: { results, lines, view }, world, target: side.entity, targetKey: side.key, catalog: cat })
+        const line = act(event.data, { outcome: { results, lines, view }, world, target: side.entity, targetKey: side.key, actor: context.actorSheet ?? null, catalog: cat })
         if (line) lines.push(line)
       }
     })
-    side.persist()
+    if (JSON.stringify(side.entity.toRecord()) !== before) side.persist()
   } finally {
     side.entity.stop()
   }

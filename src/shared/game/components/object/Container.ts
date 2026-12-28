@@ -1,14 +1,17 @@
+import type { ProvidesViews } from '../../interfaces/ProvidesViews'
 import type { Resettable } from '../../interfaces/Resettable'
 import { registerComponent, type Component, type GameEntity, type ParamSchema, type PerformContext, type TooltipRow, type Verb } from '../../core'
 import { ITEM_TEMPLATES } from '../../templateKinds'
 import { isLock } from '../../interfaces/Lock'
+import { ContainerPieceView } from '../../views/defs/ContainerPieceView'
+import type { PieceView } from '../../views/PieceView'
 import { Inventory } from '../Inventory'
 
 /**
  * Turns a Map Object (chest, crate, desk, shelf) or Place stash into a bag anyone can open: it holds real items and gold,
  * filled once from its own list, loot table and coins the first time it is opened, and asks any lock on it first.
  */
-export class Container extends Inventory implements Resettable {
+export class Container extends Inventory implements Resettable, ProvidesViews {
   static readonly type: string = 'container'
   static readonly LABEL: string = 'Container'
   static readonly ICON: string = 'PackageOpen'
@@ -30,11 +33,11 @@ export class Container extends Inventory implements Resettable {
     lootTableId: {
       kind: 'text' as const,
       default: '',
-      description: 'Optional Loot Table ID rolled once when this container is first opened.'
+      description: 'Loot table rolled once, the first time it is opened.'
     },
     staticItems: {
       kind: 'list' as const,
-      of: { kind: 'template' as const, templateKind: 'item', default: '', description: 'Item template ID.' },
+      of: { kind: 'template' as const, templateKind: ITEM_TEMPLATES, default: '', description: 'Which item.' },
       default: [] as string[],
       description: 'Guaranteed catalog Item template IDs seeded inside this container.'
     },
@@ -118,6 +121,18 @@ export class Container extends Inventory implements Resettable {
     for (const item of this.items) this.remove(item)
     this.changeGold(-this.gold)
     this.filled = false
+  }
+
+  get viewTitle(): string {
+    return this.title
+  }
+
+  get viewRank(): number {
+    return 10
+  }
+
+  views(): PieceView[] {
+    return [new ContainerPieceView(this)]
   }
 
   affordances(): Verb[] {

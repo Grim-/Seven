@@ -12,6 +12,7 @@ import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
 import { StoryboardSelect, useStoryboardOptions } from '../game/StoryboardSelect'
+import { BoardPropertyOverrides } from '../boards/BoardPropertyOverrides'
 import { Button, Field, Input, Segmented } from '../ui'
 import { nodeIcon } from './storyboardEditor/icons'
 import { StoryboardFloatingWindow } from './StoryboardFloatingWindow'
@@ -148,6 +149,19 @@ export function StoryboardBindingEditor({
               placeholder={worldId ? 'Choose a World or Global Storyboard…' : 'Choose a Global Storyboard…'}
             />
           </Field>
+
+          {linkedBoard && (
+            <BoardPropertyOverrides
+              properties={linkedBoard.properties}
+              overrides={value.propertyOverrides}
+              onChange={(propertyOverrides) =>
+                onChange({
+                  ...value,
+                  propertyOverrides
+                })
+              }
+            />
+          )}
 
           {linkedBoard?.inputs && linkedBoard.inputs.length > 0 && (
             <div className="flex flex-col gap-2 border border-line/50 tone-panel-40 p-2.5">

@@ -1,0 +1,14 @@
+[meta]
+id = scene_entrance
+name = "Building Entrance"
+tags = travel, place, scene, passage, starter
+description = "Leads into a World Place's illustrated Visual Scene (tavern taproom, temple hall, shop interior)."
+order = 44
+
+[object]
+collision =
+width = 64
+height = 64
+
+[pieces]
+world.passage mode=scene ask=true label="Enter"

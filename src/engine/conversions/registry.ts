@@ -14,6 +14,8 @@ export interface ConversionSpec {
   title: string
   description: string
   blocking?: boolean
+  /** Every other converter reads what this one writes: while it has work it is offered alone, and the rest are looked at once it is done. */
+  first?: boolean
   /** Inspects disk for legacy data. Return null when nothing needs converting. */
   inspect: () => ConversionInspection | null
   /** Returns decrypted raw files to include in the user's pre-conversion .zip backup. */

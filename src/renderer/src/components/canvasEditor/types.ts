@@ -190,7 +190,8 @@ export type CanvasToolDef = {
 export type CanvasCommandDef = {
   id: string
   label: string
-  shortcut?: string
+  /** A registered keybind id that runs it (`registerKeybinds`). */
+  keybind?: string
   when?: () => boolean
   run: () => void
 }

@@ -12,6 +12,7 @@ export const boolOf = (v: GraphValue | null, fallback = false): boolean =>
 export const strOf = (v: GraphValue | null, fallback = ''): string => {
   if (!v) return fallback
   if (v.kind === 'string') return v.value
+  if (v.kind === 'dice') return v.formula
   if (v.kind === 'ref') return v.id
   if (v.kind === 'biome') return String(Math.round(compAt(v.id, 0, 1)))
   return fallback

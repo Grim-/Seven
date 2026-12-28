@@ -1,10 +1,14 @@
 import { Pause, Play, RotateCcw, X } from 'lucide-react'
-import type { DownloadItem } from '@shared/types'
+import { DOWNLOADS_WORK_AREA, type DownloadItem } from '@shared/types'
+import type { WorkItem } from '@shared/work'
 import { Button, SegmentBar, SettingCard, SettingRow, StatusBadge, type Tone } from '../ui'
 import { useDownloads } from '../../store/downloads'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
 import { formatBytes, formatDuration } from '../../lib/format'
+import { useNow } from '../../lib/useNow'
+import { useLatestWork } from '../work/useLatestWork'
+import { itemProgress, workAmount, workPace } from '../work/shownWork'
 
 const STATE: Record<DownloadItem['state'], { label: string; tone: Tone }> = {
   queued: { label: 'Queued', tone: 'idle' },
@@ -14,20 +18,24 @@ const STATE: Record<DownloadItem['state'], { label: string; tone: Tone }> = {
   failed: { label: 'Failed', tone: 'error' }
 }
 
-function progressText(d: DownloadItem): string {
+/** A download as a line: where it went once done; else its files and how much is on disk, and while it runs, from its work, how much, which file, how fast and how long is left. */
+function progressText(d: DownloadItem, work: WorkItem | null, now: number): string {
   if (d.state === 'done') return d.path ?? d.folder
   const count = d.files && d.files.length > 1 ? `${d.files.length} files` : null
-  const amount = `${formatBytes(d.received)} of ${formatBytes(d.total)}`
-  if (d.state !== 'downloading') return [count, amount].filter(Boolean).join(' · ')
-  return [count, amount, d.speed ? `${formatBytes(d.speed)}/s` : null, d.secondsLeft !== null ? `${formatDuration(d.secondsLeft)} left` : null].filter(Boolean).join(' · ')
+  if (!work) return [count, `${formatBytes(d.received)} of ${formatBytes(d.total)}`].filter(Boolean).join(' · ')
+  const pace = workPace(work, now)
+  return [count, workAmount(work), work.phase, pace ? `${pace.perSecond.toFixed(1)} ${work.unit}/s` : null, pace && pace.secondsLeft !== null ? `${formatDuration(pace.secondsLeft)} left` : null].filter(Boolean).join(' · ')
 }
 
 function DownloadRow({ d }: { d: DownloadItem }) {
+  const found = useLatestWork((item) => item.area === DOWNLOADS_WORK_AREA && item.subject === d.id)
+  const work = found?.state === 'running' ? found : null
+  const now = useNow(1000, Boolean(work))
   const act = (name: 'downloads.pause' | 'downloads.resume' | 'downloads.cancel') => void engine(name, { id: d.id }).catch(failed('Could not change the download'))
   return (
-    <SettingRow wide label={d.name} hint={progressText(d)} error={d.state === 'failed' ? d.error : null} aside={<StatusBadge tone={STATE[d.state].tone}>{STATE[d.state].label}</StatusBadge>}>
+    <SettingRow wide label={d.name} hint={progressText(d, work, now)} error={d.state === 'failed' ? d.error : null} aside={<StatusBadge tone={STATE[d.state].tone}>{STATE[d.state].label}</StatusBadge>}>
       <div className="flex w-full items-center gap-2">
-        <SegmentBar value={d.total ? d.received / d.total : 0} className="min-w-0 flex-1" />
+        <SegmentBar value={work ? itemProgress(work) : d.total ? d.received / d.total : 0} className="min-w-0 flex-1" />
         {d.state === 'downloading' && (
           <Button size="sm" variant="ghost" icon={<Pause />} onClick={() => act('downloads.pause')}>
             Pause

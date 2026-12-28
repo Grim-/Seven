@@ -11,6 +11,7 @@ import { useWorldSaves } from '../components/play/useSaves'
 import { useWorldPlayer } from '../components/play/useWorldPlayer'
 import { EntryPicker } from '../components/library/EntryPicker'
 import { bringHere } from '../components/play/bringHere'
+import { cross } from '../components/play/cross'
 import { cn } from '../lib/cn'
 import { useKindEntries } from '../views/data/useKindEntries'
 import { GameplayGmControl } from '../components/play/hud/GameplayGmControl'
@@ -19,6 +20,8 @@ import { EventsBadge } from '../components/worldEvents/EventsBadge'
 import { toast } from '../store/toasts'
 import { usePlayHandoff } from '../store/playHandoff'
 import { failed } from '../lib/notify'
+import { ANY_STATE, useKeyActions } from '../store/keybinds'
+import { PLAY_CONTINUE_KEY } from '../components/play/playKeybinds'
 
 function formatTimeAgo(timestamp: number): string {
   if (!timestamp) return 'Never'
@@ -134,23 +137,17 @@ export function PlayView() {
         }).catch(() => undefined)
       }
       if (handoff.placeKey?.trim()) {
-        await engine('worlds.navigatePlace', { world: targetId, placeKey: handoff.placeKey.trim() }).catch(() => undefined)
+        await cross(targetId, { to: { type: 'place', place: handoff.placeKey.trim() }, by: 'Storyboard' }).catch(failed('Could not travel there'))
       }
     })().catch(failed('Could not enter Play View from storyboard'))
   }, [pendingHandoff, worlds, selectedWorld, worldSaves, sortedSaves])
 
   // Keyboard shortcut: Enter on launcher starts the latest save
-  useEffect(() => {
-    if (confirmedSaveId) return
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter' && latestSave) {
-        e.preventDefault()
-        void handleSelectSave(latestSave.id)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [confirmedSaveId, latestSave, activeWorldId])
+  useKeyActions(
+    [{ id: PLAY_CONTINUE_KEY, state: ANY_STATE, once: true, when: () => Boolean(latestSave), run: () => latestSave && void handleSelectSave(latestSave.id) }],
+    [],
+    !confirmedSaveId
+  )
 
   const handleSelectSave = async (saveId: string) => {
     if (!activeWorldId) return

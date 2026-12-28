@@ -7,6 +7,7 @@ import { errorText } from '../../lib/format'
 import { aggregatePromptSources, formatPromptTokens, sourceTone } from '../../lib/promptSources'
 import { draftOf, useSessions } from '../../store/sessions'
 import { cn } from '../../lib/cn'
+import { useEscapeLayer } from '../../lib/escape'
 import { useConversation } from '../../lib/conversation'
 import { Tooltip } from '../ui'
 
@@ -152,18 +153,13 @@ export function PromptPeek() {
       setPinned(false)
       setOpen(false)
     }
-    const key = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return
-      setPinned(false)
-      setOpen(false)
-    }
     window.addEventListener('mousedown', away)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('mousedown', away)
-      window.removeEventListener('keydown', key)
-    }
+    return () => window.removeEventListener('mousedown', away)
   }, [pinned])
+  useEscapeLayer(pinned, () => {
+    setPinned(false)
+    setOpen(false)
+  })
 
   useEffect(() => cancelClose, [])
 

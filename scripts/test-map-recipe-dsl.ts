@@ -5,17 +5,17 @@
  */
 import fs from 'node:fs'
 import path from 'node:path'
-import { createRequire } from 'node:module'
+import { pathToFileURL } from 'node:url'
+import './support/viteGlob'
 
-const req = createRequire(path.resolve('package.json'))
-req(path.resolve('src/shared/mapGen/registerGenerators.ts'))
-const { mapNodeRegistry } = req(path.resolve('src/shared/extensions/mapGen/nodes.ts')) as typeof import('@shared/extensions/mapGen/nodes')
-const { formatMapRecipeDsl, parseMapRecipeDsl } = req(path.resolve('src/shared/graphTypes/index.ts')) as typeof import('@shared/graphTypes')
-const { validateMapGraphReferences } = req(path.resolve('src/shared/mapGen/validateRefs.ts')) as typeof import('@shared/mapGen/validateRefs')
+await import('../src/shared/mapGen/registerGenerators')
+const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
+const { formatMapRecipeDsl, parseMapRecipeDsl } = await import('../src/shared/graphTypes')
+const { validateMapGraphReferences } = await import('../src/shared/mapGen/validateRefs')
 
 for (const sub of ['materials', 'biomes', 'nodes/defs']) {
   const dir = path.resolve('src/shared/mapGen', sub)
-  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts')).sort()) req(path.join(dir, f))
+  for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.ts')).sort()) await import(pathToFileURL(path.join(dir, f)).href)
 }
 
 let failed = 0
@@ -64,7 +64,7 @@ rooms = randomize_biome(
   a=ice_cave,
   b=lava_cave,
   c=volcanic
-) label="Room Biomes" inputs=[c] expose=[chance] seed=7 at=360,180
+) label="Room Biomes" inputs=[b, c] expose=[chance] seed=7 at=360,180
 carve = carve_path(
   fill=fresh_water,
   depth=[{ t: 0, value: 1 }, { t: 0.5, value: 0.6 }, { t: 1, value: 0.1 }],
@@ -76,8 +76,8 @@ out = map_output(layerName="Complex Map", terrains={ grass: "grass", lava: "lava
 
 [wires]
 root.out -> carve.in
-carve.map.rooms -> rooms.shapes
 rooms.out -> out.map.biome
+carve.map.rooms -> rooms.shapes
 carve.map -> corr.dungeon
 corr.dungeon -> out.map
 `
@@ -88,7 +88,7 @@ corr.dungeon -> out.map
     const p2 = parseMapRecipeDsl(formatted, mapNodeRegistry)
     check('complex: lossless round-trip', Boolean(p2.recipe) && same(p1.recipe.graph, p2.recipe?.graph), p2.errors)
     const rooms = p1.recipe.graph.nodes.find((n) => n.id === 'rooms')
-    check('complex: label, $exposed, $inputs, $seed preserved', rooms?.label === 'Room Biomes' && same(rooms.params.$exposed, ['chance']) && same(rooms.params.$inputs, ['c']) && rooms.params.$seed === 7, rooms)
+    check('complex: label, $exposed, $inputs, $seed preserved', rooms?.label === 'Room Biomes' && same(rooms.params.$exposed, ['chance']) && same(rooms.params.$inputs, ['b', 'c']) && rooms.params.$seed === 7, rooms)
     const carve = p1.recipe.graph.nodes.find((n) => n.id === 'carve')
     check('complex: mode:fill and ramp:fill preserved', carve?.params['mode:fill'] === 'code' && Boolean(carve?.params['ramp:fill']), carve?.params)
   }

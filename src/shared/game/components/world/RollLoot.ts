@@ -1,6 +1,5 @@
 import { entryLink, registerComponent, type Verb } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
 export class RollLoot extends WorldPiece {
@@ -28,4 +27,3 @@ export class RollLoot extends WorldPiece {
 }
 
 registerComponent(RollLoot)
-registerLegacyTriggerAction('roll_loot_table', (p) => [{ type: RollLoot.type, table: String(p.tableId ?? '') }])

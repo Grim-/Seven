@@ -6,6 +6,8 @@ export interface ActContext {
   target: GameEntity
   outcome: EffectOutcome
   targetKey: string | null
+  /** Who set it off, by their token; null when nobody did. */
+  actor: string | null
   catalog: Catalog
 }
 

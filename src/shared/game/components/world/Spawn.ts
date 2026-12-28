@@ -1,7 +1,6 @@
 import { entryLink, registerComponent } from '../../core'
 import { splitNpcRef } from '../../../worldNpcs'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 import { CREATURE_KIND, CREATURE_TEMPLATES, GAME_BESTIARY } from '../../templateKinds'
 
@@ -28,4 +27,3 @@ export class Spawn extends WorldPiece {
 }
 
 registerComponent(Spawn)
-registerLegacyTriggerAction('spawn_creature', (p) => [{ type: Spawn.type, creature: String(p.creatureTemplate ?? ''), faction: String(p.factionId ?? '') }])

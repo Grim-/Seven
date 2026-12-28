@@ -266,6 +266,7 @@ export async function runTool(tool: ToolDef, args: Record<string, unknown>, hook
 export interface ToolFunction {
   description: string
   params: JsonObjectSchema
+  terminal?: boolean | 'after_text'
   handler: (params: unknown) => unknown
 }
 
@@ -277,7 +278,7 @@ export function buildFunctions(tools: ToolDef[], hooks: WrapHooks): ToolFunction
     functions[tool.name] = {
       description: toolIntent(tool),
       params: tool.params,
-      ...(tool.terminal ? { terminal: true } : {}),
+      ...(tool.terminal ? { terminal: tool.terminal } : {}),
       handler: (params) => runTool(tool, (params ?? {}) as Record<string, unknown>, hooks)
     }
   }

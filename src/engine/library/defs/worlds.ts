@@ -3,13 +3,16 @@ import { notFound } from '@shared/errors'
 import { storedFactionText } from '@shared/game/factions'
 import { storedLootTableText } from '@shared/game/lootTables'
 import { storedMapObjectText } from '@shared/game/mapObjects'
-import { describeStoryboardForAgent } from '@shared/game/storyboards'
+import { pieceNames } from '@shared/game/core/registry'
 import { stripRef, toId } from '@shared/ids'
 import { layerNames, localPlaceMermaid, mapObjects, placeBreadcrumbNames, placeRef, type MapData, type ObjectLayerData } from '@shared/maps'
+import { outlineEdit, type MapOutline } from '@shared/mapLayers'
+import { areaBounds } from '@shared/mapLayers/area'
+import { mapSpaces } from '@shared/mapLayers/completeMap'
 import { tagLine, tagsMatch } from '@shared/tags'
 import { linkFor, splitLink, worldLink } from '@shared/text'
 import { pageKindOf } from '@shared/types'
-import { PLACE_TYPE, PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldChange, type WorldType } from '@shared/world'
+import { MAP_SEGMENT, PLACE_TYPE, PLACE_TYPE_KEY, REGION_TYPE_KEY, plainValue, type WorldChange, type WorldType } from '@shared/world'
 import { actorEntry, actorLink, splitNpcRef } from '@shared/worldNpcs'
 import { agentAccess } from '../../agents/access'
 import { almanacs } from '../../almanac/store'
@@ -18,6 +21,7 @@ import { factions } from '../../factions/store'
 import { lootTablesStore } from '../../lootTables/store'
 import { mapObjectsStore } from '../../mapObjects/store'
 import { maps } from '../../maps/store'
+import { packedMapFiles, packedMapOf } from '../../maps/chunkFiles'
 import { removeMap } from '../../maps/usage'
 import { mapPacking, worldPacking } from '../../portability/kindPackers'
 import { ToolError } from '../../tools/types'
@@ -25,13 +29,14 @@ import { noteFailure } from '../../util/report'
 import { secure } from '../../util/secure'
 import { recall } from '../../worlds/ops'
 import { whoIsHere } from '../../worlds/presence'
+import { WorldMapsInPlay } from '../../worlds/heldMaps'
 import { worlds } from '../../worlds/store'
 import { storyboards } from '../../worlds/storyboards'
 import { hasWorldPart, resolveWorldPart, worldPartCategoryChildren, worldPartChildrenForSegment, worldPartHits, worldPartInside, worldPartOf } from '../../worlds/parts'
 import { knowledge } from '../../worlds/knowledge'
 import { knowledgeRef, knowledgeText, splitKnowledgeRef, type WorldKnowledge } from '@shared/worldKnowledge'
 import type { Exported } from '../exporters'
-import { storePacking } from '../packing'
+import { storePacking, withFilesInline } from '../packing'
 import { scoreDoc } from '../query'
 import { getSheet, setSheetRelationships } from '../sheets'
 import { registerModuleKind } from '../moduleKinds'
@@ -90,22 +95,30 @@ function removeRecord(id: string): void {
   worlds.remove(w, t, k)
 }
 
-function mapOf(id: string): MapData {
-  const found = maps.get(id)
+/** A map without its chunks (its tiles, painted collision and cells): all a card, a rename or a look at its objects needs. */
+function mapOf(id: string): MapOutline {
+  const found = maps.outline(id)
   if (!found) throw notFound(new ToolError(`No map ${id}. find with kind map lists them.`))
   return found
 }
 
-function worldPlaces(world: string): Record<string, Record<string, unknown>> {
+/** A map as one JSON document: its outline and every chunk put inside it (each read once, alone). */
+function mapDocument(id: string): unknown {
+  const found = maps.read(id)
+  if (!found) throw notFound(new ToolError(`No map ${id}. find with kind map lists them.`))
+  return withFilesInline(packedMapOf(found), packedMapFiles(found))
+}
+
+export function worldPlaces(world: string): Record<string, Record<string, unknown>> {
   return worlds.exists(world) ? worlds.entities(world, PLACE_TYPE_KEY, false) : {}
 }
 
 
-function placeChild(world: string, key: string, places: Record<string, Record<string, unknown>>): KindChildInput {
+export function placeChild(world: string, key: string, places: Record<string, Record<string, unknown>>): KindChildInput {
   return { kind: 'place', id: `${world}/${PLACE_TYPE_KEY}/${key}`, title: String(places[key]?.Name || key) }
 }
 
-function sheetChild(sheet: string): KindChildInput {
+export function sheetChild(sheet: string): KindChildInput {
   const entry = actorEntry(sheet)
   try {
     return { kind: entry.kind, id: entry.id, title: getSheet(sheet).title }
@@ -119,7 +132,7 @@ function sheetChild(sheet: string): KindChildInput {
 const mapLine = (id: string) => {
   const m = maps.meta(id)
   if (!m) throw notFound(new ToolError('Missing map ' + id))
-  return `map ${m.size.w}×${m.size.h}`
+  return 'map'
 }
 
 const clipLine = (text: string, max = 90) => {
@@ -149,7 +162,7 @@ function placeCard(id: string): string {
   const changes = worlds.changes(world, PLACE_TYPE_KEY)[key] ?? {}
   const inside = Object.keys(places).filter((k) => places[k]?.Inside === key)
   const extra = Object.entries(p).filter(([k, v]) => !(k in PLACE_TYPE.fields) && v !== '' && v !== null && !(Array.isArray(v) && !v.length))
-  const bound = worlds.mapUses(world).find(u => u.entrances?.[key])
+  const bound = worlds.outlineUses(world).find(u => u.entrances?.[key])
   const looks = typeof p.Looks === 'string' ? p.Looks.trim() : ''
   const mermaid = localPlaceMermaid(places, key)
   const here = (whoIsHere(world)[key] ?? []).map((v) => {
@@ -171,7 +184,7 @@ function placeCard(id: string): string {
     ...(mermaid ? [`local exits (1-hop topology only):\n\`\`\`mermaid\n${mermaid}\n\`\`\``] : []),
     placeBoards.length ? `storyboards:\n${placeBoards.join('\n')}` : '',
     inside.length ? `inside it: ${inside.map((k) => worldLink(world, 'place', k)).join(' ')}` : '',
-    bound ? 'entrance on: ' + bound.instance.name + ' (@map:' + bound.map + ')' : ''
+    bound ? `entrance on: ${bound.instance.name} (${worldLink(world, MAP_SEGMENT, bound.map)})` : ''
   ]
     .filter(Boolean)
     .join('\n')
@@ -314,11 +327,7 @@ export const worldKind: Kind = {
       id: `${id}/${tk}`,
       title: tk
     }))
-    return [
-      ...worldPartCategoryChildren(id),
-      ...schemaChildren,
-      ...worlds.geographyMaps(id).map(u => ({ kind: 'map', id: u.map, title: u.instance.name }))
-    ]
+    return [...worldPartCategoryChildren(id), ...schemaChildren]
   }
 }
 
@@ -386,7 +395,7 @@ export const placeKind: Kind = {
       .filter((k) => places[k]?.Inside === key)
       .map((k) => placeChild(world, k, places))
     const seen = new Set<string>()
-    for (const use of worlds.mapUses(world)) {
+    for (const use of worlds.outlineUses(world)) {
       const entry = use.entrances?.[key]
       if (!entry) continue
       const object = mapObjects(use.instance.layers).find(o => o.id === entry.object)
@@ -415,7 +424,7 @@ export const mapKind: Kind = {
   actions: [],
   exportable: true,
   export(id) {
-    return withJson(this, id, mapOf(id))
+    return withJson(this, id, mapDocument(id))
   },
   available: () => true,
   title(id) {
@@ -444,53 +453,28 @@ export const mapKind: Kind = {
     return this.full(id, {}, ctx)
   },
   full(id) {
-    const m = mapOf(id)
-    const objects = mapObjects(m.layers).map((o) =>
-      [
-        `- ${o.name}${o.entry ? ` (opens ${o.entry})` : ''}`,
-        o.storyboardId ? `  storyboard: @storyboard:${o.storyboardId}` : '',
-        !o.storyboardId && o.graph && o.graph.nodes.length > 0
-          ? `  storyboard:\n${describeStoryboardForAgent(o.graph).replace(/^/gm, '    ')}`
-          : ''
-      ]
-        .filter(Boolean)
-        .join('\n')
-    )
-    return [`# ${m.name}`, ...(m.tags?.length ? [tagLine(m.tags)] : []), `Layers: ${layerNames(m.layers).join(', ') || 'none'}.`, ...(objects.length ? [`Objects on it (generic: a door, a rock, a scroll; using one starts from there):\n${objects.join('\n')}`] : [])].join('\n\n')
+    const m = mapOf(id).map
+    const spaces = mapSpaces(m).map((space) => {
+      const { w, h } = areaBounds(space.area, m.tile)
+      const objects = mapObjects(space.layers).map((o) => `  - ${o.name}${o.comps?.length ? ` (${pieceNames(o.comps)})` : ''}`)
+      return [`- Map layer ${space.id} (${space.name}, ${w}×${h} px; layers: ${layerNames(space.layers).join(', ') || 'none'})`, ...objects].join('\n')
+    })
+    const listed = spaces.length ? `Map layers, each a space of its own, with the objects on it (generic: a door, a rock, a scroll; using one starts from there):\n${spaces.join('\n')}` : 'No map layers.'
+    return [`# ${m.name}`, ...(m.tags?.length ? [tagLine(m.tags)] : []), listed].join('\n\n')
   },
   remove(id) {
     removeMap(id)
   },
   rename(id, name) {
-    maps.save({ ...mapOf(id), name })
+    const outline = mapOf(id)
+    maps.saveParts(outlineEdit(outline, { ...outline.map, name }))
   },
-  children(id, _ctx, trail) {
-    const world = [...trail].reverse().find((t) => t.kind === 'world' && !t.id.includes('/'))?.id ?? null
-    const use = world ? worlds.geographyMaps(world).find((u) => u.map === id) : undefined
-    if (world && !use) throw notFound(new ToolError('Map ' + id + ' is not attached to world ' + world))
-    const m = use ? use.instance : mapOf(id)
-    const bindings = use?.entrances ?? {}
-    const bound = new Set(Object.values(bindings).map(entry => entry.object))
-    const out: KindChildInput[] = []
-    if (world && use) {
-      const places = worldPlaces(world)
-      for (const key of Object.keys(bindings)) {
-        const parent = places[key]?.Inside
-        if (places[key] && !(typeof parent === 'string' && bindings[parent])) out.push(placeChild(world, key, places))
-      }
-      const present = new Set(Object.values(whoIsHere(world)).flatMap(list => list.map(v => v.sheet)))
-      for (const sheet of Object.keys(use.stand)) if (!present.has(sheet)) out.push(sheetChild(sheet))
-    }
-    for (const o of mapObjects(m.layers)) {
-      if (!bound.has(o.id)) out.push({ kind: 'map_object', id: [id, o.id, ...(world && use ? [world] : [])].join('/'), title: o.name })
-    }
-    return out
-  }
+  children: (id) => mapObjects(mapOf(id).map.layers).map((o) => ({ kind: 'map_object', id: `${id}/${o.id}`, title: o.name }))
 }
 
 function objectOf(id: string): { map: MapData; object: ObjectLayerData } {
   const [mapId, objectId, world] = id.split('/')
-  const map = world ? worlds.geographyMaps(world).find(u => u.map === mapId)?.instance : mapOf(mapId)
+  const map = world ? WorldMapsInPlay.geography(world).uses.find(u => u.map === mapId)?.instance : mapOf(mapId).map
   if (!map) throw notFound(new ToolError('Missing world map ' + mapId))
   const object = mapObjects(map.layers).find((o) => o.id === objectId)
   if (!object) throw notFound(new ToolError(`No object ${objectId} on map ${map.name}.`))
@@ -499,11 +483,11 @@ function objectOf(id: string): { map: MapData; object: ObjectLayerData } {
 
 function objectText(id: string): string {
   const { map, object: o } = objectOf(id)
+  const world = id.split('/')[2]
   return [
     `# ${o.name}`,
-    `An object on @map:${map.id}${o.entry ? `; using it opens @${o.entry}` : ''}.`,
-    o.storyboardId ? `storyboard: @storyboard:${o.storyboardId}` : '',
-    !o.storyboardId && o.graph && o.graph.nodes.length > 0 ? `storyboard:\n${describeStoryboardForAgent(o.graph)}` : ''
+    `An object on ${world ? worldLink(world, MAP_SEGMENT, map.id) : `@map:${map.id}`}.`,
+    o.comps?.length ? `Pieces: ${pieceNames(o.comps)}` : ''
   ]
     .filter(Boolean)
     .join('\n')

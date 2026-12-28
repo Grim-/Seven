@@ -1,6 +1,5 @@
 import { registerComponent } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
 export class Cue extends WorldPiece {
@@ -24,4 +23,3 @@ export class Cue extends WorldPiece {
 }
 
 registerComponent(Cue)
-registerLegacyTriggerAction('play_cue', (p) => [{ type: Cue.type, message: String(p.message ?? ''), sound: String(p.sound ?? '') }])

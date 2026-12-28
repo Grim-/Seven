@@ -48,6 +48,7 @@ import {
 import { isDefaultStageCamera, resolveStageCamera, type StageCamera } from '@shared/stageCamera'
 import { resolveActiveEffects } from '@shared/visualEffects'
 import { cn } from '../../../lib/cn'
+import { useStoryKeys } from '../../../lib/storyKeys'
 import { findPage, useData, usePage } from '../../../store/data'
 import { VisualEffectsLayer } from '../../backdrop/VisualEffectsLayer'
 import { CharacterAvatar } from '../../chat/CharacterAvatar'
@@ -974,17 +975,7 @@ export function InteractiveVnStage({
     return () => window.clearTimeout(timer)
   }, [playing, hasNextLine, isCueOnly, cueHold, reveal.done, reveal.interrupted, pacing.autoAdvanceMs, safeIdx, onFocusIndex])
 
-  useEffect(() => {
-    if (!playing) return
-    const onKey = (e: KeyboardEvent): void => {
-      if (reveal.done || !(e.code === 'Space' || e.key === 'Enter' || e.key === 'ArrowRight')) return
-      e.preventDefault()
-      e.stopImmediatePropagation()
-      reveal.finish()
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-  }, [playing, reveal])
+  useStoryKeys({ next: reveal.finish, forward: reveal.finish, when: () => !reveal.done, first: true }, playing)
 
   return (
     <div

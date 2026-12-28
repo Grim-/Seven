@@ -20,6 +20,8 @@ import {
   unquoteMetaValue,
   unwrapCodeFence
 } from './recipeText'
+import { formatGraphProperty, parseGraphProperty } from './mapRecipeDsl'
+import { cleanGraphProperties, PROPERTY_PARAM } from './properties'
 import { cleanTagList, formatTagList, parseTagList } from '../tags'
 
 export type LogicRecipeCategory = 'mechanics' | 'events' | 'hazards' | 'travel' | 'automation'
@@ -76,7 +78,7 @@ const VALID_INPUT_KINDS = new Set<string>([
 /**
  * Parses a `.logicrecipe` text document into a Logic Board (`boardKind: 'logic'`).
  * Natively supports explicit port-to-port wiring (`from.outPort -> to.inPort`),
- * World Signals (`signals = ...`), typed `[inputs]`, and `dmCallable`.
+ * World Signals (`signals = ...`), typed `[inputs]`, `[properties]` (with `property=<id>` on a bound Value node), and `dmCallable`.
  * Never throws on malformed input — returns structured line-numbered `errors` and `warnings`.
  */
 export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): LogicRecipeParseResult {
@@ -101,7 +103,9 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
   const nodeById = new Map<string, StoryNode & { explicitPos?: boolean }>()
   const edges: StoryEdge[] = []
 
-  type Section = 'none' | 'meta' | 'inputs' | 'nodes' | 'edges'
+  const parsedProperties: unknown[] = []
+
+  type Section = 'none' | 'meta' | 'inputs' | 'properties' | 'nodes' | 'edges'
   let section: Section = 'none'
   let edgeSeq = 1
 
@@ -112,7 +116,7 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
 
     if (clean.startsWith('[') && clean.endsWith(']')) {
       const name = clean.slice(1, -1).trim().toLowerCase()
-      if (name === 'meta' || name === 'inputs' || name === 'nodes' || name === 'edges') {
+      if (name === 'meta' || name === 'inputs' || name === 'properties' || name === 'nodes' || name === 'edges') {
         section = name
       } else {
         errors.push({ line: lineNo, severity: 'error', message: `Unknown section [${name}] in .logicrecipe` })
@@ -193,6 +197,15 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
       continue
     }
 
+    if (section === 'properties') {
+      try {
+        parsedProperties.push(parseGraphProperty(clean))
+      } catch (err) {
+        errors.push({ line: lineNo, severity: 'error', message: err instanceof Error ? err.message : 'Invalid property.' })
+      }
+      continue
+    }
+
     if (section === 'nodes') {
       const colon = clean.indexOf(':')
       if (colon <= 0) {
@@ -252,7 +265,7 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
           }
           continue
         }
-        const key = kv.key.startsWith('in:') ? `inline:${kv.key.slice(3)}` : kv.key
+        const key = kv.key === 'property' ? PROPERTY_PARAM : kv.key.startsWith('in:') ? `inline:${kv.key.slice(3)}` : kv.key
         ;(data as Record<string, unknown>)[key] = parseScalar(kv.value)
       }
 
@@ -328,6 +341,7 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
 
   const finalNodes: StoryNode[] = nodes.map(({ explicitPos: _ep, ...n }) => n)
   const entryNodeId = meta.entry ?? finalNodes[0].id
+  const properties = cleanGraphProperties(parsedProperties)
 
   const board: Storyboard = {
     id: meta.id,
@@ -339,6 +353,7 @@ export function parseLogicRecipe(raw: string, fallbackId = 'logic_recipe'): Logi
     ...(meta.tags.length > 0 ? { tags: meta.tags } : {}),
     presentation: 'inline',
     ...(inputs.length > 0 ? { inputs } : {}),
+    ...(properties.length > 0 ? { properties } : {}),
     trigger: {
       on: 'manual',
       once: false,
@@ -393,6 +408,8 @@ export function formatLogicRecipe(board: Storyboard, opts?: FormatLogicRecipeOpt
     }
   }
 
+  if (board.properties?.length) out.push('', '[properties]', ...board.properties.map(formatGraphProperty))
+
   out.push('')
   out.push('[nodes]')
   for (const node of board.nodes) {
@@ -404,7 +421,7 @@ export function formatLogicRecipe(board: Storyboard, opts?: FormatLogicRecipeOpt
     for (const [k, v] of Object.entries(data)) {
       if (v === undefined) continue
       const formatted = formatScalar(v)
-      const outKey = k.startsWith('inline:') ? `in:${k.slice(7)}` : k
+      const outKey = k === PROPERTY_PARAM ? 'property' : k.startsWith('inline:') ? `in:${k.slice(7)}` : k
       if (formatted !== null) parts.push(`${outKey}=${formatted}`)
     }
     out.push(parts.join(' '))

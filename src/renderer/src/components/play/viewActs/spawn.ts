@@ -15,7 +15,7 @@ export async function spawnBeside(host: WorldViewHost, token: MapToken | null, d
     id: creature,
     name: '',
     faction: String(data.faction ?? ''),
-    at
+    at: { layer: host.map.space, at }
   })
   const standMap = save.stand[host.map.id] ?? {}
   const addedKey = Object.keys(standMap).find((k) => !before.has(k)) ?? Object.keys(standMap).pop()

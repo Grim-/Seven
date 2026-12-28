@@ -72,7 +72,7 @@ registerBodySite({
     return {
       ...save,
       characters: { ...save.characters, [home.key]: { game: sealed.record, where: String(home.state.where ?? '') } },
-      stand: standOn(save.stand, home.key, spot.map, spot.at)
+      stand: standOn(save.stand, home.key, spot.map, spot)
     }
   },
   find(save, uid, catalog) {

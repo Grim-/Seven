@@ -1,6 +1,5 @@
 import { entryLink, registerComponent } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
 export class Recruit extends WorldPiece {
@@ -22,4 +21,3 @@ export class Recruit extends WorldPiece {
 }
 
 registerComponent(Recruit)
-registerLegacyTriggerAction('recruit_party', (p) => [{ type: Recruit.type, sheet: String(p.sheet ?? '') }])

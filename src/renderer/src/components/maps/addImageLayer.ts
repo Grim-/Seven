@@ -1,4 +1,4 @@
-import { ANY_ZOOM, newObject, type ImageLayerData, type MapData } from '@shared/maps'
+import { ANY_ZOOM, newObject, type ImageLayerData, type ObjectLayerData } from '@shared/maps'
 import { findSpriteSlice, parseSpriteRef } from '@shared/spriteAtlas'
 import type { Point, Size } from '@shared/shapes'
 import type { AssetMeta, ImagePromptContext } from '@shared/types'
@@ -37,16 +37,16 @@ export async function pickMapPicture(what: string, from: { current?: string | nu
   }
 }
 
-export async function addImageLayer(map: MapData, at: Point = { x: 0, y: 0 }): Promise<MapData | null> {
+/** A picture layer at `at` from a picture picked; null when none is. */
+export async function pickPictureLayer(at: Point = { x: 0, y: 0 }): Promise<ImageLayerData | null> {
   const picked = await pickMapPicture('a picture for this map')
   if (!picked) return null
-  const layer: ImageLayerData = { id: crypto.randomUUID(), kind: 'image', name: picked.name, visible: true, opacity: 1, offset: at, zoom: ANY_ZOOM, image: picked.ref, size: picked.size, scale: 1, rotation: 0 }
-  return { ...map, size: map.layers.length ? map.size : picked.size, layers: [...map.layers, layer] }
+  return { id: crypto.randomUUID(), kind: 'image', name: picked.name, visible: true, opacity: 1, offset: at, zoom: ANY_ZOOM, image: picked.ref, size: picked.size, scale: 1, rotation: 0 }
 }
 
-export async function addObject(map: MapData, at: Point): Promise<{ map: MapData; id: string } | null> {
+/** A prop template at `at` made from a picture picked; null when none is. */
+export async function pickObjectLayer(at: Point): Promise<ObjectLayerData | null> {
   const picked = await pickMapPicture('a picture for the object')
   if (!picked) return null
-  const object = newObject(picked.name, picked.ref, picked.size, at)
-  return { map: { ...map, layers: [...map.layers, object] }, id: object.id }
+  return newObject(picked.name, picked.ref, picked.size, at)
 }

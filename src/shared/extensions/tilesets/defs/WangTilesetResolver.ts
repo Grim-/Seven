@@ -1,21 +1,16 @@
-import type { Tileset } from '@shared/maps'
-import { TilesetResolverDef } from '../types'
+import { hasBlendTiles } from '@shared/tilesetBlend'
+import { TilesetResolverDef, type TilesetResolverInput } from '../types'
 import { registerTilesetResolver } from '../registry'
 
+/** Tilesets whose picture lists blend tiles (each tile's four corner terrains). */
 export class WangTilesetResolver extends TilesetResolverDef {
   readonly id = 'wang-4corner'
   readonly label = 'Wangset 4-Corner Auto-Tile'
   readonly order = 10
   readonly supportsAutoTile = true
 
-  canHandle(tileset: Pick<Tileset, 'count' | 'name' | 'resolver' | 'wangAssetId'>): boolean {
-    if (tileset.resolver) return tileset.resolver === this.id
-    if (tileset.wangAssetId) return true
-    return tileset.count >= 15000 || tileset.name.toLowerCase().includes('terrain')
-  }
-
-  override defaultGid(tileset: Pick<Tileset, 'first'>): number {
-    return 15657 + tileset.first
+  canHandle({ atlas }: TilesetResolverInput): boolean {
+    return Boolean(atlas?.blend && hasBlendTiles(atlas.blend))
   }
 }
 

@@ -1,10 +1,18 @@
-import { cleanMap, mapObjects, type MapLayer } from '@shared/maps'
-import { componentClass, type ParamSchema, type ParamSpec } from '@shared/game/core'
+import '@shared/game/rules/conditions'
+import { childLayers, cleanMap, mapObjects, withChildren, type MapData, type MapLayer, type WorldMapUse } from '@shared/maps'
+import { eachSpaceIn, thingsInSpaces } from '@shared/mapLayers/completeMap'
+import { outlineEdit, type MapEdit } from '@shared/mapLayers'
+import { carriedMapRead, chunkFolderName, editRead, inChunkedForm, packedInline, packedMapFiles, packedMapOf, wholeMapRead, type ChunkedMapRead, type PackedMap } from '../maps/chunkFiles'
+import { BY_CHUNK } from '../worlds/mapTemplate'
+import { keptHashes, rebasedBaseline } from '../worlds/baselineRebase'
+import { componentClass, conditionFields, paramRefs, swapParamRefs, type ParamSchema, type ParamSpec } from '@shared/game/core'
 import { defId, type DefType, type GameDef } from '@shared/game/defs'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldEntity, type WorldLaunch, type WorldPost, type WorldSchema } from '@shared/world'
+import { placeRegions } from '@shared/game/zones'
+import type { WorldLayerDef } from '@shared/worldLayers'
 import { refsIn } from '@shared/story'
-import type { EntryRef, Packing, Unpack } from '../library/packing'
-import { freeName } from '../library/packing'
+import type { CarriedFiles, EntryFiles, EntryRef, Packing, Unpack } from '../library/packing'
+import { carriedFilesOf, freeName } from '../library/packing'
 import { cleanCard, cleanSet } from '../../modules/cards/clean'
 import { readDeckData } from '../cards/decks'
 import { data } from '../data/hub'
@@ -12,6 +20,7 @@ import { agentAccess } from '../agents/access'
 import { maps } from '../maps/store'
 import { mapGraphStore } from '../mapGraphs/store'
 import { subgraphIds, swapSubgraphs } from '@shared/mapGraphs'
+import { WorldMapsInPlay } from '../worlds/heldMaps'
 import { worlds } from '../worlds/store'
 import { knowledge } from '../worlds/knowledge'
 import { KNOWLEDGE_SEGMENT, knowledgePart, type WorldKnowledge } from '@shared/worldKnowledge'
@@ -24,10 +33,9 @@ import { NPC_SEGMENT, npcActorId, splitNpcRef, type WorldNpc } from '@shared/wor
 import { saves } from '../worlds/saves'
 import { tags as tagStore } from '../library/tags'
 import { pageKindOf as pageKindForType, type AgentProfile } from '@shared/types'
-import { boardExportRefs, mapBoardExports, type Storyboard } from '@shared/game/storyboards'
+import { boardExportRefs, cleanStoryboard, mapBoardExports, type Storyboard } from '@shared/game/storyboards'
 import { storyboards } from '../worlds/storyboards'
 import type { TriggerDef } from '@shared/game/triggers'
-import { vfxStore } from '../vfx/store'
 import { noteFailure } from '../util/report'
 
 const isObj = (v: unknown): v is Record<string, unknown> => Boolean(v && typeof v === 'object' && !Array.isArray(v))
@@ -48,146 +56,42 @@ function pageKindOfType(id: string): string | null {
   return pageKindForType(meta.type)
 }
 
-const COMP_TYPE_TO_TEMPLATE_KIND: Record<string, string> = {
-  character_class: 'game_class',
-  trait: 'game_trait',
-  ability: 'game_ability',
-  item: 'game_item',
-  buff: 'game_buff',
-  health: 'game_stat',
-  resource: 'game_stat'
-}
+/** A condition list, or the one condition a group like Not holds. */
+const conditionList = (conds: unknown): Record<string, unknown>[] => (Array.isArray(conds) ? conds.filter(isObj) : isObj(conds) ? [conds] : [])
+const fieldsOfCondition = (raw: Record<string, unknown>) => Object.entries(conditionFields(typeof raw.type === 'string' ? raw.type : ''))
 
 function collectConditionRefs(conds: unknown, out: EntryRef[], seen: Set<string>): void {
-  if (!Array.isArray(conds)) return
-  for (const raw of conds) {
-    if (!isObj(raw)) continue
-    const type = typeof raw.type === 'string' ? raw.type : ''
-    if (type === 'class') pushRef(out, seen, 'game_class', raw.id)
-    else if (type === 'trait') pushRef(out, seen, 'game_trait', raw.id)
-    else if (type === 'item') pushRef(out, seen, 'game_item', raw.id)
-    else if (type === 'buff') pushRef(out, seen, 'game_buff', raw.id)
-    else if (type === 'stat') pushRef(out, seen, 'game_stat', raw.id ?? raw.stat)
-    else if (type === 'faction') pushRef(out, seen, 'faction', raw.id)
-  }
+  for (const raw of conditionList(conds)) for (const [key, spec] of fieldsOfCondition(raw)) collectParamValueRefs(spec, raw[key], out, seen)
 }
 
 function swapConditionRefs(conds: unknown, entry: Unpack['entry']): unknown {
-  if (!Array.isArray(conds)) return conds
-  return conds.map((raw) => {
-    if (!isObj(raw)) return raw
-    const type = typeof raw.type === 'string' ? raw.type : ''
-    if (type === 'class' && typeof raw.id === 'string') return { ...raw, id: entry(raw.id, 'game_class') }
-    if (type === 'trait' && typeof raw.id === 'string') return { ...raw, id: entry(raw.id, 'game_trait') }
-    if (type === 'item' && typeof raw.id === 'string') return { ...raw, id: entry(raw.id, 'game_item') }
-    if (type === 'buff' && typeof raw.id === 'string') return { ...raw, id: entry(raw.id, 'game_buff') }
-    if (type === 'faction' && typeof raw.id === 'string') return { ...raw, id: entry(raw.id, 'faction') }
-    if (type === 'stat' && typeof raw.id === 'string') return { ...raw, id: entry(raw.id, 'game_stat') }
-    return raw
-  })
+  const swapOne = (raw: Record<string, unknown>) => {
+    const next = { ...raw }
+    for (const [key, spec] of fieldsOfCondition(raw)) if (key in next) next[key] = swapParamValueRefs(spec, next[key], entry)
+    return next
+  }
+  if (isObj(conds)) return swapOne(conds)
+  return Array.isArray(conds) ? conds.map((raw) => (isObj(raw) ? swapOne(raw) : raw)) : conds
 }
 
 function collectParamValueRefs(spec: ParamSpec, value: unknown, out: EntryRef[], seen: Set<string>): void {
-  if (spec.kind === 'template') pushRef(out, seen, spec.templateKind, value)
-  else if (spec.kind === 'entry') pushRef(out, seen, spec.entryKind, value)
-  else if (spec.kind === 'storedAction') pushRef(out, seen, 'storyboard', value)
-  else if (spec.kind === 'conditions') collectConditionRefs(value, out, seen)
-  else if (spec.kind === 'values' && isObj(value) && spec.templateKind) {
-    for (const key of Object.keys(value)) pushRef(out, seen, spec.templateKind, key)
-  } else if (spec.kind === 'list' && spec.of && Array.isArray(value)) {
-    for (const item of value) collectParamValueRefs(spec.of, item, out, seen)
-  } else if (spec.kind === 'classRewards' && Array.isArray(value)) {
-    for (const reward of value) {
-      if (!isObj(reward)) continue
-      if (isObj(reward.stats)) for (const s of Object.keys(reward.stats)) pushRef(out, seen, 'game_stat', s)
-      if (Array.isArray(reward.traits)) for (const t of reward.traits) pushRef(out, seen, 'game_trait', t)
-      if (Array.isArray(reward.abilities)) for (const a of reward.abilities) pushRef(out, seen, 'game_ability', a)
-    }
-  } else if (spec.kind === 'clutchTriggers' && Array.isArray(value)) {
-    for (const trig of value) {
-      if (isObj(trig)) collectConditionRefs(trig.when, out, seen)
-    }
-  } else if (spec.kind === 'components') {
-    collectComponentListRefs(value, out, seen)
-  }
+  const ref = (kind: string | undefined, id: unknown) => pushRef(out, seen, kind, id)
+  paramRefs(spec, value, {
+    template: ref,
+    entry: ref,
+    components: (list) => collectComponentListRefs(list, out, seen),
+    conditions: (list) => collectConditionRefs(list, out, seen),
+    board: (board) => collectStoryboardRefs(board as unknown as Storyboard, out, seen)
+  })
 }
 
 function swapParamValueRefs(spec: ParamSpec, value: unknown, entry: Unpack['entry']): unknown {
-  if (spec.kind === 'template' && typeof value === 'string' && value) return spec.templateKind ? entry(value, spec.templateKind) : value
-  if (spec.kind === 'entry' && typeof value === 'string' && value) return spec.entryKind ? entry(value, spec.entryKind) : value
-  if (spec.kind === 'storedAction' && typeof value === 'string' && value) return entry(value, 'storyboard')
-  if (spec.kind === 'conditions') return swapConditionRefs(value, entry)
-  if (spec.kind === 'values' && isObj(value) && spec.templateKind) {
-    return Object.fromEntries(Object.entries(value).map(([k, v]) => [entry(k, spec.templateKind!), v]))
-  }
-  if (spec.kind === 'list' && spec.of && Array.isArray(value)) {
-    return value.map((item) => swapParamValueRefs(spec.of!, item, entry))
-  }
-  if (spec.kind === 'classRewards' && Array.isArray(value)) {
-    return value.map((reward) => {
-      if (!isObj(reward)) return reward
-      return {
-        ...reward,
-        ...(isObj(reward.stats) ? { stats: Object.fromEntries(Object.entries(reward.stats).map(([k, v]) => [entry(k, 'game_stat'), v])) } : {}),
-        ...(Array.isArray(reward.traits) ? { traits: reward.traits.map((t) => (typeof t === 'string' ? entry(t, 'game_trait') : t)) } : {}),
-        ...(Array.isArray(reward.abilities) ? { abilities: reward.abilities.map((a) => (typeof a === 'string' ? entry(a, 'game_ability') : a)) } : {})
-      }
-    })
-  }
-  if (spec.kind === 'clutchTriggers' && Array.isArray(value)) {
-    return value.map((trig) => (isObj(trig) ? { ...trig, when: swapConditionRefs(trig.when, entry) } : trig))
-  }
-  if (spec.kind === 'components') return swapComponentListRefs(value, entry)
-  return value
-}
-
-const VFX_ID_KEYS = new Set(['vfxPrefabId', 'impactVfxId', 'cueVfxId', 'clickVfxId'])
-
-function pushVfxRef(out: EntryRef[], seen: Set<string>, raw: unknown): void {
-  if (typeof raw !== 'string') return
-  const clean = raw.trim()
-  if (!clean) return
-  const id = clean.startsWith('vfx:') ? clean.slice(4).trim() : clean
-  if (!id || !vfxStore.isCustom(id)) return
-  pushRef(out, seen, 'vfx', id)
-}
-
-export function collectVfxRefsInValue(value: unknown, out: EntryRef[], seen: Set<string>): void {
-  if (!value || typeof value !== 'object') return
-  if (Array.isArray(value)) {
-    for (const item of value) collectVfxRefsInValue(item, out, seen)
-    return
-  }
-  const rec = value as Record<string, unknown>
-  for (const [k, v] of Object.entries(rec)) {
-    if (VFX_ID_KEYS.has(k) && typeof v === 'string') {
-      pushVfxRef(out, seen, v)
-    } else if (k === 'id' && typeof v === 'string' && v.startsWith('vfx:')) {
-      pushVfxRef(out, seen, v)
-    } else if (v && typeof v === 'object') {
-      collectVfxRefsInValue(v, out, seen)
-    }
-  }
-}
-
-export function swapVfxRefsInValue<T>(value: T, entry: Unpack['entry']): T {
-  if (!value || typeof value !== 'object') return value
-  if (Array.isArray(value)) return value.map((item) => swapVfxRefsInValue(item, entry)) as unknown as T
-  const rec = value as Record<string, unknown>
-  const out: Record<string, unknown> = {}
-  for (const [k, v] of Object.entries(rec)) {
-    if (VFX_ID_KEYS.has(k) && typeof v === 'string' && v.trim()) {
-      out[k] = entry(v.trim(), 'vfx')
-    } else if (k === 'id' && typeof v === 'string' && v.startsWith('vfx:')) {
-      const bare = v.slice(4).trim()
-      out[k] = bare ? `vfx:${entry(bare, 'vfx')}` : v
-    } else if (v && typeof v === 'object') {
-      out[k] = swapVfxRefsInValue(v, entry)
-    } else {
-      out[k] = v
-    }
-  }
-  return out as T
+  return swapParamRefs(spec, value, {
+    entry,
+    components: (list) => swapComponentListRefs(list, entry),
+    conditions: (list) => swapConditionRefs(list, entry),
+    board: (board) => swapStoryboardRefs(board as unknown as Storyboard, entry)
+  })
 }
 
 /** What a board's nodes need, each node kind reading its own `exports` declaration. */
@@ -200,25 +104,16 @@ export function swapStoryboardRefs(board: Storyboard, entry: Unpack['entry'], fr
   return mapBoardExports(board, { world: fromWorld }, (ref) => entry(ref.id, ref.kind))
 }
 
+/** A piece's own params, kept as `params` or flat on the piece. */
+const pieceParams = (item: Record<string, unknown>) => (isObj(item.params) ? item.params : item)
+const declaredParams = (item: Record<string, unknown>) => Object.entries(componentClass(typeof item.type === 'string' ? item.type : '')?.PARAMS ?? {}) as [string, ParamSpec][]
+
 export function collectComponentListRefs(list: unknown, out: EntryRef[], seen: Set<string>): void {
   if (!Array.isArray(list)) return
   for (const item of list) {
     if (!isObj(item)) continue
-    const compType = typeof item.type === 'string' ? item.type : ''
-    const params = isObj(item.params) ? item.params : item
-    const tplKind = COMP_TYPE_TO_TEMPLATE_KIND[compType]
-    if (tplKind && typeof params.id === 'string') pushRef(out, seen, tplKind, params.id)
-    if (typeof params.sourceClass === 'string') pushRef(out, seen, 'game_class', params.sourceClass)
-    if (typeof params.stat === 'string') pushRef(out, seen, 'game_stat', params.stat)
-    if (typeof params.damageType === 'string') pushRef(out, seen, 'game_damage_type', params.damageType)
-    if (typeof params.buff === 'string') pushRef(out, seen, 'game_buff', params.buff)
-    if (typeof params.item === 'string') pushRef(out, seen, 'game_item', params.item)
-    if (typeof params.vfxPrefabId === 'string') pushVfxRef(out, seen, params.vfxPrefabId)
-    if (typeof params.impactVfxId === 'string') pushVfxRef(out, seen, params.impactVfxId)
-    const Cls = componentClass(compType)
-    if (Cls) {
-      for (const [k, spec] of Object.entries(Cls.PARAMS)) collectParamValueRefs(spec, params[k], out, seen)
-    }
+    const params = pieceParams(item)
+    for (const [k, spec] of declaredParams(item)) collectParamValueRefs(spec, params[k], out, seen)
     if (Array.isArray(item.comps)) collectComponentListRefs(item.comps, out, seen)
   }
 }
@@ -227,24 +122,9 @@ export function swapComponentListRefs(list: unknown, entry: Unpack['entry']): un
   if (!Array.isArray(list)) return list
   return list.map((item) => {
     if (!isObj(item)) return item
-    const compType = typeof item.type === 'string' ? item.type : ''
-    const tplKind = COMP_TYPE_TO_TEMPLATE_KIND[compType]
-    const Cls = componentClass(compType)
     const swapContainer = (bag: Record<string, unknown>): Record<string, unknown> => {
       const next = { ...bag }
-      if (tplKind && typeof next.id === 'string' && next.id) next.id = entry(next.id, tplKind)
-      if (typeof next.sourceClass === 'string' && next.sourceClass) next.sourceClass = entry(next.sourceClass, 'game_class')
-      if (typeof next.stat === 'string' && next.stat) next.stat = entry(next.stat, 'game_stat')
-      if (typeof next.damageType === 'string' && next.damageType) next.damageType = entry(next.damageType, 'game_damage_type')
-      if (typeof next.buff === 'string' && next.buff) next.buff = entry(next.buff, 'game_buff')
-      if (typeof next.item === 'string' && next.item) next.item = entry(next.item, 'game_item')
-      if (typeof next.vfxPrefabId === 'string' && next.vfxPrefabId) next.vfxPrefabId = entry(next.vfxPrefabId, 'vfx')
-      if (typeof next.impactVfxId === 'string' && next.impactVfxId) next.impactVfxId = entry(next.impactVfxId, 'vfx')
-      if (Cls) {
-        for (const [k, spec] of Object.entries(Cls.PARAMS)) {
-          if (k in next) next[k] = swapParamValueRefs(spec, next[k], entry)
-        }
-      }
+      for (const [k, spec] of declaredParams(item)) if (k in next) next[k] = swapParamValueRefs(spec, next[k], entry)
       return next
     }
     const swapped = isObj(item.params) ? { ...item, params: swapContainer(item.params) } : swapContainer(item)
@@ -259,7 +139,6 @@ export function gameDefUses(type: DefType, def: GameDef): EntryRef[] {
   for (const [k, spec] of Object.entries(params)) {
     collectParamValueRefs(spec, def.values[k], out, seen)
   }
-  collectVfxRefsInValue(def.values, out, seen)
   return out
 }
 
@@ -269,7 +148,7 @@ export function gameDefSwap(type: DefType, def: GameDef, entry: Unpack['entry'])
   for (const [k, spec] of Object.entries(params)) {
     if (k in values) values[k] = swapParamValueRefs(spec, values[k], entry)
   }
-  return { ...def, values: swapVfxRefsInValue(values, entry) }
+  return { ...def, values }
 }
 
 function collectAvatarRef(ref: unknown, out: EntryRef[], seen: Set<string>): void {
@@ -312,7 +191,6 @@ export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unk
         }
         collectComponentListRefs(value.game.comps, out, seen)
       }
-      collectVfxRefsInValue(value, out, seen)
       return out
     },
     swap(value: unknown, entry: Unpack['entry']): unknown {
@@ -338,7 +216,7 @@ export function sheetRefs(): { uses(value: unknown): EntryRef[]; swap(value: unk
           comps: swapComponentListRefs(next.game.comps, entry)
         }
       }
-      return swapVfxRefsInValue(next, entry)
+      return next
     }
   }
 }
@@ -488,26 +366,17 @@ export function cardRefsFor(pageType: string): { uses(value: unknown): EntryRef[
 
 function collectMapLayerRefs(layers: MapLayer[], out: EntryRef[], seen: Set<string>): void {
   for (const obj of mapObjects(layers)) {
-    if (obj.entry) {
-      const k = pageKindOfType(obj.entry) ?? 'sheet'
-      pushRef(out, seen, k, obj.entry)
-    }
-    if (obj.storyboardId) pushRef(out, seen, 'storyboard', obj.storyboardId)
-    if (obj.graph) collectStoryboardRefs(obj.graph, out, seen)
     collectComponentListRefs(obj.comps, out, seen)
   }
 }
 
 function swapMapLayers(layers: MapLayer[], entry: Unpack['entry']): MapLayer[] {
   return layers.map((layer) => {
-    if (layer.kind === 'group') return { ...layer, layers: swapMapLayers(layer.layers, entry) }
+    const kids = childLayers(layer)
+    if (kids) return withChildren(layer, swapMapLayers(kids, entry))
     if (layer.kind === 'object') {
-      const k = layer.entry ? (pageKindOfType(layer.entry) ?? 'sheet') : null
       return {
         ...layer,
-        ...(layer.entry && k ? { entry: entry(layer.entry, k) } : {}),
-        ...(layer.storyboardId ? { storyboardId: entry(layer.storyboardId, 'storyboard') } : {}),
-        ...(layer.graph ? { graph: swapStoryboardRefs(layer.graph, entry) } : {}),
         ...(layer.comps?.length ? { comps: swapComponentListRefs(layer.comps, entry) as typeof layer.comps } : {})
       }
     }
@@ -544,36 +413,128 @@ function swapTriggers(triggers: readonly TriggerDef[] | undefined, entry: Unpack
   }))
 }
 
+/** Where a world's carried map keeps its chunk files among the world's files. */
+const worldMapPrefix = (map: string) => `maps/${chunkFolderName(map)}/`
+
+/**
+ * A map as a bundle carries it, checked, read a chunk at a time: its outline with its chunks carried as files beside it
+ * (`PackedMap`, each read from `files` only when written). Bundles made before maps were carried so are read here, the
+ * one place that format is read: packed by chunk inside the entry, or whole as bundles from before chunking carry it,
+ * split as saving splits it; one packed before a made map was kept by chunk keeps it whole in its outline, and is put
+ * into its chunks (`packedInline`), `carried` being the map as the bundle packed it.
+ */
+function carriedMap(value: unknown, what: string, files: CarriedFiles | undefined, prefix = ''): { read: ChunkedMapRead; carried: MapEdit | null; moved: ReadonlySet<string> } {
+  if (!isObj(value)) throw new Error(`The ${what} in this bundle is damaged`)
+  if (isObj(value.chunks)) {
+    if (!isObj(value.map) || (value.cells !== undefined && !isObj(value.cells))) throw new Error(`The ${what} in this bundle is damaged`)
+    if (!files) throw new Error(`The ${what} in this bundle came without its chunks`)
+    const map = cleanMap(value.map, typeof value.map.id === 'string' && value.map.id ? value.map.id : 'map')
+    const packed: PackedMap = { map, cells: (value.cells ?? {}) as PackedMap['cells'], chunks: value.chunks as PackedMap['chunks'] }
+    return { read: carriedMapRead(packed, files, prefix), carried: null, moved: new Set() }
+  }
+  if (!isObj(value.map)) {
+    const read = wholeMapRead(cleanMap(inChunkedForm(value), typeof value.id === 'string' && value.id ? value.id : 'map'))
+    return { read, carried: null, moved: new Set() }
+  }
+  if (!isObj(value.parts) || (value.cells !== undefined && !isObj(value.cells))) throw new Error(`The ${what} in this bundle is damaged`)
+  const map = value.map
+  const carried = { map: cleanMap(inChunkedForm(map), typeof map.id === 'string' && map.id ? map.id : 'map'), cells: (value.cells ?? {}) as MapEdit['cells'], parts: value.parts as MapEdit['parts'] }
+  const { edit, moved } = packedInline(carried)
+  return { read: editRead(edit), carried, moved }
+}
+
+/** How a world uses one of its maps, as a bundle carries it: it must name the map. */
+function carriedUse(value: unknown): WorldMapUse {
+  if (!isObj(value) || typeof value.map !== 'string' || !value.map) throw new Error('A world map in this bundle is damaged')
+  // A world's map had its template's id until it got its own.
+  return { ...value, template: typeof value.template === 'string' && value.template ? value.template : value.map } as unknown as WorldMapUse
+}
+
+/** A carried World copy's use, its baseline kept in step with its map when the map was put into its chunks anew (`carriedMap`). */
+function carriedWorldMap(use: unknown, value: unknown, files: CarriedFiles | undefined): { use: WorldMapUse; map: ChunkedMapRead } {
+  const carriedAs = carriedUse(use)
+  const { read, carried, moved } = carriedMap(value, 'world map', files, worldMapPrefix(carriedAs.map))
+  const baseline = carriedAs.templateHashes
+  if (!carried || !moved.size || !baseline?.[BY_CHUNK]) return { use: carriedAs, map: read }
+  const hashes = keptHashes(editRead(carried), read)
+  return { use: { ...carriedAs, templateHashes: rebasedBaseline(baseline, [hashes], moved) }, map: read }
+}
+
+/** Several entries' files as one: each name goes to the set whose prefix it starts with. */
+function joinedFiles(sets: { prefix: string; files: EntryFiles }[]): EntryFiles {
+  return {
+    *names() {
+      for (const set of sets) yield* set.files.names()
+    },
+    read: (name) => sets.find((s) => name.startsWith(s.prefix))?.files.read(name),
+    bytes: () => sets.reduce((sum, s) => sum + s.files.bytes(), 0)
+  }
+}
+
+/** The other maps the objects of `layers` lead to, each once. */
+export function mapsLedTo(layers: MapLayer[]): string[] {
+  const refs: EntryRef[] = []
+  collectMapLayerRefs(layers, refs, new Set())
+  return refs.filter((ref) => ref.kind === 'map').map((ref) => ref.id)
+}
+
+/** A map's outline with its links re-pointed by `entry`: at what they landed as, or at the maps of the world it is in (its chunks hold only tiles, painted collision and cells). */
+export function swapMapRefs(map: MapData, entry: Unpack['entry']): MapData {
+  const layers = eachSpaceIn(swapMapLayers(map.layers, entry), (space) => {
+    const triggers = swapTriggers(space.triggers, entry)
+    return triggers ? { ...space, triggers } : space
+  })
+  return {
+    ...map,
+    layers,
+    ...(map.generator ? { generator: swapSubgraphs(map.generator, (sub) => entry(sub, 'mapgraph')) } : {})
+  }
+}
+
+/** Saves the Storyboards a map brought beside it (one from before Storyboards ran its triggers, see `released.ts`): the id each came with, and the one it landed as. */
+function carriedBoards(value: unknown, entry: Unpack['entry']): [string, string][] {
+  return (Array.isArray(value) ? value : []).filter(isObj).flatMap((raw) => {
+    const board = cleanStoryboard({ ...raw, worldId: '' }, '')
+    if (!board) return []
+    const saved = storyboards.save('', { ...swapStoryboardRefs(board, entry), id: storyboards.freeId('', board.id) })
+    return [[board.id, saved.id]]
+  })
+}
+
 export function mapPacking(): Packing {
   return {
     pack(id) {
-      const found = maps.get(id)
+      const found = maps.read(id)
       if (!found) throw new Error(`Map ${id} not found`)
-      return found
+      return packedMapOf(found)
+    },
+    files(id) {
+      const found = maps.read(id)
+      if (!found) throw new Error(`Map ${id} not found`)
+      return packedMapFiles(found, '', maps.chunkDir(id))
     },
     uses(id) {
-      const found = maps.get(id)
+      // What a map links to is all in its outline: its chunks hold only tiles, painted collision and cells.
+      const found = maps.outline(id)?.map
       if (!found) return []
       const out: EntryRef[] = []
       const seen = new Set<string>()
       collectMapLayerRefs(found.layers, out, seen)
-      collectTriggerRefs(found.triggers, out, seen)
+      collectTriggerRefs(thingsInSpaces(found, 'triggers'), out, seen)
       for (const sub of found.generator ? subgraphIds(found.generator) : []) if (mapGraphStore.has(sub)) out.push({ kind: 'mapgraph', id: sub })
       return out
     },
     unpack(value, how) {
-      if (!isObj(value)) throw new Error('The map in this bundle is damaged')
-      const base = cleanMap(value, typeof value.id === 'string' && value.id ? value.id : 'map')
-      const layers = swapMapLayers(base.layers, how.entry)
-      const triggers = swapTriggers(base.triggers, how.entry)
-      if (base.generator) base.generator = swapSubgraphs(base.generator, (sub) => how.entry(sub, 'mapgraph'))
+      const { read } = carriedMap(value, 'map', carriedFilesOf(value, how.files))
+      const own = new Map(isObj(value) ? carriedBoards(value.storyboards, how.entry) : [])
+      const map = swapMapRefs(read.outline, (ref, kind) => (kind === 'storyboard' ? own.get(ref) : undefined) ?? how.entry(ref, kind))
+      if (how.replace && maps.meta(how.replace)) return maps.replaceWith(how.replace, { ...read, outline: { ...map, id: how.replace } }).id
       const taken = new Set(maps.list().map((m) => m.name.toLowerCase()))
-      const name = how.replace ? base.name : freeName(base.name, (n) => taken.has(n.toLowerCase()))
-      if (how.replace && maps.get(how.replace)) {
-        return maps.save({ ...base, id: how.replace, name, layers, ...(triggers ? { triggers } : {}) }).id
-      }
-      const { id: _id, name: _n, updatedAt: _u, ...init } = base
-      return maps.create(name, { ...init, layers, ...(triggers ? { triggers } : {}) }).id
+      return maps.createFrom(freeName(map.name, (n) => taken.has(n.toLowerCase())), { ...read, outline: map }).id
+    },
+    relink(id, entry) {
+      const outline = maps.outline(id)
+      if (outline) maps.saveParts(outlineEdit(outline, swapMapRefs(outline.map, entry)))
     }
   }
 }
@@ -588,7 +549,11 @@ interface WorldPack {
   schema: WorldSchema
   entities: Record<string, Record<string, WorldEntity>>
   board: WorldPost[]
-  mapUses: ReturnType<typeof worlds.mapUses>
+  /** Each of the world's maps: how the world uses it (`instance` its outline) and the map (`PackedMap`; its chunks are the world's files under `maps/<map>/`). */
+  maps?: { use: WorldMapUse; map: PackedMap }[]
+  /** Bundles from before chunking: each map whole, inside its use. */
+  mapUses?: WorldMapUse[]
+  worldLayers?: WorldLayerDef[]
   knowledge?: WorldKnowledge[]
   events?: WorldEvent[]
   factions?: StoredFaction[]
@@ -680,7 +645,12 @@ export function worldPacking(): Packing {
         schema,
         entities,
         board: worlds.board(id),
-        mapUses: worlds.mapUses(id),
+        maps: worlds.outlineUses(id).map((use) => {
+          const read = worlds.mapRead(id, use.map)
+          if (!read) throw new Error(`${use.map} in ${meta.name} could not be read.`)
+          return { use, map: packedMapOf(read) }
+        }),
+        worldLayers: worlds.worldLayers(id),
         knowledge: knowledge.list(id),
         events: worldEvents.listDefinitions(id),
         factions: factions.list(id, 'template'),
@@ -689,6 +659,18 @@ export function worldPacking(): Packing {
         ...(includeSaves ? { saves: saves.list().filter((s) => s.world === id) } : {})
       }
       return pack
+    },
+    files(id) {
+      // Only a whole world carries maps; a record of one carries no files.
+      if (splitNpcRef(id) || id.includes('/')) return null
+      return joinedFiles(
+        worlds.outlineUses(id).map((use) => {
+          const read = worlds.mapRead(id, use.map)
+          if (!read) throw new Error(`${use.map} in ${worlds.meta(id).name} could not be read.`)
+          const prefix = worldMapPrefix(use.map)
+          return { prefix, files: packedMapFiles(read, prefix, worlds.mapChunkDir(id, use.map)) }
+        })
+      )
     },
     uses(id) {
       const npcRef = splitNpcRef(id)
@@ -723,9 +705,10 @@ export function worldPacking(): Packing {
           for (const [rKey, r] of Object.entries(regions)) {
             if (rKey !== key && r.Parent === key) pushRef(out, seen, 'world', `${w}/${REGION_TYPE_KEY}/${rKey}`)
           }
-          const places = worlds.entities(w, PLACE_TYPE_KEY, true, 'template')
-          for (const [pKey, p] of Object.entries(places)) {
-            if (p.Region === key) pushRef(out, seen, 'world', `${w}/${PLACE_TYPE_KEY}/${pKey}`)
+          const geography = WorldMapsInPlay.geography(w)
+          const owners = placeRegions(worlds.entities(w, PLACE_TYPE_KEY, true, 'template'), geography.uses, geography.lookOf)
+          for (const [pKey, owner] of Object.entries(owners)) {
+            if (owner === key) pushRef(out, seen, 'world', `${w}/${PLACE_TYPE_KEY}/${pKey}`)
           }
         } else if (segment === PLACE_TYPE_KEY && worlds.exists(w)) {
           const places = worlds.entities(w, PLACE_TYPE_KEY, true, 'template')
@@ -771,15 +754,21 @@ export function worldPacking(): Packing {
           }
         }
       }
-      for (const u of worlds.mapUses(id)) {
-        pushRef(out, seen, 'map', u.map)
+      const uses = worlds.outlineUses(id)
+      for (const u of uses) {
         if (u.instance?.layers) collectMapLayerRefs(u.instance.layers, out, seen)
-        if (u.instance?.triggers) collectTriggerRefs(u.instance.triggers, out, seen, localBoardIds)
+        if (u.instance) collectTriggerRefs(thingsInSpaces(u.instance, 'triggers'), out, seen, localBoardIds)
         for (const sId of Object.keys(u.stand ?? {})) {
           if (!splitNpcRef(sId)) pushRef(out, seen, 'sheet', sId)
         }
       }
-      return out
+      // What names a map of this world is carried in the world; each map it was made from comes along once.
+      const own = new Set(uses.map((u) => u.map))
+      const templates = [...new Set(uses.map((u) => u.template))]
+      return [
+        ...out.filter((ref) => ref.kind !== 'map' || (!own.has(ref.id) && !templates.includes(ref.id))),
+        ...templates.map((template) => ({ kind: 'map', id: template }))
+      ]
     },
     unpack(value, how) {
       if (!isObj(value)) throw new Error('The world in this bundle is damaged')
@@ -851,8 +840,11 @@ export function worldPacking(): Packing {
           .map((sb) => (sb && typeof sb.id === 'string' ? sb.id : ''))
           .filter(Boolean)
       )
+      const ownMaps = new Set([...(Array.isArray(raw.maps) ? raw.maps.map((m) => m?.use?.map) : []), ...(Array.isArray(raw.mapUses) ? raw.mapUses.map((use) => use?.map) : [])])
       const boardAwareEntry: Unpack['entry'] = (refId, kind) => {
         if (kind === 'storyboard' && localBoardIds.has(refId)) return refId
+        // The world's maps come in under the ids they had, so what names one still does.
+        if (kind === 'map' && ownMaps.has(refId)) return refId
         return how.entry(refId, kind)
       }
       if (Array.isArray(raw.storyboards)) {
@@ -868,7 +860,7 @@ export function worldPacking(): Packing {
       if (raw.launch) {
         worlds.setLaunch(target.id, {
           ...raw.launch,
-          startingMap: raw.launch.startingMap ? how.entry(raw.launch.startingMap, 'map') : null,
+          startingMap: raw.launch.startingMap ? boardAwareEntry(raw.launch.startingMap, 'map') : null,
           openingStoryboardIds: (raw.launch.openingStoryboardIds ?? []).map((sId) => boardAwareEntry(sId, 'storyboard'))
         })
       }
@@ -911,25 +903,27 @@ export function worldPacking(): Packing {
           worlds.post(target.id, post.author ?? 'Unknown', post.to ?? 'ALL', post.message ?? '')
         }
       }
-      if (Array.isArray(raw.mapUses)) {
-        const remappedUses = raw.mapUses.map((u) => ({
-          ...u,
-          map: how.entry(u.map, 'map'),
-          ...(u.instance
-            ? {
-                instance: {
-                  ...u.instance,
-                  layers: swapMapLayers(u.instance.layers, boardAwareEntry),
-                  ...(u.instance.triggers ? { triggers: swapTriggers(u.instance.triggers, boardAwareEntry) } : {}),
-                  ...(u.instance.generator
-                    ? { generator: swapSubgraphs(u.instance.generator, (sub) => how.entry(sub, 'mapgraph')) }
-                    : {})
-                }
-              }
-            : {}),
-          stand: Object.fromEntries(Object.entries(u.stand ?? {}).map(([sId, st]) => [remapActorId(sId), st]))
-        }))
-        worlds.saveMapUses(target.id, remappedUses)
+      const carriedMaps = Array.isArray(raw.maps)
+        ? raw.maps.map((m) => carriedWorldMap(isObj(m) ? m.use : null, isObj(m) ? m.map : null, carriedFilesOf(value, how.files)))
+        : Array.isArray(raw.mapUses)
+          ? raw.mapUses.map((use) => carriedWorldMap(use, isObj(use) ? use.instance : null, undefined))
+          : null
+      if (carriedMaps) {
+        worlds.putMaps(
+          target.id,
+          carriedMaps.map(({ use, map }) => {
+            const outline = { ...swapMapRefs(map.outline, boardAwareEntry), id: use.map }
+            const template = how.entry(use.template, 'map')
+            const leadsTo = Object.fromEntries(Object.entries(use.leadsTo ?? {}).map(([from, to]) => [how.entry(from, 'map'), to]))
+            return {
+              use: { ...use, template, leadsTo, instance: outline, stand: Object.fromEntries(Object.entries(use.stand ?? {}).map(([sId, st]) => [remapActorId(sId), st])) },
+              map: { ...map, outline }
+            }
+          })
+        )
+      }
+      if (Array.isArray(raw.worldLayers) && raw.worldLayers.length) {
+        worlds.saveWorldLayers(target.id, raw.worldLayers)
       }
       return target.id
     }

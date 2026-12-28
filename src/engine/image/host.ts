@@ -1,6 +1,9 @@
 import { EventEmitter } from 'node:events'
 import path from 'node:path'
-import type { GeneratedImageResult, ImageEditRequest, ImageGenerateRequest, ImageHostState } from '@shared/types'
+import { IMAGE_WORK_AREA, MODEL_WORK_AREA, type GeneratedImageResult, type ImageEditRequest, type ImageGenerateRequest, type ImageHostState, type ModelEntry } from '@shared/types'
+import type { WorkHandle } from '@shared/work'
+import { engineWork } from '../util/work'
+import { IMAGE_STEPS, imageProgressOn } from './imageProgress'
 import { isImageModel } from '@shared/remoteModels'
 import { isVaultLocked } from '@shared/sealed'
 import { referencePattern, splitLink } from '@shared/text'
@@ -69,7 +72,9 @@ function hydratePromptLinks(raw: string, depth = 0): string {
         .trim()
       if (!cleaned) return match
       return hydratePromptLinks(cleaned, depth + 1)
-    } catch {
+    } catch (err) {
+      // A link to nothing stays as written; any other failure goes to Problems, and the link stays as written too.
+      noteFailure(err, 'image', `Could not read ${match} into the prompt`)
       return match
     }
   })
@@ -79,8 +84,8 @@ function hydratePromptLinks(raw: string, depth = 0): string {
 export class ImageHost extends EventEmitter {
   private server: ImageServer | null = null
   private loadedKey: string | null = null
-  private starting: AbortController | null = null
-  private activeJob: AbortController | null = null
+  private starting: WorkHandle | null = null
+  private activeJob: WorkHandle | null = null
   private idleTimer: NodeJS.Timeout | null = null
   private queue: Promise<void> = Promise.resolve()
   private state: ImageHostState = {
@@ -93,7 +98,7 @@ export class ImageHost extends EventEmitter {
     version: null,
     args: [],
     busyCount: 0,
-    progress: null,
+    preview: null,
     error: null,
     log: []
   }
@@ -183,17 +188,31 @@ export class ImageHost extends EventEmitter {
       return this.getState()
     }
 
-    if (!opts.alreadyYielded && sdServerLimits().autoSwapChatModel && this.yieldChatVram) {
-      this.setState({ progress: { stage: 'unloading_chat', detail: 'Unloading chat model…', completed: null, total: null, elapsedMs: 0 } })
+    // Reported as a model load that can be stopped; a failure is thrown on to the caller, which routes it.
+    return engineWork.run(
+      { label: `Loading ${entry.name}`, area: MODEL_WORK_AREA, subject: entry.id, cancellable: true },
+      (work) => this.startServer(entry, { exe, version, args, key, alreadyYielded: opts.alreadyYielded, resident: opts.resident }, work),
+      true
+    )
+  }
+
+  /** Starts sd-server on `entry` for `loadInner`, as its work `work` says (its signal stops it). */
+  private async startServer(
+    entry: ModelEntry,
+    run: { exe: string; version: string; args: string[]; key: string; alreadyYielded: boolean; resident: boolean },
+    work: WorkHandle
+  ): Promise<ImageHostState> {
+    const { exe, version, args, key } = run
+    if (!run.alreadyYielded && sdServerLimits().autoSwapChatModel && this.yieldChatVram) {
+      work.phase('Unloading the chat model')
       await this.yieldChatVram()
     }
 
     await this.stopServerOnly()
-    this.starting?.abort()
-    const ctl = new AbortController()
-    this.starting = ctl
-    const residency = opts.resident ? 'resident' : 'ephemeral'
-    this.setState({ status: 'loading', residency, modelId: entry.id, modelName: entry.name, pid: null, progress: null, error: null, args, log: [] })
+    this.starting = work
+    const residency = run.resident ? 'resident' : 'ephemeral'
+    work.phase('Starting sd-server')
+    this.setState({ status: 'loading', residency, modelId: entry.id, modelName: entry.name, pid: null, preview: null, error: null, args, log: [] })
 
     try {
       let server: ImageServer | null = null
@@ -201,7 +220,7 @@ export class ImageHost extends EventEmitter {
         exe,
         version,
         args,
-        signal: ctl.signal,
+        signal: work.signal,
         limits: sdServerLimits(),
         hold: () => sdServerLease(version, entry.name),
         onLog: (log) => {
@@ -213,10 +232,10 @@ export class ImageHost extends EventEmitter {
           this.server = null
           this.loadedKey = null
           this.clearIdle()
-          this.setState({ status: 'error', residency: 'ephemeral', pid: null, startedAt: null, progress: null, error: message, log: server.logLines() })
+          this.setState({ status: 'error', residency: 'ephemeral', pid: null, startedAt: null, preview: null, error: message, log: server.logLines() })
         }
       })
-      if (ctl.signal.aborted) {
+      if (work.signal.aborted) {
         await server.stop()
         return this.getState()
       }
@@ -232,27 +251,27 @@ export class ImageHost extends EventEmitter {
         startedAt: server.startedAt,
         version,
         args,
-        progress: null,
+        preview: null,
         error: null,
         log: server.logLines()
       })
     } catch (err) {
-      if (ctl.signal.aborted) {
-        this.setState({ status: 'unloaded', residency: 'ephemeral', modelId: null, modelName: null, pid: null, startedAt: null, progress: null, error: null })
+      if (work.signal.aborted) {
+        this.setState({ status: 'unloaded', residency: 'ephemeral', modelId: null, modelName: null, pid: null, startedAt: null, preview: null, error: null })
       } else {
         const wrapped = this.withVramHint(err)
-        this.setState({ status: 'error', residency: 'ephemeral', pid: null, startedAt: null, progress: null, error: wrapped.message })
+        this.setState({ status: 'error', residency: 'ephemeral', pid: null, startedAt: null, preview: null, error: wrapped.message })
         throw wrapped
       }
       throw new Error('Image model loading was cancelled.')
     } finally {
-      if (this.starting === ctl) this.starting = null
+      if (this.starting === work) this.starting = null
     }
   }
 
   private async stopServerOnly(): Promise<void> {
     this.clearIdle()
-    this.starting?.abort()
+    this.stopStarting()
     this.starting = null
     const server = this.server
     this.server = null
@@ -261,9 +280,9 @@ export class ImageHost extends EventEmitter {
   }
 
   async unload(): Promise<ImageHostState> {
-    this.activeJob?.abort()
+    if (this.activeJob) engineWork.cancel(this.activeJob.id)
     await this.stopServerOnly()
-    return this.setState({ status: 'unloaded', residency: 'ephemeral', modelId: null, modelName: null, pid: null, startedAt: null, version: null, args: [], progress: null, error: null })
+    return this.setState({ status: 'unloaded', residency: 'ephemeral', modelId: null, modelName: null, pid: null, startedAt: null, version: null, args: [], preview: null, error: null })
   }
 
   async restartOnActive(): Promise<void> {
@@ -274,14 +293,8 @@ export class ImageHost extends EventEmitter {
 
   cancel(): boolean {
     let cancelled = false
-    if (this.starting) {
-      this.starting.abort()
-      cancelled = true
-    }
-    if (this.activeJob) {
-      this.activeJob.abort()
-      cancelled = true
-    }
+    if (this.starting) cancelled = engineWork.cancel(this.starting.id) || cancelled
+    if (this.activeJob) cancelled = engineWork.cancel(this.activeJob.id) || cancelled
     return cancelled
   }
 
@@ -312,138 +325,153 @@ export class ImageHost extends EventEmitter {
     return this.runImageJob(req, opts)
   }
 
+  /**
+   * Runs an image job in the queue, reported as work (sampling steps, sd-server's stage the phase) that can be stopped,
+   * a starting sd-server with it; a failure is thrown on to the caller, which routes it.
+   */
   private runImageJob(req: ImageGenerateRequest & { sourceAssetId?: string; maskAssetId?: string }, opts?: ImageRunOptions): Promise<GeneratedImageResult> {
     const prompt = req.prompt?.trim()
     if (!prompt) throw new Error('Give a prompt describing the image to generate.')
     this.setState({ busyCount: this.state.busyCount + 1 })
-    return this.enqueue(async () => {
-      const started = Date.now()
-      const ctl = new AbortController()
-      const onCallerAbort = () => {
-        ctl.abort()
-        this.starting?.abort()
+    return this.enqueue(() =>
+      engineWork.run(
+        { label: req.sourceAssetId ? 'Editing a picture' : 'Generating a picture', area: IMAGE_WORK_AREA, unit: IMAGE_STEPS, cancel: () => this.stopStarting() },
+        (work) => this.imageJob(req, prompt, opts, work),
+        true
+      )
+    )
+  }
+
+  private async imageJob(req: ImageGenerateRequest & { sourceAssetId?: string; maskAssetId?: string }, prompt: string, opts: ImageRunOptions | undefined, work: WorkHandle): Promise<GeneratedImageResult> {
+    const started = Date.now()
+    const signal = work.signal
+    const onCallerAbort = () => engineWork.cancel(work.id)
+    if (opts?.signal?.aborted) onCallerAbort()
+    opts?.signal?.addEventListener('abort', onCallerAbort, { once: true })
+    this.activeJob = work
+    this.clearIdle()
+    let restoreChat: (() => Promise<void>) | null = null
+    const stayLoaded = (this.server !== null && this.state.residency === 'resident') || sdServerLimits().keepServerLoaded
+    try {
+      const modelId = this.pickModelId(req.modelId)
+      const entry = this.models.get(modelId)
+      const cfg = entry.remote ? null : this.models.getImageConfig(modelId)
+      const hydratedPrompt = hydratePromptLinks(prompt)
+      const hydratedNegative = req.negativePrompt?.trim() ? hydratePromptLinks(req.negativePrompt.trim()) : undefined
+      const resolvedLoras = entry.remote ? [] : this.models.resolveLoraFiles(req.loras)
+      const runtimeLoraDir = resolvedLoras[0]?.dir ?? null
+      const params: ResolvedImageParams = {
+        prompt: hydratedPrompt,
+        negativePrompt: hydratedNegative,
+        width: Math.round(req.width ?? cfg?.width ?? 1024),
+        height: Math.round(req.height ?? cfg?.height ?? 1024),
+        steps: Math.round(req.steps ?? cfg?.steps ?? 20),
+        cfgScale: req.cfgScale ?? cfg?.cfgScale ?? 7,
+        seed: req.seed,
+        sampler: req.sampler?.trim() || cfg?.sampler || undefined,
+        loras: resolvedLoras.length ? resolvedLoras.map((l) => ({ stem: l.stem, weight: l.weight })) : undefined,
+        sourceAssetId: req.sourceAssetId,
+        maskAssetId: req.maskAssetId
       }
-      if (opts?.signal?.aborted) onCallerAbort()
-      opts?.signal?.addEventListener('abort', onCallerAbort, { once: true })
-      this.activeJob = ctl
-      this.clearIdle()
-      let restoreChat: (() => Promise<void>) | null = null
-      const stayLoaded = (this.server !== null && this.state.residency === 'resident') || sdServerLimits().keepServerLoaded
-      try {
-        const modelId = this.pickModelId(req.modelId)
-        const entry = this.models.get(modelId)
-        const cfg = entry.remote ? null : this.models.getImageConfig(modelId)
-        const hydratedPrompt = hydratePromptLinks(prompt)
-        const hydratedNegative = req.negativePrompt?.trim() ? hydratePromptLinks(req.negativePrompt.trim()) : undefined
-        const resolvedLoras = entry.remote ? [] : this.models.resolveLoraFiles(req.loras)
-        const runtimeLoraDir = resolvedLoras[0]?.dir ?? null
-        const params: ResolvedImageParams = {
-          prompt: hydratedPrompt,
-          negativePrompt: hydratedNegative,
-          width: Math.round(req.width ?? cfg?.width ?? 1024),
-          height: Math.round(req.height ?? cfg?.height ?? 1024),
-          steps: Math.round(req.steps ?? cfg?.steps ?? 20),
-          cfgScale: req.cfgScale ?? cfg?.cfgScale ?? 7,
-          seed: req.seed,
-          sampler: req.sampler?.trim() || cfg?.sampler || undefined,
-          loras: resolvedLoras.length ? resolvedLoras.map((l) => ({ stem: l.stem, weight: l.weight })) : undefined,
-          sourceAssetId: req.sourceAssetId,
-          maskAssetId: req.maskAssetId
-        }
 
-        let output
-        if (entry.remote) {
-          const remote = this.models.remoteTarget(modelId)
-          this.setState({ status: 'generating', modelId, modelName: entry.name, progress: null, error: null })
-          output = await executeImageRequest({ kind: 'remote', spec: remote.spec, key: remote.key }, params, ctl.signal)
-          this.setState({ status: this.server ? 'ready' : 'unloaded', progress: null, error: null })
-        } else {
-          const limits = sdServerLimits()
-          if (limits.chatSwapMode !== 'keep' && this.yieldChatVram) {
-            this.setState({ progress: { stage: 'unloading_chat', detail: 'Unloading chat model to free memory…', completed: null, total: null, elapsedMs: 0 } })
-            const yielded = await this.yieldChatVram()
-            if (yielded && (limits.chatSwapMode === 'swap' || opts?.forceRestoreChat === true)) {
-              restoreChat = yielded
-            }
+      let output
+      if (entry.remote) {
+        const remote = this.models.remoteTarget(modelId)
+        work.phase(`Asking ${entry.name}`)
+        this.setState({ status: 'generating', modelId, modelName: entry.name, preview: null, error: null })
+        output = await executeImageRequest({ kind: 'remote', spec: remote.spec, key: remote.key }, params, signal)
+        this.setState({ status: this.server ? 'ready' : 'unloaded', preview: null, error: null })
+      } else {
+        const limits = sdServerLimits()
+        if (limits.chatSwapMode !== 'keep' && this.yieldChatVram) {
+          work.phase('Unloading the chat model to free memory')
+          const yielded = await this.yieldChatVram()
+          if (yielded && (limits.chatSwapMode === 'swap' || opts?.forceRestoreChat === true)) {
+            restoreChat = yielded
           }
-          await this.loadInner(modelId, { alreadyYielded: true, resident: stayLoaded && !restoreChat, runtimeLoraDir })
-          const server = this.server
-          if (!server) throw new Error('sd-server stopped before starting image generation.')
-          this.setState({ status: 'generating', progress: { stage: 'queued', detail: '', completed: null, total: null, elapsedMs: 0 }, error: null })
-          output = await executeImageRequest(
-            { kind: 'sd-server', baseUrl: server.baseUrl, modelName: path.basename(entry.path) },
-            params,
-            ctl.signal,
-            (progress) => this.setState({ progress })
-          )
-          this.setState({ status: 'ready', progress: null, log: server.logLines(), error: null })
         }
+        work.phase(`Waiting for ${entry.name} to load`)
+        await this.loadInner(modelId, { alreadyYielded: true, resident: stayLoaded && !restoreChat, runtimeLoraDir })
+        const server = this.server
+        if (!server) throw new Error('sd-server stopped before starting image generation.')
+        this.setState({ status: 'generating', preview: null, error: null })
+        output = await executeImageRequest(
+          { kind: 'sd-server', baseUrl: server.baseUrl, modelName: path.basename(entry.path) },
+          params,
+          signal,
+          imageProgressOn(work, (preview) => this.setState({ preview }))
+        )
+        this.setState({ status: 'ready', preview: null, log: server.logLines(), error: null })
+      }
 
-        this.models.touch(modelId)
-        const fileName = `${safeSlug(req.name || prompt)}${extForMime(output.mime)}`
-        const asset = data.assets.registerBytes(fileName, output.bytes, {
-          tool: req.originTool ?? (req.sourceAssetId ? 'edit_image' : 'generate_image'),
-          sessionId: req.sessionId ?? null,
-          original: prompt.slice(0, 140)
-        })
-        const durationMs = Date.now() - started
-        const seed = output.seed ?? (req.seed ?? null)
-        try {
-          imageHistory.record({
-            kind: req.sourceAssetId ? 'edit' : 'generate',
-            prompt,
-            negativePrompt: params.negativePrompt ?? null,
-            modelId,
-            modelName: entry.name,
-            assetId: asset.id,
-            sourceAssetId: req.sourceAssetId ?? null,
-            width: output.width,
-            height: output.height,
-            steps: params.steps,
-            cfgScale: params.cfgScale,
-            seed,
-            sampler: params.sampler ?? null,
-            durationMs,
-            contextTitle: req.contextTitle?.trim() || null,
-            originTool: req.originTool ?? null
-          })
-        } catch (err) {
-          if (!isVaultLocked(err)) noteFailure(err, 'image', 'Could not save prompt history')
-        }
-        return {
-          asset,
-          seed,
+      this.models.touch(modelId)
+      const fileName = `${safeSlug(req.name || prompt)}${extForMime(output.mime)}`
+      const asset = data.assets.registerBytes(fileName, output.bytes, {
+        tool: req.originTool ?? (req.sourceAssetId ? 'edit_image' : 'generate_image'),
+        sessionId: req.sessionId ?? null,
+        original: prompt.slice(0, 140)
+      })
+      const durationMs = Date.now() - started
+      const seed = output.seed ?? (req.seed ?? null)
+      try {
+        imageHistory.record({
+          kind: req.sourceAssetId ? 'edit' : 'generate',
+          prompt,
+          negativePrompt: params.negativePrompt ?? null,
+          modelId,
+          modelName: entry.name,
+          assetId: asset.id,
+          sourceAssetId: req.sourceAssetId ?? null,
           width: output.width,
           height: output.height,
-          modelId,
-          durationMs
-        }
-      } catch (err) {
-        const wrapped = this.withVramHint(err)
-        this.setState({
-          status: this.server ? (ctl.signal.aborted ? 'ready' : 'error') : 'unloaded',
-          progress: null,
-          error: ctl.signal.aborted ? null : wrapped.message,
-          ...(this.server ? { log: this.server.logLines() } : {})
+          steps: params.steps,
+          cfgScale: params.cfgScale,
+          seed,
+          sampler: params.sampler ?? null,
+          durationMs,
+          contextTitle: req.contextTitle?.trim() || null,
+          originTool: req.originTool ?? null
         })
-        throw wrapped
-      } finally {
-        opts?.signal?.removeEventListener('abort', onCallerAbort)
-        if (!stayLoaded || restoreChat) {
-          await this.stopServerOnly()
-          this.setState({ status: 'unloaded', residency: 'ephemeral', modelId: null, modelName: null, pid: null, startedAt: null, version: null, args: [], progress: null })
-        } else {
-          this.setState({ progress: null })
-        }
-        if (restoreChat) {
-          this.setState({ progress: { stage: 'restoring_chat', detail: 'Reloading chat model…', completed: null, total: null, elapsedMs: 0 } })
-          await restoreChat().catch((err: unknown) => noteFailure(err, 'server', 'Could not reload llama-server after image generation'))
-          this.setState({ progress: null })
-        }
-        if (this.activeJob === ctl) this.activeJob = null
-        this.setState({ busyCount: Math.max(0, this.state.busyCount - 1) })
-        if (this.server && this.state.residency === 'resident' && this.state.busyCount === 0) this.touchIdle()
+      } catch (err) {
+        if (!isVaultLocked(err)) noteFailure(err, 'image', 'Could not save prompt history')
       }
-    })
+      return {
+        asset,
+        seed,
+        width: output.width,
+        height: output.height,
+        modelId,
+        durationMs
+      }
+    } catch (err) {
+      const wrapped = this.withVramHint(err)
+      this.setState({
+        status: this.server ? (signal.aborted ? 'ready' : 'error') : 'unloaded',
+        preview: null,
+        error: signal.aborted ? null : wrapped.message,
+        ...(this.server ? { log: this.server.logLines() } : {})
+      })
+      throw wrapped
+    } finally {
+      opts?.signal?.removeEventListener('abort', onCallerAbort)
+      if (!stayLoaded || restoreChat) {
+        await this.stopServerOnly()
+        this.setState({ status: 'unloaded', residency: 'ephemeral', modelId: null, modelName: null, pid: null, startedAt: null, version: null, args: [], preview: null })
+      } else {
+        this.setState({ preview: null })
+      }
+      if (restoreChat) {
+        work.phase('Reloading the chat model')
+        await restoreChat().catch((err: unknown) => noteFailure(err, 'server', 'Could not reload llama-server after image generation'))
+      }
+      if (this.activeJob === work) this.activeJob = null
+      this.setState({ busyCount: Math.max(0, this.state.busyCount - 1) })
+      if (this.server && this.state.residency === 'resident' && this.state.busyCount === 0) this.touchIdle()
+    }
+  }
+
+  /** Stops sd-server starting up, through its work. */
+  private stopStarting(): void {
+    if (this.starting) engineWork.cancel(this.starting.id)
   }
 }

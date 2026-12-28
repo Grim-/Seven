@@ -1,24 +1,35 @@
 import { useCallback, useMemo } from 'react'
-import { ClipboardPaste, Copy, Plug, Wrench } from 'lucide-react'
+import { ClipboardPaste, Copy, ListTree, Plug, Wrench } from 'lucide-react'
 import {
   ADDED_INPUTS_KEY,
+  boundProperty,
+  makeNodeProperty,
   COLLAPSED_KEY,
   EXPANDED_INPUTS_KEY,
   EXPANDED_OUTPUTS_KEY,
   EXPOSED_PORTS_KEY,
+  PROPERTY_PARAM,
   SETTINGS_OPEN_KEY,
+  SETTINGS_TAB_KEY,
   exposedPorts,
   graphTypeRegistry,
   inlineKey,
   inputParts,
+  isGrid,
   nodeInputs,
   nodeOutputs,
   nodeParamFields,
   nodeParams,
   outputType,
+  partHint,
+  partLabel,
+  portShapeOf,
+  portTypeLabel,
   splitPort,
+  valueNodeFor,
   valuePart,
   valueParts,
+  wireConversionNote,
   wireFit,
   wireTarget,
   type GraphNodeRun,
@@ -35,6 +46,10 @@ import type { ExtensionParamField } from '@shared/extensions/paramSchema'
 import type { UndoableSetter } from '../../lib/commandHistory'
 import type { MenuItem } from '../ui'
 import { InlinePortEditor, hasPortEditor, readPortDefault } from './portEditors'
+import { measureNodeHeight } from './layout'
+import { insertOrderedEdgeByY, reorderPortEdges, syncOrderedEdgesFromCanvasMove } from './orderedPorts'
+import { buildParamSettingSpecs, type ParamSettingSpec } from './paramPortRows'
+import { bySection, settingTabs } from './settingTabs'
 import { copyPortValue, useGraphClipboard, type PortValueClipboard } from './graphClipboard'
 import { toast } from '../../store/toasts'
 import { diagnoseGraph, graphCheckRegistry, type GraphCheckDef, type GraphFix, type GraphProblem } from './problems'
@@ -49,6 +64,29 @@ export const toneOf = (type: PortType | null | undefined): GraphPortTone => (gra
 
 /** The semantic flow role of a type, from its registration. */
 const flowOf = (type: PortType | null | undefined): 'event' | 'data' | undefined => graphTypeRegistry.get(type?.type ?? '')?.flow
+
+/** True when a runtime `GraphValue` is carried per cell across a 2D spatial grid (`Map` or `Field[T]`). */
+function valueSpatial(value: GraphValue | null | undefined): boolean {
+  if (!value) return false
+  if (value.kind === 'map') return true
+  if (value.kind === 'number') return value.lanes.some(isGrid)
+  if (value.kind === 'tile') return isGrid(value.code)
+  if (value.kind === 'biome') return isGrid(value.id)
+  return false
+}
+
+/** Short unwired fallback line for input port tooltips. */
+function defaultNoteOf(spec: MapInputSpec): string | undefined {
+  if (spec.type.type === 'trigger' || spec.wireOnly) return undefined
+  const def = readPortDefault(spec)
+  if (typeof def === 'number') return `Default when unwired: ${def}`
+  if (typeof def === 'boolean') return `Default when unwired: ${def ? 'True' : 'False'}`
+  if (typeof def === 'string' && def) return `Default when unwired: "${def}"`
+  if (Array.isArray(def) && def.length > 0 && def.length <= 4 && def.every((x) => typeof x === 'number')) {
+    return `Default when unwired: (${def.join(', ')})`
+  }
+  return spec.optional ? 'Optional when unwired' : undefined
+}
 
 /** Width of a node whose inputs carry their own controls, so a control and an output share a row. */
 const EDITOR_NODE_WIDTH = 372
@@ -85,6 +123,8 @@ export interface GraphDocEditorOptions<N extends PlacedNodeDoc, G extends Placed
   afterInline?: (graph: G, nodeId: string, portId: string, raw: unknown) => G
   /** A node's body height (a node showing a picture is taller); 28 when not given. */
   bodyOf?: (def: GraphNodeSpec, run: GraphNodeRun | undefined) => { bodyHeight: number; bodyFlush?: boolean }
+  /** A Value node was just made into this graph property (from its right-click menu): show it. */
+  onPropertyMade?: (propertyId: string) => void
 }
 
 /** The selected node, its settings (the inspector's fields) and how to change them. */
@@ -103,11 +143,13 @@ export type GraphDocEditorProps<N> = Pick<
   | 'edges'
   | 'entryNodeId'
   | 'templates'
+  | 'legendDefs'
   | 'selectedNodeId'
   | 'onSelectNode'
   | 'onMoveNodes'
   | 'onConnect'
   | 'canConnect'
+  | 'describeConnection'
   | 'onDisconnect'
   | 'onAddNode'
   | 'onDeleteNodes'
@@ -115,10 +157,12 @@ export type GraphDocEditorProps<N> = Pick<
   | 'extraPortMenuItems'
   | 'onAddInput'
   | 'onToggleFold'
+  | 'onPickFoldTab'
   | 'onSetCollapsed'
   | 'onTogglePortExposed'
   | 'onRemoveInput'
   | 'onTogglePortExpand'
+  | 'onReorderPortEdges'
   | 'clipboard'
 >
 
@@ -141,13 +185,15 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
   onSelectNode,
   nodeDefaults = {},
   afterInline,
-  bodyOf
+  bodyOf,
+  onPropertyMade
 }: GraphDocEditorOptions<N, G>) {
+  const properties = graph.properties
   const templates = useMemo<GraphNodeTemplate[]>(
     () =>
       [...defs]
         .sort((a, b) => (a.order ?? 100) - (b.order ?? 100))
-        .map((def) => ({
+        .map<GraphNodeTemplate>((def) => ({
           kind: def.id,
           group: def.group ?? 'Nodes',
           groupOrder: def.groupOrder,
@@ -155,15 +201,31 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
           label: def.label,
           description: def.description,
           tone: toneOf(def.outputs[0]?.type)
-        })),
-    [defs]
+        }))
+        .concat(
+          (properties ?? []).flatMap((p) => {
+            const def = valueNodeFor(defs, p.type)
+            return def
+              ? [{ kind: def.id, id: `${PROPERTY_PARAM}/${p.id}`, group: 'Properties', label: p.name, description: p.hint ?? `This graph’s ${p.name}`, tone: toneOf({ type: p.type }), params: { [PROPERTY_PARAM]: p.id } }]
+              : []
+          })
+        ),
+    [defs, properties]
   )
 
   /** Stores an input's inline value. */
   const setInline = useCallback(
     (nodeId: string, portId: string, raw: unknown) =>
       setGraph((prev) => {
-        const next = { ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? { ...n, params: { ...n.params, [inlineKey(portId)]: raw } } : n)) }
+        const next = {
+          ...prev,
+          nodes: prev.nodes.map((n) => {
+            if (n.id !== nodeId) return n
+            const params = { ...n.params, [inlineKey(portId)]: raw }
+            if (raw === undefined) delete params[inlineKey(portId)]
+            return { ...n, params }
+          })
+        }
         return afterInline ? afterInline(next, nodeId, portId, raw) : next
       }),
     [setGraph, afterInline]
@@ -235,6 +297,15 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     [graph.nodes, lookup, canPastePort]
   )
 
+  const patchNode = useCallback(
+    (nodeId: string, update: (n: N) => N) => setGraph((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? update(n) : n)) })),
+    [setGraph]
+  )
+
+  type SettingEntry =
+    | { kind: 'port'; id: string; section?: string; common?: boolean; spec: MapInputSpec }
+    | { kind: 'param'; id: string; section?: string; common?: boolean; param: ParamSettingSpec }
+
   const editorNodes = useMemo<GraphNodeItem<N>[]>(() => {
     const added = (node: N) => new Set(stringList(node.params[ADDED_INPUTS_KEY]))
     /** What the wire into an input gave on the last run (its parts follow from it: a Map's channels). */
@@ -247,12 +318,57 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     }
     /** The inputs with a wire into them or into one of their parts. */
     const wiredInto = (node: N) => new Set(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => splitPort(wireTarget(lookup, graph, e) ?? '')[0]))
-    const foldOpen = (node: N) => node.params[SETTINGS_OPEN_KEY] === true
-    /** The node's own inputs, then its setting inputs: all of them when unfolded, else only the wired ones. */
-    const inputPorts = (def: GraphNodeSpec, node: N) => {
-      const open = foldOpen(node)
+    const isFoldOpen = (node: N, hasTabs: boolean) =>
+      hasTabs ? node.params[SETTINGS_OPEN_KEY] !== false : node.params[SETTINGS_OPEN_KEY] === true
+
+    const paramSpecsOf = (def: GraphNodeSpec, node: N, inputs: readonly MapInputSpec[]): ParamSettingSpec[] => {
+      let fields: ExtensionParamField[] = []
+      let values: Record<string, unknown> = node.params
+      try {
+        fields = nodeParamFields(def, node.params).filter((f) => f.id !== '$seed' || def.seeded)
+        values = nodeParams(def, node.params)
+      } catch (err) {
+        noteFailure('graph', `Could not read settings for "${def.label}"`)(err)
+        return []
+      }
+      return buildParamSettingSpecs(fields, values, new Set(inputs.map((i) => i.id)), (patch) =>
+        patchNode(node.id, (n) => ({ ...n, params: { ...n.params, ...patch } }))
+      )
+    }
+
+    /**
+     * Partitions a node's inputs and inline settings into:
+     * - `above`: primary inputs (`!isSetting`), small standalone choice rows, AND every wired setting port (always pinned in sight!)
+     * - `under`: unwired settings of the active tab (when open) or unfolded settings list
+     */
+    const shownInputs = (def: GraphNodeSpec, node: N) => {
+      const inputs = nodeInputs(def, node.params)
+      const settingPorts = inputs.filter(isSetting)
+      const own = inputs.filter((p) => !isSetting(p))
+      const paramSpecs = paramSpecsOf(def, node, inputs)
+      const inlineParams = settingPorts.length === 0 && paramSpecs.length <= 2 ? paramSpecs : []
+      const foldedParams = inlineParams.length ? [] : paramSpecs
+
+      const entries: SettingEntry[] = [
+        ...settingPorts.map<SettingEntry>((spec) => ({ kind: 'port', id: spec.id, section: spec.section, common: spec.common, spec })),
+        ...foldedParams.map<SettingEntry>((param) => ({ kind: 'param', id: param.port.id, section: param.section, common: param.common, param }))
+      ]
       const wired = wiredInto(node)
-      return nodeInputs(def, node.params).filter((p) => !isSetting(p) || open || wired.has(p.id))
+      const pinnedEntries = entries.filter((e): e is Extract<SettingEntry, { kind: 'port' }> => e.kind === 'port' && wired.has(e.spec.id))
+      const aboveEntries: SettingEntry[] = [
+        ...inlineParams.map<SettingEntry>((param) => ({ kind: 'param', id: param.port.id, section: param.section, common: param.common, param })),
+        ...own.map<SettingEntry>((spec) => ({ kind: 'port', id: spec.id, section: spec.section, common: spec.common, spec })),
+        ...pinnedEntries
+      ]
+      const tabs = settingTabs(entries)
+      const open = isFoldOpen(node, tabs.length > 0)
+      if (!tabs.length) {
+        const under = open ? [...bySection(entries).values()].flat().filter((e) => e.kind === 'param' || !wired.has(e.spec.id)) : []
+        return { entries, paramSpecs, tabs, tab: undefined, open, above: aboveEntries, under, headed: true }
+      }
+      const tab = tabs.find((t) => t.id === node.params[SETTINGS_TAB_KEY]) ?? tabs[0]
+      const under = open ? tab.inputs.filter((e) => e.kind === 'param' || !wired.has(e.spec.id)) : []
+      return { entries, paramSpecs, tabs, tab, open, above: aboveEntries, under, headed: tab.headed }
     }
     /** Part rows currently shown under an input (when unfolded, or while a part is wired). */
     const shownInputParts = (node: N, spec: MapInputSpec) => {
@@ -261,25 +377,51 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
       const partWired = new Set(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => e.toPort))
       return { parts, unfolded, shown: parts.filter((p) => unfolded || partWired.has(p.id)) }
     }
-    const settingsFold = (def: GraphNodeSpec, node: N) => {
-      const settings = nodeInputs(def, node.params).filter(isSetting)
-      if (!settings.length) return {}
-      const shown = inputPorts(def, node)
-      const shownIds = new Set(shown.map((p) => p.id))
-      // Count every rendered row above the fold (each non-setting input plus any expanded/wired child part rows).
-      const foldAt = shown.filter((p) => !isSetting(p)).reduce((count, p) => count + 1 + shownInputParts(node, p).shown.length, 0)
+    const foldedPortSummary = (spec: MapInputSpec): GraphPort => ({
+      id: spec.id,
+      label: spec.label,
+      hint: spec.hint,
+      tone: spec.tone ?? toneOf(spec.type),
+      flow: spec.flow ?? flowOf(spec.type),
+      shape: spec.shape ?? portShapeOf(spec.type.type),
+      typeLabel: portTypeLabel(spec.type)
+    })
+    const settingsFold = (node: N, shownIn: ReturnType<typeof shownInputs>) => {
+      const { entries, tabs, tab, open, above, under } = shownIn
+      if (!entries.length) return {}
+      const shownIds = new Set([...above, ...under].map((e) => e.id))
+      const unwiredCount = entries.filter((e) => e.kind === 'param' || !above.some((a) => a.id === e.id)).length
+      if (unwiredCount === 0 && !tabs.length) return {}
+      // Count every rendered row above the fold (each input/param there plus any expanded/wired child part rows).
+      const foldAt = above.reduce((count, e) => count + 1 + (e.kind === 'port' ? shownInputParts(node, e.spec).shown.length : 0), 0)
       return {
-        foldLabel: `Settings (${settings.length})`,
+        foldLabel: `Settings (${unwiredCount})`,
         foldAt,
-        foldOpen: foldOpen(node),
-        foldedInputs: settings.filter((p) => !shownIds.has(p.id)).map((p) => ({ id: p.id, label: p.label, hint: p.hint, tone: toneOf(p.type) }))
+        foldOpen: open,
+        ...(tab
+          ? {
+              foldTabs: tabs.map((t) => ({
+                id: t.id,
+                label: t.label,
+                ports: t.inputs
+                  .filter((e): e is Extract<SettingEntry, { kind: 'port' }> => e.kind === 'port' && !shownIds.has(e.id))
+                  .map((e) => foldedPortSummary(e.spec))
+              })),
+              foldTab: tab.id
+            }
+          : {}),
+        foldedInputs: entries
+          .filter((e): e is Extract<SettingEntry, { kind: 'port' }> => e.kind === 'port' && !shownIds.has(e.id))
+          .map((e) => foldedPortSummary(e.spec))
       }
     }
     /** Output rows: each port, then its parts when unfolded. Wired parts always stay listed so their wires stay put. */
     const outputRows = (def: GraphNodeSpec, node: N, outputs: Partial<Record<string, GraphValue>> | undefined): GraphPort[] => {
       const expanded = new Set(stringList(node.params[EXPANDED_OUTPUTS_KEY]))
-      return nodeOutputs(def, node.params).flatMap<GraphPort>((o) => {
+      return nodeOutputs(def, node.params, graph).flatMap<GraphPort>((o) => {
         const value = outputs?.[o.id]
+        const resolvedType = outputType(lookup, graph, node.id, o.id, run) ?? o.type
+        const spatial = valueSpatial(value)
         const typeDef = graphTypeRegistry.get(o.type.type)
         const partIds = value
           ? valueParts(value).map((p) => p.id)
@@ -288,8 +430,12 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
           id: o.id,
           label: o.label,
           hint: o.hint,
-          tone: toneOf(outputType(lookup, graph, node.id, o.id, run)),
-          flow: flowOf(outputType(lookup, graph, node.id, o.id, run)),
+          tone: o.tone ?? toneOf(resolvedType),
+          flow: o.flow ?? flowOf(resolvedType),
+          shape: o.shape ?? portShapeOf(resolvedType.type, spatial),
+          typeLabel: spatial && resolvedType.type !== 'map' ? `${portTypeLabel(resolvedType)} Grid` : portTypeLabel(resolvedType),
+          ordered: o.ordered,
+          addStepLabel: o.addStepLabel,
           expandable: partIds.length > 0,
           expanded: expanded.has(o.id),
           // An output node's results are always the graph's outputs, so only other nodes' outputs can be exposed.
@@ -302,12 +448,20 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
         if (!parts.length && !wired.length) return [row]
         return [
           row,
-          ...[...new Set([...parts, ...wired])].map((part) => ({
-            id: `${o.id}.${part}`,
-            label: part,
-            tone: toneOf(outputType(lookup, graph, node.id, `${o.id}.${part}`, run)),
-            child: true
-          }))
+          ...[...new Set([...parts, ...wired])].map((part) => {
+            const childType = outputType(lookup, graph, node.id, `${o.id}.${part}`, run)
+            const childVal = value ? valuePart(value, part) : null
+            const childSpatial = valueSpatial(childVal)
+            return {
+              id: `${o.id}.${part}`,
+              label: partLabel(resolvedType.type, part, value),
+              hint: partHint(resolvedType.type, part, value),
+              tone: toneOf(childType),
+              shape: portShapeOf(childType?.type, childSpatial),
+              typeLabel: childType ? (childSpatial && childType.type !== 'map' ? `${portTypeLabel(childType)} Grid` : portTypeLabel(childType)) : undefined,
+              child: true
+            }
+          })
         ]
       })
     }
@@ -339,50 +493,77 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
       const nodeRun = run?.nodes.get(node.id)
       const issue = nodeRun?.issues[0]
       const summary = def?.summarize?.(node.params, nodeRun?.outputs ?? null)
+      const shownIn = def ? shownInputs(def, node) : null
+      const headed = new Set(shownIn?.headed ? shownIn.under : [])
       return {
         id: node.id,
-        title: node.label || def?.label || node.kind,
+        title: node.label || def?.titleFor?.(node.params, graph) || def?.label || node.kind,
         subtitle: issue ? `Error: ${issue}` : summary || def?.group,
-        badge: nodeRun ? `${Math.round(nodeRun.ms)}ms` : def?.group?.slice(0, 3).toUpperCase(),
-        accentTone: issue || !def ? 'alert' : toneOf(def.outputs[0]?.type),
+        badge: nodeRun ? `${Math.round(nodeRun.ms)}ms` : def?.badge,
+        accentTone: issue || !def ? 'alert' : (def.tone ?? toneOf(def.outputs[0]?.type)),
         x: node.x,
         y: node.y,
         isEntry: def?.isEntry,
         collapsed: node.params[COLLAPSED_KEY] === true,
         ...(def && bodyOf ? bodyOf(def, nodeRun) : { bodyHeight: 28 }),
-        width: def && nodeInputs(def, node.params).some(hasPortEditor) ? EDITOR_NODE_WIDTH : undefined,
-        inputs: def
-          ? inputPorts(def, node).flatMap<GraphPort>((i) => {
+        width: def && (nodeInputs(def, node.params).some(hasPortEditor) || (shownIn?.paramSpecs.length ?? 0) > 0) ? EDITOR_NODE_WIDTH : undefined,
+        inputs: shownIn
+          ? [...shownIn.above, ...shownIn.under].flatMap<GraphPort>((entry) => {
+              const section = headed.has(entry) ? entry.section : undefined
+              if (entry.kind === 'param') {
+                return [{ ...entry.param.port, section }]
+              }
+              const i = entry.spec
+              // An input that follows the graph shows what it follows, and goes on following it once set back to that.
+              const follows = i.placeholderIn?.(graph)
+              const spec = follows ? { ...i, placeholder: follows } : i
+              const followed = follows && JSON.stringify(readPortDefault(spec))
               const { parts, unfolded, shown } = shownInputParts(node, i)
               // A wire into the whole input replaces its inline value, so its field goes (a part wire leaves the other parts).
               const wired = graph.edges.some((e) => e.toNodeId === node.id && wireTarget(lookup, graph, e) === i.id)
+              const inVal = incoming(node, i.id)
+              const inSpatial = valueSpatial(inVal)
               const row: GraphPort = {
                 id: i.id,
                 label: i.label,
                 hint: i.hint,
-                section: i.section,
-                tone: toneOf(i.type),
-                flow: flowOf(i.type),
+                section,
+                tone: i.tone ?? toneOf(i.type),
+                flow: i.flow ?? flowOf(i.type),
+                shape: i.shape ?? portShapeOf(i.type.type, inSpatial),
+                typeLabel: portTypeLabel(i.type),
+                defaultNote: defaultNoteOf(spec),
                 removable: added(node).has(i.id),
                 preset: i.default !== undefined || i.stored !== undefined || !!i.optional,
-                exposed: exposedPorts(node.params).includes(i.id),
                 expandable: parts.length > 0,
                 expanded: unfolded,
                 editor:
                   hasPortEditor(i) && !wired ? (
-                    <InlinePortEditor spec={i} value={node.params[inlineKey(i.id)]} onChange={(raw) => setInline(node.id, i.id, raw)} />
+                    <InlinePortEditor spec={spec} value={node.params[inlineKey(i.id)]} onChange={(raw) => setInline(node.id, i.id, followed && JSON.stringify(raw) === followed ? undefined : raw)} />
                   ) : undefined
               }
-              return [row, ...shown.map((p) => ({ id: p.id, label: p.label, section: i.section, tone: toneOf(p.type), child: true }))]
+              return [
+                row,
+                ...shown.map((p) => ({
+                  id: p.id,
+                  label: p.label,
+                  hint: p.hint,
+                  section,
+                  tone: toneOf(p.type),
+                  shape: portShapeOf(p.type.type),
+                  typeLabel: portTypeLabel(p.type),
+                  child: true
+                }))
+              ]
             })
           : wiredPorts(graph.edges.filter((e) => e.toNodeId === node.id).map((e) => e.toPort)),
         addInputLabel: def?.variadic?.addLabel,
-        ...(def ? settingsFold(def, node) : {}),
+        ...(shownIn ? settingsFold(node, shownIn) : {}),
         outputs: def ? outputRows(def, node, nodeRun?.outputs) : wiredPorts(graph.edges.filter((e) => e.fromNodeId === node.id).map((e) => e.fromPort)),
         data: node
       }
     }
-  }, [graph, run, lookup, setInline, bodyOf])
+  }, [graph, run, lookup, setInline, patchNode, bodyOf])
 
   /** What a node took in and gives, by type: `A Biome · B Biome · T Color ▦ → Biome ▦` (▦ = per cell). */
   const typesLine = useCallback(
@@ -406,10 +587,6 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     [sharedChecks, checks, graph, run, lookup]
   )
   const applyFix = useCallback((fix: GraphFix<G>) => setGraph((prev) => fix.apply(prev)), [setGraph])
-  const patchNode = useCallback(
-    (nodeId: string, update: (n: N) => N) => setGraph((prev) => ({ ...prev, nodes: prev.nodes.map((n) => (n.id === nodeId ? update(n) : n)) })),
-    [setGraph]
-  )
   const onAddInput = useCallback(
     (nodeId: string) =>
       patchNode(nodeId, (n) => ({
@@ -447,6 +624,10 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => wireFit(lookup, graph, fromNodeId, fromPort, toNodeId, toPort, run) === null,
     [graph, run, lookup]
   )
+  const describeConnection = useCallback(
+    (fromNodeId: string, fromPort: string, toNodeId: string, toPort: string) => wireConversionNote(lookup, graph, fromNodeId, fromPort, toNodeId, toPort, run),
+    [graph, run, lookup]
+  )
   const onTogglePortExposed = useCallback(
     (nodeId: string, portId: string) =>
       patchNode(nodeId, (n) => {
@@ -464,11 +645,98 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     [setGraph]
   )
   const onToggleFold = useCallback(
-    (nodeId: string) => patchNode(nodeId, (n) => ({ ...n, params: { ...n.params, [SETTINGS_OPEN_KEY]: n.params[SETTINGS_OPEN_KEY] !== true } })),
+    (nodeId: string) => {
+      const curOpen = editorNodes.find((x) => x.id === nodeId)?.foldOpen ?? false
+      patchNode(nodeId, (n) => ({ ...n, params: { ...n.params, [SETTINGS_OPEN_KEY]: !curOpen } }))
+    },
+    [editorNodes, patchNode]
+  )
+  /** Shows a tab of a node's settings, unfolding them. */
+  const onPickFoldTab = useCallback(
+    (nodeId: string, tab: string) => patchNode(nodeId, (n) => ({ ...n, params: { ...n.params, [SETTINGS_OPEN_KEY]: true, [SETTINGS_TAB_KEY]: tab } })),
     [patchNode]
   )
+  /** Makes a Value node into a new graph property named after it, starting at its value, and binds it to it. */
+  const makeProperty = useCallback(
+    (nodeId: string) => {
+      const node = graph.nodes.find((n) => n.id === nodeId)
+      const def = node ? lookup.get(node.kind) : undefined
+      if (!node || !def?.valueType) return
+      const own = nodeInputs(def, node.params)[0]
+      const value = def.heldValue?.(node.params) ?? (own ? readPortDefault(own) : undefined)
+      const made = makeNodeProperty(graph, nodeId, {
+        name: node.label || def.label,
+        type: def.valueType,
+        ...(value !== undefined ? { value } : {}),
+        ...(own?.span ? { span: own.span } : {})
+      })
+      setGraph(() => made.graph, 'Make property')
+      onPropertyMade?.(made.id)
+    },
+    [graph, lookup, setGraph, onPropertyMade]
+  )
+
+  /** One-click: creates an exposed GraphProperty from an input port, spawns its bound Value node, and wires it in. */
+  const exposeInputAsProperty = useCallback(
+    (nodeId: string, spec: MapInputSpec) => {
+      const node = graph.nodes.find((n) => n.id === nodeId)
+      const valDef = valueNodeFor(defs, spec.type.type)
+      if (!node || !valDef) return
+      const stored = node.params[inlineKey(spec.id)]
+      const effective = stored !== undefined ? stored : readPortDefault(spec)
+      const existingIds = new Set((graph.properties ?? []).map((p) => p.id))
+      const slug =
+        spec.label
+          .toLowerCase()
+          .replace(/[^a-z0-9]+/g, '_')
+          .replace(/^_|_$/g, '') || 'prop'
+      let propId = slug
+      for (let i = 2; existingIds.has(propId); i++) propId = `${slug}_${i}`
+      const prop = {
+        id: propId,
+        name: spec.label,
+        type: spec.type.type,
+        exposed: true,
+        ...(effective !== undefined ? { value: effective } : {}),
+        ...(spec.hint ? { hint: spec.hint } : {}),
+        ...(spec.section ? { section: spec.section } : {}),
+        ...(spec.span ? { span: spec.span } : {})
+      }
+      const valNodeId = newId('n')
+      const outPort = valDef.outputs[0]?.id ?? 'value'
+      const valNode = {
+        id: valNodeId,
+        kind: valDef.id,
+        x: Math.round(node.x - 270),
+        y: Math.round(node.y),
+        params: nodeParams(valDef, { [PROPERTY_PARAM]: propId })
+      } as N
+      setGraph(
+        (prev) => ({
+          ...prev,
+          properties: [...(prev.properties ?? []), prop],
+          nodes: [...prev.nodes, valNode],
+          edges: [
+            ...prev.edges.filter((e) => !(e.toNodeId === nodeId && e.toPort === spec.id)),
+            { id: newId('e'), fromNodeId: valNodeId, fromPort: outPort, toNodeId: nodeId, toPort: spec.id }
+          ]
+        }),
+        `Expose "${spec.label}" as property`
+      )
+      onPropertyMade?.(propId)
+      toast.success('Exposed as Property', `"${spec.label}" is now configurable wherever this graph is used`)
+    },
+    [graph, defs, setGraph, onPropertyMade]
+  )
+
   const extraNodeMenuItems = useCallback(
     (item: GraphNodeItem<N>, selection: readonly string[]): MenuItem[] => {
+      const node = graph.nodes.find((n) => n.id === item.id)
+      const def = node ? lookup.get(node.kind) : undefined
+      const propertyItems: MenuItem[] =
+        node && def?.valueType && !boundProperty(node.params)
+          ? [{ label: 'Make a property', icon: <ListTree className="h-3 w-3" />, hint: 'A property of this graph named after it, starting at its value', onSelect: () => makeProperty(item.id) }]
+          : []
       const fixes: MenuItem[] = problems
         .filter((p) => p.nodeId === item.id)
         .flatMap((p) => p.fixes ?? [])
@@ -494,9 +762,9 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
       const foldItems: MenuItem[] = item.foldLabel
         ? [{ label: item.foldOpen ? 'Hide unwired setting inputs' : 'Show settings as inputs', icon: <Plug className="h-3 w-3" />, onSelect: () => onToggleFold(item.id) }]
         : []
-      return [...pasteItems, ...fixes, ...foldItems]
+      return [...propertyItems, ...pasteItems, ...fixes, ...foldItems]
     },
-    [problems, applyFix, onToggleFold, copiedPort, matchingSelectedTargets, setInlineMany]
+    [graph.nodes, lookup, makeProperty, problems, applyFix, onToggleFold, copiedPort, matchingSelectedTargets, setInlineMany]
   )
 
   const extraPortMenuItems = useCallback(
@@ -507,7 +775,18 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
       const spec = node && def ? nodeInputs(def, node.params).find((p) => p.id === port.id) : undefined
       if (!node || !spec || !hasPortEditor(spec)) return []
 
+      const valDef = valueNodeFor(defs, spec.type.type)
       const items: MenuItem[] = [
+        ...(valDef
+          ? [
+              {
+                label: `Expose "${spec.label}" as property`,
+                icon: <Plug className="h-3.5 w-3.5 text-accent" />,
+                hint: 'Creates an exposed property and wires it here so traps, triggers, and runners can override it',
+                onSelect: () => exposeInputAsProperty(node.id, spec)
+              }
+            ]
+          : []),
         {
           label: `Copy "${spec.label}" value`,
           icon: <Copy className="h-3.5 w-3.5" />,
@@ -550,7 +829,7 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
 
       return items
     },
-    [graph.nodes, lookup, copiedPort, canPastePort, setInline, matchingSelectedTargets, setInlineMany]
+    [graph.nodes, lookup, defs, exposeInputAsProperty, copiedPort, canPastePort, setInline, matchingSelectedTargets, setInlineMany]
   )
 
   const editorEdges = useMemo(
@@ -559,13 +838,49 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
   )
   const entryNodeId = useMemo(() => graph.nodes.find((n) => lookup.get(n.kind)?.isEntry)?.id, [graph.nodes, lookup])
 
+  const isOrderedOut = useCallback(
+    (doc: G, nodeId: string, portId: string): boolean => {
+      const n = doc.nodes.find((x) => x.id === nodeId)
+      const def = n ? lookup.get(n.kind) : undefined
+      return Boolean(def && n && nodeOutputs(def, n.params, doc).some((o) => o.id === portId && o.ordered === true))
+    },
+    [lookup]
+  )
+
   const onMoveNodes = useCallback(
     (positions: Record<string, { x: number; y: number }>) =>
       setGraph(
-        (prev) => ({ ...prev, nodes: prev.nodes.map((n) => (positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n)) }),
+        (prev) => {
+          const nextNodes = prev.nodes.map((n) => (positions[n.id] ? { ...n, x: positions[n.id].x, y: positions[n.id].y } : n))
+          const syncedEdges = syncOrderedEdgesFromCanvasMove(
+            prev.nodes,
+            prev.edges,
+            positions,
+            (nId, pId) => isOrderedOut(prev, nId, pId),
+            (nId) => {
+              const item = editorNodes.find((x) => x.id === nId)
+              return item ? measureNodeHeight(item, editorEdges) : 96
+            }
+          )
+          return { ...prev, nodes: nextNodes, ...(syncedEdges ? { edges: syncedEdges } : {}) }
+        },
         'Move nodes',
         `move:${Object.keys(positions).sort().join(',')}`
       ),
+    [setGraph, isOrderedOut, editorNodes, editorEdges]
+  )
+
+  const onReorderPortEdges = useCallback(
+    (fromNodeId: string, fromPort: string, orderedEdgeIds: readonly string[], arrangedPositions?: Record<string, { x: number; y: number }>) =>
+      setGraph((prev) => ({
+        ...prev,
+        edges: reorderPortEdges(prev.edges, fromNodeId, fromPort, orderedEdgeIds),
+        ...(arrangedPositions
+          ? {
+              nodes: prev.nodes.map((n) => (arrangedPositions[n.id] ? { ...n, x: arrangedPositions[n.id].x, y: arrangedPositions[n.id].y } : n))
+            }
+          : {})
+      }), 'Reorder sequence steps'),
     [setGraph]
   )
 
@@ -575,25 +890,38 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
       setGraph((prev) => {
         const targetNode = prev.nodes.find((n) => n.id === toNodeId)
         const targetDef = targetNode ? lookup.get(targetNode.kind) : undefined
-        const firstInput = targetDef && targetNode ? nodeInputs(targetDef, targetNode.params)[0]?.id : undefined
+        const targetInputs = targetDef && targetNode ? nodeInputs(targetDef, targetNode.params) : []
+        const firstInput = targetInputs[0]?.id
         const resolvedToPort = toPort ?? firstInput
-        const exists = prev.edges.some((e) => e.fromNodeId === fromNodeId && e.fromPort === fromPort && e.toNodeId === toNodeId && e.toPort === resolvedToPort)
-        if (exists) return prev
-        // Each input takes one wire: a new wire into it replaces the one there.
-        const filtered = resolvedToPort ? prev.edges.filter((e) => !(e.toNodeId === toNodeId && (e.toPort ?? firstInput) === resolvedToPort)) : prev.edges
-        return { ...prev, edges: [...filtered, { id: newId('e'), fromNodeId, fromPort, toNodeId, toPort: resolvedToPort }] }
+        const fromOrdered = isOrderedOut(prev, fromNodeId, fromPort)
+        if (!fromOrdered) {
+          const exists = prev.edges.some(
+            (e) => e.fromNodeId === fromNodeId && e.fromPort === fromPort && e.toNodeId === toNodeId && e.toPort === resolvedToPort
+          )
+          if (exists) return prev
+        }
+        const targetSpec = targetInputs.find((i) => i.id === resolvedToPort)
+        const isEventTarget = Boolean(targetSpec && (targetSpec.flow === 'event' || flowOf(targetSpec.type) === 'event'))
+        // Data inputs take a single incoming wire (replacing any previous wire); event/flow inputs accept fan-in and multi-step sequences.
+        const filtered =
+          resolvedToPort && !isEventTarget
+            ? prev.edges.filter((e) => !(e.toNodeId === toNodeId && (e.toPort ?? firstInput) === resolvedToPort))
+            : prev.edges
+        const created = { id: newId('e'), fromNodeId, fromPort, toNodeId, toPort: resolvedToPort }
+        const edges = fromOrdered ? insertOrderedEdgeByY(prev.nodes, filtered, created) : [...filtered, created]
+        return { ...prev, edges }
       })
     },
-    [setGraph, lookup]
+    [setGraph, lookup, isOrderedOut]
   )
 
   const onDisconnect = useCallback((edgeId: string) => setGraph((prev) => ({ ...prev, edges: prev.edges.filter((e) => e.id !== edgeId) })), [setGraph])
 
   const onAddNode = useCallback(
-    (kind: string, at: { x: number; y: number }, autoConnectFrom?: { fromNodeId: string; fromPort: string }) => {
+    (kind: string, at: { x: number; y: number }, autoConnectFrom?: { fromNodeId: string; fromPort: string }, params?: Record<string, unknown>) => {
       const def = lookup.get(kind)
       const id = newId('n')
-      const saved = nodeDefaults[kind] ?? {}
+      const saved = { ...(nodeDefaults[kind] ?? {}), ...params }
       const nextNode = { id, kind, x: Math.round(at.x), y: Math.round(at.y), params: def ? nodeParams(def, saved) : { ...saved } } as N
       const firstInput = def ? nodeInputs(def, nextNode.params)[0] : undefined
       setGraph((prev) => ({
@@ -608,6 +936,16 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
       return id
     },
     [lookup, nodeDefaults, setGraph, onSelectNode]
+  )
+
+  /** Places the Value node of a property's type, bound to it (a property dragged onto the canvas). */
+  const placeProperty = useCallback(
+    (propertyId: string, at: { x: number; y: number }) => {
+      const p = graph.properties?.find((q) => q.id === propertyId)
+      const def = p ? valueNodeFor(defs, p.type) : undefined
+      return def ? onAddNode(def.id, at, undefined, { [PROPERTY_PARAM]: propertyId }) : undefined
+    },
+    [defs, graph.properties, onAddNode]
   )
 
   const clipboard = useGraphClipboardProps({
@@ -662,11 +1000,13 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     edges: editorEdges,
     entryNodeId,
     templates,
+    legendDefs: defs,
     selectedNodeId,
     onSelectNode,
     onMoveNodes,
     onConnect,
     canConnect,
+    describeConnection,
     onDisconnect,
     onAddNode,
     onDeleteNodes,
@@ -674,12 +1014,14 @@ export function useGraphDocEditor<N extends PlacedNodeDoc, G extends PlacedGraph
     extraPortMenuItems,
     onAddInput,
     onToggleFold,
+    onPickFoldTab,
     onSetCollapsed,
     onTogglePortExposed,
     onRemoveInput,
     onTogglePortExpand,
+    onReorderPortEdges,
     clipboard
   }
 
-  return { editorProps, problems, applyFix, patchNode, typesLine, selected }
+  return { editorProps, problems, applyFix, patchNode, typesLine, selected, placeProperty }
 }

@@ -5,7 +5,7 @@ registerMapGenMaterial({
   label: 'Lava',
   description: 'Molten rock. Blocks walking.',
   tags: ['liquid', 'hot'],
-  match: ['Lava', 'Water_Lava'],
+  collision: 'when_allowed',
   code: 7,
   color: [0.95, 0.35, 0.08, 1],
   heat: 1,

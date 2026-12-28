@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { Check, Download, ImageIcon, Package, RefreshCw } from 'lucide-react'
-import type { ContentPackCatalog, ContentPackProgress } from '@shared/contentPacks'
-import { engine, on } from '../../lib/ipc'
+import { CONTENT_PACKS_WORK_AREA, type ContentPackCatalog } from '@shared/contentPacks'
+import { engine } from '../../lib/ipc'
 import { cn } from '../../lib/cn'
 import { failed } from '../../lib/notify'
 import { toast } from '../../store/toasts'
@@ -9,6 +9,7 @@ import { useData } from '../../store/data'
 import { useApp } from '../../store/app'
 import { setViewPlace } from '../../lib/viewPlace'
 import { Button, SettingCard, SettingGrid } from '../../components/ui'
+import { LatestWork } from '../../components/work/LatestWork'
 
 function formatSize(bytes?: number): string {
   if (!bytes || !Number.isFinite(bytes)) return ''
@@ -26,7 +27,6 @@ export function ContentPacks() {
   const [loading, setLoading] = useState(true)
   const [selected, setSelected] = useState<Record<string, boolean>>({})
   const [installing, setInstalling] = useState(false)
-  const [progress, setProgress] = useState<Record<string, ContentPackProgress>>({})
 
   const loadCatalog = async () => {
     setLoading(true)
@@ -49,9 +49,6 @@ export function ContentPacks() {
 
   useEffect(() => {
     void loadCatalog()
-    return on('contentPacks.progress', (p) => {
-      setProgress((prev) => ({ ...prev, [p.packId]: p }))
-    })
   }, [])
 
   const packs = catalog?.packs ?? []
@@ -118,14 +115,6 @@ export function ContentPacks() {
         <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
           {packs.map((pack) => {
             const checked = Boolean(selected[pack.id])
-            const prog = progress[pack.id]
-            const pct =
-              prog?.phase === 'downloading' && prog.totalBytes
-                ? Math.min(100, Math.round(((prog.receivedBytes ?? 0) / prog.totalBytes) * 100))
-                : prog?.phase === 'importing' && prog.total
-                  ? Math.min(100, Math.round(((prog.current ?? 0) / prog.total) * 100))
-                  : null
-
             return (
               <div
                 key={pack.id}
@@ -185,27 +174,10 @@ export function ContentPacks() {
                   )}
                 </div>
 
-                {prog && prog.phase !== 'done' && (
-                  <div className="flex flex-col gap-1 border-t border-line/40 pt-1.5">
-                    <div className="flex items-center justify-between font-ui text-[10.5px]">
-                      <span className={prog.phase === 'error' ? 'text-alert' : 'text-accent'}>
-                        {prog.phase === 'downloading'
-                          ? `Downloading… ${formatSize(prog.receivedBytes)}${prog.totalBytes ? ` / ${formatSize(prog.totalBytes)}` : ''}`
-                          : prog.phase === 'extracting'
-                            ? 'Extracting archive…'
-                            : prog.phase === 'importing'
-                              ? `Importing ${prog.current ?? 0}${prog.total ? ` / ${prog.total}` : ''}…`
-                              : prog.error || 'Download failed'}
-                      </span>
-                      {pct !== null && <span className="font-data text-ink">{pct}%</span>}
-                    </div>
-                    {pct !== null && (
-                      <div className="h-1 w-full overflow-hidden bg-line/40">
-                        <div className="h-full bg-accent transition-all" style={{ width: `${pct}%` }} />
-                      </div>
-                    )}
-                  </div>
-                )}
+                {/* Its work's actions act on the work, not the pack's choice. */}
+                <div onClick={(e) => e.stopPropagation()}>
+                  <LatestWork pick={(item) => item.area === CONTENT_PACKS_WORK_AREA && item.subject === pack.id} className="border-t border-line/40 px-0 pb-0 pt-1.5" />
+                </div>
               </div>
             )
           })}

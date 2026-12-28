@@ -1,13 +1,9 @@
 import { toId } from '../ids'
-import { cleanCollision, cleanCollisionBox, cleanStateRules, newObject, type CollisionBox, type ObjectLayerData, type ObjectStateRule, type PropCollision } from '../maps'
+import { cleanCollision, cleanCollisionBox, cleanStateRules, newObject, type CollisionBox, type ObjectLayerData, type ObjectStateRule, type CollisionTypeId } from '../maps'
 import type { Point, Size } from '../shapes'
 import { cleanComponents, type ComponentDef } from './core'
+import { pieceNames } from './core/registry'
 import { cleanInteractionPoints } from './core/params'
-import {
-  cleanStoryboardBinding,
-  describeStoryboardForAgent,
-  type StoryboardBinding
-} from './storyboards'
 
 export type MapObjectGraphicSource =
   | { type: 'seven'; assetId: string }
@@ -16,17 +12,16 @@ export type MapObjectGraphicSource =
   /** One frame of a Sprite Studio atlas: the picture is `<assetId>#<spriteId>`. */
   | { type: 'atlas'; assetId: string; spriteId: string }
 
-export interface StoredMapObject extends StoryboardBinding {
+export interface StoredMapObject {
   id: string
   name: string
   image: string
   size: Size
   graphicSource?: MapObjectGraphicSource
-  collision: PropCollision
+  collision: CollisionTypeId
   collisionBox?: CollisionBox
   interactionPoints?: ComponentDef[]
   states?: ObjectStateRule[]
-  entry?: string | null
   comps?: ComponentDef[]
   /** The faction that owns each placed copy. */
   owner?: string
@@ -94,8 +89,6 @@ export function cleanStoredMapObject(raw: unknown): StoredMapObject | null {
     ...(collisionBox ? { collisionBox } : {}),
     ...(interactionPoints.length ? { interactionPoints } : {}),
     ...(states.length ? { states } : {}),
-    entry: str(v.entry) || null,
-    ...cleanStoryboardBinding(v, '', `obj_${id}`),
     ...(comps.length ? { comps } : {}),
     ...(str(v.owner) ? { owner: str(v.owner) } : {}),
     description: str(v.description),
@@ -106,7 +99,7 @@ export function cleanStoredMapObject(raw: unknown): StoredMapObject | null {
 
 /** What placing an object copies from its template: a stored object, or one of the built-in ones. */
 export type ObjectTemplate = Pick<StoredMapObject, 'name' | 'image' | 'size' | 'collision'> &
-  Partial<Pick<StoredMapObject, 'collisionBox' | 'interactionPoints' | 'states' | 'entry' | 'comps' | 'owner' | 'storyboardId' | 'subInputs' | 'graph'>>
+  Partial<Pick<StoredMapObject, 'collisionBox' | 'interactionPoints' | 'states' | 'comps' | 'owner' | 'description'>>
 
 /** A placed copy of a template at a spot on a map, carrying everything the template holds. */
 export function objectLayerFrom(template: ObjectTemplate, at: Point, name: string = template.name): ObjectLayerData {
@@ -117,12 +110,9 @@ export function objectLayerFrom(template: ObjectTemplate, at: Point, name: strin
     ...(template.collisionBox ? { collisionBox: { ...template.collisionBox } } : {}),
     ...(template.interactionPoints?.length ? { interactionPoints: structuredClone(template.interactionPoints) } : {}),
     states: structuredClone(template.states ?? []),
-    entry: template.entry ?? null,
     ...(template.comps?.length ? { comps: structuredClone(template.comps) } : {}),
     ...(template.owner ? { owner: template.owner } : {}),
-    ...(template.storyboardId ? { storyboardId: template.storyboardId } : {}),
-    ...(template.subInputs ? { subInputs: structuredClone(template.subInputs) } : {}),
-    ...(template.graph ? { graph: structuredClone(template.graph) } : {})
+    ...(template.description ? { description: template.description } : {})
   }
 }
 
@@ -132,8 +122,7 @@ export function blankStoredMapObject(): StoredMapObject {
     name: '',
     image: '',
     size: { w: 32, h: 32 },
-    collision: 'solid',
-    entry: null,
+    collision: 'when_allowed',
     comps: [],
     description: '',
     tags: [],
@@ -142,11 +131,9 @@ export function blankStoredMapObject(): StoredMapObject {
 }
 
 export function storedMapObjectText(o: StoredMapObject): string {
-  const lines: string[] = [`# Object: ${o.name}`, `Collision: ${o.collision}`]
+  const lines: string[] = [`# Object: ${o.name}`, `Collision: ${o.collision || 'none'}`]
   if (o.description) lines.push(o.description)
-  if (o.entry) lines.push(`Linked Entry: ${o.entry}`)
-  if (o.storyboardId) lines.push(`Storyboard: @storyboard:${o.storyboardId}`)
-  else if (o.graph && o.graph.nodes.length > 0) lines.push(`Storyboard:\n${describeStoryboardForAgent(o.graph)}`)
+  if (o.comps?.length) lines.push(`Pieces: ${pieceNames(o.comps)}`)
   if (o.tags.length) lines.push(`Tags: ${o.tags.map((tg) => `#${tg}`).join(' ')}`)
   return lines.join('\n\n')
 }

@@ -2,12 +2,12 @@ import { useCallback, useEffect, useMemo, useRef, useState, type PointerEvent as
 import { createPortal } from 'react-dom'
 import { create } from 'zustand'
 import { useApp } from '../../store/app'
-import { AlertTriangle, ArrowLeft, BookMarked, Copy, Crosshair, Download, Pause, Pin, Play, Plus, RotateCcw, Save, SlidersHorizontal, Sparkles, Square, Tv, Upload, Zap } from 'lucide-react'
+import { AlertTriangle, BookMarked, Copy, Crosshair, Pause, Pin, Play, Plus, RotateCcw, SlidersHorizontal, Sparkles, Square, Tv, Zap } from 'lucide-react'
 import { createDefaultVfxPrefab, isVfxPrefabLooping, type VfxCategory, type VfxPrefab, type VfxSpace } from '@shared/vfx'
 import { PREFAB_NODE_ID, runVfxGraph, vfxGraphOf, vfxPrefabOf } from '@shared/vfx/graph/prefab'
 import { vfxNodeRegistry } from '@shared/extensions/vfx/nodes'
 import { builtinVfxGraph, vfxRecipeRegistry } from '@shared/extensions/vfx/recipes'
-import { formatVfxRecipe, nodeParamFields, nodeParams, type GraphRun, type GraphRunCache } from '@shared/graphTypes'
+import { formatVfxRecipe, graphEvalKey, nodeParamFields, nodeParams, type GraphRun, type GraphRunCache } from '@shared/graphTypes'
 import type { VfxGraph, VfxGraphNode } from '@shared/vfxGraphs'
 import { resolveMotionDriver } from '@shared/vfx/motion'
 import { cn } from '../../lib/cn'
@@ -17,13 +17,15 @@ import { useExtensions } from '../../lib/useExtensions'
 import { useViewPlace } from '../../lib/viewPlace'
 import { noteFailure } from '../../store/problems'
 import { toast } from '../../store/toasts'
+import { ANY_STATE, RUN_BOARD_KEY, useKeyActions } from '../../store/keybinds'
 import { ensureVfxPrefabStoreLoaded, useVfxPrefabStore } from '../../store/vfxPrefabs'
 import { PixiVfxHost, type VfxEngineStats, type VfxHostHandle } from '../../vfx'
 import { ExtensionSchemaInspector } from '../canvasEditor'
 import { GraphCanvasSlate, GraphProblemsPanel, GraphSlateStackProvider, NodeGraphEditor, useGraphDocEditor, type GraphNodeItem } from '../nodeGraph'
+import { failed } from '../../lib/notify'
 import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
-import { BrowsePick, Button, Input, OptionTile, ScrubNumber, Segmented } from '../ui'
-import { StudioItemHeader } from '../studio/StudioItemHeader'
+import { BrowsePick, Button, OptionTile, ScrubNumber, Segmented, confirmDelete } from '../ui'
+import { StudioHeader } from '../studio/StudioHeader'
 import { tagSuggestions } from '../studio/tagCounts'
 import { VfxHome } from './VfxHome'
 import { BoardBadge } from '../boards/BoardBadge'
@@ -101,7 +103,6 @@ export function VfxStudioView({
   const [liveEval, setLiveEval] = useState(true)
   const [stale, setStale] = useState(false)
   const [runTrigger, setRunTrigger] = useState(0)
-  const [recipeNameDraft, setRecipeNameDraft] = useState('')
   const [layoutKey, setLayoutKey] = useState(1)
   const [savedNodeDefaults, setSavedNodeDefaults] = useViewPlace<Record<string, Record<string, unknown>>>(
     'vfxStudio.nodeDefaults.v1',
@@ -151,8 +152,20 @@ export function VfxStudioView({
     if (graph.id !== wantedId) openGraph(found)
   }, [wantedId, graphs, graph.id, openGraph])
 
-  // The graph's run (each node's outputs and problems) and the prefab it gives, after each edit.
+  // The graph's run (each node's outputs and problems) and the prefab it gives, only when evaluation inputs change.
   const cacheRef = useRef<GraphRunCache>(new Map())
+  const latestGraphRef = useRef(graph)
+  latestGraphRef.current = graph
+  const vfxEvalKey = useMemo(
+    () =>
+      graphEvalKey(graph, {
+        category: graph.category ?? 'spell',
+        space: graph.space ?? 'world',
+        warmupMs: graph.warmupMs ?? 0,
+        atmosphere: Boolean(graph.atmosphere)
+      }),
+    [graph]
+  )
   const [result, setResult] = useState<{ prefab: VfxPrefab; run: GraphRun } | null>(null)
   useEffect(() => {
     cacheRef.current = new Map()
@@ -168,7 +181,7 @@ export function VfxStudioView({
     }
     let cancelled = false
     const timer = window.setTimeout(() => {
-      void runVfxGraph(graph, cacheRef.current)
+      void runVfxGraph(latestGraphRef.current, cacheRef.current)
         .then((res) => {
           if (!cancelled) {
             setResult(res)
@@ -183,21 +196,22 @@ export function VfxStudioView({
       cancelled = true
       window.clearTimeout(timer)
     }
-  }, [graph, liveEval, runTrigger, showingHome])
+  }, [vfxEvalKey, liveEval, runTrigger, showingHome])
 
-  // Ctrl+Enter runs & previews immediately (matches Map Generator shortcut)
-  useEffect(() => {
-    if (showingHome) return
-    const onKey = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-        e.preventDefault()
-        setRunTrigger((n) => n + 1)
-        setStageSlateOpen(true)
+  useKeyActions(
+    [
+      {
+        id: RUN_BOARD_KEY,
+        state: ANY_STATE,
+        run: () => {
+          setRunTrigger((n) => n + 1)
+          setStageSlateOpen(true)
+        }
       }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+    ],
+    [],
+    !showingHome
+  )
   const run = result?.run ?? null
   // Out plays the whole prefab; Node plays the selected node and what is wired into it.
   const previewNode = previewMode === 'selected' && selectedNodeId && !vfxNodeRegistry.get(graph.nodes.find((n) => n.id === selectedNodeId)?.kind ?? '')?.isEntry ? selectedNodeId : null
@@ -341,8 +355,11 @@ export function VfxStudioView({
   const handleDuplicate = () =>
     openGraph({ ...structuredClone(graph), id: `vfx_${Date.now().toString(36)}`, name: `${graph.name} Copy`, builtin: undefined, updatedAt: Date.now() })
 
+  const savedActive = useMemo(() => graphs.find((g) => !g.builtin && g.id === openId) ?? null, [graphs, openId])
+  const builtinActive = useMemo(() => recipes.find((r) => r.id === openId) ?? null, [recipes, openId])
+
   const saveCurrent = async () => {
-    const saved = await saveGraph(graph, graph.builtin ? null : openId)
+    const saved = await saveGraph({ ...graph, builtin: undefined }, savedActive ? savedActive.id : null)
     setGraph(structuredClone(saved), 'Save prefab')
     setOpenId(saved.id)
     return saved
@@ -354,10 +371,8 @@ export function VfxStudioView({
     onSelectSaved?.(saved.id)
   }
 
-  const handleQuickSaveRecipe = async () => {
-    const nextName = recipeNameDraft.trim() || graph.name || 'Custom VFX'
-    const saved = await saveGraph({ ...graph, name: nextName, builtin: undefined }, null)
-    setRecipeNameDraft('')
+  const handleSaveCopy = async (name: string) => {
+    const saved = await saveGraph({ ...graph, name, builtin: undefined }, null)
     openGraph(saved)
     toast.success('VFX Recipe Saved', `"${saved.name}" saved to vault.`)
   }
@@ -442,106 +457,111 @@ export function VfxStudioView({
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-bg">
-      <header className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/50 tone-panel-90 px-3 py-1.5">
-        <div className="flex items-center gap-2">
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<ArrowLeft />}
-            onClick={() => {
-              if (onClose) {
-                onClose()
-              } else {
-                hostRef.current?.clear()
-                setShowingHome(true)
-              }
-            }}
-          >
-            {onClose ? 'Back' : 'Effects'}
-          </Button>
-          <Sparkles className="h-4 w-4 text-tint-purple" />
-          <span className="font-display text-[13px] font-bold text-ink">VFX Studio</span>
-          <BoardBadge kind="vfx" short />
-          <span className="h-4 w-px bg-line/60" aria-hidden />
-          <StudioItemHeader
-            name={graph.name}
-            onRename={(name) => setGraph((prev) => ({ ...prev, name }), 'Rename prefab')}
-            tags={graph.tags ?? []}
-            onTags={(tags) => setGraph((prev) => ({ ...prev, tags }), 'Tag prefab')}
-            tagSuggestions={vfxTagSuggestions}
-            description={graph.description}
-            onDescription={(description) => setGraph((prev) => ({ ...prev, description }), 'Describe prefab', 'vfx:description')}
-          />
+      <StudioHeader
+        className="border-line/50"
+        onBack={() => {
+          if (onClose) {
+            onClose()
+          } else {
+            hostRef.current?.clear()
+            setShowingHome(true)
+          }
+        }}
+        backLabel={onClose ? 'Back' : 'Effects'}
+        lead={
+          <>
+            <Sparkles className="h-4 w-4 text-tint-purple" />
+            <BoardBadge kind="vfx" short />
+          </>
+        }
+        name={graph.name}
+        onRename={(name) => setGraph((prev) => ({ ...prev, name }), 'Rename prefab')}
+        tags={graph.tags ?? []}
+        onTags={(tags) => setGraph((prev) => ({ ...prev, tags }), 'Tag prefab')}
+        tagSuggestions={vfxTagSuggestions}
+        description={graph.description}
+        onDescription={(description) => setGraph((prev) => ({ ...prev, description }), 'Describe prefab', 'vfx:description')}
+        status={
           <span className="border border-line/45 tone-well-70 px-1.5 py-0.5 font-data text-[10px] text-dim" title="Effect space and category (edit on VFX Root)">
             {graph.space ?? 'world'} · {graph.category ?? 'spell'}
           </span>
-        </div>
-        <div className="flex flex-wrap items-center gap-1.5">
-          <span className="border border-line/45 tone-well-70 px-2 py-0.5 font-data text-[10px] text-dim">
-            {stats.fps} fps · {stats.activeParticles}/{stats.maxParticles} pts · pool {stats.pooledParticles}
-          </span>
-          <Button
-            size="sm"
-            variant={liveEval ? 'secondary' : 'ghost'}
-            icon={liveEval ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
-            onClick={() => setLiveEval((v) => !v)}
-            title={liveEval ? 'Live auto-evaluation ON — click to pause (manual Run)' : 'Live auto-evaluation PAUSED — click to resume'}
-          >
-            {liveEval ? 'Live' : 'Paused'}
-          </Button>
-          {(!liveEval || stale) && (
+        }
+        onNew={handleNew}
+        newTitle="New empty VFX graph"
+        save={{
+          current: savedActive?.name ?? builtinActive?.name ?? graph.name,
+          suggestedNewName: savedActive
+            ? graph.name.trim() && graph.name.trim() !== savedActive.name
+              ? graph.name.trim()
+              : `${savedActive.name} (Copy)`
+            : builtinActive
+              ? graph.name.trim() && graph.name.trim() !== builtinActive.name
+                ? graph.name.trim()
+                : `${builtinActive.name} (Copy)`
+              : graph.name.trim() || 'New Effect',
+          canUpdate: savedActive !== null,
+          isBuiltin: Boolean(graph.builtin || builtinActive),
+          primaryWhenUpdatable: true,
+          onUpdate: () => void handleSave().catch(failed('Could not save the VFX graph')),
+          onSaveCopy: (name) => void handleSaveCopy(name).catch(failed('Could not save a copy of the VFX graph'))
+        }}
+        portability={{
+          onImport: handleOpenImport,
+          importLabel: 'Import VFX Recipe…',
+          onExport: () => void handleExport(),
+          exportLabel: 'Export VFX Prefab…',
+          onCopyRecipe: () => void handleCopyRecipe(),
+          copyRecipeLabel: 'Copy .vfxrecipe'
+        }}
+        onDelete={
+          savedActive
+            ? () =>
+                confirmDelete(`Delete "${savedActive.name}"?`, 'This saved VFX prefab will be removed from your vault.', async () => {
+                  await removeGraph(savedActive.id)
+                  toast.info('VFX Prefab Deleted')
+                })
+            : undefined
+        }
+        deleteTitle={savedActive ? `Delete "${savedActive.name}"` : undefined}
+        editorControls={
+          <>
+            <span className="border border-line/45 tone-well-70 px-2 py-0.5 font-data text-[10px] text-dim">
+              {stats.fps} fps · {stats.activeParticles}/{stats.maxParticles} pts · pool {stats.pooledParticles}
+            </span>
             <Button
               size="sm"
-              variant={stale ? 'primary' : 'secondary'}
-              icon={<Play className="h-3 w-3" />}
-              onClick={() => setRunTrigger((n) => n + 1)}
-              title="Run graph now (Ctrl+Enter)"
+              variant={liveEval ? 'secondary' : 'ghost'}
+              icon={liveEval ? <Play className="h-3 w-3" /> : <Pause className="h-3 w-3" />}
+              onClick={() => setLiveEval((v) => !v)}
+              title={liveEval ? 'Live auto-evaluation ON — click to pause (manual Run)' : 'Live auto-evaluation PAUSED — click to resume'}
             >
-              Run
+              {liveEval ? 'Live' : 'Paused'}
             </Button>
-          )}
-          <Button
-            size="sm"
-            variant="secondary"
-            icon={<Play className="h-3 w-3" />}
-            onClick={() => {
-              setStageSlateOpen(true)
-              playPreview()
-            }}
-          >
-            Test
-          </Button>
-          <span className="h-4 w-px bg-line/40" />
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Upload />}
-            title="Import VFX Recipe (.vfxrecipe text or file), JSON, Card (.png), or Bundle (.sevenpack)"
-            onClick={handleOpenImport}
-          >
-            Import
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Download />}
-            title="Export VFX Prefab (with sprites, tilesheets, audio & sub-emitters) as Card or Bundle"
-            onClick={() => void handleExport()}
-          >
-            Export
-          </Button>
-          <Button
-            size="sm"
-            variant="ghost"
-            icon={<Copy />}
-            title="Copy .vfxrecipe text to clipboard"
-            onClick={() => void handleCopyRecipe()}
-          />
-          <Button size="sm" variant="primary" icon={<Save />} onClick={() => void handleSave()}>
-            Save Prefab
-          </Button>
-        </div>
-      </header>
+            {(!liveEval || stale) && (
+              <Button
+                size="sm"
+                variant={stale ? 'primary' : 'secondary'}
+                icon={<Play className="h-3 w-3" />}
+                onClick={() => setRunTrigger((n) => n + 1)}
+                title="Run graph now (Ctrl+Enter)"
+              >
+                Run
+              </Button>
+            )}
+            <Button
+              size="sm"
+              variant="secondary"
+              icon={<Play className="h-3 w-3" />}
+              onClick={() => {
+                setStageSlateOpen(true)
+                playPreview()
+              }}
+            >
+              Test
+            </Button>
+          </>
+        }
+      />
 
       <div className="relative min-h-0 flex-1">
         <GraphSlateStackProvider>
@@ -672,28 +692,15 @@ export function VfxStudioView({
                   </div>
                 }
               >
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center gap-1.5">
-                    <Input
-                      value={recipeNameDraft}
-                      onChange={(e) => setRecipeNameDraft(e.target.value)}
-                      placeholder="Save current graph as…"
-                      className="h-7 flex-1 text-[11px]"
-                    />
-                    <Button variant="primary" size="sm" onClick={() => void handleQuickSaveRecipe()} title="Save VFX recipe to vault">
-                      <Save className="h-3.5 w-3.5" />
-                    </Button>
-                  </div>
-                  <VfxRecipeGallery
-                    items={galleryItems}
-                    activeId={openId}
-                    onPick={handlePickGalleryItem}
-                    onCopyDsl={(item) => void handleCopyGalleryRecipe(item)}
-                    onDelete={(id) => {
-                      void removeGraph(id).then(() => toast.info('VFX Prefab Deleted'))
-                    }}
-                  />
-                </div>
+                <VfxRecipeGallery
+                  items={galleryItems}
+                  activeId={openId}
+                  onPick={handlePickGalleryItem}
+                  onCopyDsl={(item) => void handleCopyGalleryRecipe(item)}
+                  onDelete={(id) => {
+                    void removeGraph(id).then(() => toast.info('VFX Prefab Deleted'))
+                  }}
+                />
               </GraphCanvasSlate>
 
               <GraphCanvasSlate

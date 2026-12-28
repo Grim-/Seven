@@ -1,3 +1,4 @@
+import type { DestinationRecord } from '../game/crossing/Destination'
 import type { BehaviorRef, BurstRef, TriggerRef, VfxMotionRef, VfxShapeRef } from './effects'
 import type { ColorStop, CurveStop, SpriteSelection } from './overTime'
 import { domainOf, graphTypeRegistry, type PortType } from './types'
@@ -19,6 +20,8 @@ export interface ShapeItem {
   tags: string[]
   bounds: { x: number; y: number; width: number; height: number }
   center?: { x: number; y: number }
+  /** Its number in the map it was made in, kept when a part of that map is cut out; left out, its place in its collection + 1. */
+  number?: number
   /** The Biome this shape is (a Tile promoted to a constant Biome has id 0): written onto a Map with the shape. */
   biome?: { id: number; main: number }
   /** Details carried through unchanged (room type, critical path…). */
@@ -84,14 +87,18 @@ export type GraphValue =
   | { kind: 'vfxColor'; color: string }
   /** What a node gives its graph's result besides its ports (a VFX layer's settings): read by the result, never wired. */
   | { kind: 'config'; config: Readonly<Record<string, unknown>> }
-  /** Plain text value carried over a wire (names, dice formulas, log entries, signals). */
+  /** Plain text value carried over a wire (names, log entries, signals). */
   | { kind: 'string'; value: string }
+  /** Dice roll expression (e.g. `2d6`, `1d8+3`, or flat `10`); rolls to a number when wired into numeric ports. */
+  | { kind: 'dice'; formula: string }
   /** Runtime reference to a single game entity (player, NPC, creature, prop, or TriggerZone). */
   | { kind: 'entity'; id: string; position?: [number, number]; hp?: number; maxHp?: number; name?: string }
   /** Ordered list of entity references (party, radius query, spawned group). */
   | { kind: 'entityList'; ids: string[] }
   /** Typed reference to a Seven domain Kind (`damageType`, `item`, `buff`, `faction`, `mapRef`, `weather`, etc.). */
   | { kind: 'ref'; refType: string; id: string }
+  /** Somewhere in a world people can be sent. */
+  | { kind: 'destination'; to: DestinationRecord }
 
 export const isGrid = (comp: Comp): comp is Grid => typeof comp !== 'number'
 

@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useRef } from 'react'
 import { CheckCircle2, ImagePlus, Sparkles, XCircle } from 'lucide-react'
 import { cn } from '../../lib/cn'
 import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
@@ -21,28 +21,6 @@ export function StoryScrollView(props: StoryScrollViewProps) {
   const { busy, rollBanner, outcomeNote, pendingPort, visibleChoices, handleChoice, commitPending } =
     useStoryScroll(props)
   const shellRef = useRef<HTMLDivElement>(null)
-
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      const target = e.target as HTMLElement | null
-      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) return
-      if (busy) return
-      if (pendingPort && (e.code === 'Space' || e.key === 'Enter')) {
-        e.preventDefault()
-        void commitPending()
-        return
-      }
-      if (!pendingPort) {
-        const n = Number(e.key)
-        if (Number.isInteger(n) && n >= 1 && n <= visibleChoices.length) {
-          e.preventDefault()
-          void handleChoice(visibleChoices[n - 1])
-        }
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [busy, pendingPort, visibleChoices, handleChoice, commitPending])
 
   return (
     <div ref={shellRef} className="relative flex h-full w-full items-center justify-center overflow-hidden bg-bg p-5 md:p-8 select-none">

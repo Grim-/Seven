@@ -1,14 +1,15 @@
-import { mapUseInPlay } from '@shared/maps'
+import { mapUseInPlay, type MapSpot, type WorldSpot } from '@shared/maps'
 import { presenceOf } from '@shared/game/beings'
 import { Buffs, Body, Tags } from '@shared/game/components'
 import { GameEntity } from '@shared/game/core'
 import { BUFF_TEMPLATES, catalogFrom } from '@shared/game/defs'
+import { visitOf } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
 import { resolveZoneStack, type ResolvedZoneStack } from '@shared/game/zones'
-import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
 import { gameDefs } from '../../modules/game/store'
 import { findSheet, getSheet, setGame } from '../library/sheets'
+import { WorldMapsInPlay } from './heldMaps'
 import { worlds } from './store'
 
 /**
@@ -17,24 +18,27 @@ import { worlds } from './store'
 export function resolveActorZoneStack(
   save: GameSave,
   actorId: string,
-  explicitLoc?: { map?: string; at?: Point; placeKey?: string | null }
+  explicitLoc?: Partial<WorldSpot> & { placeKey?: string | null }
 ): ResolvedZoneStack | null {
   if (!worlds.exists(save.world)) return null
-  const uses = worlds.mapUses(save.world)
+  const maps = new WorldMapsInPlay(save.world)
+  const uses = maps.uses
   const regions = worlds.entities(save.world, REGION_TYPE_KEY, false)
   const places = worlds.entities(save.world, PLACE_TYPE_KEY, false)
 
   const position = presenceOf(save.beings?.[actorId]?.presence)?.spot?.()
   let mapId = explicitLoc?.map ?? position?.map ?? ''
-  let point: Point | null = explicitLoc?.at ?? position?.at ?? null
+  const layer = explicitLoc?.layer ?? position?.layer
+  const at = explicitLoc?.at ?? position?.at
+  let spot: MapSpot | null = layer && at ? { layer, at } : null
 
-  if (!mapId || !point) {
+  if (!mapId || !spot) {
     for (const u of uses) {
       const merged = { ...u.stand, ...(save.stand[u.map] ?? {}) }
       const st = merged[actorId]
       if (st) {
         mapId = u.map
-        point = st.at
+        spot = st
         break
       }
     }
@@ -43,23 +47,18 @@ export function resolveActorZoneStack(
   const current = uses.find(u => u.map === mapId)
   const use = current ? mapUseInPlay(current, save.flags) : null
   if (!use && !explicitLoc?.placeKey) return null
-
-  const mapData = use?.instance ?? null
+  const visit = visitOf(save, actorId)
 
   return resolveZoneStack({
-    point,
+    spot,
     use,
     regions,
     places,
-    map: mapData,
-    placeKey: explicitLoc?.placeKey !== undefined ? explicitLoc.placeKey : (
-      save.placeVisit?.map === mapId && save.party?.includes(actorId) ? save.placeVisit.place : null
-    ),
+    map: current ? maps.lookOf(current) : null,
+    placeKey: explicitLoc?.placeKey !== undefined ? explicitLoc.placeKey : visit?.map === mapId ? visit.place : null,
     exterior: root => {
       const source = uses.find(u => u.entrances?.[root])
-      if (!source) return null
-      const map = source.instance
-      return map ? { use: mapUseInPlay(source, save.flags), map } : null
+      return source ? { use: mapUseInPlay(source, save.flags), map: maps.lookOf(source) } : null
     }
   })
 }

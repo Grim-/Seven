@@ -13,7 +13,8 @@ class MapGraphStore extends EventEmitter {
     return path.join(paths.data, 'mapgraphs')
   }
 
-  private file(id: string): string {
+  /** The file a saved graph is kept in (for backups). */
+  file(id: string): string {
     return path.join(this.dir(), `${id}.json`)
   }
 

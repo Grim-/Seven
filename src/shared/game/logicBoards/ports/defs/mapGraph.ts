@@ -2,8 +2,9 @@ import { registerRefType } from '../refType'
 
 registerRefType({
   id: 'mapGraph',
-  label: 'Map Graph',
+  label: 'Map Recipe',
   tone: 'ok',
+  family: 'World & Maps',
   order: 91,
-  valueNode: { id: 'logic_map_graph_ref', subgroup: 'maps', icon: 'Network' }
+  valueNode: { id: 'logic_map_graph_ref', label: 'Map Recipe', subgroup: 'maps', icon: 'Network' }
 })

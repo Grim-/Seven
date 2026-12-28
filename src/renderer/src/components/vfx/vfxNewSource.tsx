@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { Copy, Plus, Sparkles } from 'lucide-react'
 import { createDefaultVfxPrefab, type VfxSpace } from '@shared/vfx'
 import { vfxGraphOf } from '@shared/vfx/graph/prefab'
@@ -28,6 +28,22 @@ function useVfxEntries(open: (graph: VfxGraph) => void): StudioNewEntries {
   const prefabs = useVfxPrefabStore((s) => s.prefabs)
   const recipes = useExtensions(vfxRecipeRegistry)
   const [space, setSpace] = useState<VfxSpace>('world')
+  const cards = useMemo(
+    () =>
+      recipes.map((r) => {
+        const prefab = prefabs.find((p) => p.id === r.id) ?? null
+        return {
+          id: r.id,
+          name: r.name,
+          description: r.description,
+          category: r.category,
+          tags: r.tags,
+          badge: r.space,
+          thumb: (live: boolean) => <VfxPreviewThumb prefab={prefab} cacheKey={`${r.id}:recipe`} live={live} />
+        }
+      }),
+    [recipes, prefabs]
+  )
 
   return {
     starts: [
@@ -40,18 +56,7 @@ function useVfxEntries(open: (graph: VfxGraph) => void): StudioNewEntries {
         create: () => open(vfxGraphOf(createDefaultVfxPrefab({ name: 'Custom Effect', space })))
       }
     ],
-    recipes: recipes.map((r) => {
-      const prefab = prefabs.find((p) => p.id === r.id) ?? null
-      return {
-        id: r.id,
-        name: r.name,
-        description: r.description,
-        category: r.category,
-        tags: r.tags,
-        badge: r.space,
-        thumb: (live: boolean) => <VfxPreviewThumb prefab={prefab} cacheKey={`${r.id}:recipe`} live={live} />
-      }
-    }),
+    recipes: cards,
     options: (
       <Segmented
         value={space}

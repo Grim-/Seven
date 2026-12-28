@@ -1,5 +1,6 @@
 import { LogicNodeDef, dataIn, dataOut, registerLogicNode, type LogicNodeIO } from '../../../../../extensions/logicBoards/nodes'
 import { numberValue, type GraphNodeResult } from '../../../../../graphTypes'
+import { rollDiceFormula } from '../../../../../graphTypes/dice'
 import { strOf } from '../../read'
 
 class DiceRollNode extends LogicNodeDef {
@@ -12,30 +13,20 @@ class DiceRollNode extends LogicNodeDef {
   readonly description = 'Roll a dice expression (e.g. 2d6+3) and output the integer total.'
   readonly order = 222
   readonly inputs = [
-    dataIn('formula', 'Formula', 'string', { default: { kind: 'string', value: '2d6' }, hint: '2d6+3' })
+    dataIn('formula', 'Formula', 'dice', { default: { kind: 'dice', formula: '2d6' }, hint: '2d6+3' })
   ]
   readonly outputs = [
-    dataOut('total', 'Total', 'int'),
-    dataOut('maxRoll', 'Is Max', 'bool')
+    dataOut('total', 'Total', 'int', 'Total rolled value'),
+    dataOut('maxRoll', 'Rolled Max', 'bool', 'True when every die rolled its highest face')
   ]
 
   evaluateData(io: LogicNodeIO): GraphNodeResult {
-    const raw = strOf(io.input('formula'), '1d6').trim().toLowerCase()
-    const m = /^(\d+)?d(\d+)([+-]\d+)?$/.exec(raw)
-    if (!m) {
-      const flat = Math.round(Number(raw) || 0)
-      return { total: numberValue('int', [flat]), maxRoll: numberValue('bool', [0]) }
-    }
-    const count = Math.max(1, Math.min(50, Number(m[1] || 1)))
-    const sides = Math.max(2, Math.min(1000, Number(m[2])))
-    const mod = m[3] ? Number(m[3]) : 0
-    let sum = 0
-    for (let i = 0; i < count; i++) {
-      sum += 1 + Math.floor(io.env.random() * sides)
-    }
+    const inp = io.input('formula')
+    const raw = inp?.kind === 'dice' ? inp.formula : strOf(inp, '1d6')
+    const rolled = rollDiceFormula(raw, io.env.random)
     return {
-      total: numberValue('int', [sum + mod]),
-      maxRoll: numberValue('bool', [sum === count * sides ? 1 : 0])
+      total: numberValue('int', [rolled.total]),
+      maxRoll: numberValue('bool', [rolled.maxRoll ? 1 : 0])
     }
   }
 }

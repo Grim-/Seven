@@ -1,13 +1,14 @@
-import { rederiveTiles, resampleMap, type GraphNodeIO, type GraphNodeLook, type GraphNodeResult, type MapInputSpec, type MapOutputSpec, type PortType } from '@shared/graphTypes'
+import type { GraphNodeIO, GraphNodeLook, GraphNodePasses, MapInputSpec, MapOutputSpec, PortType } from '@shared/graphTypes'
 import type { ExtensionParamField } from '@shared/extensions/paramSchema'
-import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { eachField, numIn } from '../io'
+import { MapPassesNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import { numIn } from '../io'
+import { pickedCells } from '../passes'
 import { POLY_IN, sameAsIn } from '../polyIn'
 import { BoolPort, FloatPort, IntPort, PolyPort, Vec2Port } from '../ports'
 
 const TWO_PI = Math.PI * 2
 
-export class TransformSymmetryNode extends MapNodeDef {
+export class TransformSymmetryNode extends MapPassesNodeDef {
   readonly id = 'transform_symmetry'
   readonly label = 'Transform & Symmetry'
   readonly group = 'Mask & Shape Ops'
@@ -65,10 +66,17 @@ export class TransformSymmetryNode extends MapNodeDef {
     return sameAsIn(inputs, 'out')
   }
 
-  evaluate(io: GraphNodeIO): GraphNodeResult {
-    const src = io.input('in')
-    if (!src) return {}
+  /** A cell is moved, turned or mirrored from anywhere on the map: each cell of its part is picked from the chunks it comes from. */
+  readonly passes: GraphNodePasses<GraphNodeIO, null> = {
+    gather: async () => null,
+    give: async (io, _gathered, read) => {
+      const out = await pickedCells(io, read, 'in', this.samples(io))
+      return out ? { out } : {}
+    }
+  }
 
+  /** Per cell of the part `io` works out, the map cell it is taken from (-1: none). */
+  private samples(io: GraphNodeIO): Int32Array {
     const ox = numIn(io, 'offset', 0, 0)
     const oy = numIn(io, 'offset', 0, 1)
     const deg = numIn(io, 'rotate', 0)
@@ -86,61 +94,51 @@ export class TransformSymmetryNode extends MapNodeDef {
     const mirrorY = mirror === 'y' || mirror === 'xy'
     const sector = TWO_PI / folds
 
-    const samplesFor = (w: number, h: number): Int32Array => {
-      const cx = (w - 1) * 0.5
-      const cy = (h - 1) * 0.5
-      const samples = new Int32Array(w * h)
-      for (let y = 0; y < h; y++) {
-        const my = mirrorY && y > cy ? h - 1 - y : y
-        for (let x = 0; x < w; x++) {
-          let px = mirrorX && x > cx ? w - 1 - x : x
-          let py = my
+    const { width: w, height: h } = io.extent
+    const cx = (w - 1) * 0.5
+    const cy = (h - 1) * 0.5
+    const samples = new Int32Array(io.width * io.height)
+    const at = (x: number, y: number) => (y - io.row) * io.width + x - io.column
+    for (let y = io.row; y < io.row + io.height; y++) {
+      const my = mirrorY && y > cy ? h - 1 - y : y
+      for (let x = io.column; x < io.column + io.width; x++) {
+        let px = mirrorX && x > cx ? w - 1 - x : x
+        let py = my
 
-          if (folds > 1) {
-            const rdx = px - cx
-            const rdy = py - cy
-            const r = Math.hypot(rdx, rdy)
-            let theta = Math.atan2(rdy, rdx)
-            if (theta < 0) theta += TWO_PI
-            const wedge = Math.floor(theta / sector)
-            let local = theta - wedge * sector
-            if (kaleidoscope && (wedge & 1) === 1) local = sector - local
-            px = cx + r * Math.cos(local)
-            py = cy + r * Math.sin(local)
-          }
+        if (folds > 1) {
+          const rdx = px - cx
+          const rdy = py - cy
+          const r = Math.hypot(rdx, rdy)
+          let theta = Math.atan2(rdy, rdx)
+          if (theta < 0) theta += TWO_PI
+          const wedge = Math.floor(theta / sector)
+          let local = theta - wedge * sector
+          if (kaleidoscope && (wedge & 1) === 1) local = sector - local
+          px = cx + r * Math.cos(local)
+          py = cy + r * Math.sin(local)
+        }
 
-          const dx = px - cx - ox
-          const dy = py - cy - oy
-          const rx = (dx * cosR - dy * sinR) / sx + cx
-          const ry = (dx * sinR + dy * cosR) / sy + cy
-          let ix = Math.round(rx)
-          let iy = Math.round(ry)
+        const dx = px - cx - ox
+        const dy = py - cy - oy
+        const rx = (dx * cosR - dy * sinR) / sx + cx
+        const ry = (dx * sinR + dy * cosR) / sy + cy
+        let ix = Math.round(rx)
+        let iy = Math.round(ry)
 
-          if (edge === 'wrap') {
-            ix = ((ix % w) + w) % w
-            iy = ((iy % h) + h) % h
-            samples[y * w + x] = iy * w + ix
-          } else if (edge === 'empty') {
-            samples[y * w + x] = ix < 0 || ix >= w || iy < 0 || iy >= h ? -1 : iy * w + ix
-          } else {
-            ix = Math.max(0, Math.min(w - 1, ix))
-            iy = Math.max(0, Math.min(h - 1, iy))
-            samples[y * w + x] = iy * w + ix
-          }
+        if (edge === 'wrap') {
+          ix = ((ix % w) + w) % w
+          iy = ((iy % h) + h) % h
+          samples[at(x, y)] = iy * w + ix
+        } else if (edge === 'empty') {
+          samples[at(x, y)] = ix < 0 || ix >= w || iy < 0 || iy >= h ? -1 : iy * w + ix
+        } else {
+          ix = Math.max(0, Math.min(w - 1, ix))
+          iy = Math.max(0, Math.min(h - 1, iy))
+          samples[at(x, y)] = iy * w + ix
         }
       }
-      return samples
     }
-
-    if (src.kind === 'map') {
-      const samples = samplesFor(src.map.width, src.map.height)
-      return { out: { kind: 'map', map: rederiveTiles(resampleMap(src.map, samples)) } }
-    }
-    const out = eachField(io, src, (values, w, h) => {
-      const samples = samplesFor(w, h)
-      return Float32Array.from(samples, (s) => (s >= 0 ? values[s] : 0))
-    })
-    return out ? { out } : {}
+    return samples
   }
 }
 

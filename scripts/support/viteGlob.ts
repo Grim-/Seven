@@ -27,6 +27,7 @@ function expandGlobs(source: string, file: string): string {
       .map((f) => (f.startsWith('.') ? f : `./${f}`))
       .sort()
     const raw = /query\s*:\s*['"]\?raw['"]/.test(opts)
+    const asDefault = /import\s*:\s*['"]default['"]/.test(opts)
     const entries = files.map((rel) => {
       const spec = JSON.stringify(rel)
       if (raw) {
@@ -35,7 +36,7 @@ function expandGlobs(source: string, file: string): string {
       }
       if (!eager) return `${spec}: () => import(${spec})`
       const name = `__viteGlob${n++}`
-      head.push(`import * as ${name} from ${spec};`)
+      head.push(`import ${asDefault ? name : `* as ${name}`} from ${spec};`)
       return `${spec}: ${name}`
     })
     return `({ ${entries.join(', ')} })`

@@ -1,4 +1,6 @@
 import type { Catalog } from '../core/catalog'
+import { collisionTypeOf, listCollisionTypes } from '../collisionTypes'
+import { listTerrainTypes, terrainTypeOf } from '../terrainTypes'
 import type { CatalogData } from './defs'
 
 export function catalogFrom(data: CatalogData): Catalog {
@@ -11,6 +13,10 @@ export function catalogFrom(data: CatalogData): Catalog {
     stat: (id) => stats.get(id) ?? null,
     stats: (domain) => (domain === undefined ? data.stats : data.stats.filter((s) => s.domain === domain)),
     damageType: (id) => damage.get(id) ?? null,
+    collisionType: (id) => collisionTypeOf(id),
+    collisionTypes: () => [...listCollisionTypes()],
+    terrainType: (id) => terrainTypeOf(id),
+    terrainTypes: () => [...listTerrainTypes()],
     formula: (id) => data.formulas[id] ?? null,
     ruleset: (id) => data.rulesets[id] ?? null,
     time: (id) => times.get(id) ?? null,

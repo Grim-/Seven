@@ -87,10 +87,9 @@ export function enactCouncilDecree(req: {
 
   const resolved = findSheet(actorSheet, world) ?? actorSheet
   const sheet = getSheet(resolved)
-  const auth = matchingFactionAuthority(sheet.game, gameCatalog(), {
-    factionId: decree.factionId || factionId,
-    ...(decree.requiredPower ? { requiredPower: decree.requiredPower } : {})
-  })
+  const commanded = factions.find(decree.factionId || factionId, world, 'play')
+  if (!commanded) throw new ToolError(`There is no faction "${decree.factionId || factionId}" in this world.`)
+  const auth = matchingFactionAuthority(sheet.game, gameCatalog(), commanded, decree.requiredPower ? { requiredPower: decree.requiredPower } : {})
   if (!auth) {
     throw new ToolError('You lack the earned faction authority required to sign this decree.')
   }
@@ -98,9 +97,9 @@ export function enactCouncilDecree(req: {
   // Optional faction power cost
   if (option.costPower && option.costPower > 0) {
     const fac = factions.find(auth.factionId, world, 'play')
-    const curPower = fac?.power ?? 50
-    if (curPower < option.costPower) {
-      throw new ToolError(`${fac?.name ?? auth.factionId} needs ${option.costPower} Power (currently ${curPower}).`)
+    if (fac?.power === undefined) throw new ToolError(`${fac?.name ?? auth.factionId} has no Power set, so it cannot pay ${option.costPower} Power.`)
+    if (fac.power < option.costPower) {
+      throw new ToolError(`${fac.name} needs ${option.costPower} Power (currently ${fac.power}).`)
     }
     applyWorldMutations(world, [{ kind: 'shift_faction', factionId: auth.factionId, powerDelta: -option.costPower }], {
       actorSheet: sheet.id
@@ -128,7 +127,7 @@ export function enactCouncilDecree(req: {
       almanacs.recordEntry(save.almanacId, {
         kind: 'world',
         title: `Decree: ${decree.title}`,
-        summary: `${auth.title} ${sheet.title} enacted "${option.label}". ${option.outcomeNote || option.summary}`.trim(),
+        summary: `${[auth.title, sheet.title].filter(Boolean).join(' ')} enacted "${option.label}". ${option.outcomeNote || option.summary}`.trim(),
         outcome: option.outcomeNote || option.label,
         secret: mutRes.log.join('\n'),
         where: '',
@@ -166,15 +165,11 @@ export function conveneDiplomaticSummit(req: {
 
   const resolved = findSheet(actorSheet, world) ?? actorSheet
   const sheet = getSheet(resolved)
-  const auth = matchingFactionAuthority(sheet.game, gameCatalog(), {
-    factionId: playerFactionId,
-    requiredPower: 'diplomacy'
-  })
-  if (!auth) throw new ToolError('You lack diplomatic authority for this faction.')
-
   const myFac = factions.find(playerFactionId, world, 'play')
   const otherFac = factions.find(targetFactionId, world, 'play')
   if (!myFac || !otherFac) throw new ToolError('Both factions must exist to convene a diplomatic summit.')
+  const auth = matchingFactionAuthority(sheet.game, gameCatalog(), myFac, { requiredPower: 'diplomacy' })
+  if (!auth) throw new ToolError('You lack diplomatic authority for this faction.')
 
   // Check if an active summit between these two factions already exists
   const existing = worldEvents.list(world).find((ev) => {
@@ -191,7 +186,7 @@ export function conveneDiplomaticSummit(req: {
       id,
       worldId: world,
       title: topic,
-      premise: `${auth.title} ${sheet.title}, speaking with full authority for ${myFac.name}, meets representatives of ${otherFac.name} to negotiate terms, borders, or alliances.`,
+      premise: `${[auth.title, sheet.title].filter(Boolean).join(' ')}, speaking with full authority for ${myFac.name}, meets representatives of ${otherFac.name} to negotiate terms, borders, or alliances.`,
       stakes: `The outcome will directly reshape relations and regional standing between ${myFac.name} and ${otherFac.name}.`,
       direction: `Play ${otherFac.name}'s envoy sharply in character with their doctrine and temperament, reacting directly to ${auth.title} ${sheet.title}'s proposals.`,
       scope: { level: 'global', refId: '' },
@@ -203,8 +198,8 @@ export function conveneDiplomaticSummit(req: {
           factionId: myFac.id,
           name: myFac.name,
           characters: [sheet.id],
-          role: `${auth.title} (${sheet.title})`,
-          power: myFac.power ?? 50
+          role: auth.title ? `${auth.title} (${sheet.title})` : sheet.title,
+          power: myFac.power ?? 0
         },
         {
           id: 'p_other_faction',
@@ -214,7 +209,7 @@ export function conveneDiplomaticSummit(req: {
           name: otherFac.name,
           characters: otherFac.leaderSheet ? [otherFac.leaderSheet] : [],
           role: 'Envoy / Leader',
-          power: otherFac.power ?? 50
+          power: otherFac.power ?? 0
         }
       ],
       outcomes: [
@@ -225,7 +220,7 @@ export function conveneDiplomaticSummit(req: {
           known: `Envoys of ${myFac.name} and ${otherFac.name} announced a new accord.`,
           factors: [],
           mutations: [
-            { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'friendly', powerDelta: 3 },
+            { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'friendly' },
             { kind: 'shift_faction', factionId: otherFac.id, targetFactionId: myFac.id, stance: 'friendly' }
           ]
         },
@@ -236,8 +231,8 @@ export function conveneDiplomaticSummit(req: {
           known: `${myFac.name} and ${otherFac.name} have sworn an alliance!`,
           factors: [],
           mutations: [
-            { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'allied', powerDelta: 6 },
-            { kind: 'shift_faction', factionId: otherFac.id, targetFactionId: myFac.id, stance: 'allied', powerDelta: 4 }
+            { kind: 'shift_faction', factionId: myFac.id, targetFactionId: otherFac.id, stance: 'allied' },
+            { kind: 'shift_faction', factionId: otherFac.id, targetFactionId: myFac.id, stance: 'allied' }
           ]
         },
         {

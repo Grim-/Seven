@@ -1,5 +1,5 @@
 import { STANCE_BADGE, type StoredFaction } from '@shared/game/factions'
-import { PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
+import { MAP_SEGMENT, PLACE_TYPE_KEY, REGION_TYPE_KEY } from '@shared/world'
 import type { WorldKnowledge } from '@shared/worldKnowledge'
 import { NPC_SEGMENT, npcActorId } from '@shared/worldNpcs'
 import { engine } from '../../lib/ipc'
@@ -8,7 +8,9 @@ import { EmptyState } from '../ui'
 import { Chip, withReferences } from '../chat/References'
 import { SheetCard } from '../data/SheetCard'
 import { EntryCard, Facts, Loading } from '../entries/EntryCard'
-import { registerWorldPartUi, type WorldPartSurfaceProps } from './worldPartUis'
+import { useWorldMapOutlines } from '../maps/useMap'
+import { WorldMapThumb } from './WorldMapPick'
+import { registerWorldPartUi,type WorldPartSurfaceProps } from './worldPartUis'
 import '../worldEvents/WorldEventChat'
 
 function PlacePartChat({ worldId, itemKey }: WorldPartSurfaceProps) {
@@ -160,7 +162,24 @@ function NpcPartChat({ worldId, itemKey, part }: WorldPartSurfaceProps) {
   return <SheetCard id={npcActorId(worldId, itemKey)} part={part} />
 }
 
-registerWorldPartUi('region', { Chat: RegionPartChat, Widget: RegionPartChat })
+function MapPartChat({ worldId, itemKey }: WorldPartSurfaceProps) {
+  const atlas = useWorldMapOutlines(worldId)
+  const made = useLive(() => engine('maps.list'), 'maps.changed', [])
+  if (!atlas || !made) return <Loading />
+  const outline = atlas.outlines.find((o) => o.use.map === itemKey)
+  if (!outline) return <EmptyState title="Removed">This world no longer has this map.</EmptyState>
+  const { instance, template } = outline.use
+  return (
+    <EntryCard title={instance.name} tag="map" aside={made.some((m) => m.id === template) ? <Chip kind="map" refText={template} /> : undefined}>
+      <div className="h-56 tone-panel-60">
+        <WorldMapThumb world={worldId} outline={outline} />
+      </div>
+    </EntryCard>
+  )
+}
+
+registerWorldPartUi(MAP_SEGMENT, { Chat: MapPartChat, Widget: MapPartChat })
+registerWorldPartUi('region',{ Chat: RegionPartChat, Widget: RegionPartChat })
 registerWorldPartUi('place', { Chat: PlacePartChat, Widget: PlacePartChat })
 registerWorldPartUi('faction', { Chat: FactionPartChat, Widget: FactionPartChat })
 registerWorldPartUi('knowledge', { Chat: KnowledgePartChat, Widget: KnowledgePartChat })

@@ -1,0 +1,15 @@
+[meta]
+id = vessel
+name = "Sailing Vessel"
+tags = vessel, ship, travel, starter
+description = "A boardable ship or caravan with sailing locomotion. Pick its deck interior map and add Ports in Pieces."
+order = 150
+
+[object]
+collision = when_allowed
+width = 96
+height = 64
+
+[pieces]
+vessel capacity=8 segmentHours=1
+locomotion mode=sail pace=600

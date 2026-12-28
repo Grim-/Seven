@@ -1,6 +1,8 @@
 import type { ReactNode } from 'react'
+import type { PortShape, PortTone } from '@shared/extensions/nodes/nodeDef'
 
-export type GraphPortTone = 'default' | 'accent' | 'ok' | 'alert' | 'cyan' | 'sky' | 'purple' | 'orange' | 'teal' | 'pink'
+export type GraphPortTone = PortTone
+export type GraphPortShape = PortShape
 
 export interface GraphPort {
   id: string
@@ -8,6 +10,16 @@ export interface GraphPort {
   tone?: GraphPortTone
   /** Semantic flow role from the registered graph type (`'event'` vs `'data'`). */
   flow?: 'event' | 'data'
+  /** Visual socket silhouette (`'flow'` chevron, `'value'` circle, `'collection'` diamond). */
+  shape?: GraphPortShape
+  /** Human-readable type name shown in socket tooltips and quiet wire-only tags. */
+  typeLabel?: string
+  /** Short unwired fallback note for tooltips (e.g. `'Default: 1.4'`, `'Optional'`). */
+  defaultNote?: string
+  /** Output port holds an ordered list of outgoing steps rendered as an inline draggable vertical grid. */
+  ordered?: boolean
+  /** Action label on an ordered port's quick-add button (defaults to `'Add step'`). */
+  addStepLabel?: string
   /** When true, hovering this port shows a compact button to remove the dynamic pin (outputs and inputs). */
   removable?: boolean
   /** A sub-port of the port above it (e.g. the X of a vector output): drawn indented and smaller. */
@@ -23,8 +35,17 @@ export interface GraphPort {
   preset?: boolean
   /** A control drawn in the port's own row while nothing is wired into it (inputs only). */
   editor?: ReactNode
+  /** False for non-socketed inline setting rows (e.g. choice/mode settings shown inside on-node tabs); default true. */
+  wireable?: boolean
   /** Shown on nodes that run this graph (a Subgraph): a pin beside the label toggles it (`onTogglePortExposed`). */
   exposed?: boolean
+}
+
+export interface GraphFoldTab {
+  id: string
+  label: string
+  /** Unwired ports currently living inside this tab (used for wire-drag highlighting and tab wire-drops). */
+  ports?: readonly GraphPort[]
 }
 
 export interface GraphNodeItem<TData = unknown> {
@@ -52,12 +73,18 @@ export interface GraphNodeItem<TData = unknown> {
   addInputLabel?: string
   /** When set, renders a fold row above the inputs it folds (after `addInputLabel`); clicking it calls `onToggleFold`. */
   foldLabel?: string
+  /** Tabs on the fold row, one group of folded inputs each (a node with many settings): clicking one calls `onPickFoldTab`. */
+  foldTabs?: readonly GraphFoldTab[]
+  /** The tab whose inputs show while unfolded. */
+  foldTab?: string
   /** How many of `inputs` sit above the fold row (the rest are the folded ones). Default: all of them. */
   foldAt?: number
   foldOpen?: boolean
   /** Inputs folded away under the fold row: a wire dropped on that row offers the ones it can feed. */
   foldedInputs?: GraphPort[]
   isEntry?: boolean
+  /** When true alongside non-wireable setting `inputs`, keeps the single top-left header flow input socket (Storyboards). */
+  headerInput?: boolean
   /** Folded to its header: every wire meets the header's edge. */
   collapsed?: boolean
   /**
@@ -81,8 +108,18 @@ export interface GraphEdgeItem {
   label?: string
 }
 
+/** Something a node graph canvas takes when it is dragged in from outside (by its drag data type), dropped at a canvas point. */
+export interface GraphCanvasDrop {
+  type: string
+  drop(data: string, at: { x: number; y: number }): void
+}
+
 export interface GraphNodeTemplate {
   kind: string
+  /** Its own id in the picker when several templates share a kind (one per graph property); the kind when not given. */
+  id?: string
+  /** Settings the node starts with (the property it gives). */
+  params?: Record<string, unknown>
   group?: string
   groupOrder?: number
   subgroup?: string

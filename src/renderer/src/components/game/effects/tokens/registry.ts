@@ -4,6 +4,8 @@ import type { ParamKind, ParamSpec } from '@shared/game/core/params'
 export interface TokenProps {
   spec: ParamSpec
   value: unknown
+  /** The other params beside this one, for a token that depends on them. */
+  values?: Record<string, unknown>
 }
 
 export interface TokenEditProps extends TokenProps {

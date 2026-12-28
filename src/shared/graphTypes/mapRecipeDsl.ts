@@ -1,4 +1,5 @@
 import type { MapGraph, MapGraphNode } from '../mapGraphs'
+import { MAP_SIDE_MAX } from '../mapLayers/mapSide'
 import {
   ADDED_INPUTS_KEY,
   EDITOR_KEY_PREFIX,
@@ -11,6 +12,7 @@ import {
   type GraphEdgeDoc
 } from './graph'
 import type { NodeLookup } from './placed'
+import { cleanGraphProperties, PROPERTY_PARAM, type GraphProperty } from './properties'
 import { formatTagList, parseTagList } from '../tags'
 
 export interface MapRecipeMeta {
@@ -312,7 +314,7 @@ function autoPlaceNodes(nodes: MapGraphNode[], edges: readonly GraphEdgeDoc[], p
 
 const clampSize = (v: unknown, fallback = 200): number => {
   const n = typeof v === 'number' ? v : Number(v)
-  return Number.isFinite(n) ? Math.max(1, Math.min(4096, Math.round(n))) : fallback
+  return Number.isFinite(n) ? Math.max(1, Math.min(MAP_SIDE_MAX, Math.round(n))) : fallback
 }
 
 const slugOf = (text: string): string =>
@@ -322,7 +324,7 @@ const slugOf = (text: string): string =>
     .replace(/^-+|-+$/g, '') || 'map-recipe'
 
 /**
- * Parses a sectioned `.maprecipe` document (`[meta]`, `[nodes]`, `[wires]`) into a `MapGraph` + metadata.
+ * Parses a sectioned `.maprecipe` document (`[meta]`, `[assets]`, `[properties]`, `[nodes]`, `[wires]`) into a `MapGraph` + metadata.
  * Non-destructive: reports line-numbered errors/warnings and keeps parsing remaining lines.
  */
 export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackId?: string): RecipeParseResult {
@@ -357,7 +359,8 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
     logical.push({ line: bufStart, text: buf })
   }
 
-  let section: 'meta' | 'assets' | 'nodes' | 'wires' | null = null
+  let section: 'meta' | 'assets' | 'properties' | 'nodes' | 'wires' | null = null
+  const parsedProperties: unknown[] = []
   const metaRaw: Record<string, string> = {}
   const assetsRaw: Record<string, string> = {}
   const parsedNodes: MapGraphNode[] = []
@@ -369,7 +372,7 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
     const secMatch = /^\[([a-zA-Z]+)\]$/.exec(item.text)
     if (secMatch) {
       const name = secMatch[1].toLowerCase()
-      if (name === 'meta' || name === 'assets' || name === 'nodes' || name === 'wires') {
+      if (name === 'meta' || name === 'assets' || name === 'properties' || name === 'nodes' || name === 'wires') {
         section = name
       } else {
         warnings.push({ line: item.line, severity: 'warning', message: `Unknown section "[${secMatch[1]}]".` })
@@ -411,6 +414,15 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
         }
       }
       metaRaw[key] = val
+      continue
+    }
+
+    if (section === 'properties') {
+      try {
+        parsedProperties.push(parseGraphProperty(item.text))
+      } catch (err) {
+        errors.push({ line: item.line, severity: 'error', message: err instanceof Error ? err.message : 'Invalid property.' })
+      }
       continue
     }
 
@@ -484,6 +496,7 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
       const params: Record<string, unknown> = {}
       if (Array.isArray(mods.inputs)) params[ADDED_INPUTS_KEY] = mods.inputs.filter((v): v is string => typeof v === 'string')
       if (Array.isArray(mods.expose)) params[EXPOSED_PORTS_KEY] = mods.expose.filter((v): v is string => typeof v === 'string')
+      if (typeof mods.property === 'string' && mods.property) params[PROPERTY_PARAM] = mods.property
       if (typeof mods.seed === 'number' && Number.isFinite(mods.seed)) params[NODE_SEED_KEY] = mods.seed
 
       const def = nodes?.get(kind)
@@ -574,7 +587,19 @@ export function parseMapRecipeDsl(rawText: string, nodes?: NodeLookup, fallbackI
 
   const tags = parseTagList(metaRaw.tags ?? '')
   const meta: MapRecipeMeta = { id, name, category, description, tags, ...(order !== undefined ? { order } : {}), width, height, seed }
-  const graph: MapGraph = { id, name, ...(description ? { description } : {}), ...(tags.length ? { tags } : {}), width, height, seed, nodes: parsedNodes, edges: parsedEdges }
+  const properties = cleanGraphProperties(parsedProperties)
+  const graph: MapGraph = {
+    id,
+    name,
+    ...(description ? { description } : {}),
+    ...(tags.length ? { tags } : {}),
+    width,
+    height,
+    seed,
+    nodes: parsedNodes,
+    edges: parsedEdges,
+    ...(properties.length ? { properties } : {})
+  }
   return { recipe: { meta, graph, ...(Object.keys(assetsRaw).length ? { assets: assetsRaw } : {}) }, errors, warnings }
 }
 
@@ -596,6 +621,25 @@ function formatValue(val: unknown): string {
     return `{ ${entries.join(', ')} }`
   }
   return JSON.stringify(val)
+}
+
+/**
+ * A `[properties]` line of any graph's recipe text read, for `cleanGraphProperties`; throws saying what is wrong with it:
+ * `<id> = <type>(value=…, span={ min: 0, max: 1 }) name="…" section="…" hint="…" exposed=true`.
+ */
+export function parseGraphProperty(line: string): Record<string, unknown> {
+  const m = /^([A-Za-z0-9_-]+)\s*=\s*([A-Za-z0-9_:-]+)\s*(?:\((.*)\))?\s*(.*)$/.exec(line)
+  if (!m) throw new Error('Expected "<id> = <type>(value=…) name="…"" in [properties].')
+  const args = Object.fromEntries(m[3]?.trim() ? parseParenArgs(m[3]) : [])
+  const mods = m[4]?.trim() ? parseModifiers(m[4]) : {}
+  return { id: m[1], type: m[2], name: typeof mods.name === 'string' ? mods.name : m[1], value: args.value, span: args.span, section: mods.section, hint: mods.hint, exposed: mods.exposed }
+}
+
+/** A graph property as its `[properties]` line. */
+export function formatGraphProperty(p: GraphProperty): string {
+  const args = [...(p.value !== undefined ? [`value=${formatValue(p.value)}`] : []), ...(p.span ? [`span=${formatValue(p.span)}`] : [])]
+  const mods = [`name=${JSON.stringify(p.name)}`, ...(p.section ? [`section=${JSON.stringify(p.section)}`] : []), ...(p.hint ? [`hint=${JSON.stringify(p.hint)}`] : []), ...(p.exposed ? ['exposed=true'] : [])]
+  return `${p.id} = ${p.type}${args.length ? `(${args.join(', ')})` : ''} ${mods.join(' ')}`
 }
 
 /**
@@ -627,6 +671,11 @@ export function formatMapRecipeDsl(graph: MapGraph, nodes?: NodeLookup, opts: Fo
   if (seed) lines.push(`seed = ${seed}`)
   if (description) lines.push(`description = ${description.includes('\n') ? JSON.stringify(description) : description}`)
 
+  if (graph.properties?.length) {
+    lines.push('', '[properties]')
+    lines.push(...graph.properties.map(formatGraphProperty))
+  }
+
   lines.push('', '[nodes]')
   for (const node of graph.nodes) {
     const def = nodes?.get(node.kind)
@@ -642,6 +691,10 @@ export function formatMapRecipeDsl(graph: MapGraph, nodes?: NodeLookup, opts: Fo
       }
       if (k === ADDED_INPUTS_KEY) {
         if (Array.isArray(v) && v.length) mods.push(`inputs=${formatValue(v)}`)
+        continue
+      }
+      if (k === PROPERTY_PARAM) {
+        if (typeof v === 'string' && v) mods.push(`property=${formatValue(v)}`)
         continue
       }
       if (k === NODE_SEED_KEY) {

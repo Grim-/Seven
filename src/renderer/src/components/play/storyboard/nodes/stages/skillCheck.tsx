@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useState } from 'react'
 import { CheckCircle2, Dices, XCircle } from 'lucide-react'
 import { interpolateStoryVars, resolveDynamicActorSheet } from '@shared/game/storyboards'
 import { showName } from '@shared/ids'
@@ -8,6 +8,7 @@ import { failed } from '../../../../../lib/notify'
 import { registerStoryNode } from '../../registry'
 import { StageShell } from '../../StageShell'
 import type { SkillCheckResult, StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 function formatCheckLabel(checkId: string, catalog: StageProps['catalog']): string {
   const tpl = catalog?.template('check', checkId) as { name?: string } | undefined
@@ -75,17 +76,7 @@ function SkillCheckStage({ node, engine: vm, world, save, playerSheet, catalog, 
     vm.advanceFromStage(node, port, status)
   }, [result, node, vm])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        if (!result) void doRoll()
-        else commitResult()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [result, doRoll, commitResult])
+  useStoryKeys({ next: () => (result ? commitResult() : void doRoll()) })
 
   return (
     <StageShell

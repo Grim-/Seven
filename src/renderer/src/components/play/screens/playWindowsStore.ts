@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { readStored, writeStored } from '../../../lib/stored'
 
-export type PlayPanelSnap = 'left' | 'right' | null
+export type PlayPanelSnap = 'left' | 'right' | 'full' | null
 
 export interface PlayPanelGeometry {
   x: number | null
@@ -263,3 +263,34 @@ export const usePlayWindows = create<PlayWindowsStore>((set) => ({
       }
     })
 }))
+
+/**
+ * Snaps a window to a half or the whole screen, keeping its own size to come back to, or puts it back to that size
+ * when `zone` is null. `at` is where a snap leaves it once it is dragged away.
+ */
+export function snapPlayWindow(id: string, zone: PlayPanelSnap, fallback: { w: number; h: number }, at?: { x: number; y: number }): void {
+  const { layouts, updateLayout } = usePlayWindows.getState()
+  const cur = layouts[id]
+  if (!zone) {
+    updateLayout(id, { snapped: null, ...(cur?.restoreSize ? { w: cur.restoreSize.w, h: cur.restoreSize.h, restoreSize: null } : {}) }, fallback)
+    return
+  }
+  updateLayout(
+    id,
+    {
+      snapped: zone,
+      collapsed: false,
+      restoreSize: cur?.snapped ? cur.restoreSize : { w: cur?.w ?? fallback.w, h: cur?.h ?? fallback.h },
+      ...(at ? { x: at.x, y: at.y } : {})
+    },
+    fallback
+  )
+}
+
+/** Opens a window full screen, or puts a full-screen one back to its own size. */
+export function togglePlayWindowFull(id: string, fallback: { w: number; h: number }): void {
+  const s = usePlayWindows.getState()
+  const full = s.openIds.includes(id) && s.layouts[id]?.snapped === 'full'
+  if (!full) s.openWindow(id, fallback)
+  snapPlayWindow(id, full ? null : 'full', fallback)
+}

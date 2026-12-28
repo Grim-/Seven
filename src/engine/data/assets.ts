@@ -220,7 +220,7 @@ export class AssetStore {
     const meta = this.get(id)
     if (atlas && meta.kind !== 'image') throw new DataError(`${meta.name} is not a picture, so it can't have sprite slices.`)
     const clean = atlas ? sanitizeSpriteAtlas(atlas) : undefined
-    const next: AssetMeta = { ...meta, atlas: clean && clean.sprites.length > 0 ? clean : undefined }
+    const next: AssetMeta = { ...meta, atlas: clean && (clean.sprites.length > 0 || clean.tileTerrain || clean.terrainDefault || clean.materialTerrains) ? clean : undefined }
     writeJson(this.metaFile(id), next)
     this.changed(id, next)
     return next

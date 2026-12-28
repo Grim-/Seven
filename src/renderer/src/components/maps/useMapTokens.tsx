@@ -1,4 +1,5 @@
 import type { Catalog } from '@shared/game/core'
+import { placeInPlay } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
 import { beingActions, mapBeings } from '../play/beingTokens'
 import { Footprints, LogOut, Skull, UserPlus } from 'lucide-react'
@@ -22,6 +23,8 @@ interface Options {
   catalog?: Catalog | null
   world: string
   use: WorldMapUse
+  /** The space shown (the map layer whose tokens these are); none for a map with no map layer. */
+  space: string | null
   places: Record<string, WorldEntity>
   player: string | null
   editing: boolean
@@ -32,20 +35,25 @@ interface Options {
   onApproach?: (target: Point, onReach: () => void) => void
 }
 
-const NONE: Standing = { at: { x: 0, y: 0 } }
-
-export function useMapTokens({ world, gameSave, catalog, use, places, player, editing, inside, save, onSelect, onWalk, onApproach }: Options) {
+export function useMapTokens({ world, gameSave, catalog, use, space, places, player, editing, inside, save, onSelect, onWalk, onApproach }: Options) {
   const ids = Object.keys(use.stand)
   const visitors = useLibraryData(() => (ids.length ? engine('places.tokens', { world, tokens: ids }) : Promise.resolve([] as TokenVisitor[])), `tokens.${ids.join(',')}`) ?? []
-  const standingTokens: MapToken[] = visitors.filter((visitor) => visitor.token in use.stand).map((visitor) => ({ visitor, at: use.stand[visitor.token].at, interactionPoints: use.tokenInteractions?.[visitor.token] }))
-  const tokens = gameSave ? [...standingTokens, ...mapBeings(gameSave, use.map, catalog ?? null)] : standingTokens
+  const standingTokens: MapToken[] = visitors.filter((visitor) => use.stand[visitor.token]?.layer === space).map((visitor) => ({ visitor, at: use.stand[visitor.token].at, interactionPoints: use.tokenInteractions?.[visitor.token] }))
+  const tokens = gameSave && space ? [...standingTokens, ...mapBeings(gameSave, use.map, space, catalog ?? null)] : standingTokens
   const setStanding = (token: string, next: Standing | null) => {
     const { [token]: _old, ...rest } = use.stand
     save({ ...use, stand: next ? { ...rest, [token]: next } : rest })
   }
-  const currentPlace = inside ?? (gameSave?.placeVisit?.map === use.map ? gameSave.placeVisit.place : null)
-  const settle = (sheet: string, at: Point) => {
-    void syncTokenLocation(sheet, world, use, at, currentPlace).catch(failed('Could not update character location'))
+  const currentPlace = inside ?? (gameSave ? placeInPlay(gameSave, use.map) : null)
+  const settle = (sheet: string, spot: Standing) => {
+    void syncTokenLocation(sheet, world, use, spot, currentPlace).catch(failed('Could not update character location'))
+  }
+  /** Where a token stands: as stored, or (a Being in play) where it is drawn in the space shown. */
+  const standingOf = (t: MapToken): Standing => {
+    const stored = use.stand[t.visitor.token]
+    if (stored) return stored
+    if (!space) throw new Error(`${showName(t.visitor.name)} is on no map layer shown.`)
+    return { layer: space, at: t.at }
   }
   const context = (t: MapToken): TokenContext => ({
     token: t,
@@ -56,7 +64,7 @@ export function useMapTokens({ world, gameSave, catalog, use, places, player, ed
     places,
     player,
     editing,
-    standing: use.stand[t.visitor.token] ?? NONE,
+    standing: standingOf(t),
     setStanding,
     approach: (cb, action) => (onApproach ? onApproach(tokenPoint(t, action), cb) : cb()),
     openMenu: (e) => open(t, e),
@@ -81,8 +89,8 @@ export function useMapTokens({ world, gameSave, catalog, use, places, player, ed
     onMenu: open,
     onMove: (token, at) => {
       const t = tokens.find((x) => x.visitor.token === token)
-      if (t?.being) return
-      setStanding(token, { at })
+      if (t?.being || !space) return
+      setStanding(token, { layer: space, at })
       if (t) {
         tokenSourceUi(t.visitor.source)?.moved?.(context(t), at)
         if (!editing && t.visitor.game) {
@@ -93,19 +101,24 @@ export function useMapTokens({ world, gameSave, catalog, use, places, player, ed
       }
     }
   }
-  const placeSheet = (sheet: string, at: Point) => {
+  const placeSheet = (sheet: string, spot: Standing) => {
     closePlay()
     const place = () => {
-      setStanding(sheet, { at })
-      settle(sheet, at)
+      setStanding(sheet, spot)
+      settle(sheet, spot)
     }
     if (editing) return place()
     void bringHere(world, sheet)
       .then((ok) => ok && place())
       .catch(failed('Could not put them here'))
   }
-  const spawner = (at: Point, start: SpawnTab, title: string) => () => showPlay(title, <SpawnTokenModal world={world} map={use.map} at={at} start={start} onPickSheet={(sheet) => placeSheet(sheet, at)} onClose={closePlay} />)
-  const putHere = (at: Point): MenuItem => ({ label: 'Place character…', icon: <UserPlus />, onSelect: spawner(at, 'cast', 'Place character') })
-  const spawnCreatureHere = (at: Point): MenuItem => ({ label: 'Spawn creature…', icon: <Skull className="h-4 w-4 text-alert" />, onSelect: spawner(at, 'bestiary', 'Spawn creature') })
+  // What is put here goes into the space shown; with none shown there is nowhere to put it.
+  const spawner = (at: Point, start: SpawnTab, title: string) => () => {
+    if (!space) return
+    const spot = { layer: space, at }
+    showPlay(title, <SpawnTokenModal world={world} map={use.map} at={spot} start={start} onPickSheet={(sheet) => placeSheet(sheet, spot)} onClose={closePlay} />)
+  }
+  const putHere = (at: Point): MenuItem => ({ label: 'Place character…', icon: <UserPlus />, disabled: !space, onSelect: spawner(at, 'cast', 'Place character') })
+  const spawnCreatureHere = (at: Point): MenuItem => ({ label: 'Spawn creature…', icon: <Skull className="h-4 w-4 text-alert" />, disabled: !space, onSelect: spawner(at, 'bestiary', 'Spawn creature') })
   return { tokens, handlers, putHere, spawnCreatureHere, items }
 }

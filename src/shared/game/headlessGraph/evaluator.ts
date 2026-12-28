@@ -2,7 +2,7 @@ import { test as testCondition } from '../core'
 import type { ComponentDef } from '../core/registry'
 import type { WorldMutation } from '../mutations'
 import { makeConditionContext } from '../rules/conditions'
-import { nextNodeForPort, STORY_NODE_BY_KIND, storyboardEntryNodeId, type Storyboard, type StoryNode } from '../storyboards'
+import { nextNodeForPort, nextNodesForPort, STORY_NODE_BY_KIND, storyboardEntryNodeId, type Storyboard, type StoryNode } from '../storyboards'
 import { getHeadlessLeaf, getHeadlessStep } from './registry'
 import type {
   BranchStatus,
@@ -37,23 +37,19 @@ const FRAME_UNWINDERS: {
   },
   sequence: (frame, status, rt) => {
     if (status === 'fail') return { next: null, status }
-    for (let idx = frame.nextIndex; idx <= frame.maxBranches; idx += 1) {
-      const stepNext = nextNodeForPort(rt.board, frame.nodeId, `step_${idx}`)
-      if (stepNext) {
-        rt.stack.push({ ...frame, nextIndex: idx + 1 })
-        return { next: stepNext, status }
-      }
+    const targets = nextNodesForPort(rt.board, frame.nodeId, 'then')
+    if (frame.nextIndex < targets.length) {
+      rt.stack.push({ ...frame, nextIndex: frame.nextIndex + 1 })
+      return { next: targets[frame.nextIndex], status }
     }
     return { next: nextNodeForPort(rt.board, frame.nodeId, 'done'), status }
   },
   selector: (frame, status, rt) => {
     if (status === 'pass') return { next: null, status }
-    for (let idx = frame.nextIndex; idx <= frame.maxBranches; idx += 1) {
-      const tryNext = nextNodeForPort(rt.board, frame.nodeId, `try_${idx}`)
-      if (tryNext) {
-        rt.stack.push({ ...frame, nextIndex: idx + 1 })
-        return { next: tryNext, status }
-      }
+    const targets = nextNodesForPort(rt.board, frame.nodeId, 'try')
+    if (frame.nextIndex < targets.length) {
+      rt.stack.push({ ...frame, nextIndex: frame.nextIndex + 1 })
+      return { next: targets[frame.nextIndex], status }
     }
     return { next: nextNodeForPort(rt.board, frame.nodeId, 'fallback'), status }
   }

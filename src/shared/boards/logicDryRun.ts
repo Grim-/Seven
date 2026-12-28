@@ -14,6 +14,8 @@ export interface DryRunOptions {
   /** When true, simulated skill checks pass; when false, they fail. */
   passChecks?: boolean
   maxSteps?: number
+  /** The boards this one can call. */
+  boards?: readonly Storyboard[]
 }
 
 export interface DryRunStep {
@@ -62,6 +64,7 @@ export function dryRunLogicBoard(board: Storyboard, opts: DryRunOptions = {}): D
       position: opts.position ?? [12, 8],
       signal: board.trigger?.signals?.[0] ?? '',
       maxSteps: opts.maxSteps ?? 64,
+      boards: (id) => opts.boards?.find((b) => b.id === id) ?? null,
       services: mock.services
     })
     const finalFlags: Record<string, boolean> = {}

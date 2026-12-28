@@ -3,7 +3,6 @@ import { parseLogicRecipe, type LogicRecipeCategory } from '../../graphTypes/log
 import { unquoteMetaValue } from '../../graphTypes/recipeText'
 import { parseTagList } from '../../tags'
 import { ExtensionRegistry } from '../registry'
-import { declareRecipeFiles } from '../recipeFiles'
 
 /**
  * A ready-made Logic Board recipe, either loaded from a `.logicrecipe` file in
@@ -117,5 +116,3 @@ export const logicRecipeRegistry = new ExtensionRegistry<LogicRecipeDef>('logicR
 export function registerLogicRecipe(def: LogicRecipeDef, owner?: string): () => void {
   return logicRecipeRegistry.register(def, owner)
 }
-
-declareRecipeFiles({ kind: 'logicRecipes', suffix: '.logicrecipe', what: 'Logic recipe', registry: logicRecipeRegistry, read: (code, id) => new TextLogicRecipeDef(code, id) })

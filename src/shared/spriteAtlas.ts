@@ -41,6 +41,82 @@ export interface SpriteAtlasMeta {
   wangAssetId?: string
   /** Non-destructive sprite definitions referencing rectangles on the parent asset. */
   sprites: SpriteSlice[]
+  /** Used as a map tileset: each tile's terrain type (a registered terrain type id), by its index in the tileset. */
+  tileTerrain?: Record<number, string>
+  /** The terrain type of tiles `tileTerrain` doesn't list; without it they have none. */
+  terrainDefault?: string
+  /** Set on a picture Seven added from one of its own bundled sheets: that sheet's name. */
+  bundledSheet?: string
+  /** Used as a map tileset: which of its blend terrains draws each map generator material, by material id. */
+  materialTerrains?: Record<string, string>
+  /** Used as a map tileset: how its tiles blend into each other. Without it the sheet is plain ground (no blending). */
+  blend?: TileBlend
+}
+
+/** One terrain a tileset blends: its name, and the tile shown as its picture (`icon`). */
+export interface BlendTerrain {
+  name: string
+  icon?: number
+}
+
+/** Which terrain is at each corner of a tile, as indexes into `TileBlend.terrains`: top-left, top-right, bottom-left, bottom-right; -1 for none. */
+export type TileCorners = [number, number, number, number]
+
+/**
+ * A tileset's blend data: its terrains and each tile's four corner terrains, by tile index. A tile listed here is
+ * placed wherever its corners fit; an `icon` not listed here is only a picture of its terrain.
+ */
+export interface TileBlend {
+  terrains: BlendTerrain[]
+  corners: Record<number, TileCorners>
+  /** The terrain painted land gets ringed with where it meets the `against` terrains (a sand coast on water). */
+  coast?: BlendCoast
+}
+
+/** A tileset's coast: its terrain and the terrains it rings painted land against, as indexes into `TileBlend.terrains`. */
+export interface BlendCoast {
+  terrain: number
+  against: number[]
+}
+
+/** A sheet's tile grid: tile size, margin, spacing and how many tiles fit across and down. Tiles count left to right, then down. */
+export interface TileGrid {
+  tw: number
+  th: number
+  margin: number
+  spacing: number
+  cols: number
+  rows: number
+}
+
+export function tileGrid(imgW: number, imgH: number, opts: { tileW: number; tileH: number; margin?: number; spacing?: number }): TileGrid {
+  const tw = Math.max(1, Math.round(opts.tileW))
+  const th = Math.max(1, Math.round(opts.tileH))
+  const margin = Math.max(0, Math.round(opts.margin ?? 0))
+  const spacing = Math.max(0, Math.round(opts.spacing ?? 0))
+  return { tw, th, margin, spacing, cols: Math.floor((imgW - margin * 2 + spacing) / (tw + spacing)), rows: Math.floor((imgH - margin * 2 + spacing) / (th + spacing)) }
+}
+
+/** The index of the tile under a point on the sheet, or null between tiles or off the grid. */
+export function tileAt(grid: TileGrid, x: number, y: number): number | null {
+  const col = Math.floor((x - grid.margin) / (grid.tw + grid.spacing))
+  const row = Math.floor((y - grid.margin) / (grid.th + grid.spacing))
+  if (col < 0 || row < 0 || col >= grid.cols || row >= grid.rows) return null
+  const inX = x - grid.margin - col * (grid.tw + grid.spacing)
+  const inY = y - grid.margin - row * (grid.th + grid.spacing)
+  return inX < grid.tw && inY < grid.th ? row * grid.cols + col : null
+}
+
+/** Where tile `index` sits on the sheet. */
+export function tileRect(grid: TileGrid, index: number): { x: number; y: number; w: number; h: number } {
+  const col = index % grid.cols
+  const row = Math.floor(index / grid.cols)
+  return { x: grid.margin + col * (grid.tw + grid.spacing), y: grid.margin + row * (grid.th + grid.spacing), w: grid.tw, h: grid.th }
+}
+
+/** A tile's terrain type id in a tileset picture's data, or '' when it has none. */
+export function tileTerrainOf(atlas: SpriteAtlasMeta | undefined, index: number): string {
+  return atlas?.tileTerrain?.[index] ?? atlas?.terrainDefault ?? ''
 }
 
 export const DEFAULT_PIVOT: SpritePivot = { x: 0.5, y: 0.5 }
@@ -106,12 +182,7 @@ export function sliceGrid(
     namePrefix?: string
   }
 ): SpriteSlice[] {
-  const tw = Math.max(1, Math.round(opts.tileW))
-  const th = Math.max(1, Math.round(opts.tileH))
-  const margin = Math.max(0, Math.round(opts.margin ?? 0))
-  const spacing = Math.max(0, Math.round(opts.spacing ?? 0))
-  const cols = Math.floor((imgW - margin * 2 + spacing) / (tw + spacing))
-  const rows = Math.floor((imgH - margin * 2 + spacing) / (th + spacing))
+  const { tw, th, margin, spacing, cols, rows } = tileGrid(imgW, imgH, opts)
   if (cols <= 0 || rows <= 0) return []
 
   const pivot = opts.defaultPivot ?? DEFAULT_PIVOT
@@ -366,8 +437,63 @@ export function sanitizeSpriteAtlas(atlas: SpriteAtlasMeta): SpriteAtlasMeta {
     spacing: clampInt(atlas.spacing, 0),
     bleedInset: Number.isFinite(atlas.bleedInset) ? Math.max(0, Math.min(2, atlas.bleedInset)) : 0,
     ...(typeof atlas.wangAssetId === 'string' && atlas.wangAssetId.trim() ? { wangAssetId: atlas.wangAssetId.trim() } : {}),
-    sprites
+    sprites,
+    ...cleanTileTerrain(atlas),
+    ...(typeof atlas.bundledSheet === 'string' && atlas.bundledSheet.trim() ? { bundledSheet: atlas.bundledSheet.trim() } : {}),
+    ...cleanMaterialTerrains(atlas),
+    ...cleanBlend(atlas)
   }
+}
+
+function cleanBlend(atlas: SpriteAtlasMeta): Pick<SpriteAtlasMeta, 'blend'> {
+  const raw = atlas.blend
+  if (!raw || typeof raw !== 'object' || !Array.isArray(raw.terrains)) return {}
+  const tileIndex = (v: unknown) => (typeof v === 'number' && Number.isSafeInteger(v) && v >= 0 ? v : undefined)
+  const terrains: BlendTerrain[] = raw.terrains.flatMap((t) => {
+    const name = typeof t?.name === 'string' ? t.name.trim() : ''
+    const icon = tileIndex(t?.icon)
+    return name ? [{ name, ...(icon === undefined ? {} : { icon }) }] : []
+  })
+  if (terrains.length !== raw.terrains.length) throw new Error('A tileset blend terrain has no name')
+  const corners: Record<number, TileCorners> = {}
+  const source = raw.corners && typeof raw.corners === 'object' && !Array.isArray(raw.corners) ? raw.corners : {}
+  for (const [key, value] of Object.entries(source)) {
+    const index = Number(key)
+    const fits = Array.isArray(value) && value.length === 4 && value.every((c) => Number.isInteger(c) && c >= -1 && c < terrains.length)
+    if (!Number.isSafeInteger(index) || index < 0 || !fits) throw new Error(`Tile ${key} has bad blend corners`)
+    corners[index] = [value[0], value[1], value[2], value[3]]
+  }
+  const coast = cleanCoast(raw.coast, terrains.length)
+  return { blend: { terrains, corners, ...(coast ? { coast } : {}) } }
+}
+
+function cleanCoast(raw: unknown, terrainCount: number): BlendCoast | null {
+  if (raw === undefined) return null
+  const isTerrain = (v: unknown): v is number => typeof v === 'number' && Number.isInteger(v) && v >= 0 && v < terrainCount
+  const coast = raw as Partial<BlendCoast> | null
+  if (!coast || typeof coast !== 'object' || !isTerrain(coast.terrain) || !Array.isArray(coast.against) || !coast.against.every(isTerrain)) {
+    throw new Error('A tileset coast names a terrain it does not have')
+  }
+  return { terrain: coast.terrain, against: [...new Set(coast.against)].filter((t) => t !== coast.terrain) }
+}
+
+function cleanMaterialTerrains(atlas: SpriteAtlasMeta): Pick<SpriteAtlasMeta, 'materialTerrains'> {
+  const raw = atlas.materialTerrains
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {}
+  const links: Record<string, string> = {}
+  for (const [material, terrain] of Object.entries(raw)) if (material.trim() && typeof terrain === 'string' && terrain.trim()) links[material.trim()] = terrain.trim()
+  return { materialTerrains: links }
+}
+
+function cleanTileTerrain(atlas: SpriteAtlasMeta): Pick<SpriteAtlasMeta, 'tileTerrain' | 'terrainDefault'> {
+  const tiles: Record<number, string> = {}
+  const raw = atlas.tileTerrain && typeof atlas.tileTerrain === 'object' && !Array.isArray(atlas.tileTerrain) ? atlas.tileTerrain : {}
+  for (const [key, id] of Object.entries(raw)) {
+    const index = Number(key)
+    if (Number.isSafeInteger(index) && index >= 0 && typeof id === 'string' && id.trim()) tiles[index] = id.trim()
+  }
+  const fallback = typeof atlas.terrainDefault === 'string' ? atlas.terrainDefault.trim() : ''
+  return { ...(Object.keys(tiles).length ? { tileTerrain: tiles } : {}), ...(fallback ? { terrainDefault: fallback } : {}) }
 }
 
 /** Exports a non-destructive coordinate map JSON (compatible with TexturePacker/standard atlas tooling). */

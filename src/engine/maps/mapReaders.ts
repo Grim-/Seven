@@ -1,13 +1,22 @@
 import path from 'node:path'
 import type { MapData } from '@shared/maps'
+import type { TileArea } from '@shared/mapLayers'
 import { MapError } from './store'
+import type { TileBands } from './tileBands'
 
-export type MapContent = Pick<MapData, 'size' | 'tile' | 'tilesets' | 'layers'>
+/** A file's map: its layers and the tiles the file's map covers. */
+export type MapContent = Pick<MapData, 'tile' | 'tilesets' | 'layers'> & { area: TileArea }
+
+/** A map file as read: its map with every tile layer empty, and each tile layer's tiles (by layer id), read a band at a time. */
+export interface MapFileRead {
+  content: MapContent
+  tiles: Record<string, TileBands>
+}
 
 export interface MapReader {
   label: string
   extensions: string[]
-  read(file: string, store: (file: string) => string): MapContent
+  read(file: string, store: (file: string) => string): MapFileRead
 }
 
 const readers: MapReader[] = []

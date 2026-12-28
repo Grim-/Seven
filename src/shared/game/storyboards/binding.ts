@@ -1,13 +1,15 @@
+import { cleanPropertyOverrides, type PropertyOverrides } from '../../graphTypes'
 import { cleanStoryboard } from './clean'
 import type { Storyboard } from './types'
 
 /**
- * Shared Storyboard binding used by Map Triggers, Map Props, and Stored Map Objects.
- * Either links a reusable World/Global Storyboard by ID (with optional per-instance `subInputs`),
- * or embeds a self-contained inline Storyboard (`graph`).
+ * Shared Storyboard / Logic Board binding used by Map Triggers, Map Props, and Stored Map Objects.
+ * Either links a reusable World/Global board by ID (with optional typed `propertyOverrides`),
+ * or embeds a self-contained one-off inline board (`graph`).
  */
 export interface StoryboardBinding {
   storyboardId?: string
+  propertyOverrides?: PropertyOverrides
   subInputs?: Record<string, string>
   graph?: Storyboard | null
 }
@@ -29,6 +31,7 @@ export function cleanStoryboardBinding(
   fallbackId = 'inline'
 ): StoryboardBinding {
   const storyboardId = typeof raw.storyboardId === 'string' ? raw.storyboardId.trim() : ''
+  const propertyOverrides = cleanPropertyOverrides(raw.propertyOverrides)
   const subInputs = cleanSubInputs(raw.subInputs)
   const graph =
     raw.graph && typeof raw.graph === 'object' && !Array.isArray(raw.graph)
@@ -37,6 +40,7 @@ export function cleanStoryboardBinding(
 
   return {
     ...(storyboardId ? { storyboardId } : {}),
+    ...(propertyOverrides ? { propertyOverrides } : {}),
     ...(subInputs ? { subInputs } : {}),
     ...(graph ? { graph } : {})
   }

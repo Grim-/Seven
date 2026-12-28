@@ -1,9 +1,11 @@
 import { registerComponent, type Verb } from '../../core'
+import type { ProvidesViews } from '../../interfaces/ProvidesViews'
+import { ShopPieceView } from '../../views/defs/ShopPieceView'
+import type { PieceView } from '../../views/PieceView'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
-export class OpenShop extends WorldPiece {
+export class OpenShop extends WorldPiece implements ProvidesViews {
   static readonly type: string = 'world.openShop'
   static readonly LABEL: string = 'Shop'
   static readonly DESCRIPTION: string = 'Opens a shop to buy from and sell to.'
@@ -16,6 +18,28 @@ export class OpenShop extends WorldPiece {
   }
   static readonly SENTENCE: string = 'Open the shop {title}[ stocked from {table}] for the {who}'
   static readonly ICON: string = 'Store'
+
+  get shopTitle(): string {
+    return String(this.params.title ?? '').trim() || (this.entity?.named ?? '') || 'Shop'
+  }
+
+  get tableId(): string {
+    return String(this.params.table ?? '').trim()
+  }
+
+  get buyRate(): number {
+    const n = Number(this.params.buyRate)
+    return Number.isFinite(n) && n >= 0 ? n : 1
+  }
+
+  get sellRate(): number {
+    const n = Number(this.params.sellRate)
+    return Number.isFinite(n) && n >= 0 ? n : 0.5
+  }
+
+  views(): PieceView[] {
+    return [new ShopPieceView(this)]
+  }
 
   affordances(): Verb[] {
     return [{ id: 'world.openShop', label: 'Shop at {name}', rank: 15 }]
@@ -30,4 +54,3 @@ export class OpenShop extends WorldPiece {
 }
 
 registerComponent(OpenShop)
-registerLegacyTriggerAction('open_shop', (p) => [{ type: OpenShop.type, title: String(p.shopTitle ?? 'Shop'), table: String(p.lootTableId ?? '') }])

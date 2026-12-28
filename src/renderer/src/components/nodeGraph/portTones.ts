@@ -1,6 +1,6 @@
 import type { GraphPortTone } from './types'
 
-/** CSS colour of each port tone (wires, spawn menu dots). */
+/** CSS colour of each port tone (wires, spawn menu dots, SVG socket shapes). */
 export const TONE_COLOR: Record<GraphPortTone, string> = {
   default: 'var(--color-dim)',
   accent: 'var(--color-accent)',
@@ -11,7 +11,8 @@ export const TONE_COLOR: Record<GraphPortTone, string> = {
   purple: 'var(--color-tint-purple)',
   orange: 'var(--color-tint-orange)',
   teal: 'var(--color-tint-teal)',
-  pink: 'var(--color-tint-red-ink)'
+  pink: 'var(--color-tint-red-ink)',
+  amber: 'var(--color-tint-amber)'
 }
 
 /** Node card left border of each tone. */
@@ -25,7 +26,8 @@ export const TONE_BORDER: Record<GraphPortTone, string> = {
   purple: 'border-l-tint-purple',
   orange: 'border-l-tint-orange',
   teal: 'border-l-tint-teal',
-  pink: 'border-l-tint-red-ink'
+  pink: 'border-l-tint-red-ink',
+  amber: 'border-l-tint-amber'
 }
 
 /** Unwired socket of each tone. */
@@ -39,7 +41,8 @@ export const TONE_SOCKET_EMPTY: Record<GraphPortTone, string> = {
   purple: 'border-tint-purple bg-bg hover:bg-tint-purple',
   orange: 'border-tint-orange bg-bg hover:bg-tint-orange',
   teal: 'border-tint-teal bg-bg hover:bg-tint-teal',
-  pink: 'border-tint-red-ink bg-bg hover:bg-tint-red-ink'
+  pink: 'border-tint-red-ink bg-bg hover:bg-tint-red-ink',
+  amber: 'border-tint-amber bg-bg hover:bg-tint-amber'
 }
 
 /** Wired socket of each tone (hover shows it can be cut). */
@@ -53,5 +56,6 @@ export const TONE_SOCKET_FILLED: Record<GraphPortTone, string> = {
   purple: 'border-tint-purple bg-tint-purple hover:border-alert hover:bg-alert',
   orange: 'border-tint-orange bg-tint-orange hover:border-alert hover:bg-alert',
   teal: 'border-tint-teal bg-tint-teal hover:border-alert hover:bg-alert',
-  pink: 'border-tint-red-ink bg-tint-red-ink hover:border-alert hover:bg-alert'
+  pink: 'border-tint-red-ink bg-tint-red-ink hover:border-alert hover:bg-alert',
+  amber: 'border-tint-amber bg-tint-amber hover:border-alert hover:bg-alert'
 }

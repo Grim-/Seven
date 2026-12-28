@@ -13,6 +13,7 @@ import { cn } from '../../lib/cn'
 import { LinkTextarea } from '../data/LinkTextarea'
 import { useGameDefs } from '../game/useGameDefs'
 import { FactionStanceMatrix } from './FactionMatrix'
+import { FactionRanks } from './FactionRanks'
 
 interface Props {
   worldId?: string | null
@@ -275,6 +276,8 @@ export function StoredFactionEditor({ worldId, value, onChange }: Props) {
           />
         </Field>
       </div>
+
+      <FactionRanks value={value.ranks ?? []} onChange={(ranks) => onChange({ ...value, ranks: ranks.length ? ranks : undefined })} />
 
       {/* DEFAULT STANCE */}
       <div className="flex flex-col gap-1.5 border border-line/40 tone-panel-30 p-3">

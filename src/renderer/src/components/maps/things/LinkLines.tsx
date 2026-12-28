@@ -1,12 +1,13 @@
 import type { MouseEvent } from 'react'
 import type { Wire } from '@shared/maps'
-import type { Size } from '@shared/shapes'
+import type { Bounds } from '@shared/shapes'
+import { boxSvg } from '../../space/boxFrame'
 import { useViewZoom } from '../../space/viewZoom'
 import type { MapThing } from './registry'
 
 const centre = (t: MapThing) => ({ x: t.bounds.x + t.bounds.w / 2, y: t.bounds.y + t.bounds.h / 2 })
 
-export function LinkLines({ size, links, things, label, onMenu }: { size: Size; links: Wire[]; things: MapThing[]; label?: (link: Wire) => string; onMenu?: (e: MouseEvent, link: Wire) => void }) {
+export function LinkLines({ area, links, things, label, onMenu }: { area: Bounds; links: Wire[]; things: MapThing[]; label?: (link: Wire) => string; onMenu?: (e: MouseEvent, link: Wire) => void }) {
   const zoom = useViewZoom()
   const at = new Map(things.map((t) => [t.key, t]))
   const w = 2 / zoom
@@ -19,7 +20,7 @@ export function LinkLines({ size, links, things, label, onMenu }: { size: Size; 
     lanes.set(key, lane)
   }
   return (
-    <svg width={size.w} height={size.h} className="pointer-events-none absolute left-0 top-0 z-[34] overflow-visible">
+    <svg {...boxSvg(area)} className="pointer-events-none absolute z-[34] overflow-visible">
       <defs>
         <marker id="link-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse">
           <path d="M0,0 L10,5 L0,10 z" className="fill-accent" />

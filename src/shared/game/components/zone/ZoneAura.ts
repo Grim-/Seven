@@ -1,5 +1,7 @@
+import { ZonePiece } from './Zone'
+import { BUFF_TEMPLATES } from '../../templateKinds'
 import type { ZoneRule } from '../../interfaces/ZoneRule'
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { registerComponent, type TooltipRow } from '../../core'
 
 export type ZoneAuraMode = 'apply' | 'cleanse'
 
@@ -8,7 +10,7 @@ export type ZoneAuraMode = 'apply' | 'cleanse'
  * applies a catalog Buff (e.g. Undead Rot, Chilling Fog, Arcane Inspiration) OR
  * cleanses matching Buffs/tags after passing time inside the zone (e.g. Hallowed Shrine).
  */
-export class ZoneAura extends Component implements ZoneRule {
+export class ZoneAura extends ZonePiece implements ZoneRule {
   static readonly type: string = 'zone.aura'
   static readonly LABEL: string = 'Zone Aura'
   static readonly ICON: string = 'Sparkles'
@@ -23,9 +25,9 @@ export class ZoneAura extends Component implements ZoneRule {
     },
     buffId: {
       kind: 'template' as const,
-      templateKind: 'buff',
+      templateKind: BUFF_TEMPLATES,
       default: '',
-      description: 'Catalog Buff ID to apply (or specific Buff ID to cleanse).'
+      description: 'Buff to apply, or to cleanse.'
     },
     cleanseTags: {
       kind: 'list' as const,

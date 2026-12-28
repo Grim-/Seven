@@ -1,4 +1,5 @@
 import { useContext } from 'react'
+import { Box } from 'lucide-react'
 import type { ObjectLayerData } from '@shared/maps'
 import { registerLayerType } from '../layerTypes'
 import { paintPicture } from '../../../game/map/paintPicture'
@@ -24,6 +25,9 @@ export function ObjectLayer({ layer }: { layer: ObjectLayerData }) {
 
 registerLayerType('object', {
   tag: 'Object',
+  label: () => 'Prop Template',
+  counted: 'props',
+  Icon: () => <Box className="h-3.5 w-3.5 text-accent" />,
   Layer: ObjectLayer,
   paint: (layer, ctx) => {
     const view = paintPicture(layer, ctx)

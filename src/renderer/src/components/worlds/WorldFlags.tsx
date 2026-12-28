@@ -7,6 +7,7 @@ import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { toast } from '../../store/toasts'
 import { cn } from '../../lib/cn'
+import { thingsInSpaces } from '@shared/mapLayers/completeMap'
 
 interface Props {
   world: WorldMeta
@@ -16,7 +17,7 @@ type FlagType = 'boolean' | 'number' | 'string'
 
 export function WorldFlags({ world }: Props) {
   const flags = useLive(() => engine('worlds.flags', { id: world.id }), 'worlds.changed') ?? {}
-  const uses = useLive(() => engine('worlds.maps', { id: world.id }), 'worlds.changed') ?? []
+  const uses = useLive(() => engine('worlds.outlineUses', { id: world.id }), 'worlds.changed') ?? []
 
   const [search, setSearch] = useState('')
   const [newKey, setNewKey] = useState('')
@@ -33,7 +34,7 @@ export function WorldFlags({ world }: Props) {
     }
 
     for (const u of uses) {
-      for (const t of u.triggers ?? []) {
+      for (const t of thingsInSpaces(u.instance, 'triggers')) {
         for (const f of triggerFlagsIn(t)) {
           ensure(f).triggers.push({ map: u.map, name: t.name, role: 'needs' })
         }

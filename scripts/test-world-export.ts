@@ -1,10 +1,14 @@
 import assert from 'node:assert/strict'
+import './support/viteGlob'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
+import { addMap } from './support/addMap'
 
 const tmpHome = fs.mkdtempSync(path.join(os.tmpdir(), 'seven-world-export-'))
 process.env.SEVEN_HOME = tmpHome
+process.env.SEVEN_APP = path.join(tmpHome, 'app')
+process.env.SEVEN_MACHINE = path.join(tmpHome, 'machine')
 
 async function main() {
   try {
@@ -47,18 +51,18 @@ async function main() {
       w1.id,
       'place',
       'keep',
-      { Name: 'Iron Keep', Region: 'north', Exits: [{ text: 'Great doors', ref: 'throne_room', locked: false }] },
+      { Name: 'Iron Keep', Exits: [{ text: 'Great doors', ref: 'throne_room', locked: false }] },
       'template'
     )
     worlds.put(
       w1.id,
       'place',
       'throne_room',
-      { Name: 'Throne Room', Region: 'north', Inside: 'keep', Exits: [{ text: 'Hidden stair', ref: 'vault', locked: true }] },
+      { Name: 'Throne Room', Inside: 'keep', Exits: [{ text: 'Hidden stair', ref: 'vault', locked: true }] },
       'template'
     )
-    worlds.put(w1.id, 'place', 'vault', { Name: 'Deep Vault', Region: 'north', Inside: 'throne_room' }, 'template')
-    worlds.put(w1.id, 'place', 'spire', { Name: 'Frost Spire', Region: 'frostpeak' }, 'template')
+    worlds.put(w1.id, 'place', 'vault', { Name: 'Deep Vault', Inside: 'throne_room' }, 'template')
+    worlds.put(w1.id, 'place', 'spire', { Name: 'Frost Spire' }, 'template')
     worlds.put(w1.id, 'guild', 'masons', { Name: 'Stone Masons', Motto: 'Built to endure' }, 'template')
     const fac = factions.save({ name: 'Iron Legion', defaultStance: 'neutral', description: 'Steel guard' }, w1.id)
     const kn = knowledge.save(w1.id, { name: 'Old Law', text: 'Never break an oath.', scope: 'global' })
@@ -88,10 +92,10 @@ async function main() {
       `${w1.id}/npc/${npc.id}`
     ]
     const subBundle = collectPortableBundle(subIds.map((id) => ({ kind: 'world', id })), true)
-    assert.equal(subBundle.entries.length, 10, 'Expected 6 selected + 4 nested child subregions/places')
+    assert.equal(subBundle.entries.length, 9, 'Expected 6 selected + frostpeak + throne_room + vault')
 
     const regionExport = collectPortableBundle([{ kind: 'world', id: `${w1.id}/region/north` }], true)
-    assert.equal(regionExport.entries.length, 6, 'Exporting a region with dependencies must include its subregions and child places')
+    assert.equal(regionExport.entries.length, 2, 'Exporting a region with dependencies must include its subregions')
 
     const w2 = worlds.create('Import Target')
     const packer = worldPacking()
@@ -120,6 +124,8 @@ async function main() {
     const pickedRefs = [
       `${w1.id}/faction/${fac.id}`,
       `${w1.id}/region/north`,
+      `${w1.id}/place/keep`,
+      `${w1.id}/place/spire`,
       `${w1.id}/knowledge/${kn.id}`,
       `${w1.id}/event/${ev.id}`,
       `${w1.id}/npc/${npc.id}`,
@@ -127,15 +133,14 @@ async function main() {
     ]
     const transferRes = copyWorldItems(pickedRefs, w3.id)
     assert.equal(transferRes.skipped.length, 0)
-    assert.equal(transferRes.copied.length, 11, 'Expected 6 picked + frostpeak + keep + throne_room + vault + spire')
+    assert.equal(transferRes.copied.length, 11, 'Expected 8 picked + frostpeak + throne_room + vault')
     assert.ok(factions.list(w3.id, 'template').some((f) => f.name === 'Iron Legion'))
     assert.equal(Object.keys(worlds.entities(w3.id, 'region', true, 'template')).length, 2)
     assert.equal(worlds.get(w3.id, 'region', 'frostpeak', true, 'template')?.Parent, 'north')
     const copiedPlace = worlds.get(w3.id, 'place', 'keep', true, 'template')
-    assert.equal(copiedPlace?.Region, 'north', 'Copied place should preserve its copied Region link')
     assert.equal(worlds.get(w3.id, 'place', 'throne_room', true, 'template')?.Inside, 'keep')
     assert.equal(worlds.get(w3.id, 'place', 'vault', true, 'template')?.Inside, 'throne_room')
-    assert.equal(worlds.get(w3.id, 'place', 'spire', true, 'template')?.Region, 'frostpeak')
+    assert.ok(worlds.get(w3.id, 'place', 'spire', true, 'template'))
     const copiedExits = copiedPlace?.Exits as { ref: string | null }[]
     assert.equal(copiedExits?.[0]?.ref, 'throne_room', 'Copied place should preserve Exit links to copied places')
     const copiedNpc = npcs.list(w3.id, 'template')[0]
@@ -145,11 +150,10 @@ async function main() {
     assert.ok(worlds.schema(w3.id).types.guild, 'Custom schema type should be copied to target world automatically')
     assert.equal(worlds.get(w3.id, 'guild', 'masons', true, 'template')?.Name, 'Stone Masons')
 
-    // 6. Copying a region again with collision remaps all child Parent/Region/Inside/Exits to new keys
-    const dupRegionRes = copyWorldItems([`${w1.id}/region/north`], w3.id)
-    assert.equal(dupRegionRes.copied.length, 6)
+    // 6. Copying a region again with collision remaps all child Parent/Inside/Exits to new keys
+    const dupRegionRes = copyWorldItems([`${w1.id}/region/north`, `${w1.id}/place/keep`], w3.id)
+    assert.equal(dupRegionRes.copied.length, 5)
     assert.equal(worlds.get(w3.id, 'region', 'frostpeak_2', true, 'template')?.Parent, 'north_2')
-    assert.equal(worlds.get(w3.id, 'place', 'keep_2', true, 'template')?.Region, 'north_2')
     assert.equal(worlds.get(w3.id, 'place', 'throne_room_2', true, 'template')?.Inside, 'keep_2')
     assert.equal(worlds.get(w3.id, 'place', 'vault_2', true, 'template')?.Inside, 'throne_room_2')
     assert.equal((worlds.get(w3.id, 'place', 'keep_2', true, 'template')?.Exits as { ref: string | null }[])?.[0]?.ref, 'throne_room_2')
@@ -161,6 +165,30 @@ async function main() {
     assert.equal(worlds.get(w4.id, 'place', 'throne_room', true, 'template')?.Inside, 'keep')
     assert.equal(worlds.get(w4.id, 'place', 'vault', true, 'template')?.Inside, 'throne_room')
     assert.equal((worlds.get(w4.id, 'place', 'keep', true, 'template')?.Exits as { ref: string | null }[])?.[0]?.ref, 'throne_room')
+
+    // 7b. A place's region comes from the cell under its entrance on its map: exporting or copying the region brings the place
+    const { maps } = await import('../src/engine/maps/store')
+    const { bakedMap } = await import('./support/bakedMap')
+    const { changeLayer, newObject, withChildren } = await import('../src/shared/maps')
+    const { mapSpace, mapSpaces } = await import('../src/shared/mapLayers/completeMap')
+    const { MapCells } = await import('../src/shared/game/cells/MapCells')
+    const land = await bakedMap(32, 32, () => 'grass')
+    const [north] = mapSpaces(land)
+    const gate = newObject('Spire gate', 'gate.png',{ w: 32, h: 32 }, { x: 10 * 32, y: 10 * 32 })
+    const drawn = maps.create('North Map', { tile: land.tile, tilesets: land.tilesets, layers: changeLayer(land.layers, north.id, (l) => withChildren(l, [...north.layers, gate])) })
+    await addMap(w1.id, drawn.id)
+    const { wholeOf } = await import('./support/storedMaps')
+    const placed = worlds.outlineUse(w1.id, drawn.id)!
+    const northCells = Object.fromEntries([...MapCells.of(mapSpace(wholeOf(worlds.mapRead(w1.id, drawn.id)!), north.id)).ids()].map((id) => [id, 'north']))
+    worlds.saveUseOnly(w1.id, { ...placed, cellRegions: northCells, entrances: { spire: { object: gate.id, collision: '', doors: [] } } })
+    const regionWithPlace = collectPortableBundle([{ kind: 'world', id: `${w1.id}/region/north` }], true)
+    assert.ok(regionWithPlace.entries.some((e) => e.id === `${w1.id}/place/spire`), 'Exporting a region brings the place standing in it on its map')
+    assert.ok(listWorldTransferables(w1.id).find((t) => t.ref === `${w1.id}/region/north`)?.subtitle?.includes('1 place'), 'The region counts the place on its map')
+    const w5 = worlds.create('Region With Place')
+    const regionCopy = copyWorldItems([`${w1.id}/region/north`], w5.id)
+    assert.ok(worlds.get(w5.id, 'place', 'spire', true, 'template'), 'Copying a region brings the place on its map')
+    const { PLACE_TYPE_KEY } = await import('../src/shared/world')
+    assert.equal(regionCopy.copied.filter((c) => c.segment === PLACE_TYPE_KEY).length, 1)
 
     // 8. Importing a page or character sheet must NOT create Imports/ folders unless loose files arrive
     const pageBuf = encodeJsonExport({

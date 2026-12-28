@@ -1,9 +1,10 @@
 import { aboardPresence } from '@shared/game/interior'
-import { createComponents, type ConditionScope, type ScopeLayer } from '@shared/game/core'
+import { createComponents, dayPartsOf, type ConditionScope, type ScopeLayer } from '@shared/game/core'
 import { presenceOf } from '@shared/game/beings'
 import type { GameSave } from '@shared/game/save'
 import { zoneComponentsOf } from '@shared/game/zones'
 import { findSheet, getSheet } from '../library/sheets'
+import { findClock } from './time'
 import { resolveActorZoneStack } from './zoneTick'
 
 function layer(key: string | null, name: string | null, record: Record<string, unknown> | null): ScopeLayer | undefined {
@@ -19,8 +20,10 @@ export function actorScope(save: GameSave, actorId: string, time = save.clock.ti
   const stack = resolveActorZoneStack(save, actorId)
   const being = save.beings?.[actorId]
   const map = presenceOf(being?.presence)?.spot?.()?.map ?? standsOnMap(save, actorId)
+  const clock = findClock(save)
   return {
     time,
+    ...(clock ? { day: dayPartsOf(clock) } : {}),
     world: save.world,
     map,
     region: stack ? layer(stack.regionKey, stack.regionName, stack.region) : undefined,

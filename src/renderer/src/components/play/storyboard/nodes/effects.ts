@@ -1,6 +1,8 @@
-﻿import { resolveLegacyAudioPatch } from '@shared/audio'
+import { controlSpawnerPiece } from '@shared/game/storyboards/nodes/defs/ControlSpawnerNode'
+import { resolveLegacyAudioPatch } from '@shared/audio'
 import type { ComponentDef } from '@shared/game/core'
 import type { WorldMutation } from '@shared/game/mutations'
+import { layerOfAny } from '@shared/maps'
 import {
   interpolateStoryVars,
   resolveDynamicActorTargets,
@@ -13,6 +15,7 @@ import { noteFailure } from '../../../../store/problems'
 import { toast } from '../../../../store/toasts'
 import { applyChatAtmosphere } from '../../../backdrop/backdropActions'
 import { triggerOutcomeVfx } from '../../../vfx'
+import { cross } from '../../cross'
 import { playViewEvents } from '../../viewActs'
 import { registerSideEffectNode, registerStoryNode } from '../registry'
 import { applyStandaloneFlagMutations, applyVarOperation, type ExecutionContext } from '../types'
@@ -259,7 +262,7 @@ registerSideEffectNode('toggle_map_layer', async (node, ctx) => {
         mapId,
         layerId,
         visible,
-        ...(typeof node.data.layerSolid === 'boolean' ? { solid: node.data.layerSolid } : {})
+        ...(typeof node.data.layerCollision === 'string' ? { collision: node.data.layerCollision } : {})
       }
     ]
   }).catch(failed('Could not toggle map layer'))
@@ -273,16 +276,6 @@ registerSideEffectNode('log_almanac', async (node, ctx) => {
   await engine('worlds.post', { id: ctx.effectiveWorld, author: node.title || 'Almanac', to: 'ALL', message: text }).catch(
     noteFailure('storyboard', 'Could not post to World Almanac')
   )
-})
-
-registerSideEffectNode('run_trigger_action', async (node, ctx) => {
-  const actionId = node.data.triggerActionId?.trim()
-  if (!actionId) return
-  if (ctx.isStandalone) {
-    ctx.recordBeat(`**Trigger Action:** Executed ${actionId}`)
-    return
-  }
-  await runStoryboardEffectDefs(ctx, node.title, [{ type: 'action.useTriggerAction', action: actionId }], node.data.actorRef)
 })
 
 registerSideEffectNode('fire_event', async (node, ctx) => {
@@ -310,14 +303,9 @@ registerSideEffectNode('control_spawner', async (node, ctx) => {
   const spawner = node.data.spawnerId?.trim()
   if (!spawner) return
   const action = node.data.spawnerAction ?? 'trigger'
-  const map = node.data.mapId?.trim() || ''
   ctx.recordBeat(`**Spawner (${action}):** ${spawner}`)
   if (ctx.isStandalone) return
-  if (action === 'reset') {
-    await runStoryboardEffectDefs(ctx, node.title, [{ type: 'world.resetSpawner', spawner, map }])
-  } else {
-    await runStoryboardEffectDefs(ctx, node.title, [{ type: 'world.controlSpawner', spawner, action, map }])
-  }
+  await runStoryboardEffectDefs(ctx, node.title, [controlSpawnerPiece(node.data)])
 })
 
 registerSideEffectNode('faction_authority', async (node, ctx) => {
@@ -334,8 +322,12 @@ registerSideEffectNode('faction_authority', async (node, ctx) => {
   })
   const actorSheet = (targets[0] ?? ctx.host.playerSheet ?? '').replace(/^@sheet:/, '').trim()
   if (actorSheet) ctx.addEntityRef(`@sheet:${actorSheet}`)
-  const title = interpolateStoryVars(node.data.authorityTitle || 'Commander', vars)
-  const rank = node.data.authorityRank ?? 'officer'
+  const title = interpolateStoryVars(node.data.authorityTitle ?? '', vars)
+  const rank = node.data.authorityRank?.trim() ?? ''
+  if (action === 'grant' && !rank) {
+    noteFailure('storyboard', `"${node.title}" grants authority without a rank`)(new Error('No rank set.'))
+    return
+  }
   ctx.recordBeat(
     action === 'grant'
       ? `**Authority Granted:** ${formatActorRefLink(actorSheet)} named ${title} (${rank}) in @faction:${factionId}`
@@ -392,17 +384,13 @@ registerSideEffectNode('travel_map', async (node, ctx) => {
     )
     return
   }
-  if (placeKey) {
-    await engine('worlds.navigatePlace', {
-      world: ctx.effectiveWorld,
-      placeKey,
-      ...(node.data.travelMinutes !== undefined ? { travelMinutes: node.data.travelMinutes } : {})
-    }).catch(failed('Could not travel to destination'))
-  } else if (mapId && ctx.host.save) {
-    await engine('saves.travelParty', { id: ctx.host.save.id, map: mapId, place: placeKey || '' }).catch(
-      failed('Could not travel party to map')
-    )
-  }
+  if (!placeKey && !mapId) return
+  const minutes = node.data.travelMinutes
+  await cross(ctx.effectiveWorld, {
+    to: placeKey ? { type: 'place', place: placeKey } : { type: 'map', map: mapId },
+    by: node.title,
+    ...(minutes === undefined ? {} : { seconds: minutes * 60 })
+  }).catch(failed('Could not travel there'))
 })
 
 registerSideEffectNode('advance_clock', async (node, ctx) => {
@@ -521,6 +509,12 @@ registerSideEffectNode('spawn_entity', async (node, ctx) => {
   const count = Math.max(1, Math.min(12, node.data.count ?? 1))
   const baseX = node.data.targetX ?? 320
   const baseY = node.data.targetY ?? 320
+  const save = ctx.host.save
+  const layer = node.data.targetLayer?.trim() || (save ? layerOfAny(save.stand, mapId, save.party ?? []) : null)
+  if (!layer) {
+    noteFailure('storyboard', `Could not spawn "${monsterId}"`)(new Error(`Pick the map layer of ${mapId} to spawn into.`))
+    return
+  }
   for (let i = 0; i < count; i += 1) {
     await engine('saves.spawnBlueprint', {
       world: ctx.effectiveWorld,
@@ -529,7 +523,7 @@ registerSideEffectNode('spawn_entity', async (node, ctx) => {
       id: `${monsterId}_${Date.now()}_${i}`,
       name: node.title || monsterId,
       faction: node.data.factionId?.trim() || 'hostile',
-      at: { x: baseX + i * 36, y: baseY }
+      at: { layer, at: { x: baseX + i * 36, y: baseY } }
     }).catch(noteFailure('storyboard', `Could not spawn "${monsterId}"`))
   }
   toast.info('Spawned', `${count}× ${monsterId}`)

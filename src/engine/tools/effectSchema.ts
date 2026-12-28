@@ -1,6 +1,6 @@
 import '@shared/game/components'
 import { Effects } from '@shared/game/components'
-import { componentsFor, type ComponentClass, type ComponentDef, type ParamSpec } from '@shared/game/core'
+import { componentsFor, paramSchema, type ComponentClass, type ComponentDef, type ParamSpec } from '@shared/game/core'
 import { cleanComponents, type ParamSchema } from '@shared/game/core/params'
 import type { JsonObjectSchema, JsonSchema } from './schema'
 import { checkKeys, registerSchemaSource } from './schemaSources'
@@ -13,37 +13,7 @@ export function effectPieceClasses(host: string = Effects.type): ComponentClass[
 
 export function paramSpecToSchema(spec: ParamSpec, includeDescription = true): JsonSchema {
   const desc = includeDescription && spec.description ? { description: spec.description } : {}
-  if (spec.kind === 'number') {
-    return { type: ['number', 'null'], ...desc }
-  }
-  if (spec.kind === 'flag') {
-    return { type: ['boolean', 'null'], ...desc }
-  }
-  if (spec.kind === 'choice' && spec.choices?.length) {
-    return { enum: [...spec.choices, null], ...desc }
-  }
-  if (spec.kind === 'formula') {
-    return { type: ['string', 'number', 'null'], ...desc }
-  }
-  if (spec.kind === 'list') {
-    return {
-      oneOf: [{ type: 'null' }, { type: 'array', items: spec.of ? paramSpecToSchema(spec.of, includeDescription) : { type: 'string' } }],
-      ...desc
-    }
-  }
-  if (spec.kind === 'values') {
-    return {
-      oneOf: [{ type: 'null' }, { type: 'object', properties: {}, additionalProperties: { type: 'number' } }],
-      ...desc
-    }
-  }
-  if (spec.kind === 'components') {
-    return {
-      oneOf: [{ type: 'null' }, { type: 'array', items: { type: 'object' } }],
-      ...desc
-    }
-  }
-  return { type: ['string', 'null'], ...desc }
+  return { ...(paramSchema(spec) as JsonSchema), ...desc }
 }
 
 export function paramsSchema(params: ParamSchema): JsonObjectSchema {

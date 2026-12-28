@@ -5,6 +5,7 @@ import { ValueNodeDef } from '../kinds/ValueNodeDef'
 export class UnitValueNode extends ValueNodeDef {
   readonly id = 'value_unit'
   readonly label = '0–1'
+  readonly icon = 'Percent'
   readonly order = 4
   readonly does = 'A share from 0 to 1: what amounts, strengths, thresholds and positions take.'
   readonly valueType = 'float'

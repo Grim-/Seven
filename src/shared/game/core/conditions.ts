@@ -1,6 +1,7 @@
 import type { GameEntity } from './GameEntity'
 import { roll } from './rng'
 import type { ConditionScope } from './scope'
+import type { ParamSchema, ParamSpec } from './params'
 
 export interface ConditionDef {
   type: string
@@ -17,15 +18,25 @@ export interface ConditionContext {
 }
 
 type Check = (def: ConditionDef, ctx: ConditionContext) => boolean
+/** A condition's fields that matter outside its check, as params: chiefly the ones naming entries (a class, an item). */
+type Fields = ParamSchema | (() => ParamSchema)
 
 const checks = new Map<string, Check>()
+const fieldsOf = new Map<string, Fields>()
 
-export function registerCondition(type: string, check: Check): void {
+export function registerCondition(type: string, check: Check, fields?: Fields): void {
   checks.set(type, check)
+  if (fields) fieldsOf.set(type, fields)
 }
 
 export function conditionTypes(): string[] {
   return [...checks.keys()]
+}
+
+/** The fields a condition declared when it was registered (`{}` when none). */
+export function conditionFields(type: string): ParamSchema {
+  const fields = fieldsOf.get(type)
+  return (typeof fields === 'function' ? fields() : fields) ?? {}
 }
 
 export function test(def: ConditionDef | null | undefined, ctx: ConditionContext): boolean {
@@ -36,12 +47,16 @@ export function test(def: ConditionDef | null | undefined, ctx: ConditionContext
 
 const list = (v: unknown): ConditionDef[] => (Array.isArray(v) ? (v as ConditionDef[]) : [])
 
-registerCondition('all', (def, ctx) => list(def.of).every((d) => test(d, ctx)))
-registerCondition('any', (def, ctx) => list(def.of).some((d) => test(d, ctx)))
-registerCondition('not', (def, ctx) => !test(def.of as ConditionDef, ctx))
+const GROUP: ParamSchema = { conditions: { kind: 'conditions', default: [], description: 'The conditions in the group.' } }
+const INNER: ParamSchema = { condition: { kind: 'conditions', default: null, description: 'The condition turned around.' } }
+const STAT: ParamSpec = { kind: 'template', templateKind: 'stat', default: '', description: 'The stat compared.' }
+
+registerCondition('all', (def, ctx) => list(def.conditions).every((d) => test(d, ctx)), GROUP)
+registerCondition('any', (def, ctx) => list(def.conditions).some((d) => test(d, ctx)), GROUP)
+registerCondition('not', (def, ctx) => !test(def.condition as ConditionDef, ctx), INNER)
 registerCondition('chance', (def, ctx) => roll(ctx.seed, String(def.salt ?? 'chance')) * 100 < Number(def.percent ?? 0))
 registerCondition('stat', (def, ctx) => {
   const v = ctx.stat(ctx.self, String(def.stat))
   return v >= Number(def.min ?? -Infinity) && v <= Number(def.max ?? Infinity)
-})
+}, { stat: STAT })
 registerCondition('is', (def, ctx) => ctx.payload[String(def.field)] === def.value)

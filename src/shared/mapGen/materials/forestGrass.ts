@@ -4,8 +4,7 @@ registerMapGenMaterial({
   id: 'forest_grass',
   label: 'Forest Grass',
   description: 'Deep shaded woodland grass.',
-  tags: ['walkable'],
-  match: ['Grass_Dark', 'Grass'],
+  tags: [],
   code: 14,
   color: [0.2, 0.45, 0.2, 1],
   order: 210

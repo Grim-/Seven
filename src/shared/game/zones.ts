@@ -1,3 +1,4 @@
+import { errorReport } from '../problems'
 import { cleanComponents, createComponent, type ComponentDef } from './core'
 import { isZoneRule, type ZoneRule } from './interfaces/ZoneRule'
 import {
@@ -9,28 +10,29 @@ import {
   ZoneTerrain
 } from './components/zone'
 import { PlaceMapPortal, PlaceScene } from './components/place'
+import { PassagePiece } from './components/world/Passage'
 import { CampSite, CommandTable, Container } from './components/object'
-import type { Point } from '../shapes'
-import { placePath, findLayer, entranceCenter, type MapData, type WorldMapUse } from '../maps'
-import { cellAt, exteriorPlace, parentOf } from './geography'
+import { placePath, findLayer, entranceSpot, wholeMap, type MapLook, type MapSpot, type WorldMapUse } from '../maps'
+import { exteriorPlace, parentOf } from './geography'
+import { MapCells } from './cells/MapCells'
 
 /**
  * Extracts and validates ECS ComponentDefs stored in a Region or Place record's `Comps` field.
- * Accepts either a JSON-encoded string (from WorldType `text` fields) or a raw array.
+ * Accepts either a JSON-encoded string (from WorldType `text` fields) or a raw array. Throws, naming the record, when
+ * its `Comps` text is not valid JSON (`encodeZoneComponents` always writes valid JSON, so the record was changed outside
+ * Seven), rather than its rules silently stopping.
  */
 export function zoneComponentsOf(record: Record<string, unknown> | null | undefined): ComponentDef[] {
   if (!record) return []
   const raw = record.Comps
   if (Array.isArray(raw)) return cleanComponents(raw)
-  if (typeof raw === 'string' && raw.trim()) {
-    try {
-      const parsed: unknown = JSON.parse(raw)
-      return cleanComponents(parsed)
-    } catch {
-      return []
-    }
+  if (typeof raw !== 'string' || !raw.trim()) return []
+  try {
+    return cleanComponents(JSON.parse(raw))
+  } catch (err) {
+    const name = typeof record.Name === 'string' && record.Name ? record.Name : 'A region or place'
+    throw new Error(`${name} has pieces that can't be read: ${errorReport(err).message}`)
   }
-  return []
 }
 
 /**
@@ -43,34 +45,34 @@ export function encodeZoneComponents(comps: ComponentDef[]): string {
 
 export interface ExteriorMap {
   use: WorldMapUse
-  map: MapData
+  map: MapLook
 }
 
 /** Only the painted cell under the outermost entrance can supply a Place's Region. */
 export function resolveRegionAt(
-  point: Point | null,
+  spot: MapSpot | null,
   use: WorldMapUse,
   regions?: Record<string, Record<string, unknown>>,
   places?: Record<string, Record<string, unknown>>,
   placeKey?: string | null,
-  map?: MapData | null
+  look?: MapLook | null
 ): string | null {
-  if (!map || map.id !== use.map) return null
+  const map = look?.outline
+  if (!look || !map || map.id !== use.map) return null
   if (placeKey) {
     if (!places?.[placeKey]) return null
     const entry = use.entrances?.[exteriorPlace(places, placeKey)]
     if (!entry || !findLayer(map.layers, entry.object)) return null
-    point = entranceCenter(map, entry)
+    spot = entranceSpot(map, entry)
   }
-  if (!point) return null
-  const cell = cellAt(map, point)
-  const owner = cell && use.cellRegions?.[cell.id]
+  if (!spot) return null
+  const owner = MapCells.of(look.around(spot)).dataAt(use.cellRegions, spot.at)
   return owner && (!regions || Object.hasOwn(regions, owner)) ? owner : null
 }
 
 
-/** Resolve each exterior once. A filtered parent leaves the visible subtree unassigned. */
-export function placeRegions(places: Record<string, Record<string, unknown>>, uses: WorldMapUse[]) {
+/** Resolve each exterior once. A filtered parent leaves the visible subtree unassigned. `look` gives how each map is looked at (whole, by default). */
+export function placeRegions(places: Record<string, Record<string, unknown>>, uses: WorldMapUse[], look: (use: WorldMapUse) => MapLook = (use) => wholeMap(use.instance)) {
   const sources = new Map<string, WorldMapUse>()
   for (const use of uses) for (const key of Object.keys(use.entrances ?? {})) sources.set(key, use)
   const owners = new Map<string, string | null>()
@@ -79,7 +81,7 @@ export function placeRegions(places: Record<string, Record<string, unknown>>, us
     if (!root || parentOf(places, root)) return [key, null]
     if (!owners.has(root)) {
       const use = sources.get(root)
-      owners.set(root, use ? resolveRegionAt(null, use, undefined, places, root, use.instance) : null)
+      owners.set(root, use ? resolveRegionAt(null, use, undefined, places, root, look(use)) : null)
     }
     return [key, owners.get(root) ?? null]
   })) as Record<string, string | null>
@@ -120,21 +122,21 @@ function instantiate<T>(defs: ComponentDef[], type: string): T[] {
  * and `zone.terrain`, and shelters occupants from `onlyOutdoors` Region auras).
  */
 export function resolveZoneStack(opts: {
-  point: Point | null
+  spot: MapSpot | null
   use: WorldMapUse | null
   regions: Record<string, Record<string, unknown>>
   places: Record<string, Record<string, unknown>>
   placeKey?: string | null
-  map?: MapData | null
+  map?: MapLook | null
   exterior?: (root: string) => ExteriorMap | null
 }): ResolvedZoneStack {
-  const { point, use, regions, places, map } = opts
+  const { spot, use, regions, places, map } = opts
   const placeKey = opts.placeKey ?? null
   const place = placeKey ? places[placeKey] : null
   const outside = place && placeKey && opts.exterior ? opts.exterior(exteriorPlace(places, placeKey)) : null
   const source = outside?.use ?? use
-  const regionKey = source && (point || placeKey)
-    ? resolveRegionAt(point, source, regions, places, placeKey, outside?.map ?? map)
+  const regionKey = source && (spot || placeKey)
+    ? resolveRegionAt(spot, source, regions, places, placeKey, outside?.map ?? map)
     : null
   const region = regionKey && regions[regionKey] ? regions[regionKey] : null
 
@@ -208,7 +210,7 @@ export interface PlacePassageOption {
 
 export interface ResolvedPlaceNav {
   scene: PlaceScene | null
-  portal: PlaceMapPortal | null
+  portal: PlaceMapPortal | PassagePiece | null
   campSite: CampSite | null
   container: Container | null
   commandTable: CommandTable | null
@@ -230,7 +232,9 @@ export function resolvePlaceNav(
   const rec = places[placeKey]
   const comps = zoneComponentsOf(rec)
   const scene = instantiate<PlaceScene>(comps, PlaceScene.type).at(-1) ?? null
-  const portal = instantiate<PlaceMapPortal>(comps, PlaceMapPortal.type).at(-1) ?? null
+  const legacyPortal = instantiate<PlaceMapPortal>(comps, PlaceMapPortal.type).at(-1) ?? null
+  const passage = instantiate<PassagePiece>(comps, PassagePiece.type).at(-1) ?? null
+  const portal: PlaceMapPortal | PassagePiece | null = (passage && passage.mode === 'map' && passage.targetMapId ? passage : null) ?? legacyPortal
   const campSite = instantiate<CampSite>(comps, CampSite.type).at(-1) ?? null
   const container = instantiate<Container>(comps, Container.type).at(-1) ?? null
   const commandTable = instantiate<CommandTable>(comps, CommandTable.type).at(-1) ?? null
@@ -242,7 +246,10 @@ export function resolvePlaceNav(
   const makePassage = (kind: 'child' | 'parent' | 'exit', targetKey: string, labelOverride?: string): PlacePassageOption => {
     const targetRec = places[targetKey]
     const targetComps = zoneComponentsOf(targetRec)
-    const targetPortal = instantiate<PlaceMapPortal>(targetComps, PlaceMapPortal.type).at(-1) ?? null
+    const targetLegacyPortal = instantiate<PlaceMapPortal>(targetComps, PlaceMapPortal.type).at(-1) ?? null
+    const targetPassage = instantiate<PassagePiece>(targetComps, PassagePiece.type).at(-1) ?? null
+    const targetPortal: PlaceMapPortal | PassagePiece | null =
+      (targetPassage && targetPassage.mode === 'map' && targetPassage.targetMapId ? targetPassage : null) ?? targetLegacyPortal
     const targetScene = instantiate<PlaceScene>(targetComps, PlaceScene.type).at(-1) ?? null
     const targetName = String(targetRec?.Name || targetKey)
     const travelMinutes = (targetPortal ?? targetScene)?.travelTime() ?? 0

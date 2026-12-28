@@ -1,8 +1,5 @@
-import { lazy, Suspense, useContext } from 'react'
-import { Layers } from 'lucide-react'
+import { useContext } from 'react'
 import { kindUi, registerKindUi, type EntrySurfaceProps } from '../../registries/kinds'
-import { registerSideTab } from '../../registries/side'
-import { useTools } from '../../store/tools'
 import { showInData } from '../../lib/library'
 import { InsideSlateContext } from '../entries/EntryCard'
 import { CardScreen } from './CardScreen'
@@ -14,8 +11,6 @@ import { cardVariations } from './variations'
 import { registerChatElement } from '../../registries/chatElements'
 import { CARD_PLAY } from './cardPlay'
 import { CardPlayRecord } from './CardPlayRecord'
-
-const ChatDecks = lazy(() => import('./ChatDecks').then((m) => ({ default: m.ChatDecks })))
 
 export function registerCards(): void {
   registerChatElement(CARD_PLAY, { View: CardPlayRecord, covers: (data) => (data.hidden === true ? 'hide' : 'fold') })
@@ -37,19 +32,6 @@ export function registerCards(): void {
   registerKindUi('cards.set', setUi)
   registerKindUi('cards.deck', deckUi)
   registerKindUi('cards.layout', layoutUi)
-  registerSideTab({
-    id: 'cards',
-    label: 'Decks',
-    icon: <Layers className="h-3.5 w-3.5" />,
-    order: 40,
-    always: true,
-    visible: () => useTools.getState().list.some((m) => m.id === 'cards' && m.state === 'on'),
-    render: () => (
-      <Suspense fallback={null}>
-        <ChatDecks />
-      </Suspense>
-    )
-  })
 }
 
 function CardChat({ id }: EntrySurfaceProps) {

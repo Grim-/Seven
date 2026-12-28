@@ -6,14 +6,15 @@ import type { MapToken } from '../maps/TokenLayer'
 import { heldVerbs } from './verbs'
 import { bodyTargetActions } from './hud/targetActions/body'
 
-export function mapBeings(save: GameSave, map: string, catalog: Catalog | null): MapToken[] {
+/** The Beings standing in one space (map layer `layer`) of a map, as tokens. */
+export function mapBeings(save: GameSave, map: string, layer: string, catalog: Catalog | null): MapToken[] {
   return allBeings(save).flatMap((being): MapToken[] => {
     const presence = presenceOf(being.presence)
-    const deck = presence?.deckPoint?.()
+    const deck = presence?.deckSpot?.()
     const spot = deck && save.interior && presence?.container() === save.interior.host
-      ? { map: save.interior.map, at: deck }
+      ? { map: save.interior.map, ...deck }
       : presence?.spot?.()
-    if (spot?.map !== map) return []
+    if (spot?.map !== map || spot.layer !== layer) return []
     const game = being.entity
     const entity = catalog ? GameEntity.fromRecord(game, catalog) : null
     const form = entity?.comp(Forms)?.top

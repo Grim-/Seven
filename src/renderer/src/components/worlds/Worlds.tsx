@@ -1,3 +1,4 @@
+import { StudioWork } from '../work/StudioWork'
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import {
   ArrowLeft,
@@ -7,6 +8,7 @@ import {
   Compass,
   Database,
   Flag,
+  Globe,
   MapPin,
   MessageSquare,
   Play,
@@ -20,14 +22,13 @@ import {
   Workflow,
   Zap
 } from 'lucide-react'
-import { PLACE_TYPE_KEY, REGION_TYPE_KEY, inspectSchema, type WorldMeta, type WorldSchema } from '@shared/world'
+import { MAP_SEGMENT, PLACE_TYPE_KEY, REGION_TYPE_KEY, inspectSchema, type WorldMeta, type WorldSchema } from '@shared/world'
 import { NPC_SEGMENT, type WorldNpc } from '@shared/worldNpcs'
 import { EVENT_SEGMENT } from '@shared/game/worldEvents'
 import { engine } from '../../lib/ipc'
 import { openEntry } from '../../lib/library'
 import { toast } from '../../store/toasts'
 import { errorText } from '../../lib/format'
-import { cn } from '../../lib/cn'
 import {
   AddressTools,
   BrowsePick,
@@ -51,6 +52,13 @@ import { WorldBoard } from './Board'
 import { SchemaEditor } from './SchemaEditor'
 import { WorldOpening } from './WorldOpening'
 import { WorldPlacesTab } from './WorldPlacesTab'
+import { WorldLayers } from './WorldLayers'
+import { WorldScopeProvider } from '../game/worldScope'
+import { MapChip } from './MapChip'
+import { askRemoveWorldMap } from './removeMap'
+import { useMapRename } from './useMapRename'
+import { AddMapPopover } from './WorldMapPick'
+import { mapWorldLayerItem, useWorldLayers } from './worldLayerActions'
 import { StoryboardGraphEditor } from './StoryboardGraphEditor'
 import { WorldCastStage } from './cast/WorldCastStage'
 import { WorldFactions } from './WorldFactions'
@@ -67,7 +75,7 @@ import { parentOf } from '@shared/game/geography'
 import type { AtlasTarget } from './AtlasInspector'
 import { WorldEventsTab } from '../worldEvents/WorldEventsTab'
 import { WorldMapView } from '../maps/WorldMapView'
-import { useAtlasMaps } from '../maps/useMap'
+import { useWorldMapOutlines } from '../maps/useMap'
 import { usePlaceRecords } from '../maps/usePlaceRecords'
 import { EntryPicker } from '../library/EntryPicker'
 import { useWorldEvents } from '../worldEvents/useWorldEvents'
@@ -79,8 +87,9 @@ import { setWhere } from '../maps/placeActions'
 import { failed } from '../../lib/notify'
 import { entryMenuAt } from '../../views/data/entryMenu'
 
-const ATLAS_SEGMENTS = new Set<string>([REGION_TYPE_KEY, 'region', PLACE_TYPE_KEY, 'place'])
+const ATLAS_SEGMENTS = new Set<string>([REGION_TYPE_KEY, 'region', PLACE_TYPE_KEY, 'place', MAP_SEGMENT])
 const KNOWN_SEGMENTS = new Set<string>([
+  MAP_SEGMENT,
   REGION_TYPE_KEY,
   'region',
   PLACE_TYPE_KEY,
@@ -190,12 +199,13 @@ function WorldWorkspace({
 
   const [schema, setSchema] = useState<WorldSchema | null>(null)
   const [route, setRoute] = useState<{ map: string; inside: string | null; target: AtlasTarget | null } | null>(null)
-  const [shownMapId, setShownMapId] = useState<string | null>(null)
+  const [shownMapId, setShownMapId] = useState<string | null>(world.id === first && firstType === MAP_SEGMENT ? (firstKey ?? null) : null)
   const [pendingStampNpc, setPendingStampNpc] = useState<WorldNpc | null>(null)
 
-  const atlas = useAtlasMaps(world.id)
+  const atlas = useWorldMapOutlines(world.id)
   const mapUses = atlas?.uses ?? []
-  const places = usePlaceRecords(world.id, undefined, 'template')
+  const places = usePlaceRecords(world.id, false, 'template')
+  const worldLayers = useWorldLayers(world.id)
   const events = useWorldEvents(world.id)
   const factions = useLive(() => engine('factions.list'), 'factions.changed') ?? []
   const worldFactions = useMemo(() => factions.filter((f) => f.worldId === world.id), [factions, world.id])
@@ -233,22 +243,11 @@ function WorldWorkspace({
   const mapNameOf = (id: string) => mapUses.find((u) => u.map === id)?.instance.name ?? id
   const placeCount = Object.keys(places).length
 
-  const useMap = (map: string) =>
-    void engine('worlds.useMap', { id: world.id, map })
-      .then(() => {
-        setShownMapId(map)
-        setBoardsOpen(false)
-      })
-      .catch(failed('Could not use the map'))
-
-  const dropMap = (map: string) =>
-    confirmDelete(
-      `Remove ${mapNameOf(map)} from this world?`,
-      'This removes the world copy and its local edits. The template stays in Map Studio.',
-      () => engine('worlds.dropMap', { id: world.id, map }),
-      undefined,
-      'Remove from World'
-    )
+  const showAdded = (map: string) => {
+    setShownMapId(map)
+    setBoardsOpen(false)
+  }
+  const rename = useMapRename(world.id)
 
   const onStart = (place: string) => {
     const player = world.player
@@ -297,6 +296,7 @@ function WorldWorkspace({
 
   const mapTabMenu = (e: MouseEvent, mapId: string) =>
     openMenu(e, mapNameOf(mapId), [
+      rename.item(mapId),
       ...[false, true].map((reset) => {
         const label = reset ? 'Reset map to template' : 'Update map from template'
         return {
@@ -307,7 +307,7 @@ function WorldWorkspace({
               label + '?',
               reset
                 ? 'Replace this world’s map layers, terrain, triggers and spawners. Conflicting Place and Region links prevent reset.'
-                : 'Refresh unchanged template layers and add new ones. Keep locally edited layers and world bindings.',
+                : 'Brings in the template’s new land and changes. Whatever this world painted, placed or edited stays.',
               async () => {
                 try {
                   await engine('worlds.refreshMap', { id: world.id, map: mapId, reset })
@@ -320,7 +320,8 @@ function WorldWorkspace({
             )
         }
       }),
-      { label: 'Remove from World', icon: <Unlink />, danger: true, onSelect: () => dropMap(mapId) }
+      mapWorldLayerItem(world.id, worldLayers, mapId),
+      { label: 'Remove from World', icon: <Unlink />, danger: true, onSelect: () => askRemoveWorldMap(world.id, mapId, mapNameOf(mapId)) }
     ])
 
   const atlasMapPicker = (
@@ -330,51 +331,30 @@ function WorldWorkspace({
           Unavailable attachments · {atlas.errors.join(' · ')}
         </div>
       )}
-      {mapUses.map((u) => {
-        const isCurrent = u.map === activeMapId
-        return (
-          <button
-            key={u.map}
-            type="button"
-            onClick={() => {
-              setRoute(null)
-              setShownMapId(u.map)
-            }}
-            onContextMenu={(e) => mapTabMenu(e, u.map)}
-            className={cn(
-              'flex h-6 cursor-pointer items-center gap-1.5 border px-2 font-label text-[10px] font-bold caps-5 transition-colors',
-              isCurrent
-                ? 'border-secondary-ink/70 bg-secondary/15 text-secondary-ink'
-                : 'border-line/50 tone-well-50 text-dim hover:border-accent hover:text-ink'
-            )}
-            title={`${mapNameOf(u.map)} · Right-click for map actions`}
-          >
-            <span className="max-w-32 truncate">{mapNameOf(u.map)}</span>
-          </button>
-        )
-      })}
+      {mapUses.map((u) => (
+        <MapChip
+          key={u.map}
+          name={mapNameOf(u.map)}
+          current={u.map === activeMapId}
+          title={`${mapNameOf(u.map)} · Double-click to rename · Right-click for map actions`}
+          rename={rename.chip(u.map)}
+          onClick={() => {
+            setRoute(null)
+            setShownMapId(u.map)
+          }}
+          onMenu={(e) => mapTabMenu(e, u.map)}
+        />
+      ))}
       {atlas && !atlas.errors.length && (
-        <Popover
-          title="Use a map from Map Studio"
+        <AddMapPopover
+          world={world.id}
           trigger={
             <span className="inline-flex h-6 cursor-pointer items-center gap-1 border border-line/60 tone-well-50 px-2 font-label text-[10px] font-bold caps-5 text-accent hover:border-accent hover:text-ink">
-              <Plus className="h-3 w-3" /> Use Map
+              <Plus className="h-3 w-3" /> Add Map
             </span>
           }
-        >
-          {(close) => (
-            <EntryPicker
-              kind="map"
-              title="Use a map"
-              inline
-              onClose={close}
-              onPick={(hit) => {
-                useMap(hit.id)
-                close()
-              }}
-            />
-          )}
-        </Popover>
+          onAdded={showAdded}
+        />
       )}
     </div>
   )
@@ -477,6 +457,7 @@ function WorldWorkspace({
 
   const headerRightActions = (
     <div className="flex flex-wrap items-center gap-1.5">
+      <StudioWork subjects={mapUses.map((u) => u.map)} />
       <Button
         size="sm"
         variant={boardsOpen ? 'primary' : 'secondary'}
@@ -557,6 +538,31 @@ function WorldWorkspace({
               onStampOnMap={launchStampOnMap}
             />
           </div>
+        )
+      },
+
+      {
+        id: 'worldLayers',
+        label: 'World Layers',
+        tag: 'ATLAS',
+        group: 'map',
+        icon: <Globe />,
+        badge: worldLayers.length || undefined,
+        defaultDock: 'left',
+        defaultWidth: 420,
+        defaultHeight: 560,
+        render: () => (
+          <WorldLayers
+            key={world.id}
+            world={world.id}
+            uses={mapUses}
+            places={places}
+            activeMap={activeMapId}
+            onShowMap={(map) => {
+              setRoute(null)
+              setShownMapId(map)
+            }}
+          />
         )
       },
 
@@ -707,7 +713,11 @@ function WorldWorkspace({
       events.length,
       worldFactions.length,
       schemaMode,
-      schema
+      schema,
+      worldLayers.length,
+      mapUses,
+      places,
+      activeMapId
     ]
   )
 
@@ -728,7 +738,6 @@ function WorldWorkspace({
         key={`${world.id}/${activeMapId}/editor`}
         world={world.id}
         mapId={activeMapId}
-        mode="editor"
         initialTarget={route?.map === activeMapId ? route.target : initialAtlasTarget}
         inside={
           route?.map === activeMapId
@@ -747,30 +756,18 @@ function WorldWorkspace({
       />
     ) : (
       <div className="flex min-h-0 flex-1 flex-col items-center justify-center p-6">
-        <EmptyState title="Link a Map to Open the Atlas">
-          Attach a map from Map Studio to paint Regions, place entrances and stamp NPCs directly onto it.
+        <EmptyState title="Add a Map to Open the Atlas">
+          This world gets its own copy, to paint Regions, place entrances and stamp NPCs on.
           <div className="mt-3 flex justify-center">
-            <Popover
-              title="Use a map from Map Studio"
+            <AddMapPopover
+              world={world.id}
               trigger={
                 <Button size="sm" variant="primary" icon={<Plus />}>
-                  Use a map
+                  Add a map
                 </Button>
               }
-            >
-              {(close) => (
-                <EntryPicker
-                  kind="map"
-                  title="Use a map"
-                  inline
-                  onClose={close}
-                  onPick={(hit) => {
-                    useMap(hit.id)
-                    close()
-                  }}
-                />
-              )}
-            </Popover>
+              onAdded={showAdded}
+            />
           </div>
         </EmptyState>
       </div>
@@ -869,17 +866,19 @@ export function WorldsPanel({ initial = null }: { initial?: string | null }) {
   }
 
   return (
-    <WorldWorkspace
-      key={`${world.id}:${initial ?? ''}`}
-      worlds={list}
-      world={world}
-      first={first}
-      firstType={firstType}
-      firstKey={firstKey}
-      onBackToHome={() => setSelected(null)}
-      onSelectWorld={setSelected}
-      onCreateWorld={create}
-      onDeleteWorld={remove}
-    />
+    <WorldScopeProvider worldId={world.id}>
+      <WorldWorkspace
+        key={`${world.id}:${initial ?? ''}`}
+        worlds={list}
+        world={world}
+        first={first}
+        firstType={firstType}
+        firstKey={firstKey}
+        onBackToHome={() => setSelected(null)}
+        onSelectWorld={setSelected}
+        onCreateWorld={create}
+        onDeleteWorld={remove}
+      />
+    </WorldScopeProvider>
   )
 }

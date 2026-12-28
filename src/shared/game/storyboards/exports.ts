@@ -1,7 +1,6 @@
 import { sourcedEffectId, visualEffectOwnerOf } from '../../visualEffects/sources'
-import type { ParamSpec } from '../core'
-import { registeredConditionKind } from '../rules/conditionKinds'
-import { BUFF_TEMPLATES, CLASS_TEMPLATES, ITEM_TEMPLATES, TRAIT_TEMPLATES } from '../templateKinds'
+import { conditionFields, paramNames, type ParamSpec } from '../core'
+import { ITEM_TEMPLATES } from '../templateKinds'
 import { isDynamicActorRef } from './actors'
 
 /**
@@ -194,29 +193,20 @@ export const EFFECT_IDS_EXPORTS: ExportSpec = { list: { codec: EFFECT_ID } }
 function paramExports(params: readonly { key: string; spec: ParamSpec }[]): ExportFields {
   const out: Record<string, ExportSpec> = {}
   for (const { key, spec } of params) {
-    const kind = spec.kind === 'template' ? spec.templateKind : spec.kind === 'entry' ? spec.entryKind : undefined
+    const kind = paramNames(spec)
     if (kind) out[key] = kind
   }
   return out
 }
 
-const BUILTIN_CONDITIONS: Record<string, ExportFields> = {
-  class: { id: CLASS_TEMPLATES },
-  trait: { id: TRAIT_TEMPLATES },
-  hasBuff: { id: BUFF_TEMPLATES },
-  hasItem: { id: ITEM_TEMPLATES },
-  stat: { stat: 'stat' }
-}
-
-/** A condition tree: built-in leaves, nested `all` / `any` / `not`, and registered kinds from their own param schemas. */
+/** A condition tree: nested `all` / `any` / `not`, and every other condition from the fields it declared. */
 export const CONDITION_EXPORTS: ExportSpec = {
   union: 'type',
   cases: (tag) => {
     if (tag === 'all' || tag === 'any') return { conditions: { list: CONDITION_EXPORTS } }
     if (tag === 'not') return { condition: CONDITION_EXPORTS }
-    if (Object.hasOwn(BUILTIN_CONDITIONS, tag)) return BUILTIN_CONDITIONS[tag]
-    const registered = registeredConditionKind(tag)
-    return registered ? paramExports(registered.sentence().flatMap((part) => (typeof part === 'string' ? [] : [part]))) : undefined
+    const fields = Object.entries(conditionFields(tag)).map(([key, spec]) => ({ key, spec }))
+    return fields.length ? paramExports(fields) : undefined
   }
 }
 

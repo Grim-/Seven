@@ -1,7 +1,10 @@
 import { InteractionPoint } from './components/InteractionPoint'
-import { formHas, type Point } from '../shapes'
-import type { MapData } from '../maps'
+import type { Point } from '../shapes'
 import type { TerrainDomain } from './mapTerrain'
+import { chunkArea } from './cells/chunks'
+
+/** How far a corner may sit past its chunk's edge and still be on it. */
+const ON_CHUNK_LINE = 1e-6
 
 export interface MapCell {
   id: string
@@ -11,16 +14,38 @@ export interface MapCell {
   holes: Point[][]
 }
 
+/** The version of the cells a map keeps today. */
+export const SUBDIVISION_VERSION = 3
+
+/** A cell as kept: its rings (outline first, then holes) as indexes into its chunk's corners. */
+export interface StoredCell {
+  id: string
+  domain: TerrainDomain
+  /** Its site, x then y. */
+  site: [number, number]
+  rings: number[][]
+}
+
+/** One chunk's cells as kept: every corner once (cells sharing a corner share it), and the cells. */
+export interface CellChunk {
+  /** x, y, x, y… */
+  corners: number[]
+  cells: StoredCell[]
+}
+
 export interface MapSubdivision {
-  version: number
-  parameters: { spacing: number; width: number; height: number }
-  cells: MapCell[]
+  version: typeof SUBDIVISION_VERSION
+  /** The smallest cell size, and the chunks' size, in map pixels. */
+  parameters: { spacing: number; chunkWidth: number; chunkHeight: number }
+  /** The cells by the chunk (`"<column>,<row>"`) each lies wholly inside; no cell crosses a chunk line. */
+  chunks: Record<string, CellChunk>
 }
 
 /** A placed object owns its collision even before any doors are configured. */
 export interface PlaceEntrance {
   object: string
-  unwalkable: boolean
+  /** The entrance object's collision type ('' to walk over it), whatever its own states say. */
+  collision: string
   doors: PlaceDoor[]
 }
 
@@ -28,7 +53,9 @@ export interface PlaceDoor {
   id: string
   label: string
   approach: Point & { type: typeof InteractionPoint.type; action: string }
+  /** The map it leads to, the map layer there and the point arrived at in it. */
   destination: string
+  destinationLayer: string
   arrival: Point
   /** Exterior return offset relative to the same centre as the approach. */
   returnOffset: Point
@@ -50,26 +77,44 @@ function requireRecord(value: unknown, label: string): void {
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error('Invalid ' + label)
 }
 
-export function readSubdivision(raw: unknown): MapSubdivision | undefined {
+/** A map's cells read back; with `whole` false, only some of its chunks may be there (an edit's), so it may hold no cell. */
+export function readSubdivision(raw: unknown, whole = true): MapSubdivision | undefined {
   if (raw === undefined) return
   const grid = raw as MapSubdivision
-  if (grid?.version !== 1 || !Array.isArray(grid.cells) || !grid.cells.length) throw new Error('Invalid map subdivision or unsupported version.')
+  if (grid?.version !== SUBDIVISION_VERSION) throw new Error('Invalid map subdivision or unsupported version.')
   requireRecord(grid.parameters, 'subdivision parameters')
-  const { spacing, width, height } = grid.parameters
-  if (!Number.isSafeInteger(spacing) || spacing < 1 || !Number.isFinite(width) || width <= 0 ||
-      !Number.isFinite(height) || height <= 0) throw new Error('Invalid subdivision dimensions or spacing.')
+  requireRecord(grid.chunks, 'cell chunks')
+  const { spacing, chunkWidth, chunkHeight } = grid.parameters
+  if (!Number.isSafeInteger(spacing) || spacing < 1) throw new Error('Invalid subdivision spacing.')
+  if (!Number.isSafeInteger(chunkWidth) || chunkWidth < 1 || !Number.isSafeInteger(chunkHeight) || chunkHeight < 1) throw new Error('Invalid cell chunk size.')
   const ids = new Set<string>()
-  for (const cell of grid.cells) {
-    requireId(cell?.id, 'Cell')
-    if (ids.has(cell.id)) throw new Error('Duplicate cell ' + cell.id)
-    ids.add(cell.id)
-    requirePoint(cell.site, cell.id)
-    if (!['land', 'water'].includes(cell.domain) || !Array.isArray(cell.holes)) throw new Error('Invalid cell ' + cell.id)
-    for (const ring of [cell.outline, ...cell.holes]) {
-      if (!Array.isArray(ring) || ring.length < 3) throw new Error('Invalid boundary for cell ' + cell.id)
-      for (const p of ring) requirePoint(p, cell.id)
+  let count = 0
+  for (const [key, chunk] of Object.entries(grid.chunks)) {
+    if (!chunk || typeof chunk !== 'object' || !Array.isArray(chunk.corners) || chunk.corners.length % 2 || !Array.isArray(chunk.cells)) throw new Error('Invalid cell chunk ' + key)
+    const corners = chunk.corners.length / 2
+    const box = chunkArea(grid.parameters, key)
+    for (let i = 0; i < chunk.corners.length; i += 2) {
+      const x = chunk.corners[i]
+      const y = chunk.corners[i + 1]
+      if (!Number.isFinite(x) || !Number.isFinite(y)) throw new Error('Invalid corner in cell chunk ' + key)
+      if (x < box.x - ON_CHUNK_LINE || y < box.y - ON_CHUNK_LINE || x > box.x + grid.parameters.chunkWidth + ON_CHUNK_LINE || y > box.y + grid.parameters.chunkHeight + ON_CHUNK_LINE) {
+        throw new Error('A cell of chunk ' + key + ' is not inside it')
+      }
+    }
+    for (const cell of chunk.cells) {
+      requireId(cell?.id, 'Cell')
+      if (ids.has(cell.id)) throw new Error('Duplicate cell ' + cell.id)
+      ids.add(cell.id)
+      if (typeof cell.domain !== 'string' || !Array.isArray(cell.site) || !Number.isFinite(cell.site[0]) || !Number.isFinite(cell.site[1]) || !Array.isArray(cell.rings) || !cell.rings.length) {
+        throw new Error('Invalid cell ' + cell.id)
+      }
+      for (const ring of cell.rings) {
+        if (!Array.isArray(ring) || ring.length < 3 || ring.some((i) => !Number.isSafeInteger(i) || i < 0 || i >= corners)) throw new Error('Invalid boundary for cell ' + cell.id)
+      }
+      count++
     }
   }
+  if (whole && !count) throw new Error('A map subdivision needs at least one cell.')
   return grid
 }
 
@@ -85,7 +130,7 @@ export function readGeography(raw: { cellRegions?: unknown; entrances?: unknown 
   for (const [place, entry] of Object.entries(entrances)) {
     requireId(place, 'Place')
     requireId(entry?.object, 'Entrance for ' + place)
-    if (typeof entry.unwalkable !== 'boolean' || !Array.isArray(entry.doors)) {
+    if (typeof entry.collision !== 'string' || !Array.isArray(entry.doors)) {
       throw new Error('Invalid collision or door list for ' + place)
     }
     const ids = new Set<string>()
@@ -95,6 +140,7 @@ export function readGeography(raw: { cellRegions?: unknown; entrances?: unknown 
       if (ids.has(door.id)) throw new Error('Duplicate entrance on ' + place)
       ids.add(door.id)
       requireId(door.destination, 'Destination for ' + door.label)
+      requireId(door.destinationLayer, 'Destination map layer for ' + door.label)
       requirePoint(door.approach, door.label)
       if (door.approach.type !== InteractionPoint.type || door.approach.action !== door.id) {
         throw new Error('Missing interaction point for ' + door.label)
@@ -104,60 +150,6 @@ export function readGeography(raw: { cellRegions?: unknown; entrances?: unknown 
     }
   }
   return { cellRegions: owners, entrances }
-}
-
-const cellIndexes = new WeakMap<MapSubdivision, Map<number, Map<number, MapCell[]>>>()
-
-function cellIndex(grid: MapSubdivision) {
-  const cached = cellIndexes.get(grid)
-  if (cached) return cached
-  const rows = new Map<number, Map<number, MapCell[]>>()
-  const spacing = grid.parameters.spacing
-  for (const cell of grid.cells) {
-    let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity
-    for (const p of cell.outline) {
-      x0 = Math.min(x0, p.x)
-      y0 = Math.min(y0, p.y)
-      x1 = Math.max(x1, p.x)
-      y1 = Math.max(y1, p.y)
-    }
-    for (let y = Math.floor(y0 / spacing); y <= Math.floor(y1 / spacing); y++) {
-      let row = rows.get(y)
-      if (!row) rows.set(y, row = new Map())
-      for (let x = Math.floor(x0 / spacing); x <= Math.floor(x1 / spacing); x++) {
-        const list = row.get(x) ?? []
-        list.push(cell)
-        row.set(x, list)
-      }
-    }
-  }
-  cellIndexes.set(grid, rows)
-  return rows
-}
-
-function onEdge(points: Point[], p: Point): boolean {
-  return points.some((a, i) => {
-    const b = points[(i + 1) % points.length]
-    if ((p.x - a.x) * (p.x - b.x) > 0 || (p.y - a.y) * (p.y - b.y) > 0) return false
-    return Math.abs((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) <=
-      Number.EPSILON * Math.max(1, Math.abs(p.x), Math.abs(p.y)) * (Math.abs(b.x - a.x) + Math.abs(b.y - a.y))
-  })
-}
-
-/** Shared boundaries belong to the lexicographically smallest touching cell ID. */
-export function cellAt(map: MapData, point: Point): MapCell | null {
-  const grid = map.subdivision
-  if (!grid) return null
-  const spacing = grid.parameters.spacing
-  const candidates = cellIndex(grid).get(Math.floor(point.y / spacing))?.get(Math.floor(point.x / spacing))
-  const contains = (points: Point[]) => formHas({ kind: 'outline', points }, point)
-  let hit: MapCell | null = null
-  for (const cell of candidates ?? []) {
-    if (hit && hit.id < cell.id) continue
-    if (onEdge(cell.outline, point) || cell.holes.some(h => onEdge(h, point)) ||
-        (contains(cell.outline) && !cell.holes.some(contains))) hit = cell
-  }
-  return hit
 }
 
 type Places = Record<string, Record<string, unknown>>
@@ -180,52 +172,7 @@ export function exteriorPlace(places: Places, key: string): string {
 }
 
 
-/** Split a map segment at the boundaries it crosses, including holes and narrow fragments. */
-export function cellIntervals(map: MapData, a: Point, b: Point): Point[] {
-  const grid = map.subdivision
-  if (!grid) return []
-  const dx = b.x - a.x
-  const dy = b.y - a.y
-  const length2 = dx * dx + dy * dy
-  if (!length2) return [a]
-  const buckets = cellIndex(grid)
-  const spacing = grid.parameters.spacing
-  const candidates = new Set<MapCell>()
-  const steps = Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) / spacing)
-  for (let i = 0; i < steps; i++) {
-    const x = Math.floor((a.x + dx * i / steps) / spacing)
-    const y = Math.floor((a.y + dy * i / steps) / spacing)
-    for (let r = y - 1; r <= y + 1; r++) {
-      const row = buckets.get(r)
-      for (let c = x - 1; c <= x + 1; c++) {
-        for (const cell of row?.get(c) ?? []) candidates.add(cell)
-      }
-    }
-  }
-  const cuts = new Set([0, 1])
-  for (const cell of candidates) {
-    for (const ring of [cell.outline, ...cell.holes]) {
-      for (let i = 0; i < ring.length; i++) {
-        const p = ring[i]
-        const q = ring[(i + 1) % ring.length]
-        const u = q.x - p.x
-        const v = q.y - p.y
-        const x = p.x - a.x
-        const y = p.y - a.y
-        const det = dx * v - dy * u
-        const cross = x * dy - y * dx
-        if (!det) {
-          if (!cross) {
-            const t = (x * dx + y * dy) / length2
-            if (t > 0 && t < 1) cuts.add(t)
-          }
-          continue
-        }
-        const t = (x * v - y * u) / det
-        const s = cross / det
-        if (t > 0 && t < 1 && s >= 0 && s <= 1) cuts.add(t)
-      }
-    }
-  }
-  return [...cuts].sort((x, y) => x - y).map(t => ({ x: a.x + dx * t, y: a.y + dy * t }))
+/** A new cell's id: its terrain group, then an id never used before. */
+export function newCellId(domain: TerrainDomain): string {
+  return `${domain || 'cell'}:${crypto.randomUUID()}`
 }

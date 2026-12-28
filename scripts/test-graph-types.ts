@@ -98,9 +98,9 @@ const check = (name: string, ok: boolean) => {
   out(`${ok ? 'ok  ' : 'FAIL'} ${name}`)
 }
 
-registerMapGenMaterial({ id: 'empty', label: 'Empty', description: '', tags: [], match: [], code: 0, color: [0, 0, 0, 0] })
-registerMapGenMaterial({ id: 'lava', label: 'Lava', description: '', tags: [], match: [], code: 7, color: COLOR })
-registerMapGenMaterial({ id: 'copycat', label: 'Copycat', description: '', tags: [], match: [], code: 7, color: COLOR })
+registerMapGenMaterial({ id: 'empty', label: 'Empty', description: '', tags: [], code: 0, color: [0, 0, 0, 0] })
+registerMapGenMaterial({ id: 'lava', label: 'Lava', description: '', tags: [], code: 7, color: COLOR })
+registerMapGenMaterial({ id: 'copycat', label: 'Copycat', description: '', tags: [], code: 7, color: COLOR })
 registerMapGenBiome({ id: 'none', label: 'None', description: '', edge: 'empty', code: 0, rules: [] })
 registerMapGenBiome({ id: 'tundra', label: 'Tundra', description: '', edge: 'empty', code: 3, rules: [] })
 registerMapGenBiome({ id: 'copycat', label: 'Copycat', description: '', edge: 'empty', code: 3, rules: [] })

@@ -1,15 +1,14 @@
-import { fillBasins } from 'agent_map_gen'
-import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
-import { MapNodeDef } from '@shared/extensions/mapGen/nodes'
-import { MAP_INPUT, fieldIn, fieldValue, floatIn, gridIn, intIn, numIn, sizeIn } from '../io'
-import { channelOr } from '../passKit'
+import type { GraphNodeIO, GraphNodePasses, MapInputSpec, MapOutputSpec } from '@shared/graphTypes'
+import { MapPassesNodeDef } from '@shared/extensions/mapGen/nodes'
+import { gatherFlood, giveFlood, type Flooded, type FloodSettings } from '../basins'
+import { MAP_INPUT, fieldIn, fieldValue, floatIn, intIn, numIn } from '../io'
 import { FloatPort } from '../ports'
 
 /**
  * A node flooding the low ground of a field: Basin and Depth. A subclass names `fillBasins`'s mode,
  * says what it floods (`floods`), and whether it takes a flood Level.
  */
-export abstract class FloodNodeDef extends MapNodeDef {
+export abstract class FloodNodeDef extends MapPassesNodeDef {
   readonly group = 'Terrain & Hydrology'
   /** The `fillBasins` mode. */
   abstract readonly mode: 'depressions' | 'below'
@@ -38,20 +37,16 @@ export abstract class FloodNodeDef extends MapNodeDef {
     ]
   }
 
-  evaluate(io: GraphNodeIO): GraphNodeResult {
-    const src = io.input('in')
-    const map = src?.kind === 'map' ? src.map : null
-    const { width, height } = sizeIn(io)
-    const { mask, depth } = fillBasins({
-      width,
-      height,
-      values: channelOr(io, 'field', map, 'height', width, height),
-      mode: this.mode,
-      level: numIn(io, 'level', 0.3),
-      seeds: gridIn(io, 'seeds', width, height),
-      minArea: Math.round(numIn(io, 'minArea', 6)),
-      softness: numIn(io, 'softness', 0.15)
-    })
-    return { basin: fieldValue(width, height, mask), depth: fieldValue(width, height, depth) }
+  private settings(io: GraphNodeIO): FloodSettings {
+    return { mode: this.mode, level: numIn(io, 'level', 0.3), minArea: Math.max(0, Math.round(numIn(io, 'minArea', 6))), softness: numIn(io, 'softness', 0.15) }
+  }
+
+  /** A basin is filled from its lowest rim, wherever that is: the flood is gathered over all of the map a chunk at a time. */
+  readonly passes: GraphNodePasses<GraphNodeIO, Flooded> = {
+    gather: (io, read) => gatherFlood(io, read, this.settings(io)),
+    give: async (io, gathered, read) => {
+      const { mask, depth } = await giveFlood(io, read, this.settings(io), gathered)
+      return { basin: fieldValue(io.width, io.height, mask), depth: fieldValue(io.width, io.height, depth) }
+    }
   }
 }

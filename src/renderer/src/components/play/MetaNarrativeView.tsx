@@ -112,7 +112,7 @@ function FigureheadStandee({
           {speaking && <span className="h-2 w-2 rounded-full bg-accent animate-pulse shadow-[0_0_12px_var(--color-accent)]" />}
           <span
             className={cn(
-              'font-display text-[22px] font-bold leading-tight drop-shadow-[0_2px_12px_color-mix(in_srgb,var(--color-shade)_98%,transparent)]',
+              'font-display text-[22px] font-bold leading-tight stage-title-shadow',
               speaking ? 'text-accent' : 'text-ink'
             )}
           >
@@ -210,10 +210,8 @@ export function MetaNarrativeView({
   const seats: TableSeat[] = []
   for (const s of rawSeats) {
     if (!activeFigurehead && s.faction && playerSheet) {
-      const auth = matchingFactionAuthority(playerGame, catalog, {
-        factionId: s.faction,
-        requiredPower: 'diplomacy'
-      })
+      const seatFaction = factionById.get(s.faction)
+      const auth = seatFaction && catalog ? matchingFactionAuthority(playerGame, catalog, seatFaction, { requiredPower: 'diplomacy' }) : null
       if (auth) {
         const factionName = factionById.get(s.faction)?.name ?? s.faction
         activeFigurehead = { factionName, title: auth.title }
@@ -297,7 +295,7 @@ export function MetaNarrativeView({
         <div className="flex min-w-0 flex-col gap-1">
           <div className="flex flex-wrap items-center gap-2.5">
             <Flame className="h-5 w-5 shrink-0 text-accent drop-shadow" />
-            <h1 className="font-display text-[28px] font-bold leading-none text-ink drop-shadow-[0_2px_12px_color-mix(in_srgb,var(--color-shade)_98%,transparent)]">
+            <h1 className="font-display text-[28px] font-bold leading-none text-ink stage-title-shadow">
               {ev.title}
             </h1>
             <span className="font-data text-[10.5px] font-bold caps-8 text-accent">

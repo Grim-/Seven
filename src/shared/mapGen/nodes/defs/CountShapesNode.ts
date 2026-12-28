@@ -1,26 +1,35 @@
-import { numberValue, type MapInputSpec, type GraphNodeIO, type GraphNodeResult, type MapOutputSpec } from '@shared/graphTypes'
-import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
-import { gridIn } from '../io'
-import { FloatPort, IntPort } from '../ports'
+import { compOver, numberValue, type GraphNodeIO, type GraphNodePasses, type MapInputSpec, type MapOutputSpec } from '@shared/graphTypes'
+import { MapPassesNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
+import { passChunks } from '../passes'
+import { IntPort, regionsPort } from '../ports'
 
-export class CountShapesNode extends MapNodeDef {
+export class CountShapesNode extends MapPassesNodeDef {
   readonly id = 'count_shapes'
   readonly label = 'Count Regions'
   readonly group = 'Select & Analyze'
   readonly order = 244
   readonly description = 'Counts how many distinct non-zero region IDs appear in a grid (rooms, corridors, plates, landmarks).'
-  readonly inputs: readonly MapInputSpec[] = [new FloatPort('shapes', 'Regions', { hint: 'ID grid (0 = empty, non-zero = region ID).' })]
+  readonly inputs: readonly MapInputSpec[] = [regionsPort()]
   readonly outputs: readonly MapOutputSpec[] = [new IntPort('count', 'Count')]
 
-  evaluate(io: GraphNodeIO): GraphNodeResult {
-    const grid = gridIn(io, 'shapes', io.width, io.height)
-    if (!grid) return {}
-    const seen = new Set<number>()
-    for (let i = 0; i < grid.length; i++) {
-      const id = Math.round(grid[i])
-      if (id > 0) seen.add(id)
-    }
-    return { count: numberValue('int', [seen.size]) }
+  /** Counts the region IDs over the whole map, read a chunk at a time. */
+  readonly passes: GraphNodePasses<GraphNodeIO, number | null> = {
+    gather: async (io, read) => {
+      const seen = new Set<number>()
+      let any = false
+      for (const area of passChunks(io.extent.width, io.extent.height)) {
+        const shapes = (await read(area)).input('shapes')
+        const lane = shapes?.kind === 'number' ? shapes.lanes[0] : undefined
+        if (lane === undefined) continue
+        any = true
+        for (const v of compOver(lane, area.columns, area.rows)) {
+          const id = Math.round(v)
+          if (id > 0) seen.add(id)
+        }
+      }
+      return any ? seen.size : null
+    },
+    give: (_io, count) => (count === null ? {} : { count: numberValue('int', [count]) })
   }
 }
 

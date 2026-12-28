@@ -24,7 +24,8 @@ import { useSheet } from '../../lib/sheet'
 import { Sheet, SearchBar } from '../ui'
 import { NavButton } from './NavButton'
 import { noteFailure } from '../../store/problems'
-import { matchesKeybind, useKeybindLabel } from '../../store/keybinds'
+import { ANY_STATE, useKeyActions, useKeybindLabel } from '../../store/keybinds'
+import { useEscapeLayer } from '../../lib/escape'
 
 const PER_KIND = 6
 const MAX_ACTIONS = 8
@@ -241,34 +242,28 @@ function DesktopSearch() {
 
   const displayQuery = inContext ? viewTarget!.query : query
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (matchesKeybind('app.search', e)) {
-        e.preventDefault()
+  useKeyActions([
+    {
+      id: 'app.search',
+      state: ANY_STATE,
+      inFields: true,
+      run: () => {
         input.current?.focus()
         input.current?.select()
         setOpen(true)
       }
     }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [])
+  ])
 
   useEffect(() => {
     if (!open) return
     const close = (e: PointerEvent) => {
       if (!box.current?.contains(e.target as Node)) setOpen(false)
     }
-    const key = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
     window.addEventListener('pointerdown', close)
-    window.addEventListener('keydown', key)
-    return () => {
-      window.removeEventListener('pointerdown', close)
-      window.removeEventListener('keydown', key)
-    }
+    return () => window.removeEventListener('pointerdown', close)
   }, [open])
+  useEscapeLayer(open, () => setOpen(false))
 
   const done = (run: () => void) => {
     setOpen(false)

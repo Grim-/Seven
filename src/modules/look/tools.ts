@@ -26,6 +26,7 @@ const react: ToolDef = {
   group: 'look',
   needsWorkspace: false,
   maxRepeats: 3,
+  terminal: 'after_text',
   description: `Show a mood on your avatar and/or a quick effect. Moods: ${MOOD_NAMES.join(', ')}. Effects: ${Object.keys(REACTIONS).join(', ')}.`,
   params: {
     type: 'object',
@@ -108,6 +109,7 @@ const aside = presentationTool({
   type: 'aside',
   group: 'look',
   fixed: true,
+  terminal: 'after_text',
   description: 'A short side remark in your own voice, shown apart from your answer: a thought, a joke, a reaction. Keep the answer itself in your reply.',
   fields: {
     text: { type: 'string', description: 'One or two sentences' }
@@ -116,7 +118,7 @@ const aside = presentationTool({
     if (typeof f.text !== 'string' || !f.text.trim()) throw new ToolError('Give text: your side remark, one or two sentences.')
   },
   title: () => 'Aside',
-  result: () => 'Shown beside your reply. Carry on with your answer.'
+  result: () => 'Shown beside your reply. Write your main answer now if you have not already; do not repeat what you already wrote.'
 })
 
 export const LOOK_TOOLS: ToolDef[] = [react, setAvatar, setTheme, aside, ...AVATAR_TOOLS]

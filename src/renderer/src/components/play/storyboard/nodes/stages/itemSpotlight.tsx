@@ -10,6 +10,7 @@ import { registerStoryNode } from '../../registry'
 import { useAutoAdvance } from '../../stagePacing'
 import { StageShell } from '../../StageShell'
 import type { StageProps } from '../../types'
+import { useStoryKeys } from '../../../../../lib/storyKeys'
 
 /**
  * Illustrated Item / Relic Reveal Showcase (Zelda / BG3 / Hades discovery moment).
@@ -62,16 +63,7 @@ function ItemSpotlightStage({
 
   useAutoAdvance(d.autoAdvanceMs, advance)
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.code === 'Space' || e.key === 'Enter') {
-        e.preventDefault()
-        advance()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [advance])
+  useStoryKeys({ next: advance })
 
   return (
     <StageShell

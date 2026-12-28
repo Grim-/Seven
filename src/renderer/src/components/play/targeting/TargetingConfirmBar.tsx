@@ -1,7 +1,9 @@
-import { useEffect } from 'react'
 import { Check, Crosshair, RotateCcw, X } from 'lucide-react'
 import { cn } from '../../../lib/cn'
 import { useTargeting } from './targetingStore'
+import { useEscapeLayer } from '../../../lib/escape'
+import { ANY_STATE, useKeyActions } from '../../../store/keybinds'
+import { PLAY_CONFIRM_TARGETS_KEY } from '../playKeybinds'
 
 export interface TargetingConfirmBarProps {
   /** Maps a target id to its display name. */
@@ -43,23 +45,23 @@ export function TargetingConfirmBar({ nameOf, previewIds, onConfirm, className }
           ? effectiveIds.length > 0
           : false)
 
-  useEffect(() => {
-    if (!session) return
-    const onKey = (e: KeyboardEvent) => {
-      const t = e.target
-      if (t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))) return
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        cancel()
-      } else if (e.key === 'Enter' && canConfirm) {
-        e.preventDefault()
-        onConfirm(effectiveIds)
-        cancel()
+  useEscapeLayer(Boolean(session), cancel)
+  useKeyActions(
+    [
+      {
+        id: PLAY_CONFIRM_TARGETS_KEY,
+        state: ANY_STATE,
+        once: true,
+        when: () => canConfirm,
+        run: () => {
+          onConfirm(effectiveIds)
+          cancel()
+        }
       }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [session, canConfirm, effectiveIds, onConfirm, cancel])
+    ],
+    [],
+    Boolean(session)
+  )
 
   if (!session) return null
 

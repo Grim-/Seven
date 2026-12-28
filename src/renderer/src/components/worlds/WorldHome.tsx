@@ -8,7 +8,7 @@ import { usePlayHandoff } from '../../store/playHandoff'
 import { AssetMedia } from '../pictures/AssetMedia'
 import { openPortableExport, openPortableImport } from '../portability/portabilityStore'
 import { StudioHome } from '../studio/StudioHome'
-import type { StudioItem, StudioNewSource } from '../studio/studioTypes'
+import type { StudioItem, StudioNewSource, StudioRecipe } from '../studio/studioTypes'
 import { Button } from '../ui'
 
 interface Props {
@@ -23,6 +23,8 @@ interface WorldItem extends StudioItem {
 
 const DELETE_WARNING =
   'Every record goes with it, and its saves: their characters leave first, taking their state onto their sheets. Any linked Almanac keeps its frozen Chronicle and Codex snapshot.'
+
+const NO_RECIPES: StudioRecipe[] = []
 
 function worldNewSource(onCreateWorld: () => void): StudioNewSource {
   return {
@@ -39,7 +41,7 @@ function worldNewSource(onCreateWorld: () => void): StudioNewSource {
           create: onCreateWorld
         }
       ],
-      recipes: [],
+      recipes: NO_RECIPES,
       create: onCreateWorld
     })
   }

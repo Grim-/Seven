@@ -1,11 +1,12 @@
+import { ZonePiece } from './Zone'
 import type { ZoneRule } from '../../interfaces/ZoneRule'
-import { Component, registerComponent, type TooltipRow } from '../../core'
+import { registerComponent, type TooltipRow } from '../../core'
 
 /**
  * Pure data-defined ECS component attached to a Region or Place marking an
  * area puzzle, riddle, or environmental trial whose completion sets a story flag.
  */
-export class ZonePuzzle extends Component implements ZoneRule {
+export class ZonePuzzle extends ZonePiece implements ZoneRule {
   static readonly type: string = 'zone.puzzle'
   static readonly LABEL: string = 'Zone Puzzle'
   static readonly ICON: string = 'Puzzle'

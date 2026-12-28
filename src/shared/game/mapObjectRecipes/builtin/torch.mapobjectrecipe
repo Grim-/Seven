@@ -1,0 +1,15 @@
+[meta]
+id = torch
+name = "Torch / Brazier"
+tags = light, fire, vfx, prop, starter
+description = "Emits looping torch flames, rising cinders, and warm flickering light."
+order = 115
+
+[object]
+collision = when_allowed
+width = 32
+height = 48
+footprint = 0.25, 0.7, 0.5, 0.25
+
+[pieces]
+vfx.emitter vfxPrefabId=torch_flame trigger=loop scale=0.75 intensity=1

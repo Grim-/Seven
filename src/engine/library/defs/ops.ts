@@ -196,7 +196,9 @@ export function duplicateEntry(entry: string): { kind: string; id: string } {
   const value = kind.pack && kind.unpack ? kind.pack(id) : undefined
   if (value === undefined || !kind.unpack) throw new ToolError(`${kind.title(id)} can't be duplicated`)
   const parent = kind.pageTypes ? (data.pages.metaFor(id)?.parent ?? null) : null
-  return { kind: kind.kind, id: kind.unpack(value, { replace: null, parent, entry: (ref) => ref }) }
+  // Its files (a map's chunks) are read from it one at a time as the copy is written.
+  const files = kind.files?.(id) ?? null
+  return { kind: kind.kind, id: kind.unpack(value, { replace: null, parent, entry: (ref) => ref, ...(files ? { files: (name: string) => files.read(name) } : {}) }) }
 }
 
 export function setTags(entry: string, add: string[], remove: string[], ctx: KindContext = USER): { kind: Kind; id: string; tags: string[] } {

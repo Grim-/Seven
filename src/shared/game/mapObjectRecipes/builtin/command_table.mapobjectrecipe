@@ -1,0 +1,16 @@
+[meta]
+id = command_table
+name = "Command Table"
+tags = faction, command, view, starter
+description = "Opens the War Room Command Table stage for characters holding authority in its assigned faction."
+order = 140
+
+[object]
+collision = when_allowed
+width = 64
+height = 48
+footprint = 0.05, 0.35, 0.9, 0.6
+description = "A heavy war table strewn with faction banners, dispatches, and wax seals."
+
+[pieces]
+command_table title="War Room Table"

@@ -3,10 +3,10 @@ import { EventEmitter } from 'node:events'
 import { avatarBaseMedia } from '@shared/avatars'
 import { notFound } from '@shared/errors'
 import type { EntityRecord } from '@shared/game/core/GameEntity'
+import { placeInPlay } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
 import { toId } from '@shared/ids'
-import type { CreatureDisposition } from '@shared/maps'
-import type { Point } from '@shared/shapes'
+import type { CreatureDisposition, MapSpot } from '@shared/maps'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
 import {
   cleanSaveNpcState,
@@ -213,7 +213,7 @@ export class NpcStore extends EventEmitter {
     map: string,
     creature: EntityRecord,
     faction: string,
-    at: Point,
+    at: MapSpot,
     opts: {
       disposition?: CreatureDisposition
       actions?: string
@@ -230,7 +230,7 @@ export class NpcStore extends EventEmitter {
         ? rawCandidate
         : this.uniqueId(worldId, creature.name || creature.uid)
     const actorId = npcActorId(worldId, npcId)
-    const placeKey = save.placeVisit?.map === map ? save.placeVisit.place : null
+    const placeKey = placeInPlay(save, map)
     const where = placeKey ? worldLink(worldId, PLACE_TYPE_KEY, placeKey) : ''
     const entityRecord = creature.uid === npcId ? creature : { ...creature, uid: npcId }
     const state = entityRecordToNpcState(entityRecord, {
@@ -248,7 +248,7 @@ export class NpcStore extends EventEmitter {
         ...save.stand,
         [map]: {
           ...(save.stand[map] ?? {}),
-          [actorId]: { at }
+          [actorId]: at
         }
       }
     })

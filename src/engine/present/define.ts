@@ -13,7 +13,7 @@ export interface PresentationSpec {
   type: string
   group: string
   description: string
-  terminal? : boolean
+  terminal?: boolean | 'after_text'
   fields: Record<string, JsonSchema>
   liveFields?: () => Record<string, JsonSchema>
   check?: (fields: Record<string, unknown>) => void
@@ -26,7 +26,7 @@ export interface PresentationSpec {
 
 const shown = new WeakMap<AbortSignal, Set<string>>()
 
-export const DONE = "It is on screen now; don't show it again. Carry on, or finish your reply."
+export const DONE = "It is on screen now; don't show it again or repeat its contents as text. Continue only if you have something new to add."
 
 const PLACE_TEXT: Record<PresentWhere, string> = { inline: 'in the chat', panel: 'in the side panel', stage: 'on stage', board: 'on the board' }
 
@@ -41,8 +41,10 @@ function paramsOf(spec: PresentationSpec, fields: Record<string, JsonSchema>): J
 export function presentationTool(spec: PresentationSpec): ToolDef {
   const params = paramsOf(spec, spec.fields)
   const live = spec.liveFields
+  const terminal = spec.terminal ?? (spec.run ? undefined : 'after_text')
   return {
     ...(live ? { forAgent: () => ({ params: paramsOf(spec, live()) }) } : {}),
+    ...(terminal ? { terminal } : {}),
     name: presentationToolName(spec.type),
     group: spec.group,
     needsWorkspace: false,

@@ -1,7 +1,7 @@
 import type { MapInputSpec, GraphNodeIO, GraphNodeResult, MapOutputSpec } from '@shared/graphTypes'
 import { MapNodeDef, registerMapNode } from '@shared/extensions/mapGen/nodes'
 import { GRADIENT_OUT, UNIT, bend, gradientField } from '../gradientField'
-import { SIZE_INPUT, laneAt, sizeIn } from '../io'
+import { SIZE_INPUT, placedUnlessSized, laneAt, sizeIn } from '../io'
 import { FloatPort, Vec2Port } from '../ports'
 
 export class LinearGradientNode extends MapNodeDef {
@@ -16,16 +16,18 @@ export class LinearGradientNode extends MapNodeDef {
     new FloatPort('power', 'Falloff', { default: 1, span: { min: 0.1, max: 4, step: 0.05 }, hint: 'Below 1 rises fast, above 1 slow' }),
     SIZE_INPUT
   ]
+  readonly placed = placedUnlessSized
   readonly outputs: readonly MapOutputSpec[] = GRADIENT_OUT
 
   evaluate(io: GraphNodeIO): GraphNodeResult {
-    const { width, height } = sizeIn(io)
+    const cells = sizeIn(io)
+    const { width } = cells
     const angle = laneAt(io, 'angle', 90)
     const start = laneAt(io, 'range', 0, 0)
     const end = laneAt(io, 'range', 1, 1)
     const power = laneAt(io, 'power', 1)
     return {
-      out: gradientField(width, height, (x, y, cell) => {
+      out: gradientField(cells, (x, y, cell) => {
         const a = (angle(cell, width) * Math.PI) / 180
         const [dx, dy] = [Math.cos(a), Math.sin(a)]
         const reach = Math.abs(dx) + Math.abs(dy)

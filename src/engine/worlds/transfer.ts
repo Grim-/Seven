@@ -4,12 +4,14 @@ import { PLACE_TYPE_KEY, REGION_TYPE_KEY, type WorldEntity, type WorldEntry } fr
 import { KNOWLEDGE_SEGMENT, knowledgePart } from '@shared/worldKnowledge'
 import { EVENT_SEGMENT, eventLink } from '@shared/game/worldEvents'
 import { NPC_SEGMENT, npcActorId, splitNpcRef } from '@shared/worldNpcs'
+import { placeRegions } from '@shared/game/zones'
 import { factions } from '../factions/store'
 import { freeName } from '../library/packing'
 import { ToolError } from '../tools/types'
 import { worldEvents } from './events'
 import { knowledge } from './knowledge'
 import { npcs } from './npcs'
+import { WorldMapsInPlay } from './heldMaps'
 import { worlds } from './store'
 
 const FACTION_SEGMENT = 'faction'
@@ -41,11 +43,13 @@ export function listWorldTransferables(worldId: string): WorldTransferItem[] {
 
   const regions = worlds.entities(worldId, REGION_TYPE_KEY, true, 'template')
   const places = worlds.entities(worldId, PLACE_TYPE_KEY, true, 'template')
+  const geography = WorldMapsInPlay.geography(worldId)
+  const owners = placeRegions(places, geography.uses, geography.lookOf)
 
   for (const [key, r] of Object.entries(regions)) {
     const parent = typeof r.Parent === 'string' && r.Parent ? String(regions[r.Parent]?.Name || r.Parent) : ''
     const childRegions = Object.keys(regions).filter((k) => k !== key && regions[k]?.Parent === key).length
-    const childPlaces = Object.keys(places).filter((k) => places[k]?.Region === key).length
+    const childPlaces = Object.keys(places).filter((k) => owners[k] === key).length
     const extra = [
       childRegions ? `${childRegions} ${childRegions === 1 ? 'subregion' : 'subregions'}` : '',
       childPlaces ? `${childPlaces} ${childPlaces === 1 ? 'place' : 'places'}` : ''
@@ -64,7 +68,8 @@ export function listWorldTransferables(worldId: string): WorldTransferItem[] {
   }
 
   for (const [key, p] of Object.entries(places)) {
-    const reg = typeof p.Region === 'string' && p.Region ? String(regions[p.Region]?.Name || p.Region) : ''
+    const owner = owners[key]
+    const reg = owner ? String(regions[owner]?.Name || owner) : ''
     const inside = typeof p.Inside === 'string' && p.Inside ? String(places[p.Inside]?.Name || p.Inside) : ''
     const children = Object.keys(places).filter((k) => k !== key && places[k]?.Inside === key).length
     items.push({
@@ -230,8 +235,9 @@ function expandHierarchy(entries: string[]): { raw: string; parts: { world: stri
         }
       }
     }
-    for (const [pKey, p] of Object.entries(places)) {
-      if (typeof p.Region === 'string' && collectedRegions.has(p.Region)) {
+    const geography = WorldMapsInPlay.geography(world)
+    for (const [pKey, owner] of Object.entries(placeRegions(places, geography.uses, geography.lookOf))) {
+      if (owner && collectedRegions.has(owner)) {
         pushPlaceSubtree(world, pKey)
       }
     }
@@ -332,18 +338,15 @@ export function copyWorldItems(
         continue
       }
       const existingPlaces = worlds.entities(targetWorld, PLACE_TYPE_KEY, true, 'template')
-      const existingRegions = worlds.entities(targetWorld, REGION_TYPE_KEY, true, 'template')
       const takenKeys = new Set(Object.keys(existingPlaces))
       const nextKey = replace ? key : freeKey(key, takenKeys)
       const nextName =
         !replace && nextKey !== key
           ? freeName(String(src.Name || key), (n) => Object.values(existingPlaces).some((p) => String(p.Name || '').toLowerCase() === n.toLowerCase()))
           : String(src.Name || key)
-      const rawRegion = typeof src.Region === 'string' ? src.Region : ''
-      const mappedRegion = rawRegion ? (regionMap.get(`${srcWorld}/${rawRegion}`) ?? (rawRegion in existingRegions ? rawRegion : '')) : ''
       const rawInside = typeof src.Inside === 'string' ? src.Inside : ''
       const mappedInside = rawInside ? (placeMap.get(`${srcWorld}/${rawInside}`) ?? (rawInside in existingPlaces ? rawInside : '')) : ''
-      const nextEntity: WorldEntity = { ...src, Name: nextName, Region: mappedRegion, Inside: mappedInside }
+      const nextEntity: WorldEntity = { ...src, Name: nextName, Inside: mappedInside }
       worlds.put(targetWorld, PLACE_TYPE_KEY, nextKey, nextEntity, 'template')
       placeMap.set(`${srcWorld}/${key}`, nextKey)
       copiedPlaces.push({ srcWorld, nextKey, entity: nextEntity })

@@ -1,11 +1,15 @@
 import { useState } from 'react'
 import { ArrowRight, Eye, Plus, Trash2, UserPlus } from 'lucide-react'
 import { localPlaceMermaid, placeBreadcrumbNames, placePath } from '@shared/maps'
+import { encodeZoneComponents, zoneComponentsOf } from '@shared/game/zones'
 import { PLACE_TYPE_KEY, type WorldEntity, type WorldEntry } from '@shared/world'
 import { engine } from '../../lib/ipc'
 import { useLive } from '../../lib/useLive'
 import { failed } from '../../lib/notify'
 import { Button, Eyebrow, Field, Input, Popover, Segmented, Select, confirmDelete, openMenu } from '../ui'
+import { EntityPieces } from '../game/EntityPieces'
+import { PlaceScopeProvider } from '../game/worldScope'
+import './placeScenePartUi'
 import { useWorldPlayer } from '../play/useWorldPlayer'
 import { CharacterRow } from '../maps/CharacterRow'
 import { characterItems, setWhere } from '../maps/placeActions'
@@ -19,7 +23,7 @@ import { PlaceStoryboardsSection } from './PlaceStoryboardsSection'
 import { AtlasMapStage } from './ZoneMapStage'
 import { parentOf } from '@shared/game/geography'
 
-type PlaceTab = 'stage' | 'details' | 'connections' | 'map'
+type PlaceTab = 'stage' | 'details' | 'connections' | 'pieces' | 'map'
 
 function normalizeExits(raw: unknown): WorldEntry[] {
   if (!Array.isArray(raw)) return []
@@ -48,8 +52,8 @@ export function PlaceEditor({
   onDeleted?: () => void
 }) {
   const regions = useRegionRecords(world)
-  const mapUses = useLive(() => engine('worlds.maps', { id: world }), 'worlds.changed') ?? []
-  const places = usePlaceRecords(world, mapUses)
+  const mapUses = useLive(() => engine('worlds.outlineUses', { id: world }), 'worlds.changed') ?? []
+  const places = usePlaceRecords(world, true)
   const hereMap = usePresence(world)
   const player = useWorldPlayer(world)
   const [tab, setTab] = useState<PlaceTab>('stage')
@@ -102,10 +106,12 @@ export function PlaceEditor({
 
   const removeExit = (idx: number) => updateField(placeKey, { Exits: exits.filter((_, i) => i !== idx) })
 
+  const placeComps = zoneComponentsOf(active)
   const tabOptions: { value: PlaceTab; label: string }[] = [
     { value: 'stage', label: 'Stage' },
     { value: 'details', label: `Details${exits.length ? ` (${exits.length} exits)` : ''}` },
     { value: 'connections', label: `People & Events${here.length ? ` (${here.length})` : ''}` },
+    { value: 'pieces', label: `Pieces${placeComps.length ? ` (${placeComps.length})` : ''}` },
     ...(activeMapUse ? [{ value: 'map' as const, label: 'Map' }] : [])
   ]
   const activeTab: PlaceTab = tab === 'map' && !activeMapUse ? 'stage' : tab
@@ -336,7 +342,20 @@ export function PlaceEditor({
         </div>
       )}
 
-      {/* TAB 4: OPTIONAL MAP PLACEMENT (only shown when a map is attached) */}
+      {/* TAB 4: PIECES (PlaceScene, PlaceMapPortal, Zone rules, CampSite, CommandTable) */}
+      {activeTab === 'pieces' && (
+        <div className="min-h-0 flex-1 overflow-y-auto pr-1">
+          <PlaceScopeProvider worldId={world} placeKey={placeKey}>
+            <EntityPieces
+              title={String(active.Name || placeKey)}
+              value={placeComps}
+              onChange={(next) => updateField(placeKey, { Comps: encodeZoneComponents(next) })}
+            />
+          </PlaceScopeProvider>
+        </div>
+      )}
+
+      {/* TAB 5: OPTIONAL MAP PLACEMENT (only shown when a map is attached) */}
       {activeTab === 'map' && activeMapUse && (
         <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto pr-1">
           {!owner && eligible.length > 1 && (

@@ -8,6 +8,7 @@ import { cn } from '../../../lib/cn'
 import { GameArtTile } from '../../../game/ui/GameArtTile'
 import { hideTip, showTip } from '../../ui/TooltipHost'
 import type { LootModalPayload } from '../state/playModeStore'
+import { useEscapeLayer } from '../../../lib/escape'
 
 interface LootModalProps {
   world: string
@@ -55,16 +56,7 @@ export function LootModal({ world, actorSheet, payload, onClose }: LootModalProp
     void load()
   }, [load])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault()
-        onClose()
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscapeLayer(true, onClose)
 
   const act = async (verb: string, args: Record<string, unknown>, says: (res: PerformOutcome) => void, what: string) => {
     if (busy) return
@@ -82,7 +74,19 @@ export function LootModal({ world, actorSheet, payload, onClose }: LootModalProp
   }
 
   const runUnlock = (method: 'key' | 'pick' | 'force') =>
-    act('unlock', { method }, (res) => (res.ok ? toast.success('Unlocked', res.message) : toast.info('Locked', res.message)), 'Could not unlock')
+    act(
+      'unlock',
+      { method },
+      (res) => {
+        if (res.ok) {
+          toast.success('Unlocked', res.message)
+          if (!res.container) onClose()
+        } else {
+          toast.info('Locked', res.message)
+        }
+      },
+      'Could not unlock'
+    )
 
   const runTransfer = (verb: 'take' | 'put' | 'take_all' | 'take_gold', itemUid?: string) =>
     act(verb, itemUid ? { itemUid } : {}, (res) => (res.ok ? undefined : toast.info('Not done', res.message)), 'Transfer failed')

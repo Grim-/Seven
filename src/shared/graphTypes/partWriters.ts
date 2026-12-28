@@ -1,6 +1,7 @@
 import { ExtensionRegistry, type RegisteredExtension } from '../extensions/registry'
 import type { MapInputSpec } from './graph'
 import { graphTypeRegistry, type PortType } from './types'
+import { partHint, partLabel } from './parts'
 import { numberValue, type GraphValue } from './values'
 
 /** One part an input can be written through: its port id (`input.part`), label and the type it takes. */
@@ -9,6 +10,8 @@ export interface InputPart {
   part: string
   label: string
   type: PortType
+  /** What the part is, for its socket's tooltip. */
+  hint: string
 }
 
 /**
@@ -36,7 +39,7 @@ export function registerPartWriter(def: GraphPartWriter, ownerId?: string | null
 /** The parts an input unfolds into, given what reaches it; none when its type has no writer. */
 export function inputParts(spec: MapInputSpec, whole: GraphValue | null = null): InputPart[] {
   const writer = graphPartWriterRegistry.get(spec.type.type)
-  return (writer?.parts(spec, whole) ?? []).map((p) => ({ ...p, id: `${spec.id}.${p.part}` }))
+  return (writer?.parts(spec, whole) ?? []).map((p) => ({ ...p, id: `${spec.id}.${p.part}`, hint: partHint(spec.type.type, p.part, whole) }))
 }
 
 /** The type a wire into `spec`'s `part` must reach; null when it has no such part. */
@@ -53,7 +56,7 @@ export function registerLaneWriter(typeId: string): () => void {
   const lanesOf = () => graphTypeRegistry.get(typeId)?.parts ?? []
   return registerPartWriter({
     id: typeId,
-    parts: (spec) => lanesOf().map((part, i) => ({ part, label: spec.partLabels?.[i] ?? part.toUpperCase(), type: { type: 'float' } })),
+    parts: (spec) => lanesOf().map((part) => ({ part, label: partLabel(typeId, part, null, spec), type: { type: 'float' } })),
     partType: (_spec, part) => (lanesOf().includes(part) ? { type: 'float' } : null),
     write(whole, part, value) {
       const parts = lanesOf()

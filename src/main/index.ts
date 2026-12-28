@@ -18,6 +18,7 @@ import { handleWidgets, widgetScheme } from './widgets'
 import { noteMainFailure, problems } from './problems'
 import { vaultsReadError } from './paths'
 import { errorReport, type Problem, type ProblemReport } from '@shared/problems'
+import type { EngineStatus } from '@shared/types'
 
 const engine = new EngineSupervisor(() => settings.get().problems.stderrLines)
 engine.on('problem', (report: ProblemReport) => problems.add(report))
@@ -106,9 +107,15 @@ if (!app.requestSingleInstanceLock()) {
     setupBrowser(engine)
     engine.on('event', createNotifier(showApp))
 
+    // The engine bakes maps a batch of chunks at a time, as many as the setting says: sent each time it starts and when it changes.
+    const sendBakeBatch = (batch: number) => void engine.request('maps.setBakeBatch', { batch }).catch((err: unknown) => noteMainFailure(err, 'maps', 'Could not give the engine the bake batch size'))
+    engine.on('event', (message: EventMessage) => {
+      if (message.event === 'engine.status' && (message.payload as EngineStatus).state === 'ready') sendBakeBatch(settings.get().bakeChunkBatch)
+    })
     let previous = settings.get()
     settings.on('changed', (value) => {
       broadcast({ event: 'settings.changed', payload: value })
+      if (value.bakeChunkBatch !== previous.bakeChunkBatch) sendBakeBatch(value.bakeChunkBatch)
       if (value.startWithWindows !== previous.startWithWindows) applyLoginItem(value.startWithWindows)
       if (value.problems.keep !== previous.problems.keep) problems.trim()
       previous = value

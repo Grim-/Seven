@@ -8,6 +8,7 @@ import {
   Compass,
   Crown,
   DoorOpen,
+  Film,
   Flame,
   ImagePlus,
   KeyRound,
@@ -24,16 +25,18 @@ import { GameEntity, type Catalog } from '@shared/game/core'
 import type { GameSave } from '@shared/game/save'
 import { resolvePlaceNav, resolveZoneStack, type PlacePassageOption } from '@shared/game/zones'
 import type { PlaceVisitor, WorldMapUse } from '@shared/maps'
+import type { Storyboard } from '@shared/game/storyboards'
 import type { WorldEntity } from '@shared/world'
-import { readPlaceStage } from '@shared/stageSet'
+import { mergeStageSets, readPlaceStage } from '@shared/stageSet'
 import { splitNpcRef, type WorldNpc } from '@shared/worldNpcs'
 import { showName } from '@shared/ids'
 import { engine } from '../../lib/ipc'
 import { failed } from '../../lib/notify'
+import { noteFailure } from '../../store/problems'
 import { cn } from '../../lib/cn'
 import { useLive } from '../../lib/useLive'
 import { toast } from '../../store/toasts'
-import { clearPlayAudio, setPlayAmbience, setPlayMusic } from '../../store/audio'
+import { applyStageAudio, clearPlayAudio, setPlayAmbience, setPlayMusic } from '../../store/audio'
 import { VisualEffectsLayer } from '../backdrop/VisualEffectsLayer'
 import { Markdown } from '../chat/Markdown'
 import {
@@ -47,6 +50,10 @@ import {
 import { STAGE_DIRECTION_SPEAKER } from './hud/AgentNarrationStream'
 import { useDialogue } from './dialogue/dialogueStore'
 import { usePlayMode } from './state/playModeStore'
+import { StagePropsLayer } from './storyboard/StagePropsLayer'
+import { runPlayStoryboard } from './storyboard/runPlayStoryboard'
+import { usePlayPlacePropHandler } from './usePlayPlacePropHandler'
+import { useEscapeLayer } from '../../lib/escape'
 
 interface PlaceSceneViewProps {
   world: string
@@ -105,12 +112,25 @@ export function PlaceSceneView({
   const openConversation = useDialogue((s) => s.openConversation)
 
   const worldNpcs = useLive<WorldNpc[]>(
-    () => engine('npcs.list', { world, layer: 'play' }).catch(() => []),
+    () => engine('npcs.list', { world, layer: 'play' }),
     ['npcs.changed', 'saves.changed'],
     [world]
   ) ?? []
 
+  const worldStoryboards =
+    useLive<Storyboard[]>(
+      () => engine('storyboards.list', { world }).catch((err) => (noteFailure('worlds', 'Could not load storyboards')(err), [])),
+      'storyboards.changed',
+      [world]
+    ) ?? []
+
+  const manualStoryboards = useMemo(
+    () => worldStoryboards.filter((b) => b.trigger.on === 'manual' && b.trigger.refId === placeKey),
+    [worldStoryboards, placeKey]
+  )
+
   const place = places[placeKey] ?? null
+  const placeStage = useMemo(() => readPlaceStage(place), [place])
   const placeTitle = String(place?.Name || placeKey)
   const looks = typeof place?.Looks === 'string' ? place.Looks.trim() : ''
   const nowText = typeof place?.Now === 'string' ? place.Now.trim() : ''
@@ -118,7 +138,7 @@ export function PlaceSceneView({
   const zoneStack = useMemo(
     () =>
       resolveZoneStack({
-        point: null,
+        spot: null,
         use: mapUse,
         regions,
         places,
@@ -135,37 +155,43 @@ export function PlaceSceneView({
   const stageRef = useRef<HTMLDivElement>(null)
   const sceneBackdrop = backdropOf(place) ?? fallbackBackdropImage ?? null
   const activeEffects = useMemo(
-    () => [
-      ...(zoneStack.atmosphere?.effects ?? []),
-      ...(save?.atmosphere?.effects ?? [])
-    ],
-    [zoneStack.atmosphere?.effects, save?.atmosphere?.effects]
+    () =>
+      mergeStageSets(placeStage, {
+        effects: [
+          ...(zoneStack.atmosphere?.effects ?? []),
+          ...(save?.atmosphere?.effects ?? [])
+        ]
+      })?.effects ?? [],
+    [placeStage, zoneStack.atmosphere?.effects, save?.atmosphere?.effects]
   )
   const activeWeather = save?.atmosphere?.weather || zoneStack.atmosphere?.weather || null
   const activeMoodPreset = save?.atmosphere?.moodPreset || zoneStack.atmosphere?.moodPreset
   const activeMoodStrength = save?.atmosphere?.moodStrength ?? zoneStack.atmosphere?.moodStrength
+  const darkenLevel: 'light' | 'medium' | 'deep' =
+    placeStage?.dim !== undefined ? (placeStage.dim >= 0.55 ? 'deep' : placeStage.dim <= 0.25 ? 'light' : 'medium') : 'light'
+
+  const handlePropInteract = usePlayPlacePropHandler({
+    world,
+    saveId: save?.id ?? null,
+    mapId: mapUse?.map ?? null,
+    placeKey,
+    playerSheet: player,
+    flags: save?.flags ?? {}
+  })
 
   const musicTrack = zoneStack.atmosphere?.musicTrack || zoneStack.atmosphere?.ambientTrack || null
   const ambienceTrack = zoneStack.atmosphere?.ambienceTrack || null
   useEffect(() => {
+    if (placeStage?.audio) return applyStageAudio(placeStage.audio)
     if (!musicTrack && !ambienceTrack) return
     if (musicTrack) setPlayMusic(musicTrack)
     if (ambienceTrack) setPlayAmbience(ambienceTrack)
     return () => clearPlayAudio()
-  }, [musicTrack, ambienceTrack])
+  }, [placeStage?.audio, musicTrack, ambienceTrack])
 
   // Escape steps outside cleanly when dialogue isn't open
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || e.defaultPrevented) return
-      const dlg = useDialogue.getState()
-      if (dlg.conversationOpen || dlg.activeNode) return
-      e.preventDefault()
-      onStepOutside()
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onStepOutside])
+  const talking = useDialogue((s) => s.conversationOpen || Boolean(s.activeNode))
+  useEscapeLayer(!talking, onStepOutside)
 
   const visitors = useMemo(() => {
     const raw = here[placeKey] ?? []
@@ -183,7 +209,7 @@ export function PlaceSceneView({
 
   const handlePassage = async (passage: PlacePassageOption) => {
     if (passage.locked) {
-      toast.info(passage.label, passage.lockedMessage || 'The way ahead is sealed.')
+      toast.info(passage.label, passage.lockedMessage ?? undefined)
       return
     }
     if (travelBusy) return
@@ -204,13 +230,47 @@ export function PlaceSceneView({
 
   return (
     <div ref={stageRef} className="relative flex h-full w-full flex-col overflow-hidden bg-bg select-none">
-      {/* FULL-BLEED PAINTED PLACE BACKDROP */}
+      {/* FULL-BLEED PAINTED PLACE BACKDROP + STAGE CAMERA RIG + INTERACTIVE STAGE PROPS */}
       <StageBackdrop
         backdropImage={sceneBackdrop}
         ambientImage={visitors[0]?.image ?? null}
         dayPhase={dayPhase}
-        darken="light"
-      />
+        darken={darkenLevel}
+        blurBackdrop={Boolean(placeStage?.blur)}
+        camera={placeStage?.camera ?? null}
+      >
+        {placeStage?.props?.length ? (
+          <>
+            <StagePropsLayer
+              props={placeStage.props}
+              zBand="behind_cast"
+              triggerKey={placeKey}
+              flags={save?.flags ?? {}}
+              onInteract={handlePropInteract}
+              className="z-[1]"
+            />
+            <StagePropsLayer
+              props={placeStage.props}
+              zBand="over_cast"
+              triggerKey={placeKey}
+              flags={save?.flags ?? {}}
+              onInteract={handlePropInteract}
+              className="z-[6]"
+            />
+          </>
+        ) : null}
+      </StageBackdrop>
+
+      {placeStage?.props?.length ? (
+        <StagePropsLayer
+          props={placeStage.props}
+          zBand="over_ui"
+          triggerKey={placeKey}
+          flags={save?.flags ?? {}}
+          onInteract={handlePropInteract}
+          className="z-[26]"
+        />
+      ) : null}
 
       {/* SPLIT-PASS MULTI-EFFECT VISUAL STACK (Lighting z-[1], Atmosphere/Lens z-[15] above standees z-10 & below UI z-20, Impact z-[45]) */}
       <VisualEffectsLayer
@@ -511,7 +571,7 @@ export function PlaceSceneView({
                     enterCommandTable({
                       title: nav.commandTable!.title || `${placeTitle} · Command Table`,
                       subtitle: nav.commandTable!.subtitle || undefined,
-                      factionId: nav.commandTable!.factionId || undefined,
+                      factionId: nav.commandTable!.factionId,
                       requiredRank: nav.commandTable!.requiredRank,
                       backdropImage: nav.commandTable!.backdropImage || sceneBackdrop,
                       returnTo: 'place',
@@ -535,6 +595,25 @@ export function PlaceSceneView({
                   Notice Board
                 </button>
               )}
+
+              {manualStoryboards.map((b) => (
+                <button
+                  key={b.id}
+                  type="button"
+                  onClick={() =>
+                    void runPlayStoryboard({
+                      world,
+                      title: b.title || b.id,
+                      binding: { storyboardId: b.id },
+                      actorSheet: player
+                    })
+                  }
+                  className="shell-slate flex h-8 items-center gap-1.5 border-l-2 border-l-secondary-ink px-3 font-display text-[11.5px] font-bold text-ink hover:text-accent cursor-pointer"
+                >
+                  <Film className="h-3.5 w-3.5 text-secondary-ink" />
+                  {b.title || b.id}
+                </button>
+              ))}
             </div>
 
             {proseText && (

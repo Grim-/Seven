@@ -11,7 +11,7 @@ description = Rooms are split between Ice Cave and Lava Cave while a centered ra
 [nodes]
 n_root = root(size=[64, 64]) at=60,180
 n_dungeon = dungeon_standard(biome=stone_dungeon) at=340,180
-n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) at=640,420
+n_rooms = randomize_biome(chance=1, a=ice_cave, b=lava_cave) inputs=[b] at=640,420
 n_radial = gradient_radial(center=[0.5, 0.5], radius=0.45) at=640,700
 n_chill = value_float(value=0.45) at=640,940
 n_heatField = math_subtract at=940,760

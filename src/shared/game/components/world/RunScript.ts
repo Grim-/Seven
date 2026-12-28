@@ -1,6 +1,5 @@
 import { entryLink, registerComponent } from '../../core'
 import type { ActionEvent } from '../Action'
-import { registerLegacyTriggerAction } from '../../triggerActions'
 import { WorldPiece } from './WorldPiece'
 
 export class RunScript extends WorldPiece {
@@ -23,4 +22,3 @@ export class RunScript extends WorldPiece {
 }
 
 registerComponent(RunScript)
-registerLegacyTriggerAction('script_call', (p) => [{ type: RunScript.type, script: String(p.scriptId ?? '') }])

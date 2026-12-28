@@ -32,13 +32,13 @@ export function NodeSpawnMenu({
   templates: readonly GraphNodeTemplate[]
   onDisconnectExisting?: () => void
   onAddEmptyPin?: () => void
-  onPick: (kind: string) => void
+  onPick: (template: GraphNodeTemplate) => void
   onClose: () => void
 }) {
   const items = useMemo<CascadingPickerItem[]>(
     () =>
       templates.map((tpl) => ({
-        id: tpl.kind,
+        id: tpl.id ?? tpl.kind,
         label: tpl.label,
         description: tpl.description,
         group: tpl.group?.trim() || 'Nodes',
@@ -112,7 +112,10 @@ export function NodeSpawnMenu({
         resetKey={state}
         flipLeft={flipFlyoutLeft}
         maxHeight={menuMaxH}
-        onPick={onPick}
+        onPick={(id) => {
+          const template = templates.find((t) => (t.id ?? t.kind) === id)
+          if (template) onPick(template)
+        }}
         onClose={onClose}
       />
     </div>

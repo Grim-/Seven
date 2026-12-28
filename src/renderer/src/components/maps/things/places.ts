@@ -1,6 +1,6 @@
 import type { MouseEvent } from 'react'
 import type { Bounds, Point } from '@shared/shapes'
-import { cellAt } from '@shared/game/geography'
+import { MapCells } from '@shared/game/cells/MapCells'
 import { Layers, MapPin } from 'lucide-react'
 import { formHas, shapeBounds } from '@shared/shapes'
 import { PLACE_THING, REGION_THING } from '@shared/maps'
@@ -45,7 +45,8 @@ registerMapThing({
     if (!props.cellRegions || !(props.onPickRegion || props.onRegionMenu)) return []
     const owners = props.cellRegions
     const bounds = new Map<string, Bounds>()
-    for (const cell of props.map.subdivision?.cells ?? []) {
+    const cells = MapCells.of(props.map)
+    for (const cell of cells.all()) {
       const key = owners[cell.id]
       if (!key) continue
       const box = shapeBounds({ kind: 'outline', points: cell.outline })
@@ -60,7 +61,7 @@ registerMapThing({
     return [...bounds].map(([id, bounds]) => ({
       key: thingKey(REGION_THING, id), type: REGION_THING, id, bounds, rank: 5,
       label: 'Region · ' + placeName(props.regions ?? {}, id),
-      hit: (p: Point) => owners[cellAt(props.map, p)?.id ?? ''] === id,
+      hit: (p: Point) => cells.dataAt(owners, p) === id,
       pick: () => props.onPickRegion?.(id),
       menu: props.onRegionMenu && ((e: MouseEvent) => props.onRegionMenu!(e, id))
     }))

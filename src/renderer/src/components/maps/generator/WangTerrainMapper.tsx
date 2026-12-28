@@ -1,6 +1,4 @@
-import { useRef } from 'react'
-import { AlertTriangle, FileUp, Grid, RotateCcw } from 'lucide-react'
-import { parseWangTileset } from 'agent_map_gen'
+import { AlertTriangle, Grid, RotateCcw } from 'lucide-react'
 import { mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
 import { parseSpriteRef } from '@shared/spriteAtlas'
 import { cn } from '../../../lib/cn'
@@ -9,12 +7,12 @@ import { useAsset } from '../../../store/data'
 import { pickPicture } from '../../data/PicturePicker'
 import { Button, Popover } from '../../ui'
 import type { MapGenInspectorProps } from './inspectors/registry'
-import { TerrainTile, useMaterialTiles } from './materials/MaterialTilesContext'
+import { TerrainTile, useBlendTerrains, useMaterialTiles } from './materials/MaterialTilesContext'
 
 const prettyTerrain = (name: string) => name.replace(/_/g, ' ')
 
 function TerrainSwatchPicker({ value, onPick }: { value: string | null; onPick: (next: string) => void }) {
-  const { terrains } = useMaterialTiles()
+  const terrains = useBlendTerrains()
   return (
     <Popover
       align="start"
@@ -60,23 +58,16 @@ function TerrainSwatchPicker({ value, onPick }: { value: string | null; onPick: 
 }
 
 /**
- * Material → Wang terrain mapping. Every material starts on its name auto-match; unmatched ones are
- * flagged for assignment. Also loads a custom Tiled `.tsx` Wang set.
+ * Material → Wang terrain mapping. Every material starts on the terrain its tileset links it to; unlinked ones are
+ * flagged for assignment.
  */
 export function WangTerrainMapper({ params, onPatch }: MapGenInspectorProps) {
-  const fileRef = useRef<HTMLInputElement>(null)
   const materials = useExtensions(mapGenMaterialRegistry)
-  const { customWang, setCustomWang, terrainOf } = useMaterialTiles()
+  const { terrainOf } = useMaterialTiles()
   const chosen = (params.terrains as Record<string, string> | undefined) ?? {}
   const tilesetAssetId = (params.tilesetAssetId as string | undefined) || ''
   const targetTilesetAsset = useAsset(tilesetAssetId)
   const unmatched = materials.filter((m) => !terrainOf[m.code]).length
-
-  const handleTsxFile = async (file: File | undefined) => {
-    if (!file) return
-    const parsed = parseWangTileset(await file.text())
-    if (parsed) setCustomWang(parsed)
-  }
 
   const handlePickTargetTileset = async () => {
     const picked = await pickPicture(tilesetAssetId || null, { what: 'target tileset for this map generator' })
@@ -109,25 +100,7 @@ export function WangTerrainMapper({ params, onPatch }: MapGenInspectorProps) {
           {unmatched > 0 ? `${unmatched} material${unmatched === 1 ? '' : 's'} without a terrain` : 'Every material has a terrain'}
         </span>
         <div className="flex items-center gap-1">
-          <input
-            ref={fileRef}
-            type="file"
-            accept=".tsx,.xml"
-            className="hidden"
-            onChange={(e) => {
-              void handleTsxFile(e.target.files?.[0])
-              e.target.value = ''
-            }}
-          />
-          <Button size="sm" variant="ghost" icon={<FileUp className="h-3 w-3" />} onClick={() => fileRef.current?.click()} title="Load a custom Tiled .tsx Wangset XML">
-            {customWang ? 'Custom .tsx' : 'Load .tsx'}
-          </Button>
-          {customWang && (
-            <Button size="sm" variant="ghost" onClick={() => setCustomWang(null)}>
-              Built-in
-            </Button>
-          )}
-          <Button size="sm" variant="ghost" icon={<RotateCcw className="h-3 w-3" />} onClick={() => onPatch({ terrains: {} })} title="Back to name auto-match">
+          <Button size="sm" variant="ghost" icon={<RotateCcw className="h-3 w-3" />} onClick={() => onPatch({ terrains: {} })} title="Back to the tileset's links">
             Auto
           </Button>
         </div>
@@ -145,7 +118,7 @@ export function WangTerrainMapper({ params, onPatch }: MapGenInspectorProps) {
               {chosen[m.id] && (
                 <button
                   type="button"
-                  title="Back to auto-match"
+                  title="Back to the tileset's link"
                   onClick={() => {
                     const next = { ...chosen }
                     delete next[m.id]

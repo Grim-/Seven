@@ -1,3 +1,4 @@
+import { toolKeyLabel } from './toolRegistry'
 import type { ReactNode } from 'react'
 import { Redo2, Undo2, X } from 'lucide-react'
 import { cn } from '../../lib/cn'
@@ -128,7 +129,7 @@ export function CanvasToolbar({
               <button
                 key={t.id}
                 type="button"
-                title={t.shortcut ? `${t.label} (${t.shortcut})` : t.label}
+                title={toolKeyLabel(t) ? `${t.label} (${toolKeyLabel(t)})` : t.label}
                 onClick={() => handleSelectTool(t.id)}
                 className={cn(
                   'flex h-8 items-center gap-1.5 px-2.5 transition-colors cursor-pointer',

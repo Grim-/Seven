@@ -123,13 +123,13 @@ test('Cold Front map mutation freezes an existing temperate map to snow/ice with
   const { evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl, seedNumber } = await import('../src/shared/graphTypes')
   const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
   const { mapGraphResult } = await import('../src/shared/mapGen/nodes/result')
-  const { setMapGenHost } = await import('../src/shared/mapGen/host')
   const { mapGenMaterialRegistry } = await import('../src/shared/extensions/mapGen/materials')
   const { pathToFileURL } = await import('node:url')
   const MAT_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/materials')
   for (const f of fs.readdirSync(MAT_DIR)) {
     if (f.endsWith('.ts')) await import(pathToFileURL(path.join(MAT_DIR, f)).href)
   }
+  await import('../src/shared/mapGen/mapPartWriter')
   await import('../src/shared/mapGen/biomes/temperate')
   await import('../src/shared/mapGen/biomes/tundra')
   const NODE_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/nodes/defs')
@@ -159,37 +159,14 @@ test('Cold Front map mutation freezes an existing temperate map to snow/ice with
   const beforeOut = mapGraphResult(baseGraph, beforeRun)
   assert.ok(beforeOut, 'base island should produce a map')
 
-  setMapGenHost({
-    version: () => 1,
-    findMap: async () => ({
-      key: 'world:w_test:m1',
-      data: {
-        id: 'm1',
-        name: 'Test Island',
-        size: { w: 32 * 32, h: 32 * 32 },
-        tile: { w: 32, h: 32 },
-        layers: [],
-        tilesets: [],
-        generator: baseGraph
-      } as never
-    })
+  const coldGraph = { ...coldParsed.recipe.graph, width: beforeOut.map.width, height: beforeOut.map.height }
+  const afterRun = await evaluateGraph(coldGraph, mapNodeRegistry, MAP_GRAPH_KIND, {
+    width: beforeOut.map.width,
+    height: beforeOut.map.height,
+    seed: seedNumber('cold-front'),
+    given: { value: { kind: 'map', map: beforeOut.map }, key: 'test-island-1' }
   })
-
-  const { writeMapRef } = await import('../src/shared/mapGen/mapRef')
-  const boundColdGraph = {
-    ...coldParsed.recipe.graph,
-    width: 32,
-    height: 32,
-    nodes: coldParsed.recipe.graph.nodes.map((n) =>
-      n.kind === 'get_map' ? { ...n, params: { ...n.params, map: writeMapRef({ kind: 'world', world: 'w_test', map: 'm1' }) } } : n
-    )
-  }
-  const afterRun = await evaluateGraph(boundColdGraph, mapNodeRegistry, MAP_GRAPH_KIND, {
-    width: 32,
-    height: 32,
-    seed: seedNumber('cold-front')
-  })
-  const afterOut = mapGraphResult(boundColdGraph, afterRun)
+  const afterOut = mapGraphResult(coldGraph, afterRun)
   assert.ok(afterOut, 'cold front mutation should produce a map')
 
   // Exact same coastline / land shape
@@ -229,13 +206,11 @@ test('FillMapNode aborts instead of wiping to a solid tile when wired Map input 
   assert.ok(freezeIssues.length > 0, 'FillMapNode should report why it aborted')
 })
 
-test('GetMapNode reads painted (non-generator) maps from tile layers so Cold Front preserves their shape', async () => {
-  const { evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl, seedNumber } = await import('../src/shared/graphTypes')
+test('Cold Front on a given 8x8 island map freezes inner walkable land to snow while preserving outer water', async () => {
+  const { blankMap, evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl, seedNumber } = await import('../src/shared/graphTypes')
   const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
   const { mapGraphResult } = await import('../src/shared/mapGen/nodes/result')
-  const { setMapGenHost } = await import('../src/shared/mapGen/host')
   const { mapGenMaterialRegistry } = await import('../src/shared/extensions/mapGen/materials')
-  const { writeMapRef } = await import('../src/shared/mapGen/mapRef')
 
   const MAP_RECIPE_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/recipes')
   const coldParsed = parseMapRecipeDsl(
@@ -244,41 +219,28 @@ test('GetMapNode reads painted (non-generator) maps from tile layers so Cold Fro
   )
   assert.ok(coldParsed.recipe)
 
-  // 8x8 painted map: inner 4x4 is walkable land (gid=1, col=0), outer ring is water (gid=0)
-  const tiles = new Array(64).fill(0)
-  for (let y = 2; y < 6; y++) for (let x = 2; x < 6; x++) tiles[y * 8 + x] = 1
-  setMapGenHost({
-    version: () => 2,
-    findMap: async () => ({
-      key: 'world:w_painted:m_painted',
-      data: {
-        id: 'm_painted',
-        name: 'Painted Island',
-        size: { w: 8 * 32, h: 8 * 32 },
-        tile: { w: 32, h: 32 },
-        layers: [{ id: 'g1', kind: 'tiles', name: 'Ground', columns: 8, rows: 8, tiles, visible: true, opacity: 1 }],
-        tilesets: []
-      } as never
-    })
-  })
-
-  const bound = {
-    ...coldParsed.recipe.graph,
-    width: 8,
-    height: 8,
-    nodes: coldParsed.recipe.graph.nodes.map((n) =>
-      n.kind === 'get_map'
-        ? { ...n, params: { ...n.params, map: writeMapRef({ kind: 'world', world: 'w_painted', map: 'm_painted' }) } }
-        : n
-    )
+  const grassCode = mapGenMaterialRegistry.get('grass')?.code ?? 1
+  const seaCode = mapGenMaterialRegistry.get('sea_water')?.code ?? 0
+  const island = blankMap(8, 8, seedNumber('painted-island'))
+  const land = new Float32Array(64)
+  island.tiles.fill(seaCode)
+  for (let y = 2; y < 6; y++) {
+    for (let x = 2; x < 6; x++) {
+      island.tiles[y * 8 + x] = grassCode
+      land[y * 8 + x] = 1
+    }
   }
-  const run = await evaluateGraph(bound, mapNodeRegistry, MAP_GRAPH_KIND, {
+  island.channels.land = land
+
+  const coldGraph = { ...coldParsed.recipe.graph, width: 8, height: 8 }
+  const run = await evaluateGraph(coldGraph, mapNodeRegistry, MAP_GRAPH_KIND, {
     width: 8,
     height: 8,
-    seed: seedNumber('cold-front')
+    seed: seedNumber('cold-front'),
+    given: { value: { kind: 'map', map: island }, key: 'painted-island' }
   })
-  const out = mapGraphResult(bound, run)
-  assert.ok(out, 'Painted map should be mutated in place')
+  const out = mapGraphResult(coldGraph, run)
+  assert.ok(out, 'Given island map should be mutated in place')
   const snowCode = mapGenMaterialRegistry.get('snow')?.code
   assert.ok(snowCode !== undefined)
   assert.equal(out.map.tiles[3 * 8 + 3], snowCode, 'Inner land cell should freeze to snow')
@@ -324,9 +286,7 @@ test('Cold Front on Enclosed Central Island preserves sea_water, freezes ground 
   const { evaluateGraph, MAP_GRAPH_KIND, parseMapRecipeDsl, seedNumber } = await import('../src/shared/graphTypes')
   const { mapNodeRegistry } = await import('../src/shared/extensions/mapGen/nodes')
   const { mapGraphResult } = await import('../src/shared/mapGen/nodes/result')
-  const { setMapGenHost } = await import('../src/shared/mapGen/host')
   const { mapGenMaterialRegistry } = await import('../src/shared/extensions/mapGen/materials')
-  const { writeMapRef } = await import('../src/shared/mapGen/mapRef')
 
   const MAP_RECIPE_DIR = path.resolve(process.cwd(), 'src/shared/mapGen/recipes')
   const encParsed = parseMapRecipeDsl(
@@ -344,38 +304,22 @@ test('Cold Front on Enclosed Central Island preserves sea_water, freezes ground 
   assert.ok(encParsed.recipe && coldParsed.recipe && thawParsed.recipe)
 
   const baseGraph = { ...encParsed.recipe.graph, width: 48, height: 48, seed: 'enclosed-7' }
-  setMapGenHost({
-    version: () => 3,
-    findMap: async () => ({
-      key: 'world:w_enc:m_enc',
-      data: {
-        id: 'm_enc',
-        name: 'Enclosed Island',
-        size: { w: 48 * 32, h: 48 * 32 },
-        tile: { w: 32, h: 32 },
-        layers: [],
-        tilesets: [],
-        generator: baseGraph
-      } as never
-    })
+  const encRun = await evaluateGraph(baseGraph, mapNodeRegistry, MAP_GRAPH_KIND, {
+    width: 48,
+    height: 48,
+    seed: seedNumber('enclosed-7')
   })
+  const encOut = mapGraphResult(baseGraph, encRun)
+  assert.ok(encOut, 'Enclosed Central Island should produce a map')
 
-  const boundCold = {
-    ...coldParsed.recipe.graph,
-    width: 48,
-    height: 48,
-    nodes: coldParsed.recipe.graph.nodes.map((n) =>
-      n.kind === 'get_map'
-        ? { ...n, params: { ...n.params, map: writeMapRef({ kind: 'world', world: 'w_enc', map: 'm_enc' }) } }
-        : n
-    )
-  }
-  const coldRun = await evaluateGraph(boundCold, mapNodeRegistry, MAP_GRAPH_KIND, {
-    width: 48,
-    height: 48,
-    seed: seedNumber('cold-front')
+  const coldGraph = { ...coldParsed.recipe.graph, width: encOut.map.width, height: encOut.map.height }
+  const coldRun = await evaluateGraph(coldGraph, mapNodeRegistry, MAP_GRAPH_KIND, {
+    width: encOut.map.width,
+    height: encOut.map.height,
+    seed: seedNumber('cold-front'),
+    given: { value: { kind: 'map', map: encOut.map }, key: 'enclosed-7' }
   })
-  const coldOut = mapGraphResult(boundCold, coldRun)
+  const coldOut = mapGraphResult(coldGraph, coldRun)
   assert.ok(coldOut, 'Cold Front must output a map')
 
   const uniqueCodes = new Set(Array.from(coldOut.map.tiles))

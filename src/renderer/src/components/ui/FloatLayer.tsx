@@ -14,13 +14,19 @@ export function closeAllFloatLayers(): void {
 
 export function FloatLayer({
   anchor,
+  at,
+  stays = false,
   onClose,
   className,
   side = 'bottom',
   align = 'end',
   children
 }: {
-  anchor: RefObject<HTMLElement | null>
+  /** What it opens beside; or `at`, a window point (where the pointer was). */
+  anchor?: RefObject<HTMLElement | null>
+  at?: { x: number; y: number }
+  /** Stays open when clicking or scrolling elsewhere: only Escape or its owner closes it (a brush palette, used beside the map). */
+  stays?: boolean
   onClose: () => void
   className?: string
   side?: NearSide
@@ -30,12 +36,14 @@ export function FloatLayer({
   const box = useRef<HTMLDivElement>(null)
   const close = useRef(onClose)
   close.current = onClose
+  const point = useRef(at)
+  point.current = at
 
   const place = () => {
     const el = box.current
-    const at = anchor.current
-    if (!el || !at) return
-    const { left, top } = fitNear(at.getBoundingClientRect(), el.getBoundingClientRect(), side, align)
+    const near = point.current ? new DOMRect(point.current.x, point.current.y, 0, 0) : anchor?.current?.getBoundingClientRect()
+    if (!el || !near) return
+    const { left, top } = fitNear(near, el.getBoundingClientRect(), side, align)
     el.style.left = `${left}px`
     el.style.top = `${top}px`
     el.style.visibility = 'visible'
@@ -47,11 +55,11 @@ export function FloatLayer({
     const observer = new ResizeObserver(place)
     observer.observe(box.current)
     return () => observer.disconnect()
-  }, [side, align])
+  }, [side, align, at?.x, at?.y])
 
   useEffect(() => {
-    const inside = (e: Event) => anchor.current?.contains(e.target as Node) || box.current?.contains(e.target as Node) || !!(e.target as Element | null)?.closest?.('[data-layer], [data-seven-menu]')
-    const away = (e: Event) => !inside(e) && close.current()
+    const inside = (e: Event) => anchor?.current?.contains(e.target as Node) || box.current?.contains(e.target as Node) || !!(e.target as Element | null)?.closest?.('[data-layer], [data-seven-menu]')
+    const away = (e: Event) => !stays && !inside(e) && close.current()
     const forceClose = () => close.current()
     window.addEventListener('pointerdown', away, true)
     window.addEventListener('scroll', away, true)

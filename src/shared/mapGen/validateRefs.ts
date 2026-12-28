@@ -1,17 +1,9 @@
 import { inlineKey, nodeInputs } from '@shared/graphTypes'
 import { mapGenBiomeRegistry, mapGenMaterialRegistry } from '@shared/extensions/mapGen/materials'
-import { mapNodeRegistry } from '@shared/extensions/mapGen/nodes'
-import { SUBGRAPH_KIND, SUBGRAPH_PARAM, type MapGraph } from '@shared/mapGraphs'
-import { mapGraphLibrary } from './nodes/library'
+import { mapNodeRegistry, type MapRefIssue } from '@shared/extensions/mapGen/nodes'
+import type { MapGraph } from '@shared/mapGraphs'
 
-export interface MapRefIssue {
-  key: string
-  nodeId: string
-  severity: 'error' | 'warning'
-  kind: 'node' | 'biome' | 'tile' | 'subgraph' | 'image'
-  ref: string
-  message: string
-}
+export type { MapRefIssue }
 
 /**
  * Checks a `MapGraph` against local registries for missing nodes, biomes, tiles, subgraphs, or unset images.
@@ -57,41 +49,8 @@ export function validateMapGraphReferences(graph: MapGraph, hasAsset?: (id: stri
       }
     }
 
-    if (node.kind === SUBGRAPH_KIND) {
-      const subId = String(node.params[SUBGRAPH_PARAM] ?? '').trim()
-      if (subId && !mapGraphLibrary.get(subId)) {
-        issues.push({
-          key: `ref:subgraph:${node.id}`,
-          nodeId: node.id,
-          severity: 'warning',
-          kind: 'subgraph',
-          ref: subId,
-          message: `Subgraph "${subId}" is not installed in this vault.`
-        })
-      }
-    }
-
-    if (node.kind === 'image_field') {
-      const img = String(node.params.image ?? '').trim()
-      if (!img) {
-        issues.push({
-          key: `ref:image:${node.id}`,
-          nodeId: node.id,
-          severity: 'warning',
-          kind: 'image',
-          ref: '',
-          message: 'Pick a picture on this Image node.'
-        })
-      } else if (hasAsset && !hasAsset(img)) {
-        issues.push({
-          key: `ref:image:${node.id}`,
-          nodeId: node.id,
-          severity: 'warning',
-          kind: 'image',
-          ref: img,
-          message: `Picture "${img}" is not in this vault — pick a replacement.`
-        })
-      }
+    if (def.validateRefs) {
+      issues.push(...def.validateRefs(node.id, node.params, hasAsset))
     }
   }
   return issues

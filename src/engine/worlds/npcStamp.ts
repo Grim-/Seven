@@ -1,7 +1,8 @@
 import { Body } from '@shared/game/components'
 import { GameEntity, type Catalog, type EntityRecord } from '@shared/game/core'
+import { placeInPlay } from '@shared/game/crossing/cameFrom'
 import type { GameSave } from '@shared/game/save'
-import type { CreatureDisposition, WorldMapUse } from '@shared/maps'
+import type { CreatureDisposition, MapSpot, WorldMapUse, WorldSpot } from '@shared/maps'
 import { placeSpot } from '@shared/maps'
 import type { Point } from '@shared/shapes'
 import { PLACE_TYPE_KEY, worldLink } from '@shared/world'
@@ -160,18 +161,18 @@ function offsetAt(base: Point, index: number, step = 32): Point {
   ]
   const dir = offsets[slot]
   return {
-    x: Math.max(0, Math.round(base.x + dir.x * step * ring)),
-    y: Math.max(0, Math.round(base.y + dir.y * step * ring))
+    x: Math.round(base.x + dir.x * step * ring),
+    y: Math.round(base.y + dir.y * step * ring)
   }
 }
 
-function placeSpawnPoint(uses: WorldMapUse[], placeKey: string, preferredMap?: string | null): { map: string; at: Point } | null {
+function placeSpawnPoint(uses: WorldMapUse[], placeKey: string, preferredMap?: string | null): WorldSpot | null {
   const ordered = preferredMap
     ? [...uses.filter((u) => u.map === preferredMap), ...uses.filter((u) => u.map !== preferredMap)]
     : uses
   for (const u of ordered) {
-    const at = placeSpot(u, placeKey)
-    if (at) return { map: u.map, at }
+    const spot = placeSpot(u, placeKey)
+    if (spot) return { map: u.map, ...spot }
   }
   return null
 }
@@ -183,7 +184,8 @@ export interface StampSaveOptions {
   disposition?: CreatureDisposition
   lootTableId?: string | null
   map?: string | null
-  at?: Point | null
+  /** Where on `map`: a map layer and the point in it. */
+  at?: MapSpot | null
   place?: string | null
   actions?: string
   decisions?: string
@@ -201,17 +203,17 @@ export function stampIntoSaveState(
   const idx = opts.index ?? 0
 
   let resolvedMap = opts.map ?? null
-  let resolvedAt = opts.at ? offsetAt(opts.at, idx) : null
+  let resolvedAt: MapSpot | null = opts.at ? { layer: opts.at.layer, at: offsetAt(opts.at.at, idx) } : null
   let resolvedPlace = opts.place?.trim() || null
 
   if (!resolvedAt && resolvedPlace) {
     const spot = placeSpawnPoint(uses, resolvedPlace, resolvedMap)
     if (spot) {
       resolvedMap = spot.map
-      resolvedAt = offsetAt(spot.at, idx)
+      resolvedAt = { layer: spot.layer, at: offsetAt(spot.at, idx) }
     }
   }
-  if (!resolvedPlace && opts.isSpawnerCreature && save.placeVisit && save.placeVisit.map === resolvedMap) resolvedPlace = save.placeVisit.place
+  if (!resolvedPlace && opts.isSpawnerCreature && resolvedMap) resolvedPlace = placeInPlay(save, resolvedMap)
   const where = resolvedPlace ? worldLink(worldId, PLACE_TYPE_KEY, resolvedPlace) : ''
 
   const built = opts.target.build({
@@ -230,7 +232,7 @@ export function stampIntoSaveState(
           ...save.stand,
           [resolvedMap]: {
             ...(save.stand[resolvedMap] ?? {}),
-            [actorId]: { at: resolvedAt }
+            [actorId]: resolvedAt
           }
         }
       : save.stand
@@ -257,7 +259,7 @@ export interface StampNpcsRequest {
   disposition?: CreatureDisposition
   lootTableId?: string | null
   map?: string | null
-  at?: Point | null
+  at?: MapSpot | null
   place?: string | null
   actions?: string
   decisions?: string
@@ -265,7 +267,7 @@ export interface StampNpcsRequest {
 
 export function stampNpcs(req: StampNpcsRequest): { save: GameSave; actorIds: string[]; npcIds: string[] } {
   if (!worlds.exists(req.world)) throw new WorldError(`There is no world "${req.world}".`)
-  const uses = worlds.mapUses(req.world)
+  const uses = worlds.outlineUses(req.world)
   const hasPlace = Boolean(req.place?.trim())
   const hasMap = Boolean(req.map?.trim())
   if (!hasPlace && !hasMap && !req.at && uses.length > 0) {

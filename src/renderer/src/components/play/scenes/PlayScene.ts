@@ -16,6 +16,10 @@ export interface PlayHud {
   deckWalk: number
   exitInterior?: () => void
   mapId: string
+  /** Whether the map in view is drawn yet (its chunks on screen read and painted). */
+  stageShown: boolean
+  /** Whether the map in view has any chunk stored (one not yet generated or baked has none). */
+  mapStocked: boolean
   embedded?: boolean
   tokens: MapToken[]
   camera: View | null
@@ -52,6 +56,8 @@ export interface PlayHud {
   dayPhase?: 'dawn' | 'day' | 'dusk' | 'night'
   clockLabel?: string | null
   placeCard: ReactNode
+  /** The overview map of a map layer too big to be seen whole (draws nothing for a smaller one). */
+  overview: ReactNode
   cardHand: ReactNode
 }
 

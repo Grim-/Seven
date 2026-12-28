@@ -1,0 +1,15 @@
+[meta]
+id = ambush_spot
+name = "Monster Nest / Ambush"
+tags = combat, encounter, starter
+description = "Starts a turn-based fight with a chosen Bestiary creature when engaged."
+order = 160
+
+[object]
+collision = when_allowed
+width = 48
+height = 48
+footprint = 0.1, 0.4, 0.8, 0.5
+
+[pieces]
+world.startCombat

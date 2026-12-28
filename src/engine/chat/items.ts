@@ -16,6 +16,7 @@ export interface FunctionCallItem {
   params: unknown
   result: unknown
   thoughtSignature?: string
+  /** The first call of a round. Calls made together are one message; a later round is another, sent back the way the model wrote it. */
   startsNewChunk?: boolean
 }
 

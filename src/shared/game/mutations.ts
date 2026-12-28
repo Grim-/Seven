@@ -1,6 +1,6 @@
 import type { ComponentDef } from './core/registry'
 import type { ZoneMoodPreset } from './components/zone/ZoneAtmosphere'
-import type { FactionAuthorityPower, FactionAuthorityRank } from './components/FactionAuthority'
+import type { FactionAuthorityPower } from './components/FactionAuthority'
 import { cleanVisualEffects, type VisualEffectInstance } from '../visualEffects/types'
 
 export type WorldMutation =
@@ -9,11 +9,11 @@ export type WorldMutation =
   | { kind: 'move_npc'; npcId: string; placeKey: string; mapId?: string }
   | { kind: 'set_npc_dead'; npcId: string; dead: boolean }
   | { kind: 'set_object_flag'; mapId: string; objectId: string; flag: string; value: string | number | boolean }
-  | { kind: 'toggle_map_layer'; mapId: string; layerId: string; visible: boolean; solid?: boolean }
+  | { kind: 'toggle_map_layer'; mapId: string; layerId: string; visible: boolean; collision?: string }
   | { kind: 'update_place'; placeKey: string; now?: string; looks?: string; image?: string; comps?: ComponentDef[] }
   | { kind: 'update_region'; regionKey: string; summary?: string; comps?: ComponentDef[] }
   | { kind: 'shift_faction'; factionId: string; powerDelta?: number; targetFactionId?: string; stance?: 'allied' | 'friendly' | 'neutral' | 'unfriendly' | 'hostile' }
-  | { kind: 'grant_faction_authority'; factionId: string; title: string; rank: FactionAuthorityRank; powers?: FactionAuthorityPower[]; actorSheet?: string }
+  | { kind: 'grant_faction_authority'; factionId: string; title: string; rank: string; powers?: FactionAuthorityPower[]; actorSheet?: string }
   | { kind: 'revoke_faction_authority'; factionId: string; actorSheet?: string }
   | {
       kind: 'set_atmosphere'
@@ -87,7 +87,7 @@ export function cleanWorldMutation(raw: unknown): WorldMutation | null {
     const mapId = str(v.mapId)
     const layerId = str(v.layerId)
     if (!mapId || !layerId) return null
-    return { kind, mapId, layerId, visible: v.visible !== false, ...(typeof v.solid === 'boolean' ? { solid: v.solid } : {}) }
+    return { kind, mapId, layerId, visible: v.visible !== false, ...(typeof v.collision === 'string' ? { collision: v.collision.trim() } : {}) }
   }
   if (kind === 'update_place') {
     const placeKey = str(v.placeKey)
@@ -130,9 +130,7 @@ export function cleanWorldMutation(raw: unknown): WorldMutation | null {
   if (kind === 'grant_faction_authority') {
     const factionId = str(v.factionId)
     if (!factionId) return null
-    const rk = str(v.rank)
-    const rank: FactionAuthorityRank =
-      rk === 'envoy' || rk === 'officer' || rk === 'steward' || rk === 'leader' ? rk : 'officer'
+    const rank = str(v.rank).trim()
     const powers = Array.isArray(v.powers)
       ? v.powers.map(str).filter((p): p is FactionAuthorityPower =>
           p === 'decrees' || p === 'garrisons' || p === 'training' || p === 'diplomacy' || p === 'projects'
@@ -141,7 +139,7 @@ export function cleanWorldMutation(raw: unknown): WorldMutation | null {
     return {
       kind,
       factionId,
-      title: str(v.title) || 'Commander',
+      title: str(v.title),
       rank,
       ...(powers?.length ? { powers } : {}),
       ...(str(v.actorSheet) ? { actorSheet: str(v.actorSheet) } : {})

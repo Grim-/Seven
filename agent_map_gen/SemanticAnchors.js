@@ -374,10 +374,11 @@ function getDirection(x1, y1, x2, y2) {
   return dy > 0 ? 'south' : 'north';
 }
 
-function discoverDungeonAnchors(layers, options = {}) {
-  const width = layers.width;
-  const height = layers.height;
-  const origin = layers.attachments?.origin ?? '';
+/**
+ * The anchors of a dungeon (`width` × `height`, made by `origin`) from its rooms and the links between them: the
+ * shapes of its primary collection, gathered from all of it.
+ */
+export function dungeonAnchorsFrom(shapes, width, height, origin = '', options = {}) {
   const kind = origin.startsWith('dungeon:') ? origin.slice('dungeon:'.length) : 'standard';
   const name = options.name || (kind ? `${kind.charAt(0).toUpperCase() + kind.slice(1)} Dungeon` : 'Procedural Dungeon');
 
@@ -388,7 +389,6 @@ function discoverDungeonAnchors(layers, options = {}) {
     height,
   });
 
-  const shapes = primaryShapes(layers);
   const rooms = shapes?.items || [];
   const themeNames = DUNGEON_THEME_NAMES[kind] || DUNGEON_THEME_NAMES.standard;
 
@@ -534,44 +534,55 @@ function discoverDungeonAnchors(layers, options = {}) {
   return graph;
 }
 
+/** An empty tally of an overworld's inland cells and first river cell (`tallyOverworld`). */
+export function newOverworldTally() {
+  return { landCount: 0, sumLandX: 0, sumLandY: 0, river: -1 };
+}
+
+/** How far around a cell its coast rings read: what a part of a map must be grown by for `tallyOverworld` to see its rings right. */
+export const OVERWORLD_RING_REACH = 2;
+
+/**
+ * Adds to `tally` the inland cells (their count and where they sit) and the first river cell (row by row) of `layers`:
+ * all of a map, or a part of one at `origin` of a map `width` wide, where only the cells of `core` (a rectangle of the
+ * part) count. A part's rings are right only `OVERWORLD_RING_REACH` cells in from its edges inside the map.
+ */
+export function tallyOverworld(layers, tally, { origin = { x: 0, y: 0 }, width = layers.width, core = { x: 0, y: 0, width: layers.width, height: layers.height } } = {}) {
+  const mask = bandsOf(layers);
+  const water = layers.channels.water;
+  for (let y = core.y; y < core.y + core.height; y++) {
+    for (let x = core.x; x < core.x + core.width; x++) {
+      const i = y * layers.width + x;
+      const at = (origin.y + y) * width + origin.x + x;
+      if (water && water[i] >= 85 && (tally.river < 0 || at < tally.river)) tally.river = at;
+      const v = mask[i];
+      if (v >= LAND && v <= 3) {
+        tally.landCount++;
+        tally.sumLandX += origin.x + x;
+        tally.sumLandY += origin.y + y;
+      }
+    }
+  }
+  return tally;
+}
+
 function discoverOverworldAnchors(layers, options = {}) {
-  const width = layers.width;
-  const height = layers.height;
+  return overworldAnchorsFrom(tallyOverworld(layers, newOverworldTally()), layers.width, layers.height, layers.attachments?.origin ?? '', options);
+}
+
+/** The anchors of an overworld (`width` × `height`, made by `origin`) from the tally of all of it (`tallyOverworld`). */
+export function overworldAnchorsFrom(tally, width, height, origin = '', options = {}) {
   const name = options.name || 'Overworld Region';
 
   const graph = new SemanticMapGraph({
-    kind: layers.attachments?.origin?.startsWith('overworld:') ? layers.attachments.origin : 'overworld:stamped',
+    kind: origin.startsWith('overworld:') ? origin : 'overworld:stamped',
     name,
     width,
     height,
   });
 
-  const mask = bandsOf(layers);
-  const water = layers.channels.water;
-  let riverPoint = null;
-  if (water) {
-    for (let i = 0; i < water.length && !riverPoint; i++) {
-      if (water[i] >= 85) riverPoint = { x: i % width, y: Math.floor(i / width) };
-    }
-  }
-
-  let landCount = 0;
-  let highLandCount = 0;
-  let sumLandX = 0;
-  let sumLandY = 0;
-
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const v = mask[y * width + x];
-      if (v >= LAND && v <= 3) {
-        landCount++;
-        sumLandX += x;
-        sumLandY += y;
-        if (v > LAND) highLandCount++;
-      }
-    }
-  }
-
+  const { landCount, sumLandX, sumLandY } = tally;
+  const riverPoint = tally.river >= 0 ? { x: tally.river % width, y: Math.floor(tally.river / width) } : null;
   const avgX = landCount ? Math.floor(sumLandX / landCount) : Math.floor(width / 2);
   const avgY = landCount ? Math.floor(sumLandY / landCount) : Math.floor(height / 2);
 
@@ -685,6 +696,10 @@ function discoverOverworldAnchors(layers, options = {}) {
   graph.metadata.entrancePlaceId = settlementPlace.id;
 
   return graph;
+}
+
+function discoverDungeonAnchors(layers, options = {}) {
+  return dungeonAnchorsFrom(primaryShapes(layers), layers.width, layers.height, layers.attachments?.origin ?? '', options);
 }
 
 export function discoverAnchors(layers, options = {}) {

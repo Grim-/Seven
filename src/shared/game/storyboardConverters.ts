@@ -5,10 +5,9 @@ import type { PickOption } from '../pickDecision'
 import type { StoredAction } from '../storedAction'
 import type { StoredDecision } from '../storedDecision'
 import { NO_ROLL, optionRollLabel } from '../storyRolls'
-import { USE_TRIGGER_ACTION } from './components/action/storedPiece'
+import { RUN_STORYBOARD } from './components/action/storedPiece'
 import type { ComponentDef } from './core/registry'
 import type { Storyboard, StoryEdge, StoryNode, StoryScrollChoice } from './storyboards'
-import { triggerActionEffects, type StoredTriggerAction } from './triggerActions'
 
 const COL = [80, 420, 760, 1100]
 
@@ -102,8 +101,8 @@ registerEffectNode('world.openShop', {
   })
 })
 
-/** A stored trigger action is itself a Storyboard, so using one is a sub-graph call. */
-registerEffectNode(USE_TRIGGER_ACTION, {
+/** Running a Storyboard from a piece list is a sub-graph call. */
+registerEffectNode(RUN_STORYBOARD, {
   kind: 'sub_storyboard',
   title: (p) => `Run Storyboard: ${String(p.action ?? '')}`,
   data: (p) => ({ storyboardId: toId(String(p.action ?? '')) })
@@ -237,7 +236,7 @@ export function convertDecisionToStoryboard(d: StoredDecision): Storyboard {
   const tags = d.tags.length ? [...d.tags] : ['decision']
 
   const optionEffects = (o: PickOption): ComponentDef[] =>
-    o.action ? [{ type: USE_TRIGGER_ACTION, on: PASS_EVENT, action: o.action }] : []
+    o.action ? [{ type: RUN_STORYBOARD, on: PASS_EVENT, action: o.action }] : []
 
   if (d.mode === 'roll') {
     b.add({
@@ -380,7 +379,7 @@ export function convertActionToStoryboard(a: StoredAction): Storyboard {
       title: anyOf ? 'Any check passes' : 'Every check passes',
       x: COL[0],
       y: 160,
-      data: { branchCount: 2 }
+      data: {}
     })
     entryNodeId = root.id
     const passPath = b.add({
@@ -389,21 +388,21 @@ export function convertActionToStoryboard(a: StoredAction): Storyboard {
       title: 'Checks, then the outcome',
       x: COL[1],
       y: 160,
-      data: { branchCount: 2 }
+      data: {}
     })
-    b.link({ id: root.id, port: 'try_1' }, passPath.id)
+    b.link({ id: root.id, port: 'try' }, passPath.id)
     const group = b.add({
       id: 'checks',
       kind: anyOf ? 'selector' : 'sequence',
       title: anyOf ? 'Try each check' : 'All checks in order',
       x: COL[2],
       y: 160,
-      data: { branchCount: checks.length }
+      data: {}
     })
-    b.link({ id: passPath.id, port: 'step_1' }, group.id)
+    b.link({ id: passPath.id, port: 'then' }, group.id)
     checks.forEach((check, i) => {
       const node = b.add(checkNode(check, i, act.attempt, COL[3], 60 + i * 220))
-      b.link({ id: group.id, port: `${anyOf ? 'try_' : 'step_'}${i + 1}` }, node.id)
+      b.link({ id: group.id, port: anyOf ? 'try' : 'then' }, node.id)
       b.outcome({ id: node.id, port: 'pass' }, `check_${i + 1}_pass`, i, {
         cards: check.passCards,
         effects: onLane(actionEffects(check), PASS_EVENT),
@@ -418,8 +417,8 @@ export function convertActionToStoryboard(a: StoredAction): Storyboard {
         forceFail: true
       })
     })
-    passWire.push({ id: passPath.id, port: 'step_2' })
-    failWire.push({ id: root.id, port: 'try_2' })
+    passWire.push({ id: passPath.id, port: 'then' })
+    failWire.push({ id: root.id, port: 'try' })
   } else {
     const check = checks[0]
     const node = b.add(checkNode(check, 0, act.attempt, COL[0], 160))
@@ -471,8 +470,12 @@ export function convertActionToStoryboard(a: StoredAction): Storyboard {
   })
 }
 
-/** Converts a legacy `StoredTriggerAction` into a Storyboard (keeping its existing `.graph` if present, else chaining its flat `.effects`). */
-export function convertTriggerActionToGraph(a: StoredTriggerAction, explicitId?: string): Storyboard {
+/** A retired Trigger Action as a Storyboard: its own graph if it had one, else its pieces chained in order. */
+export function convertTriggerActionToGraph(
+  a: { id: string; name: string; description: string; tags: string[]; graph?: Storyboard | null },
+  effects: ComponentDef[],
+  explicitId?: string
+): Storyboard {
   const id = explicitId || toId(a.id || a.name) || 'trigger'
   const tags = [...new Set(['trigger', ...a.tags])]
 
@@ -489,7 +492,6 @@ export function convertTriggerActionToGraph(a: StoredTriggerAction, explicitId?:
   }
 
   const b = new Build()
-  const effects = triggerActionEffects(a)
 
   effects.forEach((eff, idx) => {
     const node = b.add(effectNode(eff, `eff_${idx + 1}`, 80 + idx * 320, 120))
@@ -529,7 +531,7 @@ export function convertEventOutcomeEffectsToGraph(opts: {
   const allEffects: ComponentDef[] = [
     ...effects,
     ...triggerActionIds.map((rawId): ComponentDef => ({
-      type: USE_TRIGGER_ACTION,
+      type: RUN_STORYBOARD,
       action: idMap?.get(rawId) ?? rawId
     }))
   ]
@@ -550,7 +552,7 @@ export function convertEventOutcomeEffectsToGraph(opts: {
       title: 'Outcome Fallout',
       x: 40,
       y: 120,
-      data: { branchCount: 2 }
+      data: {}
     })
     const prefix = 'prev_'
     for (const n of existingGraph.nodes) {
@@ -565,8 +567,8 @@ export function convertEventOutcomeEffectsToGraph(opts: {
       })
     }
     const existingEntry = `${prefix}${existingGraph.entryNodeId || existingGraph.nodes[0].id}`
-    b.link({ id: seq.id, port: 'step_1' }, firstConvertedId)
-    b.link({ id: seq.id, port: 'step_2' }, existingEntry)
+    b.link({ id: seq.id, port: 'then' }, firstConvertedId)
+    b.link({ id: seq.id, port: 'then' }, existingEntry)
     return {
       ...existingGraph,
       id: existingGraph.id || `outcome_${toId(outcomeId) || '1'}`,

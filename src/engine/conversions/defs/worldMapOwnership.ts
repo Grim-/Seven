@@ -1,13 +1,14 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { isDeepStrictEqual } from 'node:util'
-import { cleanMap, cleanMapUses, mapRows } from '@shared/maps'
+import { cleanMapUses, mapRows } from '@shared/maps'
 import { isVaultLocked } from '@shared/sealed'
-import { validateMapContent } from '../../maps/store'
+import { maps, validateMapContent } from '../../maps/store'
 import type { ArchiveFileInput } from '../../portability/archive'
-import { readBytes, readJson, writeJson } from '../../util/fs'
+import { readBytes, readJson, removePath, writeJson } from '../../util/fs'
 import { dataRoot } from '../../util/paths'
 import { templateHashes } from '../../worlds/mapTemplate'
+import { removeChunks } from '../../maps/chunkFiles'
 import { worlds } from '../../worlds/store'
 import { registerConversion } from '../registry'
 
@@ -30,6 +31,8 @@ function pendingWorlds() {
       // Never overwrite an existing snapshot, even one that cannot be opened.
       if (Object.hasOwn(row, 'instance')) continue
       const key = row.map
+      // The world's copy is kept in its own file: it has its content.
+      if (typeof key === 'string' && /^[a-z0-9_-]+$/.test(key) && worlds.keepsMapFile(id, key)) continue
       const label = id + ' / ' + String(key ?? '#' + (index + 1))
       if (typeof key !== 'string' || !/^[a-z0-9_-]+$/.test(key) || rows.filter(r => r.map === key).length !== 1) {
         issues.push(label + ' has a missing, invalid or duplicate attachment ID.')
@@ -50,20 +53,17 @@ function pendingWorlds() {
   })
 }
 
-function ownedRow(row: Record<string, unknown>, source: Source) {
-  const raw = readJson<Record<string, unknown> | null>(source.file, null)
-  if (!raw || raw.id !== source.id || !Array.isArray(raw.layers) || !raw.size || !raw.tile) {
-    throw new Error('Missing, incomplete or mismatched source map ' + source.id)
-  }
-  const instance = cleanMap(raw, source.id)
-  const baseline = templateHashes(instance)
-  validateMapContent(instance, null)
-  const result = {
-    ...row,
-    instance: { ...raw, subdivision: instance.subdivision },
-    templateHashes: baseline
-  }
-  cleanMapUses({ maps: [result] })
+/**
+ * A world's own copy of its source map: written into the map's own file a chunk per file, read from the source a chunk
+ * at a time; the row gets the baseline it was copied from.
+ */
+function ownedRow(world: string, row: Record<string, unknown>, source: Source) {
+  const read = maps.read(source.id)
+  if (!read || read.outline.id !== source.id) throw new Error('Missing or mismatched source map ' + source.id)
+  validateMapContent(read.outline)
+  const result = { ...row, template: source.id, templateHashes: templateHashes(read) }
+  cleanMapUses({ maps: [{ ...result, instance: read.outline }] })
+  worlds.putMapFile(world, source.id, read)
   return result
 }
 
@@ -71,7 +71,7 @@ registerConversion({
   id: 'world-map-ownership',
   domain: 'world-map-ownership',
   title: 'World map ownership',
-  description: 'Save independent World copies of maps stored by ID. Keep the original blueprint link for explicit updates and resets.',
+  description: 'Save independent World copies of maps stored by ID, each in its own file a chunk per file. Keep the original blueprint link for explicit updates and resets.',
   inspect() {
     const pending = pendingWorlds()
     if (!pending.length) return null
@@ -82,7 +82,7 @@ registerConversion({
             item.sources.map(source => source.id).join(', ')] : []),
           ...item.issues
         ]),
-        'Existing World copies, placements, bindings and saves are preserved. No files are removed.'
+        'Existing World copies, placements, bindings and saves are preserved. No files are removed; each copy is written to worlds/<world>/maps/<map>.json with its chunks.'
       ]
     }
   },
@@ -107,7 +107,7 @@ registerConversion({
       const copied: Source[] = []
       for (const source of item.sources) {
         try {
-          next[source.index] = ownedRow(rows[source.index], source)
+          next[source.index] = ownedRow(item.id, rows[source.index], source)
           copied.push(source)
         } catch (err) {
           if (isVaultLocked(err)) throw err
@@ -123,9 +123,14 @@ registerConversion({
         writeJson(item.file, expected)
         const stored = readJson<Document | null>(item.file, null)
         if (!stored || !isDeepStrictEqual(stored, expected)) throw new Error('Verification failed for ' + item.id)
-        cleanMapUses({ maps: copied.map(source => stored.maps[source.index]) })
+        for (const source of copied) if (!worlds.mapOutline(item.id, source.id, false)) throw new Error('Verification failed for ' + item.id + ' / ' + source.id)
       } catch (err) {
         writeJson(item.file, item.document)
+        // The copies written for a list put back are taken away again, so the conversion still finds them to make.
+        for (const source of copied) {
+          removeChunks(worlds.mapChunkDir(item.id, source.id))
+          removePath(worlds.mapFile(item.id, source.id))
+        }
         if (!isDeepStrictEqual(readJson(item.file, null), item.document)) {
           throw new Error('Could not restore original maps for ' + item.id + '. Check the conversion backup.')
         }

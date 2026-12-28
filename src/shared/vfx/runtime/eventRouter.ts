@@ -23,6 +23,10 @@ export interface FlowRunnerContext {
   random: () => number
   /** Emit an event out of one of this flow node's output ports. */
   emit: (outPort: string, pos: Point2D) => void
+  /** Number of outgoing edges wired to `outPort` (used by ordered `Then` ports). */
+  outgoingCount: (outPort: string) => number
+  /** Emit an event along a single outgoing edge `index` of `outPort` (used by staggered ordered `Sequence`). */
+  emitAt: (outPort: string, index: number, pos: Point2D) => void
   /** Schedule a timer owned by this node (cancelled automatically on cancelNode / cancelAll). */
   schedule: (delayMs: number, fire: () => void) => boolean
   /** Cancel all pending timers owned by this node. */
@@ -123,14 +127,13 @@ registerVfxFlowRunner(
         return
       }
       if (port !== 'in') return
-      const steps = Math.max(1, Math.round(num(ctx.params.steps, 2)))
+      const count = ctx.outgoingCount('then')
       const staggerMs = Math.max(0, num(ctx.params.staggerMs, 0))
       const snap = { x: pos.x, y: pos.y }
-      for (let i = 0; i < steps; i++) {
-        const outPort = `step${i + 1}`
+      for (let i = 0; i < count; i++) {
         const delay = i * staggerMs
-        if (delay <= 0) ctx.emit(outPort, snap)
-        else ctx.schedule(delay, () => ctx.emit(outPort, snap))
+        if (delay <= 0) ctx.emitAt('then', i, snap)
+        else ctx.schedule(delay, () => ctx.emitAt('then', i, snap))
       }
     }
   },
@@ -223,36 +226,47 @@ export class VfxEventRouter {
   emit(nodeId: string, port: string, pos: Point2D): void {
     const targets = this.edgesBySource.get(`${nodeId}:${port}`)
     if (!targets?.length) return
+    for (let i = 0; i < targets.length; i++) {
+      this.dispatchEdge(targets[i], pos)
+    }
+  }
 
-    for (const edge of targets) {
-      if (this.hopsThisFrame >= MAX_EVENT_HOPS_PER_FRAME) {
-        if (!this.hopWarned) {
-          this.hopWarned = true
-          this.callbacks.onHopLimitExceeded?.()
-        }
-        return
-      }
-      this.hopsThisFrame += 1
+  private emitEdgeAt(nodeId: string, port: string, index: number, pos: Point2D): void {
+    const targets = this.edgesBySource.get(`${nodeId}:${port}`)
+    const edge = targets?.[index]
+    if (edge) this.dispatchEdge(edge, pos)
+  }
 
-      const flow = this.flowNodes.get(edge.toNodeId)
-      if (flow) {
-        const runner = vfxFlowRunnerRegistry.get(flow.kind)
-        if (!runner) continue
-        const state = this.flowStates.get(flow.id) ?? {}
-        this.flowStates.set(flow.id, state)
-        runner.onInput(edge.toPort, pos, {
-          nodeId: flow.id,
-          params: flow.params,
-          elapsedMs: this.elapsedMs,
-          random: this.random,
-          emit: (outPort, outPos) => this.emit(flow.id, outPort, outPos),
-          schedule: (delayMs, fire) => this.scheduleTimer(flow.id, delayMs, fire),
-          cancelOwnTimers: () => this.cancelNode(flow.id),
-          state
-        })
-      } else {
-        this.callbacks.onTargetEvent(edge.toNodeId, edge.toPort, pos)
+  private dispatchEdge(edge: VfxEventEdge, pos: Point2D): void {
+    if (this.hopsThisFrame >= MAX_EVENT_HOPS_PER_FRAME) {
+      if (!this.hopWarned) {
+        this.hopWarned = true
+        this.callbacks.onHopLimitExceeded?.()
       }
+      return
+    }
+    this.hopsThisFrame += 1
+
+    const flow = this.flowNodes.get(edge.toNodeId)
+    if (flow) {
+      const runner = vfxFlowRunnerRegistry.get(flow.kind)
+      if (!runner) return
+      const state = this.flowStates.get(flow.id) ?? {}
+      this.flowStates.set(flow.id, state)
+      runner.onInput(edge.toPort, pos, {
+        nodeId: flow.id,
+        params: flow.params,
+        elapsedMs: this.elapsedMs,
+        random: this.random,
+        emit: (outPort, outPos) => this.emit(flow.id, outPort, outPos),
+        outgoingCount: (outPort) => this.edgesBySource.get(`${flow.id}:${outPort}`)?.length ?? 0,
+        emitAt: (outPort, idx, outPos) => this.emitEdgeAt(flow.id, outPort, idx, outPos),
+        schedule: (delayMs, fire) => this.scheduleTimer(flow.id, delayMs, fire),
+        cancelOwnTimers: () => this.cancelNode(flow.id),
+        state
+      })
+    } else {
+      this.callbacks.onTargetEvent(edge.toNodeId, edge.toPort, pos)
     }
   }
 

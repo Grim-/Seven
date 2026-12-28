@@ -2,6 +2,7 @@ import { cleanComponents } from '../core/params'
 import { toId } from '../../ids'
 import { MOTION_SETTING } from '../../avatars/lookSettings'
 import { cleanSfxCues, cleanStageAudioPatch } from '../../audio'
+import { cleanGraphProperties, EDITOR_KEY_PREFIX } from '../../graphTypes'
 import { cleanStageCamera } from '../../stageCamera'
 import { cleanBackdrop, PERMISSION_MODES, THINKING_LEVELS, type PermissionMode, type ThinkingLevel, type ToolChoiceMode } from '../../types'
 import { cleanVisualEffects } from '../../visualEffects/types'
@@ -560,7 +561,6 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(d.partyAction === 'recruit' || d.partyAction === 'dismiss' ? { partyAction: d.partyAction } : {}),
     ...(str(d.verb).trim() ? { verb: str(d.verb).trim() } : {}),
     ...(Array.isArray(d.pieces) ? { pieces: cleanComponents(d.pieces) } : {}),
-    ...(str(d.triggerActionId).trim() ? { triggerActionId: str(d.triggerActionId).trim() } : {}),
     ...(str(d.spawnerId).trim() ? { spawnerId: str(d.spawnerId).trim() } : {}),
     ...(d.spawnerAction === 'enable' || d.spawnerAction === 'disable' || d.spawnerAction === 'trigger' || d.spawnerAction === 'reset'
       ? { spawnerAction: d.spawnerAction }
@@ -568,12 +568,10 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(str(d.objectId).trim() ? { objectId: str(d.objectId).trim() } : {}),
     ...(str(d.layerId).trim() ? { layerId: str(d.layerId).trim() } : {}),
     ...(typeof d.layerVisible === 'boolean' ? { layerVisible: d.layerVisible } : {}),
-    ...(typeof d.layerSolid === 'boolean' ? { layerSolid: d.layerSolid } : {}),
+    ...(typeof d.layerCollision === 'string' ? { layerCollision: d.layerCollision.trim() } : {}),
     ...(d.authorityAction === 'grant' || d.authorityAction === 'revoke' ? { authorityAction: d.authorityAction } : {}),
     ...(typeof d.authorityTitle === 'string' && d.authorityTitle.trim() ? { authorityTitle: d.authorityTitle } : {}),
-    ...(d.authorityRank === 'envoy' || d.authorityRank === 'officer' || d.authorityRank === 'steward' || d.authorityRank === 'leader'
-      ? { authorityRank: d.authorityRank }
-      : {}),
+    ...(typeof d.authorityRank === 'string' && d.authorityRank.trim() ? { authorityRank: d.authorityRank.trim() } : {}),
     ...(typeof d.placeNow === 'string' ? { placeNow: d.placeNow } : {}),
     ...(typeof d.placeLooks === 'string' ? { placeLooks: d.placeLooks } : {}),
     ...(typeof d.regionSummary === 'string' ? { regionSummary: d.regionSummary } : {}),
@@ -582,6 +580,7 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(str(d.actorRef) ? { actorRef: str(d.actorRef) } : {}),
     ...(str(d.placeKey) ? { placeKey: str(d.placeKey) } : {}),
     ...(str(d.mapId) ? { mapId: str(d.mapId) } : {}),
+    ...(str(d.targetLayer) ? { targetLayer: str(d.targetLayer) } : {}),
     ...(typeof d.targetX === 'number' ? { targetX: d.targetX } : {}),
     ...(typeof d.targetY === 'number' ? { targetY: d.targetY } : {}),
     ...(typeof d.travelMinutes === 'number' ? { travelMinutes: Math.max(0, Math.round(d.travelMinutes)) } : {}),
@@ -737,6 +736,14 @@ export function cleanStoryNode(raw: unknown, idx = 0): StoryNode | null {
     ...(typeof d.grantItemOnView === 'boolean' ? { grantItemOnView: d.grantItemOnView } : {})
   }
 
+  // Preserve non-runtime editor presentation flags (`ui:collapsed`, `ui:settingsOpen`, `ui:settingsTab`)
+  const dataRec = data as Record<string, unknown>
+  for (const [k, val] of Object.entries(d)) {
+    if (k.startsWith(EDITOR_KEY_PREFIX) && (typeof val === 'boolean' || typeof val === 'string')) {
+      dataRec[k] = val
+    }
+  }
+
   const exposedFields = Array.isArray(v.exposedFields)
     ? [...new Set(v.exposedFields.map((x) => String(x).trim()).filter(Boolean))]
     : undefined
@@ -787,7 +794,7 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
     ...(trigSignals.length ? { signals: [...new Set(trigSignals)] } : {}),
     once: trigObj.once !== false
   }
-  const logicRoot = nodes.find((n) => String(n.kind) === 'logic_root')
+  const logicRoot = nodes.find((n) => logicNodeRegistry.get(n.kind)?.isEntry)
   const entryNodeId = logicRoot ? logicRoot.id : storyboardEntryNodeId({ nodes, edges })
 
   const tags = Array.isArray(v.tags)
@@ -816,6 +823,8 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
         })
         .filter((p) => Boolean(p.key))
     : undefined
+
+  const properties = boardKind === 'logic' ? cleanGraphProperties(v.properties) : []
 
   const targetWorldMode: TargetWorldMode | undefined =
     v.targetWorldMode === 'running' || v.targetWorldMode === 'specific' ? v.targetWorldMode : undefined
@@ -853,6 +862,7 @@ export function cleanStoryboard(raw: unknown, worldId: string, fallbackId?: stri
     ...(targetWorldId ? { targetWorldId } : {}),
     ...(viewport ? { viewport } : {}),
     ...(inputs?.length ? { inputs } : {}),
+    ...(properties.length ? { properties } : {}),
     trigger,
     entryNodeId,
     nodes,

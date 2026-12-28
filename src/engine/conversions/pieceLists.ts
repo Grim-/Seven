@@ -7,11 +7,13 @@ import type { MapData, WorldMapUse } from '@shared/maps'
 import { data } from '../data/hub'
 import { getSheet, setGame, sheetIds } from '../library/sheets'
 import { maps } from '../maps/store'
+import { outlineEdit } from '@shared/mapLayers'
 import { gameDefs } from '../../modules/game/store'
 import { readBytes, readJson } from '../util/fs'
 import { dataRoot } from '../util/paths'
 import { npcs } from '../worlds/npcs'
 import { saves } from '../worlds/saves'
+import { storyboards } from '../worlds/storyboards'
 import { worlds } from '../worlds/store'
 import { registerConversion } from './registry'
 import type { Converted } from './trees/pieceLists'
@@ -30,6 +32,16 @@ export interface SaveExtra {
   convert: (save: GameSave, raw: Record<string, unknown>, mapById: (id: string) => MapData | null) => { save: GameSave; count: number }
   /** True when the raw file on disk has nothing of the old shape left. */
   clean: (raw: Record<string, unknown>) => boolean
+  /** Old fields of the file this is the last to read: they go once it has. */
+  retires?: readonly string[]
+}
+
+/**
+ * A converted save (`next`) with every field of its file (`raw`) that today's saves (`read`) don't have, except those
+ * `retires`: another converter still has to move them, and writing only what was read would throw them away.
+ */
+export function withWaiting(next: GameSave, raw: Record<string, unknown>, read: GameSave, retires: readonly string[] = []): GameSave {
+  return { ...Object.fromEntries(Object.entries(raw).filter(([key]) => !(key in read) && !retires.includes(key))), ...next }
 }
 
 /** Extra work beside the piece lists: on a definition file (by def type) and on each save. */
@@ -69,23 +81,39 @@ export function storedPiecePlans(convert: (value: unknown, defType?: DefType) =>
     })
   }
 
+  // Pieces are in a map's outline (its objects, spawners and triggers), never in its chunks: no chunk is read or written.
   const convertedMaps = new Map<string, MapData>()
   for (const meta of maps.list()) {
-    const map = maps.get(meta.id)
-    if (!map) continue
-    const r = convert(map)
+    const outline = maps.outline(meta.id)
+    if (!outline) continue
+    const r = convert(outline.map)
     if (!r.count) continue
     const next = r.value as MapData
-    convertedMaps.set(map.id, next)
-    out.push({ label: `maps/${map.id}.json`, file: path.join(dataRoot, 'maps', `${map.id}.json`), world: null, count: r.count, write: () => void maps.save(next), verify: () => !has(maps.get(map.id)) })
+    convertedMaps.set(meta.id, next)
+    out.push({
+      label: `maps/${meta.id}.json`,
+      file: maps.file(meta.id),
+      world: null,
+      count: r.count,
+      write: () => void maps.saveParts(outlineEdit(outline, next)),
+      verify: () => !has(maps.outline(meta.id)?.map)
+    })
   }
-  const mapById = (id: string): MapData | null => convertedMaps.get(id) ?? maps.get(id)
+  const mapById = (id: string): MapData | null => convertedMaps.get(id) ?? maps.outline(id)?.map ?? null
 
   for (const w of worlds.list()) {
-    const r = convert(worlds.mapUses(w.id))
-    if (r.count) {
-      const next = r.value as WorldMapUse[]
-      out.push({ label: `worlds/${w.id}/maps.json`, file: path.join(dataRoot, 'worlds', w.id, 'maps.json'), world: w.id, count: r.count, write: () => void worlds.saveMapUses(w.id, next), verify: () => !has(worlds.mapUses(w.id)) })
+    for (const { use, ...outline } of worlds.mapOutlineList(w.id)) {
+      const r = convert(use)
+      if (!r.count) continue
+      const next = r.value as WorldMapUse
+      out.push({
+        label: `worlds/${w.id}/maps/${use.map}.json`,
+        file: worlds.mapFile(w.id, use.map),
+        world: w.id,
+        count: r.count,
+        write: () => void worlds.saveMapParts(w.id, next, outlineEdit({ ...outline, map: use.instance }, next.instance)),
+        verify: () => !has(worlds.outlineUse(w.id, use.map))
+      })
     }
     for (const npc of npcs.list(w.id, 'template')) {
       const n = convert(npc)
@@ -112,19 +140,45 @@ export function storedPiecePlans(convert: (value: unknown, defType?: DefType) =>
   for (const save of saves.all()) {
     const file = path.join(dataRoot, 'saves', `${save.id}.json`)
     const r = convert(save)
-    const extra = saveExtra ? saveExtra.convert(r.value as GameSave, readJson<Record<string, unknown>>(file, {}), mapById) : { save: r.value as GameSave, count: 0 }
+    const raw = readJson<Record<string, unknown>>(file, {})
+    const extra = saveExtra ? saveExtra.convert(r.value as GameSave, raw, mapById) : { save: r.value as GameSave, count: 0 }
     if (!r.count && !extra.count) continue
+    const next = withWaiting(extra.save, convert(raw).value as Record<string, unknown>, save, saveExtra?.retires)
     out.push({
       label: `saves/${save.id}.json`,
       file,
       world: save.world,
       count: r.count + extra.count,
-      write: () => void saves.write(extra.save),
+      write: () => void saves.write(next),
       verify: () => {
         const disk = readJson<Record<string, unknown>>(file, {})
         return !has(disk) && (!saveExtra || saveExtra.clean(disk))
       }
     })
+  }
+  return out
+}
+
+/** Every stored Storyboard file (global and each world's), read raw so nothing the current cleaning would drop is lost before converting. */
+export function storyboardPlans(convert: (value: unknown) => Converted): StoredPlan[] {
+  const out: StoredPlan[] = []
+  for (const world of ['', ...worlds.list().map((w) => w.id)]) {
+    const dir = path.dirname(storyboards.fileFor(world, 'board'))
+    if (!fs.existsSync(dir)) continue
+    for (const name of fs.readdirSync(dir).filter((n) => n.endsWith('.json'))) {
+      const file = path.join(dir, name)
+      const id = path.basename(name, '.json')
+      const r = convert(readJson<unknown>(file, null))
+      if (!r.count) continue
+      out.push({
+        label: `storyboards/${world || 'global'}/${name}`,
+        file,
+        world: world || null,
+        count: r.count,
+        write: () => void storyboards.save(world, r.value, id),
+        verify: () => convert(readJson<unknown>(file, null)).count === 0
+      })
+    }
   }
   return out
 }

@@ -35,6 +35,20 @@ function settle(comp: Comp, type: string): Comp {
   return isGrid(comp) ? gridOf(comp.width, comp.height, comp.values.map(fix)) : fix(comp)
 }
 
+/** Where the grid being worked lies in the map it is part of: its corner there, and the map's width. */
+export interface CellPlace {
+  column: number
+  row: number
+  whole: { width: number }
+}
+
+/** Where a grid of a size lies in the whole map. */
+export type PlaceOfGrid = (width: number, height: number) => CellPlace
+
+/** The threshold of cell `i` of a grid `width` wide lying at `at`, by its place in the whole map, so a map worked in parts matches one worked whole. */
+const thresholdAt = (i: number, width: number, at: CellPlace | undefined): number =>
+  cellThreshold(at ? (at.row + Math.floor(i / width)) * at.whole.width + at.column + (i % width) : i)
+
 /** A fixed 0–1 threshold per cell, scattered so neighbours differ (the same every run). */
 function cellThreshold(i: number): number {
   let h = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b)
@@ -47,12 +61,13 @@ function cellThreshold(i: number): number {
  * Biomes): `apply` run over the operands' places (0, 1, …) with the controls. A place between two
  * operands is shared out over the cells: at 0.3 between A and B, 3 cells in 10 take B.
  */
-function pickPlaces(count: number, controls: readonly Comp[], apply: MathApply, size?: { width: number; height: number }): Comp {
+function pickPlaces(count: number, controls: readonly Comp[], apply: MathApply, size: { width: number; height: number } | undefined, at: CellPlace | undefined): Comp {
   const places = Array.from({ length: count }, (_, k) => k)
   const pick = combineLane([...places, ...controls], apply, size)
+  const width = isGrid(pick) ? pick.width : (size?.width ?? 1)
   const placeAt = (v: number, i: number) => {
     const low = Math.floor(v)
-    return Math.max(0, Math.min(count - 1, v - low > cellThreshold(i) ? low + 1 : low))
+    return Math.max(0, Math.min(count - 1, v - low > thresholdAt(i, width, at) ? low + 1 : low))
   }
   if (!isGrid(pick)) {
     if (!size || Number.isInteger(pick)) return Math.max(0, Math.min(count - 1, Math.round(pick)))
@@ -67,7 +82,7 @@ function pickPlaces(count: number, controls: readonly Comp[], apply: MathApply, 
  * Each cell's Biome and coast band are picked from the map operands as Tiles and Biomes are; shapes and
  * other categories are the first map's; every Tile re-resolves from the new channels and Biomes.
  */
-function mapMath(operands: readonly GraphValue[], controls: readonly Comp[], apply: MathApply): MapValue {
+function mapMath(operands: readonly GraphValue[], controls: readonly Comp[], apply: MathApply, placeOf: PlaceOfGrid | undefined): MapValue {
   const base = operands.find((v): v is Extract<GraphValue, { kind: 'map' }> => v.kind === 'map')!.map
   const { width, height } = base
   const out = cloneMap(base)
@@ -82,7 +97,7 @@ function mapMath(operands: readonly GraphValue[], controls: readonly Comp[], app
     const result = combineLane([...parts, ...controls], apply, { width, height })
     if (isGrid(result)) out.channels[name] = result.values
   }
-  const place = pickPlaces(operands.length, controls, apply, { width, height })
+  const place = pickPlaces(operands.length, controls, apply, { width, height }, placeOf?.(width, height))
   for (let i = 0; i < out.tiles.length; i++) {
     const from = operands[Math.round(compAt(place, i, width))]
     if (from?.kind !== 'map' || from.map.width !== width || from.map.height !== height) continue
@@ -105,8 +120,9 @@ const pickComp = (place: Comp, comps: readonly Comp[], width: number, height: nu
  * Tile picked per cell when any is one (codes are never mixed); else a number type whose every lane
  * is worked, per cell when any input differs per cell. Controls are read as Floats and passed after
  * the operands. Each input reaches its type through the one resolver; what it says goes into `issues`.
+ * `placeOf` says where a grid of a size lies in the whole map, when it may be a part of one.
  */
-export function mathOver(operands: readonly GraphValue[], apply: MathApply, issues: string[], controls: readonly GraphValue[] = []): GraphValue | null {
+export function mathOver(operands: readonly GraphValue[], apply: MathApply, issues: string[], controls: readonly GraphValue[] = [], placeOf?: PlaceOfGrid): GraphValue | null {
   const size =
     [...operands, ...controls].map((v) => (v.kind === 'map' ? v.map : v.kind === 'number' ? v.lanes.find(isGrid) : undefined)).find((g) => g) ?? null
   const ctx = { width: size?.width ?? 1, height: size?.height ?? 1, map: null, ramp: null, issues }
@@ -118,14 +134,14 @@ export function mathOver(operands: readonly GraphValue[], apply: MathApply, issu
   const ctrl = reach(controls, 'float')
   if (!ctrl) return null
   const ctrlComps = ctrl.map((v) => (v.kind === 'number' ? (v.lanes[0] ?? 0) : 0))
-  if (operands.some((v) => v.kind === 'map')) return { kind: 'map', map: mapMath(operands, ctrlComps, apply) }
+  if (operands.some((v) => v.kind === 'map')) return { kind: 'map', map: mapMath(operands, ctrlComps, apply, placeOf) }
 
   const lifted = polyLift(operands.map(typeOfValue))
   const lifts = reach(operands, lifted.type)
   if (!lifts) return null
   const { width, height } = ctx
   if (lifted.type === 'biome' || lifted.type === 'tile') {
-    const place = pickPlaces(lifts.length, ctrlComps, apply, size ? { width, height } : undefined)
+    const place = pickPlaces(lifts.length, ctrlComps, apply, size ? { width, height } : undefined, placeOf?.(width, height))
     const comps = (k: 'id' | 'main' | 'code') => lifts.map((v) => (v as Record<string, unknown>)[k] as Comp)
     return lifted.type === 'tile'
       ? { kind: 'tile', code: pickComp(place, comps('code'), width, height) }

@@ -5,25 +5,57 @@ import './support/viteGlob'
 
 // Loaded after the glob hook: the game pieces, defs and signals load their folders.
 const { Communicator, Inventory, Item } = await import('../src/shared/game/components')
-const { createComponent, componentClass } = await import('../src/shared/game/core')
-const { capabilitiesOf } = await import('../src/shared/game/capabilities')
+const { createComponent, componentClass, componentsFor, ENTITY_HOST } = await import('../src/shared/game/core')
+const { primaryCapabilityOf } = await import('../src/shared/game/capabilities')
 const { isZoneRule, OPEN_REST } = await import('../src/shared/game/interfaces')
 const { resolvePlaceNav, resolveZoneStack, summarizeZoneConditions } = await import('../src/shared/game/zones')
 
-const groupsOf = (type: string): string[] => capabilitiesOf(componentClass(type)!).map((c) => c.id)
+const groupOf = (type: string): string => primaryCapabilityOf(componentClass(type)!).id
 
-describe('Piece picker groups come from what pieces can do', () => {
-  it('puts a piece under every capability it has', () => {
-    assert.deepEqual(groupsOf('container'), ['items'])
-    assert.deepEqual(groupsOf('lockable'), ['locks'])
-    assert.deepEqual(groupsOf('bond'), ['identity', 'captors', 'animate'])
-    assert.deepEqual(groupsOf('zone.safety'), ['rest', 'zones'])
-    assert.deepEqual(groupsOf('place.map_portal'), ['travel'])
-    assert.deepEqual(groupsOf('body'), ['vitals'])
+describe('Piece picker groups give every piece one clean category', () => {
+  it('assigns every piece to one sensible primary category with no duplicates or 1-item categories', () => {
+    assert.equal(groupOf('container'), 'items')
+    assert.equal(groupOf('lockable'), 'items')
+    assert.equal(groupOf('bond'), 'character')
+    assert.equal(groupOf('zone.safety'), 'zones')
+    assert.equal(groupOf('place.map_portal'), 'travel')
+    assert.equal(groupOf('body'), 'character')
+    assert.equal(groupOf('world.triggerZone'), 'actions')
+
+    const counts = new Map<string, number>()
+    const offered = componentsFor(ENTITY_HOST).filter((Class) => !Class.AUTHORING)
+    assert.equal(offered.some((c) => c.type === 'trait' || c.type === 'traits'), false, 'Traits must never appear in Add piece picker')
+    for (const Class of offered) {
+      if (Class.NOT_BUILT) continue
+      const g = primaryCapabilityOf(Class)
+      counts.set(g.id, (counts.get(g.id) ?? 0) + 1)
+    }
+    for (const [id, count] of counts) {
+      assert.ok(count >= 2, `Category "${id}" only has ${count} piece — should not be a 1-item category`)
+    }
   })
 
-  it('offers pieces nothing reads yet under Not Built Yet', () => {
-    assert.deepEqual(groupsOf('vfx.emitter'), ['not_built'])
+  it('assigns VfxEmitter into Triggers, Boards & Actions and bounds collected emitters', async () => {
+    assert.equal(groupOf('vfx.emitter'), 'actions')
+    const { collectMapVfxEmitters } = await import('../src/shared/mapVfxEmitters')
+    const layers = Array.from({ length: 40 }, (_, i) => ({
+      id: `torch_${i}`,
+      kind: 'object' as const,
+      name: `Torch ${i}`,
+      visible: i !== 0,
+      opacity: 1,
+      offset: { x: i * 32, y: 64 },
+      zoom: { min: 0, max: 10 },
+      image: '',
+      size: { w: 32, h: 32 },
+      scale: 1,
+      rotation: 0,
+      comps: [{ type: 'vfx.emitter', params: { vfxPrefabId: 'torch_flame', trigger: i === 1 ? 'on_use' : 'loop', scale: 1.2, intensity: 1.5 } }]
+    }))
+    const collected = collectMapVfxEmitters(layers, 10)
+    assert.equal(collected.length, 10, 'must strictly enforce maxEmitters cap')
+    assert.equal(collected.some((e) => e.objectId === 'torch_0'), false, 'hidden objects must not emit')
+    assert.equal(collected.some((e) => e.objectId === 'torch_1'), false, 'non-loop emitters must not be in looping list')
   })
 })
 
@@ -36,7 +68,7 @@ describe('Zone rules describe themselves', () => {
   })
 
   it('writes the agent notes from each rule on the place', () => {
-    const stack = resolveZoneStack({ point: null, use: null, regions: {}, places, placeKey: 'inn' })
+    const stack = resolveZoneStack({ spot: null, use: null, regions: {}, places, placeKey: 'inn' })
     assert.deepEqual(summarizeZoneConditions(stack), ['Safe indoor haven (rests are safe)', 'Zone aura: applies warm every 30 min', 'Danger: 5%/hr wandering encounters'])
     assert.deepEqual(stack.safety?.restTerms(), { ...OPEN_REST, setsRespawn: false, safe: true })
   })

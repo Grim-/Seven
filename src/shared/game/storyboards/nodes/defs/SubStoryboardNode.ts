@@ -10,6 +10,7 @@ export class SubStoryboardNode extends StoryNodeDef {
   readonly group = 'Flow & Logic'
   readonly subgroup = 'Modular Graphs'
   readonly category: StoryNodeCategory = 'composite'
+  readonly subGraph = true
   readonly badge = 'SUB'
   readonly description = 'Chain into another Storyboard by ID to keep graphs modular.'
   readonly tone = 'cyan'

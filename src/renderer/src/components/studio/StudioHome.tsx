@@ -1,43 +1,40 @@
-import { useMemo, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { CheckSquare, ChevronDown, ChevronRight, Copy, FolderOpen, Pencil, Plus, Tag, Trash2, X } from 'lucide-react'
 import { cleanTagList, normalizeTag } from '@shared/tags'
 import { useEscapeLayer } from '../../lib/escape'
 import { moveGridFocus } from '../../lib/gridArrowKeys'
 import { useMultiSelect } from '../../lib/useMultiSelect'
-import { typingIn } from '../../lib/useSlashFocus'
+import { typingIn, useSlashFocus } from '../../lib/useSlashFocus'
 import { ActionBar, Button, EmptyState, Segmented, TokenFilterInput, askText, confirmDelete, openMenu, type MenuItem } from '../ui'
 import { openStudioNew } from './NewFromRecipePicker'
 import { StudioItemCard } from './StudioItemCard'
 import { StudioRecipeGallery } from './StudioRecipeGallery'
-import type { StudioItem, StudioItemActions, StudioNewSource } from './studioTypes'
-import { useStudioFilter } from './useStudioFilter'
+import type { StudioItem, StudioItemActions, StudioNewEntries, StudioNewSource } from './studioTypes'
+import { useStudioFilter, useStudioQuery, type StudioQuery } from './useStudioFilter'
+import { useViewSearch } from '../../store/viewSearch'
 
-function SourceRecipes({ source }: { source: StudioNewSource }) {
-  return <StudioRecipeGallery entries={source.useEntries()} />
+/** A source's New entries, read by its own hook and handed down: the page below is made from them. */
+function WithEntries({ source, children }: { source: StudioNewSource; children: (entries: StudioNewEntries) => ReactNode }) {
+  return <>{children(source.useEntries())}</>
 }
 
 /**
- * The landing page every studio shares: New (the same picker the header's New opens), the studio's
- * recipes, and its saved items as cards you can open, rename, tag, duplicate and delete.
+ * The landing page every studio shares: one search (also the main search bar's, for this page), your saved items as cards
+ * you can open, rename, tag, duplicate and delete, then New's recipes (the same picker the header's New opens).
  */
-export function StudioHome<T extends StudioItem>({
-  title,
-  icon,
-  sources,
-  source,
-  onSource,
-  items,
-  itemLabel,
-  headerActions,
-  emptyHint,
-  onOpen,
-  onRename,
-  onSetTags,
-  onDuplicate,
-  deleteItem,
-  deleteWarning,
-  actions
-}: {
+export function StudioHome<T extends StudioItem>(props: StudioHomeProps<T>) {
+  const active = props.sources.find((s) => s.id === props.source) ?? props.sources[0]
+  const query = useStudioQuery()
+  const [recipesOpen, setRecipesOpen] = useState(true)
+  return (
+    <WithEntries key={active.id} source={active}>
+      {(entries) => <HomePage {...props} active={active} entries={entries} query={query} recipesOpen={recipesOpen} onRecipesOpen={setRecipesOpen} />}
+    </WithEntries>
+  )
+}
+
+/** What a studio's landing page is given. */
+export interface StudioHomeProps<T extends StudioItem> {
   title: string
   icon: ReactNode
   sources: StudioNewSource[]
@@ -56,11 +53,37 @@ export function StudioHome<T extends StudioItem>({
   /** What else goes with a deleted item, added to the confirm. */
   deleteWarning?: string
   actions?: (item: T) => StudioItemActions
-}) {
-  const active = sources.find((s) => s.id === source) ?? sources[0]
+}
+
+/** The page for the active source: its entries' recipes are searched with the items. */
+function HomePage<T extends StudioItem>({
+  title,
+  icon,
+  sources,
+  onSource,
+  items,
+  itemLabel,
+  headerActions,
+  emptyHint,
+  onOpen,
+  onRename,
+  onSetTags,
+  onDuplicate,
+  deleteItem,
+  deleteWarning,
+  actions,
+  active,
+  entries,
+  query,
+  recipesOpen,
+  onRecipesOpen
+}: StudioHomeProps<T> & { active: StudioNewSource; entries: StudioNewEntries; query: StudioQuery; recipesOpen: boolean; onRecipesOpen: (open: boolean) => void }) {
   const activeIndex = Math.max(0, sources.indexOf(active))
-  const filter = useStudioFilter(items)
-  const [recipesOpen, setRecipesOpen] = useState(true)
+  const search = useRef<HTMLInputElement>(null)
+  useSlashFocus(search, true)
+  const filter = useStudioFilter(items, query, entries.recipes)
+  const placeholder = `Filter ${itemLabel.toLowerCase()} and recipes, or #tag…`
+  useViewSearch({ id: `studio:${title}`, label: title, placeholder, query: query.text, setQuery: query.setText, count: filter.shown.length, total: items.length, priority: 2 })
   const [tagsFor, setTagsFor] = useState<string | null>(null)
   const tagSuggestions = useMemo(() => filter.tagOptions.map((t) => t.id), [filter.tagOptions])
   const order = useMemo(() => filter.shown.map((i) => i.id), [filter.shown])
@@ -165,27 +188,12 @@ export function StudioHome<T extends StudioItem>({
           </div>
         </header>
 
-        <section className="flex flex-col gap-3">
-          <button
-            type="button"
-            onClick={() => setRecipesOpen((o) => !o)}
-            className="flex items-center gap-2 self-start font-label text-[10.5px] font-bold caps-12 text-accent cursor-pointer"
-          >
-            {recipesOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
-            Start from
-          </button>
-          {recipesOpen && <SourceRecipes key={active.id} source={active} />}
-        </section>
+        <TokenFilterInput {...filter.inputProps} inputRef={search} placeholder={placeholder} className="w-full" />
 
         <section className="flex min-h-48 flex-col gap-3" onContextMenu={(e) => openMenu(e, `Your ${itemLabel}`, spotMenu)}>
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="font-label text-[10.5px] font-bold caps-12 text-accent">
-              Your {itemLabel} <span className="font-data text-faint">({filter.shown.length})</span>
-            </span>
-            {items.length > 0 && (
-              <TokenFilterInput {...filter.inputProps} placeholder={`Filter ${itemLabel.toLowerCase()}, or #tag…`} className="w-72 phone:w-full" />
-            )}
-          </div>
+          <span className="font-label text-[10.5px] font-bold caps-12 text-accent">
+            Your {itemLabel} <span className="font-data text-faint">({filter.shown.length})</span>
+          </span>
           {picked.length > 0 && (
             <div className="sticky top-0 z-10 flex flex-wrap items-center gap-2 border border-l-2 border-accent/50 border-l-accent tone-panel-95 px-3 py-1.5">
               <span className="font-data text-[11px] font-bold text-accent">{picked.length} selected</span>
@@ -225,6 +233,18 @@ export function StudioHome<T extends StudioItem>({
               ))}
             </div>
           )}
+        </section>
+
+        <section className="flex flex-col gap-3">
+          <button
+            type="button"
+            onClick={() => onRecipesOpen(!recipesOpen)}
+            className="flex items-center gap-2 self-start font-label text-[10.5px] font-bold caps-12 text-accent cursor-pointer"
+          >
+            {recipesOpen ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
+            Start from
+          </button>
+          {recipesOpen && <StudioRecipeGallery entries={entries} query={query} />}
         </section>
       </div>
     </div>

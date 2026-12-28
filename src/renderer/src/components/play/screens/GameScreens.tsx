@@ -20,13 +20,13 @@ import { useLatest } from '../../../game/react/useLatest'
 import { openMenu, Popover, type MenuItem } from '../../ui'
 import { SheetPortrait } from '../../data/SheetPortrait'
 import { cn } from '../../../lib/cn'
-import { gameScreen, gameScreens, type GameScreen } from './registry'
+import { gameScreen, gameScreenFullKey, gameScreenKey, useGameScreens, type GameScreen } from './registry'
+import { ANY_STATE, keybindLabel, useKeyActions } from '../../../store/keybinds'
 import { useGameAct } from './useGameAct'
-import { useGameplaySettings } from '../settings/gameplaySettingsStore'
-import { usePlayWindows, type PlayPanelGeometry, type PlayPanelSnap } from './playWindowsStore'
+import { fullScreenItem } from './fullScreenItem'
+import { snapPlayWindow, togglePlayWindowFull, usePlayWindows, type PlayPanelGeometry, type PlayPanelSnap } from './playWindowsStore'
+import { useDiegeticViews } from '../pieceViews'
 
-const typing = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 
 const SNAP_EDGE_PX = 38
 
@@ -48,33 +48,21 @@ export function GameMenu({
 }) {
   const openIds = usePlayWindows((s) => s.openIds)
   const toggleWindow = usePlayWindows((s) => s.toggleWindow)
-  const visibleScreens = useMemo(() => gameScreens(entity, catalog), [entity, catalog])
+  const visibleScreens = useGameScreens(entity, catalog)
   const latest = useLatest({ open, onOpen, visibleScreens, toggleWindow })
-  const binds = useGameplaySettings((s) => s.settings.keybinds)
-
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
-      const currentBinds = useGameplaySettings.getState().settings.keybinds
-      const screen = latest.current.visibleScreens.find((s) => {
-        const customBind = currentBinds[s.id]
-        if (customBind && (customBind.code === e.code || customBind.display.toLowerCase() === e.key.toLowerCase())) return true
-        return s.key === e.key.toLowerCase()
-      })
-      if (!screen) return
-      e.preventDefault()
-      latest.current.toggleWindow(screen.id, screen.defaultSize)
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [latest])
+  useKeyActions(
+    visibleScreens.flatMap((s) => [
+      { id: gameScreenKey(s.id), state: ANY_STATE, once: true, run: () => latest.current.toggleWindow(s.id, s.defaultSize) },
+      ...(s.fullScreenKey ? [{ id: gameScreenFullKey(s.id), state: ANY_STATE, once: true, run: () => togglePlayWindowFull(s.id, s.defaultSize) }] : [])
+    ])
+  )
 
   return (
     <div className="pointer-events-auto flex items-center gap-1.5">
       {visibleScreens.map((s) => {
         const isOpen = openIds.includes(s.id)
         const badge = entity && catalog && s.badge ? s.badge(entity, catalog) : null
-        const keyLabel = binds[s.id]?.display ?? s.key.toUpperCase()
+        const keyLabel = keybindLabel(gameScreenKey(s.id))
         return (
           <button
             key={s.id}
@@ -108,6 +96,7 @@ function snapRectFor(zone: PlayPanelSnap, viewport: { w: number; h: number }): {
   const bottom = 104
   const h = Math.max(360, viewport.h - top - bottom)
   const halfW = Math.max(360, Math.floor((viewport.w - pad * 3) / 2))
+  if (zone === 'full') return { x: pad, y: top, w: Math.max(360, viewport.w - pad * 2), h }
   if (zone === 'left') return { x: pad, y: top, w: halfW, h }
   return { x: viewport.w - halfW - pad, y: top, w: halfW, h }
 }
@@ -160,7 +149,7 @@ function FloatingPlayPanel({
   const setStackActive = usePlayWindows((s) => s.setStackActive)
   const popOutOfStack = usePlayWindows((s) => s.popOutOfStack)
 
-  const defaultSize = screen.defaultSize ?? { w: 680, h: 540 }
+  const defaultSize = screen.defaultSize
   const [liveRect, setLiveRect] = useState<{ x: number; y: number; w: number; h: number } | null>(null)
   const [interacting, setInteracting] = useState(false)
   const [hovered, setHovered] = useState(false)
@@ -199,31 +188,10 @@ function FloatingPlayPanel({
   }
 
   const applySnap = (zone: PlayPanelSnap) => {
-    if (!zone) {
-      updateLayout(
-        screen.id,
-        {
-          snapped: null,
-          ...(layout.restoreSize ? { w: layout.restoreSize.w, h: layout.restoreSize.h, restoreSize: null } : {})
-        },
-        defaultSize
-      )
-      return
-    }
     const r = snapRectFor(zone, viewport)
-    if (!r) return
-    updateLayout(
-      screen.id,
-      {
-        snapped: zone,
-        collapsed: false,
-        restoreSize: layout.snapped ? layout.restoreSize : { w: baseRect.w, h: baseRect.h },
-        x: r.x,
-        y: r.y
-      },
-      defaultSize
-    )
+    snapPlayWindow(screen.id, zone, defaultSize, r ? { x: r.x, y: r.y } : undefined)
   }
+  const full = fullScreenItem(screen, layout.snapped === 'full')
 
   const startDrag = (e: React.PointerEvent<HTMLElement>) => {
     if (e.button !== 0) return
@@ -348,6 +316,7 @@ function FloatingPlayPanel({
   }
 
   const panelMenuItems = (): MenuItem[] => [
+    full,
     {
       label: layout.snapped === 'left' ? 'Unsnap from Left' : 'Snap Left Half',
       icon: <PanelLeft className="h-3.5 w-3.5" />,
@@ -437,7 +406,7 @@ function FloatingPlayPanel({
         {stackHighlight && (
           <div className="pointer-events-none absolute inset-x-0 top-0 z-30 flex h-10 items-center justify-center bg-accent/20 backdrop-blur-sm">
             <span className="border border-accent bg-accent px-2.5 py-0.5 font-label text-[10px] font-extrabold caps-8 text-on-accent shadow-md">
-              DROP TO STACK
+              Drop to stack
             </span>
           </div>
         )}
@@ -572,6 +541,14 @@ function FloatingPlayPanel({
 
             <button
               type="button"
+              onClick={full.onSelect}
+              title={full.hint ? `${full.label} [${full.hint}]` : full.label}
+              className="flex h-6 w-6 items-center justify-center text-faint hover:text-ink transition-colors cursor-pointer touch:h-9 touch:w-9"
+            >
+              {full.icon}
+            </button>
+            <button
+              type="button"
               onClick={(e) => openMenu(e, screen.label, panelMenuItems())}
               title="Snap / stack / layout options"
               className="flex h-6 w-6 items-center justify-center text-faint hover:text-ink transition-colors cursor-pointer"
@@ -611,10 +588,7 @@ function FloatingPlayPanel({
           <div
             onPointerDown={startResize}
             title="Drag corner to resize"
-            className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize"
-            style={{
-              background: 'linear-gradient(135deg, transparent 55%, color-mix(in srgb, var(--color-accent) 55%, transparent) 55%)'
-            }}
+            className="absolute bottom-0 right-0 z-20 h-4 w-4 cursor-nwse-resize bg-gradient-to-br from-transparent from-55% to-accent/55 to-55%"
           />
         )}
       </div>
@@ -648,6 +622,8 @@ export function GameScreens({
   const closeWindow = usePlayWindows((s) => s.closeWindow)
   const focusWindow = usePlayWindows((s) => s.focusWindow)
   const stackOnto = usePlayWindows((s) => s.stackOnto)
+  const diegeticByScreen = useDiegeticViews((s) => s.activeByScreen)
+  const clearDiegeticScreen = useDiegeticViews((s) => s.clearScreen)
 
   const hostRef = useRef<HTMLDivElement>(null)
   const [viewport, setViewport] = useState({ w: 1280, h: 760 })
@@ -697,6 +673,7 @@ export function GameScreens({
     const top = openIds[openIds.length - 1]
     if (top) {
       closeWindow(top)
+      clearDiegeticScreen(top)
       if (openIds.length <= 1) onOpen(null)
     }
   })
@@ -709,10 +686,12 @@ export function GameScreens({
   const renderedStacks = new Set<string>()
   const visiblePanels: { screen: GameScreen; stackMembers: GameScreen[]; zOrder: number }[] = []
 
+  const isScreenAllowed = (sc: GameScreen) => Boolean(diegeticByScreen[sc.id] || !sc.when || sc.when(entity, catalog))
+
   openIds.forEach((id, zOrder) => {
     const sc = gameScreen(id)
     if (!sc) return
-    if (sc.when && !sc.when(entity, catalog)) return
+    if (!isScreenAllowed(sc)) return
     const lay = layouts[id]
     const sid = lay?.stackId ?? null
     if (sid) {
@@ -721,7 +700,7 @@ export function GameScreens({
       const members = openIds
         .filter((x) => layouts[x]?.stackId === sid)
         .map((x) => gameScreen(x))
-        .filter((x): x is GameScreen => Boolean(x && (!x.when || x.when(entity, catalog))))
+        .filter((x): x is GameScreen => Boolean(x && isScreenAllowed(x)))
         .sort((a, b) => (layouts[a.id]?.stackOrder ?? 0) - (layouts[b.id]?.stackOrder ?? 0))
       if (!members.length) return
       const activeId = stackActive[sid]
@@ -762,7 +741,7 @@ export function GameScreens({
           className="pointer-events-none absolute z-[85] flex items-center justify-center border-2 border-dashed border-accent bg-accent/10 backdrop-blur-[2px] transition-all duration-150"
         >
           <span className="border border-accent bg-bg/90 px-3 py-1 font-label text-[11px] font-bold caps-8 text-accent shadow-lg">
-            {snapPreview === 'left' ? 'SNAP LEFT HALF' : 'SNAP RIGHT HALF'}
+            {snapPreview === 'left' ? 'Snap to the left half' : 'Snap to the right half'}
           </span>
         </div>
       )}
@@ -776,8 +755,8 @@ export function GameScreens({
             layouts[screen.id] ?? {
               x: null,
               y: null,
-              w: screen.defaultSize?.w ?? 640,
-              h: screen.defaultSize?.h ?? 540
+              w: screen.defaultSize.w,
+              h: screen.defaultSize.h
             }
           }
           viewport={viewport}
@@ -794,6 +773,7 @@ export function GameScreens({
           onFocus={() => focusWindow(screen.id)}
           onClose={() => {
             closeWindow(screen.id)
+            clearDiegeticScreen(screen.id)
             if (openIds.length <= 1) onOpen(null)
           }}
           onDragHoverHeader={(draggedId, cx, cy) => {

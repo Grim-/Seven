@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState, type MouseEvent } from 'react'
-import { Progression, Equipment, Inventory, Item, usableAbilities, type Ability } from '@shared/game/components'
+import { useMemo, useState, type MouseEvent } from 'react'
+import { heldItems, Progression, usableAbilities, type Ability } from '@shared/game/components'
 import { GameEntity, type Catalog } from '@shared/game/core'
 import type { PlaceVisitor } from '@shared/maps'
 import { cn } from '../../../lib/cn'
@@ -10,7 +10,8 @@ import { RowList } from '../../../game/ui'
 import { canSpendTurnCost, runAbilityUse, runItemUse, slotThemeFor } from '../state/combatGate'
 import { useGameState } from '../state/gameStateStore'
 import { useGameAct } from '../screens/useGameAct'
-import { useGameplaySettings } from '../settings/gameplaySettingsStore'
+import { useKeyActions } from '../../../store/keybinds'
+import { playSlotKeys } from '../playKeybinds'
 import {
   ACTION_DRAG_MIME,
   ACTION_SLOT_SWAP_MIME,
@@ -26,8 +27,6 @@ import { itemName, itemTip } from '../screens/itemTip'
 import { toast } from '../../../store/toasts'
 import { noteFailure } from '../../../store/problems'
 
-const typing = (t: EventTarget | null) =>
-  t instanceof HTMLElement && (t.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(t.tagName))
 const name = (a: Ability) => String(a.params.label || a.id)
 
 function ActiveBar({
@@ -47,10 +46,7 @@ function ActiveBar({
   const slots = useActionSlots(visitor.sheet, abilities)
   const [overIndex, setOverIndex] = useState<number | null>(null)
 
-  const allItems = useMemo(() => [
-    ...(entity.comp(Inventory)?.items ?? []),
-    ...(entity.comp(Equipment)?.comps.filter((c): c is Item => c instanceof Item) ?? [])
-  ], [entity])
+  const allItems = useMemo(() => heldItems(entity), [entity])
 
   const world = useGameState((s) => s.world)
   const battle = useGameState((s) => s.battle)
@@ -86,25 +82,7 @@ function ActiveBar({
 
   const latest = useLatest({ slots, useSlot })
 
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.repeat || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return
-      const kb = useGameplaySettings.getState().settings.keybinds
-      for (let i = 1; i <= 9; i += 1) {
-        const code = kb[`slot${i}`]?.code ?? `Digit${i}`
-        if (e.code === code) {
-          const slot = latest.current.slots[i - 1]
-          if (slot) {
-            e.preventDefault()
-            latest.current.useSlot(slot)
-          }
-          break
-        }
-      }
-    }
-    window.addEventListener('keydown', key)
-    return () => window.removeEventListener('keydown', key)
-  }, [latest])
+  useKeyActions(playSlotKeys((n) => latest.current.slots[n - 1], (n) => latest.current.useSlot(latest.current.slots[n - 1])))
 
   const handleMenu = (e: MouseEvent, index: number, slot: ActionSlotDef) => {
     e.preventDefault()

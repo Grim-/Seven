@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { Bug, CloudRain, Cpu, Film, Flame, Play, Zap } from 'lucide-react'
 import { isTypedLogicGraph } from '@shared/game/logicBoards/graphDoc'
 import { isLogicBoard, type Storyboard } from '@shared/game/storyboards'
@@ -8,7 +8,6 @@ import type { TriggerDef } from '@shared/game/triggers'
 import { BUILTIN_WEATHER_DEFS, type WeatherDef } from '@shared/game/weather'
 import { writeMapRef } from '@shared/mapGen/mapRef'
 import { cn } from '../../../lib/cn'
-import { isEditableKeyboardTarget } from '../../../lib/commandHistory'
 import { engine } from '../../../lib/ipc'
 import { failed } from '../../../lib/notify'
 import { useExtensions } from '../../../lib/useExtensions'
@@ -18,6 +17,8 @@ import { Button, SearchBox, Segmented } from '../../ui'
 import { GraphCanvasSlate } from '../../nodeGraph/GraphCanvasSlate'
 import { openMetaScene } from '../../worldEvents/useMetaScene'
 import { useWorldEvents } from '../../worldEvents/useWorldEvents'
+import { ANY_STATE, useKeyActions } from '../../../store/keybinds'
+import { PLAY_DEBUG_KEY } from '../playKeybinds'
 
 type DebugSection = 'logic' | 'storyboards' | 'triggers' | 'events' | 'weather'
 
@@ -49,28 +50,18 @@ export function PlayDebugMenu({
   const [busyId, setBusyId] = useState<string | null>(null)
   const [logs, setLogs] = useState<{ at: string; title: string; lines: string[] }[]>([])
 
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (isEditableKeyboardTarget(e.target) || isEditableKeyboardTarget(document.activeElement)) return
-      if (e.key === 'F9') {
-        e.preventDefault()
-        setOpen((v) => !v)
-      }
-    }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [])
+  useKeyActions([{ id: PLAY_DEBUG_KEY, state: ANY_STATE, once: true, run: () => setOpen((v) => !v) }])
 
   const worldBoards =
     useLive<Storyboard[]>(
-      () => (open ? engine('storyboards.list', { world }).catch(() => []) : Promise.resolve([])),
+      () => (open ? engine('storyboards.list', { world }) : Promise.resolve([])),
       'storyboards.changed',
       [world, open]
     ) ?? []
 
   const globalBoards =
     useLive<Storyboard[]>(
-      () => (open ? engine('storyboards.list', { world: '' }).catch(() => []) : Promise.resolve([])),
+      () => (open ? engine('storyboards.list', { world: '' }) : Promise.resolve([])),
       'storyboards.changed',
       [open]
     ) ?? []

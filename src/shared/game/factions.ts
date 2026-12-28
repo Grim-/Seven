@@ -51,8 +51,31 @@ export interface StoredFaction {
   members?: string[]
   /** Optional generic NPC/creature/monster blueprint refs (e.g. `dnd:bandit`, `game:guard`, `game_character:adventurer`). */
   roster?: string[]
+  /** Its ladder of ranks, lowest level first. */
+  ranks?: FactionRank[]
   tags: string[]
   updatedAt: number
+}
+
+/** One step on a faction's ladder. A higher level outranks a lower one. */
+export interface FactionRank {
+  id: string
+  name: string
+  description: string
+  image: string
+  level: number
+}
+
+/** The rank on this faction's ladder, or null if it has none by that id. */
+export function factionRank(faction: StoredFaction, id: string): FactionRank | null {
+  return faction.ranks?.find((r) => r.id === id) ?? null
+}
+
+/** Whether one rank on this faction's ladder is at least another. Both must be on it. */
+export function rankAtLeast(faction: StoredFaction, actual: string, required: string): boolean {
+  const have = factionRank(faction, actual)
+  const need = factionRank(faction, required)
+  return Boolean(have && need && have.level >= need.level)
 }
 
 /** Per-save runtime overrides for a world faction (leader changes, stance shifts, power, pillars, members). */
@@ -85,6 +108,16 @@ export function splitFactionRef(ref: string): { world: string; id: string } | nu
   return world && id ? { world, id } : null
 }
 
+/** Default four-step rank ladder shared by starter and newly created factions. */
+export const DEFAULT_FACTION_RANKS: readonly FactionRank[] = [
+  { id: 'envoy', name: 'Envoy', description: '', image: '', level: 1 },
+  { id: 'officer', name: 'Officer', description: '', image: '', level: 2 },
+  { id: 'steward', name: 'Steward', description: '', image: '', level: 3 },
+  { id: 'leader', name: 'Leader', description: '', image: '', level: 4 }
+]
+
+const defaultRanks = (): FactionRank[] => DEFAULT_FACTION_RANKS.map((r) => ({ ...r }))
+
 export const STARTER_FACTIONS: StoredFaction[] = [
   {
     id: 'player_party',
@@ -97,6 +130,7 @@ export const STARTER_FACTIONS: StoredFaction[] = [
       undead: 'hostile',
       monsters: 'hostile'
     },
+    ranks: defaultRanks(),
     tags: ['player', 'party'],
     updatedAt: 1700000000000
   },
@@ -111,6 +145,7 @@ export const STARTER_FACTIONS: StoredFaction[] = [
       undead: 'hostile',
       monsters: 'hostile'
     },
+    ranks: defaultRanks(),
     tags: ['law', 'settlement'],
     updatedAt: 1700000000000
   },
@@ -124,6 +159,7 @@ export const STARTER_FACTIONS: StoredFaction[] = [
       town_guard: 'hostile',
       monsters: 'hostile'
     },
+    ranks: defaultRanks(),
     tags: ['undead', 'monstrous'],
     updatedAt: 1700000000000
   },
@@ -136,6 +172,7 @@ export const STARTER_FACTIONS: StoredFaction[] = [
       player_party: 'hostile',
       town_guard: 'hostile'
     },
+    ranks: defaultRanks(),
     tags: ['outlaws', 'humanoid'],
     updatedAt: 1700000000000
   },
@@ -148,6 +185,7 @@ export const STARTER_FACTIONS: StoredFaction[] = [
       player_party: 'hostile',
       town_guard: 'hostile'
     },
+    ranks: defaultRanks(),
     tags: ['monstrous', 'wild'],
     updatedAt: 1700000000000
   }
@@ -161,6 +199,7 @@ export function blankStoredFaction(worldId?: string): StoredFaction {
     description: '',
     defaultStance: 'neutral',
     relations: {},
+    ranks: defaultRanks(),
     tags: [],
     updatedAt: Date.now()
   }
@@ -205,6 +244,21 @@ function cleanFactionStats(raw: unknown): Record<string, number> | undefined {
   return Object.keys(out).length ? out : undefined
 }
 
+function cleanRanks(raw: unknown): FactionRank[] {
+  if (!Array.isArray(raw)) return []
+  const seen = new Set<string>()
+  const ranks: FactionRank[] = []
+  for (const item of raw) {
+    const v = obj(item)
+    const name = str(v.name).trim()
+    const id = toId(str(v.id) || name)
+    if (!name || !id || seen.has(id) || typeof v.level !== 'number' || !Number.isFinite(v.level)) continue
+    seen.add(id)
+    ranks.push({ id, name, description: str(v.description), image: str(v.image), level: v.level })
+  }
+  return ranks.sort((a, b) => a.level - b.level)
+}
+
 function cleanTemperament(raw: unknown): string[] | undefined {
   if (!Array.isArray(raw)) return undefined
   const list = [...new Set(raw.filter((t): t is string => typeof t === 'string' && Boolean(t.trim())).map((t) => t.trim().toLowerCase()))]
@@ -230,6 +284,7 @@ export function cleanStoredFaction(raw: unknown): StoredFaction | null {
   const power = typeof v.power === 'number' && Number.isFinite(v.power) ? clampPower(v.power) : undefined
   const stats = cleanFactionStats(v.stats ?? v.pillars)
   const temperament = cleanTemperament(v.temperament)
+  const ranks = cleanRanks(v.ranks)
   const doctrine = str(v.doctrine).trim()
   return {
     id,
@@ -247,6 +302,7 @@ export function cleanStoredFaction(raw: unknown): StoredFaction | null {
     ...(doctrine ? { doctrine } : {}),
     ...(members.length ? { members } : {}),
     ...(roster.length ? { roster } : {}),
+    ...(ranks.length ? { ranks } : {}),
     tags,
     updatedAt: typeof v.updatedAt === 'number' ? v.updatedAt : Date.now()
   }
@@ -317,6 +373,7 @@ export function storedFactionText(f: StoredFaction): string {
     f.leaderSheet ? `Leader: @sheet:${f.leaderSheet}` : '',
     f.headquartersPlace ? `Headquarters: ${f.headquartersPlace}` : '',
     f.power !== undefined ? `Power: ${f.power}/100` : '',
+    f.ranks?.length ? `### Ranks (lowest first):\n${f.ranks.map((r) => `- ${r.name} (${r.id}, level ${r.level})${r.description.trim() ? `: ${r.description.trim()}` : ''}`).join('\n')}` : '',
     memberRows.length ? `### Named Character Sheets:\n${memberRows.join('\n')}` : '',
     rosterRows.length ? `### Typical NPC / Creature Roster:\n${rosterRows.join('\n')}` : '',
     relationRows.length ? `### Known Relations:\n${relationRows.join('\n')}` : '### Known Relations:\nNo specific faction overrides recorded; uses default stance.',

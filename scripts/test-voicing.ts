@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { after, describe, it } from 'node:test'
+import { after, before, describe, it } from 'node:test'
 import type { Catalog, ComponentDef } from '../src/shared/game/core'
 import './support/viteGlob'
 
@@ -19,10 +19,14 @@ const { piecesInPlay } = await import('../src/shared/game/piecesInPlay')
 await import('../src/modules/game/characters')
 const { worlds } = await import('../src/engine/worlds/store')
 const { maps } = await import('../src/engine/maps/store')
+const { outlineEdit } = await import('../src/shared/mapLayers')
+const { completeMapLayer } = await import('../src/shared/mapLayers/completeMap')
+const { changeLayer } = await import('../src/shared/maps')
 const { saves } = await import('../src/engine/worlds/saves')
 const { factions } = await import('../src/engine/factions/store')
 const { saveSheet } = await import('../src/engine/library/sheets')
 const { sideOf } = await import('../src/engine/effects/run')
+const { addMap } = await import('./support/addMap')
 const { extraToolsFor } = await import('../src/engine/tools/extra')
 const { promoteToSheet, voiceThing } = await import('../src/engine/worlds/voicing')
 await import('../src/engine/worlds/placedSpawn')
@@ -101,19 +105,17 @@ describe('Talking to a placed thing', () => {
   const world = worlds.create('Voice Realm').id
   factions.seedStarters(world)
   saves.create(world, 'Run', false)
-  const map = maps.create('Gatehouse', {
-    layers: [
-      { kind: 'object', id: 'gate', name: 'Large Gate', image: 'gate.png', size: { w: 32, h: 32 }, visible: true, opacity: 1, offset: { x: 0, y: 0 }, zoom: { min: null, max: null }, comps: door, owner: 'bandits' } as never
-    ]
-  }).id
+  const hall = completeMapLayer('Hall', 8, 8)
+  const gate = { kind: 'object', id: 'gate', name: 'Large Gate', image: 'gate.png', size: { w: 32, h: 32 }, visible: true, opacity: 1, offset: { x: 0, y: 0 }, zoom: { min: null, max: null }, comps: door, owner: 'bandits' }
+  const map = maps.create('Gatehouse', { layers: [{ ...hall, layers: [...hall.layers, gate as never] }] }).id
   const at = { map, id: 'gate' }
   const guard = saveSheet({ id: null, title: 'Guard', fields: [], values: {}, faction: 'town_guard' })
-  worlds.useMap(world, map)
+  before(() => addMap(world, map))
 
   it('spawns nothing until someone stands on the map, then every placed thing once', () => {
     const run = saves.currentOrNull(world)!
     assert.equal(Object.keys(run.placed).length, 0)
-    saves.write({ ...run, stand: { [map]: { [guard.id]: { at: { x: 0, y: 0 } } } } })
+    saves.write({ ...run, stand: { [map]: { [guard.id]: { layer: hall.id, at: { x: 0, y: 0 } } } } })
     const spawned = Object.values(saves.currentOrNull(world)!.placed)
     assert.equal(spawned.length, 1)
     assert.equal(GameEntity.fromRecord(spawned[0], cat).ownedBy(), 'bandits')
@@ -129,9 +131,10 @@ describe('Talking to a placed thing', () => {
     }
     registerComponent(SpawnCounter)
     const run = saves.currentOrNull(world)!
-    const use = worlds.mapUses(world).find((u) => u.map === map)!
+    const outline = worlds.mapOutline(world, map)!
     const bell = { kind: 'object', id: 'bell', name: 'Bell', image: 'bell.png', size: { w: 8, h: 8 }, visible: true, opacity: 1, offset: { x: 0, y: 0 }, zoom: { min: null, max: null }, comps: [{ type: SpawnCounter.type }] }
-    worlds.saveMapUses(world, [{ ...use, instance: { ...use.instance, layers: [...use.instance.layers, bell as never] } }])
+    const next = { ...outline.use.instance, layers: changeLayer(outline.use.instance.layers, hall.id, (l) => ({ ...(l as typeof hall), layers: [...(l as typeof hall).layers, bell as never] })) }
+    worlds.saveMapParts(world, { ...outline.use, instance: next }, outlineEdit({ map: outline.use.instance, layers: outline.layers }, next))
     saves.write(run)
     saves.write(saves.currentOrNull(world)!)
     sideOf(world, { placed: { map, id: 'bell' } }).persist()

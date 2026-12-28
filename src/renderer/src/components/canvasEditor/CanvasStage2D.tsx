@@ -11,35 +11,15 @@ import type {
   Point2D,
   Rect2D
 } from './types'
+import { swallowNextContextMenu } from '../../lib/contextMenuSwallow'
+import { ANY_STATE, registerKeybinds, useKeyActions } from '../../store/keybinds'
 
-function armWindowContextMenuSwallow(): void {
-  let done = false
-  const swallow = (ev: MouseEvent) => {
-    if (done) return
-    done = true
-    ev.preventDefault()
-    ev.stopPropagation()
-    ev.stopImmediatePropagation()
-    window.removeEventListener('contextmenu', swallow, true)
-  }
-  window.addEventListener('contextmenu', swallow, true)
-  window.setTimeout(() => {
-    if (done) return
-    done = true
-    window.removeEventListener('contextmenu', swallow, true)
-  }, 400)
-}
-
-function isEditableFocused(): boolean {
-  const el = document.activeElement as HTMLElement | null
-  if (!el) return false
-  return (
-    el.tagName === 'INPUT' ||
-    el.tagName === 'TEXTAREA' ||
-    el.tagName === 'SELECT' ||
-    el.isContentEditable
-  )
-}
+registerKeybinds([
+  { id: 'canvas.fit', group: 'editors', label: 'Fit the view', hint: 'Fits everything on a canvas into view.', defaultSpec: { code: 'Digit0', display: '0' } },
+  { id: 'canvas.zoomIn', group: 'editors', label: 'Zoom in', hint: 'Zooms a canvas in.', defaultSpec: { code: 'Equal', display: '=' } },
+  { id: 'canvas.zoomInShift', group: 'editors', label: 'Zoom in (second key)', hint: 'Also zooms a canvas in.', defaultSpec: { code: 'Equal', shift: true, display: 'Shift+=' } },
+  { id: 'canvas.zoomOut', group: 'editors', label: 'Zoom out', hint: 'Zooms a canvas out.', defaultSpec: { code: 'Minus', display: '-' } }
+])
 
 export type CanvasStage2DProps = {
   /** World-space bounds of the canvas content (used for Fit-to-View). */
@@ -136,7 +116,7 @@ export function CanvasStage2D({
     return store.getState().subscribeEffects((eff) => {
       const cb = callbacksRef.current
       if (eff.type === 'swallow_context_menu') {
-        armWindowContextMenuSwallow()
+        swallowNextContextMenu()
         return
       }
       if (eff.type === 'open_menu') {
@@ -176,30 +156,22 @@ export function CanvasStage2D({
   }, [store])
 
   // Zoom shortcuts (+/-/0); panning is the middle mouse button.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (isEditableFocused()) return
-      if (e.key === '0' && !e.ctrlKey && !e.metaKey && !e.altKey) {
+  const zoomBy = (factor: number) => {
+    const el = stageRef.current
+    if (el) store.getState().zoomAt(factor, { x: el.clientWidth / 2, y: el.clientHeight / 2 })
+  }
+  useKeyActions([
+    {
+      id: 'canvas.fit',
+      state: ANY_STATE,
+      run: () => {
         const el = stageRef.current
-        if (!el) return
-        store.getState().fitBounds(contentBounds, { w: el.clientWidth, h: el.clientHeight })
-        return
+        if (el) store.getState().fitBounds(contentBounds, { w: el.clientWidth, h: el.clientHeight })
       }
-      if ((e.key === '=' || e.key === '+') && !e.ctrlKey && !e.metaKey) {
-        const el = stageRef.current
-        if (!el) return
-        store.getState().zoomAt(1.2, { x: el.clientWidth / 2, y: el.clientHeight / 2 })
-        return
-      }
-      if (e.key === '-' && !e.ctrlKey && !e.metaKey) {
-        const el = stageRef.current
-        if (!el) return
-        store.getState().zoomAt(1 / 1.2, { x: el.clientWidth / 2, y: el.clientHeight / 2 })
-      }
-    }
-    window.addEventListener('keydown', onKeyDown)
-    return () => window.removeEventListener('keydown', onKeyDown)
-  }, [store, contentBounds])
+    },
+    ...['canvas.zoomIn', 'canvas.zoomInShift'].map((id) => ({ id, state: ANY_STATE, run: () => zoomBy(1.2) })),
+    { id: 'canvas.zoomOut', state: ANY_STATE, run: () => zoomBy(1 / 1.2) }
+  ])
 
   // Two-stage Escape integration: active whenever FSM isn't completely idle+empty
   const escapeActive = fsm.kind !== 'idle' || selection.length > 0

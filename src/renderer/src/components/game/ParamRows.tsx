@@ -14,15 +14,16 @@ function Rows({ schema, keys, values, onChange }: { schema: ParamSchema; keys: s
     const editor = paramEditor(spec.kind)
     return (
       <TunableRow key={key} label={paramLabel(key, spec)} hint={spec.description} wide={paramWide(editor, spec)} changed={!same(values[key], spec.default)} onReset={() => onChange({ ...values, [key]: spec.default })}>
-        {editor ? <editor.Editor spec={spec} value={values[key]} onChange={(v) => onChange({ ...values, [key]: v })} /> : <span className="text-[12px] text-faint">This can't be edited here yet.</span>}
+        {editor ? <editor.Editor spec={spec} values={values} value={values[key]} onChange={(v) => onChange({ ...values, [key]: v })} onValues={(patch) => onChange({ ...values, ...patch })} /> : <span className="text-[12px] text-faint">This can't be edited here yet.</span>}
       </TunableRow>
     )
   })}</SettingGrid>
 }
 
 export function ParamRows({ schema, keys, values, onChange, moreLabel }: { schema: ParamSchema; keys: string[]; values: Values; onChange: (next: Values) => void; moreLabel: string }) {
-  const common = keys.filter((k) => !schema[k].more)
-  const more = keys.filter((k) => schema[k].more)
+  const shown = keys.filter((k) => !schema[k].editedWith)
+  const common = shown.filter((k) => !schema[k].more)
+  const more = shown.filter((k) => schema[k].more)
   if (!common.length) return <Rows schema={schema} keys={more} values={values} onChange={onChange} />
   return (
     <>

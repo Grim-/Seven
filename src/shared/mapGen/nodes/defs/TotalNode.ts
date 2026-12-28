@@ -7,8 +7,10 @@ export class TotalNode extends ReduceNodeDef {
   readonly order = 243
   readonly does = 'Every cell added up (the area of a 0..1 shape, in tiles).'
 
-  reduce(v: Float32Array): number {
-    return v.reduce((s, x) => s + x, 0)
+  readonly start = 0
+
+  add(value: number, cell: number): number {
+    return value + cell
   }
 }
 

@@ -1,5 +1,5 @@
 import type { ComponentDef } from '../game/core/registry'
-import { cleanCollision, type CollisionBox, type PropCollision } from '../maps'
+import { cleanCollision, type CollisionBox, type CollisionTypeId, type ObjectStateMatch, type ObjectStateRule } from '../maps'
 import type { Size } from '../shapes'
 import { parseTagList } from '../tags'
 import { FORBIDDEN_KEYS, parseScalar, splitKeyValue, stripComment, tokenizeArgs, unquoteMetaValue, unwrapCodeFence } from './recipeText'
@@ -12,12 +12,14 @@ export interface MapObjectRecipeMeta {
   order?: number
 }
 
-/** What a `.mapobjectrecipe` makes: the object's shape and its pieces. */
+/** What a `.mapobjectrecipe` makes: the object's shape, in-world description, states, and its pieces. */
 export interface MapObjectRecipe {
   meta: MapObjectRecipeMeta
-  collision: PropCollision
+  collision: CollisionTypeId
   size: Size
   collisionBox?: CollisionBox
+  description?: string
+  states?: ObjectStateRule[]
   comps: ComponentDef[]
 }
 
@@ -31,8 +33,8 @@ export interface MapObjectRecipeParseResult {
   errors: MapObjectRecipeIssue[]
 }
 
-type Section = 'none' | 'meta' | 'object' | 'pieces'
-const SECTIONS: readonly Section[] = ['meta', 'object', 'pieces']
+type Section = 'none' | 'meta' | 'object' | 'states' | 'pieces'
+const SECTIONS: readonly Section[] = ['meta', 'object', 'states', 'pieces']
 
 const keyValue = (line: string): { key: string; value: string } | null => {
   const eq = line.indexOf('=')
@@ -45,16 +47,19 @@ const numbers = (value: string): number[] => value.split(',').map((n) => Number(
 /**
  * Parses a `.mapobjectrecipe`:
  * - `[meta]` id, name, description, tags, order;
- * - `[object]` collision, width, height, footprint (`x, y, w, h` as fractions of the picture);
+ * - `[object]` collision (a collision type id, empty for none; `when_allowed` when left out), width, height, footprint (`x, y, w, h` as fractions of the picture);
+ * - `[states]` one state rule per line (`<flag> [name="…"] [collision=""] [opacity=0.5] [visible=false] [match=is_set|is_not_set|equals] [value=…] [priority=0]`);
  * - `[pieces]` one piece per line (`type key=value …`, `base.health=5` for a value inside a value); a line indented under a piece goes inside it.
  */
 export function parseMapObjectRecipe(raw: string, fallbackId = 'map_object_recipe'): MapObjectRecipeParseResult {
   const { text, lineOffset } = unwrapCodeFence(raw)
   const errors: MapObjectRecipeIssue[] = []
   const meta: MapObjectRecipeMeta = { id: fallbackId, name: fallbackId, description: '', tags: [] }
-  let collision: PropCollision = 'solid'
+  let collision: CollisionTypeId = 'when_allowed'
   const size: Size = { w: 32, h: 32 }
   let collisionBox: CollisionBox | undefined
+  let objectDescription: string | undefined
+  const states: ObjectStateRule[] = []
   const comps: ComponentDef[] = []
   const stack: { indent: number; def: ComponentDef }[] = []
   let section: Section = 'none'
@@ -92,7 +97,6 @@ export function parseMapObjectRecipe(raw: string, fallbackId = 'map_object_recip
       }
       if (kv.key === 'collision') {
         collision = cleanCollision(kv.value)
-        if (collision !== kv.value) fail(`Collision "${kv.value}" is not solid, passable, bridge or water`)
       } else if (kv.key === 'width' || kv.key === 'height') {
         const n = Number(kv.value)
         if (!(n > 0)) return void fail(`${kv.key} must be a positive number`)
@@ -102,7 +106,43 @@ export function parseMapObjectRecipe(raw: string, fallbackId = 'map_object_recip
         const [x, y, w, h] = numbers(kv.value)
         if (![x, y, w, h].every((n) => Number.isFinite(n) && n >= 0 && n <= 1)) return void fail('footprint is "x, y, w, h", each 0 to 1')
         collisionBox = { x, y, w, h }
+      } else if (kv.key === 'description') {
+        objectDescription = kv.value
       } else fail(`Unknown [object] key "${kv.key}"`)
+      return
+    }
+
+    if (section === 'states') {
+      const [flag, ...args] = tokenizeArgs(line)
+      if (!flag) return
+      const rule: ObjectStateRule = { id: flag, flag }
+      for (const token of args) {
+        const kv = splitKeyValue(token)
+        if (!kv) return void fail(`Expected "key=value", got "${token}"`)
+        if (kv.forbidden) return void fail(`Forbidden key "${kv.key}"`)
+        if (kv.key === 'id' && kv.value) rule.id = kv.value
+        else if (kv.key === 'name') rule.name = kv.value
+        else if (kv.key === 'collision') rule.collision = cleanCollision(kv.value)
+        else if (kv.key === 'priority') {
+          const n = Number(kv.value)
+          if (!Number.isFinite(n)) return void fail(`priority must be a number`)
+          rule.priority = n
+        } else if (kv.key === 'opacity') {
+          const n = Number(kv.value)
+          if (!Number.isFinite(n) || n < 0 || n > 1) return void fail(`opacity must be 0 to 1`)
+          rule.opacity = n
+        } else if (kv.key === 'visible') {
+          if (kv.value !== 'true' && kv.value !== 'false') return void fail(`visible must be true or false`)
+          rule.visible = kv.value === 'true'
+        } else if (kv.key === 'match') {
+          if (kv.value !== 'is_set' && kv.value !== 'is_not_set' && kv.value !== 'equals') return void fail(`Unknown match "${kv.value}"`)
+          rule.match = kv.value as ObjectStateMatch
+        } else if (kv.key === 'value') {
+          const parsed = parseScalar(kv.value)
+          rule.value = typeof parsed === 'boolean' || typeof parsed === 'number' ? parsed : String(parsed ?? '')
+        } else fail(`Unknown [states] key "${kv.key}"`)
+      }
+      states.push(rule)
       return
     }
 
@@ -133,5 +173,18 @@ export function parseMapObjectRecipe(raw: string, fallbackId = 'map_object_recip
     fail('Content outside any [section]')
   })
 
-  return errors.length ? { recipe: null, errors } : { recipe: { meta, collision, size, ...(collisionBox ? { collisionBox } : {}), comps }, errors }
+  return errors.length
+    ? { recipe: null, errors }
+    : {
+        recipe: {
+          meta,
+          collision,
+          size,
+          ...(collisionBox ? { collisionBox } : {}),
+          ...(objectDescription !== undefined ? { description: objectDescription } : {}),
+          ...(states.length ? { states } : {}),
+          comps
+        },
+        errors
+      }
 }

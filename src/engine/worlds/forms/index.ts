@@ -1,7 +1,8 @@
 import { Bond, Forms } from '@shared/game/components'
 import type { GameSave } from '@shared/game/save'
 import { gameCatalog } from '../../../modules/game/characters'
-import { enterInterior, leaveInterior } from '../interiors'
+import { crossTo } from '../crossing'
+import { crewOf } from '../interiors'
 import { Containment } from '@shared/game/components'
 import { npcs } from '../npcs'
 import { saveInPlay } from '../playLayer'
@@ -89,18 +90,15 @@ export function callBond(world: string, host: string, uid: string, out: boolean)
 
 export function enterContainer(world: string, uid: string): GameSave {
   const save = playing(world)
-  const host = found(save, uid)
-  const container = host.body.comp(Containment)
-  const entrance = host.standing()
-  if (!container?.interiorMap || !entrance) throw new WorldError('There is no entrance here.')
-  return written(world, enterInterior(save, uid, entrance, container.interiorMap, container.interiorPlace))
+  crossTo(world, { who: crewOf(save), to: { type: 'aboard', host: uid }, by: 'Entering' })
+  return playing(world)
 }
 
 export function exitContainer(world: string): GameSave {
-  const save = playing(world)
-  const visit = save.interior
-  if (!visit || save.voyages?.[visit.host]) throw new WorldError('There is no container to exit.')
-  return written(world, leaveInterior(save, visit.host, visit.entrance))
+  const visit = playing(world).interior
+  if (!visit || playing(world).voyages?.[visit.host]) throw new WorldError('There is no container to exit.')
+  crossTo(world, { who: visit.members, to: { type: 'back' }, by: 'Leaving' })
+  return playing(world)
 }
 
 export function invokeBinding(world: string, uid: string, subject: string): string {

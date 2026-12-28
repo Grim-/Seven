@@ -4,6 +4,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import type { ChatHistoryItem } from '../chat/items'
+import type { JsonObjectSchema } from '../tools/schema'
 import { PERMISSION_MODES, type ChatMessage, type ContextSummary, type ContextUsage, type HydratedRef, type PermissionMode, type SessionMeta, type TodoItem, type TodoList } from '@shared/types'
 import { paths } from '../util/paths'
 import { copyPath, newId, readJson, removePath, writeJson } from '../util/fs'
@@ -33,9 +34,21 @@ export function sliceOwner(key: string): string {
   return at > 0 ? key.slice(0, at) : key
 }
 
+/** A tool as the model was told about it when the chat's instructions were frozen. */
+export interface FrozenTool {
+  name: string
+  group: string
+  description: string
+  params: JsonObjectSchema
+}
+
 export interface FrozenInstructions {
   systemPrompt: string
   tools: string[]
+  /** The tools word for word. Every prompt sends these, so a tool that would describe itself differently now cannot change what the model has read. */
+  definitions?: FrozenTool[]
+  /** Whether the check-in tool was among them. */
+  checkIn?: boolean
   workspace: string | null
   builtAt: number
   template?: string
