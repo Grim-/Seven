@@ -156,11 +156,6 @@ Because the app covers a lot of ground and evolves quickly, things occasionally 
 
 ### Highlights in `1.3.0`
 
-<<<<<<< Updated upstream
-| Status | Problem | Cause / Notes |
-| :--- | :--- | :--- |
-
-=======
 | Area | What landed |
 | :--- | :--- |
 | **Map Generator & Mutators** | Node-graph map generation with `.maprecipe` presets for creating fresh maps *and* mutating live maps in place (freezing rivers, scorching land, flooding), wired into Storyboards and Logic Boards. |
@@ -169,17 +164,11 @@ Because the app covers a lot of ground and evolves quickly, things occasionally 
 | **Theme Editor** | Overhauled and clean across window widths, with live surface-by-surface styling. |
 | **Prompt Caching** | Proper KV/prompt cache preservation — multi-turn chats stay snappy. |
 | **Tools & Chat Polish** | Streamlined visual novel scene tools, fixed chat virtualization vanishing elements, and fixed avatar decoration overlap. |
->>>>>>> Stashed changes
 
 ### Known Issues
 
-<<<<<<< Updated upstream
-| Area | Issue | Status |
-| :--- | :--- | :--- |
-=======
 *No major blocking bugs tracked right now. If you hit a quirk or rough edge, please drop it in **Discussions** or **Issues**.*
 
->>>>>>> Stashed changes
 ---
 
 ## Notes on Development, Safety & Licensing
