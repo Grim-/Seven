@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState, type ReactNode } from 'react'
-import { Crosshair, Frame, Image, ListChecks, Palette } from 'lucide-react'
+import { Crosshair, Frame, Image, ListChecks, Palette, Type } from 'lucide-react'
 import { SEVEN_THEME, type ThemeDraft } from '@shared/theme'
 import { Button, SearchBar, ShellTabs } from '../../ui'
 import { useViewPlace } from '../../../lib/viewPlace'
@@ -15,17 +15,18 @@ import { buildThemeSearchIndex, filterThemeSearch } from './searchIndex'
 import type { SectionProps, StudioTab } from './edit'
 
 const STUDIO_TABS: { value: StudioTab; label: string; icon: ReactNode }[] = [
-  { value: 'inspect', label: 'Inspect', icon: <Crosshair className="h-3.5 w-3.5" /> },
-  { value: 'look', label: 'Look', icon: <Palette className="h-3.5 w-3.5" /> },
+  { value: 'inspect', label: 'Element', icon: <Crosshair className="h-3.5 w-3.5" /> },
+  { value: 'palette', label: 'Palette', icon: <Palette className="h-3.5 w-3.5" /> },
+  { value: 'type', label: 'Type', icon: <Type className="h-3.5 w-3.5" /> },
   { value: 'chrome', label: 'Chrome', icon: <Frame className="h-3.5 w-3.5" /> },
   { value: 'scene', label: 'Scene & Audio', icon: <Image className="h-3.5 w-3.5" /> }
 ]
 
 const LEGACY_TAB_MAP: Record<string, StudioTab> = {
   inspect: 'inspect',
-  look: 'look',
-  palette: 'look',
-  type: 'look',
+  look: 'palette',
+  palette: 'palette',
+  type: 'type',
   chrome: 'chrome',
   scene: 'scene',
   audio: 'scene'
@@ -34,7 +35,8 @@ const LEGACY_TAB_MAP: Record<string, StudioTab> = {
 const TAB_LABEL = new Map(STUDIO_TABS.map((t) => [t.value, t.label]))
 
 const TAB_RENDERERS: Record<Exclude<StudioTab, 'inspect'>, (props: SectionProps) => ReactNode> = {
-  look: (props) => <LookPage {...props} />,
+  palette: (props) => <LookPage {...props} fixedTab="colours" />,
+  type: (props) => <LookPage {...props} fixedTab="typography" />,
   chrome: (props) => <ChromePage {...props} />,
   scene: (props) => (
     <div className="grid grid-cols-1 items-start gap-x-5 gap-y-3 @2xl:grid-cols-2">

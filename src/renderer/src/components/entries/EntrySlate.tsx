@@ -481,6 +481,7 @@ export function SlateContainer({
       )}
 
       <div
+        data-skin-surface={isGhost ? undefined : 'slate'}
         className={cn(
           'relative z-10 flex min-h-0 flex-1 flex-col',
           !interacting && 'transition-[border-color,box-shadow,background-color,opacity] duration-200',

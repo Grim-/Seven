@@ -9,8 +9,8 @@ import { useApp } from '../../store/app'
 import { useAgents } from '../../store/agents'
 import { applyTheme, useThemes } from '../../store/themes'
 import { useReportActiveEntry } from '../../store/activeKindEntry'
-import { useScreenSlates } from '../../store/screenSlates'
 import { useThemeStudioHud } from '../../store/themeStudioHud'
+import { closeThemeScreenSlates, ensureThemeScreenSlate } from '../../store/themeStudioSession'
 import { useHasForm } from '../../lib/form'
 import { BrowsePick, Button, EmptyState, InlineEdit, Input, Panel, Popover, Select, askText, MakeOrSaved, useAutosavedState, confirmDelete, type BrowseOption } from '../ui'
 import { mainColour } from '../../lib/skins/mainColour'
@@ -39,11 +39,8 @@ export function Swatches({ theme }: { theme: Theme }) {
 }
 
 export function openThemeStudioSlate(themeId?: string | null): void {
-  const slates = useScreenSlates.getState()
-  for (const s of slates.slates) {
-    if (s.body.kind === 'theme-studio' && s.open) slates.close(s.id)
-  }
   useThemeStudioHud.getState().openHud(themeId ?? null)
+  ensureThemeScreenSlate('theme-element')
 }
 
 export function ThemeStudioContent({ initial = null, floating = false }: { initial?: string | null; floating?: boolean }) {
@@ -257,8 +254,15 @@ export function ThemesPanel({ initial = null }: { initial?: string | null }) {
       {hudOpen ? (
         <EmptyState title="Theme Studio HUD is live">
           <div className="flex flex-col items-center gap-3">
-            <span>Switch to Chat, Files, or Play and click directly on elements to style them live.</span>
-            <Button size="sm" variant="secondary" onClick={() => useThemeStudioHud.getState().closeHud()}>
+            <span>Switch to Chat, Files, or Play and snap the Element &amp; Look slates to any edge while editing live.</span>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={() => {
+                closeThemeScreenSlates()
+                useThemeStudioHud.getState().closeHud()
+              }}
+            >
               Dock back here
             </Button>
           </div>

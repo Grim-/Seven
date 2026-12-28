@@ -15,13 +15,20 @@ import { LlamaServer, type LiveSlotStatus } from './server/process'
 import { llamaLimits, serverBuild, serverExe, serverLease, serverVersion } from './server/install'
 import type { ApiTarget } from './apiChat'
 
+const SMI_TIMEOUT_MS = 5000
+let smiInFlight: Promise<{ used: number; total: number } | null> | null = null
+
 function smiMemory(): Promise<{ used: number; total: number } | null> {
-  return new Promise((resolve) => {
-    execFile('nvidia-smi', ['--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true }, (err, stdout) => {
+  if (smiInFlight) return smiInFlight
+  smiInFlight = new Promise<{ used: number; total: number } | null>((resolve) => {
+    execFile('nvidia-smi', ['--query-gpu=memory.used,memory.total', '--format=csv,noheader,nounits'], { windowsHide: true, timeout: SMI_TIMEOUT_MS }, (err, stdout) => {
       const [used, total] = err ? [] : stdout.split(/\r?\n/)[0].split(',').map((v) => Number(v.trim()) * 1024 * 1024)
       resolve(Number.isFinite(used) && Number.isFinite(total) && total > 0 ? { used, total } : null)
     })
+  }).finally(() => {
+    smiInFlight = null
   })
+  return smiInFlight
 }
 
 interface Served {

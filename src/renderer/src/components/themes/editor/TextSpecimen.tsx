@@ -83,11 +83,13 @@ export function TypeRoleSpecimen({
   set,
   defaults,
   disabled = false,
+  compact = false,
   mode = 'popover'
 }: SectionProps & {
   role: TypeRole
   label: string
   disabled?: boolean
+  compact?: boolean
   mode?: 'popover' | 'expand'
 }) {
   const [expanded, setExpanded] = useState(false)
@@ -192,7 +194,8 @@ export function TypeRoleSpecimen({
       data-setting={label}
       data-changed={changed}
       className={cn(
-        'flex w-full min-w-0 items-center justify-between gap-2 border px-2.5 py-1.5 transition-colors',
+        'flex items-center justify-between gap-2 border transition-colors',
+        compact ? 'inline-flex h-8 max-w-full px-2.5' : 'w-full min-w-0 px-2.5 py-1.5',
         changed ? 'border-accent/80 tone-well-60' : 'border-line/40 tone-panel-40 hover:border-line',
         disabled ? 'opacity-60' : 'cursor-pointer'
       )}
@@ -200,7 +203,7 @@ export function TypeRoleSpecimen({
       <span className="flex min-w-0 items-center gap-1.5">
         {mode === 'expand' && (expanded ? <ChevronDown className="h-3.5 w-3.5 shrink-0 text-dim" /> : <ChevronRight className="h-3.5 w-3.5 shrink-0 text-dim" />)}
         {changed && <span className="h-1.5 w-1.5 shrink-0 bg-accent" />}
-        <span className={`type-${role} truncate text-ink`}>{label}</span>
+        <span className={cn(`type-${role} truncate text-ink`, compact && '!text-[12.5px] !leading-none')}>{label}</span>
       </span>
       <span className="shrink-0 font-data text-[10px] text-faint">
         {size}px · {weight}
@@ -222,7 +225,13 @@ export function TypeRoleSpecimen({
   if (disabled) return row
 
   return (
-    <Popover title={label} align="start" rootClassName="w-full" triggerClassName="w-full" trigger={row}>
+    <Popover
+      title={label}
+      align="start"
+      rootClassName={compact ? undefined : 'w-full'}
+      triggerClassName={compact ? undefined : 'w-full'}
+      trigger={row}
+    >
       {() => editor}
     </Popover>
   )

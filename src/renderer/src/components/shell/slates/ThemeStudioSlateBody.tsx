@@ -1,24 +1,22 @@
-import { useEffect } from 'react'
-import { Palette } from 'lucide-react'
-import { useScreenSlates } from '../../../store/screenSlates'
-import { useThemeStudioHud } from '../../../store/themeStudioHud'
-import { registerSlateBody, type SlateBodyProps } from './registry'
+import { Layers, Palette } from 'lucide-react'
+import { ElementSlateContent, LookSlateContent } from '../../themes/hud/LiveElementStudio'
+import { registerSlateBody } from './registry'
 
-/**
- * Legacy persisted `theme-studio` ScreenSlate hand-off: closes the old monolithic
- * window and opens the Storyboard-style floating Theme Studio HUD instead.
- */
-function ThemeStudioSlateBody({ slate }: SlateBodyProps) {
-  const themeId = typeof slate.body.themeId === 'string' ? slate.body.themeId : null
-  useEffect(() => {
-    useThemeStudioHud.getState().openHud(themeId)
-    useScreenSlates.getState().close(slate.id)
-  }, [slate.id, themeId])
-  return null
-}
+registerSlateBody('theme-element', {
+  tag: 'ELEMENT',
+  icon: <Layers className="h-3.5 w-3.5" />,
+  Body: () => <ElementSlateContent />
+})
 
-registerSlateBody('theme-studio', {
-  tag: 'THEME',
+registerSlateBody('theme-look', {
+  tag: 'LOOK',
   icon: <Palette className="h-3.5 w-3.5" />,
-  Body: ThemeStudioSlateBody
+  Body: () => <LookSlateContent />
+})
+
+// Legacy alias for any persisted `theme-studio` slates
+registerSlateBody('theme-studio', {
+  tag: 'ELEMENT',
+  icon: <Layers className="h-3.5 w-3.5" />,
+  Body: () => <ElementSlateContent />
 })

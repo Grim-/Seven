@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Code2, Crosshair, Eye, EyeOff, Globe, Layers, RotateCcw } from 'lucide-react'
+import { Code2, Crosshair, Eye, EyeOff, Frame, Palette, RotateCcw, Sparkles } from 'lucide-react'
 import {
   COLOUR_NAMES,
   SHAPE_BOUNDS,
@@ -22,11 +22,14 @@ import { DecorPlacement } from './DecorPlacement'
 import { PanelFrameEditor } from './PicturesPage'
 import { InspectorSection } from './InspectorSection'
 import { SwatchChip } from './SwatchChip'
+import { SurfaceCopyMenu } from './SurfaceCopyMenu'
+import { openSurfaceContextMenu, useLiveSurfaceContextMenu } from './surfaceContextMenu'
+import { SurfaceSpecimen } from './SurfaceSpecimen'
 import { TextColorSpecimen, TypeRoleSpecimen } from './TextSpecimen'
 import { useSurfaceOutline, useSurfacePick } from './useSurfacePreview'
 import { withKey, type SectionProps } from './edit'
 
-type InspectSubTab = 'overrides' | 'global' | 'css'
+type InspectSubTab = 'frameSpace' | 'look' | 'decors' | 'css'
 
 const EMPTY: SurfaceStyle = {}
 const COLOUR_LABEL = new Map(COLOUR_NAMES.map((c) => [c.id, c.label]))
@@ -45,7 +48,7 @@ export function ElementInspector({
   onRequestedSurfaceHandled?: () => void
 }) {
   const [current, setCurrent] = useState(() => skinSurfaces().find((s) => s.id === 'panel')?.id ?? skinSurfaces()[0]?.id ?? 'app')
-  const [subTab, setSubTab] = useState<InspectSubTab>('overrides')
+  const [subTab, setSubTab] = useState<InspectSubTab>('frameSpace')
   const [railOpen, setRailOpen] = useState(true)
   const [railWidth, setRailWidth] = useState(210)
 
@@ -77,6 +80,16 @@ export function ElementInspector({
 
   const { picking, hovered, pick } = useSurfacePick(useCallback((id: string) => setCurrent(id), []))
   useSurfaceOutline(current)
+  useLiveSurfaceContextMenu({
+    enabled: true,
+    draft,
+    set,
+    readOnly,
+    onInspect: setCurrent,
+    onApplied: (id, next) => {
+      if (id === current) setText(styleToCss(next))
+    }
+  })
 
   const roles = useRoleColours()
   const lockPreview = useThemes((s) => s.lockPreview)
@@ -122,7 +135,7 @@ export function ElementInspector({
   const textColours = (def?.colours ?? []).filter((id) => TEXT_COLOUR_IDS.has(id))
 
   return (
-    <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
+    <div data-theme-editor-ui className="flex min-h-0 min-w-0 flex-1 flex-col gap-2">
       {/* Pinned element picker strip */}
       <div className="flex shrink-0 flex-wrap items-center gap-1.5 border-b border-line/25 pb-2">
         <div className="min-w-40 flex-1">
@@ -152,6 +165,15 @@ export function ElementInspector({
             {lockPreview ? 'Hide lock' : 'Preview lock'}
           </Button>
         )}
+        <SurfaceCopyMenu
+          surfaceId={current}
+          surfaceLabel={label}
+          style={style}
+          globalFrame={draft.images.frame}
+          allStyled={styled}
+          disabled={readOnly}
+          onApply={fromControls}
+        />
         {hasStyle && !readOnly && (
           <Button
             size="sm"
@@ -192,6 +214,19 @@ export function ElementInspector({
                           key={s.id}
                           type="button"
                           onClick={() => setCurrent(s.id)}
+                          onContextMenu={(e) =>
+                            openSurfaceContextMenu(e, {
+                              surfaceId: s.id,
+                              draft,
+                              set,
+                              readOnly,
+                              onInspect: setCurrent,
+                              onApplied: (id, next) => {
+                                if (id === current) setText(styleToCss(next))
+                              }
+                            })
+                          }
+                          title="Click to inspect · Right-click to copy or paste frame, spacing, decors, or all"
                           className={cn(
                             'flex items-center gap-1.5 px-1.5 py-1 text-left font-ui text-[11px] transition-colors cursor-pointer',
                             active ? 'border-l-2 border-l-accent tone-well-70 text-ink' : 'text-dim hover:tone-well-40 hover:text-ink'
@@ -209,14 +244,15 @@ export function ElementInspector({
 
             <MainPane id="theme-inspect-main">
               <div className="flex min-h-0 flex-1 flex-col gap-2.5">
-                {/* Sub-tabs for the inspected element */}
+                {/* 4 focused element sub-tabs matching Live Editor */}
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-line/25 pb-1.5">
-                  <div className="flex items-center gap-1">
+                  <div className="flex flex-wrap items-center gap-1">
                     {(
                       [
-                        { id: 'overrides', label: 'Overrides', icon: <Layers className="h-3 w-3" /> },
-                        { id: 'global', label: 'Global tokens', icon: <Globe className="h-3 w-3" /> },
-                        { id: 'css', label: hasStyle ? 'Raw CSS •' : 'Raw CSS', icon: <Code2 className="h-3 w-3" /> }
+                        { id: 'frameSpace', label: 'Frame & Space', icon: <Frame className="h-3 w-3" /> },
+                        { id: 'look', label: 'Look', icon: <Palette className="h-3 w-3" /> },
+                        { id: 'decors', label: 'Decors', icon: <Sparkles className="h-3 w-3" /> },
+                        { id: 'css', label: hasStyle ? 'CSS •' : 'CSS', icon: <Code2 className="h-3 w-3" /> }
                       ] as const
                     ).map((t) => (
                       <button
@@ -242,35 +278,43 @@ export function ElementInspector({
                   )}
                 </div>
 
-                {/* Focused sub-tab body — clean single flow, zero horizontal clipping */}
-                <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto pr-1">
-                  {subTab === 'overrides' && (
-                    <>
-                      <InspectorSection title={`Spacing · ${label}`} hint="Overrides applied only to this surface.">
-                        <BoxSides style={style} onChange={fromControls} prop="padding" label="Padding" hint="Space inside this element, in px." />
-                        <BoxSides style={style} onChange={fromControls} prop="margin" label="Margin" hint="Space around this element, in px." />
-                      </InspectorSection>
+                {/* Controls + Live Element Specimen side-by-side */}
+                <div className="grid min-h-0 flex-1 grid-cols-1 items-start gap-4 overflow-y-auto pr-1 @3xl:grid-cols-[minmax(0,1fr)_minmax(280px,360px)]">
+                  <div className="flex min-w-0 flex-col gap-3">
+                    {subTab === 'frameSpace' && (
+                      <>
+                        {def?.usesFrame && (
+                          <InspectorSection
+                            title="Shared panel frame"
+                            hint="9-slice frame shared by panels. Right-click this panel or any surface in the list to copy it onto another element."
+                            actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
+                          >
+                            <PanelFrameEditor draft={draft} set={set} readOnly={readOnly} />
+                          </InspectorSection>
+                        )}
 
-                      <InspectorSection title="Edge picture" hint="9-slice image border for this surface.">
-                        <EdgeTiling style={style} onChange={fromControls} disabled={readOnly} />
-                      </InspectorSection>
-
-                      <InspectorSection title="Decorations" hint="Pinned corner clasps, decals or ornaments on this surface.">
-                        <DecorPlacement style={style} onChange={fromControls} part="::before" label="Decor 1" surface={current} disabled={readOnly} />
-                        <DecorPlacement style={style} onChange={fromControls} part="::after" label="Decor 2" surface={current} disabled={readOnly} />
-                      </InspectorSection>
-                    </>
-                  )}
-
-                  {subTab === 'global' && (
-                    <>
-                      {(surfaceColours.length > 0 || textColours.length > 0) && (
                         <InspectorSection
-                          title="Linked global colours"
-                          hint="Shared theme tokens used by this element. Editing updates them across the whole theme."
-                          actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
+                          title={def?.usesFrame ? `Edge override · ${label}` : 'Edge picture'}
+                          hint={def?.usesFrame ? 'Optional surface-only 9-slice border overriding the shared panel frame.' : '9-slice image border for this surface.'}
                         >
-                          {surfaceColours.length > 0 && (
+                          <EdgeTiling style={style} onChange={fromControls} disabled={readOnly} />
+                        </InspectorSection>
+
+                        <InspectorSection title={`Spacing · ${label}`} hint="Tune padding and margin right alongside the frame.">
+                          <BoxSides style={style} onChange={fromControls} prop="padding" label="Padding" hint="Space inside this element, in px." />
+                          <BoxSides style={style} onChange={fromControls} prop="margin" label="Margin" hint="Space around this element, in px." />
+                        </InspectorSection>
+                      </>
+                    )}
+
+                    {subTab === 'look' && (
+                      <>
+                        {(surfaceColours.length > 0 || textColours.length > 0) && (
+                          <InspectorSection
+                            title="Colours"
+                            hint="Theme colour tokens used by this element."
+                            actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
+                          >
                             <div className="flex flex-wrap gap-1.5">
                               {surfaceColours.map((id) => (
                                 <SwatchChip
@@ -282,10 +326,6 @@ export function ElementInspector({
                                   disabled={readOnly}
                                 />
                               ))}
-                            </div>
-                          )}
-                          {textColours.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5 pt-0.5">
                               {textColours.map((id) => (
                                 <TextColorSpecimen
                                   key={id}
@@ -298,87 +338,104 @@ export function ElementInspector({
                                 />
                               ))}
                             </div>
-                          )}
-                        </InspectorSection>
-                      )}
+                          </InspectorSection>
+                        )}
 
-                      {def?.textRoles?.length ? (
-                        <InspectorSection
-                          title="Linked text styles"
-                          hint="Typography roles rendered inside this element. Click any sample to tune."
-                          actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
-                        >
-                          <div className="flex flex-col gap-1">
-                            {def.textRoles.map((role) => (
-                              <TypeRoleSpecimen
-                                key={role}
-                                role={role}
-                                label={TYPE_LABEL.get(role) ?? role}
-                                draft={draft}
-                                set={set}
-                                defaults={defaults}
-                                disabled={readOnly}
+                        {def?.textRoles?.length ? (
+                          <InspectorSection
+                            title="Text styles"
+                            hint="Click any chip to tune font, size, weight, tracking, or case."
+                            actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
+                          >
+                            <div className="flex flex-wrap gap-1.5">
+                              {def.textRoles.map((role) => (
+                                <TypeRoleSpecimen
+                                  key={role}
+                                  role={role}
+                                  label={TYPE_LABEL.get(role) ?? role}
+                                  draft={draft}
+                                  set={set}
+                                  defaults={defaults}
+                                  disabled={readOnly}
+                                  compact
+                                />
+                              ))}
+                            </div>
+                          </InspectorSection>
+                        ) : null}
+
+                        {def?.usesBlur && (
+                          <InspectorSection
+                            title="Blur & solidity"
+                            actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
+                          >
+                            <div className="grid max-w-sm grid-cols-2 gap-1.5">
+                              <ScrubNumber
+                                label="Blur"
+                                title="Backdrop blur radius on frosted panels"
+                                unit="px"
+                                value={shape.blur ?? baseShape.blur ?? SHAPE_BOUNDS.blur.min}
+                                min={SHAPE_BOUNDS.blur.min}
+                                max={SHAPE_BOUNDS.blur.max}
+                                step={1}
+                                defaultValue={baseShape.blur}
+                                onChange={(v) => !readOnly && set({ shape: withKey(shape, 'blur', v === baseShape.blur ? undefined : v) })}
                               />
-                            ))}
-                          </div>
-                        </InspectorSection>
-                      ) : null}
+                              <ScrubNumber
+                                label="Solid"
+                                title="Pushes translucent panels toward solid."
+                                value={shape.solidity ?? baseShape.solidity ?? SHAPE_BOUNDS.solidity.min}
+                                min={SHAPE_BOUNDS.solidity.min}
+                                max={SHAPE_BOUNDS.solidity.max}
+                                step={0.05}
+                                defaultValue={baseShape.solidity}
+                                onChange={(v) => !readOnly && set({ shape: withKey(shape, 'solidity', v === baseShape.solidity ? undefined : v) })}
+                              />
+                            </div>
+                          </InspectorSection>
+                        )}
+                      </>
+                    )}
 
-                      {def?.usesBlur && (
-                        <InspectorSection
-                          title="Blur & solidity"
-                          actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
-                        >
-                          <div className="grid max-w-sm grid-cols-2 gap-1.5">
-                            <ScrubNumber
-                              label="Blur"
-                              unit="px"
-                              value={shape.blur ?? baseShape.blur ?? SHAPE_BOUNDS.blur.min}
-                              min={SHAPE_BOUNDS.blur.min}
-                              max={SHAPE_BOUNDS.blur.max}
-                              step={1}
-                              defaultValue={baseShape.blur}
-                              onChange={(v) => !readOnly && set({ shape: withKey(shape, 'blur', v === baseShape.blur ? undefined : v) })}
-                            />
-                            <ScrubNumber
-                              label="Solid"
-                              title="Pushes translucent panels toward solid."
-                              value={shape.solidity ?? baseShape.solidity ?? SHAPE_BOUNDS.solidity.min}
-                              min={SHAPE_BOUNDS.solidity.min}
-                              max={SHAPE_BOUNDS.solidity.max}
-                              step={0.05}
-                              defaultValue={baseShape.solidity}
-                              onChange={(v) => !readOnly && set({ shape: withKey(shape, 'solidity', v === baseShape.solidity ? undefined : v) })}
-                            />
-                          </div>
-                        </InspectorSection>
-                      )}
+                    {subTab === 'decors' && (
+                      <InspectorSection title="Decorations" hint="Pinned corner clasps, decals or ornaments on this surface.">
+                        <DecorPlacement style={style} onChange={fromControls} part="::before" label="Decor 1" surface={current} disabled={readOnly} />
+                        <DecorPlacement style={style} onChange={fromControls} part="::after" label="Decor 2" surface={current} disabled={readOnly} />
+                      </InspectorSection>
+                    )}
 
-                      {def?.usesFrame && (
-                        <InspectorSection
-                          title="Global panel frame"
-                          hint="9-slice frame shared by panels. Controls sit right inside the frame."
-                          actions={<span className="border border-line/40 px-1.5 py-0.5 font-label text-[9px] caps text-faint">Global</span>}
-                        >
-                          <PanelFrameEditor draft={draft} set={set} readOnly={readOnly} />
-                        </InspectorSection>
-                      )}
-                    </>
-                  )}
+                    {subTab === 'css' && (
+                      <InspectorSection title={`Raw CSS · ${current}`} hint="Scoped directly to this surface. Supports nested selectors and &::before / &::after.">
+                        <Textarea
+                          mono
+                          rows={12}
+                          disabled={readOnly}
+                          value={text}
+                          onChange={(e) => fromText(e.target.value)}
+                          placeholder={'padding: 12px;\n&::before {\n  content: "";\n}'}
+                        />
+                        {problem && <span className="text-[11.5px] text-alert">{problem}</span>}
+                      </InspectorSection>
+                    )}
+                  </div>
 
-                  {subTab === 'css' && (
-                    <InspectorSection title={`Raw CSS · ${current}`} hint="Scoped directly to this surface. Supports nested selectors and &::before / &::after.">
-                      <Textarea
-                        mono
-                        rows={12}
-                        disabled={readOnly}
-                        value={text}
-                        onChange={(e) => fromText(e.target.value)}
-                        placeholder={'padding: 12px;\n&::before {\n  content: "";\n}'}
-                      />
-                      {problem && <span className="text-[11.5px] text-alert">{problem}</span>}
-                    </InspectorSection>
-                  )}
+                  {/* Sticky live specimen of the inspected surface (right-click to copy/paste) */}
+                  <div className="min-w-0 @3xl:sticky @3xl:top-0">
+                    <SurfaceSpecimen
+                      surfaceId={current}
+                      onContextMenu={(e) =>
+                        openSurfaceContextMenu(e, {
+                          surfaceId: current,
+                          draft,
+                          set,
+                          readOnly,
+                          onApplied: (id, next) => {
+                            if (id === current) setText(styleToCss(next))
+                          }
+                        })
+                      }
+                    />
+                  </div>
                 </div>
               </div>
             </MainPane>

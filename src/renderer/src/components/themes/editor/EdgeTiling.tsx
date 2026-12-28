@@ -1,4 +1,6 @@
-import { Segmented, Toggle } from '../../ui'
+import { useState } from 'react'
+import { Segmented, Toggle, type VectorLinkMode } from '../../ui'
+import { inferVectorLinkMode } from '../../ui/VectorField'
 import { PictureField } from '../../pictures/PictureField'
 import type { SurfaceStyle } from '@shared/themeLook'
 import { readProps, sides, writeProps } from '../../../lib/skins/surfaceCss'
@@ -55,6 +57,7 @@ export function EdgeTiling({
   const outset = sides(now['border-image-outset'], 0)
   const placement = detectBorderPlacement(width, outset)
   const [across = 'stretch', down = across] = now['border-image-repeat'].split(/\s+/).filter(Boolean) as RepeatMode[]
+  const [sliceMode, setSliceMode] = useState<VectorLinkMode>(() => inferVectorLinkMode(slice, true, true))
 
   const write = (next: { source?: string; slice?: Sides; fill?: boolean; width?: Sides; outset?: Sides; across?: RepeatMode; down?: RepeatMode }) => {
     if (disabled) return
@@ -88,7 +91,15 @@ export function EdgeTiling({
   return (
     <div data-setting="Edge picture" data-changed className="flex flex-wrap items-start gap-4">
       <div className="flex w-56 shrink-0 flex-col gap-1.5">
-        <SliceView asset={source} slice={slice} disabled={disabled} className="max-w-none" onChange={(s) => write({ slice: s })} />
+        <SliceView
+          asset={source}
+          slice={slice}
+          linkMode={sliceMode}
+          onLinkModeChange={setSliceMode}
+          disabled={disabled}
+          className="max-w-none"
+          onChange={(s) => write({ slice: s })}
+        />
         <PictureField
           compact
           label="Edge image"
@@ -104,13 +115,13 @@ export function EdgeTiling({
           <Segmented value={placement} options={BORDER_PLACEMENTS} onChange={(p) => write({ outset: outsetForPlacement(width, p) })} />
         </PropRow>
         <PropRow label="Slice (px)" hint="Corner inset in source image pixels (also draggable on the preview).">
-          <SidesField value={slice} min={0} onChange={(s) => write({ slice: s })} />
+          <SidesField value={slice} description="Corner slice" mode={sliceMode} onModeChange={setSliceMode} min={0} onChange={(s) => write({ slice: s })} />
         </PropRow>
         <PropRow label="Width (px)" hint="Rendered border thickness.">
-          <SidesField value={width} min={0} onChange={(w) => write({ width: w })} />
+          <SidesField value={width} description="Border width" min={0} onChange={(w) => write({ width: w })} />
         </PropRow>
         <PropRow label="Outset (px)" hint="How far the border extends outside the box.">
-          <SidesField value={outset} min={0} onChange={(o) => write({ outset: o })} />
+          <SidesField value={outset} description="Border outset" min={0} onChange={(o) => write({ outset: o })} />
         </PropRow>
         <PropRow label="Horizontal">
           <Segmented value={across} options={[...REPEATS]} onChange={(r) => write({ across: r })} />

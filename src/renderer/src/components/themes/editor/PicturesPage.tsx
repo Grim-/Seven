@@ -1,5 +1,7 @@
+import { useState } from 'react'
 import { FRAME_BOUNDS } from '@shared/themeLook'
-import { Segmented } from '../../ui'
+import { Segmented, type VectorLinkMode } from '../../ui'
+import { inferVectorLinkMode } from '../../ui/VectorField'
 import { PictureField } from '../../pictures/PictureField'
 import { BORDER_PLACEMENTS, detectBorderPlacement, outsetForPlacement } from './EdgeTiling'
 import { SidesField, type Sides } from './SidesField'
@@ -19,6 +21,7 @@ export function PanelFrameEditor({
   const frame = images.frame
   const outset = frame?.outset ?? ZERO_SIDES
   const placement = frame ? detectBorderPlacement(frame.width, outset) : 'centered'
+  const [sliceMode, setSliceMode] = useState<VectorLinkMode>(() => inferVectorLinkMode(frame?.slice ?? [30, 30, 30, 30], true, true))
 
   const setFrameImage = (image: string | null) =>
     !readOnly &&
@@ -58,6 +61,8 @@ export function PanelFrameEditor({
         <SliceView
           asset={frame.image}
           slice={frame.slice}
+          linkMode={sliceMode}
+          onLinkModeChange={setSliceMode}
           disabled={readOnly}
           className="max-w-none"
           onChange={(slice) => !readOnly && set({ images: { ...images, frame: { ...frame, slice } } })}
@@ -83,6 +88,9 @@ export function PanelFrameEditor({
         <PropRow label="Slice (px)" hint="Corner inset in source pixels (also draggable on the preview).">
           <SidesField
             value={frame.slice}
+            description="Corner slice"
+            mode={sliceMode}
+            onModeChange={setSliceMode}
             min={FRAME_BOUNDS.slice.min}
             max={FRAME_BOUNDS.slice.max}
             onChange={(slice) => !readOnly && set({ images: { ...images, frame: { ...frame, slice } } })}
@@ -91,6 +99,7 @@ export function PanelFrameEditor({
         <PropRow label="Width (px)" hint="Rendered frame thickness.">
           <SidesField
             value={frame.width}
+            description="Frame width"
             min={FRAME_BOUNDS.width.min}
             max={FRAME_BOUNDS.width.max}
             onChange={(width) => !readOnly && set({ images: { ...images, frame: { ...frame, width } } })}
@@ -99,6 +108,7 @@ export function PanelFrameEditor({
         <PropRow label="Outset (px)" hint="How far the frame extends outside the panel.">
           <SidesField
             value={outset}
+            description="Frame outset"
             min={FRAME_BOUNDS.width.min}
             max={FRAME_BOUNDS.width.max}
             onChange={(nextOutset) => !readOnly && set({ images: { ...images, frame: { ...frame, outset: nextOutset } } })}

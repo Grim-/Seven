@@ -84,10 +84,10 @@ function ClickableRole({
   )
 }
 
-export function LookPage(props: SectionProps) {
-  const { draft, set, defaults, readOnly = false, query } = props
+export function LookPage(props: SectionProps & { fixedTab?: LookSubTab }) {
+  const { draft, set, defaults, readOnly = false, query, fixedTab } = props
   const roles = useRoleColours()
-  const [subTab, setSubTab] = useState<LookSubTab>('colours')
+  const [subTab, setSubTab] = useState<LookSubTab>(fixedTab ?? 'colours')
 
   const colour = (id: SkinColour, v: string | null) => set({ colours: withKey(draft.colours, id, v) })
   const tint = (id: SkinTint, v: string | null) => set({ tints: withKey(draft.tints, id, v) })
@@ -112,42 +112,49 @@ export function LookPage(props: SectionProps) {
     'text dim faint on accent typography font family controls labels headings reading numbers eyebrow field label panel title view heading size weight tracking case capitals lettering numerals'
   )
 
-  // If searching and only one sub-tab matches, show that one automatically
+  // If fixedTab is provided (separate Palette / Type tabs), lock to it; otherwise auto-switch on search
   const activeSubTab: LookSubTab =
-    query && matchesType && !matchesColours ? 'typography' : query && matchesColours && !matchesType ? 'colours' : subTab
+    fixedTab ??
+    (query && matchesType && !matchesColours ? 'typography' : query && matchesColours && !matchesType ? 'colours' : subTab)
 
   return (
     <div className="flex min-w-0 flex-col gap-3">
-      {/* Focused Look sub-tabs + Dark/Light toggle */}
+      {/* Focused Look sub-tabs (hidden when split into Palette / Type tabs) + Dark/Light toggle */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-line/25 pb-2">
-        <div className="flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => setSubTab('colours')}
-            className={cn(
-              'inline-flex h-7 items-center gap-1.5 border px-2.5 font-label text-[10.5px] caps-12 transition-colors cursor-pointer',
-              activeSubTab === 'colours'
-                ? 'border-accent bg-accent/15 text-accent'
-                : 'border-line/40 tone-panel-40 text-dim hover:border-line hover:text-ink'
-            )}
-          >
-            <Palette className="h-3 w-3" />
-            Colours
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('typography')}
-            className={cn(
-              'inline-flex h-7 items-center gap-1.5 border px-2.5 font-label text-[10.5px] caps-12 transition-colors cursor-pointer',
-              activeSubTab === 'typography'
-                ? 'border-accent bg-accent/15 text-accent'
-                : 'border-line/40 tone-panel-40 text-dim hover:border-line hover:text-ink'
-            )}
-          >
-            <Type className="h-3 w-3" />
-            Typography
-          </button>
-        </div>
+        {!fixedTab ? (
+          <div className="flex items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setSubTab('colours')}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 border px-2.5 font-label text-[10.5px] caps-12 transition-colors cursor-pointer',
+                activeSubTab === 'colours'
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line/40 tone-panel-40 text-dim hover:border-line hover:text-ink'
+              )}
+            >
+              <Palette className="h-3 w-3" />
+              Colours
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('typography')}
+              className={cn(
+                'inline-flex h-7 items-center gap-1.5 border px-2.5 font-label text-[10.5px] caps-12 transition-colors cursor-pointer',
+                activeSubTab === 'typography'
+                  ? 'border-accent bg-accent/15 text-accent'
+                  : 'border-line/40 tone-panel-40 text-dim hover:border-line hover:text-ink'
+              )}
+            >
+              <Type className="h-3 w-3" />
+              Typography
+            </button>
+          </div>
+        ) : (
+          <span className="font-label text-[10.5px] caps-12 text-dim">
+            {fixedTab === 'colours' ? 'Palette & surfaces' : 'Text & typography'}
+          </span>
+        )}
 
         <div className="flex items-center gap-2">
           {contrast !== null && (

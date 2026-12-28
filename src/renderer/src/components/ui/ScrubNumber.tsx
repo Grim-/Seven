@@ -159,7 +159,7 @@ export function ScrubNumber({
       aria-valuenow={live}
       aria-valuemin={min}
       aria-valuemax={max}
-      title={title ?? 'Drag to scrub (Shift = fine) · click to type a number or sum (64/2, 2*pi) · arrows step (Shift ×10, Alt ÷10)'}
+      title={title ?? label}
       onPointerDown={onPointerDown}
       onPointerMove={onPointerMove}
       onPointerUp={onPointerUp}

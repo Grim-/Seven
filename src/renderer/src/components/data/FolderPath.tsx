@@ -21,7 +21,7 @@ export function FolderPath({
 }) {
   const atRoot = trail.length === 0 && !current
   return (
-    <nav className="flex min-w-0 items-center gap-1 font-ui text-[11.5px]">
+    <nav data-skin-surface="breadcrumb" className="flex min-w-0 items-center gap-1 font-label text-[11px]">
       {up !== undefined && (
         <button
           type="button"
@@ -29,10 +29,10 @@ export function FolderPath({
           disabled={atRoot}
           onClick={() => onPick(up ?? null)}
           className={cn(
-            'mr-0.5 flex items-center gap-1 border px-1.5 py-0.5 text-[10px] font-bold caps-5 transition-colors',
+            'mr-0.5 flex items-center gap-1 rounded-[var(--radius-control)] border px-1.5 py-0.5 text-[10px] font-bold caps-5 transition-colors',
             atRoot
               ? 'cursor-not-allowed border-line/20 tone-panel-20 text-faint opacity-40'
-              : 'cursor-pointer border-line/60 tone-well-60 text-accent hover:border-accent hover:bg-accent/10 hover:text-ink'
+              : 'cursor-pointer border-line/55 tone-well-60 text-accent hover:border-accent hover:bg-accent/12 hover:text-ink'
           )}
         >
           <CornerLeftUp className="h-3 w-3" />
@@ -46,10 +46,10 @@ export function FolderPath({
         title="Top level (/)"
         onClick={() => onPick(null)}
         className={cn(
-          'flex shrink-0 items-center border px-2 py-0.5 font-bold caps-5 transition-colors',
+          'flex shrink-0 items-center rounded-[var(--radius-control)] border px-2 py-0.5 font-bold caps-5 transition-colors cursor-pointer',
           atRoot
-            ? 'border-accent/60 bg-accent/10 text-ink'
-            : 'border-line/40 tone-well-40 text-accent-soft hover:border-accent hover:bg-accent/10 hover:text-ink'
+            ? 'border-accent/70 bg-accent/12 text-ink'
+            : 'border-line/45 tone-well-50 text-dim hover:border-accent hover:bg-accent/12 hover:text-ink'
         )}
       >
         <span className="text-[11px]">/</span>
@@ -60,14 +60,14 @@ export function FolderPath({
         <span key={a.id ?? `at-${i}`} className="flex min-w-0 items-center gap-1">
           <span className="text-[10px] text-faint">/</span>
           {a.id === null ? (
-            <span className="flex items-center border border-line/30 tone-panel-30 px-2 py-0.5 font-bold caps-5 text-accent-soft">
+            <span className="flex items-center rounded-[var(--radius-control)] border border-line/30 tone-panel-30 px-2 py-0.5 font-bold caps-5 text-dim">
               <span className="truncate text-[11px]">{showName(a.title)}</span>
             </span>
           ) : (
             <button
               type="button"
               onClick={() => onPick(a.id)}
-              className="flex min-w-0 items-center border border-line/40 tone-well-40 px-2 py-0.5 font-bold caps-5 text-accent-soft hover:border-accent hover:bg-accent/10 hover:text-ink transition-colors"
+              className="flex min-w-0 items-center rounded-[var(--radius-control)] border border-line/45 tone-well-50 px-2 py-0.5 font-bold caps-5 text-dim hover:border-accent hover:bg-accent/12 hover:text-ink transition-colors cursor-pointer"
             >
               <span className="truncate text-[11px]">{showName(a.title)}</span>
             </button>
@@ -79,7 +79,7 @@ export function FolderPath({
       {current ? (
         <span className="flex min-w-0 items-center gap-1">
           <span className="text-[10px] text-faint">/</span>
-          <span className="flex min-w-0 items-center border border-accent/60 bg-accent/10 px-2 py-0.5 font-bold caps-5 text-ink">
+          <span className="flex min-w-0 items-center rounded-[var(--radius-control)] border border-accent/70 bg-accent/12 px-2 py-0.5 font-bold caps-5 text-ink">
             {rename ? (
               <InlineEdit
                 value={rename.value}

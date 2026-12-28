@@ -11,9 +11,9 @@ export interface ThemeSearchItem {
 }
 
 const STATIC_ITEMS: ThemeSearchItem[] = [
-  // Look
-  { id: 'look:scheme', tab: 'look', section: 'Surfaces & borders', label: 'Light or dark scheme', keywords: ['scheme', 'dark', 'light', 'scrollbar', 'native'] },
-  { id: 'look:lettering', tab: 'look', section: 'Text & typography', label: 'Lettering & numerals', keywords: ['caps', 'spacing', 'size', 'balance', 'numerals', 'tabular', 'old style', 'lining'] },
+  // Palette & Type
+  { id: 'look:scheme', tab: 'palette', section: 'Surfaces & borders', label: 'Light or dark scheme', keywords: ['scheme', 'dark', 'light', 'scrollbar', 'native'] },
+  { id: 'look:lettering', tab: 'type', section: 'Text & typography', label: 'Lettering & numerals', keywords: ['caps', 'spacing', 'size', 'balance', 'numerals', 'tabular', 'old style', 'lining'] },
   // Chrome
   { id: 'chrome:corners', tab: 'chrome', section: 'Corners & shape', label: 'Corners & notch', keywords: ['corner', 'notch', 'cut', 'radius', 'round', 'panel', 'control'] },
   { id: 'chrome:surfaces', tab: 'chrome', section: 'Corners & shape', label: 'Blur, solidity & glow', keywords: ['blur', 'frost', 'solid', 'solidity', 'opacity', 'glow', 'glass'] },
@@ -37,10 +37,11 @@ export function buildThemeSearchIndex(): ThemeSearchItem[] {
   const items: ThemeSearchItem[] = [...STATIC_ITEMS]
 
   for (const c of COLOUR_NAMES) {
+    const isText = c.id === 'ink' || c.id === 'dim' || c.id === 'faint' || c.id === 'on-accent'
     items.push({
       id: `colour:${c.id}`,
-      tab: 'look',
-      section: c.id === 'ink' || c.id === 'dim' || c.id === 'faint' || c.id === 'on-accent' ? 'Text & typography' : 'Surfaces & borders',
+      tab: isText ? 'type' : 'palette',
+      section: isText ? 'Text & typography' : 'Surfaces & borders',
       label: c.label,
       keywords: [c.id, c.label.toLowerCase(), 'colour', 'color', 'palette']
     })
@@ -48,7 +49,7 @@ export function buildThemeSearchIndex(): ThemeSearchItem[] {
   for (const t of TINT_NAMES) {
     items.push({
       id: `tint:${t.id}`,
-      tab: 'look',
+      tab: 'palette',
       section: 'Tints',
       label: `${t.label} tint`,
       keywords: [t.id, t.label.toLowerCase(), 'tint', 'tag', 'badge', 'colour', 'color']
@@ -57,7 +58,7 @@ export function buildThemeSearchIndex(): ThemeSearchItem[] {
   for (const f of FONT_NAMES) {
     items.push({
       id: `font:${f.id}`,
-      tab: 'look',
+      tab: 'type',
       section: 'Text & typography',
       label: `${f.label} font`,
       keywords: [f.id, f.label.toLowerCase(), 'font', 'family', 'typeface', 'typography']
@@ -66,7 +67,7 @@ export function buildThemeSearchIndex(): ThemeSearchItem[] {
   for (const tr of TYPE_NAMES) {
     items.push({
       id: `type:${tr.id}`,
-      tab: 'look',
+      tab: 'type',
       section: 'Text & typography',
       label: `${tr.label} style`,
       keywords: [tr.id, tr.label.toLowerCase(), 'type', 'text', 'size', 'weight', 'tracking', 'case', 'font']

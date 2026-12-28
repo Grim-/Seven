@@ -25,7 +25,7 @@ export function BoxSides({
   const write = (next: Sides | null) => onChange(writeProps(style, '', Object.fromEntries(names.map((n, i) => [n, next ? `${next[i]}px` : null]))))
   return (
     <PropRow label={label} hint={hint} changed={set} onReset={() => write(null)}>
-      <SidesField value={value} min={prop === 'padding' ? 0 : undefined} onChange={write} />
+      <SidesField value={value} description={label} min={prop === 'padding' ? 0 : undefined} onChange={write} />
     </PropRow>
   )
 }

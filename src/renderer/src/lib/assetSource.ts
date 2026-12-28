@@ -1,22 +1,18 @@
 import { parseSpriteRef } from '@shared/spriteAtlas'
 import { noteFailure } from '../store/problems'
+import { createAssetUrlResolver } from './assetUrlResolver'
 import { engine, main } from './ipc'
 import { assetUrl, useData } from '../store/data'
 
-export function assetUrlOf(id: string): Promise<string | null> {
-  if (!id) return Promise.resolve(null)
-  if (id.startsWith('data:')) return Promise.resolve(id)
-  const { assetId } = parseSpriteRef(id)
-  if (!assetId) return Promise.resolve(null)
-  return engine('data.assets.find', { id: assetId }).then(
-    (a) => {
-      if (!a) return null
-      useData.getState().onAsset(a.id, a)
-      return assetUrl(a)
-    },
-    (err: unknown) => (noteFailure('files', `Could not look up file ${id}`)(err), null)
-  )
-}
+export const assetUrlOf = createAssetUrlResolver({
+  getCached: (id) => useData.getState().assetById.get(id),
+  isMissing: (id) => useData.getState().missingAssets[id] === true,
+  urlFor: (meta) => assetUrl(meta),
+  find: (id) => engine('data.assets.find', { id }),
+  onFound: (meta) => useData.getState().onAsset(meta.id, meta),
+  onMissing: (id) => useData.setState((s) => (s.missingAssets[id] ? s : { missingAssets: { ...s.missingAssets, [id]: true } })),
+  onError: (id, err) => noteFailure('files', `Could not look up file ${id}`)(err)
+})
 
 const VECTOR = /svg/i
 const VECTOR_SIZE = 1024

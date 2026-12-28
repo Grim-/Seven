@@ -1,6 +1,7 @@
 import { useState } from 'react'
-import { Columns2, Link2, Unlink2 } from 'lucide-react'
+import { Check, Columns2, Link2, Unlink2 } from 'lucide-react'
 import { cn } from '../../lib/cn'
+import { Popover } from './Popover'
 import { ScrubNumber } from './ScrubNumber'
 
 export type Vec2 = [number, number]
@@ -14,6 +15,8 @@ export interface VectorFieldProps<T extends number[]> {
   onChange: (next: T) => void
   /** Axis labels per channel (defaults by length: X/Y, X/Y/Z, or T/R/B/L when pairs=true else X/Y/Z/W). */
   labels?: readonly string[]
+  /** Human-readable name of what this field controls, used in per-channel tooltips. */
+  description?: string
   min?: number
   max?: number
   step?: number
@@ -25,6 +28,10 @@ export interface VectorFieldProps<T extends number[]> {
   pairs?: boolean
   /** When linked, scale other channels proportionally instead of setting identical values (great for W×H). */
   proportional?: boolean
+  /** Optional controlled link mode. */
+  mode?: VectorLinkMode
+  /** Called when the user picks a new link mode. */
+  onModeChange?: (next: VectorLinkMode) => void
   /** Optional initial link mode; otherwise inferred from current values. */
   initialLink?: VectorLinkMode
   /** Small enough for a node's port row. */
@@ -40,24 +47,26 @@ const DEFAULT_LABELS: Record<number, readonly string[]> = {
   4: ['X', 'Y', 'Z', 'W']
 }
 const BOX_LABELS: readonly string[] = ['T', 'R', 'B', 'L']
+const BOX_LONG_LABELS: readonly string[] = ['Top', 'Right', 'Bottom', 'Left']
 
-function inferLinkMode(value: readonly number[], linkable: boolean, pairs: boolean): VectorLinkMode {
+export function inferVectorLinkMode(value: readonly number[], linkable: boolean, pairs: boolean): VectorLinkMode {
   if (!linkable) return 'free'
   if (value.every((v) => v === value[0])) return 'all'
   if (pairs && value.length === 4 && value[0] === value[2] && value[1] === value[3]) return 'pairs'
   return 'free'
 }
 
-const MODE_META: Record<VectorLinkMode, { title: string; icon: typeof Link2 }> = {
-  all: { title: 'Linked: all channels move together (click to change)', icon: Link2 },
-  pairs: { title: 'Paired: Top/Bottom and Left/Right move together (click to unlink)', icon: Columns2 },
-  free: { title: 'Unlinked: edit each channel independently (click to link)', icon: Unlink2 }
+const MODE_ICON: Record<VectorLinkMode, typeof Link2> = {
+  all: Link2,
+  pairs: Columns2,
+  free: Unlink2
 }
 
 export function VectorField<T extends number[]>({
   value,
   onChange,
   labels,
+  description,
   min = -512,
   max = 512,
   step = 1,
@@ -66,19 +75,21 @@ export function VectorField<T extends number[]>({
   linkable = true,
   pairs = false,
   proportional = false,
+  mode: controlledMode,
+  onModeChange,
   initialLink,
   dense = false,
   commitOnRelease = false,
   className
 }: VectorFieldProps<T>) {
   const scrubClass = dense ? 'h-6' : undefined
-  const [mode, setMode] = useState<VectorLinkMode>(() => initialLink ?? inferLinkMode(value, linkable, pairs))
+  const [innerMode, setInnerMode] = useState<VectorLinkMode>(() => initialLink ?? inferVectorLinkMode(value, linkable, pairs))
+  const mode = controlledMode ?? innerMode
   const effectiveMode: VectorLinkMode = linkable ? mode : 'free'
 
-  const cycleMode = () => {
-    const order: VectorLinkMode[] = pairs && value.length === 4 ? ['all', 'pairs', 'free'] : ['all', 'free']
-    const next = order[(order.indexOf(effectiveMode) + 1) % order.length]
-    setMode(next)
+  const selectMode = (next: VectorLinkMode) => {
+    setInnerMode(next)
+    onModeChange?.(next)
     if (next === 'all' && !proportional) {
       onChange(value.map(() => value[0]) as T)
     } else if (next === 'pairs' && value.length === 4) {
@@ -117,32 +128,96 @@ export function VectorField<T extends number[]>({
     onChange(value.map((old, i) => (i === index ? nextVal : old)) as T)
   }
 
-  const ModeIcon = MODE_META[effectiveMode].icon
+  const ModeIcon = MODE_ICON[effectiveMode]
   const compactBox = pairs && value.length === 4
   const resolvedLabels = labels ?? (compactBox ? BOX_LABELS : (DEFAULT_LABELS[value.length] ?? []))
+
+  const modeOptions: { id: VectorLinkMode; label: string; detail: string; Icon: typeof Link2 }[] = [
+    {
+      id: 'all',
+      label: proportional ? 'Proportional' : compactBox ? 'All sides' : 'Linked',
+      detail: proportional ? 'Scale channels together' : compactBox ? 'All 4 sides equal' : 'All channels equal',
+      Icon: Link2
+    },
+    ...(compactBox
+      ? [{ id: 'pairs' as const, label: 'Axis pairs', detail: 'Top/Bottom & Left/Right', Icon: Columns2 }]
+      : []),
+    {
+      id: 'free',
+      label: 'Individual',
+      detail: compactBox ? 'Edit T, R, B, L separately' : 'Edit each channel separately',
+      Icon: Unlink2
+    }
+  ]
+
+  const modeTitle =
+    effectiveMode === 'all'
+      ? proportional
+        ? 'Proportional lock — click to change link mode'
+        : 'All linked — click to change link mode'
+      : effectiveMode === 'pairs'
+        ? 'Paired (V / H) — click to change link mode'
+        : 'Individual — click to change link mode'
+
+  const tip = (part: string) => (description ? `${description} — ${part}` : part)
 
   return (
     <div className={cn('flex min-w-0 items-center', dense ? 'gap-1.5' : 'gap-1', className)}>
       {linkable && (
-        <button
-          type="button"
-          onClick={cycleMode}
-          title={MODE_META[effectiveMode].title}
-          className={cn(
-            'flex shrink-0 items-center justify-center border transition-colors cursor-pointer',
-            dense ? 'h-6 w-6' : 'h-7 w-7',
-            effectiveMode === 'free'
-              ? 'border-line/45 tone-well-50 text-dim hover:border-line hover:text-ink'
-              : 'border-accent/60 bg-accent/12 text-accent hover:border-accent'
-          )}
+        <Popover
+          title="Link mode"
+          align="start"
+          trigger={
+            <button
+              type="button"
+              title={modeTitle}
+              className={cn(
+                'flex shrink-0 items-center justify-center border transition-colors cursor-pointer',
+                dense ? 'h-6 w-6' : 'h-7 w-7',
+                effectiveMode === 'free'
+                  ? 'border-line/45 tone-well-50 text-dim hover:border-line hover:text-ink'
+                  : 'border-accent/60 bg-accent/12 text-accent hover:border-accent'
+              )}
+            >
+              <ModeIcon className="h-3.5 w-3.5" />
+            </button>
+          }
         >
-          <ModeIcon className="h-3.5 w-3.5" />
-        </button>
+          {(close) => (
+            <div className="flex w-52 flex-col gap-0.5 p-1">
+              {modeOptions.map(({ id, label, detail, Icon }) => {
+                const active = effectiveMode === id
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    onClick={() => {
+                      selectMode(id)
+                      close()
+                    }}
+                    className={cn(
+                      'flex items-center gap-2 px-2 py-1.5 text-left transition-colors cursor-pointer',
+                      active ? 'bg-accent/15 text-accent' : 'text-ink hover:tone-well-60'
+                    )}
+                  >
+                    <Icon className="h-3.5 w-3.5 shrink-0" />
+                    <span className="flex min-w-0 flex-1 flex-col">
+                      <span className="font-ui text-[11px] leading-tight">{label}</span>
+                      <span className="font-ui text-[9.5px] leading-tight text-faint">{detail}</span>
+                    </span>
+                    {active && <Check className="h-3 w-3 shrink-0 text-accent" />}
+                  </button>
+                )
+              })}
+            </div>
+          )}
+        </Popover>
       )}
 
       {compactBox && effectiveMode === 'all' ? (
         <ScrubNumber
           label="ALL"
+          title={tip('All 4 sides')}
           value={value[0]}
           min={min}
           max={max}
@@ -157,6 +232,7 @@ export function VectorField<T extends number[]>({
         <div className="grid min-w-0 flex-1 max-w-60 grid-cols-2 gap-1">
           <ScrubNumber
             label="V"
+            title={tip('Top & Bottom')}
             value={value[0]}
             min={min}
             max={max}
@@ -164,11 +240,11 @@ export function VectorField<T extends number[]>({
             unit={unit}
             defaultValue={defaultValue?.[0]}
             commitOnRelease={commitOnRelease}
-            title="Top & Bottom · drag to scrub or click to type"
             onChange={(n) => updateChannel(0, n)}
           />
           <ScrubNumber
             label="H"
+            title={tip('Left & Right')}
             value={value[1]}
             min={min}
             max={max}
@@ -176,7 +252,6 @@ export function VectorField<T extends number[]>({
             unit={unit}
             defaultValue={defaultValue?.[1]}
             commitOnRelease={commitOnRelease}
-            title="Left & Right · drag to scrub or click to type"
             onChange={(n) => updateChannel(1, n)}
           />
         </div>
@@ -190,6 +265,7 @@ export function VectorField<T extends number[]>({
               key={resolvedLabels[i] ?? i}
               className={scrubClass}
               label={resolvedLabels[i] ?? String(i)}
+              title={tip(compactBox ? (BOX_LONG_LABELS[i] ?? String(i)) : (resolvedLabels[i] ?? String(i)))}
               value={v}
               min={min}
               max={max}
